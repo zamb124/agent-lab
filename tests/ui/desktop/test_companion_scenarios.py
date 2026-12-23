@@ -24,12 +24,6 @@ from apps.flows.src.models.client_tool_dispatch import ClientToolPendingItem
 from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
 from core.clients.a2a_client import A2AClient
-from core.clients.llm.mock import (
-    setup_mock_responses_redis,
-    start_mock_llm_capture,
-)
-from core.clients.redis_client import RedisClient
-from core.config import get_settings
 from core.pagination import ListResponse
 from core.types import parse_json_value
 from tests.ui.desktop import local_wave
@@ -514,22 +508,16 @@ async def test_desktop_companion_live_local_tool_roundtrip(
     await close_pending_test_waves(
         company_id=ui_e2e_company_id(), user_id=ui_e2e_owner_user_id()
     )
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(
-            redis_client,
-            [
-                {
-                    "type": "tool_call",
-                    "tool": "local_read",
-                    "args": {"path": "documents/отчёт.txt"},
-                },
-                {"type": "text", "content": marker},
-            ],
-            test_scope=ui_e2e_test_scope(),
-        )
-    finally:
-        await redis_client.close()
+    await desktop.mock_llm_redis(
+        [
+            {
+                "type": "tool_call",
+                "tool": "local_read",
+                "args": {"path": "documents/отчёт.txt"},
+            },
+            {"type": "text", "content": marker},
+        ],
+    )
     shell = await open_workspace_chat_window(desktop)
     await open_agent_picker(shell)
     await shell.locator("platform-field.search").get_by_role("searchbox").fill("workspace")
@@ -667,26 +655,20 @@ async def test_desktop_companion_device_routing(
     await close_pending_test_waves(
         company_id=ui_e2e_company_id(), user_id=ui_e2e_owner_user_id()
     )
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(
-            redis_client,
-            [
-                {
-                    "type": "tool_call",
-                    "tool": "local_edit",
-                    "args": {
-                        "path": "documents/notes.md",
-                        "search_text": "- позвонить поставщику",
-                        "replacement_text": "- позвонить поставщику\n- отправить отчёт в Worktracker",
-                    },
+    await desktop.mock_llm_redis(
+        [
+            {
+                "type": "tool_call",
+                "tool": "local_edit",
+                "args": {
+                    "path": "documents/notes.md",
+                    "search_text": "- позвонить поставщику",
+                    "replacement_text": "- позвонить поставщику\n- отправить отчёт в Worktracker",
                 },
-                {"type": "text", "content": answer},
-            ],
-            test_scope=scope,
-        )
-    finally:
-        await redis_client.close()
+            },
+            {"type": "text", "content": answer},
+        ],
+    )
     shell = await open_workspace_chat_window(desktop)
     await scenario.step(
         "Приложение подключено к компании",
@@ -862,87 +844,77 @@ async def test_desktop_model_picker_selection_reaches_turn_llm(
     принципиально ненаблюдаемо через capture: фабрика переписывает любое имя на mock-gpt-4
     (llm.testing_model_replaced) — покрыто API-тестом test_a2a_turn_metadata и unit-резолвером.
     """
-    scope = ui_e2e_test_scope()
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        _ = await start_mock_llm_capture(redis_client, scope)
-        await setup_mock_responses_redis(
-            redis_client,
-            [{"type": "text", "content": "Модель выбрана и применена."}],
-            test_scope=scope,
-        )
-        shell = await open_workspace_chat_window(desktop)
-        page = desktop.page
-        chat = shell.locator("platform-flow-ui").first
-        # Перехват исходящих кадров: metadata хода читаем на проводе, как её шлёт клиент.
+    await desktop.mock_llm_redis([{"type": "text", "content": "Модель выбрана и применена."}])
+    shell = await open_workspace_chat_window(desktop)
+    page = desktop.page
+    chat = shell.locator("platform-flow-ui").first
+    # Перехват исходящих кадров: metadata хода читаем на проводе, как её шлёт клиент.
+    await page.evaluate(
+        """() => {
+            window.__linnex_fetch_tap = [];
+            const orig = window.fetch;
+            window.fetch = async function(...args) {
+                try {
+                    const body = args[1] && args[1].body;
+                    if (typeof body === 'string' && body.includes('SendStreamingMessage')) {
+                        window.__linnex_fetch_tap.push(body);
+                    }
+                } catch (e) {}
+                return orig.apply(this, args);
+            };
+        }"""
+    )
+    # Пикер настоящий: trigger в shadow DOM, playwright пирсит его нативно.
+    picker = chat.locator("flow-ui-model-picker").first
+    trigger = picker.locator("button.trigger")
+    inherited = "По настройкам агента"
+    await expect(trigger).to_be_visible(timeout=30_000)
+    await expect(trigger).to_have_text(inherited)
+    await trigger.click()
+    beta = picker.get_by_role("option", name=desktop_chat_models)
+    await expect(beta).to_be_visible(timeout=10_000)
+    await beta.click()
+    await expect(trigger).to_contain_text(desktop_chat_models)
+    composer = chat.locator('textarea[data-canon="composer"]').first
+    question = f"Привет {unique_id}"
+    await composer.fill(question)
+    await composer.press("Enter")
+    # Ход завершается: mock-ответ виден в ленте — выбор не ломает ход.
+    feed_text = chat.locator("flow-ui-conversation").first
+    await expect(feed_text).to_contain_text("Модель выбрана и применена.", timeout=45_000)
+    # сохраняется в диалоге: выбор хранится отдельно для каждого диалога.
+    stored = cast(
+        "str | None",
         await page.evaluate(
-            """() => {
-                window.__linnex_fetch_tap = [];
-                const orig = window.fetch;
-                window.fetch = async function(...args) {
-                    try {
-                        const body = args[1] && args[1].body;
-                        if (typeof body === 'string' && body.includes('SendStreamingMessage')) {
-                            window.__linnex_fetch_tap.push(body);
-                        }
-                    } catch (e) {}
-                    return orig.apply(this, args);
-                };
-            }"""
-        )
-        # Пикер настоящий: trigger в shadow DOM, playwright пирсит его нативно.
-        picker = chat.locator("flow-ui-model-picker").first
-        trigger = picker.locator("button.trigger")
-        inherited = "По настройкам агента"
-        await expect(trigger).to_be_visible(timeout=30_000)
-        await expect(trigger).to_have_text(inherited)
-        await trigger.click()
-        beta = picker.get_by_role("option", name=desktop_chat_models)
-        await expect(beta).to_be_visible(timeout=10_000)
-        await beta.click()
-        await expect(trigger).to_contain_text(desktop_chat_models)
-        composer = chat.locator('textarea[data-canon="composer"]').first
-        question = f"Привет {unique_id}"
-        await composer.fill(question)
-        await composer.press("Enter")
-        # Ход завершается: mock-ответ виден в ленте — выбор не ломает ход.
-        feed_text = chat.locator("flow-ui-conversation").first
-        await expect(feed_text).to_contain_text("Модель выбрана и применена.", timeout=45_000)
-        # сохраняется в диалоге: выбор хранится отдельно для каждого диалога.
-        stored = cast(
-            "str | None",
-            await page.evaluate(
-                "() => window.localStorage.getItem('platform:core:flow_ui.llm_selection')"
-            ),
-        )
-        assert stored is not None, "selection не персистирован в localStorage"
-        stored_map = parse_json_value(stored, "llm_selection storage")
-        assert isinstance(stored_map, dict), f"storage должен быть map per-context: {stored!r}"
-        dialog_key = next(iter(stored_map), "")
-        scope_key = parse_json_value(dialog_key, "llm_selection scope")
-        assert isinstance(scope_key, list) and len(scope_key) == 6
-        assert scope_key[-1] == await chat.evaluate("el => el.contextId")
-        assert desktop_chat_models in str(stored_map[dialog_key]), (
-            f"selection не персистирован per-context: {stored!r}"
-        )
-        # уходит в metadata.llm_selection: кадр SendStreamingMessage на проводе несёт выбор.
-        tap = cast("list[object]", await page.evaluate("() => window.__linnex_fetch_tap ?? []"))
-        assert len(tap) > 0, "SendStreamingMessage кадр не перехвачен"
-        body = str(tap[-1])
-        assert f'"llm_selection":{{"provider":"openrouter","model":"{desktop_chat_models}"}}' in body, (
-            f"metadata.llm_selection не ушла на провод: {body[:400]!r}"
-        )
-        panel = shell.locator("flow-ui-workspace")
-        first = panel.get_by_title(question, exact=True)
-        await expect(first).to_have_attribute("aria-current", "page", timeout=15_000)
-        await panel.locator('platform-button[data-action="reset-context"]').click()
-        await expect(trigger).to_have_text(inherited)
-        await first.click()
-        await expect(trigger).to_contain_text(desktop_chat_models, timeout=15_000)
-        await trigger.click()
-        await picker.get_by_role("option", name=inherited).click()
-        await expect(trigger).to_have_text(inherited)
-        _ = await page.reload(wait_until="domcontentloaded")
-        await expect(trigger).to_have_text(inherited, timeout=30_000)
-    finally:
-        await redis_client.close()
+            "() => window.localStorage.getItem('platform:core:flow_ui.llm_selection')"
+        ),
+    )
+    assert stored is not None, "selection не персистирован в localStorage"
+    stored_map = parse_json_value(stored, "llm_selection storage")
+    assert isinstance(stored_map, dict), f"storage должен быть map per-context: {stored!r}"
+    dialog_key = next(iter(stored_map), "")
+    scope_key = parse_json_value(dialog_key, "llm_selection scope")
+    assert isinstance(scope_key, list) and len(scope_key) == 6
+    assert scope_key[-1] == await chat.evaluate("el => el.contextId")
+    assert desktop_chat_models in str(stored_map[dialog_key]), (
+        f"selection не персистирован per-context: {stored!r}"
+    )
+    # уходит в metadata.llm_selection: кадр SendStreamingMessage на проводе несёт выбор.
+    tap = cast("list[object]", await page.evaluate("() => window.__linnex_fetch_tap ?? []"))
+    assert len(tap) > 0, "SendStreamingMessage кадр не перехвачен"
+    body = str(tap[-1])
+    assert f'"llm_selection":{{"provider":"openrouter","model":"{desktop_chat_models}"}}' in body, (
+        f"metadata.llm_selection не ушла на провод: {body[:400]!r}"
+    )
+    panel = shell.locator("flow-ui-workspace")
+    first = panel.get_by_title(question, exact=True)
+    await expect(first).to_have_attribute("aria-current", "page", timeout=15_000)
+    await panel.locator('platform-button[data-action="reset-context"]').click()
+    await expect(trigger).to_have_text(inherited)
+    await first.click()
+    await expect(trigger).to_contain_text(desktop_chat_models, timeout=15_000)
+    await trigger.click()
+    await picker.get_by_role("option", name=inherited).click()
+    await expect(trigger).to_have_text(inherited)
+    _ = await page.reload(wait_until="domcontentloaded")
+    await expect(trigger).to_have_text(inherited, timeout=30_000)

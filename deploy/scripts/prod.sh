@@ -10,16 +10,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-if [[ $# -gt 1 || ($# -eq 1 && $1 != --publish-images) ]]; then
-  log_error "Usage: prod.sh [--publish-images]"
+if [[ $# -gt 1 || ($# -eq 1 && $1 != --publish-images && $1 != --publish-bases) ]]; then
+  log_error "Usage: prod.sh [--publish-images|--publish-bases]"
   exit 2
 fi
 
 require_command git || exit 1
 require_command docker || exit 1
 require_command python3 || exit 1
-require_command helm || exit 1
-require_command kubectl || exit 1
+if [[ $# -eq 0 ]]; then
+  require_command helm || exit 1
+  require_command kubectl || exit 1
+fi
 
 if [ -z "${CLOUD_RU_KEY_ID:-}" ] || [ -z "${CLOUD_RU_KEY_SECRET:-}" ]; then
   if ! command -v security >/dev/null 2>&1; then
@@ -95,7 +97,14 @@ base_digest_for_release() {
     [[ "$code" -eq 44 ]] || return "$code"
     [[ "$tag" != "$SHA" ]] || break
   done
-  log_error "нет базы ${REGISTRY}/${repo}:${revision}. Соберите ${dockerfile} для ${SHA} и опубликуйте с полным SHA" >&2
+  if [[ "$MODE" == --publish-bases ]]; then
+    log_do "сборка ${REGISTRY}/${repo}:${revision}" >&2
+    git archive --format=tar "$revision" | "${BUILD_IMAGE[@]}" --file "$dockerfile" \
+      --tag "${REGISTRY}/${repo}:${revision}" - >&2 || return $?
+    bash deploy/scripts/cloudru_manifest_digest.sh "$repo" "$revision"
+    return $?
+  fi
+  log_error "нет базы ${REGISTRY}/${repo}:${revision}. Запустите make base для ${SHA}" >&2
   return 44
 }
 
@@ -129,7 +138,7 @@ ensure_tree() {
   fi
 }
 
-if [[ ${1:-} != --publish-images ]]; then
+if [[ $# -eq 0 ]]; then
   ensure_tree
   # A rollback to a commit predating agent packages has no store release.
   if [[ -f "$TREE/deploy/scripts/agent_stores.py" ]]; then
@@ -141,13 +150,21 @@ fi
 
 bash deploy/scripts/cloudru_docker_config.sh
 
-BUILDX_PROXY_ARGS=()
+BUILD_IMAGE=(docker buildx build --platform linux/amd64 --pull --push)
 if [ "$(docker info --format '{{.HTTPProxy}}' 2>/dev/null || true)" = "http.docker.internal:3128" ]; then
-  BUILDX_PROXY_ARGS+=(
+  BUILD_IMAGE+=(
     --build-arg "HTTP_PROXY=http://http.docker.internal:3128"
     --build-arg "HTTPS_PROXY=http://http.docker.internal:3128"
     --build-arg "NO_PROXY=pypi-mirror.gitverse.ru,npm-mirror.gitverse.ru"
   )
+fi
+
+MODE="${1:-}"
+if [[ "$MODE" == --publish-bases ]]; then
+  base_digest_for_release agent-lab-base Dockerfile.base build-base.yml
+  base_digest_for_release agent-lab-base-gpu Dockerfile.base.gpu build-base-gpu.yml
+  log_ok "базы CPU и GPU для ${SHA} проверены в ${REGISTRY}"
+  exit 0
 fi
 
 if have_manifest agent-lab "${TAG}"; then
@@ -156,8 +173,7 @@ else
   ensure_tree
   base_digest="$(base_digest_for_release agent-lab-base Dockerfile.base build-base.yml)"
   log_do "сборка ${APP_IMAGE}"
-  docker buildx build --platform linux/amd64 --pull --push \
-    "${BUILDX_PROXY_ARGS[@]}" \
+  "${BUILD_IMAGE[@]}" \
     --target full \
     --build-arg "BASE_IMAGE=${REGISTRY}/agent-lab-base@${base_digest}" \
     -t "${APP_IMAGE}" \
@@ -169,8 +185,7 @@ if have_manifest agent-lab-router "${TAG}"; then
 else
   ensure_tree
   log_do "сборка ${ROUTER_IMAGE}"
-  docker buildx build --platform linux/amd64 --pull --push \
-    "${BUILDX_PROXY_ARGS[@]}" --file "${TREE}/Dockerfile.router" \
+  "${BUILD_IMAGE[@]}" --file "${TREE}/Dockerfile.router" \
     -t "${ROUTER_IMAGE}" "${TREE}"
 fi
 
@@ -180,8 +195,7 @@ else
   ensure_tree
   gpu_digest="$(base_digest_for_release agent-lab-base-gpu Dockerfile.base.gpu build-base-gpu.yml)"
   log_do "сборка ${GPU_IMAGE}"
-  docker buildx build --platform linux/amd64 --pull --push \
-    "${BUILDX_PROXY_ARGS[@]}" \
+  "${BUILD_IMAGE[@]}" \
     --file "${TREE}/Dockerfile.gpu" \
     --build-arg "BASE_GPU_IMAGE=${REGISTRY}/agent-lab-base-gpu@${gpu_digest}" \
     -t "${GPU_IMAGE}" \
@@ -198,8 +212,7 @@ if have_manifest agent-lab-postgres "${PG_REV}"; then
 else
   ensure_tree
   log_do "сборка ${PG_IMAGE}"
-  docker buildx build --platform linux/amd64 --pull --push \
-    "${BUILDX_PROXY_ARGS[@]}" \
+  "${BUILD_IMAGE[@]}" \
     --file "${TREE}/deploy/postgres/Dockerfile" \
     -t "${PG_IMAGE}" \
     -t "${REGISTRY}/agent-lab-postgres:${PG_REV}" \

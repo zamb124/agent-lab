@@ -4,32 +4,27 @@
 Используется реальный Redis (через docker-compose-test.yaml).
 """
 
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 import apps.idle.tasks.calendar_sync_tasks as calendar_sync_tasks
-from apps.flows.src.models import FlowConfig
+from apps.flows.src.models import Edge, FlowConfig
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from apps.flows.src.tasks.flow_tasks import process_flow_task
 from apps.flows.src.tasks.tool_tasks import execute_tool
-from core.context import set_context
+from core.context import get_context, set_context
 from core.integrations.models import IntegrationCredential, IntegrationProvider
+from core.models.calendar_models import CalendarEvent, CalendarEventSource
 from core.tasks.registry import queue_broker
-from core.types import JsonObject
+from core.types import JsonObject, require_json_object
 from tests.flows.fixtures.state import workflow_state
+from tests.flows.fixtures.tools import inline_calculator
 
 broker = queue_broker("flows_worker")
 if broker is None:
     raise RuntimeError("flows_worker broker is not registered")
-
-EXPRESSION_PARAMETERS_SCHEMA: JsonObject = {
-    "type": "object",
-    "properties": {
-        "expression": {"type": "string"},
-    },
-    "required": ["expression"],
-}
 
 QUESTION_PARAMETERS_SCHEMA: JsonObject = {
     "type": "object",
@@ -51,7 +46,7 @@ class TestBroker:
 
 
 @pytest.mark.asyncio
-async def test_calendar_sync_tick_returns_zero_when_disabled(monkeypatch):
+async def test_calendar_sync_tick_returns_zero_when_disabled(monkeypatch, idle_worker_di):
     class _FakeCalendarSync:
         enabled = False
 
@@ -64,13 +59,15 @@ async def test_calendar_sync_tick_returns_zero_when_disabled(monkeypatch):
 
     monkeypatch.setattr(calendar_sync_tasks, "get_settings", lambda: _FakeSettings())
 
-    result = await calendar_sync_tasks.calendar_sync_tick(di=object())
+    result = await calendar_sync_tasks.calendar_sync_tick(di=idle_worker_di)
     assert result["integrations_total"] == 0
     assert result["notifications_sent"] == 0
 
 
 @pytest.mark.asyncio
-async def test_calendar_sync_tick_detects_new_events_and_sends_notification(monkeypatch):
+async def test_calendar_sync_tick_detects_new_events_and_sends_notification(
+    monkeypatch, idle_worker_di, unique_id: str,
+):
     class _FakeCalendarSync:
         enabled = True
         lookback_days = 7
@@ -109,9 +106,14 @@ async def test_calendar_sync_tick_detects_new_events_and_sends_notification(monk
         updated_at=now,
     )
 
-    class _FakeEvent:
-        def __init__(self, event_id: str):
-            self.event_id = event_id
+    def event(key: str) -> CalendarEvent:
+        return CalendarEvent(
+            event_id=f"{key}-{unique_id}", company_id=credential.company_id,
+            source_id=key, source=CalendarEventSource.GOOGLE, kind="meeting", title=key,
+            start_at=now, end_at=now + timedelta(hours=1), timezone="UTC",
+        )
+
+    existing, created = event("existing-event"), event("new-event")
 
     class _FakeCalendarService:
         def __init__(self) -> None:
@@ -124,32 +126,13 @@ async def test_calendar_sync_tick_detects_new_events_and_sends_notification(monk
         async def list_events_by_start_at_asc(self, **kwargs):
             _ = kwargs
             self._list_calls += 1
-            if self._list_calls == 1:
-                return [_FakeEvent("existing-event")]
-            return [_FakeEvent("existing-event"), _FakeEvent("new-event")]
+            # Replay the same provider delta to exercise notification deduplication.
+            return [existing] if self._list_calls % 2 else [existing, created]
 
-    class _FakeRedis:
-        def __init__(self) -> None:
-            self._data: set[str] = set()
-
-        async def set_nx(self, key: str, value: str, ttl_seconds: int) -> bool:
-            _ = value, ttl_seconds
-            if key in self._data:
-                return False
-            self._data.add(key)
-            return True
-
-        async def delete(self, key: str) -> int:
-            if key in self._data:
-                self._data.remove(key)
-                return 1
-            return 0
-
-    sent_notifications = {"count": 0}
+    sent_notifications = []
 
     async def _notify_user(user_id, notification):
-        _ = (user_id, notification)
-        sent_notifications["count"] += 1
+        sent_notifications.append((user_id, notification.data["event_id"]))
 
     async def _list_credentials(cls, provider, service, *, limit):
         _ = (cls, service, limit)
@@ -157,14 +140,7 @@ async def test_calendar_sync_tick_detects_new_events_and_sends_notification(monk
             return [credential]
         return []
 
-    task_di = type(
-        "TaskDi",
-        (),
-        {
-            "calendar_service": _FakeCalendarService(),
-            "redis_client": _FakeRedis(),
-        },
-    )()
+    task_di = replace(idle_worker_di, calendar_service=_FakeCalendarService())
 
     monkeypatch.setattr(calendar_sync_tasks, "get_settings", lambda: _FakeSettings())
     monkeypatch.setattr(
@@ -180,8 +156,10 @@ async def test_calendar_sync_tick_detects_new_events_and_sends_notification(monk
     assert first["integrations_total"] == 1
     assert first["events_new"] == 1
     assert first["notifications_sent"] == 1
+    assert first["integrations_failed"] == second["integrations_failed"] == 0
+    assert second["events_new"] == 1
     assert second["notifications_sent"] == 0
-    assert sent_notifications["count"] == 1
+    assert sent_notifications == [(credential.user_id, created.event_id)]
 
 
 class TestProcessAgentTask:
@@ -201,11 +179,12 @@ class TestProcessAgentTask:
                     "code": "async def run(args, state):\n    state['response'] = 'Initialized'\n    return state",
                 }
             },
-            edges=[{"from_node": "main", "to_node": None}],
+            edges=[Edge(from_node="main", to_node=None)],
         )
         await FlowConfig.create_version(flow_config)
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_process_flow_task_executes_flow(self, app, di, setup_flow, unique_id, mock_context):
         """process_flow_task выполняет flow."""
         session_id = f"task_test_flow:test-session-{unique_id}"
@@ -230,6 +209,7 @@ class TestProcessAgentTask:
         assert "task_state" in result
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_process_flow_task_returns_completed_task_state(
         self, app, di, setup_flow, unique_id, mock_context
     ):
@@ -300,7 +280,7 @@ class TestProcessAgentTask:
                     "config": {},
                 }
             },
-            edges=[{"from_node": "main", "to_node": None}],
+            edges=[Edge(from_node="main", to_node=None)],
         )
         await FlowConfig.create_version(flow_config)
         mock_context.session_id = session_id
@@ -355,7 +335,7 @@ class TestProcessAgentTaskResume:
                     "code": "async def run(args, state):\n    state['response'] = 'Resumed'\n    return state",
                 }
             },
-            edges=[{"from_node": "main", "to_node": None}],
+            edges=[Edge(from_node="main", to_node=None)],
         )
         await FlowConfig.create_version(flow_config)
 
@@ -378,6 +358,7 @@ class TestProcessAgentTaskResume:
         return session_id
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_process_flow_task_resumes_flow(
         self, app, di, setup_flow_with_state, mock_context
     ):
@@ -451,7 +432,7 @@ class TestProcessFlowTaskSequentialLlmNodes:
                     "tools": [],
                 },
             },
-            edges=[{"from_node": "first", "to_node": "second"}],
+            edges=[Edge(from_node="first", to_node="second")],
         )
         await FlowConfig.create_version(flow_config)
         return flow_id
@@ -500,117 +481,43 @@ class TestProcessFlowTaskSequentialLlmNodes:
 class TestExecuteTool:
     """Тесты execute_tool."""
 
-    @pytest.fixture
-    def calculator_config(self):
-        """Inline конфиг calculator tool."""
-        return {
-            "tool_id": "test_calculator",
-            "description": "Calculator for tests",
-            "parameters_schema": EXPRESSION_PARAMETERS_SCHEMA,
-            "code": """
-async def run(args, state):
-    import re
-
-    expr = args.get("expression", "0")
-
-    # Простой калькулятор без eval/ast
-    # Поддерживает +, -, *, / с учётом приоритета
-    def parse_expr(s):
-        s = s.replace(" ", "")
-        return parse_add_sub(s, 0)[0]
-
-    def parse_add_sub(s, i):
-        left, i = parse_mul_div(s, i)
-        while i < len(s) and s[i] in "+-":
-            op = s[i]
-            right, i = parse_mul_div(s, i + 1)
-            left = left + right if op == "+" else left - right
-        return left, i
-
-    def parse_mul_div(s, i):
-        left, i = parse_atom(s, i)
-        while i < len(s) and s[i] in "*/":
-            op = s[i]
-            right, i = parse_atom(s, i + 1)
-            left = left * right if op == "*" else left / right
-        return left, i
-
-    def parse_atom(s, i):
-        if s[i] == "(":
-            val, i = parse_add_sub(s, i + 1)
-            return val, i + 1  # skip )
-        # parse number
-        j = i
-        while j < len(s) and (s[j].isdigit() or s[j] == "."):
-            j += 1
-        return float(s[i:j]), j
-
-    result = parse_expr(expr)
-    return str(int(result) if result == int(result) else result)
-""",
-        }
-
     @pytest.mark.asyncio
-    async def test_execute_tool_calculator(self, app, calculator_config, di):
-        """execute_tool выполняет calculator tool."""
-        state = workflow_state()
-
+    @pytest.mark.sandbox_vm
+    @pytest.mark.parametrize(("expression", "fields", "expected"), [
+        pytest.param("2 + 2", {}, "4", id="addition"),
+        pytest.param("10 * 5", {}, "50", id="multiplication"),
+        pytest.param("7 - 3", {"some_context": "value"}, "4", id="with-state"),
+        pytest.param("(10 + 5) * 2 - 8 / 4", {}, "28", id="precedence"),
+    ])
+    async def test_execute_tool_calculator(
+        self, app, di, signed_workflow, expression, fields, expected,
+    ):
+        state = signed_workflow(state_fields=fields)
         result = await execute_tool(
-            calculator_config,
-            {"expression": "2 + 2"},
-            state.model_dump(exclude_none=False), di=di
+            inline_calculator("test_calculator"), {"expression": expression}, state.model_dump(mode="json"), di=di,
         )
-
         assert result["tool_id"] == "test_calculator"
-        assert "4" in result["result"]
+        assert expected in result["result"]
 
     @pytest.mark.asyncio
-    async def test_execute_tool_returns_result_structure(self, app, calculator_config, di):
-        """execute_tool возвращает структуру с tool_id и result."""
-        state = workflow_state()
-
-        result = await execute_tool(
-            calculator_config,
-            {"expression": "10 * 5"},
-            state.model_dump(exclude_none=False), di=di
-        )
-
-        assert "tool_id" in result
-        assert "result" in result
-        assert result["tool_id"] == "test_calculator"
-        assert "50" in result["result"]
-
-    @pytest.mark.asyncio
-    async def test_execute_tool_with_state(self, app, calculator_config, di):
-        """execute_tool получает state."""
-        state = workflow_state(some_context="value")
-
-        result = await execute_tool(
-            calculator_config,
-            {"expression": "7 - 3"},
-            state.model_dump(exclude_none=False), di=di
-        )
-
-        assert "4" in result["result"]
-
-    @pytest.mark.asyncio
-    async def test_execute_tool_raises_on_unknown_tool(self, app, di):
+    async def test_execute_tool_raises_on_unknown_tool(self, app, di, mock_context):
         """execute_tool выбрасывает ошибку для tool без code."""
         state = workflow_state()
 
+        previous = get_context()
         with pytest.raises(ValueError, match="code"):
             await execute_tool(
-                {"tool_id": "no_code_tool"},
-                {},
-                state.model_dump(exclude_none=False), di=di
+                {"tool_id": "no_code_tool"}, {}, state.model_dump(mode="json"), mock_context.to_dict(), di=di,
             )
+        assert get_context() is previous
 
     @pytest.mark.asyncio
-    async def test_execute_tool_handles_interrupt(self, app, di):
+    @pytest.mark.sandbox_vm
+    async def test_execute_tool_handles_interrupt(self, app, di, signed_workflow):
         """execute_tool обрабатывает FlowInterrupt."""
-        state = workflow_state()
+        state = signed_workflow()
 
-        ask_user_config = {
+        ask_user_config: JsonObject = {
             "tool_id": "test_ask_user",
             "description": "Ask user question",
             "parameters_schema": QUESTION_PARAMETERS_SCHEMA,
@@ -628,19 +535,5 @@ async def run(args, state):
 
         assert result["tool_id"] == "test_ask_user"
         assert result["result"] is None
-        assert "interrupt" in result
-        assert result["interrupt"]["body"]["question"] == "What is your name?"
-
-    @pytest.mark.asyncio
-    async def test_execute_tool_complex_expression(self, app, calculator_config, di):
-        """execute_tool с комплексным выражением."""
-        state = workflow_state()
-
-        result = await execute_tool(
-            calculator_config,
-            {"expression": "(10 + 5) * 2 - 8 / 4"},
-            state.model_dump(exclude_none=False), di=di
-        )
-
-        assert result["tool_id"] == "test_calculator"
-        assert "28" in result["result"]
+        interrupt = require_json_object(result["interrupt"])
+        assert require_json_object(interrupt["body"])["question"] == "What is your name?"

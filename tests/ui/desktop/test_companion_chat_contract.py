@@ -22,7 +22,6 @@ from tests.ui.desktop.harness import (
     DesktopBridge,
     open_companion,
     open_signed_in_chat,
-    queue_responses,
 )
 
 
@@ -37,7 +36,7 @@ async def test_desktop_turn_survives_invalid_tool_arguments(desktop: DesktopBrid
     регрессия класса «агент не отвечает».
     """
     final_answer = f"invalid-args-final-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         # path отсутствует вовсе + постороннее поле: двойное нарушение модели LocalReadArgs.
         {"type": "tool_call", "tool": "local_read", "args": {"bogus": 1, "offset": "не-число"}},
         {"type": "text", "content": final_answer},
@@ -55,7 +54,7 @@ async def test_desktop_turn_survives_invalid_tool_arguments(desktop: DesktopBrid
 async def test_desktop_turn_survives_unknown_tool(desktop: DesktopBridge, unique_id: str) -> None:
     """LLM галлюцинирует несуществующий tool — сервер отвечает ошибкой, ход закрывается."""
     final_answer = f"unknown-tool-final-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_teleport", "args": {"where": "mars"}},
         {"type": "text", "content": final_answer},
@@ -73,7 +72,7 @@ async def test_desktop_turn_survives_unknown_tool(desktop: DesktopBridge, unique
 async def test_desktop_turn_survives_local_tool_jail_error(desktop: DesktopBridge, unique_id: str) -> None:
     """Валидный вызов, но путь вне workspace — ошибка исполнения возвращается модели, ход закрыт."""
     final_answer = f"jail-error-final-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_read", "args": {"path": "../../etc/passwd"}},
         {"type": "text", "content": final_answer},
@@ -97,7 +96,7 @@ async def test_desktop_turn_surfaces_model_error(desktop: DesktopBridge) -> None
     Если продукт здесь зависает или молчит — это и есть баг класса «агент не отвечает».
     """
     # tool_call без имени тула — MockLLM обязан бросить ValueError по своему контракту.
-    await queue_responses([{"type": "tool_call", "args": {"path": "x"}}])
+    await desktop.mock_llm_redis([{"type": "tool_call", "args": {"path": "x"}}])
     _, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("привет")
     await composer.press("Enter")
@@ -123,7 +122,7 @@ async def test_desktop_second_turn_settles_cleanly(desktop: DesktopBridge, uniqu
     """
     first_answer = f"first-{unique_id}"
     second_answer = f"second-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         {"type": "text", "content": first_answer},
         {"type": "text", "content": second_answer},
     ])
@@ -149,7 +148,7 @@ async def test_desktop_local_tool_without_workspace_closes_turn(desktop: Desktop
     set_workspace: состояние по умолчанию — папка не выбрана.
     """
     final_answer = f"no-workspace-final-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "x.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
@@ -182,7 +181,7 @@ async def test_desktop_submit_during_typing_is_not_lost(desktop: DesktopBridge, 
     """
     first_answer = f"typing-first-{unique_id}"
     second_answer = f"typing-second-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         {"type": "text", "content": first_answer},
         {"type": "text", "content": second_answer},
     ])
@@ -214,7 +213,7 @@ async def test_desktop_workspace_folder_deleted_closes_turn(desktop: DesktopBrid
     текстом, ход доезжает до terminal.
     """
     final_answer = f"deleted-folder-final-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "x.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
@@ -236,7 +235,7 @@ async def test_stop_running_desktop_shell(desktop: DesktopBridge, unique_id: str
     """Реальная команда в дочернем процессе, остановка из чата, следующий ход в той же сессии."""
     pause = "Start-Sleep -Seconds 8" if sys.platform == "win32" else "sleep 8"
     command = f"echo running > started.txt; {pause}; echo late > forbidden.txt"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_shell", "args": {"command": command, "timeout_seconds": 30}},
         {"type": "text", "content": "late-output-must-not-arrive"},
@@ -257,7 +256,7 @@ async def test_stop_running_desktop_shell(desktop: DesktopBridge, unique_id: str
     await expect(chat.locator(".client-tools-waiting")).not_to_be_visible(timeout=5_000)
     await expect(chat.locator("flow-ui-task-controls button.task-run-control")).not_to_be_visible(timeout=10_000)
     answer = f"next-turn-{unique_id}"
-    await queue_responses([{"type": "text", "content": answer}])
+    await desktop.mock_llm_redis([{"type": "text", "content": answer}])
     await composer.fill("Продолжим")
     await composer.press("Enter")
     await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
@@ -279,7 +278,7 @@ async def test_desktop_cancel_turn_interrupts_wave(desktop: DesktopBridge, uniqu
     диалог продолжает отвечать.
     """
     followup_answer = f"after-cancel-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-1.txt", "content": "1"}},
         {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-2.txt", "content": "2"}},
@@ -315,7 +314,7 @@ async def test_desktop_cancel_turn_interrupts_wave(desktop: DesktopBridge, uniqu
     assert not (desktop.workspace / "wave-3.txt").exists(), "зомби-волна дошла до wave-3"
     # Инвариант 3: диалог не заклинен — следующее сообщение получает ответ. Re-queue после
     # доказанного зомби-окна: остаток FIFO заменяется, follow-up не наследует хвост волны.
-    await queue_responses([{"type": "text", "content": followup_answer}])
+    await desktop.mock_llm_redis([{"type": "text", "content": followup_answer}])
     await composer.fill("ты ещё здесь?")
     await composer.press("Enter")
     await assert_turn_completes(desktop.page, chat, followup_answer, timeout_seconds=90)
@@ -332,7 +331,7 @@ async def test_desktop_reload_during_wave_keeps_state(desktop: DesktopBridge, un
     финальный ответ — история durable, а не привязана к lifetime страницы.
     """
     final_answer = f"reload-final-{unique_id}"
-    await queue_responses([
+    await desktop.mock_llm_redis([
         WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "durable.txt", "content": "durable"}},
         {"type": "text", "content": final_answer},
@@ -361,7 +360,7 @@ async def test_desktop_selects_previous_chat(desktop: DesktopBridge, unique_id: 
     """Новый чат отделён от старого. Выбор из каталога переживает перезапуск окна."""
     question = f"Первый диалог {unique_id}"
     answer = f"Ответ {unique_id}"
-    await queue_responses([{"type": "text", "content": answer}])
+    await desktop.mock_llm_redis([{"type": "text", "content": answer}])
     shell, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill(question)
     await composer.press("Enter")
@@ -391,7 +390,7 @@ async def test_desktop_compare_documents_draft(
 ) -> None:
     """Два документа без выбора рабочей папки. Подсказка оставляет время уточнить запрос."""
     answer = f"Проверка сроков {unique_id}"
-    await queue_responses([{"type": "text", "content": answer}])
+    await desktop.mock_llm_redis([{"type": "text", "content": answer}])
     shell = await open_companion(desktop.page, desktop)
     await shell.locator("button.cta").click()
     chat = shell.locator("platform-flow-ui").first

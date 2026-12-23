@@ -7,6 +7,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     GREEN_GARDEN_BRANCH,
@@ -31,7 +32,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_node_editor,
     flows_open_raw_json_modal,
     flows_publish_editor,
-    flows_seed_mock_llm,
     flows_select_branch_tab,
     flows_set_selected_llm_prompt,
 )
@@ -537,6 +537,7 @@ async def test_flows_voice_and_limits(
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
 async def test_flows_chat_settings_for_customers(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -615,7 +616,7 @@ async def test_flows_chat_settings_for_customers(
     await flows_open_chat_page(page, flows_ui, flow_id)
     chat = page.locator("flows-chat-page platform-flow-ui").first
     await expect(chat).to_be_visible(timeout=30_000)
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {
                 "type": "tool_call",

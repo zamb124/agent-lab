@@ -44,6 +44,8 @@ def exchange(name, /, *args, **kwargs):
     message = {"name": name, "args": args, "kwargs": kwargs, "state": state}
     print(json.dumps(message, ensure_ascii=False, allow_nan=False), file=calls, flush=True)
     reply = json.loads(replies.readline())
+    if reply["status"] == "invalid_arguments":
+        raise ValueError(reply["detail"])
     if reply["state"] is not None:
         state.clear()
         state.update(reply["state"])

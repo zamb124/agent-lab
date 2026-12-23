@@ -506,7 +506,8 @@ impl crate::node::Channel for Dispatch<'_> {
         } else {
             self.gateway
                 .call(self.engine, self.ctx, call, crate::gateway::Origin::Sdk)
-                .await?
+                .await
+                .or_else(crate::gateway::guest_error)?
         };
         if let Some(items) = reply.get("platform_effects") {
             self.effects

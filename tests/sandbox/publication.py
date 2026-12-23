@@ -10,6 +10,8 @@ from core.capabilities import (
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CodeExecutionRequest,
+    CodeExecutionResponse,
+    CodeSandboxPolicy,
     CodeValidationRequest,
     CodeValidationResponse,
     execution_token_exp,
@@ -83,22 +85,36 @@ class SandboxSdk:
 
     def source(
         self, language: CapabilityLanguage, code: str, actor: SandboxActor, *,
-        debug: bool = False, entrypoint: str | None = None, seconds: int = 90,
+        debug: bool = False, entrypoint: str | None = None, policy: CodeSandboxPolicy | None = None,
     ) -> CodeValidationRequest:
+        sandbox = policy or function_sandbox_policy(90)
         return CodeValidationRequest(
             kind="node", language=language, code=code, context=actor.context(),
             debug=debug, entrypoint=entrypoint, capability_manifest=self.manifest,
-            wall_time_limit_seconds=seconds, sandbox=function_sandbox_policy(seconds),
+            wall_time_limit_seconds=sandbox.limits.wall_time_limit_seconds, sandbox=sandbox,
         )
 
     async def publish(
         self, language: CapabilityLanguage, code: str, actor: SandboxActor, *,
-        debug: bool = False, entrypoint: str | None = None, seconds: int = 90, timeout: int = 245,
+        debug: bool = False, entrypoint: str | None = None, policy: CodeSandboxPolicy | None = None, timeout: int = 245,
     ) -> CodeValidationResponse:
-        request = self.source(language, code, actor, debug=debug, entrypoint=entrypoint, seconds=seconds)
+        request = self.source(language, code, actor, debug=debug, entrypoint=entrypoint, policy=policy)
         result = await self.client.validate(request, timeout=timeout)
         assert result.valid and result.program_id, result.error
         return result
+
+    async def run(
+        self, language: CapabilityLanguage, code: str, *, actor: SandboxActor,
+        args: JsonObject | None = None, state: JsonObject | None = None, entrypoint: str | None = None,
+        policy: CodeSandboxPolicy | None = None, timeout: float = 120,
+    ) -> CodeExecutionResponse:
+        """Use a fresh execution grant after the potentially long build."""
+        sandbox = policy or function_sandbox_policy(60)
+        publication = await self.publish(language, code, actor, entrypoint=entrypoint, policy=sandbox, timeout=250)
+        request = publication.invocation(
+            args=args or {}, state=state or {}, context=actor.context(), timeout_seconds=sandbox.limits.wall_time_limit_seconds,
+        )
+        return await self.client.execute(request, timeout=timeout)
 
 
 def context_from_claims(

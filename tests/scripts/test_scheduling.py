@@ -463,3 +463,32 @@ def test_slow_calls_do_not_share_the_same_lookahead() -> None:
     assert spread_calls(items, {}) == items
     assert spread_calls(items, durations) == list("cadebf")
     assert spread_calls(list("bcd"), durations) == list("cdb")
+
+
+def test_idle_worker_rejoins_when_publisher_is_second_in_peer_queue(tmp_path: Path) -> None:
+    """One ordinary test before publication must not strand all consumers on the publisher."""
+    probe = tmp_path / "test_lookahead.py"
+    _ = probe.write_text("""from pathlib import Path
+
+import pytest
+from scripts.testing.resources import startup
+
+root = Path(__file__).parent
+
+def test_first():
+    pass
+
+@pytest.fixture(scope="session")
+def networkle_companies_initialized():
+    with startup(root, "networkle-companies", join=True):
+        pass
+
+@pytest.mark.parametrize("case", range(4))
+def test_read(case, networkle_companies_initialized, worker_id):
+    (root / f"reader-{case}").write_text(worker_id)
+
+def test_spare():
+    pass
+""")
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=2)
+    assert len({(tmp_path / f"reader-{i}").read_text() for i in range(4)}) == 2

@@ -37,6 +37,7 @@ spec:
           command: {{ $worker.command | toJson }}
           env:
             {{- if eq $name "flows-worker" }}
+            {{- include "agentlab.routerModelEnv" $ | nindent 12 }}
             - name: DATABASE__POOL_MAX_CONNECTIONS
               value: "20"
             {{- end }}

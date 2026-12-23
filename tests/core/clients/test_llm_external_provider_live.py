@@ -8,7 +8,7 @@ stale model catalogs, unsupported smoke models, or broken chat completions.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from decimal import Decimal
 
@@ -37,12 +37,12 @@ from tests.core.clients.live_llm_provider_helpers import (
     LIVE_LLM_PROVIDERS,
     SMOKE_MAX_TOKENS,
     LiveCatalog,
+    LiveRouterChat,
     catalog_id_candidates_for_runtime_model,
     classify_http_status_error,
     configured_provider,
     live_catalog,
     live_chat_smoke_prompt,
-    live_router_chat,
     live_smoke_model_candidates,
     skip_provider_content_filter,
     skip_provider_rate_limit,
@@ -120,17 +120,18 @@ async def test_live_provider_catalog_records_normalize_algorithm(
 
 @pytest.mark.parametrize("provider", LIVE_LLM_PROVIDERS)
 async def test_live_provider_chat_completion_smoke(
-    provider: str, system_user_id: str, discover_live_catalog: LiveCatalog,
+    provider: str, live_router_chat: LiveRouterChat, discover_live_catalog: LiveCatalog,
 ) -> None:
     _ = configured_provider(provider)
     prompt = live_chat_smoke_prompt(EXPECTED_CHAT_MARKER)
-    candidate_models = await live_smoke_model_candidates(provider, discover_live_catalog)
+    records = await discover_live_catalog(provider)
+    candidate_models = await live_smoke_model_candidates(provider, discover_live_catalog, records=records)
     last_rate_limit: httpx2.HTTPStatusError | None = None
     last_unavailable: httpx2.HTTPStatusError | None = None
 
     for model in candidate_models:
         try:
-            result = await live_router_chat(provider, model, prompt, system_user_id, SMOKE_MAX_TOKENS)
+            result = await live_router_chat(provider, model, prompt, records, SMOKE_MAX_TOKENS)
         except httpx2.HTTPStatusError as exc:
             error_class = classify_http_status_error(provider, exc)
             if error_class == AIProviderErrorClass.RATE_LIMITED:
@@ -195,7 +196,7 @@ async def test_live_embedding_provider_probe_dimension_and_storage_policy(provid
 
 
 @asynccontextmanager
-async def _model_requests(system_user_id: str, authz_service: AuthzService) -> AsyncIterator[Company]:
+async def _model_requests(system_user_id: str, authz_service: AuthzService) -> AsyncGenerator[Company]:
     company = await Company.get((await admission(system_user_id)).company_id)
     user = await User.get(system_user_id)
     assert company and user
@@ -207,7 +208,7 @@ async def _model_requests(system_user_id: str, authz_service: AuthzService) -> A
         reset_context(token)
 
 
-async def test_live_openrouter_rerank_catalog_and_request_work(system_user_id, authz_service) -> None:
+async def test_live_openrouter_rerank_catalog_and_request_work(system_user_id: str, authz_service: AuthzService) -> None:
     cfg = configured_provider("openrouter")
     service = make_test_llm_models_service()
 
@@ -227,7 +228,7 @@ async def test_live_openrouter_rerank_catalog_and_request_work(system_user_id, a
     async with _model_requests(system_user_id, authz_service) as company:
         for record in rerank_records:
             company.metadata[METADATA_KEY] = {"rerank": {"provider": "openrouter", "model": record.model_id}}
-            await Company.set(company)
+            _ = await Company.set(company)
             response = await invoke(
                 "rerank", {"model": record.model_id, "query": "capital of France",
                            "passages": ["Paris is the capital of France.", "Berlin is the capital of Germany."]},
@@ -236,8 +237,8 @@ async def test_live_openrouter_rerank_catalog_and_request_work(system_user_id, a
             last_status = response.status_code
             if response.status_code != 200:
                 continue
-            scores = response.json()["scores"]
-            assert len(scores) == 2 and scores[0] > scores[1]
+            relevant, unrelated = RerankResponseBody.model_validate_json(response.content).scores
+            assert relevant > unrelated
             return
 
     pytest.fail(f"openrouter: ни одна catalog rerank-модель не выполнила запрос; last_status={last_status}")

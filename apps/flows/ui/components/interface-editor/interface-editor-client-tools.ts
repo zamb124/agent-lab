@@ -1,4 +1,4 @@
-import { randomUuid } from '@platform/lib/a2a/a2a-codec.js';
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { blockCatalog, catalogEntry, findPage, type EditorHistory } from '../../_helpers/interface-editor-domain.js';

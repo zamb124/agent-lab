@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
@@ -17,7 +18,18 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, Page, ViewportSize, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from core.utils.time import format_instant, utcnow
 from tests.ui.harness import AppUI, ui_click_and_wait_bus_op, ui_wait_ws_open
+
+
+def stock_expiration_at(days: int) -> str:
+    """Момент истечения партии для StockLot и поля datetime."""
+    return format_instant(utcnow() + timedelta(days=days))
+
+
+def stock_expiration_date(days: int) -> str:
+    """Календарная дата на этикетке для сканирования на ТСД."""
+    return (utcnow().date() + timedelta(days=days)).isoformat()
 
 
 async def stock_e2e_op(

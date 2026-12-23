@@ -10,6 +10,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     GREEN_GARDEN_SUPPORT_QUEUE,
@@ -21,7 +22,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_durable_history_modal,
     flows_open_editor,
     flows_open_node_editor,
-    flows_seed_mock_llm,
 )
 from tests.ui.e2e.hitl_e2e_bridge import (
     EXAMPLE_REACT_ID,
@@ -198,6 +198,7 @@ async def test_flows_escalate_to_operator(
 @pytest.mark.timeout(240)
 @pytest.mark.sandbox_vm
 async def test_flows_agent_decides_to_escalate(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -206,7 +207,7 @@ async def test_flows_agent_decides_to_escalate(
     taskiq_worker,
 ) -> None:
     _ = hitl_demo_ready, flows_service, taskiq_worker
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {
                 "type": "tool_call",
@@ -459,6 +460,7 @@ async def test_flows_customer_waits_for_operator(
 @pytest.mark.e2e
 @pytest.mark.timeout(240)
 async def test_flows_agent_logs_background_task(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     worktracker_ui: AppUI,
@@ -478,7 +480,7 @@ async def test_flows_agent_logs_background_task(
         auth_token_system,
         flows_background_task_payload(flow_id, name=GREEN_GARDEN_AGENT_NAME),
     )
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {
                 "type": "tool_call",

@@ -61,6 +61,7 @@ class TestFastTrackSkill:
         ("complaint", "complaint"),
         ("какой график работы?", "general"),
     ])
+    @pytest.mark.sandbox_vm
     async def test_route_order_complaint_general(
         self, app, mock_llm_with_queue, input_text, expected_route,
     di):
@@ -79,12 +80,13 @@ class TestFastTrackSkill:
 
         assert result.get("route") == expected_route
         assert result.get("processed") is None, "formatter не должен выполняться"
-        response = result.get("response", "")
+        response = (result.response or "")
         assert "[ORDER]" not in response
         assert "[COMPLAINT]" not in response
         assert "[GENERAL]" not in response
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_route_greeting_in_fast_track(self, app, di):
         """fast_track: greeting -> greeting_node -> formatter (полное покрытие маршрутов)."""
         agent = await di.flow_factory.get_flow("example_graph", branch_id="fast_track", tool_registry=di.tool_registry)
@@ -99,7 +101,7 @@ class TestFastTrackSkill:
 
         assert result.get("route") == "greeting"
         assert result.get("processed") is True
-        assert "GREETING" in (result.get("response") or "")
+        assert "GREETING" in (result.response or "")
 
 
 class TestOrdersOnlySkill:
@@ -125,62 +127,24 @@ class TestOrdersOnlySkill:
         assert "formatter" in flow.nodes
 
     @pytest.mark.asyncio
-    async def test_order_route_goes_to_order_processor(self, app, mock_llm_with_queue, di):
-        """Заказ идет в order_processor -> formatter."""
-        mock_llm_with_queue(["Ваш заказ обработан"])
-
+    @pytest.mark.parametrize(("content", "answer", "expected", "prefix"), [
+        ("оформить заказ", "Ваш заказ обработан", "order", "[ORDER]"),
+        ("хочу подать жалобу", "Для жалоб обратитесь в службу поддержки", "general", "[GENERAL]"),
+        ("какой график работы?", "Мы работаем с 9 до 18", "general", "[GENERAL]"),
+    ], ids=["order", "complaint", "general"])
+    @pytest.mark.sandbox_vm
+    async def test_processor_selection(
+        self, app, mock_llm_with_queue, di, content: str, answer: str, expected: str, prefix: str,
+    ):
+        mock_llm_with_queue([answer])
         flow = await di.flow_factory.get_flow("example_graph", branch_id="orders_only", tool_registry=di.tool_registry)
-
         state = workflow_state(
-            flow_id="example_graph",
-            user_id=require_context().user.user_id,
-            branch_id="orders_only",
-            content="оформить заказ",
+            flow_id="example_graph", user_id=require_context().user.user_id, branch_id="orders_only", content=content,
         )
         result = await run_flow(di=di, flow=flow, state=state)
-
-        assert result.get("route") == "order"
+        assert result.get("route") == expected
         assert result.get("processed") is True
-        assert "[ORDER]" in result.get("response", "")
-
-    @pytest.mark.asyncio
-    async def test_complaint_goes_to_general_processor(self, app, mock_llm_with_queue, di):
-        """Жалоба идет в general_processor (не complaint_processor)."""
-        mock_llm_with_queue(["Для жалоб обратитесь в службу поддержки"])
-
-        flow = await di.flow_factory.get_flow("example_graph", branch_id="orders_only", tool_registry=di.tool_registry)
-
-        state = workflow_state(
-            flow_id="example_graph",
-            user_id=require_context().user.user_id,
-            branch_id="orders_only",
-            content="хочу подать жалобу",
-        )
-        result = await run_flow(di=di, flow=flow, state=state)
-
-        # С orders_only classifier направляет все кроме заказов в general
-        assert result.get("route") == "general"
-        assert result.get("processed") is True
-        assert "[GENERAL]" in result.get("response", "")
-
-    @pytest.mark.asyncio
-    async def test_general_goes_to_general_processor(self, app, mock_llm_with_queue, di):
-        """Общий запрос идет в general_processor -> formatter."""
-        mock_llm_with_queue(["Мы работаем с 9 до 18"])
-
-        flow = await di.flow_factory.get_flow("example_graph", branch_id="orders_only", tool_registry=di.tool_registry)
-
-        state = workflow_state(
-            flow_id="example_graph",
-            user_id=require_context().user.user_id,
-            branch_id="orders_only",
-            content="какой график работы?",
-        )
-        result = await run_flow(di=di, flow=flow, state=state)
-
-        assert result.get("route") == "general"
-        assert result.get("processed") is True
-        assert "[GENERAL]" in result.get("response", "")
+        assert prefix in (result.response or "")
 
 
 class TestCodeNodesSkill:
@@ -192,6 +156,7 @@ class TestCodeNodesSkill:
         assert example_graph is not None
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_classifier_routes_correctly(self, app, mock_llm_with_queue, di):
         """Classifier работает по базовой логике."""
         mock_llm_with_queue(["Mock response"])
@@ -212,6 +177,7 @@ class TestCodeNodesSkill:
         assert result.get("route") == "general"
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_formatter_adds_prefix(self, app, mock_llm_with_queue, di):
         """Formatter добавляет префикс маршрута."""
         mock_llm_with_queue(["Mock response от LLM"])
@@ -224,7 +190,7 @@ class TestCodeNodesSkill:
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Formatter добавляет [ROUTE] префикс
-        assert "[GENERAL]" in result.get("response", "")
+        assert "[GENERAL]" in (result.response or "")
         assert result.get("processed") is True
 
 
@@ -237,6 +203,7 @@ class TestLlmNodesSkill:
         assert example_graph is not None
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_order_processor_executes(self, app, mock_llm_with_queue, di):
         """Order processor выполняется и возвращает ответ."""
         mock_llm_with_queue(["Заказ обработан успешно"])
@@ -249,10 +216,11 @@ class TestLlmNodesSkill:
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "order"
-        assert "[ORDER]" in result.get("response", "")
+        assert "[ORDER]" in (result.response or "")
         assert result.get("processed") is True
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_complaint_processor_executes(self, app, mock_llm_with_queue, di):
         """Complaint processor выполняется и возвращает ответ."""
         mock_llm_with_queue(["Жалоба зарегистрирована"])
@@ -265,10 +233,11 @@ class TestLlmNodesSkill:
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "complaint"
-        assert "[COMPLAINT]" in result.get("response", "")
+        assert "[COMPLAINT]" in (result.response or "")
         assert result.get("processed") is True
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_general_processor_executes(self, app, mock_llm_with_queue, di):
         """General processor выполняется и возвращает ответ."""
         mock_llm_with_queue(["Общий ответ"])
@@ -281,7 +250,7 @@ class TestLlmNodesSkill:
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "general"
-        assert "[GENERAL]" in result.get("response", "")
+        assert "[GENERAL]" in (result.response or "")
         assert result.get("processed") is True
 
 
@@ -299,6 +268,7 @@ class TestLlmGraphSkill:
         ("жалоба", "complaint", "[COMPLAINT]"),
         ("вопрос", "general", "[GENERAL]"),
     ])
+    @pytest.mark.sandbox_vm
     async def test_all_routes_execute_correctly(
         self, app, mock_llm_with_queue, input_text, expected_route, expected_prefix,
     di):
@@ -313,7 +283,7 @@ class TestLlmGraphSkill:
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == expected_route
-        assert expected_prefix in result.get("response", "")
+        assert expected_prefix in (result.response or "")
         assert result.get("processed") is True
 
 
@@ -326,6 +296,7 @@ class TestRouteOrderSkill:
         assert example_graph is not None
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_order_route_executes(self, app, mock_llm_with_queue, di):
         """Order route выполняется корректно."""
         mock_llm_with_queue(["Заказ обработан"])
@@ -338,10 +309,11 @@ class TestRouteOrderSkill:
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "order"
-        assert "[ORDER]" in result.get("response", "")
+        assert "[ORDER]" in (result.response or "")
         assert result.get("processed") is True
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_complaint_still_routes_to_complaint(self, app, mock_llm_with_queue, di):
         """Жалоба идет в complaint (mock не переопределяет classifier)."""
         mock_llm_with_queue(["Жалоба обработана"])
@@ -355,7 +327,7 @@ class TestRouteOrderSkill:
 
         # Базовый classifier определяет route по содержимому
         assert result.get("route") == "complaint"
-        assert "[COMPLAINT]" in result.get("response", "")
+        assert "[COMPLAINT]" in (result.response or "")
         assert result.get("processed") is True
 
 
@@ -368,6 +340,7 @@ class TestRouteComplaintSkill:
         assert example_graph is not None
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_complaint_route_executes(self, app, mock_llm_with_queue, di):
         """Complaint route выполняется корректно."""
         mock_llm_with_queue(["Жалоба зарегистрирована"])
@@ -380,10 +353,11 @@ class TestRouteComplaintSkill:
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "complaint"
-        assert "[COMPLAINT]" in result.get("response", "")
+        assert "[COMPLAINT]" in (result.response or "")
         assert result.get("processed") is True
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_order_still_routes_to_order(self, app, mock_llm_with_queue, di):
         """Заказ идет в order (mock не переопределяет classifier)."""
         mock_llm_with_queue(["Заказ обработан"])
@@ -397,7 +371,7 @@ class TestRouteComplaintSkill:
 
         # Базовый classifier определяет route по содержимому
         assert result.get("route") == "order"
-        assert "[ORDER]" in result.get("response", "")
+        assert "[ORDER]" in (result.response or "")
         assert result.get("processed") is True
 
 
@@ -410,6 +384,7 @@ class TestFullGraphSkill:
         assert example_graph is not None
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_full_graph_execution(self, app, mock_llm_with_queue, di):
         """Граф выполняется полностью."""
         mock_llm_with_queue(["Полный ответ"])
@@ -424,22 +399,22 @@ class TestFullGraphSkill:
         # Базовый classifier определяет route
         assert result.get("route") == "general"
         assert result.get("processed") is True
-        assert "[GENERAL]" in result.get("response", "")
+        assert "[GENERAL]" in (result.response or "")
 
     @pytest.mark.asyncio
-    async def test_all_routes_work(self, app, mock_llm_with_queue, di):
+    @pytest.mark.parametrize("content, expected_route", [("заказ", "order"), ("жалоба", "complaint"), ("вопрос", "general")])
+    @pytest.mark.sandbox_vm
+    async def test_all_routes_work(self, app, mock_llm_with_queue, di, content, expected_route):
         """Все маршруты работают в этом skill."""
         mock_llm_with_queue(["Response"])
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
-        for content, expected_route in [("заказ", "order"), ("жалоба", "complaint"), ("вопрос", "general")]:
-            state = workflow_state(
-                flow_id="example_graph", user_id=require_context().user.user_id, content=content
-            )
-            result = await run_flow(di=di, flow=flow, state=state)
-            assert result.get("route") == expected_route
-            assert result.get("processed") is True
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content=content
+        )
+        result = await run_flow(di=di, flow=flow, state=state)
+        assert result.get("route") == expected_route
+        assert result.get("processed") is True
 
 
 class TestDefaultSkill:
@@ -473,6 +448,7 @@ class TestDefaultSkill:
         pytest.param("cat", "cat", marks=pytest.mark.network),
         pytest.param("кошка", "cat", marks=pytest.mark.network),
     ])
+    @pytest.mark.sandbox_vm
     async def test_all_routes_work(self, app, mock_llm_with_queue, input_text, expected_route, di):
         """Все маршруты работают корректно."""
         mock_llm_with_queue(["Mock response"])
@@ -489,6 +465,7 @@ class TestDefaultSkill:
         assert result.get("processed") is True
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_greeting_route_with_variables(self, app, di):
         """Маршрут greeting использует переменные."""
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
@@ -499,10 +476,11 @@ class TestDefaultSkill:
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "greeting"
-        response = result.get("response", "")
+        response = (result.response or "")
         assert "Welcome to Sales" in response or "Hello" in response or "GREETING" in response or "Привет" in response
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_order_route_calculates_total(self, app, mock_llm_with_queue, di):
         """Маршрут order вычисляет order_total через calculator."""
         mock_llm_with_queue(["Заказ обработан"])
@@ -517,7 +495,7 @@ class TestDefaultSkill:
         assert result.get("route") == "order"
         # order_processor обрабатывает заказ и formatter добавляет префикс [ORDER]
         # Проверяем что response содержит ORDER или что был выполнен order_processor
-        response = str(result.get("response", ""))
+        response = result.response or ""
         assert "ORDER" in response.upper() or "заказ" in response.lower()
 
 
@@ -525,6 +503,7 @@ class TestSkillStatePreservation:
     """Тесты сохранения state при переходе между нодами."""
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_custom_fields_preserved_fast_track(self, app, mock_llm_with_queue, di):
         """Custom поля сохраняются в fast_track skill."""
         mock_llm_with_queue(["Response"])
@@ -544,6 +523,7 @@ class TestSkillStatePreservation:
         assert result.get("user_data") == {"name": "Test User"}
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_custom_fields_preserved_orders_only(self, app, mock_llm_with_queue, di):
         """Custom поля сохраняются в orders_only skill."""
         mock_llm_with_queue(["Response"])
@@ -562,30 +542,30 @@ class TestSkillStatePreservation:
         assert result.get("processed") is True
 
     @pytest.mark.asyncio
-    async def test_variables_available_in_all_skills(self, app, mock_llm_with_queue, di):
+    @pytest.mark.parametrize("branch_id", ["fast_track", "orders_only"])
+    @pytest.mark.sandbox_vm
+    async def test_variables_available_in_all_skills(self, app, mock_llm_with_queue, di, branch_id):
         """Переменные доступны во всех skills."""
         mock_llm_with_queue(["Response"])
+        flow = await di.flow_factory.get_flow("example_graph", branch_id=branch_id, tool_registry=di.tool_registry)
 
+        state = workflow_state(
+            flow_id="example_graph",
+            user_id=require_context().user.user_id,
+            branch_id=branch_id,
+            content="заказ",
+        )
+        result = await run_flow(di=di, flow=flow, state=state)
 
-        for branch_id in ["fast_track", "orders_only"]:
-            flow = await di.flow_factory.get_flow("example_graph", branch_id=branch_id, tool_registry=di.tool_registry)
-
-            state = workflow_state(
-                flow_id="example_graph",
-                user_id=require_context().user.user_id,
-                branch_id=branch_id,
-                content="заказ",
-            )
-            result = await run_flow(di=di, flow=flow, state=state)
-
-            assert "variables" in result, f"Variables отсутствуют в skill {branch_id}"
-            assert "order_prefix" in result["variables"], f"order_prefix отсутствует в skill {branch_id}"
+        assert "variables" in result, f"Variables отсутствуют в skill {branch_id}"
+        assert "order_prefix" in result.variables, f"order_prefix отсутствует в skill {branch_id}"
 
 
 class TestSkillEdgeCases:
     """Тесты граничных случаев для skills."""
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_empty_content_default_skill(self, app, mock_llm_with_queue, di):
         """Пустой content обрабатывается корректно."""
         mock_llm_with_queue(["Response для пустого запроса"])
@@ -609,6 +589,7 @@ class TestSkillEdgeCases:
             )
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_interrupt_handling_with_skill(self, app, mock_llm_with_queue, di):
         """Interrupt обрабатывается корректно с любым skill."""
         mock_llm_with_queue([

@@ -10,6 +10,7 @@ from playwright.async_api import Page, Route, expect
 
 from core.a2a.client_tools import CLIENT_TOOL_RESULTS_MEDIA_TYPE
 from core.types import parse_json_object, require_json_array, require_json_object
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     FLOW_UI_COMPOSER_SELECTOR,
     INTERFACE_PAGE_TAB_SELECTOR,
@@ -20,7 +21,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_graph_payload,
     flows_interface_canvas_block,
     flows_open_interface_editor_workspace,
-    flows_seed_mock_llm,
     flows_switch_editor_workspace,
 )
 from tests.ui.harness import AppUI
@@ -104,6 +104,7 @@ async def test_flow_ui_interface_editor_opens_with_canvas_and_problems(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_lara_reviews_interface_changes_in_the_shared_drawer(
+    mock_llm_redis: SeedMockLLM,
     flows_ui: AppUI, ui_page_system: Page,
     auth_token_system: str, unique_id: str,
 ) -> None:
@@ -127,7 +128,7 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
             item = require_json_object(require_json_array(data["results"])[0])
             output = parse_json_object(str(item["output"]))
             if "revision" in output:
-                await flows_seed_mock_llm([
+                await mock_llm_redis([
                     {"type": "tool_call", "tool": "flows_editor_propose_interface", "args": {
                         **target, "revision": output["revision"], "changes_json": json.dumps(changes),
                     }},
@@ -141,7 +142,7 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
         await expect(page.locator("flows-interface-add-panel")).to_be_visible()
         await page.locator("flows-editor-header").get_by_role("button", name=re.compile(r"\bLara\b")).click()
         _ = await page.route("**/api/v1/lara", seed_next_model_turn)
-        await flows_seed_mock_llm([
+        await mock_llm_redis([
             {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "flows-platform"}},
             {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "flows-editor"}},
             {"type": "tool_call", "tool": "flows_editor_read_interface", "args": {

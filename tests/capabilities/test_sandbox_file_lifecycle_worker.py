@@ -10,85 +10,33 @@ from httpx2 import AsyncClient, Response
 from pydantic import BaseModel, ConfigDict
 
 from core.capabilities import (
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
     CapabilityLanguage,
-    CapabilityManifest,
     CodeExecutionResponse,
-    CodeValidationRequest,
-    execution_token_exp,
-    issue_execution_token,
-    locked_down_code_sandbox_policy,
 )
-from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.files.reader.models import DEFAULT_VIRTUAL_PAGE_SIZE
 from core.types import JsonObject, JsonValue, model_json_object, require_json_object
-from core.utils.tokens import get_token_service
+from tests.fixtures.auth import Principal
 from tests.fixtures.json_fields import required_string
 from tests.flows._flow_ui_session import a2a_send, text_message
-from tests.sandbox.publication import publish_function
+from tests.sandbox.publication import SandboxActor, SandboxSdk
 
 pytestmark = pytest.mark.timeout(300)
 
 
-async def _runner_request(
-    *,
-    language: CapabilityLanguage,
-    code: str,
-    company_id: str,
-    user_id: str,
-    manifest: CapabilityManifest,
-    args: JsonObject,
-) -> dict[str, object]:
-    claims = CapabilityExecutionTokenClaims(
-        company_id=company_id,
-        user_id=user_id,
-        flow_id="file-lifecycle",
-        branch_id="main",
-        session_id="file-lifecycle:ctx",
-        task_id="file-lifecycle-task",
-        context_id="ctx",
-        channel="a2a",
-        exp=execution_token_exp(300),
-    )
-    context = CapabilityExecutionContext(
-        execution_token=issue_execution_token(claims),
-        company_id=company_id,
-        user_id=user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-    )
-    source = CodeValidationRequest(
-        kind="node",
-        language=language,
-        code=code,
-        wall_time_limit_seconds=60,
-        sandbox=locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=60,
-            cpu_time_limit_seconds=15,
-            memory_limit_mb=512,
-            filesystem_limit_mb=64,
-            stdout_stderr_limit_bytes=1_048_576,
-        ),
-        context=context,
-        capability_manifest=manifest,
-    )
-    request = await publish_function(source, args=args, state={})
-    return request.model_dump(mode="json")
+@pytest.fixture
+def foreign_actor(auth_token_company2: str, unique_id: str) -> SandboxActor:
+    session = Principal(auth_token_company2)
+    assert session.company_id == "company2"
+    return SandboxActor(session.user_id, unique_id, company_id=session.company_id)
 
 
 @pytest.mark.asyncio
 async def test_worker_mixed_graph_file_create_replace_and_company_denial(
-    sdk_manifest: CapabilityManifest,
+    sdk: SandboxSdk,
     flows_service: None,
-    sandbox_services: dict[str, str],
     auth_headers_system: dict[str, str],
-    auth_token_company2: str,
-    system_user_id: str,
+    foreign_actor: SandboxActor,
+    sdk_actor: SandboxActor,
     unique_id: str,
 ) -> None:
     _ = flows_service
@@ -194,8 +142,6 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
     assert required_string(state, "response") == "beta"
     file_id = required_string(state, "file_id")
 
-    company2 = get_token_service().validate_token(auth_token_company2)
-    assert company2 is not None
     denial_code = (
         "async def run(args, state):\n"
         "    errors = []\n"
@@ -211,21 +157,9 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         "            errors.append(str(exc))\n"
         "    return {'errors': errors}\n"
     )
-    denial_payload = await _runner_request(
-        language="python",
-        code=denial_code,
-        company_id="company2",
-        user_id=company2.user_id,
-        manifest=sdk_manifest,
-        args={"file_id": file_id},
+    denial_parsed = await sdk.run(
+        "python", denial_code, actor=foreign_actor, args={"file_id": file_id}, timeout=60,
     )
-    async with AsyncClient(timeout=60.0) as client:
-        denial = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=denial_payload,
-        )
-        _ = denial.raise_for_status()
-    denial_parsed = _execution(denial)
     assert denial_parsed.status == "completed", denial_parsed.error
     if not isinstance(denial_parsed.result, dict):
         raise AssertionError("denial result must be an object")
@@ -237,7 +171,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         lowered = message.lower()
         assert "company" in lowered or "denied" in lowered or "forbidden" in lowered
 
-    owner_delete = await _runner_request(
+    deleted_parsed = await sdk.run(
         language="csharp",
         code=(
             "using System.Collections.Generic;\n"
@@ -247,18 +181,9 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
             "    return await files.Delete(new Dictionary<string, object?> { [\"file_id\"] = args[\"file_id\"] });\n"
             "}\n"
         ),
-        company_id="system",
-        user_id=system_user_id,
-        manifest=sdk_manifest,
+        actor=sdk_actor,
         args={"file_id": file_id},
     )
-    async with AsyncClient(timeout=120.0) as client:
-        deleted = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=owner_delete,
-        )
-    _ = deleted.raise_for_status()
-    deleted_parsed = _execution(deleted)
     assert deleted_parsed.status == "completed", deleted_parsed.error
     if not isinstance(deleted_parsed.result, dict):
         raise AssertionError("delete result must be an object")
@@ -412,42 +337,19 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("language", tuple(_EDIT_CODES))
 async def test_files_edit_ambiguous_and_replace_all_on_every_runner(
-    sdk_manifest: CapabilityManifest,
-    sandbox_services: dict[str, str],
+    sdk: SandboxSdk, sdk_actor: SandboxActor, language: CapabilityLanguage,
 ) -> None:
-
-    async def run_language(language: CapabilityLanguage, code: str) -> JsonObject:
-        payload = await _runner_request(
-            language=language,
-            code=code,
-            company_id="system",
-            user_id="test_user",
-            manifest=sdk_manifest,
-            args={},
-        )
-        async with AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-                json=payload,
-            )
-            _ = response.raise_for_status()
-        parsed = _execution(response)
-        assert parsed.status == "completed", (language, parsed.error)
-        if not isinstance(parsed.result, dict):
-            raise AssertionError("result must be an object")
-        return require_json_object(parsed.result, "result")
-
-    languages: tuple[CapabilityLanguage, ...] = ("python", "javascript", "go", "csharp")
-    for language in languages:
-        result = await run_language(language, _EDIT_CODES[language])
-        assert "matched" in required_string(result, "ambiguous")
-        replacements = result["replacements"]
-        if isinstance(replacements, bool) or not isinstance(replacements, int):
-            raise AssertionError("replacements must be an int")
-        assert replacements == 2
-        assert base64.b64decode(required_string(result, "body")) == b"beta beta"
-
+    parsed = await sdk.run(language, _EDIT_CODES[language], actor=sdk_actor, args={})
+    assert parsed.status == "completed", (language, parsed.error)
+    result = _completed_result_from(parsed)
+    assert "matched" in required_string(result, "ambiguous")
+    replacements = result["replacements"]
+    if isinstance(replacements, bool) or not isinstance(replacements, int):
+        raise AssertionError("replacements must be an int")
+    assert replacements == 2
+    assert base64.b64decode(required_string(result, "body")) == b"beta beta"
 
 
 class _HttpObject(BaseModel):
@@ -476,10 +378,6 @@ def _string_list(value: JsonValue) -> list[str]:
     return items
 
 
-def _execution(response: Response) -> CodeExecutionResponse:
-    return CodeExecutionResponse.model_validate(response.json())
-
-
 def _denial_message(parsed: CodeExecutionResponse) -> str:
     assert parsed.status == "failed", parsed
     assert parsed.error is not None
@@ -489,14 +387,13 @@ def _denial_message(parsed: CodeExecutionResponse) -> str:
 @pytest.mark.asyncio
 @pytest.mark.timeout(600)
 async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_bytes(
-    sdk_manifest: CapabilityManifest,
+    sdk: SandboxSdk,
     flows_service: None,
-    sandbox_services: dict[str, str],
     auth_headers_system: dict[str, str],
     auth_headers_system_user2: dict[str, str],
     auth_headers_company2: dict[str, str],
-    auth_token_company2: str,
-    system_user_id: str,
+    foreign_actor: SandboxActor,
+    sdk_actor: SandboxActor,
     unique_id: str,
 ) -> None:
     """Смешанный граф python→typescript через flows_worker пишет файл в S3.
@@ -608,8 +505,6 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
         )
         assert foreign_download.status_code == 403, foreign_download.text
 
-    company2 = get_token_service().validate_token(auth_token_company2)
-    assert company2 is not None
     replace_code = (
         "async def run(args, state):\n"
         "    return await files.replace(file_id=args['file_id'], content='stolen', content_mode='raw')\n"
@@ -618,22 +513,12 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
         "async def run(args, state):\n"
         "    return await files.delete(file_id=args['file_id'])\n"
     )
-    async with AsyncClient(timeout=60.0) as runner:
-        for code in (replace_code, delete_code):
-            denial = await runner.post(
-                f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-                json=await _runner_request(
-                    language="python",
-                    code=code,
-                    company_id="company2",
-                    user_id=company2.user_id,
-                    manifest=sdk_manifest,
-                    args={"file_id": file_id},
-                ),
-            )
-            _ = denial.raise_for_status()
-            message = _denial_message(_execution(denial))
-            assert "company" in message or "denied" in message or "forbidden" in message
+    for code in (replace_code, delete_code):
+        denial = await sdk.run(
+            "python", code, actor=foreign_actor, args={"file_id": file_id}, timeout=60,
+        )
+        message = _denial_message(denial)
+        assert "company" in message or "denied" in message or "forbidden" in message
 
     delete_flow_id = f"file_scope_delete_{unique_id}"
     delete_flow = {
@@ -679,23 +564,10 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
         )
         assert gone.status_code == 404, gone.text
 
-    async with AsyncClient(timeout=60.0) as runner:
-        reread = await runner.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=await _runner_request(
-                language="python",
-                code=(
-                    "async def run(args, state):\n"
-                    "    return await files.get_bytes(file_id=args['file_id'])\n"
-                ),
-                company_id="system",
-                user_id=system_user_id,
-                manifest=sdk_manifest,
-                args={"file_id": file_id},
-            ),
-        )
-        _ = reread.raise_for_status()
-    reread_parsed = _execution(reread)
+    reread_parsed = await sdk.run(
+        "python", "async def run(args, state):\n    return await files.get_bytes(file_id=args['file_id'])\n",
+        actor=sdk_actor, args={"file_id": file_id}, timeout=60,
+    )
     assert reread_parsed.status == "failed", reread_parsed
     assert reread_parsed.error is not None
     assert "not found" in reread_parsed.error.message.lower()
@@ -715,11 +587,10 @@ def _listed_ids(payload: JsonObject, key: str) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_files_list_glob_grep_stay_inside_company(
-    sdk_manifest: CapabilityManifest,
-    sandbox_services: dict[str, str],
+    sdk: SandboxSdk,
     auth_headers_system: dict[str, str],
-    auth_token_company2: str,
-    system_user_id: str,
+    foreign_actor: SandboxActor,
+    sdk_actor: SandboxActor,
     unique_id: str,
 ) -> None:
     name = f"agent-search-{unique_id}.txt"
@@ -803,56 +674,30 @@ async def test_files_list_glob_grep_stay_inside_company(
     assert required_string(state, "response") == "found"
     file_id = required_string(state, "file_id")
 
-
-    async def run(
-        language: CapabilityLanguage,
-        code: str,
-        *,
-        company_id: str,
-        user_id: str,
-        args: JsonObject,
-    ) -> CodeExecutionResponse:
-        async with AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-                json=await _runner_request(
-                    language=language,
-                    code=code,
-                    company_id=company_id,
-                    user_id=user_id,
-                    manifest=sdk_manifest,
-                    args=args,
-                ),
-            )
-            _ = response.raise_for_status()
-        return _execution(response)
-
-    rejected = await run(
+    rejected = await sdk.run(
         "python",
         "async def run(args, state):\n    return await files.list(limit=0)\n",
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={},
     )
     assert rejected.status == "failed", rejected
     assert rejected.error is not None
     assert "limit" in rejected.error.message
 
-    globbed = await run(
+    globbed = await sdk.run(
         "javascript",
         """
 async function run(args, state) {
   return await files.glob({ pattern: args.pattern, limit: 20 });
 }
 """,
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={"pattern": pattern},
     )
     assert globbed.status == "completed", globbed.error
     assert file_id in _listed_ids(_completed_result_from(globbed), "items")
 
-    grepped = await run(
+    grepped = await sdk.run(
         "go",
         """
 package main
@@ -865,14 +710,13 @@ func Run(args map[string]any, state map[string]any) (any, error) {
     })
 }
 """,
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={"needle": needle, "name": name},
     )
     assert grepped.status == "completed", grepped.error
     assert file_id in _listed_ids(_completed_result_from(grepped), "matches")
 
-    listed = await run(
+    listed = await sdk.run(
         "csharp",
         """
 using System.Collections.Generic;
@@ -886,16 +730,13 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     });
 }
 """,
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={"name": name},
     )
     assert listed.status == "completed", listed.error
     assert file_id in _listed_ids(_completed_result_from(listed), "items")
 
-    company2 = get_token_service().validate_token(auth_token_company2)
-    assert company2 is not None
-    foreign = await run(
+    foreign = await sdk.run(
         "python",
         """
 async def run(args, state):
@@ -904,8 +745,7 @@ async def run(args, state):
     matches = await files.grep(pattern=args['needle'], name=args['name'], limit=20)
     return {'items': listed['items'], 'globbed': globbed['items'], 'matches': matches['matches']}
 """,
-        company_id="company2",
-        user_id=company2.user_id,
+        actor=foreign_actor,
         args={"name": name, "pattern": pattern, "needle": needle},
     )
     assert foreign.status == "completed", foreign.error
@@ -914,22 +754,20 @@ async def run(args, state):
     assert file_id not in _listed_ids(foreign_result, "globbed")
     assert file_id not in _listed_ids(foreign_result, "matches")
 
-    deleted = await run(
+    deleted = await sdk.run(
         "python",
         "async def run(args, state):\n    return await files.delete(file_id=args['file_id'])\n",
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={"file_id": file_id},
     )
     assert deleted.status == "completed", deleted.error
     deleted_result = _completed_result_from(deleted)
     assert deleted_result["deleted"] is True
 
-    missing = await run(
+    missing = await sdk.run(
         "python",
         "async def run(args, state):\n    return await files.list(name=args['name'], limit=20)\n",
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={"name": name},
     )
     assert missing.status == "completed", missing.error
@@ -1110,11 +948,10 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
 
 @pytest.mark.asyncio
 async def test_files_search_variations_on_every_language(
-    sdk_manifest: CapabilityManifest,
-    sandbox_services: dict[str, str],
+    sdk: SandboxSdk,
     auth_headers_system: dict[str, str],
-    auth_token_company2: str,
-    system_user_id: str,
+    foreign_actor: SandboxActor,
+    sdk_actor: SandboxActor,
     unique_id: str,
 ) -> None:
     stem = f"agent-vary-{unique_id}"
@@ -1243,27 +1080,10 @@ async def test_files_search_variations_on_every_language(
         "binary_file_id": binary_file_id,
     }
 
-    async def run(language: CapabilityLanguage, code: str, *, company_id: str, user_id: str, args: JsonObject) -> CodeExecutionResponse:
-        async with AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-                json=await _runner_request(
-                    language=language,
-                    code=code,
-                    company_id=company_id,
-                    user_id=user_id,
-                    manifest=sdk_manifest,
-                    args=args,
-                ),
-            )
-            _ = response.raise_for_status()
-        return _execution(response)
-
-    python_search = await run(
+    python_search = await sdk.run(
         "python",
         _SEARCH_PYTHON,
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args=search_args,
     )
     assert python_search.status == "completed", python_search.error
@@ -1278,11 +1098,10 @@ async def test_files_search_variations_on_every_language(
         ("csharp", _SEARCH_CSHARP),
     )
     for language, code in searches:
-        searched = await run(
+        searched = await sdk.run(
             language,
             code,
-            company_id="system",
-            user_id=system_user_id,
+            actor=sdk_actor,
             args=search_args,
         )
         assert searched.status == "completed", (language, searched.error)
@@ -1292,9 +1111,7 @@ async def test_files_search_variations_on_every_language(
             binary_file_id=binary_file_id,
         )
 
-    company2 = get_token_service().validate_token(auth_token_company2)
-    assert company2 is not None
-    foreign = await run(
+    foreign = await sdk.run(
         "python",
         """
 async def run(args, state):
@@ -1302,8 +1119,7 @@ async def run(args, state):
     matches = await files.grep(pattern=args["needle"], name=args["stem"], limit=20)
     return {"items": listed["items"], "matches": matches["matches"]}
 """,
-        company_id="company2",
-        user_id=company2.user_id,
+        actor=foreign_actor,
         args={"stem": stem, "needle": needle},
     )
     assert foreign.status == "completed", foreign.error
@@ -1313,7 +1129,7 @@ async def run(args, state):
     assert file_id not in _listed_ids(foreign_result, "matches")
     assert binary_file_id not in _listed_ids(foreign_result, "matches")
 
-    deleted = await run(
+    deleted = await sdk.run(
         "python",
         """
 async def run(args, state):
@@ -1321,8 +1137,7 @@ async def run(args, state):
     binary = await files.delete(file_id=args["binary_file_id"])
     return {"text": text["deleted"], "binary": binary["deleted"]}
 """,
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={"file_id": file_id, "binary_file_id": binary_file_id},
     )
     assert deleted.status == "completed", deleted.error
@@ -1341,11 +1156,10 @@ def _virtual_pages() -> str:
 
 @pytest.mark.asyncio
 async def test_files_read_walks_virtual_pages_across_languages(
-    sdk_manifest: CapabilityManifest,
-    sandbox_services: dict[str, str],
+    sdk: SandboxSdk,
     auth_headers_system: dict[str, str],
-    auth_token_company2: str,
-    system_user_id: str,
+    foreign_actor: SandboxActor,
+    sdk_actor: SandboxActor,
     unique_id: str,
 ) -> None:
     content = _virtual_pages()
@@ -1512,24 +1326,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     assert state["saw_range"] is True
     file_id = required_string(state, "file_id")
 
-
-    async def run(language: CapabilityLanguage, code: str, *, company_id: str, user_id: str, args: JsonObject) -> CodeExecutionResponse:
-        async with AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-                json=await _runner_request(
-                    language=language,
-                    code=code,
-                    company_id=company_id,
-                    user_id=user_id,
-                    manifest=sdk_manifest,
-                    args=args,
-                ),
-            )
-            _ = response.raise_for_status()
-        return _execution(response)
-
-    walked = await run(
+    walked = await sdk.run(
         "javascript",
         """
 async function run(args, state) {
@@ -1555,8 +1352,7 @@ async function run(args, state) {
   throw new Error("walk did not finish");
 }
 """,
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={"file_id": file_id},
     )
     assert walked.status == "completed", walked.error
@@ -1569,16 +1365,13 @@ async function run(args, state) {
     assert isinstance(pages, int) and not isinstance(pages, bool)
     assert pages >= 3
 
-    company2 = get_token_service().validate_token(auth_token_company2)
-    assert company2 is not None
-    foreign = await run(
+    foreign = await sdk.run(
         "python",
         """
 async def run(args, state):
     return await files.read(file_ids=[args["file_id"]], page_start=0, page_end=0, budget=100000)
 """,
-        company_id="company2",
-        user_id=company2.user_id,
+        actor=foreign_actor,
         args={"file_id": file_id},
     )
     assert foreign.status == "failed", foreign
@@ -1586,14 +1379,13 @@ async def run(args, state):
     foreign_message = foreign.error.message.lower()
     assert "company" in foreign_message or "denied" in foreign_message or "forbidden" in foreign_message
 
-    deleted = await run(
+    deleted = await sdk.run(
         "python",
         """
 async def run(args, state):
     return await files.delete(file_id=args["file_id"])
 """,
-        company_id="system",
-        user_id=system_user_id,
+        actor=sdk_actor,
         args={"file_id": file_id},
     )
     assert deleted.status == "completed", deleted.error

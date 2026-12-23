@@ -7,6 +7,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     GREEN_GARDEN_RETURNS_AGENT,
@@ -22,7 +23,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_editor,
     flows_open_node_editor,
     flows_publish_editor,
-    flows_seed_mock_llm,
     flows_set_llm_call_type,
     flows_set_selected_llm_prompt,
     flows_switch_editor_mode,
@@ -331,6 +331,7 @@ async def test_flows_add_answer_review(
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
 async def test_flows_agent_handoff(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -456,7 +457,7 @@ async def test_flows_agent_handoff(
     )
 
     child_reply_text = "Я Агент возвратов. Заказ GG-1042 найден, готовлю возврат."
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {
                 "type": "tool_call",
@@ -521,7 +522,7 @@ async def test_flows_agent_handoff(
         ).first,
     )
 
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {
                 "type": "tool_call",
@@ -556,7 +557,7 @@ async def test_flows_agent_handoff(
     )
 
     parent_reply_text = "Главный агент снова на связи. Возврат RET-1042 подтверждён."
-    await flows_seed_mock_llm([{"type": "text", "content": parent_reply_text}])
+    await mock_llm_redis([{"type": "text", "content": parent_reply_text}])
     await flows_execution_send_message(page, "Спасибо, что дальше?")
     await expect(
         run_chat.get_by_text(re.compile(r"Главный агент снова на связи", re.I)).first

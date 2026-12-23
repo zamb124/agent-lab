@@ -9,8 +9,6 @@ from pydantic import TypeAdapter
 from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityLanguage
-from core.capabilities.models import CapabilityManifest
-from core.clients.sandbox_client import SandboxClient
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 from tests.sandbox.evidence import FunctionRequest, observe
 from tests.sandbox.publication import SandboxSdk
@@ -20,11 +18,6 @@ from tests.sandbox.tool_cases import (
     GRAPH_ONLY,
 )
 from tests.sandbox.tool_vm import PROGRAMS, Publications, ToolVm
-
-
-@pytest.fixture(scope="session")
-def sdk(sandbox_client: SandboxClient, sdk_manifest: CapabilityManifest) -> SandboxSdk:
-    return SandboxSdk(sandbox_client, sdk_manifest)
 
 
 @pytest.fixture

@@ -230,16 +230,10 @@ build-i18n:
 	uv run python -m scripts.build.i18n
 
 # ============================================================================
-# Базовый образ (используется при изменении core зависимостей в Dockerfile.base)
+# Публикация отсутствующих баз CPU и GPU из коммита для make prod.
 # ============================================================================
-
-# Базовый образ собирается автоматически в CI (.github/workflows/build-base.yml)
-# при изменении pyproject.toml / uv.lock / Dockerfile.base в master, либо вручную
-# из Actions UI. Этот target — для локальной отладки Dockerfile.base (Docker Hub
-# fallback). Production-источник — linnex.cr.cloud.ru/agent-lab-base:latest.
 base:
-	@echo "[local fallback] Сборка zambas/agent-lab-base:latest. Production: GHA workflow build-base.yml."
-	docker buildx build --platform linux/amd64 -f Dockerfile.base -t zambas/agent-lab-base:latest --push .
+	bash deploy/scripts/prod.sh --publish-bases
 
 # ============================================================================
 # Kubernetes / Helm: деплой и операции

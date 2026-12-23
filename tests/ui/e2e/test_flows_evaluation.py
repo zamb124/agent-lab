@@ -7,6 +7,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     flows_api_create_flow,
@@ -14,7 +15,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_code_echo_payload,
     flows_doc_flow_id,
     flows_llm_payload,
-    flows_seed_mock_llm,
 )
 from tests.ui.e2e.flows_evaluation_e2e_helpers import (
     flows_eval_add_case_from_template,
@@ -190,6 +190,7 @@ async def test_flows_eval_first_case(
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(360)
 async def test_flows_eval_run_compare(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -199,7 +200,7 @@ async def test_flows_eval_run_compare(
 ) -> None:
     _ = taskiq_worker
     flow_id = flows_doc_flow_id("eval_compare", unique_id)
-    await flows_seed_mock_llm(["Ответ про доставку: завтра курьером."])
+    await mock_llm_redis(["Ответ про доставку: завтра курьером."])
     await flows_api_create_flow(
         flows_ui.origin,
         auth_token_system,
@@ -604,6 +605,7 @@ async def test_flows_eval_case_turns_and_input_kinds(
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(360)
 async def test_flows_eval_llm_judge_create_and_run(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -719,7 +721,7 @@ async def test_flows_eval_llm_judge_create_and_run(
         focus=None,
     )
 
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {
                 "type": "tool_call",

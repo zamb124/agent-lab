@@ -9,20 +9,8 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.fixtures.embed_e2e import EmbedFlow
-from tests.fixtures.emulators import EmulatorServer
 from tests.ui.e2e.embed_host import EmbedSite
-from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-pytestmark = pytest.mark.usefixtures("embed_browser_http_stack_ready")
-
-@pytest.fixture
-def embed_site(
-    emulator_server: EmulatorServer, page: Page, frontend_shell: AppUI, flows_shell: AppUI, unique_id: str,
-) -> EmbedSite:
-    page.set_default_timeout(8_000)
-    return EmbedSite(emulator_server, page, frontend_shell, flows_shell, unique_id)
-
 
 # Контент витрины «Зелёный сад» для doc-сценария: скриншоты инструкции должны
 # показывать виджет на реальной странице магазина, а не на пустом хосте.

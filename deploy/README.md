@@ -42,6 +42,8 @@ Router доступен приложениям по `http://router:8030`. При
 
 При сборке приложения и Inference скрипт определяет для каждой базы последний коммит основной ветки, изменивший входы её workflow. Реестр должен содержать базу с полным SHA этой ревизии либо с полным SHA выпуска для ручной сборки. Скрипт закрепляет образ по digest. Пока подходящей базы нет, выпуск останавливается до изменения кластера.
 
+**`make base`** проверяет базы CPU и GPU по той же ревизии зависимостей, что и `make prod`. Если реестр подтвердил отсутствие образа, команда собирает его из архива ревизии зависимостей для linux/amd64, публикует под полным SHA в Cloud.ru и повторно читает digest. Ошибки доступа и сети останавливают сборку. Команда не изменяет кластер и не обновляет тег `latest`.
+
 Для проверки кандидата до выкатки `bash deploy/scripts/prod.sh --publish-images` публикует образы приложения, Router и Inference из HEAD без изменения кластера. После проверки `make prod` использует эти же образы.
 
 `make prod` идемпотентно:
@@ -152,6 +154,7 @@ kubectl delete secret platform-secrets -n platform
 | `LLM__OPENROUTER__API_KEY` / `LLM__BOTHUB__API_KEY` | (опционально) LLM провайдеры zero-price catalog |
 | `LLM__GROQ__API_KEY` / `LLM__CEREBRAS__API_KEY` / `LLM__GOOGLE__API_KEY` / `LLM__NVIDIA__API_KEY` / `LLM__MISTRAL__API_KEY` / `LLM__ZAI__API_KEY` / `LLM__SAMBANOVA__API_KEY` | (опционально) LLM провайдеры |
 | `LLM__HUGGINGFACE__API_KEY` / `LLM__DEEPINFRA__API_KEY` / `LLM__YANDEX__API_KEY` | (опционально) LLM провайдеры |
+| `LLM__CLOUD_RU__API_KEY` / `LLM__AITUNNEL__API_KEY` | Ключи Foundation Models и AITUNNEL. Для ротации поддерживается JSON-массив в `API_KEYS`. [Синхронизация с GitVerse](github-actions-secrets-checklist.md#router-gitverse) |
 | `ROUTER_CONTROL_TOKEN` | Допуск между Router и Frontend |
 | `ROUTER_INFERENCE_TOKEN` | Отдельный токен между Router и Inference |
 | `STT_CLOUD_RU_API_KEY` / `TTS_CLOUD_RU_API_KEY` | Платформенная речь Cloud.ru при допуске на Frontend |

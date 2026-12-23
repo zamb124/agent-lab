@@ -323,7 +323,7 @@ async def test_step_kills_child_and_reports_timeout(tmp_path: Path) -> None:
     assert not await run.step(
         "timeout", sys.executable, "-c", "import time; time.sleep(30)", timeout=0.8
     )
-    assert run.status["timeout"].startswith("INTERRUPTED")
+    assert run.status["timeout"] == "INTERRUPTED timeout=0.8s timeout.log"
     assert monotonic() - started < 5.0
 
 
@@ -425,6 +425,30 @@ def test_interrupted_workers_report_progress_without_certifying_a_run(tmp_path: 
     inventory = pytest_inventory(tmp_path, ())
     with pytest.raises(ValueError, match="collected=3 teardown=1 unfinished=1 unseen=1 unexpected=1 malformed=1"):
         _ = verify_pytest(tmp_path, tmp_path, inventory)
+    assert not (tmp_path / "results.json").exists()
+
+
+def test_interrupted_heartbeat_identifies_workers_before_phase_reports(tmp_path: Path) -> None:
+    from scripts.testing.inventory import verify_pytest
+    from tests.timing.measure import write_json
+
+    Evidence(tmp_path).collect(["loading", "running", "done", "unseen"])
+    timing = tmp_path / "platform_test_timing_1"
+    timing.mkdir()
+    for worker, phase, node in (
+        ("gw0", "setup", "loading"), ("gw1", "call", "running"),
+        ("gw2", "teardown", "done"), ("gw3", "idle", "unseen"),
+    ):
+        write_json(timing / f"{worker}.heartbeat.json", {
+            "worker": worker, "pid": 123, "phase": phase, "nodeid": node,
+            "fixture_name": "sdk_manifest" if worker == "gw0" else "", "scope": "", "phase_started_wall": 1.0,
+        })
+    _ = (timing / "gw2.jsonl").write_text('{"kind":"phase","nodeid":"done","phase":"teardown"}\n')
+    _ = (timing / "gw4.heartbeat.json").write_text('{"worker":')
+    with pytest.raises(ValueError, match="teardown=1 unfinished=2 unseen=1 unexpected=0 malformed=1") as error:
+        _ = verify_pytest(tmp_path, tmp_path, pytest_inventory(tmp_path, ()))
+    assert "gw0:setup/sdk_manifest" in str(error.value) and "gw1:call" in str(error.value)
+    assert "gw2" not in str(error.value) and "gw3" not in str(error.value)
     assert not (tmp_path / "results.json").exists()
 
 

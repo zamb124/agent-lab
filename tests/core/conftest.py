@@ -3,25 +3,41 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from typing import cast
 
 import pytest
 from _pytest.nodes import Item
-from pydantic import TypeAdapter
+from pydantic import SecretStr, TypeAdapter
 
+from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.models import AIModelRecord
-from core.config import get_settings, set_settings
+from core.ai.router_access import RouterApplicationAccess
+from core.ai.router_control import RouterControl
+from core.ai.router_routes import FlowPoolGrant, RouterDeployment
+from core.authz import AuthzService
+from core.clients.redis_client import RedisClient
+from core.config import ProxyConfig, get_settings, set_settings
 from core.config.base import BaseSettings
 from core.config.loader import get_config_paths, load_json_config, merge_configs
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.types import JsonObject, require_json_object
 from tests.core.clients.live_llm_provider_helpers import (
     LiveCatalog,
+    LiveRouterChat,
+    configured_free_pool_providers,
     configured_provider,
     live_catalog,
+    live_scope,
 )
+from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.llm_runtime import is_live_api_key, make_test_llm_models_service
+from tests.fixtures.router_gateway import control as control
+from tests.fixtures.router_gateway import router_executable as router_executable
+from tests.fixtures.router_gateway import serve_router_control
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
+from tests.router.client import SERVICE_TOKEN
 
 __all__ = ["_live_tests_use_conf_local_llm_keys"]
 
@@ -101,3 +117,28 @@ def discover_live_catalog(shared_setup: SharedSetup) -> LiveCatalog:
         return _CATALOG.validate_json(snapshot)
 
     return discover
+
+
+@pytest.fixture
+async def live_router_chat(
+    system_user_id: str, router_executable: Path, emulator_server: EmulatorServer, authz_service: AuthzService,
+    control: RouterControl, platform_free_cache_key: str, platform_redis_client: RedisClient,
+) -> AsyncIterator[LiveRouterChat]:
+    """Grant only verified free evaluations to the system user, isolated from other workers."""
+    settings = get_settings()
+    pools = [
+        FlowPoolGrant(
+            company_id=SYSTEM_COMPANY_ID, user_id=system_user_id, project_id="evaluation",
+            proxy_scope=live_scope(provider), egress="direct",
+        )
+        for provider in configured_free_pool_providers()
+    ]
+    deployment = RouterDeployment(
+        service_token=SecretStr(SERVICE_TOKEN), network="test", flow_pools=pools, inference_project="inference",
+    )
+    access = RouterApplicationAccess(
+        authz_service, control, deployment, settings.llm, ProxyConfig(enabled=False),
+        PlatformFreeModelsCache(platform_redis_client, settings),
+    )
+    async with serve_router_control(router_executable, emulator_server, access) as url:
+        yield LiveRouterChat(system_user_id, url, platform_redis_client, platform_free_cache_key)

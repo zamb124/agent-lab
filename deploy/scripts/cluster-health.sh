@@ -173,8 +173,10 @@ fi
 
 # 8. Ingress address
 log_section "8) Ingress"
-INGRESS_LIST=$($K get ingress -n "$PLATFORM_NS" --no-headers -o custom-columns=NAME:.metadata.name,HOST:.spec.rules[*].host,ADDRESS:.status.loadBalancer.ingress[*].ip 2>/dev/null)
-if [ -n "$INGRESS_LIST" ]; then
+if ! INGRESS_LIST=$($K get ingress -n "$PLATFORM_NS" --no-headers \
+  -o custom-columns='NAME:.metadata.name,HOST:.spec.rules[*].host,ADDRESS:.status.loadBalancer.ingress[*].ip'); then
+  log_error "Kubernetes API не вернул список Ingress"
+elif [ -n "$INGRESS_LIST" ]; then
   log_ok "Ingress объекты есть"
   printf '%s\n' "$INGRESS_LIST" | sed 's/^/    /'
 else
@@ -191,20 +193,17 @@ fi
 
 # 9. TLS сертификаты cert-manager
 log_section "9) Certificates"
-if $K get certificate -n "$PLATFORM_NS" >/dev/null 2>&1; then
-  CERT_NOT_READY=$($K get certificate -n "$PLATFORM_NS" --no-headers 2>/dev/null \
-    | awk '$2 != "True" {print $1, $2}')
-  if [ -z "$CERT_NOT_READY" ]; then
-    log_ok "все Certificate Ready"
-    $K get certificate -n "$PLATFORM_NS" --no-headers \
-      -o custom-columns='NAME:.metadata.name,READY:.status.conditions[*].status,NOT-AFTER:.status.notAfter' \
-      | sed 's/^/    /'
-  else
-    log_error "не Ready:"
-    printf '%s\n' "$CERT_NOT_READY" | sed 's/^/    /'
-  fi
+if ! CERTIFICATES=$($K get certificate -n "$PLATFORM_NS" --no-headers \
+  -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,NOT-AFTER:.status.notAfter'); then
+  log_error "Kubernetes API не вернул список Certificate"
+elif [ -z "$CERTIFICATES" ]; then
+  log_warn "В $PLATFORM_NS нет Certificate"
+elif CERT_NOT_READY=$(awk '$2 != "True" {print $1, $2}' <<<"$CERTIFICATES") && [ -n "$CERT_NOT_READY" ]; then
+  log_error "не Ready:"
+  printf '%s\n' "$CERT_NOT_READY" | sed 's/^/    /'
 else
-  log_warn "cert-manager Certificate CRD не найден (или нет Certificate в platform)"
+  log_ok "все Certificate Ready"
+  printf '%s\n' "$CERTIFICATES" | sed 's/^/    /'
 fi
 
 # 10. Postgres alive

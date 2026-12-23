@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.e2e.networkle_activity_tasks_helpers import networkle_api_create_entity, networkle_api_ensure_namespace
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_chat_send_message,
@@ -16,7 +17,10 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_llm_payload,
     flows_open_chat_page,
     flows_reveal_activity,
-    flows_seed_mock_llm,
+)
+from tests.ui.e2e.networkle_activity_tasks_helpers import (
+    networkle_api_create_entity,
+    networkle_api_ensure_namespace,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -27,7 +31,7 @@ _DESKTOP = ViewportSize(width=1440, height=900)
 pytestmark = pytest.mark.usefixtures("flows_service", "taskiq_worker")
 
 
-def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
+def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict[str, Any]:
     payload = flows_llm_payload(
         flow_id, name="Помощник с памятью", prompt="Отвечай кратко и по делу."
     )
@@ -69,6 +73,7 @@ def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
 @pytest.mark.e2e
 @pytest.mark.timeout(300, func_only=True)
 async def test_flows_chat_memory_brain(
+    mock_llm_redis: SeedMockLLM,
     flows_ui: AppUI,
     networkle_ui: AppUI,
     ui_page_system: Page,
@@ -153,7 +158,7 @@ async def test_flows_chat_memory_brain(
     )
 
     answer = "Пятничную сводку нужно отправить до полудня."
-    await flows_seed_mock_llm([answer] * 4)
+    await mock_llm_redis([answer] * 4)
     await flows_chat_send_message(page, question)
     memory_chip = page.locator(
         "flows-chat-page platform-flow-ui .fu-chip[data-kind='memory']"

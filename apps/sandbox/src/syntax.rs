@@ -34,18 +34,32 @@ fn text<'a>(node: Node, source: &'a str) -> &'a str {
     &source[node.byte_range()]
 }
 pub fn parse(lang: &str, source: &str) -> Result<Tree> {
-    let grammar = match lang {
-        "python" => tree_sitter_python::LANGUAGE,
-        "go" => tree_sitter_go::LANGUAGE,
-        "javascript" => tree_sitter_javascript::LANGUAGE,
-        "typescript" => tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
-        "csharp" => tree_sitter_c_sharp::LANGUAGE,
+    let (grammar, label) = match lang {
+        "python" => (tree_sitter_python::LANGUAGE, "Python"),
+        "go" => (tree_sitter_go::LANGUAGE, "Go"),
+        "javascript" => (tree_sitter_javascript::LANGUAGE, "JavaScript"),
+        "typescript" => (tree_sitter_typescript::LANGUAGE_TYPESCRIPT, "TypeScript"),
+        "csharp" => (tree_sitter_c_sharp::LANGUAGE, "C#"),
         _ => bail!("unsupported SDK"),
     };
     let mut parser = Parser::new();
     parser.set_language(&grammar.into())?;
     let tree = parser.parse(source, None).context("parse error")?;
-    ensure!(!tree.root_node().has_error(), "invalid {lang} source");
+    let mut node = tree.root_node();
+    if node.has_error() {
+        // Include anonymous missing tokens and keep the submitted text out of diagnostics.
+        while !node.is_error() && !node.is_missing() {
+            let mut cursor = node.walk();
+            let Some(child) = node.children(&mut cursor).find(Node::has_error) else {
+                break;
+            };
+            node = child;
+        }
+        bail!(
+            "invalid {label} source at line {}",
+            node.start_position().row + 1
+        );
+    }
     Ok(tree)
 }
 fn declarations<'a>(node: Node, source: &'a str, names: &mut Vec<&'a str>) {
@@ -473,6 +487,13 @@ type NamesRef<'a> = BTreeSet<&'a str>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn syntax_errors_locate_the_first_invalid_line_without_echoing_source() {
+        let code = "async def run(args, state):\n    return state\ninvalid syntax here";
+        let err = parse("python", code).unwrap_err();
+        assert_eq!(err.to_string(), "invalid Python source at line 3");
+    }
+
     #[test]
     fn sdk_policy_rejects_forbidden_code_during_publication() {
         for code in [

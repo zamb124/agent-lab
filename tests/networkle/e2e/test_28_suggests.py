@@ -9,12 +9,13 @@ from typing import cast
 import pytest
 from httpx2 import AsyncClient
 
-from apps.networkle.tasks.task_names import NETWORKLE_GENERATE_NAMESPACE_SUGGESTS
-from core.tasks import enqueue
-from tests.fixtures.networkle_test_setup import wait_for_networkle_semantic_search_hit
+from core.types import JsonObject
+from tests.fixtures.networkle_test_setup import (
+    SuggestTick,
+    wait_for_networkle_semantic_search_hit,
+)
 from tests.networkle.e2e._json_helpers import (
     http_json,
-    json_object,
     object_dict,
     object_list,
     object_str,
@@ -48,7 +49,7 @@ def _entity_ids_list(value: object) -> list[str]:
     return entity_ids
 
 
-def _tick_count(summary: dict[str, object], field: str) -> int:
+def _tick_count(summary: JsonObject, field: str) -> int:
     value = summary.get(field)
     if not isinstance(value, int):
         raise AssertionError(f"{field} must be an int")
@@ -65,17 +66,27 @@ async def _create_entity(
     return http_json(response)
 
 
-async def _run_suggest_tick(namespace: str) -> dict[str, object]:
-    task = await enqueue(
-        NETWORKLE_GENERATE_NAMESPACE_SUGGESTS,
-        company_id="system",
-        namespace=namespace,
-        background_kind="networkle_suggest",
+async def _indexed_duplicates(
+    client: AsyncClient, headers: dict[str, str], *, namespace: str, entity_type: str, name: str, marker: str,
+) -> set[str]:
+    body: dict[str, object] = {
+        "entity_type": entity_type, "namespace": namespace, "name": name,
+        "description": f"duplicate marker {marker}",
+    }
+    pair = await asyncio.gather(*(_create_entity(client, headers, body) for _ in range(2)))
+    ids = {_entity_id(entity) for entity in pair}
+    assert len(ids) == 2
+    await wait_for_networkle_semantic_search_hit(
+        client, headers, query=marker, entity_type=entity_type, namespace=namespace, required_entity_ids=ids,
     )
-    result = await task.wait_result(timeout=90)
-    assert not result.is_err, f"Task failed: {result.error}"
-    return_value = result.return_value
-    return json_object(cast(object, return_value))
+    return ids
+
+
+async def _assert_merged(client: AsyncClient, headers: dict[str, str], ids: set[str]) -> None:
+    responses = await asyncio.gather(*(
+        client.get(f"/networkle/api/v1/entities/{entity_id}", headers=headers) for entity_id in ids
+    ))
+    assert {response.status_code for response in responses} == {200, 404}
 
 
 async def _wait_note_analyze(
@@ -138,48 +149,18 @@ class TestSuggestsE2E:
     async def test_real_taskiq_generates_duplicate_suggest(
         self,
         networkle_client: AsyncClient,
-        networkle_worker: object,
+        suggest_tick: SuggestTick,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
-        _ = networkle_worker
         namespace = f"g_{unique_id}"
-        marker = f"suggest-dup-{unique_id}"
-        first = await _create_entity(
-            networkle_client,
-            auth_headers_system,
-            {
-                "entity_type": "contact",
-                "namespace": namespace,
-                "name": f"Suggest Duplicate {unique_id}",
-                "description": f"duplicate marker {marker}",
-            },
+        target_ids = await _indexed_duplicates(
+            networkle_client, auth_headers_system, namespace=namespace, entity_type="contact",
+            name=f"Suggest Duplicate {unique_id}", marker=f"suggest-dup-{unique_id}",
         )
-        second = await _create_entity(
-            networkle_client,
-            auth_headers_system,
-            {
-                "entity_type": "contact",
-                "namespace": namespace,
-                "name": f"Suggest Duplicate {unique_id}",
-                "description": f"duplicate marker {marker}",
-            },
-        )
-        first_id = _entity_id(first)
-        second_id = _entity_id(second)
-        await wait_for_networkle_semantic_search_hit(
-            networkle_client,
-            auth_headers_system,
-            query=marker,
-            entity_type="contact",
-            namespace=namespace,
-            required_entity_ids={first_id, second_id},
-        )
-
-        summary = await _run_suggest_tick(namespace)
+        summary = await suggest_tick(namespace)
         assert _tick_count(summary, "duplicate_created") >= 1
 
-        target_ids = {first_id, second_id}
         suggests = await _pending_suggests(networkle_client, auth_headers_system, namespace)
         duplicate = next(
             item
@@ -188,7 +169,7 @@ class TestSuggestsE2E:
             and set(_entity_ids_list(item.get("target_entity_ids"))) == target_ids
         )
 
-        second_summary = await _run_suggest_tick(namespace)
+        second_summary = await suggest_tick(namespace)
         assert _tick_count(second_summary, "duplicate_skipped_existing") >= 1
         pending_after_second_tick = [
             item
@@ -205,25 +186,16 @@ class TestSuggestsE2E:
         assert response.status_code == 200, response.text
         assert object_str(http_json(response).get("status"), field="status") == "resolved"
 
-        first_after = await networkle_client.get(
-            f"/networkle/api/v1/entities/{first_id}",
-            headers=auth_headers_system,
-        )
-        second_after = await networkle_client.get(
-            f"/networkle/api/v1/entities/{second_id}",
-            headers=auth_headers_system,
-        )
-        assert {first_after.status_code, second_after.status_code} == {200, 404}
+        await _assert_merged(networkle_client, auth_headers_system, target_ids)
 
     @pytest.mark.asyncio
     async def test_real_taskiq_auto_resolves_duplicate_suggest(
         self,
         networkle_client: AsyncClient,
-        networkle_worker: object,
+        suggest_tick: SuggestTick,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
-        _ = networkle_worker
         namespace = f"g_{unique_id}"
         type_id = f"auto_contact_{unique_id}"
         create_type = await networkle_client.post(
@@ -239,42 +211,13 @@ class TestSuggestsE2E:
         assert create_type.status_code == 200, create_type.text
         assert http_json(create_type).get("auto_resolve_suggests") is True
 
-        marker = f"suggest-auto-dup-{unique_id}"
-        first = await _create_entity(
-            networkle_client,
-            auth_headers_system,
-            {
-                "entity_type": type_id,
-                "namespace": namespace,
-                "name": f"Auto Suggest Duplicate {unique_id}",
-                "description": f"duplicate marker {marker}",
-            },
+        target_ids = await _indexed_duplicates(
+            networkle_client, auth_headers_system, namespace=namespace, entity_type=type_id,
+            name=f"Auto Suggest Duplicate {unique_id}", marker=f"suggest-auto-dup-{unique_id}",
         )
-        second = await _create_entity(
-            networkle_client,
-            auth_headers_system,
-            {
-                "entity_type": type_id,
-                "namespace": namespace,
-                "name": f"Auto Suggest Duplicate {unique_id}",
-                "description": f"duplicate marker {marker}",
-            },
-        )
-        first_id = _entity_id(first)
-        second_id = _entity_id(second)
-        await wait_for_networkle_semantic_search_hit(
-            networkle_client,
-            auth_headers_system,
-            query=marker,
-            entity_type=type_id,
-            namespace=namespace,
-            required_entity_ids={first_id, second_id},
-        )
-
-        summary = await _run_suggest_tick(namespace)
+        summary = await suggest_tick(namespace)
         assert _tick_count(summary, "duplicate_auto_resolved") >= 1
 
-        target_ids = {first_id, second_id}
         all_suggests = await _suggests(networkle_client, auth_headers_system, namespace, status="")
         auto_resolved = [
             item
@@ -285,26 +228,17 @@ class TestSuggestsE2E:
         ]
         assert len(auto_resolved) == 1
 
-        first_after = await networkle_client.get(
-            f"/networkle/api/v1/entities/{first_id}",
-            headers=auth_headers_system,
-        )
-        second_after = await networkle_client.get(
-            f"/networkle/api/v1/entities/{second_id}",
-            headers=auth_headers_system,
-        )
-        assert {first_after.status_code, second_after.status_code} == {200, 404}
+        await _assert_merged(networkle_client, auth_headers_system, target_ids)
 
     @pytest.mark.asyncio
     async def test_real_taskiq_generates_missed_entity_suggest_from_llm_draft(
         self,
         networkle_client: AsyncClient,
-        networkle_worker: object,
+        suggest_tick: SuggestTick,
         mock_llm_redis: MockLlmRedisFactory,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
-        _ = networkle_worker
         namespace = f"g_{unique_id}"
         note = await _create_entity(
             networkle_client,
@@ -350,7 +284,7 @@ class TestSuggestsE2E:
         )
 
         _ = await _wait_note_analyze(networkle_client, auth_headers_system, note_id)
-        summary = await _run_suggest_tick(namespace)
+        summary = await suggest_tick(namespace)
         assert _tick_count(summary, "missed_entity_created") >= 1
 
         suggests = await _pending_suggests(networkle_client, auth_headers_system, namespace)
@@ -361,7 +295,7 @@ class TestSuggestsE2E:
             and _entity_ids_list(item.get("target_entity_ids")) == [note_id]
         )
 
-        second_summary = await _run_suggest_tick(namespace)
+        second_summary = await suggest_tick(namespace)
         assert _tick_count(second_summary, "missed_entity_created") == 0
         pending_after_second_tick = [
             item

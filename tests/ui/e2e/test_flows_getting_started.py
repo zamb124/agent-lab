@@ -10,6 +10,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     flows_api_create_flow,
@@ -20,7 +21,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_e2e_open_lara_chat,
     flows_expect_agent_editor,
     flows_fill_identity,
-    flows_seed_mock_llm,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -362,6 +362,7 @@ async def test_flows_create_first_agent(
 @pytest.mark.e2e
 @pytest.mark.timeout(240)
 async def test_flows_chat_with_lara(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -413,7 +414,7 @@ async def test_flows_chat_with_lara(
         focus=drawer,
     )
 
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {
                 "type": "text",

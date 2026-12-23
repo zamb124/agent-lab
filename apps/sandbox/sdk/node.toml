@@ -1,6 +1,6 @@
 [invoke]
 kind="cli"
 bootstrap=true
-argv=["node","program.mjs"]
+argv=["node","--experimental-transform-types","program.mjs"]
 input="stdin_json"
 output="json"

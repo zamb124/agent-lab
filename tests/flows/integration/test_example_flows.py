@@ -436,67 +436,22 @@ class TestExampleGraphAgent:
         assert flow.entry == "classifier"
 
     @pytest.mark.asyncio
-    async def test_classifier_routes_to_order(self, flow_config, di, unique_id):
-        """Classifier роутит на order при соответствующем content."""
+    @pytest.mark.sandbox_vm
+    @pytest.mark.parametrize(("content", "expected"), [
+        ("Хочу узнать про мой заказ", "order"),
+        ("У меня жалоба на сервис", "complaint"),
+        ("Какой у вас график работы?", "general"),
+    ], ids=["order", "complaint", "general"])
+    async def test_classifier_routes(self, flow_config, di, unique_id, content: str, expected: str):
         from apps.flows.src.runtime.nodes import create_node
 
-        classifier_config = flow_config.nodes["classifier"]
-        classifier_node = await create_node(
-            "classifier",
-            classifier_config,
+        classifier = await create_node(
+            "classifier", flow_config.nodes["classifier"],
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-
-        state = workflow_state(
-            flow_id=flow_config.flow_id,
-            unique_id=unique_id,
-            content="Хочу узнать про мой заказ",
-        )
-        result = await run_node(di=di, node=classifier_node, state=state)
-
-        assert result["route"] == "order"
-
-    @pytest.mark.asyncio
-    async def test_classifier_routes_to_complaint(self, flow_config, di, unique_id):
-        """Classifier роутит на complaint при соответствующем content."""
-        from apps.flows.src.runtime.nodes import create_node
-
-        classifier_config = flow_config.nodes["classifier"]
-        classifier_node = await create_node(
-            "classifier",
-            classifier_config,
-            node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
-        )
-
-        state = workflow_state(
-            flow_id=flow_config.flow_id,
-            unique_id=unique_id,
-            content="У меня жалоба на сервис",
-        )
-        result = await run_node(di=di, node=classifier_node, state=state)
-
-        assert result["route"] == "complaint"
-
-    @pytest.mark.asyncio
-    async def test_classifier_routes_to_general(self, flow_config, di, unique_id):
-        """Classifier роутит на general для обычных вопросов."""
-        from apps.flows.src.runtime.nodes import create_node
-
-        classifier_config = flow_config.nodes["classifier"]
-        classifier_node = await create_node(
-            "classifier",
-            classifier_config,
-            node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
-        )
-
-        state = workflow_state(
-            flow_id=flow_config.flow_id,
-            unique_id=unique_id,
-            content="Какой у вас график работы?",
-        )
-        result = await run_node(di=di, node=classifier_node, state=state)
-
-        assert result["route"] == "general"
+        state = workflow_state(flow_id=flow_config.flow_id, unique_id=unique_id, content=content)
+        result = await run_node(di=di, node=classifier, state=state)
+        assert result["route"] == expected
 
     @pytest.mark.asyncio
     async def test_formatter_function(self, app):
@@ -759,65 +714,26 @@ class TestExampleReactE2E:
         assert "example_subflow" not in result.tool_results
 
 
+@pytest.mark.sandbox_vm
 class TestExampleGraphE2E:
     """E2E тесты example_graph с MockLLM."""
 
     @pytest.mark.asyncio
-    async def test_route_to_order_processor(self, app, mock_llm_with_queue, di):
-        """Роутинг на order_processor."""
-        mock_llm_with_queue(["Ваш заказ ORD-12345678 в пути."])
-
+    @pytest.mark.parametrize(("content", "answer", "expected", "prefix"), [
+        pytest.param("Где мой заказ?", "Ваш заказ ORD-12345678 в пути.", "order", "[ORDER]", id="order"),
+        pytest.param("Хочу подать жалобу на сервис", "Приносим извинения за неудобства. Ваше обращение CMP-12345678 зарегистрировано.", "complaint", "[COMPLAINT]", id="complaint"),
+        pytest.param("Какой у вас график работы?", "Мы работаем с 9:00 до 18:00.", "general", "[GENERAL]", id="general"),
+    ])
+    async def test_route_to_processor(
+        self, app, mock_llm_with_queue, di, content: str, answer: str, expected: str, prefix: str,
+    ):
+        mock_llm_with_queue([answer])
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
-        state = workflow_state(
-            flow_id="example_graph",
-            content="Где мой заказ?",
-            user_id=require_context().user.user_id,
-        )
+        state = workflow_state(flow_id="example_graph", content=content, user_id=require_context().user.user_id)
         result = await run_flow(di=di, flow=flow, state=state)
-
-        # Classifier определил route = order
-        assert result.get("route") == "order"
-        # Formatter добавил префикс
-        assert "[ORDER]" in result.get("response", "")
-        assert result.get("processed") is True
-
-    @pytest.mark.asyncio
-    async def test_route_to_complaint_processor(self, app, mock_llm_with_queue, di):
-        """Роутинг на complaint_processor."""
-        mock_llm_with_queue(
-            ["Приносим извинения за неудобства. Ваше обращение CMP-12345678 зарегистрировано."]
-        )
-
-        flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
-        state = workflow_state(
-            flow_id="example_graph",
-            content="Хочу подать жалобу на сервис",
-            user_id=require_context().user.user_id,
-        )
-        result = await run_flow(di=di, flow=flow, state=state)
-
-        assert result.get("route") == "complaint"
-        assert "[COMPLAINT]" in result.get("response", "")
-        assert result.get("processed") is True
-
-    @pytest.mark.asyncio
-    async def test_route_to_general_processor(self, app, mock_llm_with_queue, di):
-        """Роутинг на general_processor."""
-        mock_llm_with_queue(["Мы работаем с 9:00 до 18:00."])
-
-        flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
-        state = workflow_state(
-            flow_id="example_graph",
-            content="Какой у вас график работы?",
-            user_id=require_context().user.user_id,
-        )
-        result = await run_flow(di=di, flow=flow, state=state)
-
-        assert result.get("route") == "general"
-        assert "[GENERAL]" in result.get("response", "")
+        assert result.get("route") == expected
+        response = result.get("response")
+        assert isinstance(response, str) and prefix in response
         assert result.get("processed") is True
 
     @pytest.mark.asyncio
@@ -862,7 +778,8 @@ class TestExampleGraphE2E:
 
         assert result.get("route") == "order"
         # Formatter пропущен - нет префикса и processed
-        assert "[ORDER]" not in result.get("response", "")
+        response = result.get("response")
+        assert isinstance(response, str) and "[ORDER]" not in response
         assert result.get("processed") is None
 
     @pytest.mark.asyncio
@@ -978,7 +895,8 @@ class TestExampleGraphE2E:
 
         assert isinstance(result.variables["user_config"], dict)
         assert result.variables["user_config"]["name"] == "TestUser"
-        assert result.variables["user_config"]["settings"]["theme"] == "dark"
+        settings = result.variables["user_config"]["settings"]
+        assert isinstance(settings, dict) and settings["theme"] == "dark"
 
 
 class TestExampleFlowsEdgeCases:
@@ -1032,6 +950,7 @@ class TestExampleFlowsEdgeCases:
         assert "calculator" in result.tool_results
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_graph_preserves_state_through_nodes(self, app, mock_llm_with_queue, di):
         """State сохраняется при переходе между нодами графа."""
         mock_llm_with_queue(["Заказ обработан."])
@@ -1385,6 +1304,7 @@ class TestSubagentInterruptResume:
 
         # ПРОВЕРКА 9: Финальный ответ
         assert "response" in final_result
-        assert "Тверская" in final_result["response"] or "Цветы" in final_result["response"], (
+        response = final_result["response"]
+        assert isinstance(response, str) and ("Тверская" in response or "Цветы" in response), (
             f"Финальный ответ должен содержать данные от субагента: {final_result['response']}"
         )

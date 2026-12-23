@@ -20,6 +20,7 @@ from core.authz.company_sync import sync_company_member_roles
 from tests.flows._flow_versions import persist_owned_flow
 from tests.flows.durable_runtime_harness import run_flow
 from tests.flows.fixtures.state import workflow_state
+from tests.flows.fixtures.tools import inline_calculator
 
 
 class TestTriggerModels:
@@ -1045,8 +1046,9 @@ class TestTelegramTriggerE2E:
         await FlowConfig.delete_by_flow_id(flow_id)
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     async def test_telegram_trigger_with_tool_call(
-        self, app, client, di, unique_id, mock_llm_with_queue, inline_tools
+        self, app, client, di, unique_id, mock_llm_with_queue
     ):
         """
         E2E с tool call:
@@ -1069,7 +1071,7 @@ class TestTelegramTriggerE2E:
                 "main": {
                     "node_type": "llm_node",
                     "prompt": "Ты калькулятор. Пользователь: {{content}}",
-                    "tools": [inline_tools["calculator"]],
+                    "tools": [inline_calculator("calculator")],
                 }
             },
             triggers={

@@ -27,11 +27,11 @@ from tests.core.clients.live_llm_provider_helpers import (
     EXPECTED_CHAT_MARKER,
     SMOKE_MAX_TOKENS,
     LiveCatalog,
+    LiveRouterChat,
     build_scored_free_pool,
     classify_http_status_error,
     configured_smoke_model,
     live_chat_smoke_prompt,
-    live_router_chat,
     provider_api_key_configured,
     skip_provider_content_filter,
     skip_provider_rate_limit,
@@ -200,7 +200,7 @@ def _smoke_candidates(
 
 @pytest.mark.parametrize("provider", PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER)
 async def test_live_free_pool_top_n_chat_smoke(
-    discover_live_catalog: LiveCatalog, provider: str, artificial_analysis: ScoringIndices, system_user_id: str,
+    discover_live_catalog: LiveCatalog, provider: str, artificial_analysis: ScoringIndices, live_router_chat: LiveRouterChat,
 ) -> None:
     records = await discover_live_catalog(provider)
 
@@ -221,7 +221,7 @@ async def test_live_free_pool_top_n_chat_smoke(
 
     for record in candidates:
         try:
-            result = await live_router_chat(provider, record.id, prompt, system_user_id, SMOKE_MAX_TOKENS)
+            result = await live_router_chat(provider, record.id, prompt, records, SMOKE_MAX_TOKENS)
         except httpx2.HTTPStatusError as status_error:
             error_class = classify_http_status_error(provider, status_error)
             if error_class == AIProviderErrorClass.RATE_LIMITED:
@@ -237,8 +237,6 @@ async def test_live_free_pool_top_n_chat_smoke(
                 pytest.skip(f"{provider}: inference requires positive balance")
             raise
 
-        if not isinstance(result, str):
-            continue
         if EXPECTED_CHAT_MARKER not in result.strip():
             continue
         return

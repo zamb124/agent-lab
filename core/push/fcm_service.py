@@ -88,8 +88,8 @@ class FcmPushService:
         self._private_key_pem: str = private_key_pem
         self._token_uri: str = token_uri
         self._send_url: str = f"{FCM_HOST}/v1/projects/{project_id}/messages:send"
-        self._client_factory = client_factory
-        self._token_lock = asyncio.Lock()
+        self._client_factory: Callable[[], httpx2.AsyncClient] = client_factory
+        self._token_lock: asyncio.Lock = asyncio.Lock()
         self._access_token: str | None = None
         self._access_token_expires_at: float = 0.0
         # Переиспользуемый async HTTP-клиент: FCM поддерживает keepalive,

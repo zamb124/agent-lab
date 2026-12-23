@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -17,6 +16,7 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.stock_e2e_helpers import (
     TSD_VIEWPORT,
+    stock_expiration_date,
     stock_quant_qty,
     stock_rest,
     tsd_commit,
@@ -32,10 +32,6 @@ from tests.ui.e2e.stock_e2e_helpers import (
 )
 from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.scenario_doc import ScenarioRecorder
-
-
-def _expiry(days: int) -> str:
-    return (datetime.now(UTC) + timedelta(days=days)).date().isoformat()
 
 
 @pytest.mark.scenario(
@@ -150,7 +146,7 @@ async def test_stock_tsd_receive_lots(
         lot_panel.locator("platform-field.lot-input").first, f"LOT-M-{unique_id[:6]}"
     )
     await tsd_set_platform_field(
-        lot_panel.locator("platform-field.lot-date"), _expiry(45)
+        lot_panel.locator("platform-field.lot-date"), stock_expiration_date(45)
     )
     await scenario.step(
         "Введите номер партии и «годен до»",
@@ -210,7 +206,7 @@ async def test_stock_tsd_receive_lots(
         lot_panel.locator("platform-field.lot-input").first, f"LOT-C-{unique_id[:6]}"
     )
     await tsd_set_platform_field(
-        lot_panel.locator("platform-field.lot-date"), _expiry(10)
+        lot_panel.locator("platform-field.lot-date"), stock_expiration_date(10)
     )
     await lot_panel.locator(".lot-ok").click()
     await expect(numpad).to_be_visible(timeout=15_000)
@@ -802,7 +798,7 @@ async def test_stock_doc_fefo_pick(
                         "product_id": product["product_id"],
                         "quantity": "4",
                         "lot_name": f"LOT-OLD-{unique_id[:6]}",
-                        "expiration_date": _expiry(10),
+                        "expiration_date": stock_expiration_date(10),
                     },
                     {
                         "location_id": None,
@@ -810,7 +806,7 @@ async def test_stock_doc_fefo_pick(
                         "product_id": product["product_id"],
                         "quantity": "6",
                         "lot_name": f"LOT-NEW-{unique_id[:6]}",
-                        "expiration_date": _expiry(60),
+                        "expiration_date": stock_expiration_date(60),
                     },
                 ],
             },

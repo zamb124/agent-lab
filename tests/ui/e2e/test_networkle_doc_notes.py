@@ -7,15 +7,20 @@ AI-предложений пространства.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import httpx2
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from apps.networkle.tasks.task_names import NETWORKLE_GENERATE_NAMESPACE_SUGGESTS
-from core.tasks import enqueue
+from core.clients.redis_client import RedisClient
+from core.test_scope import TEST_SCOPE_STATIC_E2E
+from core.types import JsonObject
+from tests.fixtures.llm_runtime import SeedMockLLM, mock_llm_queue
+from tests.fixtures.networkle_test_setup import SuggestTick
 from tests.ui.e2e.networkle_activity_tasks_helpers import (
     networkle_api_create_entity,
     networkle_api_ensure_entity_type,
@@ -24,7 +29,7 @@ from tests.ui.e2e.networkle_activity_tasks_helpers import (
     networkle_api_origin,
 )
 from tests.ui.e2e.sync_e2e_helpers import sync_e2e_activate_namespace_for_next_load
-from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
+from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -185,6 +190,7 @@ async def test_networkle_daily_notes(
 @pytest.mark.e2e
 @pytest.mark.timeout(240, func_only=True)
 async def test_networkle_suggests_quick_add_scenario(
+    suggest_tick: SuggestTick,
     scenario: ScenarioRecorder,
     networkle_ui: AppUI,
     ui_page_system: Page,
@@ -226,30 +232,12 @@ async def test_networkle_suggests_quick_add_scenario(
         },
     )
 
-    await enqueue(
-        NETWORKLE_GENERATE_NAMESPACE_SUGGESTS,
-        company_id=ui_e2e_company_id(),
-        namespace=namespace,
-        background_kind="background",
+    summary = await suggest_tick(namespace)
+    assert summary["missed_entity_created"] == 1
+    pending = await networkle_api_list_suggests(
+        networkle_ui.origin, auth_token_system, namespace=namespace, status="pending",
     )
-    deadline = asyncio.get_event_loop().time() + 120
-    pending: list[dict] = []
-    while asyncio.get_event_loop().time() < deadline:
-        pending = [
-            item
-            for item in await networkle_api_list_suggests(
-                networkle_ui.origin,
-                auth_token_system,
-                namespace=namespace,
-                status="pending",
-            )
-            if item.get("suggest_type") == "missed_entity"
-        ]
-        if pending:
-            break
-        await asyncio.sleep(2)
-    if not pending:
-        raise AssertionError("missed_entity suggest was not generated")
+    assert any(item.get("suggest_type") == "missed_entity" for item in pending)
 
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
     await networkle_ui.open(page)
@@ -358,6 +346,13 @@ async def test_networkle_suggests_quick_add_scenario(
     )
 
 
+@pytest.fixture
+async def note_analysis_queue(platform_redis_client: RedisClient) -> AsyncIterator[SeedMockLLM]:
+    """The note command arrives over WebSocket without the browser's HTTP scope header."""
+    async with mock_llm_queue(platform_redis_client, TEST_SCOPE_STATIC_E2E) as seed:
+        yield seed
+
+
 @pytest.mark.scenario(
     service="networkle",
     tag="notes",
@@ -387,14 +382,8 @@ async def test_networkle_ai_note_analysis_scenario(
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
+    note_analysis_queue: SeedMockLLM,
 ) -> None:
-    import json as _json
-
-    from core.clients.llm.mock import setup_mock_responses_redis
-    from core.clients.redis_client import RedisClient
-    from core.config import get_settings
-    from core.test_scope import TEST_SCOPE_STATIC_E2E
-
     page = ui_page_system
     namespace = f"e_{unique_id}"
     note_title = f"Встреча с «Альфа-Логистик» {unique_id[:6]}"
@@ -425,7 +414,7 @@ async def test_networkle_ai_note_analysis_scenario(
         if upd.status_code != 200:
             raise AssertionError(f"PUT note failed: {upd.status_code} {upd.text}")
 
-    ai_payload = _json.dumps(
+    ai_payload = json.dumps(
         {
             "note": {
                 "entity_type": "note",
@@ -478,17 +467,8 @@ async def test_networkle_ai_note_analysis_scenario(
             "attachment_summaries": [],
         }
     )
-    # Клик по кнопке анализа идёт WS-командой без X-Test-Scope — MockLLM воркера
-    # читает очередь дефолтного scope `test_e2e_static` (core/test_scope.py).
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(
-            redis_client,
-            [{"type": "text", "content": ai_payload}] * 6,
-            test_scope=TEST_SCOPE_STATIC_E2E,
-        )
-    finally:
-        await redis_client.close()
+    response: JsonObject = {"type": "text", "content": ai_payload}
+    await note_analysis_queue([response] * 6)
 
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
     await networkle_ui.open(page)

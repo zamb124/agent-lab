@@ -1,5 +1,6 @@
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { expect } from '../helpers/render.js';
-import { buildUserMessage, randomUuid } from '@platform/lib/a2a/a2a-codec.js';
+import { buildUserMessage } from '@platform/lib/a2a/a2a-codec.js';
 import { confirmsTurn, historyHasUserMessage } from '@platform/lib/a2a/a2a-task-queries.js';
 import { A2aDeliveries, clearDeliveries } from '@platform/lib/a2a/a2a-delivery.js';
 import { chatProfileKey } from '@platform/lib/components/llm/llm-selection.js';

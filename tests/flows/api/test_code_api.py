@@ -91,6 +91,7 @@ class TestCodeDocumentation:
         assert explicit.json() == body
 
 
+@pytest.mark.sandbox_vm
 class TestCodeValidate:
     """Тесты /api/v1/code/validate"""
 
@@ -164,6 +165,7 @@ class TestCodeValidate:
         assert data["valid"] is False
 
 
+@pytest.mark.sandbox_vm
 class TestCodeExecute:
     """Тесты /api/v1/code/execute"""
 
@@ -426,6 +428,7 @@ class TestCodeToolSource:
         assert 'await tools.call("calculator", **args)' in data["source"]
 
 
+@pytest.mark.sandbox_vm
 class TestFlowWithInlineCodeAPI:
     """E2E тесты: создание flow с inline function через API."""
 

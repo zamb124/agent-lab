@@ -112,6 +112,18 @@ impl std::fmt::Display for Rejection {
 }
 impl std::error::Error for Rejection {}
 
+/// Only a domain's explicit, public argument diagnostic can be handled by
+/// guest code. Denials, cancellation and infrastructure failures terminate it.
+pub(crate) fn guest_error(error: anyhow::Error) -> Result<Value> {
+    if let Some(Rejection(400, payload)) = error.downcast_ref::<Rejection>()
+        && payload["error_code"] == "invalid_operation_arguments"
+        && let Some(detail) = payload["detail"].as_str().filter(|s| !s.trim().is_empty())
+    {
+        return Ok(json!({"status":"invalid_arguments", "detail":detail, "state":null}));
+    }
+    Err(error)
+}
+
 impl Gateway {
     pub async fn new(redis: &str, endpoint: impl Fn(&str) -> Result<String>) -> Result<Self> {
         let mut definitions = BTreeMap::new();
@@ -585,6 +597,28 @@ impl Gateway {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_safe_operation_diagnostics_are_recoverable() {
+        let payload = json!({
+            "error_code":"invalid_operation_arguments", "detail":"ambiguous match",
+            "input":"private", "platform_effects":[{}], "state":{"changed":true}
+        });
+        assert_eq!(
+            guest_error(Rejection(400, payload.clone()).into()).unwrap(),
+            json!({"status":"invalid_arguments", "detail":"ambiguous match", "state":null})
+        );
+        for status in [401, 403, 404, 409, 422, 429, 500, 503] {
+            let error = guest_error(Rejection(status, payload.clone()).into()).unwrap_err();
+            assert_eq!(error.downcast_ref::<Rejection>().unwrap().0, status);
+        }
+        for body in [
+            json!({"detail":"other"}),
+            json!({"error_code":"invalid_operation_arguments"}),
+        ] {
+            assert!(guest_error(Rejection(400, body).into()).is_err());
+        }
+    }
+
     #[test]
     fn tool_calls_have_one_concrete_target() {
         for origin in [

@@ -19,6 +19,8 @@ def capability(name: str, /, **kwargs: JsonValue) -> JsonValue:
         _ = _calls.write(json.dumps(message, allow_nan=False) + "\n")
         _calls.flush()
         reply = _response.validate_json(_replies.readline())
+    if reply["status"] == "invalid_arguments":
+        raise ValueError(reply["detail"])
     if reply["status"] != "ok":
         raise RuntimeError(f"capability {name} returned {reply['status']}")
     return reply["result"]

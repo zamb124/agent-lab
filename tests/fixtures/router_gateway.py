@@ -1,7 +1,8 @@
 """Compiled Router and application control plane shared by transport and consumer tests."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -52,9 +53,18 @@ async def catalog_router(
     isolated = settings.model_copy(update={"llm": LLMConfig()})
     deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference")
     access = RouterApplicationAccess(authz_service, control, deployment, isolated.llm, ProxyConfig(enabled=False))
+    async with serve_router_control(router_executable, emulator_server, access) as url:
+        monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
+        yield isolated
+
+
+@asynccontextmanager
+async def serve_router_control(
+    router_executable: Path, emulator_server: EmulatorServer, access: RouterApplicationAccess,
+) -> AsyncGenerator[str]:
+    """Run the compiled Router against this test's control plane."""
     app = FastAPI()
     app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
     with emulator_server.serve(app) as origin:
         async with running_router(router_executable, origin + "/control") as (url, _):
-            monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
-            yield isolated
+            yield url

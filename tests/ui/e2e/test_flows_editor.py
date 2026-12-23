@@ -10,6 +10,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.flows.fixtures.nodes import free_node_llm
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     GREEN_GARDEN_STORE,
@@ -122,15 +123,7 @@ async def test_flows_configure_agent_answers(
         focus=None,
     )
 
-    await flows_set_selected_llm_config(
-        page,
-        {
-            "provider": "linnex_llm",
-            "model": "auto",
-            "temperature": 0.4,
-            "max_tokens": 800,
-        },
-    )
+    await flows_set_selected_llm_config(page, free_node_llm(temperature=0.4, max_tokens=800))
     await scenario.step(
         "Выберите модель и параметры ответа",
         page,

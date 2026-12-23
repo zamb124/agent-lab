@@ -20,24 +20,14 @@ from core.context import require_context
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow
 from tests.flows.fixtures.state import workflow_state
+from tests.flows.fixtures.tools import inline_calculator
 
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {"type": "object", "properties": {}, "required": []}
-EXPRESSION_PARAMETERS_SCHEMA: JsonObject = {
-    "type": "object",
-    "properties": {"expression": {"type": "string", "description": "Выражение"}},
-    "required": ["expression"],
-}
 QUERY_PARAMETERS_SCHEMA: JsonObject = {
     "type": "object",
     "properties": {"query": {"type": "string"}},
     "required": ["query"],
 }
-
-
-@pytest.fixture
-def calculator_tool_code():
-    """Код для calculator tool - складывает числа."""
-    return "\nasync def execute(args: dict, state: dict = None):\n    expression = args.get('expression', '1+1')\n    if '+' in expression:\n        parts = expression.split('+')\n        return str(int(parts[0].strip()) + int(parts[1].strip()))\n    return '0'\n"
 
 
 @pytest.fixture
@@ -173,24 +163,16 @@ class TestInlineReactAgentWithTools:
         assert "response" in result
         await FlowConfig.delete_by_flow_id(flow_id)
 
+    @pytest.mark.sandbox_vm
     async def test_inline_agent_executes_db_inline_tool(
-        self, calculator_tool_code, app, unique_id, mock_llm_with_queue,
-    di):
+        self, app, unique_id, mock_llm_with_queue, di,
+    ):
         """
         Inline react agent вызывает tool с inline кодом.
         """
         flow_id = f"test_db_inline_{unique_id}"
         tool_id = f"calc_db_{unique_id}"
-        inline_tool_config = {
-            "tool_id": tool_id,
-            "description": "Калькулятор",
-            "code": calculator_tool_code,
-            "parameters_schema": {
-                "type": "object",
-                "properties": {"expression": {"type": "string", "description": "Выражение"}},
-                "required": ["expression"],
-            },
-        }
+        inline_tool_config = inline_calculator(tool_id)
         flow_config = FlowConfig(
             flow_id=flow_id,
             name="Test DB Inline Tool",
@@ -225,11 +207,11 @@ class TestInlineReactAgentWithTools:
         await FlowConfig.delete_by_flow_id(flow_id)
         await ToolReference.delete_by_id(tool_id)
 
+    @pytest.mark.sandbox_vm
     async def test_inline_agent_executes_mixed_tools(
         self,
         inline_tool_config,
         helper_node_config,
-        calculator_tool_code,
         di,
         unique_id,
         mock_llm_with_queue,
@@ -249,12 +231,7 @@ class TestInlineReactAgentWithTools:
             "prompt": helper_node_config["prompt"],
             "tools": [],
         }
-        calc_tool_config = {
-            "tool_id": db_tool_id,
-            "description": "Calculator",
-            "parameters_schema": EXPRESSION_PARAMETERS_SCHEMA,
-            "code": calculator_tool_code,
-        }
+        calc_tool_config = inline_calculator(db_tool_id)
         flow_config = FlowConfig(
             flow_id=flow_id,
             name="Test Mixed Tools",

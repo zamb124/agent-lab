@@ -109,8 +109,7 @@ def _verify_release(kit: Path) -> None:
     _check(kit, _entries(kit / _BASES, ("environments/", "notices/")), _base_inventory())
 
 
-def _revision() -> str:
-    source = ROOT / "apps/sandbox"
+def _revision(source: Path = ROOT / "apps/sandbox") -> str:
     files = [
         ROOT / "scripts/dev/sandbox_cargo.py",
         ROOT / "scripts/dev/sandbox_arm64.py",
@@ -128,7 +127,12 @@ def _revision() -> str:
         source / "protocol/Cargo.toml",
         source / "src/release.rs",
         source / "src/store.rs",
-        *sorted((source / "sdk").glob("*")),
+        # Templates and recipes are compiled into the server by sdk.rs.
+        # Only these files are consumed when packaging the guest layers.
+        *(source / "sdk" / name for name in (
+            "launcher.cs", "launcher.csproj", "package.json", "package-lock.json",
+            "requirements.txt", "python-linux-arm64.txt",
+        )),
         *sorted((source / "guest/src").rglob("*.rs")),
         *sorted((source / "protocol/src").rglob("*.rs")),
     ]

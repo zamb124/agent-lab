@@ -8,17 +8,14 @@ import pytest
 from playwright.async_api import Page, expect
 
 from apps.networkle.models.networkle_entity import NetworkleEntity
-from core.clients.llm.mock import setup_mock_responses_redis
-from core.clients.redis_client import RedisClient
-from core.config import get_settings
 from core.types import JsonObject
 from tests.ui.desktop.assertions import assert_turn_completes
+from tests.ui.desktop.harness import DesktopBridge, open_companion
 from tests.ui.desktop.networkle_memory_helpers import (
     ensure_agent_memory_namespace,
     seed_agent_memory_fact,
 )
-from tests.ui.desktop.harness import DesktopBridge, open_companion
-from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_test_scope
+from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.harness import AppUI
 
 _LARA_MEMORY_NAMESPACE = "lara-memory"
@@ -73,21 +70,15 @@ async def test_desktop_companion_lara_memory_journey(
         "metadata": {"dates_mentioned": [], "places_mentioned": [], "key_topics": []},
         "attachment_summaries": [],
     }
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(
-            redis_client,
-            [
-                {"type": "text", "content": final_answer},
-                # Retain — настоящий NETWORKLE note analysis после ответа агента. Без
-                # второго structured response durable memory_write законно ретраится,
-                # а финальный ход не доходит до ленты.
-                {"type": "text", "content": json.dumps(memory_analysis, ensure_ascii=False)},
-            ],
-            test_scope=ui_e2e_test_scope(),
-        )
-    finally:
-        await redis_client.close()
+    await desktop.mock_llm_redis(
+        [
+            {"type": "text", "content": final_answer},
+            # Retain — настоящий NETWORKLE note analysis после ответа агента. Без
+            # второго structured response durable memory_write законно ретраится,
+            # а финальный ход не доходит до ленты.
+            {"type": "text", "content": json.dumps(memory_analysis, ensure_ascii=False)},
+        ],
+    )
 
     await page.context.add_cookies([
         {"name": "language", "value": "ru", "url": desktop.host},

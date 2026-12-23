@@ -8,6 +8,7 @@
  * скан-сессии (`count` без документа, `scan/open` по документу).
  */
 
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import { scannerRow } from '../../styles/stock-shared.styles.js';
@@ -509,7 +510,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         // проводится одной полосой, исполнимых строк на ней нет.
         // Оператору остаётся подтверждение с номером документа.
         if (this._transferReturn.busy) return;
-        if (!this._returnKey) this._returnKey = crypto.randomUUID();
+        if (!this._returnKey) this._returnKey = randomUuid();
         const transferId = this._entityId;
         const created = await tsdOpRetry(this._transferReturn, {
             transfer_id: transferId,

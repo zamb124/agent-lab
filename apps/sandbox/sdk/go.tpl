@@ -38,7 +38,7 @@ func Capability(name string, kwargs map[string]any) (any, error) {
     rpcLock.Lock()
     defer rpcLock.Unlock()
     var reply struct {
-        Status string
+        Status, Detail string
         Result, Interrupt any
         State map[string]any
     }
@@ -47,6 +47,7 @@ func Capability(name string, kwargs map[string]any) (any, error) {
         return nil, err
     }
     if err := receive.Decode(&reply); err != nil { return nil, err }
+    if reply.Status == "invalid_arguments" { return nil, fmt.Errorf("%s", reply.Detail) }
     if reply.State != nil {
         clear(request.State)
         for k, v := range reply.State { request.State[k] = v }

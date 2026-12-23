@@ -6,6 +6,7 @@
  * нет — slice живёт в bus между экранами приложения.
  */
 
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { isFreshUtcInstant, utcNow } from '@platform/lib/utils/instant.js';
 import { createAsyncOp, createSlice } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -613,10 +614,10 @@ function outboxKeys(item: TsdOutboxItem): string[] {
 export function tsdOutboxItem(op: string, payload: Record<string, unknown>): TsdOutboxItem {
     const body = { ...payload };
     if (body.idempotency_key === null || body.idempotency_key === undefined) {
-        body.idempotency_key = crypto.randomUUID();
+        body.idempotency_key = randomUuid();
     }
     return {
-        outbox_id: crypto.randomUUID(),
+        outbox_id: randomUuid(),
         op,
         payload: body,
         enqueued_at: utcNow(),

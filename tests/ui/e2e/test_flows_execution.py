@@ -10,6 +10,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     GREEN_GARDEN_STORE,
@@ -34,7 +35,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_sessions_modal,
     flows_open_tracing_from_chat,
     flows_publish_editor,
-    flows_seed_mock_llm,
     flows_switch_editor_mode,
     flows_toggle_breakpoint,
     flows_wait_breakpoint_hit,
@@ -210,6 +210,7 @@ async def test_flows_test_agent_in_chat(
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
 async def test_flows_reflection_result_in_chat(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -373,7 +374,7 @@ async def test_flows_reflection_result_in_chat(
         focus=run_chat,
     )
 
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {"type": "text", "content": agent_reply},
             {

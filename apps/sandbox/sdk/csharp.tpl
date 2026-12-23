@@ -58,6 +58,8 @@ public sealed partial class UserCode
             }));
             using var document = JsonDocument.Parse(Receive.ReadLine()!);
             var reply = document.RootElement;
+            if (reply.GetProperty("status").GetString() == "invalid_arguments")
+                throw new ArgumentException(reply.GetProperty("detail").GetString());
             var next = reply.GetProperty("state");
             if (next.ValueKind == JsonValueKind.Object)
             {
@@ -79,6 +81,12 @@ public sealed partial class UserCode
     static void FinishInterrupt(object? interrupt) =>
         FinishSDK(new() { ["status"] = "interrupted", ["state"] = Current, ["interrupt"] = interrupt });
 
+    // Unqualified dispatch works for both static and instance entry points.
+    Task<object?> InvokeSDK(Dictionary<string, object?> args) => ResolveSDK(ENTRYPOINT(args, Current));
+    static Task<object?> ResolveSDK(object? result) => Task.FromResult(result);
+    static async Task<object?> ResolveSDK<T>(Task<T> result) => await result;
+    static async Task<object?> ResolveSDK<T>(ValueTask<T> result) => await result;
+
     public static async Task Main()
     {
         using var input = JsonDocument.Parse(Console.ReadLine()!);
@@ -89,7 +97,7 @@ public sealed partial class UserCode
         Console.SetOut(Console.Error);
         try
         {
-            var result = await new UserCode().ENTRYPOINT(args, Current);
+            var result = await new UserCode().InvokeSDK(args);
             var same = ReferenceEquals(result, Current);
             FinishSDK(new()
             {

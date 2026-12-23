@@ -37,6 +37,7 @@ function exchange(name, kwargs) {
         if (chunk[size - 1] === 10) break;
     }
     const reply = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (reply.status === "invalid_arguments") throw new TypeError(reply.detail);
     if (reply.state !== null) {
         for (const key of Object.keys(state)) delete state[key];
         Object.defineProperties(state, Object.getOwnPropertyDescriptors(reply.state));

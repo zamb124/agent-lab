@@ -14,7 +14,7 @@ from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.tasks.task_names import TASK_EXECUTE_TOOL
 from apps.flows.src.tools.base import ToolArguments
 from apps.flows.src.tools.materialize import ToolMaterializeInput
-from core.context import clear_context, get_context, set_context
+from core.context import reset_context, set_context
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.tasks import platform_task
@@ -44,18 +44,12 @@ async def execute_tool(
     Возвращает:
         Dict с результатом (сериализуется обратно для TaskIQ)
     """
-    previous_context = None
-    if context_data is not None:
-        previous_context = get_context()
-        _ = set_context(Context.from_dict(context_data))
-
-    tool = await di.tool_registry.materialize(tool_config)
-    tool_id = tool.name
-    logger.debug("flows.tool.execute", tool_id=tool_id)
-
-    tool_state = ExecutionState.model_validate(state_dict)
-
+    token = set_context(Context.from_dict(context_data)) if context_data is not None else None
     try:
+        tool = await di.tool_registry.materialize(tool_config)
+        tool_id = tool.name
+        logger.debug("flows.tool.execute", tool_id=tool_id)
+        tool_state = ExecutionState.model_validate(state_dict)
         try:
             result = await tool.run(args, tool_state)
         except FlowInterrupt as e:
@@ -91,8 +85,5 @@ async def execute_tool(
             **tool_state.model_dump(mode="json", include={"nested_states"}),
         }
     finally:
-        if context_data is not None:
-            if previous_context is not None:
-                _ = set_context(previous_context)
-            else:
-                clear_context()
+        if token is not None:
+            reset_context(token)

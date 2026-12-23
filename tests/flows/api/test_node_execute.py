@@ -64,6 +64,7 @@ def assert_diff_item(diff_item, path: str, change_type: str, value_before=None, 
         assert diff_item.get("value_after") == value_after
 
 
+@pytest.mark.sandbox_vm
 class TestCodeNode:
     """Тесты CodeNode (node_type: 'function')."""
 
@@ -1178,6 +1179,7 @@ class TestRemoteFlowNode:
         assert "error" in data
 
 
+@pytest.mark.sandbox_vm
 class TestFlowNode:
     """Тесты FlowNode (node_type: 'flow')."""
 
@@ -1763,6 +1765,7 @@ class TestLlmNode:
         assert_execute_response(data, expected_success=False, expected_error="prompt is required")
 
 
+@pytest.mark.sandbox_vm
 class TestE2EIntegration:
     """E2E интеграционные тесты."""
 

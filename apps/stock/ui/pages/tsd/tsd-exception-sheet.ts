@@ -8,6 +8,7 @@
  * исполнения закрывается — следующую работу даст очередь.
  */
 
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { scannerHeading } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
@@ -199,7 +200,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
         this._reason = REASONS[0];
         this._qty = '1';
         this._photos = [];
-        this._reportKey = crypto.randomUUID();
+        this._reportKey = randomUuid();
     }
 
     /** Стабильный ключ репорта: повтор после потерянного ответа не

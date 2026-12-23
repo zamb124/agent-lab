@@ -17,6 +17,7 @@ from typing import ClassVar, Literal, Protocol, Self, final
 import regex
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.errors.boundary import InvalidOperationArguments
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef
 from core.files.markdown import visible_text
@@ -722,17 +723,17 @@ class EditFileArgs(BaseModel):
     def apply(self, text: str) -> tuple[str, int]:
         found = text.count(self.search_text)
         if not found:
-            raise ValueError("search_text was not found in the file")
+            raise InvalidOperationArguments("search_text was not found in the file")
         if self.occurrence is not None:
             if self.occurrence > found:
-                raise ValueError("occurrence exceeds the number of matches")
+                raise InvalidOperationArguments("occurrence exceeds the number of matches")
             offset = 0
             for _ in range(self.occurrence):
                 pos = text.index(self.search_text, offset)
                 offset = pos + len(self.search_text)
             return text[: offset - len(self.search_text)] + self.replacement_text + text[offset:], 1
         if found > 1 and not self.replace_all:
-            raise ValueError(
+            raise InvalidOperationArguments(
                 f"search_text matched {found} times; choose occurrence or replace_all=true"
             )
         return text.replace(self.search_text, self.replacement_text), found

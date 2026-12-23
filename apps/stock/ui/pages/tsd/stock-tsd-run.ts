@@ -9,6 +9,7 @@
  * едут через `scan/step` (любой экран, любой скан → своё действие).
  */
 
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { processIcon } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
@@ -927,7 +928,7 @@ export class StockTsdRun extends PlatformElement {
     private _sessionKey(): string {
         const session = this._sessionSel.value;
         if (session.commit_key === '') {
-            const key = crypto.randomUUID();
+            const key = randomUuid();
             this._session.commitKeyEnsured({ key });
             return key;
         }

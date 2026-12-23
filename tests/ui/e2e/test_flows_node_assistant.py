@@ -10,6 +10,7 @@ from playwright.async_api import Page, Request, expect
 
 from apps.flows.src.models.enums import NodeType
 from core.types import require_json_object
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.flows.fixtures.editor_nodes import editor_scenario
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
@@ -20,7 +21,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_code_editor_content,
     flows_open_editor,
     flows_open_node_editor,
-    flows_seed_mock_llm,
 )
 from tests.ui.e2e_worker import ui_e2e_test_scope
 from tests.ui.harness import AppUI
@@ -41,6 +41,7 @@ def _is_lara_message(request: Request) -> bool:
 @pytest.mark.parametrize("live", [False, pytest.param(True, marks=pytest.mark.network)], ids=["scripted", "live"])
 @pytest.mark.parametrize("kind", [node.value for node in NodeType])
 async def test_lara_node_change_requires_review(
+    mock_llm_redis: SeedMockLLM,
     flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
     kind: str, live: bool,
 ) -> None:
@@ -76,7 +77,7 @@ async def test_lara_node_change_requires_review(
         before = await saved_node()
         await panel.locator(".panel-ai-btn").click()
         if not live:
-            await flows_seed_mock_llm([
+            await mock_llm_redis([
                 {"type": "tool_call", "tool": "flows_get_node", "args": target},
                 {"type": "tool_call", "tool": "flows_patch_node", "args": {
                     **target, "mode": "propose", "patch_json": json.dumps(patch),

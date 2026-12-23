@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import pytest
 import pytest_asyncio
+from playwright.async_api import Page
 
-from core.logging import get_logger
+from tests.fixtures.emulators import EmulatorServer
+from tests.ui.e2e.embed_host import EmbedSite
 from tests.ui.e2e.storefront import feedback_storefront as feedback_storefront
 from tests.ui.e2e.storefront import zoned_storefront as zoned_storefront
+from tests.ui.harness import AppUI
 from tests.ui.perf.collector import (
     UiPerfCollector,
     reset_current_collector,
@@ -78,18 +81,10 @@ async def ui_perf_collector(request: pytest.FixtureRequest):
 
 
 @pytest.fixture
-def embed_browser_http_stack_ready(
-    flows_service,
-    frontend_service,
-    secrets_service,
-    taskiq_worker,
-):
-    """Сразу после неё начинается тело теста — до этого живёт большая часть ожидания."""
-    _ = secrets_service
-    log = get_logger(__name__)
-    log.info(
-        "embed_browser_e2e: HTTP flows (9001) + frontend (9004) и taskiq готовы; "
-        "первый холодный старт flows может занимать до startup_wait см. "
-        "tests/fixtures/services.py"
-    )
-    yield
+def embed_site(
+    emulator_server: EmulatorServer, page: Page, frontend_shell: AppUI, flows_shell: AppUI, unique_id: str,
+    secrets_service: None, taskiq_worker: None,
+) -> EmbedSite:
+    _ = secrets_service, taskiq_worker
+    page.set_default_timeout(8_000)
+    return EmbedSite(emulator_server, page, frontend_shell, flows_shell, unique_id)

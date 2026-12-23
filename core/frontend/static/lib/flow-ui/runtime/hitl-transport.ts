@@ -8,7 +8,7 @@ import { buildWorkItemFileCreateSpecJson } from '../../utils/file-create-spec.js
 import { isPlatformFileRef, resolvePlatformFileRefs } from '../../utils/platform-file-upload.js';
 import { isPlainRecord } from '../../events/payload.js';
 import { A2aRejection, A2aTransportError } from '../../a2a/a2a-stream.js';
-import { randomUuid } from '../../a2a/a2a-codec.js';
+import { randomUuid } from '../../utils/uuid.js';
 import { flowUIText } from '../utils/text.js';
 import type { FlowUiBlock, FlowUiRecord } from './flow-ui-store.js';
 import { templatePaths } from './templating.js';

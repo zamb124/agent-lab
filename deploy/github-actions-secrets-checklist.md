@@ -123,6 +123,8 @@ Reg.ru API принимает запросы **только с whitelist IP**. �
 | `LLM__OPENROUTER__API_KEY` / `LLM__BOTHUB__API_KEY` |
 | `LLM__GROQ__API_KEY` / `LLM__GOOGLE__API_KEY` / `LLM__CEREBRAS__API_KEY` |
 | `LLM__HUGGINGFACE__API_KEY` / `LLM__NVIDIA__API_KEY` / `LLM__MISTRAL__API_KEY` / `LLM__ZAI__API_KEY` / `LLM__SAMBANOVA__API_KEY` / `LLM__DEEPINFRA__API_KEY` / `LLM__CAILA__API_KEY` / `LLM__YANDEX__API_KEY` / `LLM__YANDEX__FOLDER_ID` |
+| `LLM__CLOUD_RU__API_KEY` / `LLM__AITUNNEL__API_KEY` | Ключи моделей Cloud.ru Foundation Models и AITUNNEL |
+| `LLM__CLOUD_RU__API_KEYS` / `LLM__AITUNNEL__API_KEYS` | Дополнительные ключи в формате JSON-массива. Эти провайдеры не участвуют в Free. |
 | `LLM__OPENROUTER__API_KEYS` / `LLM__BOTHUB__API_KEYS` / `LLM__GROQ__API_KEYS` / `LLM__CEREBRAS__API_KEYS` / `LLM__GOOGLE__API_KEYS` / `LLM__HUGGINGFACE__API_KEYS` / `LLM__NVIDIA__API_KEYS` / `LLM__MISTRAL__API_KEYS` / `LLM__ZAI__API_KEYS` / `LLM__SAMBANOVA__API_KEYS` / `LLM__DEEPINFRA__API_KEYS` / `LLM__CAILA__API_KEYS` / `LLM__YANDEX__API_KEYS` | (опционально) дополнительные API ключи для ротации внутри одного провайдера. JSON-массив: `'["sk-1","sk-2","sk-3"]'`. Каждый ключ создаёт отдельного кандидата в free-pool; cooldown одного ключа не блокирует другие ключи того же провайдера. |
 | `STT_CLOUD_RU_API_KEY` |
 | `MAIL__SYSTEM__ISPMANAGER__AUTHINFO_PASSWORD` |
@@ -149,3 +151,11 @@ Reg.ru API принимает запросы **только с whitelist IP**. �
 В **`helm_platform_secrets_json.sh`** ключ embedding в платформенный Secret попадает только из **`RAG_EMBEDDING_API_KEY`**; подстановки из **`LLM__OPENROUTER__API_KEY`** нет.
 
 Полное описание назначения — в [`deploy/README.md`](README.md).
+
+## Router GitVerse
+
+Для синхронизации двух основных ключей в репозиторий `zambas/agent-lab` на macOS запустите из корня `bash deploy/scripts/gitverse_sync_ci_secrets.sh --router`. Скрипт читает только `llm.cloud_ru.api_key` и `llm.aitunnel.api_key` из локального файла `conf.local.json`. Токен GitVerse берётся из связки ключей macOS. Запуск без флага работает с реестром образов.
+
+Ключи моделей получают только Frontend, Flows и flows-worker. Для чтения публичных каталогов ключи не требуются.
+
+Секреты GitVerse нельзя прочитать обратно через API. Храните резервную копию в менеджере паролей. Для локального `make prod` секреты GitVerse автоматически не выгружаются. При формировании нового `platform-secrets` передайте значения через переменные окружения из таблицы. При повторном использовании существующего Secret Helm сохраняет его значения.

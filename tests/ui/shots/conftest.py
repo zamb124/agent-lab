@@ -11,13 +11,13 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.pages import Pages
 from tests.ui.shots import seed_content
@@ -60,6 +60,7 @@ async def shot_anonymous_mobile(pages: Pages) -> Page:
 
 @pytest_asyncio.fixture
 async def shot_desktop_companion(
+    mock_llm_redis: SeedMockLLM,
     pages: Pages,
     auth_token_system: str,
     frontend_ui,
@@ -70,28 +71,13 @@ async def shot_desktop_companion(
     Отличается от desktop E2E только геометрией и художественным контекстом:
     IPC, login, ядро и platform-flow-ui остаются настоящими.
     """
-    from tests.ui.desktop.harness import (
-        CoreDriver,
-        DesktopBridge,
-        browser_login_approver,
-        cleanup_mock_workspace,
-        make_mock_workspace,
-    )
+    from tests.ui.desktop.harness import desktop_bridge
 
     page = await pages.shot(auth_token_system, frame="companion")
-    async with AsyncExitStack() as resources:
-        workspace = make_mock_workspace()
-        resources.callback(cleanup_mock_workspace, workspace)
-        driver = await CoreDriver.start(tmp_path, origin=frontend_ui.origin)
-        resources.push_async_callback(driver.close)
-        yield DesktopBridge(
-            page,
-            driver,
-            host=frontend_ui.origin,
-            workspace=workspace,
-            device_name=f"Linnex Desktop · {tmp_path.name}",
-            approve_login=browser_login_approver(page),
-        )
+    async with desktop_bridge(
+        page, tmp_path, frontend_ui.origin, mock_llm_redis, device_name=f"Linnex Desktop · {tmp_path.name}",
+    ) as bridge:
+        yield bridge
 
 
 @pytest.fixture

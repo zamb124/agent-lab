@@ -178,35 +178,44 @@ async def launch_load(frontend: AppUI, traffic: CompanyTraffic) -> AsyncGenerato
             stopped.set()
 
 
-async def model_choices(client: ClientSession) -> list[list[str]]:
+@dataclass(frozen=True)
+class ModelCatalog:
+    pairs: list[list[str]]
+    first_available: list[str] | None
+
+
+async def model_choices(client: ClientSession) -> ModelCatalog:
     """Independent reference from the editor APIs, outside the measured WebView launch."""
-    async def values(kind: str, **params: str) -> list[str]:
+    async def values(kind: str, **params: str) -> list[tuple[str, bool]]:
         url = f"/flows/api/v1/registry/{kind}/values"
         async with client.get(url, params={"capability": "llm_chat", **params}, allow_redirects=False) as response:
             assert response.status == 200
             items = require_json_array(parse_json_object(await response.read())["items"])
-            result: list[str] = []
+            result: list[tuple[str, bool]] = []
             for item in items:
-                value = item if isinstance(item, str) else require_json_object(item)["value"]
+                entry = {"value": item} if isinstance(item, str) else require_json_object(item)
+                value = entry["value"]
                 assert isinstance(value, str) and value
-                result.append(value)
+                result.append((value, not entry.get("unavailable_reason")))
             return result
 
-    async def models(provider: str) -> list[list[str]]:
+    async def models(entry: tuple[str, bool]) -> list[tuple[list[str], bool]]:
+        provider, enabled = entry
         return [
-            [provider, model] for model in await values("models", provider=provider)
+            ([provider, model], enabled and available)
+            for model, available in await values("models", provider=provider)
             if (provider, model) != (LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL)
         ]
 
     providers = await values("providers")
     assert providers
-    # Keep the independent per-provider contract and its original catalog order.
     groups = await run_bounded_map(providers, models, max_concurrent=4)
-    return [choice for group in groups for choice in group]
+    rows = [row for group in groups for row in group]
+    return ModelCatalog([pair for pair, _ in rows], next((pair for pair, enabled in rows if enabled), None))
 
 
-async def select_first_model(device: Device, view: PageView, choices: list[list[str]], out: Path) -> None:
-    if not choices:
+async def select_first_model(device: Device, view: PageView, catalog: ModelCatalog, out: Path) -> None:
+    if not catalog.pairs:
         assert not os.environ.get("LINNEX_SIM_MODEL_PROVIDER")
         return
     picker = "find(document,'flow-ui-model-picker')?.shadowRoot"
@@ -229,15 +238,29 @@ async def select_first_model(device: Device, view: PageView, choices: list[list[
                 && box.right <= visualViewport.width - 8 && box.bottom <= visualViewport.height;
         })()""")
         await device.screenshot(out.with_name(out.stem + "-picker.png"))
-    assert await view.evaluate("(()=>{" + FIND + f"{picker}.querySelectorAll('button.option')[1].click();return true;" + "})()")
+    selected = await view.evaluate("(()=>{" + FIND + """
+        const root = find(document,'flow-ui-model-picker').shadowRoot;
+        const button = root.querySelector('button.option:enabled[data-provider][data-model]');
+        if (!button) {
+            root.querySelector('button.trigger').click();
+            return null;
+        }
+        const {provider, model} = button.dataset;
+        button.click();
+        return [provider, model];
+    })()""")
+    assert selected == catalog.first_available
+    if selected is None:
+        assert not os.environ.get("LINNEX_SIM_MODEL_PROVIDER")
+        return
     await wait_for(view, "!!find(document,'platform-flow-ui').llmSelection")
     assert await view.evaluate("(()=>{" + FIND + """
         const {provider, model} = find(document,'platform-flow-ui').llmSelection;
         return [provider, model];
-    })()""") == choices[0]
+    })()""") == catalog.first_available
 
 
-async def check_access(traffic: CompanyTraffic, origin: str, first: JsonObject, file_id: str, owner: ClientSession) -> list[list[str]]:
+async def check_access(traffic: CompanyTraffic, origin: str, first: JsonObject, file_id: str, owner: ClientSession) -> ModelCatalog:
     flow_id = str(first["flowId"])
     path = "/flows/api/v1/" + flow_id
     history = {"jsonrpc": "2.0", "method": "ListTasks", "id": "isolation",
@@ -603,7 +626,7 @@ async def notification_switch(
 
 async def verify_restored_chat(
     view: PageView, traffic: CompanyTraffic, second: JsonObject, second_text: str,
-    expected_models: list[list[str]], flow_id: str,
+    expected_models: ModelCatalog, flow_id: str,
 ) -> None:
     traffic.verify_icon_launch()
     assert traffic.switches == [SECONDARY] and not traffic.leaks and not await pending(view)
@@ -614,9 +637,9 @@ async def verify_restored_chat(
         const host = find(document,'platform-flow-ui');
         const pick = host.llmSelection;
         return [host.client.canSelectChatModel, !!find(document,'flow-ui-model-picker'), pick && [pick.provider, pick.model],
-            host.modelOptions.map(({selection}) => [selection.provider, selection.model])];
-    })()""") == [True, bool(expected_models), expected_models[0] if expected_models else None, expected_models]
-    traffic.checkpoints["model_options"] = len(expected_models)
+            host.modelOptions.filter(({selection}) => selection).map(({selection}) => [selection.provider, selection.model])];
+    })()""") == [True, bool(expected_models.pairs), expected_models.first_available, expected_models.pairs]
+    traffic.checkpoints["model_options"] = len(expected_models.pairs)
     traffic.checkpoints["launch_reads"] = traffic.launch_reads
     assert await chat(view) == second
     assert await view.evaluate("(()=>{" + FIND + """
@@ -694,7 +717,7 @@ async def exercise(
         assert DRAFTS not in await state(view)
         assert await pending(view) == []
         expected_models = await check_access(traffic, origin, first, file_id, owner)
-        observed = [(provider, model) for provider, model in expected_models]
+        observed = [(provider, model) for provider, model in expected_models.pairs]
         if traffic.catalog is not None:
             assert sorted(observed) == traffic.catalog
         traffic.catalog_digest = fingerprint(observed)
@@ -704,9 +727,9 @@ async def exercise(
         await wait_for_frame(view)
         saved = await state(view)
         assert second_text in str(saved[DRAFTS])
-        if expected_models:
+        if expected_models.first_available is not None:
             choices = parse_json_object(str(saved["platform:core:flow_ui.llm_selection"]))
-            provider, model = expected_models[0]
+            provider, model = expected_models.first_available
             assert list(choices.values()) == [{"provider": provider, "model": model}]
         for index in range(LAUNCHES + int(DELAYED_LAUNCH)):
             await view.close()

@@ -814,3 +814,19 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{/* Frontend resolves Router grants. Flows and its worker bind the selected connection. */}}
+{{- define "agentlab.routerModelEnv" -}}
+{{- range $variable, $secret := dict
+      "LLM__AITUNNEL__API_KEY" "llm-aitunnel-api-key"
+      "LLM__AITUNNEL__API_KEYS" "llm-aitunnel-api-keys"
+      "LLM__CLOUD_RU__API_KEY" "llm-cloud-ru-api-key"
+      "LLM__CLOUD_RU__API_KEYS" "llm-cloud-ru-api-keys" }}
+- name: {{ $variable }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ $.Values.platformSecretName }}
+      key: {{ $secret }}
+      optional: true
+{{- end }}
+{{- end -}}

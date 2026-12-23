@@ -5,6 +5,7 @@
  * Подписки: ``on('frame' | 'task' | 'ui' | 'state' | 'error', handler)`` → unsubscribe.
  */
 
+import { randomUuid } from '../../utils/uuid.js';
 import { CreatedTaskCatalog } from '../../utils/created-task-catalog.js';
 import { DocumentClient } from '../../utils/document-client.js';
 import { chatModelOptions, type ChatModelOption } from '../../components/llm/model-registry.js';
@@ -18,7 +19,6 @@ import {
     a2aEndpointUrl,
     buildCancelTaskBody,
     type A2aRpcBody,
-    randomUuid,
     buildSendMessageBody,
     buildSubscribeTaskBody,
     buildUserMessage,

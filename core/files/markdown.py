@@ -134,7 +134,7 @@ def _note_number(token: Token) -> str:
 
 
 def visible_text(markdown: str, *, for_export: bool = False) -> str:
-    """Preserve line addresses and literal code while excluding markup and link destinations."""
+    """Preserve line addresses and literal code. TXT exports retain public image links."""
     lines = [""] * (markdown.count("\n") + 1)
     row: int | None = None
     parser = markdown_parser(footnotes=for_export)
@@ -178,7 +178,11 @@ def visible_text(markdown: str, *, for_export: bool = False) -> str:
                     lines[index] += _note_number(item)
                 elif item.type in ("text", "code_inline", "image") and index < len(lines):
                     if item.type == "image" and for_export:
-                        lines[index] += f"[Image: {item.content}]" if item.content else "[Image]"
+                        src = item.attrGet("src")
+                        if isinstance(src, str) and src.startswith(("https://", "http://")) and not _private_link(src):
+                            lines[index] += f"![{item.content}]({src})"
+                        else:
+                            lines[index] += f"[Image: {item.content}]" if item.content else "[Image]"
                     else:
                         lines[index] += item.content
     return "\n".join(lines)

@@ -87,6 +87,25 @@ describe('flow-ui-model-picker', () => {
         expect(el.selected.model).to.equal('instruct');
     });
 
+    it('selects the enabled provider when two providers share the same model id', async () => {
+        const el = await pickerFixture();
+        el.options = chatModelOptions({ items: ['locked', 'active'].map(value => ({
+            provider: { value, label: value, unavailable_reason: value === 'locked' ? 'no_models' : null },
+            models: [{ value: 'shared', label: 'Shared' }],
+        })) });
+        const sent: unknown[] = [];
+        el.addEventListener('model-select', e => sent.push((e as CustomEvent).detail));
+        await elementUpdated(el);
+        qs<HTMLButtonElement>(shadow(el), '.trigger').click();
+        await elementUpdated(el);
+        const rows = options(el).filter(row => row.dataset.model === 'shared');
+        expect(rows.map(row => [row.dataset.provider, row.disabled])).to.deep.equal([['active', false], ['locked', true]]);
+        rows[1]?.click();
+        expect(sent).to.deep.equal([]);
+        rows[0]?.click();
+        expect(sent).to.deep.equal([{ selection: { provider: 'active', model: 'shared' } }]);
+    });
+
     it('distinguishes Free from inheritance and keeps the selected profile locked when the pool empties', async () => {
         const el = await pickerFixture();
         const catalog = (empty: boolean) => chatModelOptions({ items: [{

@@ -22,7 +22,6 @@ from tests.ui.desktop.harness import (
     CoreError,
     DesktopBridge,
     open_signed_in_chat,
-    queue_responses,
 )
 
 
@@ -344,7 +343,7 @@ async def test_workspace_move_and_delete_decisions(desktop: DesktopBridge) -> No
 @pytest.mark.timeout(180)
 async def test_workspace_files_round_trip(desktop: DesktopBridge, unique_id: str) -> None:
     answer = f"ready-{unique_id}"
-    await queue_responses([{"type": "text", "content": answer}])
+    await desktop.mock_llm_redis([{"type": "text", "content": answer}])
     shell, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("Начнём работу с файлами")
     await composer.press("Enter")

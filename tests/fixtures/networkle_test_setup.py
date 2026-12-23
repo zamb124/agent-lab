@@ -7,15 +7,74 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import AbstractSet, Any
 
+import pytest
 from httpx2 import AsyncClient
 
 from apps.networkle.constants_graph import CALL_ENTITY_TYPE_ID, MEETING_ENTITY_TYPE_ID
 from apps.networkle.di import NetworkleDi
 from apps.networkle.models.entity_type import EntityType
 from apps.networkle.services.namespace_template_service import NamespaceTemplateService
+from apps.networkle.tasks.task_names import NETWORKLE_GENERATE_NAMESPACE_SUGGESTS
+from core.scheduler.models import (
+    PlatformScheduleCreateRequest,
+    PlatformScheduledTask,
+    PlatformScheduleType,
+)
+from core.tasks import enqueue
+from core.types import JsonObject, require_json_object
 from tests.fixtures.auth import CompanySessions, Principal
+
+SuggestTick = Callable[[str], Awaitable[JsonObject]]
+
+
+@asynccontextmanager
+async def suggestion_schedule(
+    client: AsyncClient, headers: dict[str, str], namespace: str,
+) -> AsyncIterator[PlatformScheduledTask]:
+    schedules = "/scheduler/api/v1/schedules"
+    request = PlatformScheduleCreateRequest(
+        target_service="networkle", task_name=NETWORKLE_GENERATE_NAMESPACE_SUGGESTS.name,
+        queue_name="networkle", schedule_type=PlatformScheduleType.INTERVAL,
+        interval_seconds=86400, payload={"namespace": namespace},
+    )
+    response = await client.post(schedules, headers=headers, json=request.model_dump(mode="json"))
+    response.raise_for_status()
+    schedule = PlatformScheduledTask.model_validate_json(response.content)
+    try:
+        yield schedule
+    finally:
+        cancelled = await client.post(f"{schedules}/{schedule.schedule_task_id}/cancel", headers=headers)
+        cancelled.raise_for_status()
+
+
+@pytest.fixture
+async def suggest_tick(
+    scheduler_client_http: AsyncClient, auth_headers_system: dict[str, str], networkle_worker: None,
+) -> AsyncIterator[SuggestTick]:
+    """Одна запись Scheduler на сценарий. Каждый вызов доставляет её через TaskIQ."""
+    _ = networkle_worker
+    schedule: PlatformScheduledTask | None = None
+    async with AsyncExitStack() as cleanup:
+        async def tick(namespace: str) -> JsonObject:
+            nonlocal schedule
+            if schedule is None:
+                schedule = await cleanup.enter_async_context(
+                    suggestion_schedule(scheduler_client_http, auth_headers_system, namespace),
+                )
+            assert schedule.payload["namespace"] == namespace
+            task = await enqueue(
+                NETWORKLE_GENERATE_NAMESPACE_SUGGESTS, background_kind="networkle_suggest",
+                company_id=schedule.company_id, namespace=namespace, schedule_task_id=schedule.schedule_task_id,
+            )
+            result = await task.wait_result(timeout=90)
+            assert not result.is_err, f"Task failed: {result.error}"
+            return require_json_object(result.return_value, "suggest summary")
+
+        yield tick
 
 
 async def networkle_workspace(actor: Principal, di: NetworkleDi) -> Principal:

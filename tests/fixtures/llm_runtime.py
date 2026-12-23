@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import asynccontextmanager, contextmanager
 
 import httpx2
 
@@ -13,11 +13,30 @@ from core.ai.llm_models_service import LLMModelsService
 from core.ai.router_flow import CapabilityJob, ProxyScope, ProxyTurn
 from core.ai.runtime import LLMRuntime
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
+from core.clients.llm.mock import (
+    MockLLMQueuedResponse,
+    clear_mock_responses_redis,
+    setup_mock_responses_redis,
+)
 from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
 from core.config import get_settings
+
+type SeedMockLLM = Callable[[Sequence[MockLLMQueuedResponse]], Awaitable[None]]
+
+
+@asynccontextmanager
+async def mock_llm_queue(client: RedisClient, scope: str) -> AsyncIterator[SeedMockLLM]:
+    """Bind the scope before callbacks run and clean up even on a failed interaction."""
+    async def seed(responses: Sequence[MockLLMQueuedResponse]) -> None:
+        await setup_mock_responses_redis(client, list(responses), test_scope=scope)
+
+    try:
+        yield seed
+    finally:
+        await clear_mock_responses_redis(client, test_scope=scope)
 
 
 def capability_turn(kind: CapabilityJob) -> ProxyTurn:

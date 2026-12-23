@@ -577,11 +577,7 @@ async def test_shot_linnex_desktop_memory(
     через seeded NetWorkle bank ``sales-assistant-memory``. Мокируется только текст LLM.
     """
 
-    from core.clients.llm.mock import setup_mock_responses_redis
-    from core.clients.redis_client import RedisClient
-    from core.config import get_settings
     from tests.ui.desktop.harness import open_agent_picker, open_companion
-    from tests.ui.e2e_worker import ui_e2e_test_scope
 
     bridge = shot_desktop_companion
     page: Page = bridge.page
@@ -590,15 +586,9 @@ async def test_shot_linnex_desktop_memory(
         "а Мария Орлова быстрее реагирует на расчёты, чем на общие презентации. Следующий шаг — "
         "отправить ей короткий расчёт стоимости владения и план пилота на 2 недели с импортом базы."
     )
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(
-            redis_client,
-            [{"type": "text", "content": answer}],
-            test_scope=ui_e2e_test_scope(),
-        )
-    finally:
-        await redis_client.close()
+    await bridge.mock_llm_redis(
+        [{"type": "text", "content": answer}],
+    )
 
     shell = await open_companion(page, bridge)
     await shell.locator("button.cta").click()

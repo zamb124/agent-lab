@@ -18,6 +18,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from core.models.flow_ui_share import FlowUIShareGrant
 from core.utils.time import utcnow
+from tests.flows.fixtures.nodes import free_node_llm
 from tests.ui.e2e.ui_e2e_pwa import ui_e2e_dismiss_pwa_install_banner
 from tests.ui.harness import AppUI, ui_click_and_wait_bus_op, ui_set_platform_field
 from tests.ui.scenario_doc import ELEMENT_IS_PAINTED_JS, LOADING_SELECTOR
@@ -142,6 +143,24 @@ def flows_graph_payload(flow_id: str, *, name: str, description: str = "") -> di
     }
 
 
+def _agent_graph(
+    flow_id: str, name: str, description: str, entry: str, node: dict[str, Any], *tags: str,
+) -> dict[str, Any]:
+    return {
+        "flow_id": flow_id,
+        "name": name,
+        "description": description,
+        "entry": entry,
+        "nodes": {entry: {"node_type": "llm_node", "llm": free_node_llm(), **node}},
+        "edges": [],
+        "variables": {},
+        "tags": ["docs", "scenario", *tags],
+        "branches": {},
+        "triggers": {},
+        "resources": {},
+    }
+
+
 def flows_llm_payload(
     flow_id: str,
     *,
@@ -151,33 +170,12 @@ def flows_llm_payload(
     tools: list[dict[str, Any]] | None = None,
     agent_skills: list[str] | None = None,
 ) -> dict[str, Any]:
-    return {
-        "flow_id": flow_id,
-        "name": name,
-        "description": description,
-        "entry": "agent",
-        "nodes": {
-            "agent": {
-                "node_type": "llm_node",
-                "name": "Agent",
-                "prompt": prompt,
-                "tools": tools if tools is not None else [],
-                "agent_skills": agent_skills if agent_skills is not None else [],
-                "llm": {
-                    "provider": "linnex_llm",
-                    "model": "auto",
-                    "temperature": 0.2,
-                    "max_tokens": 1024,
-                },
-            },
-        },
-        "edges": [],
-        "variables": {},
-        "tags": ["docs", "scenario"],
-        "branches": {},
-        "triggers": {},
-        "resources": {},
-    }
+    return _agent_graph(flow_id, name, description, "agent", {
+        "name": "Agent",
+        "prompt": prompt,
+        "tools": tools if tools is not None else [],
+        "agent_skills": agent_skills if agent_skills is not None else [],
+    })
 
 
 def flows_llm_with_reflection_payload(
@@ -197,12 +195,7 @@ def flows_llm_with_reflection_payload(
         "name": "Answer review",
         "pos_x": 420,
         "pos_y": 120,
-        "llm": {
-            "provider": "linnex_llm",
-            "model": "auto",
-            "temperature": 0.0,
-            "max_tokens": 512,
-        },
+        "llm": free_node_llm(temperature=0.0, max_tokens=512),
         "critic_policy": {
             "policy_id": "final-answer-safety",
             "gate": "final_answer",
@@ -1035,38 +1028,17 @@ def flows_background_task_payload(
     description: str = "",
 ) -> dict[str, Any]:
     """Минимальный flow с work_item_create (fire-and-forget) для HITL-документации."""
-    return {
-        "flow_id": flow_id,
-        "name": name,
-        "description": description,
-        "entry": "agent",
-        "nodes": {
-            "agent": {
-                "node_type": "llm_node",
-                "name": "Agent",
-                "prompt": (
-                    "Ты помощник интернет-магазина «Зелёный сад». Если покупатель просит "
-                    "перезвонить или проверить остаток на складе — создай фоновую задачу "
-                    "через work_item_create в очередь "
-                    f"{queue_slug} с blocking=false и сразу подтверди покупателю, что "
-                    "запрос принят."
-                ),
-                "tools": ["work_item_create"],
-                "llm": {
-                    "provider": "linnex_llm",
-                    "model": "auto",
-                    "temperature": 0.2,
-                    "max_tokens": 1024,
-                },
-            },
-        },
-        "edges": [],
-        "variables": {},
-        "tags": ["docs", "scenario", "hitl"],
-        "branches": {},
-        "triggers": {},
-        "resources": {},
-    }
+    return _agent_graph(flow_id, name, description, "agent", {
+        "name": "Agent",
+        "prompt": (
+            "Ты помощник интернет-магазина «Зелёный сад». Если покупатель просит "
+            "перезвонить или проверить остаток на складе — создай фоновую задачу "
+            "через work_item_create в очередь "
+            f"{queue_slug} с blocking=false и сразу подтверди покупателю, что "
+            "запрос принят."
+        ),
+        "tools": ["work_item_create"],
+    }, "hitl")
 
 
 # --------------------------------------------------------------------------------------
@@ -1437,24 +1409,6 @@ async def flows_open_problems(page: Page) -> Locator:
     flyout = page.locator(".problems-flyout, flows-dataflow-problems").first
     await expect(flyout).to_be_visible(timeout=15_000)
     return flyout
-
-
-async def flows_seed_mock_llm(responses: list[Any]) -> None:
-    """Предзасев MockLLM под worker E2E-scope (см. tests/ui/e2e_worker.py)."""
-    from core.clients.llm.mock import setup_mock_responses_redis
-    from core.clients.redis_client import RedisClient
-    from core.config import get_settings
-    from tests.ui.e2e_worker import ui_e2e_test_scope
-
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(
-            redis_client,
-            responses,
-            test_scope=ui_e2e_test_scope(),
-        )
-    finally:
-        await redis_client.close()
 
 
 # --------------------------------------------------------------------------------------
@@ -1901,16 +1855,8 @@ async def flows_click_editor_overflow(
     if not label_patterns and not icon:
         raise ValueError("overflow menu requires label_patterns and/or icon.")
     await flows_dismiss_blocking_overlays(page)
-    overflow_btn = (
-        page.locator(
-            "flows-editor-header .overflow-btn-wrap platform-button, "
-            "flows-editor-header platform-icon[name='more-vertical']"
-        )
-        .locator("xpath=ancestor::platform-button")
-        .first
-    )
-    await expect(overflow_btn).to_be_visible(timeout=15_000)
-    await overflow_btn.evaluate("(el) => el.click()")
+    overflow_btn = page.locator("flows-editor-header .overflow-btn-wrap platform-button")
+    await overflow_btn.click(timeout=15_000)
     portal = page.locator(".flows-editor-header-menu-portal:not(.problems-flyout)").first
     await expect(portal).to_be_visible(timeout=10_000)
     item: Locator | None = None
@@ -1926,8 +1872,7 @@ async def flows_click_editor_overflow(
         if await item.count() == 0:
             item = portal.locator("platform-button").filter(has_text=pattern).first
     await expect(item).to_be_visible(timeout=10_000)
-    await item.scroll_into_view_if_needed()
-    await item.evaluate("(el) => el.click()")
+    await item.click(timeout=10_000)
 
 
 async def flows_open_variables_modal(
@@ -3497,32 +3442,11 @@ def flows_remote_agent_payload(flow_id: str, *, name: str, url: str) -> dict[str
 
 
 def flows_multi_orchestrator_payload(flow_id: str, *, name: str) -> dict[str, Any]:
-    return {
-        "flow_id": flow_id,
-        "name": name,
-        "description": "Orchestrator with sub-agents",
-        "entry": "orchestrator",
-        "nodes": {
-            "orchestrator": {
-                "node_type": "llm_node",
-                "name": "Orchestrator",
-                "prompt": "Направляй запросы подходящему помощнику магазина.",
-                "tools": [],
-                "llm": {
-                    "provider": "linnex_llm",
-                    "model": "auto",
-                    "temperature": 0.2,
-                    "max_tokens": 1024,
-                },
-            },
-        },
-        "edges": [],
-        "variables": {},
-        "tags": ["docs", "scenario", "preset:multi"],
-        "branches": {},
-        "triggers": {},
-        "resources": {},
-    }
+    return _agent_graph(flow_id, name, "Orchestrator with sub-agents", "orchestrator", {
+        "name": "Orchestrator",
+        "prompt": "Направляй запросы подходящему помощнику магазина.",
+        "tools": [],
+    }, "preset:multi")
 
 
 # --------------------------------------------------------------------------------------

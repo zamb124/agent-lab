@@ -366,6 +366,7 @@ export class FlowUiModelPicker extends LitElement {
             role=${item.disabledReason ? nothing : 'option'} tabindex="-1"
             aria-selected=${item.disabledReason ? nothing : selected ? 'true' : 'false'}
             ?disabled=${!!item.disabledReason} aria-disabled=${item.disabledReason ? 'true' : nothing}
+            data-provider=${item.selection?.provider ?? nothing} data-model=${item.selection?.model ?? nothing}
             data-active=${active ? 'true' : 'false'} data-selected=${selected ? 'true' : 'false'}
             @mouseenter=${() => { if (!item.disabledReason) this._activeIndex = index; }}
             @click=${() => this._choose(item)}>

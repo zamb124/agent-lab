@@ -67,9 +67,9 @@ alwaysApply: false
 | `CodeFlow`, `runtime_code_node`, `make_llm_runner` | граф и узел кода (`tests/flows/fixtures/code_flow.py`) и раннер LLM (`tests/flows/fixtures/llm_runner.py`) |
 | `echo_flow`, `share_flow`, `share_session` | Изолированный граф A2A, контекст, активная сессия. Для отправки на исполнение через первые две фикстуры ставь `sandbox_vm`. |
 | `editor_templates`, `editor_examples.run`, `editor_code.run` | Каталог Flows, запуск примера по имени и запуск исходника (`tests/flows/fixtures/editor.py`). Каждый пример исполняется на всех языках. |
-| `sdk`, `tool_sources`, `vm` | Публикация, исходники инструментов и запуск в госте (`tests/sandbox/conftest.py`). |
+| `tool_sources`, `vm` | Исходники инструментов и запуск в госте (`tests/sandbox/conftest.py`). |
 | `cross_language_tools` | Общий набор инструментов в отдельной компании, свой пользователь на тест. Не меняй каталог `system` для проверки вызовов между языками (`tests/capabilities/conftest.py`). |
-| `sdk_actor`, `sdk_manifest`, `sdk_documentation` | Изолированный участник, общий манифест и документация языка (`tests/fixtures/sandbox.py`). Прямой HTTP оставь проверкам контракта самого маршрута. |
+| `sdk`, `sdk_actor`, `sdk_manifest`, `sdk_documentation` | Для библиотек без доступа к сервисам — `library_sdk`. Публикация и запуск через `sdk.run`, изолированный участник, общий манифест и документация языка (`tests/fixtures/sandbox.py`). Прямой HTTP оставь проверкам контракта самого маршрута. |
 | `SandboxActor`, `publish_function` | подпись при отправке и публикация (`tests/sandbox/publication.py`) |
 | `file_caller`, `create_text_files` | Операции Files и массовое создание через тот же API с ограничением параллелизма и сохранением порядка результатов (`tests/core/files/corpus/e2e_helpers.py`) |
 | `emulator_server` | HTTP-сервер воркера с отдельным маршрутом сценария (`tests/fixtures/emulators.py`) |
@@ -87,11 +87,12 @@ alwaysApply: false
 | `mock_llm`, `mock_llm_with_queue`, `mock_llm_redis`, `mock_llm_capture` | § MockLLM и задачи |
 | `test_context`, `reset_mock_llm`, `sync_tools` | autouse: `Context` компании `system`; сброс `MockLLM`; `enqueue` in-process |
 | `platform_events_listener` | единственный листенер шины `platform:events` (`tests/fixtures/platform_events.py`) |
-| `embed_flow`, `embeds` для проверок без VM, `embed_stream`, `stream_embeds` для отправки | [Фабрика Embed](../../tests/fixtures/embed_e2e.py) владеет графом, авторизацией и очисткой. В UI передавай граф целиком в `EmbedSite.open`. Один чистый гость на отправку. |
+| `embed_flow`, `embeds` для проверок без VM, `embed_stream`, `stream_embeds` для отправки | [Фабрика Embed](../../tests/fixtures/embed_e2e.py) владеет графом, авторизацией и очисткой. В UI бери `embed_site` и передавай в `open` целый `EmbedFlow`. Один чистый гость на отправку. |
 | `page`, `ui_page_*`, `ui_authenticated_page_factory` | `ui_page_system` для компании воркера, `ui_page_system_admin` для системных маршрутов. Диалог открывай на странице, которая его регистрирует. Для другой сессии используй фабрику по токену. |
 | `browsers.local_page`, `no_media_browser`, `ui_gateway` | Локальный HTML, звонок без разрешений, адрес WebSocket. Хост выбирает `AppUI`. Для защищённого контекста укажи `secure_context=True` в `ServiceUiSpec`. Менять хост через окружение теста запрещено. |
 | `frontend_shell`, `frontend_ui`, `flows_shell`, `flows_ui` | Вход, рабочее пространство, собственный граф, каталог Flows соответственно. Не подключай каталог к базовым фикстурам. `flows_open_editor` открывает нужный режим. Переключай его только при проверке смены режима. |
 | `desktop_shell`, `desktop` | окно до входа или с данными компании (`tests/ui/desktop/conftest.py`) |
+| `native_sender` | Один отправитель на сессию native UI. Для повтора используй тот же клиент с проверкой текущей установки. |
 | `minimal_wav_silence` | единственный тестовый WAV (`tests/fixtures/audio_bytes.py`) |
 
 - **На прогон.** Общую подготовку с видимым другим процессам результатом выполняет `shared_setup.once` (`tests/fixtures/shared_setup.py`). Для общей фикстуры зарегистрируй одноимённый ключ в `SharedFixture`. Владелец вызывает `once` для подготовки, `program_id` для ID программы или `catalog` для JSON. Ключ задаёт `SharedFixture.receipt` в том же модуле. Повторный запуск после ошибки в том же прогоне запрещён.
@@ -111,7 +112,7 @@ alwaysApply: false
 
 Для сетевого UI пометь только сетевой вариант `network`. Полный прогон по умолчанию выбирает бесплатный `auto` и принудительно использует `PUSH_PROFILE=test`. Для выборочного сетевого UI явно задай модель. Контроллер создаёт одноразовый `TEST_LIVE_SCOPE=test_e2e_live<uuid.hex>`. Только точное совпадение в TESTING разрешает `TEST_LIVE_MODEL=auto` (бесплатный пул без платного резерва) или явный `provider:model`. Данные синтетические, ключи из конфигурации стека. Для Crawl используй `make test ONLY=crawl`. Флаги pytest в настройки сервисов не передавай.
 
-- `mock_llm_with_queue([...])` — очередь ответов в процессе теста (текст или `{"type": "tool_call", ...}`); `mock_llm_redis([...])` — очередь `mock_llm:responses:<test_scope>` для granian и воркеров; `mock_llm_capture` — журнал вызовов `mock_llm:capture:<test_scope>`. `MockLLM` любого процесса снимает ответы только из очереди своего scope (`resolve_test_scope`, `core/test_scope.py`). `[без гейта]`
+- `mock_llm_with_queue([...])` — очередь ответов в процессе теста (текст или `{"type": "tool_call", ...}`); `mock_llm_redis([...])` — очередь `mock_llm:responses:<test_scope>` для granian и воркеров; `mock_llm_capture` — журнал вызовов `mock_llm:capture:<test_scope>`. В обработчик Playwright передавай готовую `mock_llm_redis` с привязанным scope. `MockLLM` любого процесса снимает ответы только из очереди своего scope (`resolve_test_scope`, `core/test_scope.py`). `[без гейта]`
 - Фоновая side-effect задача (NetWorkle daily/period summary, note markdown format) получает scope `{parent}:{kind}` (`side_effect_test_scope`, `core/test_scope.py`) и не снимает FIFO породившего теста. `[без гейта]`
 - UI E2E под xdist — scope `test_e2e_<worker>_<id>` от `ui_e2e_test_scope()` (`tests/ui/e2e_worker.py`); E2E без заголовка `X-Test-Scope` (`-n0`) — статический `test_e2e_static` через `test_scope_default` (ENV `TEST_SCOPE_DEFAULT`). `[без гейта]`
 - `sync_tools` исполняет `enqueue` in-process: задача получает DI своего процесса по аннотации `di` (`ServiceProcesses.di`, `tests/fixtures/service_processes.py`), как `task_di` воркера; Redis Pub/Sub реальный. `@pytest.mark.real_taskiq` отключает `sync_tools`: задача идёт через воркер стека, ответы — только `mock_llm_redis`. `[без гейта]`

@@ -205,7 +205,8 @@ def test_table_export_roundtrip(outer_pipes: bool) -> None:
     finally:
         workbook.close()
     with pymupdf.open(stream=export("pdf"), filetype="pdf") as pdf:
-        assert pdf[0].get_text().split() == expected
+        text = pdf[0].get_text()
+        assert isinstance(text, str) and text.split() == expected
     assert export("txt").decode() == markdown
 
 
@@ -333,6 +334,19 @@ def test_resize_and_replace_only_second_picture() -> None:
         assert b'width="96"' in html and b'width="192"' in html and b"platform-file:" not in html
     with pytest.raises(FileWriteError, match="width"):
         writer.build_bytes(link + "{width=0}", "invalid.docx", content_mode="markdown")
+
+
+def test_text_export_keeps_public_images_without_private_destinations() -> None:
+    public = "https://example.org/figure.png"
+    md = (
+        f"![Figure]({public})\n\n"
+        "![Stamp](platform-file:internal-stamp)\n\n"
+        "![Invoice](https://storage.example.org/image?X-Amz-Signature=private-key)"
+    )
+    text = FileWriter().build_bytes(md, "images.txt", content_mode="markdown").data.decode()
+    assert public in text and "Figure" in text
+    assert "[Image: Stamp]" in text and "[Image: Invoice]" in text
+    assert "internal-stamp" not in text and "private-key" not in text
 
 
 def test_portable_image_and_footnote_exports_drop_private_destinations() -> None:

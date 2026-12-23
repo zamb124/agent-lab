@@ -55,3 +55,55 @@ async def shared_resource(resource_id: str, resource_type: ResourceType, config:
         ResourceDefinition(resource_id=resource_id, resource_type=resource_type, config=config)
     )
     return resource_id
+
+
+def inline_calculator(tool_id: str) -> JsonObject:
+    """A standalone inline tool, independent of the builtin calculator registry."""
+    return {
+        "tool_id": tool_id,
+        "description": "Калькулятор",
+        "parameters_schema": {
+            "type": "object",
+            "properties": {"expression": {"type": "string", "description": "Выражение"}},
+            "required": ["expression"],
+        },
+        "code": """
+async def run(args, state):
+    expr = args.get("expression", "0")
+
+    # Простой калькулятор без eval/ast
+    # Поддерживает +, -, *, / с учётом приоритета
+    def parse_expr(s):
+        s = s.replace(" ", "")
+        return parse_add_sub(s, 0)[0]
+
+    def parse_add_sub(s, i):
+        left, i = parse_mul_div(s, i)
+        while i < len(s) and s[i] in "+-":
+            op = s[i]
+            right, i = parse_mul_div(s, i + 1)
+            left = left + right if op == "+" else left - right
+        return left, i
+
+    def parse_mul_div(s, i):
+        left, i = parse_atom(s, i)
+        while i < len(s) and s[i] in "*/":
+            op = s[i]
+            right, i = parse_atom(s, i + 1)
+            left = left * right if op == "*" else left / right
+        return left, i
+
+    def parse_atom(s, i):
+        if s[i] == "(":
+            val, i = parse_add_sub(s, i + 1)
+            return val, i + 1  # skip )
+        # parse number
+        j = i
+        while j < len(s) and (s[j].isdigit() or s[j] == "."):
+            j += 1
+        return float(s[i:j]), j
+
+    result = parse_expr(expr)
+    return str(int(result) if result == int(result) else result)
+""",
+    }

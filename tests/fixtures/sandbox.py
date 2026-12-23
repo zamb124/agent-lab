@@ -16,7 +16,7 @@ from core.capabilities import (
 from core.capabilities.models import SANDBOX_CAPABILITIES_PREFIX, CapabilityManifest
 from core.clients.sandbox_client import SandboxClient
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
-from tests.sandbox.publication import SandboxActor
+from tests.sandbox.publication import SandboxActor, SandboxSdk
 
 type BuiltinTool = Callable[[str], BaseTool]
 
@@ -40,12 +40,23 @@ def sandbox_client(di: FlowsDi, sandbox_services: dict[str, str]) -> SandboxClie
 
 
 @pytest.fixture(scope="session")
+def library_sdk(sandbox_client: SandboxClient) -> SandboxSdk:
+    """Run language libraries without granting platform capabilities."""
+    return SandboxSdk(sandbox_client, CapabilityManifest(version="test", capabilities=[]))
+
+
+@pytest.fixture(scope="session")
 async def sdk_manifest(sandbox_client: SandboxClient, shared_setup: SharedSetup) -> CapabilityManifest:
     async def fetch() -> str:
         return (await sandbox_client.manifest()).model_dump_json()
 
     raw = await shared_setup.catalog(SharedFixture.sdk_manifest, fetch)
     return CapabilityManifest.model_validate_json(raw)
+
+
+@pytest.fixture(scope="session")
+def sdk(sandbox_client: SandboxClient, sdk_manifest: CapabilityManifest) -> SandboxSdk:
+    return SandboxSdk(sandbox_client, sdk_manifest)
 
 
 @pytest.fixture
@@ -65,11 +76,13 @@ def sandbox_capability_url(
     return f"{services['sandbox']}{SANDBOX_CAPABILITIES_PREFIX}/{endpoint}"
 
 
-def sandbox_policy(wall_time_limit_seconds: int, *, cpu_seconds: int | None = None) -> CodeSandboxPolicy:
+def sandbox_policy(
+    wall_time_limit_seconds: int, *, cpu_seconds: int | None = None, memory_mb: int = 256,
+) -> CodeSandboxPolicy:
     return locked_down_code_sandbox_policy(
         wall_time_limit_seconds=wall_time_limit_seconds,
         cpu_time_limit_seconds=wall_time_limit_seconds if cpu_seconds is None else cpu_seconds,
-        memory_limit_mb=256,
+        memory_limit_mb=memory_mb,
         filesystem_limit_mb=64,
         stdout_stderr_limit_bytes=1_048_576,
     )

@@ -7,6 +7,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     flows_chat_send_message,
@@ -22,7 +23,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_llm_add_named_tool_from_library,
     flows_open_chat_page,
     flows_publish_editor,
-    flows_seed_mock_llm,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -108,6 +108,7 @@ async def _create_agent_wizard_steps(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flows_agent_plan_via_skill(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -185,7 +186,7 @@ async def test_flows_agent_plan_via_skill(
         focus=chat,
     )
 
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         flows_e2e_agent_plan_mock_writes(
             step1=_STEP_FIND,
             step2=_STEP_DELIVERY,
@@ -268,6 +269,7 @@ async def test_flows_agent_plan_via_skill(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flows_agent_plan_via_tools(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -353,7 +355,7 @@ async def test_flows_agent_plan_via_tools(
         focus=chat,
     )
 
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         flows_e2e_agent_plan_mock_writes(
             step1=_STEP_FIND,
             step2=_STEP_DELIVERY,

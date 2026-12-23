@@ -5,7 +5,9 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.auth import Principal
+from tests.fixtures.embed_e2e import EmbedFlow
+from tests.ui.e2e.embed_host import EmbedSite
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_chat_send_message,
     flows_execution_send_message,
@@ -35,7 +37,6 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
     worktracker_hitl_chat_send,
     worktracker_open_task_page,
 )
-from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -180,20 +181,15 @@ async def test_hitl_user_takeover_append(
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
 async def test_hitl_embed_single_reply_wait(
-    emulator_server: EmulatorServer,
+    embed_site: EmbedSite,
     scenario: ScenarioRecorder,
     page: Page,
-    embed_browser_http_stack_ready,
-    frontend_ui: AppUI,
     flows_ui: AppUI,
-    auth_headers_system: dict[str, str],
     auth_token_system: str,
     hitl_demo_ready: str,
-    taskiq_worker,
     unique_id: str,
 ) -> None:
-    _ = embed_browser_http_stack_ready, hitl_demo_ready, taskiq_worker
-    company_id = ui_e2e_company_id()
+    _ = hitl_demo_ready
     flow_id = f"hitl_embed_sr_{unique_id}"
     await hitl_create_chat_hitl_flow(
         flows_ui.origin,
@@ -202,16 +198,7 @@ async def test_hitl_embed_single_reply_wait(
         mode="single_reply",
         title=f"HITL embed {unique_id}",
     )
-    async with hitl_embed_opened(
-        emulator_server,
-        page,
-        frontend_ui=frontend_ui,
-        flows_ui=flows_ui,
-        auth_headers=auth_headers_system,
-        company_id=company_id,
-        unique_id=unique_id,
-        flow_id=flow_id,
-    ) as host:
+    async with hitl_embed_opened(embed_site, EmbedFlow(Principal(auth_token_system), flow_id)) as host:
         await scenario.step(
             "Откройте виджет чата на сайте",
             page,
@@ -295,29 +282,22 @@ async def test_hitl_embed_single_reply_wait(
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
 async def test_hitl_embed_takeover_user_and_operator(
-    emulator_server: EmulatorServer,
+    embed_site: EmbedSite,
     page: Page,
     ui_page_system: Page,
-    embed_browser_http_stack_ready,
-    frontend_ui: AppUI,
     flows_ui: AppUI,
     worktracker_ui: AppUI,
-    auth_headers_system: dict[str, str],
     auth_token_system: str,
     hitl_demo_ready: str,
-    taskiq_worker,
     worktracker_http_service,
     unique_id: str,
 ) -> None:
     _ = (
-        embed_browser_http_stack_ready,
         hitl_demo_ready,
-        taskiq_worker,
         worktracker_http_service,
     )
     followup = f"заказ {unique_id}"
     operator_reply = f"Марина из поддержки: приняла заказ {unique_id}"
-    company_id = ui_e2e_company_id()
     flow_id = f"hitl_embed_to_{unique_id}"
     await hitl_create_chat_hitl_flow(
         flows_ui.origin,
@@ -326,16 +306,7 @@ async def test_hitl_embed_takeover_user_and_operator(
         mode="takeover",
         title=f"HITL embed takeover {unique_id}",
     )
-    async with hitl_embed_opened(
-        emulator_server,
-        page,
-        frontend_ui=frontend_ui,
-        flows_ui=flows_ui,
-        auth_headers=auth_headers_system,
-        company_id=company_id,
-        unique_id=unique_id,
-        flow_id=flow_id,
-    ) as host:
+    async with hitl_embed_opened(embed_site, EmbedFlow(Principal(auth_token_system), flow_id)) as host:
         await hitl_host_send(host, GREEN_GARDEN_TAKEOVER_MESSAGE)
         work_item_id = await hitl_wait_host_input_required(host, embedded=True)
         await hitl_assert_composer_editable(host)

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import final
 from uuid import uuid4
 
 import httpx2
@@ -17,6 +18,7 @@ from core.ai.free_pool import (
     PlatformFreeModelRecord,
     compute_platform_free_record_scores,
     platform_free_records_from_model_records,
+    serialize_platform_free_models,
     sort_platform_free_records,
     sort_provider_free_records,
 )
@@ -38,7 +40,11 @@ from core.ai.scoring import (
     OPENROUTER_ROUTER_MODEL_ID,
     PlatformModelScoreOverlay,
 )
+from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.client import LLMClient
+from core.clients.llm.platform_pool import llm_call_configs_for_provider_model
+from core.clients.llm.runtime import client_for_route
+from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.config.base import BaseSettings
 from core.config.llm_openai_compat import (
@@ -403,21 +409,55 @@ def _configured_smoke_model_or_none(provider: str) -> str | None:
     return None
 
 
-async def live_router_chat(provider: str, model: str, prompt: str, system_user_id: str, max_tokens: int) -> str:
-    """Live evaluation requires an explicit deployment grant per provider and model."""
-    with production_llm_env():
-        llm = make_test_llm_client_factory().create(
-            model_name=model, provider=provider, temperature=0.0, max_tokens=max_tokens,
+def live_scope(provider: str) -> ProxyScope:
+    return ProxyScope(kind="evaluation", namespace="default", resource_id=f"live-{provider}")
+
+
+@final
+class LiveRouterChat:
+    def __init__(self, user_id: str, url: str, redis: RedisClient, cache_key: str) -> None:
+        self.user_id = user_id
+        self.url = url
+        self.redis = redis
+        self.cache_key = cache_key
+        self._records: dict[tuple[str, str], PlatformFreeModelRecord] = {}
+        self._publish = asyncio.Lock()
+
+    async def __call__(
+        self, provider: str, model: str, prompt: str, records: Sequence[AIModelRecord], max_tokens: int,
+    ) -> str:
+        settings = get_settings()
+        turn = ProxyTurn.for_request(
+            company_id=SYSTEM_COMPANY_ID, user_id=self.user_id, request_id=str(uuid4()), scope=live_scope(provider),
         )
-    assert isinstance(llm, LLMClient) and llm.llm_provider == provider
-    turn = ProxyTurn.for_request(
-        company_id=SYSTEM_COMPANY_ID, user_id=system_user_id, request_id=str(uuid4()),
-        scope=ProxyScope(kind="evaluation", namespace="default", resource_id=f"live-{provider}"),
-    )
-    return get_message_text(await llm.chat([text_message(prompt)], max_tokens=max_tokens, flow_turn=turn))
+        verified = platform_free_records_from_model_records(
+            (record for record in records if record.provider == provider and record.model_id == model),
+            settings=settings,
+        )
+        if verified:
+            # A report probes providers concurrently. Publish a single, isolated snapshot.
+            async with self._publish:
+                self._records[provider, model] = verified[0]
+                assert await self.redis.set(
+                    self.cache_key, serialize_platform_free_models(list(self._records.values())), ttl=600,
+                )
+            candidates = llm_call_configs_for_provider_model(provider=provider, model_id=model, settings=settings)
+            assert candidates, (provider, model)
+            primary = candidates[0].model_copy(update={"temperature": 0.0, "max_tokens": max_tokens})
+            with production_llm_env():
+                llm = client_for_route(primary, llm=settings.llm, cooldowns=CandidateCooldownStore(self.redis))
+            turn = replace(turn, url=self.url)
+        else:
+            # A paid request still requires the configured deployment's exact grant and spending cap.
+            with production_llm_env():
+                llm = make_test_llm_client_factory().create(
+                    model_name=model, provider=provider, temperature=0.0, max_tokens=max_tokens,
+                )
+        assert isinstance(llm, LLMClient) and llm.llm_provider == provider
+        return get_message_text(await llm.chat([text_message(prompt)], max_tokens=max_tokens, flow_turn=turn))
 
 
-async def probe_openai_compat_provider(provider: str, system_user_id: str) -> ProviderLiveProbe:
+async def probe_openai_compat_provider(provider: str, live_router_chat: LiveRouterChat) -> ProviderLiveProbe:
     if not provider_api_key_configured(provider):
         return ProviderLiveProbe(
             provider=provider,
@@ -573,7 +613,7 @@ async def probe_openai_compat_provider(provider: str, system_user_id: str) -> Pr
     for model in candidate_models:
         last_tried_model = model
         try:
-            completion = await live_router_chat(provider, model, prompt, system_user_id, 128)
+            completion = await live_router_chat(provider, model, prompt, records, 128)
         except httpx2.HTTPStatusError as exc:
             error_class = classify_http_status_error(provider, exc)
             detail = _http_error_detail(exc)
@@ -600,7 +640,7 @@ async def probe_openai_compat_provider(provider: str, system_user_id: str) -> Pr
             last_hard_detail = record.error_text
             continue
 
-        if not isinstance(completion, str) or EXPECTED_CHAT_MARKER not in completion.strip():
+        if EXPECTED_CHAT_MARKER not in completion.strip():
             last_soft = ProviderLiveProbe(
                 provider=provider,
                 configured=True,
@@ -646,8 +686,8 @@ async def probe_openai_compat_provider(provider: str, system_user_id: str) -> Pr
     )
 
 
-async def probe_all_openai_compat_providers(system_user_id: str) -> tuple[ProviderLiveProbe, ...]:
+async def probe_all_openai_compat_providers(live_router_chat: LiveRouterChat) -> tuple[ProviderLiveProbe, ...]:
     probes = await asyncio.gather(
-        *[probe_openai_compat_provider(provider, system_user_id) for provider in LIVE_LLM_PROVIDERS]
+        *[probe_openai_compat_provider(provider, live_router_chat) for provider in LIVE_LLM_PROVIDERS]
     )
     return tuple(probes)

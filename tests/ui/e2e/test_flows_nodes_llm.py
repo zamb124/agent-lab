@@ -7,6 +7,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     flows_api_create_flow,
@@ -20,7 +21,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_editor,
     flows_open_node_editor,
     flows_publish_editor,
-    flows_seed_mock_llm,
     flows_set_selected_llm_prompt,
 )
 from tests.ui.harness import AppUI
@@ -55,6 +55,7 @@ _ORDER_SCHEMA_SNIPPET = '"order_id"'
 @pytest.mark.e2e
 @pytest.mark.timeout(240)
 async def test_flows_add_agent_tools(
+    mock_llm_redis: SeedMockLLM,
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -145,7 +146,7 @@ async def test_flows_add_agent_tools(
 
     await flows_publish_editor(page)
     await flows_close_floating_panel(page)
-    await flows_seed_mock_llm(
+    await mock_llm_redis(
         [
             {
                 "type": "tool_call",

@@ -92,7 +92,7 @@ async def set_company_member_roles(
             authz, company_id=company.company_id, user_id=user.user_id, roles=normalized,
         )
     except AuthzUnavailable:
-        await previous.store(company, user)
+        _ = await previous.store(company, user)
         raise
     await get_membership_revocation_registry().unrevoke(user.user_id, company.company_id)
     return normalized
@@ -110,7 +110,7 @@ async def remove_company_membership(
     try:
         await remove_company_member(authz, company_id=company.company_id, user_id=user.user_id)
     except AuthzUnavailable:
-        await previous.store(company, user)
+        _ = await previous.store(company, user)
         raise
     await get_membership_revocation_registry().revoke(user.user_id, company.company_id)
 

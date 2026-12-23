@@ -32,7 +32,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.client import HTTPResponse
 from pathlib import Path
-from typing import cast, get_args
+from typing import TypedDict, cast, get_args
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -770,6 +770,13 @@ def taskiq_stream_ready(client: redis.Redis, stream_name: str, *, workers: int =
     return group is not None and group.consumers >= workers
 
 
+class PendingDelivery(TypedDict):
+    consumer: str
+    id: str
+    idle_ms: int
+    deliveries: int
+
+
 @dataclass
 class TaskiqTrace:
     """The sampler owns the counters until record_taskiq has joined its thread."""
@@ -779,11 +786,17 @@ class TaskiqTrace:
     functional_loss: bool = False
     peaks: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
 
-    def observe(self, phase: str, stream: str, group: TaskiqGroup | None) -> None:
+    def observe(
+        self, phase: str, stream: str, group: TaskiqGroup | None, pending: list[PendingDelivery] | None = None,
+    ) -> None:
         counters = self.peaks.setdefault(phase, {}).setdefault(
             stream, {"samples": 0, "unknown": 0, "max_lag": 0, "max_pending": 0, "backlogged_samples": 0},
         )
         counters["samples"] += 1
+        if pending:
+            for item in pending:
+                counters["max_sampled_idle_ms"] = max(counters.get("max_sampled_idle_ms", 0), item["idle_ms"])
+                counters["max_sampled_deliveries"] = max(counters.get("max_sampled_deliveries", 0), item["deliveries"])
         if group is not None:
             counters["max_pending"] = max(counters["max_pending"], group.pending)
         if group is None or group.lag is None:
@@ -793,18 +806,16 @@ class TaskiqTrace:
             counters["backlogged_samples"] += int(group.lag > 0)
 
 
-def taskiq_pending_sample(client: redis.Redis, stream: str, group: TaskiqGroup) -> list[dict[str, object]]:
+def taskiq_pending_sample(client: redis.Redis, stream: str, group: TaskiqGroup) -> list[PendingDelivery]:
     """A drained input queue can still have stalled consumers. Never read or claim payloads."""
     if not group.pending:
         return []
     entries = client.xpending_range(stream, _TASKIQ_CONSUMER_GROUP, "-", "+", min(group.pending, 32))
     return [
-        {
-            "consumer": entry["consumer"],
-            "id": entry["message_id"],
-            "idle_ms": entry["time_since_delivered"],
-            "deliveries": entry["times_delivered"],
-        }
+        PendingDelivery(
+            consumer=str(entry["consumer"]), id=str(entry["message_id"]),
+            idle_ms=int(entry["time_since_delivered"]), deliveries=int(entry["times_delivered"]),
+        )
         for entry in entries
     ]
 
@@ -839,7 +850,7 @@ def record_taskiq(path: Path, processes: list[StackProcess], trace: TaskiqTrace)
                             group = taskiq_group(client, stream)
                         except redis_exceptions.RedisError as exc:
                             row["error"] = type(exc).__name__
-                    trace.observe(phase, stream, group)
+                    pending = None
                     row[stream] = group.model_dump() if group else None
                     if group is not None:
                         try:
@@ -849,6 +860,7 @@ def record_taskiq(path: Path, processes: list[StackProcess], trace: TaskiqTrace)
                         else:
                             if pending:
                                 row[f"{stream}_pending"] = pending
+                    trace.observe(phase, stream, group, pending)
                 print(json.dumps(row), file=log)
                 if stop.wait(1):
                     return

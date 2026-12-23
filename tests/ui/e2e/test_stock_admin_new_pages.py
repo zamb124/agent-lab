@@ -7,8 +7,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-
 import pytest
 from playwright.async_api import Page, expect
 
@@ -16,6 +14,7 @@ from tests.ui.e2e.stock_e2e_helpers import (
     stock_e2e_nav,
     stock_e2e_open,
     stock_e2e_pick_warehouse,
+    stock_expiration_at,
     stock_rest,
     tsd_seed_document,
     tsd_seed_stock,
@@ -23,10 +22,6 @@ from tests.ui.e2e.stock_e2e_helpers import (
 )
 from tests.ui.harness import AppUI, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
-
-
-def _expiry(days: int) -> str:
-    return (datetime.now(UTC) + timedelta(days=days)).date().isoformat()
 
 
 @pytest.mark.technical_smoke(
@@ -318,7 +313,7 @@ async def test_stock_admin_lots(
         {
             "product_id": product["product_id"],
             "name": f"LOT-OLD-{unique_id[:6]}",
-            "expiration_at": _expiry(5),
+            "expiration_at": stock_expiration_at(5),
         },
     )
     await stock_rest(
@@ -326,7 +321,7 @@ async def test_stock_admin_lots(
         {
             "product_id": product["product_id"],
             "name": f"LOT-NEW-{unique_id[:6]}",
-            "expiration_at": _expiry(90),
+            "expiration_at": stock_expiration_at(90),
         },
     )
 
@@ -376,7 +371,7 @@ async def test_stock_admin_lots(
     )
     await ui_set_platform_field(fields.nth(0), product["product_id"])
     await ui_set_platform_field(fields.nth(1), f"LOT-NEW2-{unique_id[:6]}")
-    await ui_set_platform_field(fields.nth(2), _expiry(30))
+    await ui_set_platform_field(fields.nth(2), stock_expiration_at(30))
     await scenario.step(
         "Проверьте срок годности",
         page,

@@ -125,6 +125,9 @@ class Receipt(BaseModel):
 
 def _interrupted_progress(directory: Path, ids: list[str]) -> str:
     """Worker timings diagnose an interrupted run. They can never certify it."""
+    from core.types import parse_json_object
+    from tests.timing.recorder import parse_heartbeat
+
     event = TypeAdapter(dict[str, object])
     seen: set[str] = set()
     finished: set[str] = set()
@@ -145,11 +148,27 @@ def _interrupted_progress(directory: Path, ids: list[str]) -> str:
                 seen.add(node)
                 if row.get("phase") == "teardown":
                     finished.add(node)
+    # A worker may die before reporting its first phase. Its last heartbeat
+    # identifies work in flight, but cannot override a recorded teardown.
+    active: list[str] = []
+    for path in sorted(directory.glob("platform_test_timing_*/*.heartbeat.json")):
+        try:
+            pulse = parse_heartbeat(parse_json_object(path.read_bytes()))
+        except (ValueError, RuntimeError):
+            damaged += 1
+            continue
+        node = pulse["nodeid"]
+        if pulse["phase"] not in {"setup", "call", "teardown"} or node in finished:
+            continue
+        seen.add(node)
+        fixture = pulse["fixture_name"]
+        active.append(f"{pulse['worker']}:{pulse['phase']}" + (f"/{fixture}" if fixture else ""))
     expected = set(ids)
     return (
         f"Missing results.json. Worker logs: collected={len(ids)} teardown={len(expected & finished)} "
         f"unfinished={len((expected & seen) - finished)} unseen={len(expected - seen)} "
         f"unexpected={len(seen - expected)} malformed={damaged}"
+        + (f" active={','.join(active)}" if active else "")
     )
 
 

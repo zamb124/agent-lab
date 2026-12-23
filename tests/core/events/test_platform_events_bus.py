@@ -19,13 +19,13 @@ from core.events import (
     load_platform_event_catalog,
     load_platform_event_catalog_entry,
     publish_domain_event,
-    publish_event_to_users,
     register_platform_event,
     store_registered_platform_events,
 )
 from core.events import redis_client as events_redis_module
 from core.events.redis_client import require_platform_events_redis
 from core.types import JsonValue
+from core.websocket.publisher import Notification, NotificationType, notify_users
 from core.worktracker import events as _worktracker_events
 from tests.fixtures.platform_events import initial_platform_events_cursor, platform_events_listener
 
@@ -93,19 +93,19 @@ async def test_publish_to_users_delivers_one_stream_entry(unique_id: str) -> Non
     event_type = "notify/test/system_received"
     marker = f"bus-{unique_id}"
     async with platform_events_listener() as receive:
-        await publish_event_to_users(
-            [f"u1_{unique_id}", f"u2_{unique_id}"],
-            event_type,
-            {"marker": marker, "title": "bus", "message": marker, "kind": "info", "priority": "normal", "data": {}},
+        recipients = [f"u1_{unique_id}", f"u2_{unique_id}"]
+        await notify_users(
+            recipients,
+            Notification(type=NotificationType.SYSTEM, service="test", title="bus", message=marker),
             company_id="system",
         )
-        events = await receive(event_type, f"u2_{unique_id}", 3.0)
+        events = await receive(event_type, recipients[1], 3.0)
         matched = [
             e for e in events
-            if (payload := _payload(e)) is not None and payload.get("marker") == marker
+            if (payload := _payload(e)) is not None and payload.get("message") == marker
         ]
         assert len(matched) == 1
-        assert matched[0]["delivery"]["user_ids"] == [f"u1_{unique_id}", f"u2_{unique_id}"]
+        assert matched[0]["delivery"]["user_ids"] == recipients
         assert matched[0]["company_id"] == "system"
 
 

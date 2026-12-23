@@ -177,7 +177,7 @@ class Run:
         if name in self.functional and self.ready_at is not None and self.functional_seconds is None:
             if all(self.status.get(step, "RUNNING") != "RUNNING" for step in self.functional):
                 self.functional_seconds = now - self.ready_at
-                print(f"Функциональные тесты и UI завершены за {self.functional_seconds:.2f} с после готовности стека")
+                print(f"Функциональные тесты и UI · {self.functional_seconds:.2f} с после готовности стека", flush=True)
         self._summary(now)
 
     def observe_stack_owner(self, pid: int) -> None:
@@ -256,7 +256,8 @@ class Run:
                     _ = await child.wait()
                 except ProcessLookupError:
                     pass
-                self.result(name, f"INTERRUPTED {log.name}")
+                reason = f"timeout={timeout:g}s" if isinstance(exc, TimeoutError) else "cancelled"
+                self.result(name, f"INTERRUPTED {reason} {log.name}")
                 if isinstance(exc, asyncio.CancelledError):
                     raise
                 return False
@@ -481,7 +482,7 @@ class Run:
             *self.paths,
             fd=fd,
             extra={CALL_TIMES: str(self.root.parent / ".call-times.json")},
-            timeout=float(os.environ.get("PYTEST_COMMAND_TIMEOUT_SECONDS", "5400")),
+            timeout=float(os.environ.get("PYTEST_COMMAND_TIMEOUT_SECONDS", "5400" if self.only else "21600")),
         )
         if self.only in ("", "sandbox"):
             _ = await self.step(

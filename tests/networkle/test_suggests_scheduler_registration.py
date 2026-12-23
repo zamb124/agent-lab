@@ -7,7 +7,9 @@ from collections.abc import Callable
 from typing import cast
 
 import pytest
+from httpx2 import AsyncClient
 
+from apps.networkle.di import NetworkleDi
 from apps.networkle.tasks.task_names import (
     NETWORKLE_GENERATE_NAMESPACE_SUGGESTS,
     NETWORKLE_RECONCILE_DAILY_SUMMARY,
@@ -17,7 +19,9 @@ from apps.networkle.tasks.task_names import (
 from apps.rag.tasks.task_names import RAG_REEMBED_STALE_DOCUMENTS_TICK
 from apps.worker_manifest import all_queues
 from apps.worker_manifest.runtime import wire_all, wire_worker
+from core.authz.errors import AuthzDenied
 from core.tasks import registered_queue_brokers, scheduled_task_specs
+from tests.fixtures.networkle_test_setup import suggestion_schedule
 
 pytestmark = pytest.mark.real_taskiq
 
@@ -79,3 +83,21 @@ def test_networkle_scheduled_tasks_accept_scheduler_payload() -> None:
 def test_networkle_queue_is_in_platform_wiring() -> None:
     assert "networkle" in all_queues()
     assert "networkle_summary" in all_queues()
+
+
+@pytest.mark.asyncio
+async def test_suggest_tick_requires_matching_active_schedule(
+    scheduler_client_http: AsyncClient, auth_headers_system: dict[str, str], networkle_worker_di: NetworkleDi,
+    unique_id: str, system_user_id: str,
+) -> None:
+    namespace = f"g_{unique_id}"
+    async with suggestion_schedule(scheduler_client_http, auth_headers_system, namespace) as schedule:
+        assert schedule.created_by_user_id == system_user_id
+        with pytest.raises(AuthzDenied):
+            await networkle_generate_namespace_suggests_tick(
+                schedule.company_id, namespace + "_other", schedule.schedule_task_id, di=networkle_worker_di,
+            )
+    with pytest.raises(AuthzDenied):
+        await networkle_generate_namespace_suggests_tick(
+            schedule.company_id, namespace, schedule.schedule_task_id, di=networkle_worker_di,
+        )

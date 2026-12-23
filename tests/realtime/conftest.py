@@ -21,14 +21,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     no_doubles = pytest.mark.no_test_doubles
     no_asgi = pytest.mark.no_service_client_patch
     timeout_20 = pytest.mark.timeout(20)
-    # Direct execution needs two consecutive guest slots (WS and REST).
-    # Start it before the background evaluation fan-out, keeping other suites in place.
     positions = [i for i, item in enumerate(items) if item.nodeid.startswith("tests/realtime/")]
     commands = [items[i] for i in positions]
-    commands.sort(key=lambda item: not (
-        isinstance(item, pytest.Function) and hasattr(item, "callspec")
-        and item.callspec.params.get("canonical_type") == "flows/code/execute_requested"
-    ))
+    # WS and REST run consecutively on one worker and share one guest reservation.
+    for item in commands:
+        if (
+            isinstance(item, pytest.Function) and hasattr(item, "callspec")
+            and item.callspec.params.get("canonical_type") == "flows/code/execute_requested"
+        ):
+            item.add_marker(pytest.mark.sandbox_vm)
+    commands.sort(key=lambda item: item.get_closest_marker("sandbox_vm") is None)
     for position, item in zip(positions, commands, strict=True):
         items[position] = item
         item.add_marker(no_doubles)

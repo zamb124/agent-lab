@@ -17,6 +17,7 @@ from core.context import clear_context, set_context
 from core.context.job_context import build_job_context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
+from tests.flows.fixtures.nodes import free_node_llm
 from tests.office.helpers import upload_office_file_bytes
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.e2e_worker import (
@@ -990,7 +991,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
                 ),
                 "tools": [{"tool_id": "ask_user"}],
                 "agent_skills": [],
-                "llm": {"model": "auto", "temperature": 0.3, "provider": "linnex_llm", "max_tokens": 2048},
+                "llm": free_node_llm(temperature=0.3, max_tokens=2048),
                 "resources": {"memory": dict(memory_resource)},
                 "pos_x": 90,
                 "pos_y": 330,
@@ -1056,7 +1057,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
                 ),
                 "tools": [],
                 "agent_skills": [],
-                "llm": {"model": "auto", "temperature": 0.4, "provider": "linnex_llm", "max_tokens": 2048},
+                "llm": free_node_llm(temperature=0.4, max_tokens=2048),
                 "pos_x": 680,
                 "pos_y": 320,
             },
@@ -1282,7 +1283,7 @@ def _desktop_memory_flow_payload() -> dict[str, Any]:
                 ),
                 "tools": [],
                 "agent_skills": [],
-                "llm": {"model": "auto", "temperature": 0.25, "provider": "linnex_llm", "max_tokens": 1400},
+                "llm": free_node_llm(temperature=0.25, max_tokens=1400),
                 "resources": {"memory": dict(memory_resource)},
                 "pos_x": 160,
                 "pos_y": 280,
@@ -1312,7 +1313,7 @@ def _catalog_flow_payloads() -> list[dict[str, Any]]:
                     "name": "Приветствие",
                     "prompt": "Ты — HR-партнёр. Поприветствуй нового сотрудника и собери его роль и команду.",
                     "tools": [{"tool_id": "ask_user"}],
-                    "llm": {"model": "auto", "temperature": 0.4, "provider": "linnex_llm", "max_tokens": 1024},
+                    "llm": free_node_llm(temperature=0.4, max_tokens=1024),
                     "pos_x": 120,
                     "pos_y": 280,
                 },
@@ -1354,7 +1355,7 @@ def _catalog_flow_payloads() -> list[dict[str, Any]]:
                     "name": "Сверка с карточками",
                     "prompt": "Сверь реквизиты документа с карточкой контрагента и перечисли расхождения.",
                     "tools": [],
-                    "llm": {"model": "auto", "temperature": 0.2, "provider": "linnex_llm", "max_tokens": 1024},
+                    "llm": free_node_llm(temperature=0.2, max_tokens=1024),
                     "pos_x": 440,
                     "pos_y": 280,
                 },

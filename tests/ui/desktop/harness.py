@@ -15,8 +15,8 @@ import json
 import os
 import re
 import shutil
-import tempfile
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
@@ -24,20 +24,19 @@ from urllib.parse import urlsplit
 from playwright.async_api import Locator, Page, expect
 
 from apps.flows.src.models.client_tool_wave import ClientToolWave, ClientToolWaveCloseReason
-from core.clients.llm.mock import MockLLMQueuedResponse, setup_mock_responses_redis
-from core.clients.redis_client import RedisClient
-from core.config import get_settings
+from core.clients.llm.mock import MockLLMQueuedResponse
 from core.types import JsonObject, JsonValue, require_json_object
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.desktop.binaries import desktop_binary
 from tests.ui.desktop.evidence import CoreTrafficLogger
-from tests.ui.e2e_worker import ui_e2e_test_scope
 
 APPROVAL_EVENT = "desktop://approval-request"
 APPROVAL_EXPIRED_EVENT = "desktop://approval-expired"
 PERMISSION_MODE_EVENT = "desktop://permission-mode"
 SESSION_EXPIRED_EVENT = "desktop://session-expired"
 LOGIN_TIMEOUT_SECONDS = 120
-_PROXY_VARIABLES = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}
+# ACP session/new carries the entire model catalogue in one JSON Lines frame.
+_STDIO_FRAME_BYTES = 8 * 1024 * 1024
 
 MOCK_TAURI_JS = r"""
 (() => {
@@ -152,6 +151,30 @@ class CoreError(RuntimeError):
         self.kind: str = kind
 
 
+async def desktop_stdio(
+    binary: Path, home: Path, *args: str, **settings: str
+) -> asyncio.subprocess.Process:
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.upper().endswith("_PROXY") and key not in ("LINNEX_API_KEY", "LINNEX_HOST")
+    }
+    env.update(
+        NO_PROXY="*",
+        LINNEX_CONFIG_DIR=str(home / "config"),
+        LINNEX_CREDENTIALS_FILE=str(home / "credentials.json"),
+        **settings,
+    )
+    return await asyncio.create_subprocess_exec(
+        str(binary),
+        *args,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        limit=_STDIO_FRAME_BYTES,
+        env=env,
+    )
+
+
 class CoreDriver:
     """Процесс `core_stdio`: запросы по одному; строки `approval`/`open_url` приходят во время запроса."""
 
@@ -170,28 +193,15 @@ class CoreDriver:
         hostname = urlsplit(origin).hostname
         if not hostname:
             raise ValueError("Desktop test origin must have a host")
-        env = {
-            key: value for key, value in os.environ.items() if key.upper() not in _PROXY_VARIABLES
-        }
-        env["NO_PROXY"] = "*"
-        env["LINNEX_CREDENTIALS_FILE"] = str(home / "credentials.json")
-        credentials_file = home / "credentials.json"
-        env["LINNEX_CONFIG_DIR"] = str(home / "config")
-        # Дедлайн карточки production — 300s (host.rs); тест сжимает до 5s: отвечающие
-        # тесты решают за миллисекунды, expiry-корнер не ждёт пять минут.
-        env["LINNEX_APPROVAL_TIMEOUT_SECS"] = "5"
-        # Grace-окно подхвата self-bound волн: production 30s (routing.rs); тест сжимает
-        # до 5s — двадцать итераций pump'а, shell-driven claim успевает с запасом.
-        env["LINNEX_PUMP_GRACE_SECS"] = "5"
-        process = await asyncio.create_subprocess_exec(
-            str(await desktop_binary("core_stdio")),
+        process = await desktop_stdio(
+            await desktop_binary("core_stdio"),
+            home,
             hostname,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            env=env,
+            LINNEX_APPROVAL_TIMEOUT_SECS="5",
+            LINNEX_PUMP_GRACE_SECS="5",
         )
         driver = cls(process, traffic)
-        driver.credentials_file = credentials_file
+        driver.credentials_file = home / "credentials.json"
         return driver
 
     def _write(self, payload: JsonObject) -> None:
@@ -276,6 +286,7 @@ class DesktopBridge:
         driver: CoreDriver,
         *,
         host: str,
+        mock_llm_redis: SeedMockLLM,
         workspace: Path,
         device_name: str,
         approve_login: Callable[[str], Awaitable[None]],
@@ -283,6 +294,7 @@ class DesktopBridge:
         self.page: Page = page
         self.driver: CoreDriver = driver
         self.host: str = host
+        self.mock_llm_redis: SeedMockLLM = mock_llm_redis
         self.workspace: Path = workspace
         self.project_folders: dict[str, Path] = {}
         self.device_name: str = device_name
@@ -601,14 +613,6 @@ WORKSPACE_SKILL: MockLLMQueuedResponse = {
 }
 
 
-async def queue_responses(responses: list[MockLLMQueuedResponse]) -> None:
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(redis_client, responses, test_scope=ui_e2e_test_scope())
-    finally:
-        await redis_client.close()
-
-
 async def open_workspace_chat_window(bridge: DesktopBridge) -> Locator:
     """Выбор папки в окне обновляет привязку и ревизию для хода A2A."""
     shell = await open_companion(bridge.page, bridge)
@@ -648,9 +652,28 @@ def browser_login_approver(page: Page) -> Callable[[str], Awaitable[None]]:
     return approve
 
 
-def make_mock_workspace() -> Path:
+@asynccontextmanager
+async def desktop_bridge(
+    page: Page, home: Path, origin: str, mock_llm_redis: SeedMockLLM, *,
+    device_name: str, recording: bool = False, traffic: CoreTrafficLogger | None = None,
+) -> AsyncIterator[DesktopBridge]:
+    async with AsyncExitStack() as resources:
+        workspace = home / ("Отчёты" if recording else "workspace")
+        workspace.mkdir()
+        resources.callback(shutil.rmtree, workspace, ignore_errors=True)
+        _seed_workspace(workspace)
+        driver = await CoreDriver.start(home, origin=origin, traffic=traffic)
+        resources.push_async_callback(driver.close)
+        bridge = DesktopBridge(
+            page, driver, host=origin, mock_llm_redis=mock_llm_redis, workspace=workspace,
+            device_name=device_name, approve_login=browser_login_approver(page),
+        )
+        bridge.traffic_logger = traffic
+        yield bridge
+
+
+def _seed_workspace(root: Path) -> None:
     """Реальная temp-папка «рабочего стола» пользователя с типичными файлами."""
-    root = Path(tempfile.mkdtemp(prefix="linnex-desktop-test-"))
     (root / "documents").mkdir()
     _ = (root / "documents" / "отчёт.txt").write_text(
         "Продажи за квартал выросли на 12%.\n", encoding="utf-8"
@@ -659,12 +682,6 @@ def make_mock_workspace() -> Path:
         "# Заметки\n\n- позвонить поставщику\n", encoding="utf-8"
     )
     _ = (root / "data.csv").write_text("sku;qty\nA-1;10\n", encoding="utf-8")
-    return root
-
-
-def cleanup_mock_workspace(root: Path) -> None:
-    # Тест вправе удалить папку из-под ядра (corner «папка удалена») — cleanup идемпотентен.
-    shutil.rmtree(root, ignore_errors=True)
 
 
 async def close_pending_test_waves(*, company_id: str, user_id: str) -> None:

@@ -166,6 +166,8 @@ def test_taskiq_readiness_waits_for_each_worker(unique_id: str, tmp_path: Path) 
                 idle = pending["idle_ms"]
                 assert isinstance(idle, int) and idle >= 0
                 assert pending == {"consumer": "first", "id": entry, "idle_ms": idle, "deliveries": 1}
+                assert metrics.peaks["functional"][stream]["max_sampled_idle_ms"] >= idle
+                assert metrics.peaks["functional"][stream]["max_sampled_deliveries"] == 1
                 assert "never-log-payloads" not in snapshot
 
             check_snapshot(0)

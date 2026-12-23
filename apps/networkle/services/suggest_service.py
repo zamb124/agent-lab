@@ -1,4 +1,5 @@
 import uuid
+from collections import Counter
 from datetime import date, datetime
 
 from apps.networkle.models.entity_type import EntityType
@@ -147,13 +148,15 @@ class SuggestService:
             limit=_SUGGEST_SCAN_LIMIT,
             company_id=company_id,
         )
-        entities = page.items
+        # Поиск ограничен типом. На неполной странице пара может быть за её пределами.
+        entities = [entity for entity in page.items if not entity.is_note]
+        if not page.has_more:
+            counts = Counter(entity.entity_type for entity in entities)
+            entities = [entity for entity in entities if counts[entity.entity_type] > 1]
 
         seen_pairs: set[tuple[str, str]] = set()
         pair_plan: list[tuple[NetworkleEntity, NetworkleEntity, tuple[str, str]]] = []
         for entity in entities:
-            if entity.is_note:
-                continue
             query = self._entity_search_query(entity)
             candidates = await self._entity_service.search_similar(
                 query=query,

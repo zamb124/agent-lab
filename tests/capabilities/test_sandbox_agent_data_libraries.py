@@ -8,49 +8,14 @@ import pytest
 from httpx2 import AsyncClient, Response
 from pydantic import BaseModel, ConfigDict
 
-from core.capabilities import (
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
-    CapabilityLanguage,
-    CapabilityManifest,
-    CodeExecutionResponse,
-    CodeValidationRequest,
-    execution_token_exp,
-    issue_execution_token,
-    locked_down_code_sandbox_policy,
-)
-from core.capabilities.models import SANDBOX_EXEC_PATH
+from core.capabilities import CodeExecutionResponse
 from core.types import JsonObject, model_json_object, require_json_object
 from tests.fixtures.json_fields import integer_value
+from tests.fixtures.sandbox import sandbox_policy
 from tests.flows._flow_ui_session import a2a_send, text_message
-from tests.sandbox.publication import publish_function
+from tests.sandbox.publication import SandboxActor, SandboxSdk
 
 pytestmark = pytest.mark.timeout(300)
-
-
-def _context() -> CapabilityExecutionContext:
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id="test_user",
-        flow_id="sandbox-agent-data",
-        branch_id="main",
-        session_id="sandbox-agent-data:ctx",
-        task_id="sandbox-agent-data-task",
-        context_id="ctx",
-        channel="a2a",
-        exp=execution_token_exp(300),
-    )
-    return CapabilityExecutionContext(
-        execution_token=issue_execution_token(claims),
-        company_id=claims.company_id,
-        user_id=claims.user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-    )
 
 
 class _HttpObject(BaseModel):
@@ -61,48 +26,8 @@ def _response_object(response: Response) -> JsonObject:
     return model_json_object(_HttpObject.model_validate(response.json()), "response")
 
 
-def _execution(response: Response) -> CodeExecutionResponse:
-    return CodeExecutionResponse.model_validate(response.json())
-
-
 def _result(body: CodeExecutionResponse) -> JsonObject:
     return require_json_object(body.result, "result")
-
-
-async def _payload(language: CapabilityLanguage, code: str, *, memory_limit_mb: int = 512) -> dict[str, object]:
-    source = CodeValidationRequest(
-        kind="node",
-        language=language,
-        code=code,
-        wall_time_limit_seconds=90,
-        sandbox=locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=90,
-            cpu_time_limit_seconds=30,
-            memory_limit_mb=memory_limit_mb,
-            filesystem_limit_mb=64,
-            stdout_stderr_limit_bytes=1_048_576,
-        ),
-        context=_context(),
-        capability_manifest=CapabilityManifest(version="test", capabilities=[]),
-    )
-    request = await publish_function(source, args={}, state={})
-    return request.model_dump(mode="json")
-
-
-async def _execute(
-    sandbox_services: dict[str, str],
-    language: CapabilityLanguage,
-    code: str,
-    *,
-    memory_limit_mb: int = 512,
-) -> CodeExecutionResponse:
-    async with AsyncClient(timeout=120.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-            json=await _payload(language, code, memory_limit_mb=memory_limit_mb),
-        )
-    _ = response.raise_for_status()
-    return _execution(response)
 
 
 _PYTHON_AGENT_DATA = r"""
@@ -176,8 +101,10 @@ async def run(args, state):
 
 
 @pytest.mark.asyncio
-async def test_python_agent_data_libraries(sandbox_services: dict[str, str]) -> None:
-    body = await _execute(sandbox_services, "python", _PYTHON_AGENT_DATA, memory_limit_mb=768)
+async def test_python_agent_data_libraries(library_sdk: SandboxSdk, sdk_actor: SandboxActor) -> None:
+    body = await library_sdk.run(
+        "python", _PYTHON_AGENT_DATA, actor=sdk_actor, policy=sandbox_policy(90, cpu_seconds=30, memory_mb=768),
+    )
     assert body.status == "completed", body.error.message if body.error is not None else body
     result = _result(body)
     assert result["sub"] == "order-42"
@@ -193,7 +120,7 @@ async def test_python_agent_data_libraries(sandbox_services: dict[str, str]) -> 
 
 
 @pytest.mark.asyncio
-async def test_typescript_cheerio_csv_and_yaml(sandbox_services: dict[str, str]) -> None:
+async def test_typescript_cheerio_csv_and_yaml(library_sdk: SandboxSdk, sdk_actor: SandboxActor) -> None:
     code = """
 import * as cheerio from "cheerio";
 import { parse } from "csv-parse/sync";
@@ -207,7 +134,9 @@ async function run(args: Record<string, unknown>, state: Record<string, unknown>
   return { items: items.join(","), sku: rows[0].sku, qty: doc.qty };
 }
 """
-    body = await _execute(sandbox_services, "typescript", code)
+    body = await library_sdk.run(
+        "typescript", code, actor=sdk_actor, policy=sandbox_policy(90, cpu_seconds=30, memory_mb=512),
+    )
     assert body.status == "completed", body.error.message if body.error is not None else body
     result = _result(body)
     assert result["items"] == "one,two"
@@ -216,7 +145,7 @@ async function run(args: Record<string, unknown>, state: Record<string, unknown>
 
 
 @pytest.mark.asyncio
-async def test_go_json_regexp_and_big(sandbox_services: dict[str, str]) -> None:
+async def test_go_json_regexp_and_big(library_sdk: SandboxSdk, sdk_actor: SandboxActor) -> None:
     code = """
 package main
 
@@ -242,13 +171,15 @@ func Run(args map[string]any, state map[string]any) (any, error) {
     return map[string]any{"sku": row["sku"], "matched": matched, "qty": qty.String(), "stamp": stamp}, nil
 }
 """
-    body = await _execute(sandbox_services, "go", code)
+    body = await library_sdk.run(
+        "go", code, actor=sdk_actor, policy=sandbox_policy(90, cpu_seconds=30, memory_mb=512),
+    )
     assert body.status == "completed", body.error.message if body.error is not None else body
     assert body.result == {"sku": "a", "matched": True, "qty": "6", "stamp": "2026-11-26T09:00:00Z"}
 
 
 @pytest.mark.asyncio
-async def test_csharp_linq_and_culture(sandbox_services: dict[str, str]) -> None:
+async def test_csharp_linq_and_culture(library_sdk: SandboxSdk, sdk_actor: SandboxActor) -> None:
     code = """
 using System.Collections.Generic;
 using System.Globalization;
@@ -262,7 +193,9 @@ public static object Run(Dictionary<string, object?> args, Dictionary<string, ob
     return new Dictionary<string, object?> { ["sum"] = sum, ["title"] = title };
 }
 """
-    body = await _execute(sandbox_services, "csharp", code)
+    body = await library_sdk.run(
+        "csharp", code, actor=sdk_actor, policy=sandbox_policy(90, cpu_seconds=30, memory_mb=512),
+    )
     assert body.status == "completed", body.error.message if body.error is not None else body
     assert body.result == {"sum": 5, "title": "INVOICE"}
 

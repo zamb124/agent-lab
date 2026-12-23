@@ -23,7 +23,7 @@ from core.ui_document.document import (
     FlowUIPage,
     FlowUITextInput,
 )
-from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.embed_e2e import EmbedFlow
 from tests.flows._a2a_v1 import A2A_HEADERS, a2a_send_message
 from tests.ui.e2e.embed_host import EmbedSite
 from tests.ui.e2e.flows_e2e_helpers import (
@@ -788,20 +788,9 @@ async def hitl_start_via_a2a(
 
 
 @asynccontextmanager
-async def hitl_embed_opened(
-    emulator_server: EmulatorServer,
-    page: Page,
-    *,
-    frontend_ui: AppUI,
-    flows_ui: AppUI,
-    auth_headers: dict[str, str],
-    company_id: str,
-    unique_id: str,
-    flow_id: str = EXAMPLE_GRAPH_ID,
-) -> AsyncIterator[Locator]:
-    site = EmbedSite(emulator_server, page, frontend_ui, flows_ui, unique_id)
-    async with site.open(auth_headers, flow_id, company_id) as mounted:
+async def hitl_embed_opened(site: EmbedSite, flow: EmbedFlow) -> AsyncIterator[Locator]:
+    async with site.open(flow) as mounted:
         await mounted.open_launcher()
-        host = hitl_user_flow_ui(page, surface="embed")
+        host = hitl_user_flow_ui(site.page, surface="embed")
         await expect(host).to_be_visible(timeout=30_000)
         yield host

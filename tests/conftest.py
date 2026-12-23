@@ -19,7 +19,7 @@ import asyncio
 import sys
 import uuid
 from collections.abc import AsyncIterator, Generator
-from typing import TYPE_CHECKING, Any, List
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
@@ -27,6 +27,8 @@ from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
 
 if TYPE_CHECKING:
+    from core.clients.redis_client import RedisClient
+    from tests.fixtures.llm_runtime import SeedMockLLM
     from tests.fixtures.service_processes import ServiceProcesses
     from tests.fixtures.shared_setup import SharedSetup
 
@@ -48,6 +50,7 @@ pytest_plugins = [
     "tests.fixtures.crawl_page",
     "tests.fixtures.router_billing",
     "tests.fixtures.auth",
+    "tests.fixtures.networkle_test_setup",
     "tests.fixtures.clients",
     "tests.frontend.api.tinkoff_live",
     "tests.fixtures.push",
@@ -513,14 +516,14 @@ def mock_llm_with_queue():
             ])
     """
 
-    def _factory(responses: List[Any]) -> MockLLM:
+    def _factory(responses: list[Any]) -> MockLLM:
         return setup_mock_responses(response_queue=responses)
 
     return _factory
 
 
 @pytest_asyncio.fixture
-async def mock_llm_capture(di, platform_test_scope):
+async def mock_llm_capture(platform_redis_client: RedisClient, platform_test_scope):
     """
     Журнал LLM-вызовов MockLLM за текущий тест; возвращает callable-читатель.
 
@@ -541,19 +544,19 @@ async def mock_llm_capture(di, platform_test_scope):
         stop_mock_llm_capture,
     )
 
-    _ = await start_mock_llm_capture(di.redis_client, platform_test_scope)
+    _ = await start_mock_llm_capture(platform_redis_client, platform_test_scope)
 
     async def _read():
-        return await read_mock_llm_capture(di.redis_client, platform_test_scope)
+        return await read_mock_llm_capture(platform_redis_client, platform_test_scope)
 
     try:
         yield _read
     finally:
-        await stop_mock_llm_capture(di.redis_client, platform_test_scope)
+        await stop_mock_llm_capture(platform_redis_client, platform_test_scope)
 
 
 @pytest_asyncio.fixture
-async def mock_llm_redis(di, platform_test_scope):
+async def mock_llm_redis(platform_redis_client: RedisClient, platform_test_scope: str) -> AsyncIterator[SeedMockLLM]:
     """Очередь mock-ответов LLM, адресованная test scope текущего теста.
 
     MockLLM в любом процессе снимает ответы строго из
@@ -566,15 +569,10 @@ async def mock_llm_redis(di, platform_test_scope):
                 {"type": "text", "content": "Response"}
             ])
     """
-    from core.clients.llm.mock import clear_mock_responses_redis, setup_mock_responses_redis
+    from tests.fixtures.llm_runtime import mock_llm_queue
 
-    async def _factory(responses: List[Any]) -> None:
-        await setup_mock_responses_redis(
-            di.redis_client, responses, test_scope=platform_test_scope
-        )
-
-    yield _factory
-    await clear_mock_responses_redis(di.redis_client, test_scope=platform_test_scope)
+    async with mock_llm_queue(platform_redis_client, platform_test_scope) as seed:
+        yield seed
 
 
 @pytest.fixture
@@ -1027,64 +1025,6 @@ def frontend_di(frontend_app):
     from core.di import require_di
 
     return require_di(frontend_app, FrontendDi)
-
-
-@pytest.fixture(scope="session")
-def inline_tools():
-    """
-    Inline tool конфиги для тестов.
-
-    Возвращает dict с готовыми конфигами встроенных tools.
-    Используй вместо строковых ссылок типа "calculator".
-    """
-    return {
-        "calculator": {
-            "tool_id": "calculator",
-            "description": "Вычисляет математические выражения",
-            "parameters_schema": {
-                "type": "object",
-                "properties": {
-                    "expression": {"type": "string", "description": "Математическое выражение"}
-                },
-                "required": ["expression"],
-            },
-            "code": "async def execute(args: dict, state: dict = None):\n    import ast\n    import operator\n    expr = args.get('expression', '0')\n    if not isinstance(expr, str):\n        expr = str(expr)\n    ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}\n    def _eval(node):\n        if isinstance(node, ast.Expression): return _eval(node.body)\n        if isinstance(node, ast.Constant): return node.value\n        if isinstance(node, ast.BinOp): return ops[type(node.op)](_eval(node.left), _eval(node.right))\n        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub): return -_eval(node.operand)\n        raise ValueError(f\"Unsupported: {type(node)}\")\n    return f\"Результат: {_eval(ast.parse(expr, mode='eval'))}\"\n",
-        },
-        "finish": {
-            "tool_id": "finish",
-            "description": "Завершает агента и возвращает финальный ответ",
-            "parameters_schema": {
-                "type": "object",
-                "properties": {"answer": {"type": "string", "description": "Финальный ответ"}},
-                "required": ["answer"],
-            },
-            "code": "async def execute(args: dict, state: dict = None):\n    return args.get('answer', '')",
-            "react_role": "exit",
-        },
-        "ask_user": {
-            "tool_id": "ask_user",
-            "description": "Задает вопрос пользователю",
-            "parameters_schema": {
-                "type": "object",
-                "properties": {
-                    "question": {"type": "string", "description": "Вопрос для пользователя"}
-                },
-                "required": ["question"],
-            },
-            "code": 'async def execute(args: dict, state: dict = None):\n    q = args.get("question")\n    if not q or not str(q).strip():\n        raise ValueError("ask_user: question обязателен")\n    raise FlowInterrupt(question=str(q).strip())\n',
-        },
-        "reason": {
-            "tool_id": "reason",
-            "description": "Рассуждение агента",
-            "parameters_schema": {
-                "type": "object",
-                "properties": {"thought": {"type": "string", "description": "Ход мысли"}},
-                "required": ["thought"],
-            },
-            "code": "async def execute(args: dict, state: dict = None):\n    return args.get('thought', '')",
-            "react_role": "reason",
-        },
-    }
 
 
 @pytest_asyncio.fixture

@@ -50,7 +50,7 @@ def pytest_configure_node(node: _Node) -> None:
 
 
 GUEST_FIXTURES = frozenset({
-    "vm", "sdk", "sdk_actor", "queued_flows", "editor_code", "director_flow", "evaluation_flow", "slow_evaluation_flow", "share_session", "embed_stream",
+    "vm", "sdk", "library_sdk", "sdk_actor", "queued_flows", "editor_code", "director_flow", "evaluation_flow", "slow_evaluation_flow", "share_session", "embed_stream",
     "child_agent_with_code_interrupt",
 })
 _PREBUILT = {
@@ -502,11 +502,10 @@ class CapacityScheduling(LoadScheduling):
             node.send_runtest_some(batch)
         if len(assigned) != 1:
             return
-        # Shutdown is irreversible. Keep an ordinary lookahead while a running
-        # owner can wake this worker. Between consecutive reservations the owner
-        # has just one index until mark_test_complete refills its lookahead.
+        # A peer reserves capacity in either queue position. Its next test may
+        # publish the shared setup after an ordinary call. Shutdown is irreversible.
         if self.pending and not self._releases_capacity(assigned[0]) and any(
-            queue and self._releases_capacity(queue[0]) for queue in others
+            self._releases_capacity(index) for queue in others for index in queue
         ):
             # When only guests remain, surplus workers can run their last ordinary
             # check immediately. Keeping them alive cannot increase VM throughput.

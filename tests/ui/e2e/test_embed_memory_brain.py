@@ -7,20 +7,21 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.auth import Principal
+from tests.fixtures.embed_e2e import EmbedFlow
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.ui.e2e.embed_host import EmbedSite
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_doc_flow_id,
     flows_llm_payload,
     flows_reveal_activity,
-    flows_seed_mock_llm,
 )
 from tests.ui.e2e.networkle_activity_tasks_helpers import (
     networkle_api_create_entity,
     networkle_api_ensure_namespace,
 )
-from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
+from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -49,10 +50,8 @@ from tests.ui.scenario_doc import ScenarioRecorder
 @pytest.mark.e2e
 @pytest.mark.timeout(300, func_only=True)
 async def test_embed_memory_brain(
-    emulator_server: EmulatorServer,
-    embed_browser_http_stack_ready,
-    taskiq_worker,
-    frontend_ui: AppUI,
+    mock_llm_redis: SeedMockLLM,
+    embed_site: EmbedSite,
     flows_ui: AppUI,
     auth_token_system: str,
     networkle_ui: AppUI,
@@ -60,8 +59,6 @@ async def test_embed_memory_brain(
     page: Page,
     scenario: ScenarioRecorder,
 ) -> None:
-    _ = embed_browser_http_stack_ready, taskiq_worker
-    auth_headers = {"Authorization": f"Bearer {auth_token_system}"}
     page.set_default_timeout(20_000)
     await page.set_viewport_size({"width": 620, "height": 900})
     await page.set_extra_http_headers(ui_e2e_scope_headers())
@@ -99,11 +96,10 @@ async def test_embed_memory_brain(
         },
     }
     await flows_api_create_flow(flows_ui.origin, auth_token_system, payload)
-    company_id = ui_e2e_company_id()
+    flow = EmbedFlow(Principal(auth_token_system), flow_id)
 
     user_line = "Когда поставщик «Луч» привозит зелень?"
-    site = EmbedSite(emulator_server, page, frontend_ui, flows_ui, unique_id)
-    async with site.open(auth_headers, flow_id, company_id, assistant_title="Закупки", initial_open=True):
+    async with embed_site.open(flow, assistant_title="Закупки", initial_open=True):
         root = page.locator("flow-ui-drawer platform-flow-ui, platform-flow-ui").first
         # Мозги банков в шапке виджета — до первого сообщения
         brains = root.locator("flow-ui-memory-brains")
@@ -121,7 +117,7 @@ async def test_embed_memory_brain(
         textarea = root.locator('textarea[data-canon="composer"]').first
         await expect(textarea).to_be_visible(timeout=8_000)
         answer = "Поставщик «Луч» привозит зелень по вторникам. Оплата после доставки."
-        await flows_seed_mock_llm([answer] * 4)
+        await mock_llm_redis([answer] * 4)
         await textarea.fill(user_line)
         send_btn = root.get_by_role("button", name=re.compile(r"^(Send|Отправить)$")).first
         await expect(send_btn).to_be_enabled(timeout=5_000)

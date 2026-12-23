@@ -7,7 +7,7 @@
 ## Новый тест
 
 1. Найди владельца в `testing.mdc` § Фикстуры, [каталоге фабрик](../../../../tests/fixtures/README.md) и ближайшем `conftest.py`. Передай только отличия. Общую подготовку вынеси к владельцу в модуль без тестов. Проверь `tests/scripts/test_fixture_ownership.py`. Для Lara бери `lara_owner`, для своего пакета — `install_bundle` в `async with principal.context()`. Для UI выбери минимальную подготовку по таблице фикстур.
-2. Для каждого случая укажи ожидаемый результат. Проверь изоляцию данных, условие окончания ожидания и очистку при сбое → `testing.mdc` § Параллельный прогон.
+2. Перед вызовом инструмента создай состояние через `signed_workflow`. Для гостевого SDK выбери `sdk` или `library_sdk` по [каталогу](../../../../tests/fixtures/README.md). Для каждого случая укажи ожидаемый результат. Проверь изоляцию данных, условие окончания ожидания и очистку при сбое → `testing.mdc` § Параллельный прогон.
 3. Если на машине есть другие запуски, используй `make tests ONLY="путь_к_тесту путь_к_соседнему" WORKERS=2 WAIT_FOR_STACK=1`. Координатор удерживает стенд от подготовки до очистки. На выделенном готовом стенде запусти тест с соседними через `uv run pytest -n2 --dist=load --reruns 0` с путями к тестам. При изменении фикстур или фабрик добавь `tests/scripts/test_fixture_ownership.py` и `tests/scripts/test_shared_setup.py`. Для общей подготовки добавь `tests/scripts/test_scheduling.py`. Проверь на трёх воркерах, что после публикации оба читателя стартуют, пока первый тест ещё выполняется.
 4. Сверь список выбранных случаев с отчётом. В `resources.json` проверь статус общего ресурса, в `merged.json` найди ожидающего и владельца по `waiting` и `held_by`. При замедлении, сбое или повторном запуске ресурса сравни с `-n0 --reruns 0` на том же стенде. Найди причину по разделу «Живой тайминг», исправь её и повтори параллельную проверку.
 5. Если воркер исчез, сопоставь последний `platform_test_hang_guard_gw*.json` с `pytest.log`. Воспроизведи зависание вместе с соседним тестом. Проверь, что отмена освобождает ресурс, сосед завершается, а `lost_workers` пуст. Повторы подключения должны делить один бюджет.
@@ -153,7 +153,8 @@ Postgres теста: `max_connections=800`, `shm_size: 1g`, данные в name
 - Отчёт без перезапуска — `uv run python -m scripts.testing.timing_report --dir <каталог>`. Ищи `platform_test_timing_<pid>` в `TEST_RUN_DIR` или `/tmp`.
 
 - Запускай сценарии устройств через `device_cases`. Новый эмулятор, симулятор или нативную сборку подключай к `Run.native_slots`. Сверяй `native_jobs` и время ожидания места в `summary.json`.
-- В `taskiq.jsonl` сопоставь время сбоя с `consumers`, `lag` (не прочитано) и `pending` (получено, но ещё не подтверждено). При нулевом `lag` проверь занятость VM и ожидания БД. Ошибка замера или отсутствующая группа не дают нулевого значения.
+- При прерывании проверь `evidence` и последние `*.heartbeat.json`. В `active` указаны воркер, фаза и текущая фикстура. Успех подтверждают только полные результаты и JUnit.
+- При `lag=0` проверь `pending`. В `summary.json` найди этап с высоким `max_sampled_idle_ms`. В `taskiq.jsonl` сравни ID, потребителя и число доставок. Проверь занятость VM и блокировки БД. Пропуск замера не означает пустую очередь.
 - Для Evaluation используй `evaluation_flow` или `slow_evaluation_flow`. Новому варианту нужен общий `evaluation_fixture` и учёт в `GUEST_FIXTURES`. Для проверки выбора Router без override компании используй `seed_principal(..., platform_llm=True)` только с новой частной компанией. Не удаляй метаданные через monkeypatch.
 - Для независимых загрузок используй `run_bounded_map` с лимитом по ресурсу. Упорядоченные границы страниц и транзакций оставляй последовательными.
 
@@ -190,6 +191,8 @@ make doc-screenshots
 ```
 
 - После правок `apps/*/ui/index.html`, import map, базовых классов (`PlatformElement`, `PlatformModal`, `*App`) или массовой замены импортов — `make test ONLY=web`; затронуты shell или маршруты SPA — `uv run pytest tests/ui/`. Быстрый статический контроль — `make check-ui-canon`.
+- В `browser.log` и `touch.log` сопоставляй строки `timing` по браузеру и файлу. Задержка до `TEST_STARTED` относится к загрузке страницы, после неё проверь сам тест. Полноту подтверждай через `verify_web`.
+- В NetWorkle для UI и API вызывай `await suggest_tick(namespace)`. Фикстура создаёт одно расписание на сценарий, проверяет результат TaskIQ и отменяет расписание при очистке.
 - Каждый прогон `tests/ui/e2e` пишет perf-отчёт (`tests/ui/perf/`): `reports/tests/<id>/ui-perf/<worker>/<nodeid>.json` и `reports/tests/<id>/ui-perf/SUMMARY.md` (медленные тесты, API paths, long tasks, 4xx/5xx). Порогов нет — отчёт для поиска hotspots.
 - Скриншоты шагов получают явный `focus` в `ScenarioRecorder.step`; движок рисует рамку цели и удаляет её после полного viewport-снимка (`tests/ui/scenario_doc.py`).
 - `README.en.md` сценария без E2E-прогона — `uv run python -m scripts.docs.regenerate_scenario_readme_en`; отключить генерацию документации — `UI_SCENARIO_DOCS=0`; авторский стандарт инструкции — скил `documentator`, UI Kit docs → `ui_components.mdc`. Гайд — `tests/ui/README.md`.

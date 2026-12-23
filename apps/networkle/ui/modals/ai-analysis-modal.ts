@@ -32,6 +32,7 @@
  *      suggested entities/relationships.
  */
 
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { emptyActions } from '@platform/lib/styles/shared/records.styles.js';
 import { grantIcon } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
@@ -865,21 +866,6 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
         return _isObject(pending) ? pending : null;
     }
 
-    _generateDraftUuid() {
-        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-            return crypto.randomUUID();
-        }
-        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-            const bytes = new Uint8Array(16);
-            crypto.getRandomValues(bytes);
-            bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-            bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-            const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-            return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-        }
-        throw new Error('NetworkleAiAnalysisModal: Web Crypto API unavailable for draft ids');
-    }
-
     _isPendingLocalRelationship(draftRelId: string) {
         return this._pendingAddRelationships.some((r) => r && r.draft_relationship_id === draftRelId);
     }
@@ -1502,7 +1488,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
             return;
         }
         const row: Record<string, unknown> = {
-            draft_entity_id: this._generateDraftUuid(),
+            draft_entity_id: randomUuid(),
             entity_type: entityType,
             name,
             attributes: {},
@@ -1537,7 +1523,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
             return;
         }
         const row: Record<string, unknown> = {
-            draft_relationship_id: this._generateDraftUuid(),
+            draft_relationship_id: randomUuid(),
             source_draft_entity_id: source,
             target_draft_entity_id: target,
             relationship_type: relType,
@@ -2156,7 +2142,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
             return;
         }
         const row: Record<string, unknown> = {
-            draft_entity_id: this._generateDraftUuid(),
+            draft_entity_id: randomUuid(),
             entity_type: TASK_TYPE,
             name: title,
             attributes: {},

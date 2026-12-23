@@ -2,8 +2,19 @@
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import NodeConfig
+from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.runtime.nodes import BaseNode
+from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
 from core.types import JsonObject, require_json_object
+
+
+def free_node_llm(*, temperature: float = 0.2, max_tokens: int = 1024) -> JsonObject:
+    """Persist the public Free choice. Only the runtime resolves it to the automatic pool."""
+    config = NodeLLMConfig(
+        provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL,
+        temperature=temperature, max_tokens=max_tokens,
+    )
+    return require_json_object(config.model_dump(mode="json", exclude_unset=True))
 
 
 def runtime_node[N: BaseNode](di: FlowsDi, cls: type[N], node_id: str, config: JsonObject) -> N:

@@ -1,4 +1,9 @@
-use axum::Json;
+use axum::{
+    Json,
+    extract::rejection::JsonRejection,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -62,12 +67,38 @@ fn contract(code: &str) -> Value {
     }
     json!({"reads":reads,"optional_reads":optional,"writes":writes,"variable_writes":variables,"return_keys":returns})
 }
-pub async fn analyze(Json(input): Json<Source>) -> Json<Value> {
-    Json(json!({"language":input.language,"contract":contract(&input.code)}))
+pub async fn analyze(input: Result<Json<Source>, JsonRejection>) -> Response {
+    match input {
+        Ok(Json(input)) => {
+            Json(json!({"language":input.language,"contract":contract(&input.code)}))
+                .into_response()
+        }
+        Err(JsonRejection::JsonSyntaxError(_) | JsonRejection::JsonDataError(_)) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"error_code":"ws_invalid_payload","detail":"Invalid analysis request"})),
+        )
+            .into_response(),
+        Err(other) => other.into_response(),
+    }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn invalid_analysis_input_does_not_echo_source() {
+        for payload in [r#"{"code":"private""#, r#"{"code":"private","language":1}"#] {
+            let response = analyze(Json::from_bytes(payload.as_bytes())).await;
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            let raw = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&raw).unwrap();
+            assert_eq!(body["error_code"], "ws_invalid_payload");
+            assert!(!body.to_string().contains("private"));
+        }
+    }
+
     #[test]
     fn inspect_fields() {
         assert_eq!(

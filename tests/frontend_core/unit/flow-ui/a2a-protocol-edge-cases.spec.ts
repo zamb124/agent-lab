@@ -4,12 +4,13 @@
  * неполный scope кадра, валидация file Parts, UUID v4, редкие схемы свойств редактора.
  */
 
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { describe, expect, it } from 'vitest';
 
 import { propertyKind, setPageProperty } from '../../../../apps/flows/ui/_helpers/interface-editor-domain.js';
 import type { A2aFileSource } from '@platform/lib/a2a/a2a-codec.js';
 import { prop } from '../../helpers/prop.js';
-import { buildA2aFileParts, createProtocolId, randomUuid } from '@platform/lib/a2a/a2a-codec.js';
+import { buildA2aFileParts, createProtocolId } from '@platform/lib/a2a/a2a-codec.js';
 import {
     applyA2AFrame,
     createA2ATaskAccumulator,

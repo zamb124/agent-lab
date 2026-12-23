@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -14,8 +13,8 @@ from tests.fixtures.tcp_proxy import TcpProxy, target_of
 from tests.ui.desktop.binaries import desktop_binary
 from tests.ui.desktop.harness import (
     DesktopBridge,
+    desktop_stdio,
     open_workspace_chat_window,
-    queue_responses,
 )
 from tests.ui.e2e_worker import ui_e2e_test_scope
 
@@ -28,23 +27,7 @@ async def _agent(
     *,
     recover: bool = False,
 ) -> str:
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.upper().endswith("_PROXY") and key not in ("LINNEX_API_KEY", "LINNEX_HOST")
-    }
-    env.update(
-        NO_PROXY="*",
-        LINNEX_CONFIG_DIR=str(home / "config"),
-        LINNEX_CREDENTIALS_FILE=str(home / "credentials.json"),
-    )
-    binary = await desktop_binary("linnex-agent")
-    process = await asyncio.create_subprocess_exec(
-        str(binary),
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        env=env,
-    )
+    process = await desktop_stdio(await desktop_binary("linnex-agent"), home)
     reader, writer = process.stdout, process.stdin
     assert reader is not None and writer is not None
     updates: list[str] = []
@@ -133,7 +116,7 @@ async def test_ide_history_recovers_offline_result(
         if isinstance(item, dict) and "workspace" in str(item["flow_id"])
     )
     answer = f"recovered-{unique_id}"
-    await queue_responses(
+    await desktop.mock_llm_redis(
         [
             {
                 "type": "tool_call",

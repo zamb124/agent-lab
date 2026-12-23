@@ -26,7 +26,6 @@ from tests.ui.desktop.harness import (
     DesktopBridge,
     open_companion,
     open_signed_in_chat,
-    queue_responses,
 )
 
 
@@ -84,7 +83,7 @@ async def test_desktop_turn_during_network_loss_does_not_hang(desktop: DesktopBr
     Зависшее typing здесь — product bug класса «агент не отвечает».
     """
     final_answer = f"after-offline-{unique_id}"
-    await queue_responses([{"type": "text", "content": final_answer}])
+    await desktop.mock_llm_redis([{"type": "text", "content": final_answer}])
 
     page = desktop.page
     shell = await open_companion(page, desktop)
@@ -131,8 +130,8 @@ async def test_desktop_denied_web_write_after_outage(
     await _outage(desktop, unique_id, deny=True)
 
 
-async def _queue_write(file_name: str, contents: str, answer: str) -> None:
-    await queue_responses([
+async def _queue_write(desktop: DesktopBridge, file_name: str, contents: str, answer: str) -> None:
+    await desktop.mock_llm_redis([
         WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": file_name, "content": contents}},
         {"type": "text", "content": answer},
@@ -142,7 +141,7 @@ async def _queue_write(file_name: str, contents: str, answer: str) -> None:
 async def _outage(desktop: DesktopBridge, unique_id: str, *, deny: bool) -> None:
     final_answer = f"outage-final-{unique_id}"
     file_name = f"outage-{unique_id}.txt"
-    await _queue_write(file_name, "after-outage", final_answer)
+    await _queue_write(desktop, file_name, "after-outage", final_answer)
     proxy = TcpProxy()
     try:
         proxy_url = await proxy.start(*target_of(desktop.host))
@@ -192,7 +191,7 @@ async def test_desktop_self_bound_wave_recovers_after_executor_death(
     """После ошибки исполнителя окно освобождает аренду, и фоновый процесс завершает ход."""
     final_answer = f"death-recovery-{unique_id}"
     file_name = f"recovery-{unique_id}.txt"
-    await _queue_write(file_name, "recovered", final_answer)
+    await _queue_write(desktop, file_name, "recovered", final_answer)
 
     page = desktop.page
     _, chat, composer = await open_signed_in_chat(desktop)

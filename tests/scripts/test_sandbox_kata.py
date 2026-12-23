@@ -84,6 +84,22 @@ def test_guest_release_requires_one_binary_across_catalogs(tmp_path: Path) -> No
     assert check_guest_release(tmp_path)
 
 
+def test_sdk_cache_distinguishes_server_templates_from_guest_layers(tmp_path: Path) -> None:
+    from scripts.testing.kata_sdk import _revision
+
+    sdk = tmp_path / "sdk"
+    sdk.mkdir()
+    initial = _revision(tmp_path)
+    for name in ("csharp.tpl", "python.debug.tpl", "go.toml"):
+        _ = (sdk / name).write_text("server")
+    assert _revision(tmp_path) == initial
+    for name in ("launcher.cs", "python-linux-arm64.txt", "package-lock.json"):
+        _ = (sdk / name).write_text("layer")
+        updated = _revision(tmp_path)
+        assert updated != initial
+        initial = updated
+
+
 def test_sdk_does_not_accept_a_python_only_receipt(tmp_path: Path) -> None:
     from scripts.testing.kata_sdk import verify
 

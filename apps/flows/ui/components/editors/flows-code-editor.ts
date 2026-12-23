@@ -25,7 +25,7 @@
  * Tab в фокусе редактора вставляет четыре пробела (без ухода фокуса в форму).
  */
 
-import { randomUuid } from '@platform/lib/a2a/a2a-codec.js';
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import type { DebugSession, DebugPause, DebugAction } from '@platform/lib/events/wire/flows.gen.js';
 import { EditorFullscreenController, editorFullscreenStyles } from '@platform/lib/codemirror/editor-fullscreen.js';
 import { EditorThemeController } from '@platform/lib/codemirror/editor-theme.js';

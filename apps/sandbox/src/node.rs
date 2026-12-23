@@ -117,6 +117,29 @@ impl Worker {
         .await?;
         Ok(stream)
     }
+
+    // A rejected first frame guarantees that the controller never assigned a VM.
+    // Never replay a disconnect, a failed guest or an already accepted operation.
+    async fn admission(&self, digest: &str, operation: Operation) -> Result<(UnixStream, Event)> {
+        let budget = Duration::from_secs(self.seconds.into());
+        timeout(budget, async {
+            let mut delay_ms = 50;
+            loop {
+                let mut stream = self.open(digest, operation).await?;
+                match receive(&mut stream).await? {
+                    Event::Rejected(_) => drop(stream),
+                    Event::Error(message) => bail!("{message}"),
+                    reply => return Ok((stream, reply)),
+                }
+                // Spread retries from simultaneous tenants. No connection, VM or
+                // billing interval is held while waiting for the node.
+                let jitter = uuid::Uuid::new_v4().as_u64_pair().1 % delay_ms;
+                tokio::time::sleep(Duration::from_millis(delay_ms + jitter)).await;
+                delay_ms = (delay_ms * 2).min(1000);
+            }
+        })
+        .await?
+    }
     pub async fn install(&self, digest: &str) -> Result<()> {
         ensure!(
             self.install_if_available(digest).await?,
@@ -128,8 +151,8 @@ impl Worker {
     // Only a missing local pin after an explicit controller miss is recoverable.
     // A failed transfer or invalid manifest must still fail the request.
     pub async fn install_if_available(&self, digest: &str) -> Result<bool> {
-        let mut stream = self.open(digest, Operation::Install).await?;
-        match event(&mut stream).await? {
+        let (mut stream, reply) = self.admission(digest, Operation::Install).await?;
+        match reply {
             Event::Installed => return Ok(true),
             Event::Missing => (),
             _ => bail!("expected installation request"),
@@ -191,13 +214,11 @@ impl Worker {
         } else {
             Operation::Run
         };
-        let mut stream = self.open(digest, op).await?;
-        let mut reply = event(&mut stream).await?;
+        let (mut stream, mut reply) = self.admission(digest, op).await?;
         if matches!(reply, Event::Missing) {
             drop(stream);
             self.install(digest).await?;
-            stream = self.open(digest, op).await?;
-            reply = event(&mut stream).await?;
+            (stream, reply) = self.admission(digest, op).await?;
         }
         let Event::Ready { hot } = reply else {
             bail!("program unavailable after installation")
@@ -327,6 +348,89 @@ mod tests {
         };
         let listener = tokio::net::UnixListener::bind(&worker.socket)?;
         Ok((dir, worker, listener))
+    }
+
+    #[tokio::test]
+    async fn admission_retries_only_before_assignment() -> Result<()> {
+        let (_dir, worker, listener) = standby_node()?;
+        let digest = hash(b"published");
+        for build in [false, true] {
+            let serve = async {
+                for reply in [Event::Rejected("busy".into()), Event::Ready { hot: false }] {
+                    let (mut peer, _) = listener.accept().await?;
+                    let request: Request = receive(&mut peer).await?;
+                    assert_eq!(request.image, worker.store.image(&digest)?);
+                    assert_eq!(request.operation == Operation::Build, build);
+                    send(&mut peer, &reply).await?;
+                    if matches!(reply, Event::Ready { .. }) {
+                        assert_eq!(bytes(&mut peer, MESSAGE).await?, b"{}");
+                        send(&mut peer, &Event::Rejected("after assignment".into())).await?;
+                    }
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            let run = async {
+                let attempt = worker.reserve(&digest, build).await?;
+                let failure = attempt.execute(b"{}", ()).await.unwrap_err();
+                assert!(failure.to_string().contains("after assignment"));
+                Ok::<_, anyhow::Error>(())
+            };
+            tokio::try_join!(serve, run)?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn install_rejections_share_one_deadline() -> Result<()> {
+        let (_dir, mut worker, listener) = standby_node()?;
+        worker.seconds = 1;
+        let digest = hash(b"published");
+        let mut attempts = 0;
+        let reject = async {
+            while attempts < 10 {
+                let (mut peer, _) = listener.accept().await?;
+                let request: Request = receive(&mut peer).await?;
+                assert!(request.operation == Operation::Install);
+                attempts += 1;
+                send(&mut peer, &Event::Rejected("busy".into())).await?;
+            }
+            bail!("admission deadline renewed on rejection")
+        };
+        let result = timeout(Duration::from_secs(3), async {
+            tokio::select! {
+                outcome = reject => outcome,
+                outcome = worker.install_if_available(&digest) => outcome,
+            }
+        })
+        .await?;
+        assert!(result.unwrap_err().is::<tokio::time::error::Elapsed>());
+        assert!(attempts >= 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn admission_never_replays_unknown_outcomes() -> Result<()> {
+        let (_dir, worker, listener) = standby_node()?;
+        let digest = hash(b"published");
+        for reply in [None, Some(Event::Error("failed".into()))] {
+            let serve = async {
+                let (mut peer, _) = listener.accept().await?;
+                let _: Request = receive(&mut peer).await?;
+                if let Some(event) = reply {
+                    send(&mut peer, &event).await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            let (result, served) = tokio::join!(worker.reserve(&digest, false), serve);
+            served?;
+            assert!(result.is_err());
+            assert!(
+                timeout(Duration::from_millis(20), listener.accept())
+                    .await
+                    .is_err()
+            );
+        }
+        Ok(())
     }
 
     #[tokio::test]

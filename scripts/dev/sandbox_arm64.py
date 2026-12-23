@@ -202,8 +202,10 @@ def _python(destination: Path) -> None:
             "uv",
             "pip",
             "install",
-            "--python-version",
-            "3.12",
+            # --python-version alone inherits the host's free-threaded ABI.
+            # Select wheels for the interpreter pinned in the guest image.
+            "--python",
+            IMAGES["python"].split(":", 1)[1].split("-", 1)[0],
             "--python-platform",
             "aarch64-manylinux_2_36",
             "--only-binary",

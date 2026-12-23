@@ -22,7 +22,7 @@ def cargo(
 ) -> None:
     workspace = ROOT / "apps/sandbox"
     env = runtime_path_env()
-    for tool in ("cargo", "rustc"):
+    for tool in ("cargo", "rustc", "rustdoc"):
         env[tool.upper()] = subprocess.check_output(
             ["rustup", "which", tool],
             cwd=workspace,

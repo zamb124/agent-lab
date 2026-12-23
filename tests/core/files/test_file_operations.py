@@ -178,6 +178,24 @@ def test_nested_uris_reject_unversioned_or_ambiguous_paths() -> None:
             _ = selection_from_uri(uri)
 
 
+@pytest.mark.parametrize(("text", "occurrence", "message"), [
+    ("other", None, "not found"),
+    ("private", 2, "exceeds"),
+    ("private private", None, "matched 2 times"),
+])
+def test_edit_diagnostics_do_not_disclose_file_contents(text: str, occurrence: int | None, message: str) -> None:
+    from core.errors.boundary import InvalidOperationArguments
+    from core.files.operations import EditFileArgs
+
+    patch = EditFileArgs(
+        file_id="note", search_text="private", replacement_text="sensitive",
+        occurrence=occurrence, expected_checksum="version",
+    )
+    with pytest.raises(InvalidOperationArguments, match=message) as error:
+        _ = patch.apply(text)
+    assert all(value not in str(error.value) for value in ("private", "sensitive", "other", "version"))
+
+
 def test_addressed_edit_preserves_whitespace_and_first_image() -> None:
     from core.files.operations import EditFileArgs
 
