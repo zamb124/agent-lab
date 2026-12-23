@@ -75,6 +75,30 @@ have_manifest() {
   exit "$code"
 }
 
+# Match the input paths in the two base-image workflows. A later unrelated
+# commit must not pick up an older dependency set from a mutable registry tag.
+base_digest_for_release() {
+  local repo="$1" dockerfile="$2" workflow="$3" revision tag code
+  revision="$(git log -1 --first-parent --format=%H "$SHA" -- \
+    .python-version sdk/pyproject.toml pyproject.toml uv.lock "$dockerfile" ".github/workflows/$workflow")" || return 1
+  if [[ -z "$revision" ]]; then
+    log_error "не найдена ревизия зависимостей $repo" >&2
+    return 1
+  fi
+  # Manual workflow_dispatch may have built the same inputs at HEAD.
+  for tag in "$revision" "$SHA"; do
+    if bash deploy/scripts/cloudru_manifest_digest.sh "$repo" "$tag"; then
+      return 0
+    else
+      code=$?
+    fi
+    [[ "$code" -eq 44 ]] || return "$code"
+    [[ "$tag" != "$SHA" ]] || break
+  done
+  log_error "нет базы ${REGISTRY}/${repo}:${revision}. Соберите ${dockerfile} для ${SHA} и опубликуйте с полным SHA" >&2
+  return 44
+}
+
 TREE=""
 TREE_ARCHIVE=""
 cleanup() {
@@ -130,7 +154,7 @@ if have_manifest agent-lab "${TAG}"; then
   log_skip "образ ${APP_IMAGE}"
 else
   ensure_tree
-  base_digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base)"
+  base_digest="$(base_digest_for_release agent-lab-base Dockerfile.base build-base.yml)"
   log_do "сборка ${APP_IMAGE}"
   docker buildx build --platform linux/amd64 --pull --push \
     "${BUILDX_PROXY_ARGS[@]}" \
@@ -154,7 +178,7 @@ if have_manifest agent-lab-gpu "${TAG}"; then
   log_skip "образ ${GPU_IMAGE}"
 else
   ensure_tree
-  gpu_digest="$(bash deploy/scripts/cloudru_manifest_digest.sh agent-lab-base-gpu)"
+  gpu_digest="$(base_digest_for_release agent-lab-base-gpu Dockerfile.base.gpu build-base-gpu.yml)"
   log_do "сборка ${GPU_IMAGE}"
   docker buildx build --platform linux/amd64 --pull --push \
     "${BUILDX_PROXY_ARGS[@]}" \

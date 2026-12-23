@@ -78,6 +78,8 @@
 
 | Поставщик | Проверяемое отличие и незакрытая граница |
 |---|---|
+| [Cloud.ru](https://cloud.ru/docs/foundation-models/ug/topics/api-ref) | Публичный список содержит разные методы. Проверять путь и POST. Сравнить флаги инструментов, JSON Schema и фактический поток. Не выводить доступ к Responses из наличия Chat. |
+| [AITUNNEL](https://aitunnel.ru/docs/models) | Публичный каталог разбит на группы. Проверять флаги генерации, скрытые модели и границы ценовых ступеней. Перед исполнением сверить кеш, задержанные расходы и фактический формат изображений. [Результаты и ограничения](ru-providers.md). |
 | [DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode) и [Z.AI](https://docs.z.ai/guides/capabilities/thinking) | Поле reasoning_content в обычном и потоковом ответе. Для DeepSeek проверить перенос предыдущих данных при включённых tools и отдельный запрос без tools |
 | [Groq](https://console.groq.com/docs/reasoning) и [Cerebras](https://inference-docs.cerebras.ai/capabilities/reasoning) | Выбор представления зависит от модели. Для parsed сохранить отдельное reasoning. Для скрытого режима проверить отсутствие текста рассуждений, для совмещённого не разрезать ответ по эвристике |
 | [Mistral](https://docs.mistral.ai/capabilities/reasoning) | Проверять последовательность типизированных фрагментов thinking и text. До преобразования проверять совместимость конкретного SDK с массивом content |

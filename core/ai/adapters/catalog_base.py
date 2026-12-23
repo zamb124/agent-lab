@@ -300,6 +300,12 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         public = provider in PUBLIC_MODEL_CATALOGS
         is_free = None if public else self._record_is_free(item, provider, model_id)
         raw = require_json_object(item, f"{provider}.model.{model_id}")
+        pricing: JsonObject | None = None
+        if public:
+            # Structured RUB reference tariffs belong in the dedicated column.
+            # Only traditional flat per-token price maps participate in Free discovery.
+            raw = raw.copy()
+            pricing = self._json_object(raw.pop("pricing", None)) or None
         return AIModelRecord(
             model_id=model_id,
             provider=provider,
@@ -315,7 +321,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             supports_tools=supports_tools,
             supports_structured_output=supports_structured_output,
             is_free=is_free,
-            pricing=(self._json_object(item.get("pricing")) or None) if public else None,
+            pricing=pricing,
             free_reason="zero_price_catalog" if is_free else None,
             metadata_status="verified" if native_dimension is not None else "discovered",
             payload=raw,
