@@ -1,6 +1,6 @@
 """System discovery through the compiled gateway, without an upstream account."""
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 
 from core.ai.adapters import create_model_catalog_adapter_registry
 from core.config import BaseSettings
@@ -23,6 +23,8 @@ async def test_public_discovery_does_not_send_credentials_or_probe_models(
         assert request.method == "GET" and not request.query_params
         assert "authorization" not in request.headers and "x-linnex-service" not in request.headers
         if section == "cloud":
+            if len(calls) == 1:
+                raise HTTPException(status_code=503)
             return {"data": [
                 {"id": "auto", "metadata": {"type": "llm", "endpoints": []}},
                 {"id": "vendor/embedding-chat", "function_calling": True, "structure_output": True,
@@ -67,8 +69,9 @@ async def test_public_discovery_does_not_send_credentials_or_probe_models(
         assert models["draw"].capabilities == (AICapability.IMAGE_GEN,)
         assert models["vector"].capabilities == (AICapability.EMBEDDING,)
         assert models["rank"].capabilities == (AICapability.RERANK,)
+        assert "pricing" not in models["visible"].payload
         assert models["visible"].pricing == {
             "currency": "RUB", "input_per_million": 30, "output_per_million": 120, "cache_read_discount": 0.5,
             "tiers": [{"currency": "RUB", "min_input_tokens": 25000, "input_per_million": 60}],
         }
-        assert calls == ["cloud", "tunnel"]
+        assert calls == ["cloud", "cloud", "tunnel"]

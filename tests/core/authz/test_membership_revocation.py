@@ -10,7 +10,7 @@ from core.identity.company_membership import (
 )
 from core.identity.membership_revocation import get_membership_revocation_registry
 from core.middleware.auth.company_resolver import CompanyResolver
-from core.models.identity_models import User
+from core.models.identity_models import Company, User
 from tests.fixtures.auth import seed_membership
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
@@ -68,3 +68,23 @@ async def test_remembership_clears_revocation(
     current = await User.get(user.user_id)
     assert current is not None
     assert await CompanyResolver.has_current_membership(current, company_id) is True
+
+
+@pytest.mark.asyncio
+async def test_rejected_last_membership_removal_preserves_both_sides(
+    authz_service: AuthzService,
+    frontend_di,
+    unique_id: str,
+) -> None:
+    _ = frontend_di
+    company, user, company_id = await seed_membership(authz_service, unique_id)
+    with pytest.raises(ValueError, match="has no companies after leaving"):
+        await remove_company_membership(authz=authz_service, company=company, user=user)
+
+    current_company = await Company.get(company_id)
+    current_user = await User.get(user.user_id)
+    assert current_company is not None and current_user is not None
+    assert company.members == current_company.members == {user.user_id: ["member"]}
+    assert user.companies == current_user.companies == {company_id: ["member"]}
+    assert user.active_company_id == current_user.active_company_id == company_id
+    assert not await get_membership_revocation_registry().is_revoked(user.user_id, company_id)

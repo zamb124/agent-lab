@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, aclosing
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -18,7 +18,7 @@ from core.calendar.reminders import (
 )
 from core.config import get_settings
 from core.models.calendar_models import CalendarEvent, CalendarEventSource
-from core.push.channels import build_push_channels
+from core.push.channels import PushChannels, build_push_channels
 from core.push.fcm_credentials import resolve_fcm_credentials
 from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
@@ -62,34 +62,45 @@ async def registration_token(view: PageView) -> str:
     return token
 
 
-async def send_native_test(
-    device: IOSDevice | AndroidDevice, subscription: PushSubscription, message: PushMessage,
-) -> None:
-    # Only one test installation. Never install the isolated sender in the shared realtime process.
-    scheme = "fcm" if isinstance(device, AndroidDevice) else "apns"
-    if (subscription.keys.get("app_id") != device.bundle or not subscription.user_id.startswith("member_")
-            or subscription.user_id != message.recipient_id
-            or subscription.endpoint != scheme + ":" + subscription.keys["device_token"]):
-        raise ValueError("Expected the installation of the temporary member")
-    if isinstance(device, AndroidDevice):
-        await device.require_disposable()
-        if os.environ["LINNEX_SIM_PUSH"] != "fcm":
-            raise ValueError("Expected the disposable Android emulator")
-        settings, clients = android_settings()
-        credentials = resolve_fcm_credentials(settings.push)
-        if not credentials or firebase_status(device.bundle, credentials.project_id, False, clients) != "OK":
-            raise ValueError("Firebase project mismatch")
-    else:
-        settings = get_settings()
-        if not settings.push.apns_use_sandbox:
-            raise ValueError("Expected APNs Sandbox")
-    channels = build_push_channels(settings)
-    try:
-        channel = channels.channel_for(subscription)
+class NativeSender:
+    """One isolated transport per native session. Revalidate the installation on every send."""
+
+    def __init__(self) -> None:
+        self._channels: PushChannels | None = None
+        self._scheme: str | None = None
+
+    async def aclose(self) -> None:
+        if self._channels is not None:
+            await self._channels.aclose()
+
+    async def send(
+        self, device: IOSDevice | AndroidDevice, subscription: PushSubscription, message: PushMessage,
+    ) -> None:
+        scheme = "fcm" if isinstance(device, AndroidDevice) else "apns"
+        if (subscription.keys.get("app_id") != device.bundle or not subscription.user_id.startswith("member_")
+                or subscription.user_id != message.recipient_id
+                or subscription.endpoint != scheme + ":" + subscription.keys["device_token"]):
+            raise ValueError("Expected the installation of the temporary member")
+        if self._scheme is not None and self._scheme != scheme:
+            raise ValueError("Expected one push transport per native session")
+        if isinstance(device, AndroidDevice):
+            await device.require_disposable()
+            if os.environ["LINNEX_SIM_PUSH"] != "fcm":
+                raise ValueError("Expected the disposable Android emulator")
+            settings, clients = android_settings()
+            credentials = resolve_fcm_credentials(settings.push)
+            if not credentials or firebase_status(device.bundle, credentials.project_id, False, clients) != "OK":
+                raise ValueError("Firebase project mismatch")
+        else:
+            settings = get_settings()
+            if not settings.push.apns_use_sandbox:
+                raise ValueError("Expected APNs Sandbox")
+        if self._channels is None:
+            self._channels = build_push_channels(settings)
+            self._scheme = scheme
+        channel = self._channels.channel_for(subscription)
         if channel is None or await channel.send(subscription, message) != PushOutcome.ACCEPTED:
             raise AssertionError("Provider did not accept the notification")
-    finally:
-        await channels.aclose()
 
 
 async def _connect(device: IOSDevice | AndroidDevice) -> PageView:
@@ -174,7 +185,7 @@ async def verify_remote_timer(
 
 async def _remote_timer(
     device: IOSDevice | AndroidDevice, view: PageView, subscription: PushSubscription, message: PushMessage, screenshot: Path,
-    meeting: CalendarEvent,
+    meeting: CalendarEvent, sender: NativeSender,
 ) -> None:
     device_keys = subscription.keys
     states = "performance.getEntriesByName('timer-registration').map(mark => mark.detail)"
@@ -199,7 +210,7 @@ async def _remote_timer(
             raise AssertionError("The same timer changed registration on resume")
 
     async def deliver(update: PushMessage) -> None:
-        await send_native_test(device, subscription, update)
+        await sender.send(device, subscription, update)
 
     stale = await verify_remote_timer(device, view, message, screenshot, meeting, deliver)
     # Only the isolated transport test can replay the identical accepted packet.
@@ -232,7 +243,7 @@ async def _remote_timer(
             print(device.bundle, "· APNs повтор переноса после отмены, нажатие не вернуло таймер")
 
 
-async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot: Path) -> None:
+async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot: Path, sender: NativeSender) -> None:
     ios = isinstance(device, IOSDevice)
     push = "window.Capacitor.Plugins.PushNotifications"
     permissions = push + ".checkPermissions().then(result => result.receive)"
@@ -290,7 +301,7 @@ async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot:
                 uuid4().hex, meeting_reminder(revised, "/calendar/"), company_id=meeting.company_id, recipient_id=user,
             )
             assert update.timer_thread() == message.timer_thread() and update.timer_version() > message.timer_version()
-            await send_native_test(device, subscription, update)
+            await sender.send(device, subscription, update)
             return update
 
         await device.verify_preview_recovery(deliver_revision)
@@ -314,7 +325,7 @@ async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot:
             })); return true; })()""", await_promise=True) is True
     if isinstance(device, AndroidDevice):
         async def deliver_banner() -> PushMessage:
-            await send_native_test(device, subscription, message)
+            await sender.send(device, subscription, message)
             return message
 
         mode = None
@@ -323,12 +334,12 @@ async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot:
         _ = await device.rich_banner(screenshot, deliver_banner, mode=mode, timer=timer)
     else:
         async with device.banner(screenshot, tap=False, timer=timer):
-            await send_native_test(device, subscription, message)
+            await sender.send(device, subscription, message)
     if timer:
         if ios and open_timer:
             await _assert_open(view, "LINNEX_OPEN_TRACK", message)
         if remote:
-            await _remote_timer(device, view, subscription, message, screenshot, meeting)
+            await _remote_timer(device, view, subscription, message, screenshot, meeting, sender)
         elif isinstance(device, IOSDevice):
             await device.verify_timer(screenshot)
         else:
@@ -345,7 +356,7 @@ async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot:
     print(device.bundle, "· один баннер с проверенным event_id", screenshot)
 
 
-async def main() -> None:
+async def _run(sender: NativeSender) -> None:
     directory = Path(os.environ["LINNEX_SIM_DIR"])
     serial = (directory / "udid").read_text().strip()
     android = os.environ["LINNEX_SIM_PUSH"] == "fcm"
@@ -365,12 +376,17 @@ async def main() -> None:
                 _ = cleanup.push_async_callback(device.terminate)
                 view = await _connect(device)
                 _ = cleanup.push_async_callback(view.close)
-                await _verify(device, view, output / f"{name}-{'android' if android else 'ios'}-push.png")
+                await _verify(device, view, output / f"{name}-{'android' if android else 'ios'}-push.png", sender)
         except Exception as error:
             error.add_note(f"Push delivery check for {name}")
             failures.append(error)
     if failures:
         raise ExceptionGroup("Native delivery checks failed", failures)
+
+
+async def main() -> None:
+    async with aclosing(NativeSender()) as sender:
+        await _run(sender)
 
 
 if __name__ == "__main__":

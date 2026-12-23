@@ -252,12 +252,21 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
             }
             continue;
         }
-        let response = response?;
-        let status = response.status();
-        if status == StatusCode::TOO_MANY_REQUESTS && retry < 2 {
+        // A catalog GET is idempotent. Reuse its grant once for a transient
+        // failure if control did not supply an alternate. Never replay inference.
+        let transient = match &response {
+            Err(Failure(_, "upstream_timeout")) => true,
+            Ok(reply) => matches!(reply.status().as_u16(), 408 | 502 | 503 | 504),
+            _ => false,
+        };
+        let limited = response
+            .as_ref()
+            .is_ok_and(|reply| reply.status() == StatusCode::TOO_MANY_REQUESTS);
+        if (transient && retry == 0) || (limited && retry < 2) {
             let wait = response
-                .headers()
-                .get(header::RETRY_AFTER)
+                .as_ref()
+                .ok()
+                .and_then(|reply| reply.headers().get(header::RETRY_AFTER))
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(0)
@@ -266,6 +275,7 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
             tokio::time::sleep(Duration::from_secs(wait)).await;
             continue;
         }
+        let status = response?.status();
         if status.is_client_error() || status.is_server_error() {
             return Err(Failure(status, "provider_rejected"));
         }

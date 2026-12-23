@@ -7,7 +7,7 @@ import json
 import os
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import uuid4
@@ -83,7 +83,7 @@ from tests.ui.e2e.mobile_session import (
 )
 from tests.ui.e2e.native_catalog import catalog_entry, fingerprint
 from tests.ui.e2e.native_delivery import (
-    send_native_test,
+    NativeSender,
     timer_meeting,
     verify_remote_timer,
 )
@@ -269,8 +269,15 @@ async def check_access(traffic: CompanyTraffic, origin: str, first: JsonObject, 
         return await model_choices(client)
 
 
+@pytest_asyncio.fixture(scope="session")
+async def native_sender() -> AsyncIterator[NativeSender]:
+    async with aclosing(NativeSender()) as sender:
+        yield sender
+
+
 @dataclass(frozen=True)
 class NotificationProbe:
+    sender: NativeSender
     realtime: AsyncClient
     frontend: FrontendDi
 
@@ -312,7 +319,7 @@ async def open_banner(
         )
         async with banner_wait:
             if isinstance(device, AndroidDevice):
-                await send_native_test(device, subscription, message)
+                await probe.sender.send(device, subscription, message)
                 return message
             payload = out.with_suffix(".apns")
             _ = payload.write_text(json.dumps(message.apns_payload()))
@@ -358,23 +365,30 @@ async def check_delivered(view: PageView, event_id: str | None) -> None:
     assert await view.evaluate(entries + "[0].detail") is True
 
 
+@dataclass(frozen=True, slots=True)
+class BannerDelivery:
+    sender: NativeSender
+    subscription: PushSubscription
+    message: PushMessage
+
+
 async def replay(
-    device: IOSDevice | AndroidDevice, subscription: PushSubscription, message: PushMessage, out: Path, *, tap: bool, cold: bool = False,
+    device: IOSDevice | AndroidDevice, delivery: BannerDelivery, out: Path, *, tap: bool, cold: bool = False,
     before_tap: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
     # Re-deliver the same test event at the transport boundary, as if already in flight at logout.
     pid = device.foreground_pid
     async with device.banner(out, tap=tap, before_tap=before_tap):
-        await send_native_test(device, subscription, message)
+        await delivery.sender.send(device, delivery.subscription, delivery.message)
     assert (device.foreground_pid != pid) == cold
 
 
 async def restart_from_banner(
-    device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, subscription: PushSubscription, message: PushMessage,
+    device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, delivery: BannerDelivery,
     *, revoke: Callable[[], Awaitable[None]] | None = None,
 ) -> PageView:
     expected = await chat(view)
-    rightful = expected["userId"] == message.recipient_id and revoke is None
+    rightful = expected["userId"] == delivery.message.recipient_id and revoke is None
     origin = ORIGIN if rightful else SECOND_ORIGIN
     launches = traffic.launch_reads
     switches = traffic.switches.copy()
@@ -382,7 +396,7 @@ async def restart_from_banner(
     index = len(traffic.launches)
     await view.close()
     await stop_for_push(device)
-    await replay(device, subscription, message, out.with_name(out.stem + "-banner.png"), tap=True, cold=True, before_tap=revoke)
+    await replay(device, delivery, out.with_name(out.stem + "-banner.png"), tap=True, cold=True, before_tap=revoke)
     view = await open_view(device, device.foreground_pid, READY, origin=origin)
     try:
         assert await chat(view) == expected
@@ -392,7 +406,7 @@ async def restart_from_banner(
         assert "/frontend/api/companies/me" not in routes
         if rightful:
             assert "/dashboard" not in routes and "/flows/" not in routes
-            assert traffic.sessions == [*previous, message.url]
+            assert traffic.sessions == [*previous, delivery.message.url]
         else:
             assert traffic.sessions == previous
             assert await view.evaluate("(()=>{" + FIND + "return find(document,'textarea[data-canon=composer]').value})()") == DRAFT
@@ -401,7 +415,7 @@ async def restart_from_banner(
             status = traffic.last_switch["status"]
             assert isinstance(status, int) and status == 403
             traffic.checkpoints.update(revoked_switch_status=status, revoked_dialog_requests=len(traffic.sessions) - len(previous))
-            assert await view.evaluate("location.pathname") != message.url
+            assert await view.evaluate("location.pathname") != delivery.message.url
         else:
             assert traffic.switches == switches
         assert not traffic.leaks and not traffic.sends and await pending(view) == []
@@ -413,14 +427,13 @@ async def restart_from_banner(
 
 
 async def revoked_banner(
-    device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, subscription: PushSubscription,
-    message: PushMessage, frontend_di: FrontendDi,
+    device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, delivery: BannerDelivery, frontend_di: FrontendDi,
 ) -> PageView:
     view = await switch(device, device.foreground_pid, view, SECOND_ORIGIN)
-    user = await User.get(subscription.user_id)
+    user = await User.get(delivery.subscription.user_id)
     company = await Company.get(PRIMARY)
     assert user and company and PRIMARY in user.companies and user.active_company_id == SECONDARY
-    assert (await chat(view))["userId"] == user.user_id == message.recipient_id
+    assert (await chat(view))["userId"] == user.user_id == delivery.message.recipient_id
     await compose(view, DRAFT)
     assert DRAFT in str((await state(view))[DRAFTS])
 
@@ -428,14 +441,14 @@ async def revoked_banner(
         # The OS has already presented this exact test notification.
         await remove_company_membership(authz=frontend_di.authz_service, company=company, user=user)
 
-    view = await restart_from_banner(device, view, traffic, out, subscription, message, revoke=revoke)
+    view = await restart_from_banner(device, view, traffic, out, delivery, revoke=revoke)
     stored = await User.get(user.user_id)
     assert stored and stored.active_company_id == SECONDARY and PRIMARY not in stored.companies
     return view
 
 
 async def check_ignored_tap(
-    device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, subscription: PushSubscription, message: PushMessage,
+    device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, delivery: BannerDelivery,
 ) -> None:
     current = await chat(view)
     before = await view.evaluate("location.href")
@@ -447,7 +460,7 @@ async def check_ignored_tap(
         const composer = find(document,'textarea[data-canon=composer]');
         const observer = window.Capacitor.Plugins.PushNotifications.addListener(
             'pushNotificationActionPerformed', ({actionId,notification}) => {
-                if (actionId === 'tap' && notification.data.event_id === """ + json.dumps(message.event_id) + """) {
+                if (actionId === 'tap' && notification.data.event_id === """ + json.dumps(delivery.message.event_id) + """) {
                     performance.mark(""" + mark + """, {detail: original === document && composer.isConnected
                         && composer === find(document,'textarea[data-canon=composer]')});
                     void observer.then(handle => handle.remove());
@@ -456,7 +469,7 @@ async def check_ignored_tap(
         return true;
     })()""")
     sessions = traffic.sessions.copy()
-    await replay(device, subscription, message, out.with_name(out.stem + "-banner.png"), tap=True)
+    await replay(device, delivery, out.with_name(out.stem + "-banner.png"), tap=True)
     entries = "performance.getEntriesByName(" + mark + ")"
     await wait_for(view, entries + ".length === 1")
     assert await view.evaluate(entries + "[0].detail") is True
@@ -469,17 +482,16 @@ async def check_ignored_tap(
 
 
 async def check_account_change(
-    device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, subscription: PushSubscription,
-    message: PushMessage, frontend_di: FrontendDi,
+    device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, delivery: BannerDelivery, frontend_di: FrontendDi,
 ) -> PageView:
     pid = device.foreground_pid
-    await check_ignored_tap(device, view, traffic, out.with_name(out.stem + "-repeat.png"), subscription, message)
-    await replay(device, subscription, message, out.with_name(out.stem + "-delivered.png"), tap=False)
-    await check_delivered(view, message.event_id)
+    await check_ignored_tap(device, view, traffic, out.with_name(out.stem + "-repeat.png"), delivery)
+    await replay(device, delivery, out.with_name(out.stem + "-delivered.png"), tap=False)
+    await check_delivered(view, delivery.message.event_id)
     await profile_action(view, ".logout-btn")
     view = await open_view(device, pid, LOGIN_READY, view, origin=SHELL_ORIGIN)
-    assert traffic.logouts == [subscription.push_subscription_id]
-    assert not await PushSubscription.list_by_last_used_at_desc(subscription.user_id)
+    assert traffic.logouts == [delivery.subscription.push_subscription_id]
+    assert not await PushSubscription.list_by_last_used_at_desc(delivery.subscription.user_id)
     assert await view.evaluate("!document.cookie.split('; ').some(c=>c.startsWith(" + json.dumps(AUTH_TOKEN_COOKIE + "=") + "))")
     unique = uuid4().hex[:10]
     async with member(frontend_di, unique, SECONDARY) as token:
@@ -487,16 +499,16 @@ async def check_account_change(
         view = await open_view(device, pid, READY, view, origin=SECOND_ORIGIN)
         second = await chat(view)
         assert (second["userId"], second["companyId"]) == ("member_" + unique, SECONDARY)
-        assert second["userId"] != subscription.user_id and DRAFTS not in await state(view)
+        assert second["userId"] != delivery.subscription.user_id and DRAFTS not in await state(view)
         await wait_for(view, "window.__PLATFORM_BUS__.getState().pwa.pushRegistered")
         other, = await PushSubscription.list_by_last_used_at_desc(str(second["userId"]))
-        assert bool(other.endpoint == subscription.endpoint)
-        assert other.push_subscription_id != subscription.push_subscription_id
+        assert bool(other.endpoint == delivery.subscription.endpoint)
+        assert other.push_subscription_id != delivery.subscription.push_subscription_id
         await check_delivered(view, None)
-        await check_ignored_tap(device, view, traffic, out.with_name(out.stem + "-previous.png"), subscription, message)
-        assert not await PushSubscription.list_by_last_used_at_desc(subscription.user_id)
+        await check_ignored_tap(device, view, traffic, out.with_name(out.stem + "-previous.png"), delivery)
+        assert not await PushSubscription.list_by_last_used_at_desc(delivery.subscription.user_id)
         return await restart_from_banner(
-            device, view, traffic, out.with_name(out.stem + "-stale-cold.png"), subscription, message,
+            device, view, traffic, out.with_name(out.stem + "-stale-cold.png"), delivery,
         )
 
 
@@ -566,15 +578,18 @@ async def notification_switch(
             assert not traffic.leaks and not traffic.sends and await chat(view) == first
             return
         traffic.start = 0
-        if message and cold:
+        if message is None:
+            return
+        delivery = BannerDelivery(probe.sender, refreshed, message)
+        if cold:
             view = await restart_from_banner(
-                device, view, traffic, out.with_name(out.stem + "-same-cold.png"), refreshed, message,
+                device, view, traffic, out.with_name(out.stem + "-same-cold.png"), delivery,
             )
             view = await revoked_banner(
-                device, view, traffic, out.with_name(out.stem + "-revoked.png"), refreshed, message, probe.frontend,
+                device, view, traffic, out.with_name(out.stem + "-revoked.png"), delivery, probe.frontend,
             )
-        elif message:
-            view = await check_account_change(device, view, traffic, out, refreshed, message, probe.frontend)
+        else:
+            view = await check_account_change(device, view, traffic, out, delivery, probe.frontend)
     finally:
         traffic.save_launch(out)
         if not stopped or device.foreground_pid:
@@ -761,6 +776,7 @@ def _launch_name(cold: bool) -> str:
 @pytest.mark.parametrize("product", ["linnex", "agents"])
 @pytest.mark.parametrize("cold", _launch_modes(), ids=_launch_name)
 async def test_company(
+    native_sender: NativeSender,
     flows_ui: AppUI, frontend_ui: AppUI, unique_id: str, member_token: str,
     product: str, cold: bool, tmp_path: Path, frontend_di: FrontendDi, realtime_client_http: AsyncClient,
 ) -> None:
@@ -787,7 +803,7 @@ async def test_company(
             if push:
                 assert isinstance(device, (IOSDevice, AndroidDevice))
                 assert push in (("fcm",) if isinstance(device, AndroidDevice) else ("simctl", "apns"))
-                probe = NotificationProbe(realtime_client_http, frontend_di)
+                probe = NotificationProbe(native_sender, realtime_client_http, frontend_di)
                 await notification_switch(device, traffic, flow_id, member_token, out, probe, cold=cold)
             else:
                 # Leave time for the device, temporary catalog and server-side
