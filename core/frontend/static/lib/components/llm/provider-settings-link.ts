@@ -5,9 +5,28 @@ import { flowUIText } from '../../flow-ui/utils/text.js';
 import { isBuiltinProvider, providerSettingsPath } from './model-choice.js';
 
 /** The editor owns the return trip, even when closing a menu removes the link. */
-export function watchProviderSettings(host: ReactiveControllerHost, refresh: () => void) {
-    host.addController({ hostDisconnected: () => window.removeEventListener('focus', refresh) });
-    return () => window.addEventListener('focus', refresh, { once: true });
+export function watchProviderSettings(host: HTMLElement & ReactiveControllerHost, refresh: () => void) {
+    let pending: AbortController | undefined;
+    const clear = () => {
+        pending?.abort();
+        pending = undefined;
+    };
+    const resume = () => {
+        if (document.hidden) return;
+        clear();
+        refresh();
+    };
+    host.addController({ hostDisconnected: clear });
+    return () => {
+        clear();
+        pending = new AbortController();
+        const { signal } = pending;
+        window.addEventListener('focus', resume, { signal });
+        document.addEventListener('visibilitychange', resume, { signal });
+        // Opening in a background tab or another window may leave this document active.
+        host.addEventListener('pointerdown', resume, { signal });
+        host.addEventListener('keydown', resume, { signal });
+    };
 }
 
 export class ProviderSettingsLink extends PlatformElement {

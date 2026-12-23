@@ -20,7 +20,7 @@
       "    max_retries=0,",
       ")",
       "for model in client.models.list().data:",
-      "    print(model.id)"
+      "    print(model.id, model.to_dict()['allowed_methods'])"
     ]
   },
   {
@@ -36,7 +36,7 @@
       "}",
       "const client = new OpenAI({ baseURL, apiKey, maxRetries: 0 });",
       "const { data } = await client.models.list();",
-      "console.log(data.map(model => model.id));"
+      "console.log(JSON.stringify(data.map(({ id, allowed_methods }) => ({ id, allowed_methods }))));"
     ]
   }
 ]

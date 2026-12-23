@@ -26,11 +26,12 @@ def _service_port(name: str, default: int) -> int:
     return port
 
 
+TEST_ROUTER_PROVIDER_PORT = _service_port("ROUTER_PROVIDER", 19031)
 TEST_RAG_PORT = _service_port("RAG", 9002)
 TEST_NETWORKLE_PORT = _service_port("NETWORKLE", 9003)
 TEST_SANDBOX_PORT = _service_port("SANDBOX", 9029)
-if len({TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT}) != 3:
-    raise ValueError("TEST_RAG_PORT, TEST_NETWORKLE_PORT and TEST_SANDBOX_PORT must differ")
+if len({TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT, TEST_ROUTER_PROVIDER_PORT}) != 4:
+    raise ValueError("TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT and TEST_ROUTER_PROVIDER_PORT must differ")
 
 
 # Match the IPv4-only port published by docker-compose-test.yaml for every service.

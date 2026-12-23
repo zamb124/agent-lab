@@ -67,6 +67,7 @@ from apps.frontend.realtime.company_operations import (
     InviteGeneratePayload,
     OffsetPayload,
     RouterActivityPayload,
+    RouterKeyPausePayload,
     TeamMemberIdPayload,
     TeamMemberRolesUpdatePayload,
     op_api_keys_create,
@@ -76,6 +77,7 @@ from apps.frontend.realtime.company_operations import (
     op_company_settings_get,
     op_company_settings_update,
     op_invites_generate,
+    op_router_key_pause,
     op_router_project_activity,
     op_router_project_limits_list,
     op_router_project_limits_update,
@@ -263,6 +265,7 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
         payload_model=DesktopAuthExchangePayload, fn=op_desktop_auth_exchange
     ),
     "frontend/api_keys/create_requested": Operation(payload_model=ApiKeyCreate, fn=op_api_keys_create),
+    "frontend/api_keys/pause_requested": Operation(payload_model=RouterKeyPausePayload, fn=op_router_key_pause),
     "frontend/api_keys/update_requested": Operation(payload_model=ApiKeyRenamePayload, fn=op_api_keys_rename),
     "frontend/api_keys/remove_requested": Operation(payload_model=ApiKeyIdPayload, fn=op_api_keys_revoke),
     "frontend/namespaces/list_requested": Operation(

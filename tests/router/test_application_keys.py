@@ -21,12 +21,12 @@ from core.ai.router_control import (
     image_parameters,
 )
 from core.ai.router_routes import RouterAdapter, RouterDeployment, RouterTarget
-from core.billing.router import RouterProjectActivity, RouterReceipt
+from core.billing.router import RouterReceipt
 from core.config.models import (
     OpenRouterProviderConfig,
     ProxyConfig,
 )
-from core.models.api_key import ApiKeyRecord
+from core.models.api_key import ApiKeyRecord, RouterKeyChange
 from core.models.billing_models import TariffPlan
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.exchange_rate import ExchangeRate
@@ -35,6 +35,7 @@ from core.models.router_key import RouterMethod
 from core.models.router_operation import RouterOperation
 from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
+from scripts.testing.router_console import project_pair
 from tests.fixtures.auth import Principal, set_test_company_member_roles
 from tests.router.application import (
     CONTROL,
@@ -42,6 +43,7 @@ from tests.router.application import (
     KEYS,
     application_access,
     attach_chat_provider,
+    check_project_receipt,
     policy,
     seed_application_key,
 )
@@ -148,14 +150,7 @@ async def test_offer_confirmation_is_scoped_and_read_only(
     origin, sends, _ = router_control_url
     headers = auth_principal.headers
     tenant = auth_principal.company_id
-    byok = RouterTarget(
-        company_id=tenant, user_id=auth_principal.user_id, project_id="support",
-        model_id="test/chat", methods=["chat/completions"], revision="v1", provider="custom:lab",
-        provider_model="upstream", endpoint=origin + "/v1", egress="direct",
-    )
-    managed = RouterTarget.model_validate({
-        **byok.model_dump(), "project_id": "paid", "provider": "openai", "maximum_token_rub": Decimal(1),
-    })
+    byok, managed = project_pair(tenant, auth_principal.user_id, origin + "/v1")
     await attach_chat_provider(frontend_client, headers, byok)
     access = application_access(managed, frontend_di, control)
     access.deployment.routes = [managed, byok]
@@ -225,14 +220,33 @@ async def test_offer_confirmation_is_scoped_and_read_only(
                 model=model.id, messages=[{"role": "user", "content": "token-price"}],
             )
             assert len(sends) == before + 1
-            activity = await frontend_client.get(f"{KEYS}/project-activity", headers=headers, params={
-                "operation_id": response.headers["x-request-id"], "project_id": target.project_id,
-            })
-            entry, = RouterProjectActivity.model_validate_json(activity.content).items
-            assert entry.state == "settled" and entry.billing_mode == ("byok" if target is byok else "managed")
-            assert entry.charged_rub == (0 if target is byok else Decimal("0.105"))
-        revoked = await frontend_client.delete(f"{KEYS}/{results[0].key_id}", headers=headers)
+            await check_project_receipt(frontend_client, headers, target, response.headers["x-request-id"])
+            key_path = f"{KEYS}/{results[0].key_id}"
+            pause = f"{key_path}/pause"
+            concurrent = await gather(*(
+                frontend_client.put(pause, headers=headers, json={"paused": True, "revision": 0}) for _ in range(2)
+            ))
+            assert sorted(item.status_code for item in concurrent) == [200, 409]
+            with pytest.raises(AuthenticationError):
+                _ = await client.models.list()
+            with pytest.raises(AuthenticationError):
+                _ = await client.chat.completions.create(model=model.id, messages=[{"role": "user", "content": "hello"}])
+            assert len(sends) == before + 1
+            resume = await frontend_client.put(pause, headers=headers, json={"paused": False, "revision": 1})
+            assert resume.status_code == 200 and secret not in resume.text
+            assert [entry.id for entry in (await client.models.list()).data] == [model.id]
+            await check_project_receipt(frontend_client, headers, target, response.headers["x-request-id"])
+            again = await frontend_client.put(pause, headers=headers, json={"paused": True, "revision": 2})
+            assert again.status_code == 200
+        revoked = await frontend_client.delete(key_path, headers=headers)
         assert revoked.status_code == 200
+        denied = await frontend_client.put(pause, headers=headers, json={"paused": False, "revision": 3})
+        assert denied.status_code == 404
+        changes = await RouterKeyChange.objects.filter(company_id=tenant, key_id=results[0].key_id).order_by("revision").all()
+        assert [(item.revision, item.action) for item in changes] == list(enumerate([
+            "issued", "paused", "resumed", "paused", "revoked",
+        ]))
+        assert all(item.actor_id == auth_principal.user_id for item in changes)
         replay = await frontend_client.post(KEYS, headers=headers, json=draft)
         assert replay.status_code == 409 and secret not in replay.text
     assert sends == ["Bearer client-key", "Bearer provider-key"]

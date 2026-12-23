@@ -60,6 +60,7 @@
     "livekit-client": "^2.26.3",
     "marked": "^18.4.4",
     "mermaid": "^11.17.2",
+    "openai": "7.82.1",
     "prosemirror-commands": "^1.7.3",
     "prosemirror-dropcursor": "^1.8.4",
     "prosemirror-gapcursor": "^1.4.1",

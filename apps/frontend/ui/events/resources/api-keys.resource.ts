@@ -27,14 +27,15 @@ interface ApiKeysSlice extends ResourceCollectionSlice<ApiKeyListItem> {
 }
 
 function mapApiKeyItem(raw: ApiKeyListItem): ApiKeyListItem {
-    const { key_id, name, scopes, key_prefix, created_at, last_used } = raw;
-    if (typeof key_id !== 'string' || !key_id || typeof name !== 'string'
+    const { key_id, name, scopes, key_prefix, created_at, last_used, paused, revision } = raw;
+    if (typeof paused !== 'boolean' || !Number.isSafeInteger(revision) || revision < 0
+        || typeof key_id !== 'string' || !key_id || typeof name !== 'string'
         || typeof key_prefix !== 'string' || !key_prefix || !Array.isArray(scopes)
         || !scopes.every((scope: unknown): scope is string => typeof scope === 'string')) {
         throw new TypeError('Invalid API key record');
     }
     return {
-        key_id, name, scopes, key_prefix,
+        key_id, name, scopes, key_prefix, paused, revision,
         ...(raw.router_policy ? { router_policy: readRouterPolicy(raw.router_policy) } : {}),
         ...(raw.router_budget && raw.router_policy?.billing_mode === 'managed'
             ? { router_budget: readRouterBudget(raw.router_budget) } : {}),

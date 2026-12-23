@@ -1,5 +1,6 @@
 """Console-backed Router test setup."""
 from datetime import timedelta
+from decimal import Decimal
 from uuid import uuid4
 
 from httpx2 import AsyncClient
@@ -9,6 +10,7 @@ from apps.frontend.di import FrontendDi
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
 from core.ai.router_routes import RouterDeployment, RouterTarget
+from core.billing.router import RouterProjectActivity
 from core.config.models import (
     LLMConfig,
     OpenAIProviderConfig,
@@ -28,12 +30,12 @@ CUSTOM = "/frontend/api/settings/ai-providers/custom"
 
 async def attach_chat_provider(
     frontend_client: AsyncClient, auth_headers: dict[str, str], target: RouterTarget, *, capability: str = "llm_chat",
-    key: str = "client-key",
+    key: str = "client-key", model: str | None = "upstream",
 ) -> None:
     slug = target.provider.removeprefix("custom:") if target.provider.startswith("custom:") else "lab"
     saved = await frontend_client.post(CUSTOM, headers=auth_headers, json={
         "id": slug, "label": slug.title(), "base_url": target.endpoint, "api_key": key,
-        "capabilities": [capability], "model_by_capability": {capability: "upstream"},
+        "capabilities": [capability], "model_by_capability": {capability: model} if model else {},
     })
     assert saved.status_code == 200
 
@@ -49,6 +51,20 @@ def policy(mode: str) -> JsonObject:
         "project_id": "support", "billing_mode": mode,
         "grants": {"test/chat": ["chat/completions"]}, "expires_at": format_instant(utcnow() + timedelta(hours=1)),
     }
+
+
+async def check_project_receipt(
+    http: AsyncClient, headers: dict[str, str], target: RouterTarget, request_id: str,
+) -> None:
+    history = await http.get(f"{KEYS}/project-activity", headers=headers, params={
+        "operation_id": request_id, "project_id": target.project_id,
+    })
+    assert history.status_code == 200
+    entry, = RouterProjectActivity.model_validate_json(history.content).items
+    assert entry.request_id == request_id and entry.model_id == target.model_id and entry.state == "settled"
+    own = target.cost_origin == "company"
+    assert entry.billing_mode == ("byok" if own else "managed")
+    assert entry.charged_rub == (0 if own else Decimal("0.105"))
 
 
 async def seed_application_key(

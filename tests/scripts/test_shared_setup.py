@@ -606,6 +606,29 @@ def test_crawl_worker_knows_each_live_index(monkeypatch: pytest.MonkeyPatch) -> 
     assert indexes.isdisjoint(case.slug for case in CrawlIndex)
 
 
+@pytest.mark.parametrize("live", ["0", "1"])
+def test_console_publication_only_changes_frontend(monkeypatch: pytest.MonkeyPatch, live: str) -> None:
+    import os
+
+    from scripts.testing.router_console import PROVIDER_ENDPOINT, console_routes
+    from scripts.testing.stack import _build_process_env
+
+    monkeypatch.setenv("TEST_LIVE_CATALOG", live)
+    monkeypatch.setenv("TEST_ROUTER_CONSOLE", "1")
+    key = "ROUTER_CONTROL__ROUTES"
+    monkeypatch.delenv(key, raising=False)
+    frontend = _build_process_env({}, service="frontend")
+    expected = console_routes(os.getpid())
+    assert json.loads(frontend[key]) == [route.model_dump(mode="json", exclude_none=True) for route in expected]
+    assert frontend["LLM__OPENAI__BASE_URL"] == PROVIDER_ENDPOINT
+    assert frontend["LLM__OPENAI__API_KEYS"] == "[]"
+    for name in ("flows", "router"):
+        child = _build_process_env({}, service=name)
+        assert key not in child and "TEST_ROUTER_CONSOLE" not in child
+    monkeypatch.setenv("TEST_ROUTER_CONSOLE", "0")
+    assert key not in _build_process_env({}, service="frontend")
+
+
 def test_live_catalog_configuration_is_scoped_to_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.testing.profiles import needs_live_catalog, selection
     from scripts.testing.stack import _build_process_env

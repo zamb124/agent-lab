@@ -87,6 +87,26 @@ describe('flow-ui-model-picker', () => {
         expect(el.selected.model).to.equal('instruct');
     });
 
+    it('refreshes once when returning within an active window and releases listeners on disconnect', async () => {
+        const el = await pickerFixture();
+        qs(shadow(el), '.trigger').click();
+        await elementUpdated(el);
+        const link = qs<HTMLAnchorElement>(shadow(qs(shadow(el), 'provider-settings-link')), 'a');
+        link.addEventListener('click', event => event.preventDefault());
+        let refreshes = 0;
+        el.addEventListener('model-catalog-refresh', () => refreshes++);
+        link.focus();
+        link.click();
+        input(el).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+        expect(refreshes).to.equal(1);
+        window.dispatchEvent(new Event('focus'));
+        expect(refreshes).to.equal(1);
+        link.click();
+        el.remove();
+        window.dispatchEvent(new Event('focus'));
+        expect(refreshes).to.equal(1);
+    });
+
     it('selects the enabled provider when two providers share the same model id', async () => {
         const el = await pickerFixture();
         el.options = chatModelOptions({ items: ['locked', 'active'].map(value => ({

@@ -473,21 +473,25 @@ def emit_index_ts(services: list[str]) -> str:
     )
 
 
-def _run_dump(
-    service: str,
-) -> tuple[dict[str, Any], list[tuple[str, str, str]], list[tuple[str, str]]]:
-    script = Path(__file__).resolve()
+def _dump_json(*args: str) -> str:
+    # Module execution puts this checkout ahead of other editable installs in a shared venv.
     with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as dump_file:
         dump_path = Path(dump_file.name)
     try:
         subprocess.run(
-            [sys.executable, str(script), "--dump", service, "--output", str(dump_path)],
+            [sys.executable, "-m", "scripts.build.wire_types", *args, "--output", str(dump_path)],
             check=True,
             cwd=REPO_ROOT,
         )
-        return json.loads(dump_path.read_text(encoding="utf-8"))
+        return dump_path.read_text(encoding="utf-8")
     finally:
         dump_path.unlink(missing_ok=True)
+
+
+def _run_dump(
+    service: str,
+) -> tuple[dict[str, Any], list[tuple[str, str, str]], list[tuple[str, str]]]:
+    return json.loads(_dump_json("--dump", service))
 
 
 _CLIENT_HEADER_TS = """/**
@@ -907,18 +911,7 @@ def emit_ts_contract(dump: dict[str, Any]) -> str:
 
 
 def _run_client_dump() -> dict[str, Any]:
-    script = Path(__file__).resolve()
-    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as dump_file:
-        dump_path = Path(dump_file.name)
-    try:
-        subprocess.run(
-            [sys.executable, str(script), "--dump-client", "--output", str(dump_path)],
-            check=True,
-            cwd=REPO_ROOT,
-        )
-        return json.loads(dump_path.read_text(encoding="utf-8"))
-    finally:
-        dump_path.unlink(missing_ok=True)
+    return json.loads(_dump_json("--dump-client"))
 
 
 def generate_client_contract(*, check: bool) -> None:

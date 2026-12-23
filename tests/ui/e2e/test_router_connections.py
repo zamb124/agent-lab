@@ -3,13 +3,39 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from httpx2 import AsyncClient
+from openai import AuthenticationError, PermissionDeniedError
 from playwright.async_api import Locator, Page, expect
 
-from tests.fixtures.auth import Principal
-from tests.router.application import policy, seed_application_key
+from apps.frontend.di import FrontendDi
+from core.ai.router_routes import RouterTarget
+from core.models.billing_resource_price import BillingResourcePrice
+from core.models.identity_models import Company
+from scripts.testing.router_console import console_routes
+from tests.fixtures.auth import AccountCompany, Principal
+from tests.fixtures.emulators import serve_http
+from tests.fixtures.router_gateway import router_executable as router_executable
+from tests.fixtures.services import LiveStack
+from tests.fixtures.test_database_env import TEST_ROUTER_PROVIDER_PORT
+from tests.router.application import CONTROL, attach_chat_provider, check_project_receipt
+from tests.router.client import node_catalog, running_router, sdk
+from tests.router.provider_events import install_chat_provider
+from tests.ui.e2e.flows_e2e_helpers import (
+    flows_api_create_flow,
+    flows_api_delete_flow,
+    flows_chat_composer_value,
+    flows_chat_type_composer,
+    flows_chat_wait_ready,
+    flows_doc_flow_id,
+    flows_llm_payload,
+)
 from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.ingress import ui_ingress
 
 
 @pytest.mark.asyncio
@@ -57,17 +83,9 @@ async def _key_form(page: Page) -> tuple[Locator, Locator]:
     return modal, name
 
 
-@pytest.mark.asyncio
-@pytest.mark.e2e
-@pytest.mark.timeout(120)
-@pytest.mark.parametrize(("mode", "width"), [("byok", 390), ("managed", 1280)])
-async def test_router_console_key_lifecycle(
-    frontend_ui: AppUI, ui_page_system: Page, unique_id: str, mode: str, width: int,
-    _primary_workspace: Principal,
-) -> None:
-    page = ui_page_system
+async def _open_key(page: Page, origin: str, mode: str, width: int, unique_id: str) -> tuple[Locator, str]:
     await page.set_viewport_size({"width": width, "height": 844})
-    _ = await page.goto(f"{frontend_ui.origin}/api-keys", wait_until="domcontentloaded")
+    _ = await page.goto(f"{origin}/api-keys", wait_until="domcontentloaded")
     keys = page.locator("frontend-api-keys-page")
     await expect(keys.locator("platform-empty-state[icon=key], .records-table")).to_be_visible(timeout=30_000)
     cookies = page.locator("cookie-consent-banner .cosmic-btn--primary")
@@ -79,8 +97,18 @@ async def test_router_console_key_lifecycle(
     await name_input.fill(name)
     await modal.locator("[data-field=mode] input:visible").click()
     await page.locator(f'[data-enum-value="{mode}"]:visible').click()
-    # The isolated UI stack publishes no routes. The picker must not create
-    # grants from arbitrary IDs. Use a pre-existing key to exercise its lifecycle.
+    return modal, name
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(90)
+@pytest.mark.parametrize(("mode", "width"), [("byok", 390), ("managed", 1280)])
+async def test_router_empty_catalog(
+    frontend_ui: AppUI, ui_page_system: Page, unique_id: str, mode: str, width: int,
+) -> None:
+    page = ui_page_system
+    modal, _ = await _open_key(page, frontend_ui.origin, mode, width, unique_id)
     await expect(modal.locator("[data-state=no-models]")).to_be_visible()
     await expect(modal.locator(".form-footer platform-button[variant=primary] button")).to_be_disabled()
     await expect(modal.locator("[data-field=limit]")).to_have_count(int(mode == "managed"))
@@ -88,21 +116,146 @@ async def test_router_console_key_lifecycle(
     confirm = page.locator("platform-confirm-modal .confirm-actions button")
     await confirm.last.click()
     await expect(modal).to_have_count(0)
-    grant = {**policy(mode), "project_id": name, "grants": {"test/Chat": ["chat/completions"]}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_router_console_key_lifecycle(
+    frontend_ui: AppUI, flows_shell: AppUI, frontend_client_http: AsyncClient, frontend_di: FrontendDi, unused_tcp_port: int,
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str, live_stack: LiveStack,
+    router_executable: Path,
+) -> None:
+    own, paid = console_routes(live_stack.manifest.controller_pid)
+    tenant = own.company_id
+    company = AccountCompany(company_id=tenant, name=tenant, email_domain="test.local", subdomain=tenant)
+    owner = await company.provision(frontend_di, user_id=f"owner-{unique_id}", name="Owner", roles=["owner", "admin"])
+    issuer = await company.provision(frontend_di, user_id=own.user_id, name="Router", roles=["admin"])
+    page = await ui_authenticated_page_factory(issuer.token)
+    member = await company.provision(frontend_di, user_id=f"dev-{unique_id}", name="Developer", roles=["developer"])
+    chat = await ui_authenticated_page_factory(member.token)
+    origin = f"http://{tenant}.lvh.me:{unused_tcp_port}"
+    router = live_stack.http("router") + "/v1"
+    sends: list[str] = []
+    provider = FastAPI()
+    install_chat_provider(provider, sends)
+    async with (
+        serve_http(provider, TEST_ROUTER_PROVIDER_PORT),
+        running_router(router_executable, live_stack.http("frontend") + CONTROL) as (peer, _process),
+        ui_ingress(
+            port=unused_tcp_port, origins={origin}, frontend_port=frontend_ui.spec.port, flows_port=flows_shell.spec.port,
+        ),
+    ):
+        await attach_chat_provider(frontend_client_http, owner.headers, own, model=None)
+        await attach_chat_provider(
+            frontend_client_http, owner.headers, own.model_copy(update={"provider": "custom:current"}), model="original",
+        )
+        flow_id = flows_doc_flow_id("router", unique_id)
+        payload = flows_llm_payload(flow_id, name="Router", prompt="Reply")
+        payload["nodes"]["agent"]["llm"] = {"allow_model_selection": True}
+        _ = await flows_api_create_flow(origin, owner.token, payload)
+        try:
+            await _connect_from_chat(chat, page, origin, flow_id, own)
+        finally:
+            await flows_api_delete_flow(origin, owner.token, flow_id)
+        assert not sends
+        _ = await Company.add_balance(tenant, 10)
+        await BillingResourcePrice.replace_catalog(tenant, {"llm": {"*": 0.001}})
+        for target, mode, width in ((own, "byok", 390), (paid, "managed", 1280)):
+            await _exercise_project(
+                page, origin, router, peer, unique_id, owner, issuer, frontend_client_http, target, mode, width, sends,
+            )
+        assert sends == ["Bearer client-key", "Bearer provider-key"]
+
+
+async def _connect_from_chat(chat: Page, admin: Page, origin: str, flow_id: str, target: RouterTarget) -> None:
+    _ = await chat.goto(f"{origin}/flows/{flow_id}", wait_until="domcontentloaded")
+    await flows_chat_wait_ready(chat)
+    draft = f"Черновик {flow_id}"
+    await flows_chat_type_composer(chat, draft)
+    picker = chat.locator("flows-chat-page flow-ui-model-picker")
+    trigger = picker.locator(".trigger")
+    await trigger.click()
+    current = picker.locator('button[data-provider="custom:current"][data-model="original"]')
+    await current.click()
+    await trigger.click()
+    await expect(current).to_have_attribute("aria-selected", "true")
+    locked = picker.locator(".locked-row").filter(has=chat.locator('a[href$="?provider=lab"]'))
+    await expect(locked.locator("button.option")).to_be_disabled()
+    async with chat.context.expect_page() as opened:
+        await locked.locator("a").click()
+    connection = await opened.value
+    await expect(connection).to_have_url(f"{origin}/ai-router/providers?provider=lab")
+    await expect(connection.locator('platform-empty-state[icon="lock"]')).to_be_visible(timeout=15_000)
+    await expect(connection.locator(".custom-provider-card")).to_have_count(0)
+    _ = await admin.goto(connection.url, wait_until="domcontentloaded")
+    card = admin.locator(".custom-provider-card")
+    await card.locator("platform-button[variant=secondary]").click()
+    editor = admin.locator("frontend-ai-custom-provider-modal")
+    await ui_set_platform_field(editor.locator(".form-row-2").last.locator("platform-field"), target.provider_model)
+    await editor.locator(".form-footer platform-button[variant=primary] button").click()
+    await expect(editor).to_have_count(0, timeout=15_000)
+    await expect(card).to_contain_text(target.provider_model)
+    await connection.close()
+    await chat.bring_to_front()
+    if await trigger.get_attribute("aria-expanded") == "false":
+        await trigger.click()
+    await picker.get_by_role("combobox").click()
+    await expect(picker.locator('button[data-provider="custom:lab"]')).to_be_enabled(timeout=15_000)
+    await expect(current).to_have_attribute("aria-selected", "true")
+    assert await flows_chat_composer_value(chat) == draft
+
+
+async def _exercise_project(
+    page: Page, origin: str, router: str, peer: str, unique_id: str, owner: Principal, issuer: Principal,
+    http: AsyncClient, target: RouterTarget, mode: str, width: int, sends: list[str],
+) -> None:
+    before = len(sends)
+    modal, name = await _open_key(page, origin, mode, width, unique_id)
+    await modal.locator("[data-field=project] input:visible").click()
+    await page.locator(f'[data-enum-value="{target.project_id}"]:visible').click()
+    grant = modal.locator(f'button[data-model="{target.model_id}"][data-method="chat/completions"]')
+    await grant.click()
+    await expect(grant).to_have_attribute("aria-pressed", "true")
     if mode == "managed":
-        grant["daily_limit_rub"] = "12.75"
-    _ = await seed_application_key(_primary_workspace.headers, grant, name=name)
+        await modal.locator("[data-field=limit] input:visible").fill("12,75")
+    await modal.locator(".form-footer platform-button[variant=primary] button").click()
+    keys = page.locator("frontend-api-keys-page")
     banner = keys.locator(".secret-banner")
+    secret = await banner.locator(".secret code").inner_text(timeout=15_000)
+    async with sdk(router, secret) as client:
+        model, = (await client.models.list()).data
+        assert model.id == target.model_id and model.to_dict()["allowed_methods"] == ["chat/completions"]
+        assert await node_catalog(peer, secret) == [{"id": model.id, "allowed_methods": ["chat/completions"]}]
+        assert len(sends) == before
+        member = f"/frontend/api/team/members/{issuer.user_id}"
+        removed = await http.patch(member, headers=owner.headers, json={"roles": ["developer"]})
+        assert removed.status_code == 200
+        try:
+            with pytest.raises(PermissionDeniedError):
+                _ = await client.chat.completions.create(model=model.id, messages=[{"role": "user", "content": "deny"}])
+            assert len(sends) == before
+        finally:
+            restored = await http.patch(member, headers=owner.headers, json={"roles": ["admin"]})
+            assert restored.status_code == 200
+        response = await client.chat.completions.with_raw_response.create(
+            model=model.id, messages=[{"role": "user", "content": "token-price"}],
+        )
+        request_id = response.headers["x-request-id"]
+    assert len(sends) == before + 1
+    await check_project_receipt(http, issuer.headers, target, request_id)
     _ = await page.reload(wait_until="domcontentloaded")
     row = keys.locator("tbody tr").filter(has_text=name)
     await expect(row).to_be_visible(timeout=30_000)
     await expect(banner).to_have_count(0)
-    _ = await page.goto(f"{frontend_ui.origin}/ai-router/projects", wait_until="domcontentloaded")
-    project = keys.locator(f'[data-project="{name}"]')
+    _ = await page.goto(f"{origin}/ai-router/projects", wait_until="domcontentloaded")
+    project = keys.locator(f'[data-project="{target.project_id}"]')
     await expect(project).to_be_visible(timeout=30_000)
     await project.locator("[data-action=activity]").click()
     activity = keys.locator(".activity")
-    await expect(activity.locator("[role=status]")).to_be_visible(timeout=15_000)
+    receipt = activity.locator("li").filter(has_text=request_id)
+    await expect(receipt.locator('.receipt-state[data-state="settled"]')).to_be_visible(timeout=15_000)
+    await expect(receipt).to_contain_text(target.model_id)
     await expect(activity.locator("[role=alert]")).to_have_count(0)
     await project.locator("[data-action=activity]").click()
     await expect(activity).to_have_count(0)
@@ -115,28 +268,33 @@ async def test_router_console_key_lifecycle(
     await cap.fill("15,99")
     await save.click()
     await expect(editor).to_have_count(0, timeout=15_000)
-    await expect(project).to_contain_text("70 / 70")
+    quota_text = "69 / 70" if mode == "byok" else "70 / 70"
+    await expect(project).to_contain_text(quota_text)
     await expect(project).to_contain_text(re.compile(r"15[,.]99"))
     await keys.locator('nav a[href="/ai-router/keys"]').click()
     await expect(row).to_be_visible()
     await row.locator("summary").click()
-    await expect(row).to_contain_text("test/Chat")
+    await expect(row).to_contain_text(target.model_id)
     await expect(row).to_contain_text("chat/completions")
     if mode == "managed":
         await expect(row).to_contain_text(re.compile(r"12[,.]75"))
     await row.locator("button.btn-danger").click()
     await page.locator("platform-confirm-modal .confirm-actions button").last.click()
     await expect(row).to_have_count(0, timeout=15_000)
+    async with sdk(peer, secret) as client:
+        with pytest.raises(AuthenticationError):
+            _ = await client.models.list()
+    assert len(sends) == before + 1
     _ = await page.reload(wait_until="domcontentloaded")
     await keys.locator('nav a[href="/ai-router/projects"]').click()
-    await expect(project).to_contain_text("70 / 70", timeout=30_000)
+    await expect(project).to_contain_text(quota_text, timeout=30_000)
     await project.locator("[data-action=limits]").click()
     await expect(quota).to_have_value("70")
     await quota.fill("")
     await cap.fill("")
     await save.click()
     await expect(editor).to_have_count(0, timeout=15_000)
-    await expect(project).not_to_contain_text("70 / 70")
+    await expect(project).not_to_contain_text(quota_text)
     await expect(project).not_to_contain_text(re.compile(r"15[,.]99"))
 
 

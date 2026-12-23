@@ -110,6 +110,8 @@ export interface ApiKeyCreated {
     "key_id": string;
     "name": string;
     "key_prefix": string;
+    "paused": boolean;
+    "revision": number;
     "scopes": string[];
     "router_policy"?: RouterKeyPolicy | null | undefined;
     "router_budget"?: RouterDailyBudget | null | undefined;
@@ -135,6 +137,8 @@ export interface ApiKeyListItem {
     "key_id": string;
     "name": string;
     "key_prefix": string;
+    "paused": boolean;
+    "revision": number;
     "scopes": string[];
     "router_policy"?: RouterKeyPolicy | null | undefined;
     "router_budget"?: RouterDailyBudget | null | undefined;
@@ -162,6 +166,8 @@ export interface ApiKeyRenamed {
     "key_id": string;
     "name": string;
     "key_prefix": string;
+    "paused": boolean;
+    "revision": number;
     "scopes": string[];
     "router_policy"?: RouterKeyPolicy | null | undefined;
     "router_budget"?: RouterDailyBudget | null | undefined;
@@ -2107,6 +2113,16 @@ export interface RouterImageParameter {
 export type RouterKeyId = string;
 
 /**
+ * RouterKeyPausePayload
+ */
+export interface RouterKeyPausePayload {
+    "paused": boolean;
+    "revision": number;
+    "key_id": RouterKeyId;
+    [key: string]: unknown;
+}
+
+/**
  * RouterKeyPolicy
  */
 export interface RouterKeyPolicy {
@@ -2628,6 +2644,7 @@ export interface FrontendCommandMap {
     "frontend/ai_providers/snapshot_requested": { payload: AIProvidersSnapshotPayload; result: Record<string, JsonValue> },
     "frontend/api_keys/create_requested": { payload: ApiKeyCreate; result: ApiKeyCreated },
     "frontend/api_keys/list_requested": { payload: OffsetPayload; result: OffsetPage_ApiKeyListItem_ },
+    "frontend/api_keys/pause_requested": { payload: RouterKeyPausePayload; result: ApiKeyListItem },
     "frontend/api_keys/remove_requested": { payload: ApiKeyIdPayload; result: ApiKeyRevoked },
     "frontend/api_keys/update_requested": { payload: ApiKeyRenamePayload; result: ApiKeyRenamed },
     "frontend/authz_explorer/by_object_requested": { payload: AuthzExplorerByObjectPayload; result: AuthzExplorerByObjectResponse },
@@ -2751,6 +2768,9 @@ export interface FrontendEventMap {
     "frontend/api_keys/list_failed": PlatformCommandEventPayload,
     "frontend/api_keys/list_requested": PlatformCommandEventPayload,
     "frontend/api_keys/list_succeeded": PlatformCommandEventPayload,
+    "frontend/api_keys/pause_failed": PlatformCommandEventPayload,
+    "frontend/api_keys/pause_requested": PlatformCommandEventPayload,
+    "frontend/api_keys/pause_succeeded": PlatformCommandEventPayload,
     "frontend/api_keys/remove_failed": PlatformCommandEventPayload,
     "frontend/api_keys/remove_requested": PlatformCommandEventPayload,
     "frontend/api_keys/remove_succeeded": PlatformCommandEventPayload,

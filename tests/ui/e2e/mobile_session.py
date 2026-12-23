@@ -4,18 +4,15 @@ import asyncio
 import json
 import os
 import ssl
-import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, override
 
 from aiohttp import (
     ClientConnectionError,
-    ClientConnectionResetError,
     ClientSession,
-    DummyCookieJar,
     WSServerHandshakeError,
     web,
 )
@@ -23,7 +20,6 @@ from aiohttp import (
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.fixtures.tcp_proxy import TcpProxy
 from tests.ui.browser_auth import AUTH_TOKEN_COOKIE
-from tests.ui.centrifugo_ws_proxy import relay_centrifugo
 from tests.ui.desktop.native_chat import FIND
 from tests.ui.e2e.android_webview import AndroidDevice
 from tests.ui.e2e.flows_e2e_helpers import (
@@ -34,6 +30,7 @@ from tests.ui.e2e.ios_webview import IOSDevice
 from tests.ui.e2e.native_device import Device, PageView
 from tests.ui.e2e_worker import ui_e2e_scope_headers, ui_e2e_subdomain, ui_e2e_subdomain_company2
 from tests.ui.harness import AppUI
+from tests.ui.ingress import IngressTraffic, ui_ingress
 
 PORT = int(os.environ.get("LINNEX_SIM_PORT", "19483"))
 
@@ -82,15 +79,12 @@ async def pending(view: PageView) -> list[object]:
 
 
 @dataclass
-class Traffic:
-    realtime_ready: asyncio.Event = field(default_factory=asyncio.Event)
+class Traffic(IngressTraffic):
     commands: list[JsonObject] = field(default_factory=list)
     launches: list[str] = field(default_factory=list)
     attempted: list[str] = field(default_factory=list)
-    uploaded: list[str] = field(default_factory=list)
-    disconnects: list[dict[str, str | int]] = field(default_factory=list)
-    response_holds: dict[str, asyncio.Event] = field(default_factory=dict)
 
+    @override
     def observe(self, request: web.Request, flow_id: str, body: bytes) -> dict[str, str | int] | None:
         path = request.path
         if path == f"/flows/api/v1/{flow_id}" and request.method == "POST":
@@ -144,64 +138,14 @@ async def gateway(
     if port_override := os.environ.get("LINNEX_SIM_FLOWS_PORT"):
         flows = AppUI(replace(flows.spec, port=int(port_override)))
     _ = await proxy.start("127.0.0.1", flows.spec.port)
-    async with ClientSession(cookie_jar=DummyCookieJar(), auto_decompress=False) as client:
-        async def forward(request: web.Request) -> web.StreamResponse:
-            if "https://" + request.host not in (ORIGIN, SECOND_ORIGIN, SHELL_ORIGIN):
-                raise web.HTTPForbidden()
-            if request.path == "/realtime/connection/websocket":
-                if request.headers.get("Origin") != "https://" + request.host:
-                    raise web.HTTPForbidden()
-                return await relay_centrifugo(request, connected=traffic.realtime_ready.set)
-            port = proxy.port if request.path.startswith(("/flows", "/static/flows/")) else frontend_port
-            body = await request.read()
-            started = time.monotonic()
-            sample = traffic.observe(request, flow_id, body)
-            headers = {k: v for k, v in request.headers.items() if k.lower() not in {"connection", "transfer-encoding", "content-length"}}
-            headers.update(ui_e2e_scope_headers())
-            headers["X-Forwarded-Proto"] = "https"
-            async with client.request(
-                request.method, f"http://127.0.0.1:{port}{request.raw_path}", headers=headers, data=body, allow_redirects=False,
-            ) as upstream:
-                # Backpressure only. Preserve the actual upstream status, headers and bytes.
-                if release := traffic.response_holds.get(request.path):
-                    _ = await release.wait()
-                if sample is not None:
-                    sample.update(status=upstream.status, headers_ms=round((time.monotonic() - started) * 1000))
-                if request.path.startswith("/flows/api/v1/files/uploads") and 200 <= upstream.status < 300:
-                    traffic.uploaded.append(request.method + " " + request.path)
-                response = web.StreamResponse(status=upstream.status)
-                for name, value in upstream.headers.items():
-                    if name.lower() not in {"connection", "transfer-encoding", "keep-alive"}:
-                        response.headers.add(name, value)
-                phase = "headers"
-                try:
-                    _ = await response.prepare(request)
-                    phase = "body"
-                    async for part in upstream.content.iter_any():
-                        await response.write(part)
-                except ClientConnectionResetError:
-                    # Do not mask transport failures or record tenant URLs, cookies or payloads.
-                    traffic.disconnects.append({
-                        "route": sample["route"] if sample else "other", "phase": phase,
-                        **{k: v for k, v in (sample or {}).items() if k in ("asset", "stage")},
-                        "method": request.method, "status": upstream.status,
-                        "elapsed_ms": round((time.monotonic() - started) * 1000),
-                    })
-                    raise
-                if sample is not None:
-                    sample["body_ms"] = round((time.monotonic() - started) * 1000)
-                return response
-
-        app = web.Application()
-        _ = app.router.add_route("*", "/{tail:.*}", forward)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        try:
-            await web.TCPSite(runner, "127.0.0.1", PORT, ssl_context=ctx).start()
+    try:
+        async with ui_ingress(
+            port=PORT, tls=ctx, origins={ORIGIN, SECOND_ORIGIN, SHELL_ORIGIN}, frontend_port=frontend_port,
+            flows_port=proxy.port, flow_id=flow_id, traffic=traffic,
+        ):
             yield proxy, flows
-        finally:
-            await proxy.close()
-            await runner.cleanup()
+    finally:
+        await proxy.close()
 
 
 async def open_view(device: Device, pid: str, ready: str, view: PageView | None = None, *, origin: str = ORIGIN) -> PageView:

@@ -533,6 +533,16 @@ def _build_process_env(service_env: dict[str, str], *, service: str = "") -> dic
         **load_openfga_test_env_overlay(),
         **service_env,
     }
+    if process_env.pop("TEST_ROUTER_CONSOLE", "1") == "1" and service == "frontend":
+        from scripts.testing.router_console import PROVIDER_ENDPOINT, console_routes
+
+        process_env["ROUTER_CONTROL__ROUTES"] = json.dumps([
+            target.model_dump(mode="json", exclude_none=True) for target in console_routes(os.getpid())
+        ])
+        process_env["LLM__OPENAI__BASE_URL"] = PROVIDER_ENDPOINT
+        process_env["LLM__OPENAI__API_KEY"] = "provider-key"
+        process_env["LLM__OPENAI__API_KEYS"] = "[]"
+        process_env["LLM__OPENAI__MODELS_URL"] = PROVIDER_ENDPOINT + "/models"
     # Router Control runs inside Frontend. For live catalog checks use its normal
     # configuration precedence, without copying provider secrets into test settings.
     if process_env.pop("TEST_LIVE_CATALOG", None) == "1" and service == "frontend":

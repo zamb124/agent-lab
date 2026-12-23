@@ -6,7 +6,13 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from apps.frontend.di import Di
-from apps.frontend.models import ApiKeyCreate, ApiKeyCreated, ApiKeyListItem, ApiKeyUpdate
+from apps.frontend.models import (
+    ApiKeyCreate,
+    ApiKeyCreated,
+    ApiKeyListItem,
+    ApiKeyUpdate,
+    RouterKeyPause,
+)
 from apps.frontend.realtime.company_operations import (
     ApiKeyIdPayload,
     ApiKeyRenamed,
@@ -14,10 +20,12 @@ from apps.frontend.realtime.company_operations import (
     ApiKeyRevoked,
     OffsetPayload,
     RouterActivityPayload,
+    RouterKeyPausePayload,
     op_api_keys_create,
     op_api_keys_list,
     op_api_keys_rename,
     op_api_keys_revoke,
+    op_router_key_pause,
     op_router_project_activity,
     op_router_project_limits_list,
     op_router_project_limits_update,
@@ -85,6 +93,14 @@ async def list_project_limits(
 @router.put("/project-limits", response_model=RouterProjectBudget)
 async def update_project_limits(body: RouterProjectLimits, di: Di) -> RouterProjectBudget:
     return await op_router_project_limits_update(body, user=require_context().user, di=di)
+
+
+@router.put("/{key_id}/pause", response_model=ApiKeyListItem)
+async def pause_router_key(key_id: RouterKeyId, body: RouterKeyPause, di: Di) -> ApiKeyListItem:
+    return await op_router_key_pause(
+        RouterKeyPausePayload(key_id=key_id, paused=body.paused, revision=body.revision),
+        user=require_context().user, di=di,
+    )
 
 
 @router.patch("/{key_id}", response_model=ApiKeyRenamed)

@@ -5,10 +5,11 @@ import json
 import secrets
 from base64 import urlsafe_b64encode
 from datetime import datetime
-from typing import ClassVar, Self
+from typing import ClassVar, Literal, Self
 from uuid import UUID
 
 from oxyde import Field as DbField
+from oxyde import Index, atomic
 from pydantic import SerializerFunctionWrapHandler, model_serializer
 
 from core.context import require_active_company
@@ -16,6 +17,10 @@ from core.models.platform_model import PlatformModel, instant_field
 from core.models.router_key import ROUTER_KEY_PREFIX, ROUTER_SCOPE, RouterKeyPolicy
 from core.types import JsonObject, model_json_object, require_serializer_json_object
 from core.utils.time import utcnow
+
+
+class KeyStateConflict(Exception):
+    """The administrator must review the current revision or expiration."""
 
 
 class ApiKeyRecord(PlatformModel):
@@ -38,6 +43,8 @@ class ApiKeyRecord(PlatformModel):
     router_policy: JsonObject | None = DbField(default=None, db_type="JSONB")
     created_by: str = DbField(db_index=True)
     revoked: bool = DbField(default=False, db_index=True)
+    paused: bool = DbField(default=False)
+    revision: int = DbField(default=0)
     created_at: datetime = instant_field(default_factory=utcnow, db_index=True)
     last_used: datetime | None = instant_field(default=None)
 
@@ -72,18 +79,21 @@ class ApiKeyRecord(PlatformModel):
             prefix = ROUTER_KEY_PREFIX
             key_id = cls.router_key_id(company_id, created_by, router_issuance_id)
         secret = prefix + secrets.token_urlsafe(32)
-        record = await cls.objects.create(
-            instance=cls(
-                key_id=key_id,
-                company_id=company_id,
-                name=name,
-                key_hash=hashlib.sha256(secret.encode()).hexdigest(),
-                key_prefix=secret[:12],
-                scopes=scopes,
-                router_policy=model_json_object(router_policy) if router_policy else None,
-                created_by=created_by,
+        async with atomic(using="shared"):
+            record = await cls.objects.create(
+                instance=cls(
+                    key_id=key_id,
+                    company_id=company_id,
+                    name=name,
+                    key_hash=hashlib.sha256(secret.encode()).hexdigest(),
+                    key_prefix=secret[:12],
+                    scopes=scopes,
+                    router_policy=model_json_object(router_policy) if router_policy else None,
+                    created_by=created_by,
+                )
             )
-        )
+            if router_policy is not None:
+                await RouterKeyChange.append(record, created_by, "issued")
         return record, secret
 
     @classmethod
@@ -125,7 +135,7 @@ class ApiKeyRecord(PlatformModel):
         if not token.startswith(ROUTER_KEY_PREFIX):
             return None
         digest = hashlib.sha256(token.encode()).hexdigest()
-        query = cls.objects.filter(key_hash=digest, revoked=False, router_policy__isnull=False)
+        query = cls.objects.filter(key_hash=digest, revoked=False, paused=False, router_policy__isnull=False)
         if mark_used:
             # UPDATE takes the row lock. The admission transaction rolls this timestamp back on denial.
             rows = await query.update(last_used=utcnow(), returning=True)
@@ -151,11 +161,58 @@ class ApiKeyRecord(PlatformModel):
         return rows[0] if rows else None
 
     @classmethod
-    async def revoke(cls, key_id: str, company_id: str) -> bool:
-        scoped_company_id = cls._require_company(company_id)
-        affected = await cls.objects.filter(
-            key_id=key_id,
-            company_id=scoped_company_id,
-            revoked=False,
-        ).update(revoked=True)
-        return affected > 0
+    async def change_access(
+        cls, key_id: str, company_id: str, actor_id: str, action: Literal["paused", "resumed", "revoked"],
+        *, revision: int | None = None,
+    ) -> Self | None:
+        """Lock the same row as admission. Revocation is terminal even for a paused key."""
+        async with atomic(using="shared"):
+            key = await cls.objects.filter(
+                key_id=key_id, company_id=cls._require_company(company_id), revoked=False,
+            ).for_update().get_or_none()
+            if key is None:
+                return None
+            if action == "revoked":
+                key.revoked = True
+            else:
+                if key.router_policy is None:
+                    return None
+                if key.revision != revision or key.paused == (action == "paused"):
+                    raise KeyStateConflict
+                if action == "resumed" and RouterKeyPolicy.model_validate(key.router_policy).expires_at <= utcnow():
+                    raise KeyStateConflict
+            key.paused = action == "paused"
+            key.revision += 1
+            _ = await key.save(update_fields=["paused", "revoked", "revision"])
+            if key.router_policy is not None:
+                await RouterKeyChange.append(key, actor_id, action)
+            return key
+
+
+class RouterKeyChange(PlatformModel):
+    """Append-only journal. No secret, hash, prefix or user-entered key name."""
+
+    __database_alias__: ClassVar[str | None] = "shared"
+    __global_model__: ClassVar[bool] = True
+
+    change_id: str = DbField(db_pk=True)
+    company_id: str = DbField()
+    key_id: str = DbField()
+    revision: int = DbField()
+    actor_id: str = DbField()
+    action: str = DbField()
+    created_at: datetime = instant_field(default_factory=utcnow)
+
+    class Meta:
+        is_table: bool = True
+        table_name: str = "router_key_changes"
+        indexes: list[Index] = [Index(["company_id", "key_id", "revision"], unique=True)]
+
+    @classmethod
+    async def append(
+        cls, key: ApiKeyRecord, actor_id: str, action: Literal["issued", "paused", "resumed", "revoked"],
+    ) -> None:
+        _ = await cls.objects.create(instance=cls(
+            change_id=f"{key.key_id}:{key.revision}", company_id=key.company_id, key_id=key.key_id,
+            actor_id=actor_id, action=action, revision=key.revision,
+        ))

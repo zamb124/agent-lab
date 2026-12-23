@@ -7,7 +7,7 @@ import { documentsOp } from '../../../../apps/office/ui/events/resources/documen
 
 const created_at = '2026-10-25T01:30:00.123450Z';
 const later = '2026-10-25T01:30:00.123451Z';
-const key = { key_id: 'one', name: 'Key', key_prefix: 'hum_prefix', scopes: ['agents:read'], created_at, last_used: null };
+const key = { key_id: 'one', name: 'Key', paused: false, revision: 0, key_prefix: 'hum_prefix', scopes: ['agents:read'], created_at, last_used: null };
 
 describe('UTC records from server events', () => {
     const { events, slice } = apiKeysResource;

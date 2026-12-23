@@ -24,6 +24,7 @@ from scripts.testing.corpus import CORPUS_SNAPSHOT
 from scripts.testing.file_acceptance import ROOT, tree_digest, verify_report
 from scripts.testing.inventory import (
     capture_pytest_inventory,
+    expected_web,
     functional_steps,
     node_sources,
     required_full_steps,
@@ -45,6 +46,7 @@ from scripts.testing.profiles import (
     selection,
     stress_environment,
 )
+from scripts.testing.progress import BrowserProgress, PytestProgress, StackProgress, fraction
 from scripts.testing.resources import (
     RESOURCE_DIR,
     BrowserProfile,
@@ -106,6 +108,8 @@ class Run:
         self.native_slots = asyncio.Semaphore(self.native_jobs)
         self.native_owners: set[str] = set()
         self.native_waiting: dict[str, float] = {}
+        self.progress: dict[str, BrowserProgress | PytestProgress | StackProgress] = {}
+        self.gate_names: set[str] = set()
         self.starts: dict[str, float] = {}
         self.durations: dict[str, float] = {}
         self.status: dict[str, str] = {}
@@ -173,6 +177,45 @@ class Run:
                 VOICE__TTS__INFERENCE__ENABLED="true",
             )
 
+    async def progress_line(self, now: float) -> str:
+        parts: list[str] = []
+        if self.status.get("stack-wait", "").startswith("BLOCKED"):
+            parts.append("стенд занят · pytest не запустится · для ожидания WAIT_FOR_STACK=1")
+        elif "stack-wait" in self.starts:
+            owner = f" · PID {self.stack_owners[-1]}" if self.stack_owners else ""
+            parts.append(f"ждём стенд{owner}")
+        elif self.status.get("stack", "").startswith("FAILED"):
+            parts.append("стенд не поднялся · см. stack.log")
+        if self.gate_names:
+            done = sum(name in self.durations for name in self.gate_names)
+            if done < len(self.gate_names):
+                parts.append(f"гейты {fraction(done, len(self.gate_names))}")
+        other: list[str] = []
+        for name, start in tuple(self.starts.items()):
+            if name.startswith("gate-") or name == "stack-wait":
+                continue
+            if not (progress := self.progress.get(name)):
+                other.append(f"{name} {now - start:.0f}с")
+                continue
+            try:
+                detail = await asyncio.to_thread(progress.read)
+            except (OSError, ValueError):
+                detail = "ожидание данных"
+            if name in self.starts:
+                parts.append(f"{name} {detail}")
+        if other:
+            parts.append(other[0] + (f" и ещё {len(other) - 1}" if len(other) > 1 else ""))
+        if self.native_waiting:
+            parts.append(f"ждут слот {', '.join(self.native_waiting)}")
+        return " | ".join(parts)
+
+    async def show_progress(self) -> None:
+        while True:
+            await asyncio.sleep(5)
+            now = monotonic()
+            if line := await self.progress_line(now):
+                print(f"{now - self.started:8.1f}s  {line}", flush=True)
+
     def result(self, name: str, status: str) -> None:
         self.status[name] = status
         now = monotonic()
@@ -181,7 +224,8 @@ class Run:
         elif name in self.starts:
             self.durations[name] = round(now - self.starts.pop(name), 2)
         elapsed = round(now - self.started, 2)
-        print(f"{elapsed:8.2f}s  {name:25} {status}", flush=True)
+        if name not in self.gate_names or status not in {"RUNNING", "OK"}:
+            print(f"{elapsed:8.2f}s  {name:25} {status}", flush=True)
         if name == "stack" and status == "OK":
             self.ready_at = now
         if name == "cleanup" and status == "RUNNING":
@@ -328,6 +372,14 @@ class Run:
 
     async def web_tests(self, name: str, script: str, *options: str) -> None:
         receipt = self.root / f"{name}.json"
+        if name in ("browser", "touch"):
+            try:
+                expected = await asyncio.to_thread(expected_web, ROOT, name)
+            except (OSError, ValueError) as exc:
+                self.result(name, "BLOCKED inventory")
+                self.result(f"{name}-evidence", f"FAILED {exc}")
+                return
+            self.progress[name] = BrowserProgress(self.root / f"{name}.log", expected)
         if name == "unit":
             options = (*options, "--reporter=json", f"--outputFile={receipt}")
         args = ("--", *options) if options else ()
@@ -358,7 +410,11 @@ class Run:
                     continue
                 if not self.only and gate.name == "repo.mobile_stores":
                     continue
+                self.gate_names.add(f"gate-{gate.name}")
                 _ = tasks.create_task(check(gate))
+        count = len(self.gate_names)
+        failed = sum(self.status[name] != "OK" for name in self.gate_names)
+        print(f"Гейты {fraction(count, count)} · ошибок {failed}", flush=True)
 
     async def browser(self) -> None:
         browser_port, touch_port = local_ports(2)
@@ -481,6 +537,7 @@ class Run:
         if name == "pytest" and not await self.stack_stage_available("readiness", starting=not self.profile):
             self.result(name, "BLOCKED stack")
             return
+        self.progress[name] = PytestProgress(directory)
         try:
             _ = await self.step(name, *command, fd=fd, extra=extra, timeout=timeout)
         finally:
@@ -493,7 +550,7 @@ class Run:
                 self.result(evidence, "OK")
                 subtests = sum(map(len, summary.subtests.values()))
                 suffix = f"  + {subtests} subtests" if subtests else ""
-                print(f"{evidence}  {summary.executed} / {summary.collected}{suffix}")
+                print(f"{name}  {fraction(summary.executed, summary.collected)}{suffix}", flush=True)
 
     async def python(self, fd: int) -> None:
         profile = (*_PYTHON, "scripts.testing.db_profile")
@@ -715,6 +772,8 @@ class Run:
                     warm = frozenset({"chromium"})
                 with run_resources(warm=warm) as resources:
                     self.env[RESOURCE_DIR] = str(resources.directory)
+                    stages = required_stack_stages(self.env.get("TEST_STACK_ONLY", ""))
+                    self.progress["stack"] = StackProgress(resources.directory, stages)
                     try:
                         with ExitStack() as monitors:
                             await self.on_stack(fd, monitors)
@@ -727,7 +786,7 @@ class Run:
                         await resources.wait_closed()
                         failed = report_startups(
                             resources.directory, self.root / "resources.json",
-                            required=required_stack_stages(self.env.get("TEST_STACK_ONLY", "")) | warm | {"pytest-dispatch"},
+                            required=stages | warm | {"pytest-dispatch"},
                         )
                         self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
         except RuntimeError as error:
@@ -751,7 +810,10 @@ class Run:
             try:
                 ready = await self.step(
                     "stack", *_STACK, "up", "--infra", fd=fd,
-                    extra={"TEST_LIVE_CATALOG": str(int(needs_live_catalog(self.paths)))},
+                    extra={
+                        "TEST_LIVE_CATALOG": str(int(needs_live_catalog(self.paths))),
+                        "TEST_ROUTER_CONSOLE": str(int(intersects(self.paths, "tests/ui/e2e/test_router_connections.py"))),
+                    },
                 )
             finally:
                 self.stack_ready.set()
@@ -784,6 +846,14 @@ class Run:
             await self.stress()
 
     async def execute(self) -> int:
+        async with asyncio.TaskGroup() as tasks:
+            display = tasks.create_task(self.show_progress())
+            try:
+                return await self._execute()
+            finally:
+                _ = display.cancel()
+
+    async def _execute(self) -> int:
         print(
             f"{'Срез ' + self.only if self.only else 'Полный прогон'} · {self.workers} gw · {self.root}",
             flush=True,
@@ -892,8 +962,12 @@ class Run:
         self.result("overall", "OK" if passed else "FAILED")
         if not self.only and self.completed_at is not None and self.ready_at is not None:
             print(f"С нагрузкой после готовности стека {self.completed_at - self.ready_at:.2f} с")
+        if self.status.get("stack-wait", "").startswith("BLOCKED"):
+            print("pytest не запускался. Для ожидания стенда используйте make test WAIT_FOR_STACK=1")
+        elif self.status.get("stack", "").startswith("FAILED"):
+            print(f"Стенд не поднялся · {self.root / 'stack.log'}")
         if missing:
-            print(f"Нет результатов для {', '.join(sorted(missing))}")
+            print(f"Нет результатов для {len(missing)} этапов · список в summary.json")
         print(f"Отчёт {self.root / 'summary.json'}")
         return int(not passed)
 

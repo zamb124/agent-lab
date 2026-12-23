@@ -93,7 +93,7 @@ describe('Router application grants', function () {
         const bus = getPlatformBus();
         const state = () => apiKeysResource.selectors.slice(bus.getState());
         const item = {
-            key_id: 'sample', name: 'Helper', key_prefix: 'prefix', scopes: ['rag:read'],
+            key_id: 'sample', name: 'Helper', paused: false, revision: 0, key_prefix: 'prefix', scopes: ['rag:read'],
             created_at: '2026-12-21T08:00:00Z', last_used: null, secret: 'once',
         };
         platformWs.request = () => Promise.resolve(item);
@@ -451,7 +451,7 @@ describe('Router application grants', function () {
                 requests.push(opts.payload);
                 if (requests.length === 1) return Promise.reject(new WsTransportError('Offline'));
                 return Promise.resolve({
-                    ...opts.payload, key_id: 'sample', key_prefix: 'lnxr_prefix', secret: 'once',
+                    ...opts.payload, key_id: 'sample', paused: false, revision: 0, key_prefix: 'lnxr_prefix', secret: 'once',
                     created_at: '2026-12-21T08:00:00Z', last_used: null,
                 });
             };
@@ -629,7 +629,7 @@ describe('Router application grants', function () {
                 if (typeof limit !== 'number' || typeof offset !== 'number') throw new TypeError('Missing pagination');
                 offsets.push(offset);
                 const items = offset === 0 ? Array.from({ length: limit }, (_, index) => ({
-                    key_id: 'ordinary-' + index, key_prefix: 'hum_prefix', name: 'Platform',
+                    key_id: 'ordinary-' + index, paused: false, revision: 0, key_prefix: 'hum_prefix', name: 'Platform',
                     created_at: record.created_at, scopes: ['rag:read'], last_used: null,
                 })) : [{ ...record, router_budget }];
                 return Promise.resolve({ items, total: limit + 1 });

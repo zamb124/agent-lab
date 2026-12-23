@@ -478,7 +478,11 @@ async def test_cancelled_suite_reports_missing_results(tmp_path: Path) -> None:
 
 
 def test_interrupted_heartbeat_identifies_workers_before_phase_reports(tmp_path: Path) -> None:
+    import os
+    import time
+
     from scripts.testing.inventory import verify_pytest
+    from scripts.testing.progress import PytestProgress
     from tests.timing.measure import write_json
 
     Evidence(tmp_path).collect(["loading", "running", "done", "unseen"])
@@ -489,15 +493,20 @@ def test_interrupted_heartbeat_identifies_workers_before_phase_reports(tmp_path:
         ("gw2", "teardown", "done"), ("gw3", "idle", "unseen"),
     ):
         write_json(timing / f"{worker}.heartbeat.json", {
-            "worker": worker, "pid": 123, "phase": phase, "nodeid": node,
-            "fixture_name": "sdk_manifest" if worker == "gw0" else "", "scope": "", "phase_started_wall": 1.0,
+            "worker": worker, "pid": os.getpid(), "phase": phase, "nodeid": node,
+            "fixture_name": "sdk_manifest" if worker == "gw0" else "", "scope": "",
+            "phase_started_wall": time.time() - (20 if worker == "gw0" else 15),
         })
     _ = (timing / "gw2.jsonl").write_text('{"kind":"phase","nodeid":"done","phase":"teardown"}\n')
     _ = (timing / "gw4.heartbeat.json").write_text('{"worker":')
+    progress = PytestProgress(tmp_path)
+    assert "1/4 (25%) · gw0:setup/sdk_manifest " in progress.read()
     with pytest.raises(ValueError, match="teardown=1 unfinished=2 unseen=1 unexpected=0 malformed=1") as error:
         _ = verify_pytest(tmp_path, tmp_path, pytest_inventory(tmp_path, ()))
     assert "gw0:setup/sdk_manifest" in str(error.value) and "gw1:call" in str(error.value)
     assert "gw2" not in str(error.value) and "gw3" not in str(error.value)
+    (timing / "gw0.heartbeat.json").unlink()
+    assert "1/4 (25%) · gw1:call " in progress.read()
     assert not (tmp_path / "results.json").exists()
 
 

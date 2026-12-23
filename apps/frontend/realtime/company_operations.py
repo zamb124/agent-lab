@@ -18,6 +18,7 @@ from apps.frontend.models import (
     CompanySettingsUpdate,
     CompanySettingsUpdatedCompany,
     CompanySettingsUpdateResponse,
+    RouterKeyPause,
     TeamMemberRemoveResponse,
     TeamMemberRoleUpdateResponse,
     TeamMemberUpdate,
@@ -37,7 +38,7 @@ from core.identity.company_membership import (
 )
 from core.logging import get_logger
 from core.models import StrictBaseModel
-from core.models.api_key import ApiKeyRecord
+from core.models.api_key import ApiKeyRecord, KeyStateConflict
 from core.models.identity_models import Company, User
 from core.models.router_key import ROUTER_SCOPE, RouterKeyId, RouterKeyPolicy, RouterProjectId
 from core.models.router_project_limit import RouterProjectLimit
@@ -91,6 +92,10 @@ class ApiKeyIdPayload(StrictBaseModel):
 
 class ApiKeyRenamePayload(ApiKeyUpdate):
     key_id: str = Field(min_length=1)
+
+
+class RouterKeyPausePayload(RouterKeyPause):
+    key_id: RouterKeyId
 
 
 class ApiKeyRenamed(ApiKeyListItem):
@@ -365,12 +370,29 @@ async def op_api_keys_rename(
     return result
 
 
+async def op_router_key_pause(
+    payload: RouterKeyPausePayload, *, user: User, di: Di,
+) -> ApiKeyListItem:
+    scope = await require_company_admin(di.authz_service)
+    try:
+        key = await ApiKeyRecord.change_access(
+            payload.key_id, scope.company_id, user.user_id, "paused" if payload.paused else "resumed",
+            revision=payload.revision,
+        )
+    except KeyStateConflict as exc:
+        raise PlatformConflictError("Review key status and expiration", error_code="router_key_changed") from exc
+    if key is None:
+        raise PlatformNotFoundError("Router key not found", error_code="not_found")
+    result = ApiKeyListItem.model_validate(key, from_attributes=True)
+    await _attach_router_budgets(scope.company_id, [result], di)
+    return result
+
+
 async def op_api_keys_revoke(
     payload: ApiKeyIdPayload, *, user: User, di: Di
 ) -> ApiKeyRevoked:
-    _ = user
     scope = await require_company_admin(di.authz_service)
-    revoked = await ApiKeyRecord.revoke(payload.key_id, scope.company_id)
-    if not revoked:
+    revoked = await ApiKeyRecord.change_access(payload.key_id, scope.company_id, user.user_id, "revoked")
+    if revoked is None:
         raise PlatformNotFoundError("Key not found or already revoked", error_code='not_found')
     return ApiKeyRevoked()

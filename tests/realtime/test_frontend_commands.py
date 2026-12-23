@@ -49,6 +49,7 @@ from tests.realtime.contracts import (
     expect_json,
     row_by_marker,
 )
+from tests.router.application import policy, seed_application_key
 
 _API = "/frontend/api"
 _FLOWS_API = "/flows/api/v1"
@@ -298,6 +299,11 @@ async def _setup_api_key_create(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_api_key_update(ctx: LiveCtx) -> JsonObject:
     return {"key_id": await _create_api_key(ctx), "name": "Live key renamed"}
+
+
+async def _setup_api_key_pause(ctx: LiveCtx) -> JsonObject:
+    key, _ = await seed_application_key(ctx.headers, policy("byok"))
+    return {"key_id": key.key_id, "paused": True, "revision": key.revision}
 
 
 async def _setup_api_key_remove(ctx: LiveCtx) -> JsonObject:
@@ -792,6 +798,13 @@ _CASES: dict[str, OpCase] = {
         _setup_api_key_update,
         True,
         principal="throwaway",
+    ),
+    "frontend/api_keys/pause_requested": OpCase(
+        RestMirror("PUT", f"{_API}/api-keys/{{key_id}}/pause", "body_minus_path"),
+        _setup_api_key_pause,
+        False,
+        principal="throwaway",
+        volatile=frozenset({"key_id", "key_prefix"}),
     ),
     "frontend/api_keys/remove_requested": OpCase(
         RestMirror("DELETE", f"{_API}/api-keys/{{key_id}}", "none"),
@@ -1325,6 +1338,7 @@ async def test_frontend_op_ws_rest_identical(
     if canonical_type in {
         "frontend/api_keys/create_requested",
         "frontend/api_keys/update_requested",
+        "frontend/api_keys/pause_requested",
         "frontend/api_keys/list_requested",
     }:
         # Каждая команда проверяется по своей строке до исключения volatile-полей.
@@ -1335,6 +1349,9 @@ async def test_frontend_op_ws_rest_identical(
             assert row is not None
             assert result["created_at"] == format_instant(row.created_at)
             assert result["last_used"] == (format_instant(row.last_used) if row.last_used else None)
+            assert result["paused"] == row.paused and result["revision"] == row.revision
+            if canonical_type == "frontend/api_keys/pause_requested":
+                assert row.paused and row.revision == 1
             assert "key_hash" not in result
             assert ("secret" in result) == (canonical_type == "frontend/api_keys/create_requested")
     assert _normalize(ws_result, case.volatile) == _normalize(rest_result, case.volatile), (

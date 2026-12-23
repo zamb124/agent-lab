@@ -1,11 +1,12 @@
 import asyncio
+import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from openai import AsyncOpenAI, DefaultAsyncHttpx2Client
 
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_value, require_json_array, require_json_object
 from tests.fixtures.process import spawn_tool
 
 REPLICA_TOKEN = "test-only-router-inference-replica-token"
@@ -20,6 +21,28 @@ def sdk(url: str, key: str) -> AsyncOpenAI:
         max_retries=0,
         http_client=DefaultAsyncHttpx2Client(trust_env=False),
     )
+
+
+async def node_catalog(url: str, key: str) -> list[JsonObject]:
+    """Execute the public console example with the pinned SDK. Never put a key in argv or test logs."""
+    examples = require_json_array(parse_json_value(Path("core/ai/router_quickstart.json").read_bytes()))
+    example, = [row for row in map(require_json_object, examples) if row["language"] == "javascript"]
+    program = "\n".join(str(line) for line in require_json_array(example["code"]))
+    process = await spawn_tool(
+        "node", "--input-type=module", "-", stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        env={"PATH": os.environ["PATH"], "ROUTER_BASE_URL": url, "ROUTER_API_KEY": key},
+    )
+    try:
+        async with asyncio.timeout(15):
+            output, _ = await process.communicate(program.encode())
+    finally:
+        if process.returncode is None:
+            process.kill()
+            _ = await process.wait()
+    if process.returncode:
+        raise RuntimeError(f"Node.js catalog example failed (exit {process.returncode})")
+    return [require_json_object(row) for row in require_json_array(parse_json_value(output))]
 
 
 async def _router_address(process: asyncio.subprocess.Process) -> str:

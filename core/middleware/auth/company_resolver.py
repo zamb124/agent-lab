@@ -4,7 +4,6 @@
 
 
 import re
-import time
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
@@ -34,66 +33,9 @@ _IDENTITY_READ_PATHS = frozenset({
     "/frontend/api/auth/me",
 })
 
-# Кэшируются только сведения о компании и поддомене.
-_COMPANY_RESOLVER_CACHE_TTL_SECONDS = 30
-
-
-class _TtlCache[K, V]:
-    """
-    Process-local TTL-кэш ``K -> V`` для горячих lookup CompanyResolver.
-
-    Намеренно простой: без LRU eviction (auth-горячая память невелика — число
-    активных поддоменов и компаний на одном узле
-    ограничено). `time.monotonic` устойчив к перескокам wall clock.
-    """
-
-    def __init__(self, *, ttl_seconds: int) -> None:
-        self._ttl_seconds: int = ttl_seconds
-        self._items: dict[K, tuple[float, V]] = {}
-
-    def get(self, key: K) -> V | None:
-        record = self._items.get(key)
-        if record is None:
-            return None
-        expires_at, value = record
-        if expires_at <= time.monotonic():
-            del self._items[key]
-            return None
-        return value
-
-    def set(self, key: K, value: V) -> None:
-        self._items[key] = (time.monotonic() + self._ttl_seconds, value)
-
 
 class CompanyResolver:
-    """Определяет компанию из запроса"""
-
-    def __init__(self) -> None:
-        self._subdomain_to_company_id_cache: _TtlCache[str, str | None] = _TtlCache(
-            ttl_seconds=_COMPANY_RESOLVER_CACHE_TTL_SECONDS
-        )
-        self._company_cache: _TtlCache[str, Company | None] = _TtlCache(
-            ttl_seconds=_COMPANY_RESOLVER_CACHE_TTL_SECONDS
-        )
-
-    async def _cached_subdomain_to_company_id(self, subdomain: str) -> str | None:
-        cached = self._subdomain_to_company_id_cache.get(subdomain)
-        if cached is not None:
-            return cached or None
-        company = await Company.by_subdomain(subdomain)
-        company_id = None if company is None else company.company_id
-        if company is not None:
-            self._company_cache.set(company.company_id, company)
-        self._subdomain_to_company_id_cache.set(subdomain, company_id or "")
-        return company_id
-
-    async def _cached_company(self, company_id: str) -> Company | None:
-        cached = self._company_cache.get(company_id)
-        if cached is not None:
-            return cached
-        company = await Company.get(company_id)
-        self._company_cache.set(company_id, company)
-        return company
+    """Resolve one fresh company per request. Its mutable provider settings cannot outlive the request."""
 
     @staticmethod
     async def has_current_membership(user: User, company_id: str) -> bool:
@@ -128,7 +70,7 @@ class CompanyResolver:
             if not company_id or (override and override != company_id):
                 raise HTTPException(status_code=403, detail="Invalid embed company")
             await self._assert_company_membership(request, company_id, user)
-            company = await self._cached_company(company_id)
+            company = await Company.get(company_id)
             if company is None:
                 raise HTTPException(status_code=403, detail="Invalid embed company")
             return company
@@ -140,7 +82,7 @@ class CompanyResolver:
         override_company_id = request.headers.get("X-Company-Id")
         if override_company_id:
             if settings.server.env != "production":
-                company = await self._cached_company(override_company_id)
+                company = await Company.get(override_company_id)
                 if company:
                     logger.debug("middleware.anonymous.x.company.id.dev")
                     return company
@@ -151,17 +93,10 @@ class CompanyResolver:
             logger.debug("middleware.anonymous.host")
             return None
 
-        company_id = await self._cached_subdomain_to_company_id(subdomain)
-        if not company_id:
-            logger.debug("middleware.anonymous.host.subdomain_repo")
-            return None
-
-        company = await self._cached_company(company_id)
+        company = await Company.by_subdomain(subdomain)
         if company:
             logger.debug("auth.company.anonymous_subdomain", subdomain=subdomain)
-            return company
-        logger.debug("middleware.anonymous.company_id.company")
-        return None
+        return company
 
     async def _assert_company_membership(
         self,
@@ -224,19 +159,15 @@ class CompanyResolver:
         subdomain = extract_company_subdomain(host)
 
         if subdomain:
-            company_id = await self._cached_subdomain_to_company_id(subdomain)
-            if company_id:
+            company = await Company.by_subdomain(subdomain)
+            if company is not None:
+                company_id = company.company_id
                 self._x_company_id_must_match_company_subdomain(request, company_id)
                 await self._assert_company_membership(
                     request, company_id, user, subdomain=subdomain
                 )
-                company = await self._cached_company(company_id)
-                if company:
-                    logger.debug("auth.company.from_subdomain", subdomain=subdomain, company_id=company_id)
-                    return company
-                raise HTTPException(
-                    status_code=404, detail=f"Company not found for subdomain: {subdomain}"
-                )
+                logger.debug("auth.company.from_subdomain", subdomain=subdomain, company_id=company_id)
+                return company
             if settings.server.env == "production":
                 raise HTTPException(
                     status_code=404,
@@ -256,7 +187,7 @@ class CompanyResolver:
         override_company_id = request.headers.get("X-Company-Id")
         if override_company_id and (token_data is not None or settings.server.env != "production"):
             await self._assert_company_membership(request, override_company_id, user)
-            company = await self._cached_company(override_company_id)
+            company = await Company.get(override_company_id)
             if company:
                 logger.debug("auth.company.from_header", company_id=override_company_id)
                 return company
@@ -266,7 +197,7 @@ class CompanyResolver:
             # Подпись удостоверяет токен. Членство могло измениться с момента его выпуска.
             if token_data.token_type in (TokenType.SESSION, TokenType.API):
                 await self._assert_company_membership(request, token_data.company_id, user)
-            company = await self._cached_company(token_data.company_id)
+            company = await Company.get(token_data.company_id)
             if company:
                 logger.debug("auth.company.from_token", company_id=token_data.company_id)
                 return company

@@ -41,11 +41,18 @@ class ApiKeyUpdate(BaseModel):
     name: str = Field(description="Новое название ключа")
 
 
+class RouterKeyPause(StrictBaseModel):
+    paused: bool = Field(strict=True)
+    revision: int = Field(strict=True, ge=0)
+
+
 class ApiKeyListItem(BaseModel):
     """Публичные поля одной записи для списка и подтверждений команд."""
     key_id: str
     name: str
     key_prefix: str
+    paused: bool
+    revision: int
     scopes: list[str]
     router_policy: RouterKeyPolicy | None = None
     router_budget: RouterDailyBudget | None = None

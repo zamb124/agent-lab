@@ -125,49 +125,20 @@ class Receipt(BaseModel):
 
 def _interrupted_progress(directory: Path, ids: list[str]) -> str:
     """Worker timings diagnose an interrupted run. They can never certify it."""
-    from core.types import parse_json_object
-    from tests.timing.recorder import parse_heartbeat
+    from scripts.testing.progress import PhaseLog, describe_phase
 
-    event = TypeAdapter(dict[str, object])
-    seen: set[str] = set()
-    finished: set[str] = set()
-    damaged = 0
-    for log in directory.glob("platform_test_timing_*/*.jsonl"):
-        if log.name.endswith(".waits.jsonl"):
-            continue
-        with log.open("rb") as stream:
-            for line in stream:
-                try:
-                    row = event.validate_json(line, strict=True)
-                except ValueError:
-                    damaged += 1
-                    continue
-                node = row.get("nodeid")
-                if row.get("kind") != "phase" or not isinstance(node, str):
-                    continue
-                seen.add(node)
-                if row.get("phase") == "teardown":
-                    finished.add(node)
-    # A worker may die before reporting its first phase. Its last heartbeat
-    # identifies work in flight, but cannot override a recorded teardown.
+    log = PhaseLog()
+    log.update(directory, final=True)
+    # A worker can die before its first phase report. Preserve its last heartbeat.
     active: list[str] = []
-    for path in sorted(directory.glob("platform_test_timing_*/*.heartbeat.json")):
-        try:
-            pulse = parse_heartbeat(parse_json_object(path.read_bytes()))
-        except (ValueError, RuntimeError):
-            damaged += 1
-            continue
-        node = pulse["nodeid"]
-        if pulse["phase"] not in {"setup", "call", "teardown"} or node in finished:
-            continue
-        seen.add(node)
-        fixture = pulse["fixture_name"]
-        active.append(f"{pulse['worker']}:{pulse['phase']}" + (f"/{fixture}" if fixture else ""))
+    for pulse in log.active(directory):
+        log.seen.add(pulse["nodeid"])
+        active.append(describe_phase(pulse))
     expected = set(ids)
     return (
-        f"Missing results.json. Worker logs: collected={len(ids)} teardown={len(expected & finished)} "
-        f"unfinished={len((expected & seen) - finished)} unseen={len(expected - seen)} "
-        f"unexpected={len(seen - expected)} malformed={damaged}"
+        f"Missing results.json. Worker logs: collected={len(ids)} teardown={len(expected & log.finished)} "
+        + f"unfinished={len((expected & log.seen) - log.finished)} unseen={len(expected - log.seen)} "
+        + f"unexpected={len(log.seen - expected)} malformed={log.damaged}"
         + (f" active={','.join(active)}" if active else "")
     )
 

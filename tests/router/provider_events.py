@@ -1,6 +1,8 @@
 """Synthetic upstream wire formats, served over real HTTP in Router tests."""
 
+import asyncio
 import json
+from collections.abc import AsyncIterator
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -231,3 +233,103 @@ def install_messages_provider(app: FastAPI, sends: list[str]) -> None:
         assert "authorization" not in request.headers and "x-linnex-service" not in request.headers
         assert request.headers["anthropic-version"] in ("2023-06-01", "2026-10-21")
         return claude_events(parse_json_object(await request.body(), "messages"))
+
+
+def install_chat_provider(app: FastAPI, sends: list[str]) -> None:
+    @app.post("/v1/chat/completions")
+    async def chat(request: Request) -> Response:
+        assert "idempotency-key" not in request.headers
+        assert "x-linnex-service" not in request.headers
+        sends.append(request.headers["authorization"])
+        body = parse_json_object(await request.body(), "provider")
+        assert body["model"] == "upstream" and "fallback_models" not in body
+        if request.headers["authorization"] == "Bearer limited-pool-key":
+            return JSONResponse({"error": {"message": "limited"}}, status_code=429)
+        if request.headers["authorization"] == "Bearer veto-pool-key":
+            return Response(status_code=429, headers={"x-should-retry": "false"})
+        if request.headers["authorization"] == "Bearer uncertain-pool-key":
+            return Response(status_code=500)
+        if isinstance(body.get("fixture_status"), int):
+            status = body["fixture_status"]
+            assert isinstance(status, int)
+            return JSONResponse({"error": {"message": "private-provider-detail", "code": body.get("fixture_code")}},
+                                status_code=status,
+                                headers={"x-should-retry": "false"} if body.get("fixture_code") == "veto" else {})
+        if body.get("fixture_case"):
+            return chat_events(body)
+        if body["messages"] == [{"role": "user", "content": "timeout"}]:
+            return Response(status_code=408)
+        if body["messages"] == [{"role": "user", "content": "partial-tool"}]:
+            chunk = b'data: {"id":"r","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{"}}]},"finish_reason":null}]}\n\n'
+            return StreamingResponse(iter([chunk]), media_type="text/event-stream")
+        usage: JsonObject = {
+            "prompt_tokens": 100,
+            "completion_tokens": 5,
+            "total_tokens": 105,
+            "cost": 0.000001,
+            "prompt_tokens_details": {"cached_tokens": 80, "cache_write_tokens": 5},
+        }
+        if (request.headers["authorization"] == "Bearer free-key"
+                or body["messages"] == [{"role": "user", "content": "token-price"}]):
+            _ = usage.pop("cost")
+        if body["messages"] == [{"role": "user", "content": "mixed-ttl"}]:
+            _ = usage.pop("cost")
+            usage["prompt_tokens_details"] = {
+                "cached_tokens": 80, "cache_write_tokens": 5, "cache_write_5m_tokens": 3, "cache_write_1h_tokens": 2,
+            }
+        if body["messages"] == [{"role": "user", "content": "partial-usage"}]:
+            usage = {"prompt_tokens": 100}
+        if body.get("stream"):
+            assert body["stream_options"] == {"include_usage": True}
+            if body["messages"] == [{"role": "user", "content": "cancel"}]:
+
+                async def unfinished() -> AsyncIterator[bytes]:
+                    yield b'data: {"id":"partial","choices":[{"index":0,"delta":{"content":"partial"},"finish_reason":null}]}\n\n'
+                    await asyncio.sleep(10)
+
+                return StreamingResponse(unfinished(), media_type="text/event-stream")
+            content = "ok"
+            output = body.get("response_format")
+            if isinstance(output, dict) and isinstance(schema := output.get("json_schema"), dict):
+                if schema.get("name") == "ToolTagGroupDescribeResult":
+                    assert output["type"] == "json_schema" and schema["strict"] is True
+                    assert "calculator: Math expressions" in str(body["messages"])
+                    assert "flow_ids" not in str(body["messages"])
+                    content = json.dumps({"description_ru": "Формулы", "description_en": "Formulas"})
+                if schema.get("name") == "ReflectionCritiqueResult":
+                    assert output["type"] == "json_schema" and schema["strict"] is True
+                    content = json.dumps({"decision": "approved", "summary": "checked", "confidence": 1, "issues": []})
+            chunk = {"id": "r", "object": "chat.completion.chunk", "model": "upstream",
+                     "choices": [{"index": 0, "delta": {"content": content}, "finish_reason": None}]}
+            return StreamingResponse(
+                iter(
+                    [
+                        b"data: " + json.dumps(chunk).encode() + b"\r\n\r\n",
+                        b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
+                        b"data: " + json.dumps({"choices": [], "usage": usage}).encode() + b"\n\n",
+                        b"data: [DONE]\n\n",
+                    ]
+                ),
+                media_type="text/event-stream",
+            )
+        return JSONResponse(
+            {
+                "id": "r",
+                "object": "chat.completion",
+                "model": "upstream",
+                "created": 123,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": "x" * 1024 if body["messages"] == [
+                                {"role": "user", "content": "x" * 1024}
+                            ] else "ok",
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": usage,
+            }
+        )

@@ -10,6 +10,8 @@ import '@platform/lib/components/platform-segmented-control.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-segmented-control', () => {
+    before(() => ensureTokensLoaded());
+
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
@@ -17,7 +19,6 @@ describe('platform-segmented-control', () => {
 
     for (const theme of ['light', 'dark']) {
         it(`${theme} uses the shared raised and pressed edge without a layout shift`, async () => {
-            await ensureTokensLoaded();
             const root = document.documentElement;
             const previous = root.getAttribute('data-theme');
             try {
