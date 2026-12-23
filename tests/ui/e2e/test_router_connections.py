@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from playwright.async_api import Page, expect
+from playwright.async_api import Locator, Page, expect
 
 from tests.fixtures.auth import Principal
 from tests.router.application import policy, seed_application_key
@@ -50,6 +50,13 @@ async def test_custom_provider_task_fields(frontend_ui: AppUI, ui_page_system: P
     assert await modal.locator(".form-grid").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
 
 
+async def _key_form(page: Page) -> tuple[Locator, Locator]:
+    modal = page.locator("frontend-create-api-key-modal")
+    name = modal.locator(".key-terms platform-field[type=string]").first.locator("input:visible")
+    await expect(name).to_be_visible()
+    return modal, name
+
+
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(120)
@@ -68,10 +75,9 @@ async def test_router_console_key_lifecycle(
     if await cookies.is_visible():
         await cookies.click()
     await keys.locator("page-header platform-button[icon=plus]").click()
-    modal = page.locator("frontend-create-api-key-modal")
-    await expect(modal).to_be_visible()
+    modal, name_input = await _key_form(page)
     name = f"router-{mode}-{unique_id}"
-    await modal.locator("platform-field").first.locator("input:visible").fill(name)
+    await name_input.fill(name)
     await modal.locator("[data-field=mode] input:visible").click()
     await page.locator(f'[data-enum-value="{mode}"]:visible').click()
     # The isolated UI stack publishes no routes. The picker must not create
@@ -189,8 +195,7 @@ async def test_router_workspace(frontend_ui: AppUI, ui_page_system: Page) -> Non
     await expect(modes.locator("a[href='/billing']")).to_be_visible()
     for mode in ("byok", "managed"):
         await modes.locator(f'[data-mode="{mode}"] button').click()
-        modal = page.locator("frontend-create-api-key-modal")
-        await expect(modal).to_be_visible()
+        modal, _ = await _key_form(page)
         await expect(modal.locator("[data-field=mode]")).to_have_count(0)
         await expect(modal.locator("[data-field=limit]")).to_have_count(int(mode == "managed"))
         await modal.locator(".form-footer platform-button[variant=ghost]").click()
