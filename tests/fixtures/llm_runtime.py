@@ -23,8 +23,19 @@ from core.clients.redis_client import RedisClient
 from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
 from core.config import get_settings
+from core.config.llm_openai_compat import llm_provider_block
 
 type SeedMockLLM = Callable[[Sequence[MockLLMQueuedResponse]], Awaitable[None]]
+
+
+def provider_probe_model(provider: str) -> str | None:
+    cfg = llm_provider_block(get_settings().llm, provider)
+    if cfg is None:
+        return None
+    smoke_model = cfg.smoke_model
+    if isinstance(smoke_model, str) and smoke_model.strip():
+        return smoke_model.strip()
+    return None
 
 
 @asynccontextmanager

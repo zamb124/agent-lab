@@ -58,6 +58,7 @@ from tests.fixtures.llm_runtime import (
     make_test_llm_client_factory,
     make_test_llm_models_service,
     production_llm_env,
+    provider_probe_model,
 )
 from tests.fixtures.messages import text_message
 
@@ -183,7 +184,7 @@ type LiveCatalog = Callable[[str], Awaitable[list[AIModelRecord]]]
 
 def configured_smoke_model(provider: str) -> str | None:
     _ = configured_provider(provider)
-    return _configured_smoke_model_or_none(provider)
+    return provider_probe_model(provider)
 
 
 def build_scored_free_pool(
@@ -399,16 +400,6 @@ def format_provider_live_report(probes: Sequence[ProviderLiveProbe]) -> str:
     return "\n".join(lines)
 
 
-def _configured_smoke_model_or_none(provider: str) -> str | None:
-    cfg = llm_provider_block(get_settings().llm, provider)
-    if cfg is None:
-        return None
-    smoke_model = cfg.smoke_model
-    if isinstance(smoke_model, str) and smoke_model.strip():
-        return smoke_model.strip()
-    return None
-
-
 def live_scope(provider: str) -> ProxyScope:
     return ProxyScope(kind="evaluation", namespace="default", resource_id=f"live-{provider}")
 
@@ -473,7 +464,7 @@ async def probe_openai_compat_provider(provider: str, live_router_chat: LiveRout
         )
 
     service = make_test_llm_models_service()
-    smoke_model = _configured_smoke_model_or_none(provider)
+    smoke_model = provider_probe_model(provider)
     try:
         records = await service.discover_model_records_by_provider(provider)
     except httpx2.HTTPStatusError as exc:

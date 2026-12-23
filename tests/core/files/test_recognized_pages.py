@@ -13,7 +13,7 @@ import pytest
 from docx import Document
 
 from core.clients.sandbox_client import SandboxClient
-from core.errors.boundary import PlatformAccessDeniedError
+from core.clients.service_client import ServiceClientError
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef
 from core.files.reader.engine import read_files_to_envelope
@@ -22,7 +22,7 @@ from core.files.reader.models import (
     ReadFileEnvelope,
 )
 from core.files.selection import FileSelection
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_object
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.core.files.golden.bytes import png_with_text
 from tests.core.files.live.model import live_file_model
@@ -122,8 +122,13 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     assert not swapped.files[0].success and not swapped.files[0].results
     await patch_access_members(office_client, owner, resource_path=path, members=[])
     assert proof["fact_id"] not in await recall_evidence(networkle_client, peer, namespace)
-    with pytest.raises(PlatformAccessDeniedError):
+    with pytest.raises(ServiceClientError) as denied:
         await read_as_peer("read", params)
+    assert denied.value.status_code == 403 and denied.value.response_text
+    error = parse_json_object(denied.value.response_text)
+    assert error["code"] == "authz_denied"
+    assert f"document_file:{fid}" in str(error["detail"])
+    assert marker not in denied.value.response_text
     assert proof["fact_id"] in await recall_evidence(networkle_client, owner, namespace)
 
 

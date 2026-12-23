@@ -197,12 +197,10 @@ def intersects(paths: tuple[str, ...], target: str) -> bool:
 
 def file_vision_route() -> str:
     """Resolve the same explicit vision model in the runner and the Files tests."""
-    from core.config import get_settings
-    from core.config.llm_openai_compat import llm_provider_block
+    from tests.fixtures.llm_runtime import provider_probe_model
 
     provider = os.environ.get("FILES_LIVE_PROVIDER", "google")
-    config = llm_provider_block(get_settings().llm, provider)
-    model = os.environ.get("FILES_LIVE_MODEL") or (config.smoke_model if config else None)
+    model = os.environ.get("FILES_LIVE_MODEL") or provider_probe_model(provider)
     if not provider or not model or model.startswith("mock-"):
         raise ValueError("Configure a real provider and model for live file recognition")
     return f"{provider}:{model}"
