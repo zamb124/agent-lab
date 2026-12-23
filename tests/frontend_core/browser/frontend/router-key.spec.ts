@@ -89,23 +89,34 @@ describe('Router application grants', function () {
         expect(calls).not.to.include('frontend/router_project_activity/load_requested');
     });
 
-    it('hides the previous secret on a company switch or loss of access', () => {
+    it('restricts one-time disclosure to the issuing view, including late replies', async () => {
         const bus = getPlatformBus();
         const state = () => apiKeysResource.selectors.slice(bus.getState());
         const item = {
             key_id: 'sample', name: 'Helper', key_prefix: 'prefix', scopes: ['rag:read'],
             created_at: '2026-12-21T08:00:00Z', last_used: null, secret: 'once',
         };
+        platformWs.request = () => Promise.resolve(item);
+        const navigate = { routeKey: 'ai-router-projects', pathname: '/ai-router/projects', params: {} };
+        const create = () => bus.dispatch(apiKeysResource.events.CREATE_REQUESTED, { name: item.name, scopes: item.scopes }, { source: 'local' });
         for (const [event, payload] of [
+            [CoreEvents.ROUTER_ROUTE_CHANGED, navigate],
             [CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'other' }],
             [apiKeysResource.events.LIST_FAILED, { message: 'Denied', error_code: 'forbidden' }],
             [CoreEvents.AUTH_LOGGED_OUT, {}],
         ] as const) {
-            bus.dispatch(apiKeysResource.events.CREATED, { item }, { source: 'system' });
-            expect(state().lastSecret?.secret).to.equal('once');
+            create();
+            await waitUntil(() => state().lastSecret?.secret === 'once');
             bus.dispatch(event, payload, { source: 'system' });
             expect(state().lastSecret, event).to.equal(null);
         }
+        // Leave synchronously before the transport promise can resolve.
+        create();
+        expect(state().createInFlight).to.equal(true);
+        bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, navigate, { source: 'system' });
+        await waitUntil(() => !state().createInFlight);
+        expect(state().lastSecret).to.equal(null);
+        expect(state().items[0]).not.to.have.property('secret');
     });
 
     it('keeps exact permissions through catalog errors, search and keyboard navigation', async () => {

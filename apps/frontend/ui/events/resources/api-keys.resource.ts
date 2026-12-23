@@ -22,6 +22,7 @@ import { requireUtcInstant } from '@platform/lib/utils/instant.js';
 import { readRouterBudget, readRouterPolicy, readRouterProject, readRouterCatalog } from '../../_helpers/router-key.js';
 
 interface ApiKeysSlice extends ResourceCollectionSlice<ApiKeyListItem> {
+    revealFor: string | null;
     lastSecret: { key_id: string; secret: string } | null;
 }
 
@@ -57,26 +58,35 @@ export const apiKeysResource = createResourceCollection<ApiKeyListItem, ApiKeysS
         remove: 'frontend:api_keys_page.toast_revoked',
     },
     mapItem: mapApiKeyItem,
-    extraInitial: { lastSecret: null },
+    extraInitial: { lastSecret: null, revealFor: null },
     actions: { dismissSecret: 'secret_dismissed' },
     extraReducer: (state, event, events) => {
+        // Only the initiating view may reveal a result, including a delayed WS reply.
+        if (event.type === events.CREATE_REQUESTED && state.createLockEventId === event.id) {
+            return { ...state, revealFor: event.id, lastSecret: null };
+        }
+        if (event.type === events.CREATE_FAILED && state.revealFor === event.meta.causation_id) {
+            return { ...state, revealFor: null };
+        }
         if (event.type === events.CREATED) {
+            if (!state.revealFor || state.revealFor !== event.meta.causation_id) return state;
             const payload = event.payload;
             const item = isPlainRecord(payload) ? payload.item : null;
             if (isPlainRecord(item) && typeof item.key_id === 'string' && typeof item.secret === 'string') {
-                return { ...state, lastSecret: { key_id: item.key_id, secret: item.secret } };
+                return { ...state, revealFor: null, lastSecret: { key_id: item.key_id, secret: item.secret } };
             }
-            return state;
+            return { ...state, revealFor: null };
         }
         if (state.lastSecret && (event.type === events.REMOVED || event.type === events.LIST_LOADED)
             && !state.items.some(key => key.key_id === state.lastSecret?.key_id)) {
             return { ...state, lastSecret: null };
         }
-        if (state.lastSecret && (event.type === events.SECRET_DISMISSED
+        if ((state.lastSecret || state.revealFor) && (event.type === events.SECRET_DISMISSED
+            || event.type === CoreEvents.ROUTER_ROUTE_CHANGED
             || event.type === CoreEvents.AUTH_COMPANY_SWITCHED || event.type === CoreEvents.AUTH_LOGGED_OUT
             || event.type === CoreEvents.AUTH_UNAUTHORIZED || event.type === CoreEvents.AUTH_ASSUMED_ANONYMOUS
             || (event.type === events.LIST_FAILED && state.listErrorCode === 'forbidden'))) {
-            return { ...state, lastSecret: null };
+            return { ...state, revealFor: null, lastSecret: null };
         }
         return state;
     },
