@@ -4,7 +4,7 @@ import { importMapsPlugin } from '@web/dev-server-import-maps';
 import { esbuildPlugin } from '@web/dev-server-esbuild';
 import { nodeResolvePlugin } from '@web/dev-server';
 import type { Middleware } from '@web/dev-server-core';
-import type { Reporter, TestRunnerPlugin, TestSession } from '@web/test-runner-core';
+import { SESSION_STATUS, type Reporter, type TestRunnerPlugin, type TestSession } from '@web/test-runner-core';
 import { playwrightLauncher, PlaywrightLauncher } from '@web/test-runner-playwright';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -80,12 +80,40 @@ tsNodeResolvePlugin.resolveImport = async (args) => {
 };
 
 const receipt = process.env.WTR_RECEIPT;
+
+async function traceSlowPage({ browser, id, testFile }: TestSession) {
+    if (!(browser instanceof PlaywrightLauncher)) return;
+    const label = `timing LIVE ${browser.name} ${path.relative(rootDir, testFile)}`;
+    process.stdout.write(`${label} waiting for page\n`);
+    try {
+        const state = await browser.getPage(id).evaluate(() => {
+            let completed = 0;
+            let next: string | undefined;
+            mocha.suite.eachTest(test => {
+                if (test.state || test.pending) completed++;
+                else next ??= test.fullTitle();
+            });
+            return { completed, total: mocha.suite.total(), next };
+        });
+        process.stdout.write(`${label} ${JSON.stringify(state)}\n`);
+    } catch (error) {
+        process.stdout.write(`${label} ${error instanceof Error ? error.name : 'unavailable'}\n`);
+    }
+}
+
 const report: Reporter = {
     start({ sessions }) {
         // Пишем фазы сразу в browser.log / touch.log. После таймаута итогового receipt может не быть.
         const start = performance.now();
-        const trace = ({ browser, testFile, status }: TestSession) => {
-            if (status === 'SCHEDULED') return;
+        const timers = new Map<string, ReturnType<typeof setTimeout>>();
+        const trace = (session: TestSession) => {
+            const { id, browser, testFile, status } = session;
+            clearTimeout(timers.get(id));
+            timers.delete(id);
+            if (status === SESSION_STATUS.TEST_STARTED) {
+                timers.set(id, setTimeout(() => void traceSlowPage(session), 10_000));
+            }
+            if (status === SESSION_STATUS.SCHEDULED) return;
             const elapsed = ((performance.now() - start) / 1000).toFixed(3);
             process.stdout.write(`timing ${elapsed}s ${browser.name} ${status} ${path.relative(rootDir, testFile)}\n`);
         };

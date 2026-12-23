@@ -5,10 +5,10 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { setViewport } from '@web/test-runner-commands';
 import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
@@ -22,7 +22,7 @@ import {
     messagesTranscribeCallOp,
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
+import { seedSyncTranslations, shot } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-list.js';
 import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -46,21 +46,6 @@ const FACTORIES = [
 ];
 
 const realRequest = platformWs.request;
-
-function seedSyncTranslations() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, sync: syncEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'sync' },
-        { source: 'system' },
-    );
-}
 
 describe('sync older history failure', () => {
     beforeEach(async () => {
@@ -130,14 +115,7 @@ describe('sync older history failure', () => {
         const bubble = q(root, 'sync-message-bubble');
         if (bubble === null) throw new Error('visible message required');
         expect(shadow(bubble).textContent).to.include('Уже в ленте');
-        const loadingBox = stage.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: SHOT_LOADING,
-            x: loadingBox.x,
-            y: loadingBox.y,
-            width: loadingBox.width,
-            height: loadingBox.height,
-        });
+        await shot(stage, SHOT_LOADING);
         await waitUntil(() => {
             const alert = q(root, '[role="alert"]');
             return alert !== null && (alert.textContent ?? '').includes('Could not load older messages: history unavailable');
@@ -146,13 +124,6 @@ describe('sync older history failure', () => {
         if (visible === null) throw new Error('visible message required');
         expect(shadow(visible).textContent).to.include('Уже в ленте');
         expect(q(root, '[role="status"]')).to.equal(null);
-        const failedBox = stage.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: SHOT_FAILED,
-            x: failedBox.x,
-            y: failedBox.y,
-            width: failedBox.width,
-            height: failedBox.height,
-        });
+        await shot(stage, SHOT_FAILED);
     });
 });

@@ -20,7 +20,7 @@ from core.billing.model_pricing import (
 )
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
-from core.models.router_key import RouterDailyLimit, RouterProjectId
+from core.models.router_key import RouterDailyLimit, RouterProjectCheck, RouterProjectId
 from core.pagination import CursorPage
 from core.types import JsonObject, parse_json_object
 from core.utils.time import Instant
@@ -77,6 +77,16 @@ class RouterProjectBudget(RouterProjectLimits):
     managed: RouterDailyBudget
     byok_admissions: Counter
     byok_remaining: Counter | None
+
+    def check(self, origin: BillingCostOrigin, maximum_rub: Decimal | None) -> RouterProjectCheck:
+        """Evaluate just the project limit. A USD offer has no confirmed RUB hold until pricing."""
+        if origin == "company":
+            return "project_byok_quota_exceeded" if self.byok_remaining == 0 else "within_limit"
+        if maximum_rub is None:
+            return "pending_rate"
+        if self.managed.remaining_rub is not None and maximum_rub > self.managed.remaining_rub:
+            return "project_daily_limit_exceeded"
+        return "within_limit"
 
 
 class RouterCacheComparison(StrictBaseModel):

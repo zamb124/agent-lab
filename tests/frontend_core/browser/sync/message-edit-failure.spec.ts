@@ -5,10 +5,10 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { setViewport } from '@web/test-runner-commands';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { channelTypingOp, channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
@@ -17,7 +17,7 @@ import {
     messagesSendOp,
     messagesStoreSlice,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
+import { seedSyncTranslations, shot } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-composer.js';
 import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -39,21 +39,6 @@ const FACTORIES = [
 ];
 
 const realRequest = platformWs.request;
-
-function seedSyncTranslations() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, sync: syncEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'sync' },
-        { source: 'system' },
-    );
-}
 
 describe('sync message edit failure', () => {
     beforeEach(async () => {
@@ -118,14 +103,7 @@ describe('sync message edit failure', () => {
             const mode = q(root, '.mode-bar');
             return mode !== null && (mode.textContent ?? '').includes('Saving…');
         });
-        const savingBox = stage.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: SHOT_SAVING,
-            x: savingBox.x,
-            y: savingBox.y,
-            width: savingBox.width,
-            height: savingBox.height,
-        });
+        await shot(stage, SHOT_SAVING);
         await waitUntil(() => {
             const alert = q(root, '[role="alert"]');
             return alert !== null && (alert.textContent ?? '').includes('Could not save: edit rejected');
@@ -137,13 +115,6 @@ describe('sync message edit failure', () => {
         if (mode === null) throw new Error('edit mode bar required');
         expect(mode.textContent).to.include('Editing');
 
-        const box = stage.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: SHOT_FAILED,
-            x: box.x,
-            y: box.y,
-            width: box.width,
-            height: box.height,
-        });
+        await shot(stage, SHOT_FAILED);
     });
 });

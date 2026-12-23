@@ -13,7 +13,7 @@
  * (REST-зеркало `apps/frontend/api/api_keys.py`); скоупы — backend whitelist API_KEY_SCOPES.
  */
 
-import { createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';
+import { CoreEvents, createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { ResourceCollectionSlice } from '@platform/lib/events/factories/resource-collection.js';
 import type { ApiKeyListItem, RouterProjectBudget, RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
@@ -72,7 +72,10 @@ export const apiKeysResource = createResourceCollection<ApiKeyListItem, ApiKeysS
             && !state.items.some(key => key.key_id === state.lastSecret?.key_id)) {
             return { ...state, lastSecret: null };
         }
-        if (event.type === events.SECRET_DISMISSED) {
+        if (state.lastSecret && (event.type === events.SECRET_DISMISSED
+            || event.type === CoreEvents.AUTH_COMPANY_SWITCHED || event.type === CoreEvents.AUTH_LOGGED_OUT
+            || event.type === CoreEvents.AUTH_UNAUTHORIZED || event.type === CoreEvents.AUTH_ASSUMED_ANONYMOUS
+            || (event.type === events.LIST_FAILED && state.listErrorCode === 'forbidden'))) {
             return { ...state, lastSecret: null };
         }
         return state;

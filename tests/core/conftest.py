@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 from _pytest.nodes import Item
-from pydantic import SecretStr, TypeAdapter
+from pydantic import SecretStr
 
 from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.models import AIModelRecord
@@ -28,15 +28,15 @@ from tests.core.clients.live_llm_provider_helpers import (
     LiveRouterChat,
     configured_free_pool_providers,
     configured_provider,
-    live_catalog,
     live_scope,
+    shared_live_catalog,
 )
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.llm_runtime import is_live_api_key, make_test_llm_models_service
 from tests.fixtures.router_gateway import control as control
 from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.fixtures.router_gateway import serve_router_control
-from tests.fixtures.shared_setup import SharedFixture, SharedSetup
+from tests.fixtures.shared_setup import SharedSetup
 from tests.router.client import SERVICE_TOKEN
 
 __all__ = ["_live_tests_use_conf_local_llm_keys"]
@@ -99,22 +99,16 @@ def _live_tests_use_conf_local_llm_keys(request: pytest.FixtureRequest) -> Itera
             set_settings(previous)
 
 
-_CATALOG = TypeAdapter(list[AIModelRecord])
-
-
 @pytest.fixture
 def discover_live_catalog(shared_setup: SharedSetup) -> LiveCatalog:
     """One real discovery per provider and run. Readers get independent model objects."""
     async def discover(provider: str) -> list[AIModelRecord]:
         _ = configured_provider(provider)
 
-        async def fetch() -> str:
-            service = make_test_llm_models_service()
-            records = await live_catalog(provider, service.discover_model_records_by_provider)
-            return _CATALOG.dump_json(records).decode()
+        async def fetch(name: str) -> list[AIModelRecord]:
+            return await make_test_llm_models_service().discover_model_records_by_provider(name)
 
-        snapshot = await shared_setup.catalog(SharedFixture.discover_live_catalog, fetch, provider=provider)
-        return _CATALOG.validate_json(snapshot)
+        return await shared_live_catalog(provider, shared_setup, fetch)
 
     return discover
 

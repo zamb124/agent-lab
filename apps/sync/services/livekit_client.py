@@ -380,10 +380,10 @@ class LiveKitClient:
             async def stop(client: LiveKitAPI) -> EgressInfo:
                 try:
                     return await client.egress.stop_egress(request)
-                except TwirpError as exc:
+                except (TimeoutError, TwirpError) as exc:
                     # A timed-out StopEgress may have committed. Do not repeat the
                     # command or let an unconfirmed recording proceed to billing.
-                    if exc.code != TwirpErrorCode.DEADLINE_EXCEEDED or not room_name:
+                    if not room_name or (isinstance(exc, TwirpError) and exc.code != TwirpErrorCode.DEADLINE_EXCEEDED):
                         raise
                     info = await self.find_egress(room_name=room_name, egress_id=egress_id, api=client)
                     if info is None or info.status not in (EgressStatus.EGRESS_ENDING, EgressStatus.EGRESS_COMPLETE):

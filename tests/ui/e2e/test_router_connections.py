@@ -5,11 +5,10 @@ from __future__ import annotations
 import re
 
 import pytest
-from httpx2 import AsyncClient
 from playwright.async_api import Page, expect
 
 from tests.fixtures.auth import Principal
-from tests.router.application import KEYS, policy
+from tests.router.application import policy, seed_application_key
 from tests.ui.harness import AppUI, ui_set_platform_field
 
 
@@ -57,7 +56,7 @@ async def test_custom_provider_task_fields(frontend_ui: AppUI, ui_page_system: P
 @pytest.mark.parametrize(("mode", "width"), [("byok", 390), ("managed", 1280)])
 async def test_router_console_key_lifecycle(
     frontend_ui: AppUI, ui_page_system: Page, unique_id: str, mode: str, width: int,
-    frontend_client: AsyncClient, _primary_workspace: Principal,
+    _primary_workspace: Principal,
 ) -> None:
     page = ui_page_system
     await frontend_ui.open(page)
@@ -87,10 +86,7 @@ async def test_router_console_key_lifecycle(
     grant = {**policy(mode), "project_id": name, "grants": {"test/Chat": ["chat/completions"]}}
     if mode == "managed":
         grant["daily_limit_rub"] = "12.75"
-    issued = await frontend_client.post(KEYS, headers=_primary_workspace.headers, json={
-        "name": name, "scopes": ["router:invoke"], "router_policy": grant,
-    })
-    assert issued.status_code == 200
+    _ = await seed_application_key(_primary_workspace.headers, grant, name=name)
     banner = keys.locator(".secret-banner")
     _ = await page.reload(wait_until="domcontentloaded")
     row = keys.locator("tbody tr").filter(has_text=name)

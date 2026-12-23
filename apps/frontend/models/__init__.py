@@ -20,7 +20,7 @@ from core.billing.settlement_rules import SettlementRulesDocument
 from core.config.models import LegalConfig, PublicSiteConfig
 from core.models.api_key import ApiKeyRecord
 from core.models.base import StrictBaseModel
-from core.models.router_key import RouterKeyPolicy
+from core.models.router_key import RouterKeyPolicy, RouterOfferId
 from core.models.sandbox_month import SandboxAllowance
 from core.tracing.models import Span
 from core.types import JsonObject
@@ -32,6 +32,7 @@ class ApiKeyCreate(StrictBaseModel):
     name: str = Field(description="Название ключа")
     scopes: list[str] = Field(description="Разрешения")
     router_policy: RouterKeyPolicy | None = None
+    router_offers: list[RouterOfferId] | None = Field(default=None, min_length=1, max_length=2816)
 
 
 class ApiKeyUpdate(BaseModel):

@@ -1,3 +1,6 @@
+# Корпус Files проверяется побайтно. Не нормализовать разделители строк в документах.
+tests/core/files/example-docs/** -text -whitespace
+
 # Git LFS: тяжёлые файлы корпуса example-docs (>5 MB)
 tests/core/files/example-docs/simple.epub filter=lfs diff=lfs merge=lfs -text
 tests/core/files/example-docs/example-10k-230p.html filter=lfs diff=lfs merge=lfs -text

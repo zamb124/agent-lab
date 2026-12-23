@@ -14,8 +14,10 @@ from core.config.models import (
     ProxyConfig,
 )
 from core.models.api_key import ApiKeyRecord
-from core.types import JsonObject, parse_json_object
+from core.models.router_key import ROUTER_SCOPE, RouterKeyPolicy
+from core.types import JsonObject
 from core.utils.time import format_instant, utcnow
+from tests.fixtures.auth import Principal
 from tests.router.client import SERVICE_TOKEN
 
 KEYS = "/frontend/api/api-keys"
@@ -48,16 +50,13 @@ def policy(mode: str) -> JsonObject:
     }
 
 
-async def issue_application_key(
-    frontend_client: AsyncClient, auth_headers: dict[str, str], grant: JsonObject,
+async def seed_application_key(
+    headers: dict[str, str], grant: JsonObject, *, name: str = "Application",
 ) -> tuple[ApiKeyRecord, str]:
-    response = await frontend_client.post(KEYS, headers=auth_headers, json={
-        "name": "Application", "scopes": ["router:invoke"], "router_policy": grant,
-    })
-    assert response.status_code == 200
-    key = parse_json_object(response.content)
-    secret = key["secret"]
-    assert isinstance(secret, str)
-    record = await ApiKeyRecord.get(str(key["key_id"]))
-    assert record
-    return record, secret
+    """Persist a pre-existing grant for tests that change or remove its deployment."""
+    owner = Principal(headers["Authorization"].removeprefix("Bearer "))
+    async with owner.context():
+        return await ApiKeyRecord.issue(
+            company_id=owner.company_id, created_by=owner.user_id, name=name, scopes=[ROUTER_SCOPE],
+            router_policy=RouterKeyPolicy.model_validate(grant),
+        )

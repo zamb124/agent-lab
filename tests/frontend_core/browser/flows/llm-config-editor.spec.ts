@@ -7,7 +7,7 @@ import platformRu from '../../../../core/i18n/translations/ru/platform.json' wit
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import ru from '../../../../core/i18n/translations/ru/flows.json' with { type: 'json' };
 import en from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
-import { aTimeout, fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -18,7 +18,14 @@ import { modelsListOp } from '../../../../apps/flows/ui/events/resources/models.
 import { codeDebugOp, codeLspSessionOp } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { providersListOp } from '../../../../apps/flows/ui/events/resources/providers.resource.js';
 import '../../../../apps/flows/ui/components/editors/flows-llm-config-editor.js';
-import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, qsa, settleAnimations, shadow, type TestEl } from '../helpers/dom.js';
+
+async function openedOptions(picker: Element) {
+    await elementUpdated(picker);
+    const popover = qs(shadow(picker), 'platform-popover');
+    await waitUntil(() => popover.matches(':popover-open'));
+    await Promise.all([settleAnimations(popover), settleAnimations(qs(shadow(popover), '.surface'))]);
+}
 
 describe('flows-llm-config-editor', () => {
     /** @type {typeof platformWs.request | undefined} */
@@ -88,7 +95,7 @@ describe('flows-llm-config-editor', () => {
         await waitUntil(() => Boolean(shadow(picker).querySelector('.enum-blocked')));
         input.value = 'Lab';
         input.dispatchEvent(new InputEvent('input', { bubbles: true }));
-        await aTimeout(260);
+        await openedOptions(picker);
         const link = qs(shadow(qs(shadow(picker), '.enum-blocked provider-settings-link')), 'a');
         expect(link.getAttribute('href')).to.equal('/ai-router/providers?provider=lab-team');
         const before = loads;
@@ -105,7 +112,7 @@ describe('flows-llm-config-editor', () => {
         await waitUntil(() => opened);
         link.blur();
         input.blur();
-        await aTimeout(220);
+        await waitUntil(() => !link.isConnected);
         expect(link.isConnected).to.equal(false);
         window.dispatchEvent(new Event('focus'));
         await waitUntil(() => loads > before);
@@ -162,7 +169,7 @@ describe('flows-llm-config-editor', () => {
                         expect(gear.getAttribute('aria-label')).to.include('Anthropic');
                         expect(gear.getBoundingClientRect().height).to.be.at.least(44);
                     }
-                    await aTimeout(260);
+                    await openedOptions(picker);
                     await executeServerCommand('review-screenshot', {
                         path: `/tmp/lr8-node-${pos}-${width}.png`, x: 0, y: 0, width, height: 720,
                     });
@@ -176,7 +183,7 @@ describe('flows-llm-config-editor', () => {
                     await elementUpdated(picker);
                     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
                     input.blur();
-                    await aTimeout(200);
+                    await waitUntil(() => input.getAttribute('aria-expanded') === 'false' && !row.isConnected);
                     expect(changes).to.deep.equal([]);
                 }
                 const provider = qs(shadow(field(el, 1)), 'platform-field-enum');
@@ -190,7 +197,7 @@ describe('flows-llm-config-editor', () => {
                 expect(changes).to.deep.equal([{ provider: 'custom:team', temperature: 0.2 }]);
                 el.config = { provider: 'custom:team', model: 'GPT-5.2', temperature: 0.2 };
                 await waitUntil(() => shadow(el).querySelector('.connection')?.textContent?.includes('BYOK') === true);
-                await aTimeout(260);
+                await waitUntil(() => input.value === 'Linnex Lab' && input.getAttribute('aria-expanded') === 'false');
                 expect(input.value).to.equal('Linnex Lab');
                 expect(input.getAttribute('aria-expanded')).to.equal('false');
                 const model = qs(shadow(field(el, 2)), 'platform-field-enum');

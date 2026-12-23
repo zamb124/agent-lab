@@ -6,7 +6,8 @@
 import { searchControl } from '../helpers/dom.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { bootstrapChatList, seedSyncTranslations } from './chat-list-fixture.js';
+import { bootstrapChatList } from './chat-list-fixture.js';
+import { seedSyncTranslations } from './fixtures.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';

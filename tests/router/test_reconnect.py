@@ -36,8 +36,8 @@ from tests.router.application import (
     KEYS,
     application_access,
     attach_chat_provider,
-    issue_application_key,
     policy,
+    seed_application_key,
 )
 from tests.router.client import running_router
 from tests.router.media import WAV
@@ -53,7 +53,7 @@ async def setup_proxy(
         grant["daily_limit_rub"] = daily_limit
     if mode == "audio":
         grant["grants"] = {"test/chat": ["audio/transcriptions"]}
-    record, secret = await issue_application_key(client, auth, grant)
+    record, secret = await seed_application_key(auth, grant)
     target = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by, model_id="test/chat",
         methods=["audio/transcriptions"] if mode == "audio" else ["chat/completions"],

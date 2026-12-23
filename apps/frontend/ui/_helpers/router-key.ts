@@ -47,6 +47,7 @@ export function routerOfferSearch(query: string) {
 export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatalog {
     const { project_id } = row;
     if (typeof project_id !== 'string' || !project_id) throw new TypeError('Missing Router project');
+    const ids = new Set<string>();
     function models(value: unknown, byok: boolean) {
         if (!isPlainRecord(value)) throw new TypeError('Invalid Router catalog');
         return Object.fromEntries(Object.entries(value).map(([id, raw]) => {
@@ -54,13 +55,32 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
             const seen = new Set<RouterMethod>();
             const allowed = raw.map((item: unknown): RouterProjectMethod => {
                 if (!isPlainRecord(item) || !isRouterMethod(item.method) || seen.has(item.method)
+                    || typeof item.offer_id !== 'string' || !/^[0-9a-f]{64}$/.test(item.offer_id)
                     || typeof item.provider !== 'string' || !item.provider || item.provider === 'custom:'
                 ) throw new TypeError('Invalid Router connection');
                 const custom = item.provider.startsWith('custom:');
                 const task = item.byok_task;
                 if ((task != null && (custom || typeof task !== 'string' || !/^[a-z_]+$/.test(task)))
                     || (custom || task != null) !== byok) throw new TypeError('Invalid Router billing mode');
+                if (ids.has(item.offer_id)) throw new TypeError('Duplicate Router offer');
+                ids.add(item.offer_id);
                 seen.add(item.method);
+                const { project_check } = item;
+                const maximum_token_rub = item.maximum_token_rub === null ? null : money(item.maximum_token_rub);
+                const maximum_usd = item.maximum_usd === null ? null : money(item.maximum_usd);
+                if (byok ? maximum_token_rub !== null || maximum_usd !== null
+                    : (maximum_token_rub === null) === (maximum_usd === null)) {
+                    throw new TypeError('Invalid Router reservation');
+                }
+                if (project_check !== 'within_limit' && project_check !== 'pending_rate'
+                    && project_check !== 'project_daily_limit_exceeded' && project_check !== 'project_byok_quota_exceeded') {
+                    throw new TypeError('Invalid Router project check');
+                }
+                if ((project_check === 'pending_rate') !== (maximum_usd !== null)
+                    || (byok && project_check === 'project_daily_limit_exceeded')
+                    || (!byok && project_check === 'project_byok_quota_exceeded')) {
+                    throw new TypeError('Inconsistent Router project check');
+                }
                 const { method, provider, provider_label, image_parameters } = item;
                 if (typeof provider_label !== 'string' || !provider_label.trim() || [...provider_label].length > 255) {
                     throw new TypeError('Invalid Router provider name');
@@ -70,7 +90,10 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
                     || RouterMethodGroups[method] !== 'llm_chat' || custom)) {
                     throw new TypeError('Invalid Router context length');
                 }
-                const route = { method, provider, byok_task: task ?? null, provider_label, context_length: size ?? null };
+                const route: RouterProjectMethod = {
+                    offer_id: item.offer_id, method, provider, byok_task: task ?? null, provider_label,
+                    context_length: size ?? null, project_check, maximum_token_rub, maximum_usd,
+                };
                 if (image_parameters == null) return route;
                 if ((method !== 'images/generations' && method !== 'images/edits') || !isPlainRecord(image_parameters)) {
                     throw new TypeError('Invalid Router image settings');
@@ -84,7 +107,9 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
             return [id, allowed] as const;
         }));
     }
-    return { project_id, byok: models(row.byok, true), managed: models(row.managed, false) };
+    const budget = readRouterProject(row.budget);
+    if (budget.project_id !== project_id) throw new TypeError('Router budget belongs to another project');
+    return { project_id, budget, byok: models(row.byok, true), managed: models(row.managed, false) };
 }
 
 export function readRouterPolicy(policy: RouterKeyPolicy): RouterKeyPolicy {
@@ -102,7 +127,7 @@ export function readRouterPolicy(policy: RouterKeyPolicy): RouterKeyPolicy {
     return { project_id, billing_mode, grants, daily_limit_rub, expires_at: requireUtcInstant(expires_at) };
 }
 
-function money(value: Money): Money {
+function money(value: unknown): Money {
     if ((typeof value !== 'string' && typeof value !== 'number') || String(value).trim() === ''
         || !Number.isFinite(Number(value)) || Number(value) < 0) throw new TypeError('Invalid Router amount');
     return value;

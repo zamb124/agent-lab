@@ -78,7 +78,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod \
 COPY core/ ./core/
 COPY mobile/config/products.json ./mobile/config/products.json
 RUN --mount=type=cache,target=/root/.cache/uv \
-    UV_HTTP_TIMEOUT=300 UV_LINK_MODE=copy python -c 'from pathlib import Path; from core.capabilities.lsp_commands import python_lsp_interpreter; python_lsp_interpreter(Path("/opt/sandbox"))' \
+    python -c 'from pathlib import Path; from core.capabilities.lsp_commands import python_lsp_interpreter; python_lsp_interpreter(Path("/opt/sandbox"))' \
     && chmod -R a+rX /opt/sandbox/sandbox-python-lsp-venv
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/

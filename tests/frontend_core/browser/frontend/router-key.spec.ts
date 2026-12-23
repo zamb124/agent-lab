@@ -24,6 +24,9 @@ import {
 import '../../../../apps/frontend/ui/components/company-ai-providers.js';
 
 const original = platformWs.request;
+const byokTerms = { project_check: 'within_limit', maximum_token_rub: null, maximum_usd: null };
+const managedTerms = { project_check: 'within_limit', maximum_token_rub: '1', maximum_usd: null };
+const usdTerms = { project_check: 'pending_rate', maximum_token_rub: null, maximum_usd: '0.05' };
 
 describe('Router application grants', function () {
     this.timeout(20_000);
@@ -86,23 +89,47 @@ describe('Router application grants', function () {
         expect(calls).not.to.include('frontend/router_project_activity/load_requested');
     });
 
+    it('hides the previous secret on a company switch or loss of access', () => {
+        const bus = getPlatformBus();
+        const state = () => apiKeysResource.selectors.slice(bus.getState());
+        const item = {
+            key_id: 'sample', name: 'Helper', key_prefix: 'prefix', scopes: ['rag:read'],
+            created_at: '2026-12-21T08:00:00Z', last_used: null, secret: 'once',
+        };
+        for (const [event, payload] of [
+            [CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'other' }],
+            [apiKeysResource.events.LIST_FAILED, { message: 'Denied', error_code: 'forbidden' }],
+            [CoreEvents.AUTH_LOGGED_OUT, {}],
+        ] as const) {
+            bus.dispatch(apiKeysResource.events.CREATED, { item }, { source: 'system' });
+            expect(state().lastSecret?.secret).to.equal('once');
+            bus.dispatch(event, payload, { source: 'system' });
+            expect(state().lastSecret, event).to.equal(null);
+        }
+    });
+
     it('keeps exact permissions through catalog errors, search and keyboard navigation', async () => {
         await setViewport({ width: 320, height: 844 });
         const bus = getPlatformBus();
         const model = 'team/' + 'a'.repeat(240);
-        const offer = { method: 'responses', provider: 'custom:team', provider_label: 'Team West' };
-        const offers = Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['team/' + i, [offer]]));
-        const project = { project_id: 'support', byok: { ...offers, [model]: [offer] }, managed: {} };
+        const offer = { ...byokTerms, offer_id: 'e'.repeat(64), method: 'responses', provider: 'custom:team', provider_label: 'Team West' };
+        const offers = Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['team/' + i, [{ ...offer, offer_id: i.toString(16).padStart(64, '0') }]]));
+        const budget = {
+            project_id: 'support', revision: 0, byok_daily_requests: null, byok_admissions: 0, byok_remaining: null,
+            managed_daily_limit_rub: null, managed: {
+                charged_rub: '0', held_rub: '0', remaining_rub: null, resets_at: '2026-12-22T00:00:00Z',
+            },
+        };
+        const project = { project_id: 'support', budget, byok: { ...offers, [model]: [offer] }, managed: {} };
         let reads = 0;
         platformWs.request = opts => {
-            if (opts.type === 'frontend/router_project_limits/list_requested') return Promise.resolve({ items: [], total: 0 });
             if (opts.type !== 'frontend/router_project_models/list_requested') throw new Error('Unexpected key creation');
             if (!reads++) return Promise.reject(new WsTransportError('Offline'));
             return Promise.resolve({ items: [project], total: 1 });
         };
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         bus.dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'frontend.api_key_create', props: {
-            preset: 'byok', route: { project: 'support', model, method: 'responses' },
+            preset: 'byok', route: { project: 'support', model, method: 'responses', offer_id: offer.offer_id },
         } });
         await elementUpdated(stack);
         const el = qs(document, 'frontend-create-api-key-modal');
@@ -139,6 +166,16 @@ describe('Router application grants', function () {
         expect(el.formErrors).to.have.property('grants');
         await el._performSave();
         expect(el._grants[model]).to.deep.equal(['responses']);
+        bus.dispatch(routerCatalogResource.events.LIST_LOADED, {
+            items: [{ ...project, byok: { ...offers, [model]: [{ ...offer, offer_id: 'f'.repeat(64) }] } }], total: 1,
+        }, { source: 'system' });
+        await elementUpdated(el);
+        expect(el.validateForm()).to.have.property('grants');
+        expect(qs(root, '[data-state=offers-changed]').textContent).to.include(model);
+        qs(root, '[data-state=offers-changed] platform-button').click();
+        await elementUpdated(el);
+        expect(el._grants).to.deep.equal({ 'team/19': ['responses'] });
+        expect(el.validateForm()).to.deep.equal({});
         qs(root, '.access header platform-button').click();
         await elementUpdated(el);
         expect(el._grants).to.deep.equal({});
@@ -359,16 +396,18 @@ describe('Router application grants', function () {
                 managed: { charged_rub: '1.05', held_rub: '2', remaining_rub: '46.95', resets_at: '2026-12-22T00:00:00Z' },
             };
             const projects = () => Promise.resolve({ items: [project], total: 1 });
+            const terms = mode === 'byok' ? byokTerms : managedTerms;
+            const otherTerms = mode === 'managed' ? byokTerms : usdTerms;
             const catalog = () => Promise.resolve({
-                items: [{ project_id: 'support', [mode]: {
+                items: [{ project_id: 'support', budget: project, [mode]: {
                     'test/Chat': [
-                        { method: 'chat/completions', context_length: 131072, provider: 'openai', provider_label: 'OpenAI', byok_task: mode === 'byok' ? 'llm_chat' : null },
-                        { method: 'responses', provider: mode === 'byok' ? 'custom:second' : 'openrouter', provider_label: mode === 'byok' ? 'Lab West' : 'OpenRouter' },
+                        { ...terms, offer_id: '1'.repeat(64), method: 'chat/completions', context_length: 131072, provider: 'openai', provider_label: 'OpenAI', byok_task: mode === 'byok' ? 'llm_chat' : null },
+                        { ...(mode === 'byok' ? byokTerms : usdTerms), offer_id: '2'.repeat(64), method: 'responses', provider: mode === 'byok' ? 'custom:second' : 'openrouter', provider_label: mode === 'byok' ? 'Lab West' : 'OpenRouter' },
                     ],
-                    'test/Vector': [{ method: 'embeddings', provider: mode === 'byok' ? 'custom:team' : 'openai', provider_label: mode === 'byok' ? 'Team' : 'OpenAI' }],
+                    'test/Vector': [{ ...terms, offer_id: '3'.repeat(64), method: 'embeddings', provider: mode === 'byok' ? 'custom:team' : 'openai', provider_label: mode === 'byok' ? 'Team' : 'OpenAI' }],
                 }, [mode === 'managed' ? 'byok' : 'managed']: {
                     'test/Canvas': [{
-                        method: 'images/generations', provider: mode === 'managed' ? 'custom:studio' : 'openrouter',
+                        ...otherTerms, offer_id: '4'.repeat(64), method: 'images/generations', provider: mode === 'managed' ? 'custom:studio' : 'openrouter',
                         provider_label: mode === 'managed' ? 'Studio' : 'OpenRouter',
                         image_parameters: mode === 'managed' ? null : {
                             n: { type: 'range', min: 1, max: 4 },
@@ -378,21 +417,20 @@ describe('Router application grants', function () {
                             seed: { type: 'boolean' },
                         },
                     }, ...(mode === 'byok' ? [{
-                        method: 'images/edits', provider: 'openrouter', provider_label: 'OpenRouter',
+                        ...usdTerms, offer_id: '5'.repeat(64), method: 'images/edits', provider: 'openrouter', provider_label: 'OpenRouter',
                         image_parameters: {
                             image: { type: 'range', min: 1, max: 10, min_edge: 256, max_pixels: 16777216 },
                         },
                     }] : [])],
-                    'test/Speech': [{ method: 'audio/speech', provider: mode === 'managed' ? 'custom:audio' : 'openai', provider_label: mode === 'managed' ? 'Lab West' : 'OpenAI' }],
+                    'test/Speech': [{ ...otherTerms, offer_id: '6'.repeat(64), method: 'audio/speech', provider: mode === 'managed' ? 'custom:audio' : 'openai', provider_label: mode === 'managed' ? 'Lab West' : 'OpenAI' }],
                 } }], total: 1,
             });
             const requests: unknown[] = [];
             platformWs.request = opts => {
-                if (opts.type === 'frontend/router_project_limits/list_requested') return projects();
                 if (opts.type === 'frontend/router_project_models/list_requested') {
-                    return catalog().then(({ items }) => ({ items: [...items, { project_id: 'other',
+                    return catalog().then(({ items }) => ({ items: [...items, { project_id: 'other', budget: { ...project, project_id: 'other' },
                         [mode]: { 'test/Chat': [{
-                            method: 'chat/completions', provider: 'openai', provider_label: 'OpenAI',
+                            ...terms, offer_id: '7'.repeat(64), method: 'chat/completions', provider: 'openai', provider_label: 'OpenAI',
                             byok_task: mode === 'byok' ? 'llm_chat' : null,
                         }] },
                         [mode === 'byok' ? 'managed' : 'byok']: {},
@@ -434,6 +472,7 @@ describe('Router application grants', function () {
                 qs(root, `[data-method="${method}"]`).click();
                 await elementUpdated(el);
             }
+            expect(root.querySelectorAll('[data-check=pending_rate]')).to.have.length(mode === 'managed' ? 1 : 0);
             await toggle('chat/completions');
             await change('project', 'other');
             expect(el._grants).to.deep.equal({});
@@ -457,6 +496,15 @@ describe('Router application grants', function () {
             await elementUpdated(el);
             expect(el.formErrors).to.deep.equal({});
             await aTimeout(300);
+            for (const row of root.querySelectorAll('.grant')) {
+                const bounds = row.getBoundingClientRect();
+                expect(row.scrollWidth).to.be.at.most(row.clientWidth + 1);
+                for (const node of row.children) {
+                    const box = node.getBoundingClientRect();
+                    expect(box.top).to.be.at.least(bounds.top - 1);
+                    expect(box.bottom).to.be.at.most(bounds.bottom + 1);
+                }
+            }
             await sendKeys({ press: 'Tab' });
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-key-${width}.png`, x: 0, y: 0, width, height: 844,
@@ -466,8 +514,10 @@ describe('Router application grants', function () {
             expect(requests).to.have.length(1);
             expect(el.isDirty).to.equal(true);
             expect(bus.getState().modals.stack).to.have.length(1);
+            await waitUntil(() => root.querySelectorAll('.grant[aria-pressed=true]').length === 2);
             await el._performSave();
             expect(requests).to.have.length(2);
+            expect(requests[1]).to.have.deep.property('router_offers', ['1'.repeat(64), '2'.repeat(64)]);
             const state = apiKeysResource.selectors.slice(bus.getState());
             const record = state.items[0];
             if (!record) throw new Error('Missing created key');

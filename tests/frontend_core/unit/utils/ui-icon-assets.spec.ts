@@ -9,16 +9,13 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { LIB, ROOT, sourceFiles } from '../canon/sources.js';
 import { resolveFileIconBasename, resolveUiIconFile } from '@platform/lib/utils/file-icons.js';
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const iconsDir = path.join(rootDir, 'core/frontend/static/assets/icons');
+const iconsDir = path.join(ROOT, 'core/frontend/static/assets/icons');
 const fileIconsDir = path.join(iconsDir, 'files_icons');
-const scanRoots = [
-    path.join(rootDir, 'core/frontend/static/lib'),
-    path.join(rootDir, 'apps'),
-];
+const scanRoots = [LIB, path.join(ROOT, 'apps')];
+const skip = new Set(['node_modules', 'vendor', 'ui-dist']);
 
 /** Целый тег: `file-icon` может стоять и до, и после `name`. */
 const ICON_TAG_RE = /<platform-icon\b([^>]*)>/gs;
@@ -30,25 +27,14 @@ const ICON_NAME_EXPR_LITERAL_RE = /(?:[?:]|\|\||&&|\?\?)\s*'([a-z0-9_-]+)'/g;
 /** `icon: 'foo'` в описаниях пунктов меню, вкладок и навигации — UI-иконки. */
 const ICON_PROP_RE = /\bicon:\s*'([a-z0-9_-]+)'/g;
 
-function collectSourceFiles(dir: string, acc: string[]): string[] {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === 'node_modules' || entry.name === 'vendor' || entry.name === 'ui-dist') continue;
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-            collectSourceFiles(full, acc);
-        } else if (entry.name.endsWith('.js') || entry.name.endsWith('.ts')) {
-            acc.push(full);
-        }
-    }
-    return acc;
-}
-
 function collectIconUsages() {
     const usages = new Map<string, { kind: string; name: string; file: string }>();
     for (const root of scanRoots) {
-        for (const file of collectSourceFiles(root, [])) {
-            const source = fs.readFileSync(file, 'utf8');
-            const relative = path.relative(rootDir, file);
+        for (const file of sourceFiles(root, /\.[jt]s$/, skip)) {
+            const bytes = fs.readFileSync(file);
+            if (!bytes.includes('icon')) continue;
+            const source = bytes.toString('utf8');
+            const relative = path.relative(ROOT, file);
 
             ICON_TAG_RE.lastIndex = 0;
             let tagMatch = ICON_TAG_RE.exec(source);
@@ -123,7 +109,7 @@ describe('UI icons', () => {
     });
 
     it('у каждого icon в системных шаблонах и типах NETWORKLE есть SVG в ассетах', () => {
-        const templatesPy = fs.readFileSync(path.join(rootDir, 'apps/networkle/system_templates.py'), 'utf8');
+        const templatesPy = fs.readFileSync(path.join(ROOT, 'apps/networkle/system_templates.py'), 'utf8');
         const names = new Set([...templatesPy.matchAll(/"icon":\s*"([^"]+)"/g)].map((m) => m[1] ?? '').filter(Boolean));
         expect(names.size).toBeGreaterThan(20);
 

@@ -23,8 +23,8 @@ from tests.router.application import (
     KEYS,
     application_access,
     attach_chat_provider,
-    issue_application_key,
     policy,
+    seed_application_key,
 )
 from tests.router.client import SERVICE_TOKEN, Router, running_router, sdk
 from tests.router.native import claude_payload
@@ -46,12 +46,12 @@ def test_matching_alias_and_version_do_not_establish_equivalence() -> None:
 
 
 async def test_new_project_methods_do_not_expand_grants(
-    frontend_client: AsyncClient, frontend_di: FrontendDi, auth_headers: dict[str, str], application_url: str,
+    frontend_di: FrontendDi, auth_headers: dict[str, str], application_url: str,
     monkeypatch: pytest.MonkeyPatch, router_control_url: Router, control: RouterControl,
 ) -> None:
     origin, sends, _ = router_control_url
     grant = {**policy("managed"), "grants": {"a": ["chat/completions"], "b": ["responses"]}}
-    owner, secret = await issue_application_key(frontend_client, auth_headers, grant)
+    owner, secret = await seed_application_key(auth_headers, grant)
     primary = RouterTarget(
         company_id=owner.company_id, project_id="support", user_id=owner.created_by, model_id="a",
         methods=["chat/completions"], revision="v1", provider="openai", provider_model="upstream",
@@ -85,7 +85,7 @@ async def test_same_alias_checks_the_whole_selection_before_first_send(
     origin, sends, _ = router_control_url
     models = ["test/chat", "test/backup"]
     grant = {**policy("managed"), "grants": {name: ["chat/completions"] for name in models}}
-    owner, secret = await issue_application_key(frontend_client, auth_headers, grant)
+    owner, secret = await seed_application_key(auth_headers, grant)
     _ = await Company.add_balance(owner.company_id, 10)
     await BillingResourcePrice.replace_catalog(owner.company_id, {"llm": {"*": 0.001}})
     blocked = AIModelRecord(provider="openai", model_id=uuid4().hex, availability_status="disabled")
@@ -98,7 +98,7 @@ async def test_same_alias_checks_the_whole_selection_before_first_send(
     backup = primary.model_copy(update={"model_id": models[1], "provider_model": blocked.model_id})
     access = application_access(primary, frontend_di, control)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
-    other, second_key = await issue_application_key(frontend_client, auth_headers_company2, grant)
+    other, second_key = await seed_application_key(auth_headers_company2, grant)
     try:
         assert other.company_id != owner.company_id
         foreign = {"company_id": other.company_id, "user_id": other.created_by}
@@ -149,9 +149,9 @@ async def test_project_quota_and_protocol_are_bound_before_delivery(
     install_messages_provider(messages_provider, native_sends)
     shared = {**policy("byok"), "grants": {"test/opus": ["chat/completions"]}}
     private = {**shared, "project_id": "private", "grants": {"test/opus": ["messages"]}}
-    owner, first = await issue_application_key(frontend_client, auth_headers, shared)
-    _, rotated = await issue_application_key(frontend_client, auth_headers, shared)
-    _, separate = await issue_application_key(frontend_client, auth_headers, private)
+    owner, first = await seed_application_key(auth_headers, shared)
+    _, rotated = await seed_application_key(auth_headers, shared)
+    _, separate = await seed_application_key(auth_headers, private)
     with (
         emulator_server.serve(messages_provider) as messages_origin,
         emulator_server.serve(frontend_app, strip_prefix=True) as server,

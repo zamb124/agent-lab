@@ -1380,6 +1380,9 @@
     "empty": "Create an application key and choose which models and methods it can use."
   },
   "api_keys_page": {
+    "last_used": "Last used",
+    "unused": "Never used",
+    "load_failed": "Could not refresh the key list.",
     "hide": "Hide secret",
     "access": "Models and methods",
     "charged": "Charged",
@@ -1458,7 +1461,13 @@
     "more": "Show more",
     "search": "Model, provider or method",
     "no_matches": "No matches. Try a different search.",
-    "changed": "Catalog changed. Clear your selection and choose available methods.",
+    "changed": "Access has changed. Review these methods and select them again or remove them from the key.",
+    "hold": "Hold",
+    "pending_rate": "The RUB amount depends on the rate and plan at request time.",
+    "project_daily_limit_exceeded": "The remaining project budget cannot cover this hold.",
+    "project_byok_quota_exceeded": "No project requests left today.",
+    "no_project_limit": "No daily project limit set.",
+    "remove_changed": "Remove changed methods",
     "err_grants": "Select at least one method. You can add up to 256 models.",
     "retry": "Retry",
     "all": "All models"

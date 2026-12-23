@@ -8,6 +8,8 @@ Network-тест ходит в реальные API и печатает табл
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from core.ai.provider_error import AIProviderErrorClass
@@ -18,6 +20,7 @@ from tests.core.clients.live_llm_provider_helpers import (
     ProviderLiveProbe,
     format_provider_live_report,
     probe_all_openai_compat_providers,
+    probe_openai_compat_provider,
     provider_live_probe_is_hard_failure,
     provider_live_probe_is_revoked_key,
 )
@@ -156,10 +159,30 @@ def test_provider_live_probe_hard_failure_rules() -> None:
     assert provider_live_probe_is_revoked_key(revoked) is True
 
 
+async def test_provider_report_drains_siblings_and_preserves_errors() -> None:
+    completed: list[str] = []
+
+    async def probe(name: str) -> ProviderLiveProbe:
+        if name == LIVE_LLM_PROVIDERS[0]:
+            raise RuntimeError("no eligible model")
+        await asyncio.sleep(0)
+        completed.append(name)
+        return _probe(name, configured=True, catalog=LiveProbePhaseResult.OK, chat=LiveProbePhaseResult.OK)
+
+    with pytest.raises(ExceptionGroup) as caught:
+        _ = await probe_all_openai_compat_providers(probe)
+    assert sorted(completed) == sorted(LIVE_LLM_PROVIDERS[1:])
+    assert len(caught.value.exceptions) == 1
+    error = caught.value.exceptions[0]
+    assert isinstance(error, RuntimeError) and str(error) == "no eligible model"
+    assert error.__notes__ == [f"Provider: {LIVE_LLM_PROVIDERS[0]}"]
+    assert all(name in caught.value.message for name in completed)
+
+
 @pytest.mark.network
 @pytest.mark.timeout(600)
 async def test_live_all_openai_compat_providers_report(live_router_chat: LiveRouterChat) -> None:
-    probes = await probe_all_openai_compat_providers(live_router_chat)
+    probes = await probe_all_openai_compat_providers(lambda name: probe_openai_compat_provider(name, live_router_chat))
     assert tuple(probe.provider for probe in probes) == LIVE_LLM_PROVIDERS
 
     report = format_provider_live_report(probes)

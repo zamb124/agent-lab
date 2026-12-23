@@ -23,9 +23,10 @@ from apps.frontend.realtime.company_operations import (
     op_router_project_limits_update,
     op_router_project_models_list,
 )
+from core.ai.router_access import RouterProjectCatalog
 from core.billing.router import RouterProjectActivity, RouterProjectBudget, RouterProjectLimits
 from core.context import require_context
-from core.models.router_key import RouterProjectCatalog, RouterProjectId
+from core.models.router_key import RouterProjectId
 from core.pagination import OffsetPage
 
 router = APIRouter(prefix="/api/api-keys", tags=["api-keys"])

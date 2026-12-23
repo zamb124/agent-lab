@@ -238,7 +238,7 @@ export class FrontendApiKeysPage extends PlatformPage {
 
             .router-access { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
             .router-access summary { cursor: pointer; color: var(--text-primary); padding-block: var(--space-2); }
-            .router-access small { color: var(--text-secondary); }
+            .router-access small, .records-table td > small { display: block; color: var(--text-secondary); }
             .scopes-cell { display: flex; flex-wrap: wrap; gap: var(--space-1); }
             .scope-tag {
                 padding: 2px 8px;
@@ -293,7 +293,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             banner.querySelector<HTMLButtonElement>('.btn-primary')?.focus({ preventScroll: true });
         }
         this._visibleKey = key;
-        if (this.section === 'api-keys' && this._company.value && consumeMemoryEntry()) this.openModal(FrontendCreateApiKeyModal, { preset: 'memory' });
+        if (this.section === 'api-keys' && this._canAdmin.value && this._company.value && consumeMemoryEntry()) this.openModal(FrontendCreateApiKeyModal, { preset: 'memory' });
     }
 
     constructor() {
@@ -529,16 +529,20 @@ export class FrontendApiKeysPage extends PlatformPage {
                         ${k.scopes.map(s => html`<span class="scope-tag">${s}</span>`)}
                     </div>`}
                 </td>
-                <td data-label=${this.t('api_keys_page.col_created')}>${formatPlatformDate(k.created_at, this.platformLocale)}</td>
+                <td data-label=${this.t('api_keys_page.col_created')}>
+                    ${formatPlatformDate(k.created_at, this.platformLocale)}
+                    <small>${k.last_used ? this.t('api_keys_page.last_used') + ' · ' +
+                        formatPlatformDateTime(k.last_used, this.platformLocale) : this.t('api_keys_page.unused')}</small>
+                </td>
                 <td class="record-controls">
-                    <div class="record-actions">
+                    ${this._canAdmin.value ? html`<div class="record-actions">
                         <button class="btn btn-ghost" @click=${() => this._rename(k)}>
                             ${this.t('api_keys_page.edit_title')}
                         </button>
                         <button class="btn btn-ghost btn-danger" @click=${() => this._revoke(k)}>
                             ${this.t('api_keys_page.revoke')}
                         </button>
-                    </div>
+                    </div>` : nothing}
                 </td>
             </tr>
         `;
@@ -744,11 +748,11 @@ export class FrontendApiKeysPage extends PlatformPage {
                                 <span class="task">${[...new Set(methods.map(({ method }) => task(method)))].join(' · ')}</span>
                             </div>
                             <div class="methods">
-                                ${methods.map(({ method, context_length }) => html`<div class="method">
+                                ${methods.map(({ method, context_length, offer_id }) => html`<div class="method">
                                     ${context_length ? html`<small data-context=${context_length}>${this.t('router_console.context')} · ${context_length.toLocaleString(this.platformLocale)}</small>` : nothing}
                                     <platform-button variant="secondary" block data-method=${method}
                                         aria-label=${[this.t('router_console.create_' + preset), project, model, task(method), method].join(' · ')}
-                                        @click=${() => this.openModal(FrontendCreateApiKeyModal, { preset, route: { project, model, method } })}>
+                                        @click=${() => this.openModal(FrontendCreateApiKeyModal, { preset, route: { project, model, method, offer_id } })}>
                                         ${method}
                                     </platform-button>
                                 </div>`)}
@@ -921,13 +925,13 @@ export class FrontendApiKeysPage extends PlatformPage {
                     hint=${this.t('router_limits.admin')}></platform-empty-state>
             `;
         }
-        const lastSecret = this._keys.state.lastSecret;
+        const lastSecret = this._canAdmin.value ? this._keys.state.lastSecret : null;
         const secret = lastSecret && this._keys.items.some(item => item.key_id === lastSecret.key_id && (!router || item.router_policy))
             ? this._renderSecretBanner(lastSecret) : nothing;
         if (this.section === 'ai-router') return html`${this._routerHeader()}${secret}${this._overview()}`;
         if (this.section === 'ai-router-catalog') return html`${this._routerHeader()}${secret}${this._modelCatalog()}`;
         if (this.section === 'ai-router-projects') return html`${this._routerHeader()}${secret}${this._projectList()}`;
-        const keys = router ? this._keys.items.filter(item => item.router_policy) : this._keys.items;
+        const keys = this._keys.items.filter(item => item.router_policy ? this._canAdmin.value : !router);
         const loading = this._keys.loading;
         const query = this._keyQuery.trim().toLowerCase();
         const list = query ? keys.filter(key => [key.name, key.key_id, key.router_policy?.project_id]
@@ -937,11 +941,15 @@ export class FrontendApiKeysPage extends PlatformPage {
                 title=${this.t('api_keys_page.title')}
                 subtitle=${this.t('api_keys_page.subtitle')}
             >
-                <platform-button slot="actions" icon="plus"
+                ${this._canAdmin.value ? html`<platform-button slot="actions" icon="plus"
                     aria-label=${this.t('api_keys_page.create')}
-                    variant="primary" @click=${this._create}></platform-button>
+                    variant="primary" @click=${this._create}></platform-button>` : nothing}
             </page-header>`}
-            ${secret === nothing ? this._renderInfoBanner() : secret}
+            ${secret === nothing && this._canAdmin.value ? this._renderInfoBanner() : secret}
+            ${this._keys.error ? html`<div role="alert">
+                ${this.t('api_keys_page.load_failed')}
+                <platform-button variant="ghost" @click=${() => this._keys.load()}>${this.t('api_key_modal.retry')}</platform-button>
+            </div>` : nothing}
             ${keys.length ? html`<platform-field type="string" mode="edit" input-type="search" data-field="key-search"
                 .placeholder=${this.t('router_console.find_key')} .value=${this._keyQuery}
                 @change=${(event: CustomEvent<{value: string}>) => { this._keyQuery = event.detail.value; }}></platform-field>`
@@ -952,7 +960,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             ${loading && keys.length === 0
                 ? html`<platform-empty-state loading></platform-empty-state>`
                 : list.length === 0
-                    ? query ? nothing : this._renderEmpty()
+                    ? query || this._keys.error ? nothing : this._renderEmpty()
                     : html`
                         <table class="records-table">
                             <thead><tr>

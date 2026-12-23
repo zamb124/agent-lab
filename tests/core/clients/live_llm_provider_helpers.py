@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx2
 import pytest
 from a2a.helpers.proto_helpers import get_message_text
+from pydantic import TypeAdapter
 
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
@@ -61,6 +62,7 @@ from tests.fixtures.llm_runtime import (
     provider_probe_model,
 )
 from tests.fixtures.messages import text_message
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
 EXPECTED_CHAT_MARKER = "PONG42"
 SMOKE_MAX_TOKENS = 32
@@ -180,6 +182,30 @@ async def live_catalog[T](provider: str, load: Callable[[str], Awaitable[T]]) ->
 
 
 type LiveCatalog = Callable[[str], Awaitable[list[AIModelRecord]]]
+
+
+@dataclass(frozen=True, slots=True)
+class _CatalogSkip:
+    reason: str
+
+
+_CATALOG = TypeAdapter(list[AIModelRecord] | _CatalogSkip)
+
+
+async def shared_live_catalog(provider: str, setup: SharedSetup, load: LiveCatalog) -> list[AIModelRecord]:
+    """Share the provider's explicit skip with every reader. A failed fetch still fails setup."""
+    async def publish() -> str:
+        try:
+            records = await live_catalog(provider, load)
+        except pytest.skip.Exception as exc:
+            return _CATALOG.dump_json(_CatalogSkip(str(exc))).decode()
+        return _CATALOG.dump_json(records).decode()
+
+    snapshot = await setup.catalog(SharedFixture.discover_live_catalog, publish, provider=provider)
+    outcome = _CATALOG.validate_json(snapshot, strict=True)
+    if isinstance(outcome, _CatalogSkip):
+        pytest.skip(outcome.reason)
+    return outcome
 
 
 def configured_smoke_model(provider: str) -> str | None:
@@ -677,8 +703,21 @@ async def probe_openai_compat_provider(provider: str, live_router_chat: LiveRout
     )
 
 
-async def probe_all_openai_compat_providers(live_router_chat: LiveRouterChat) -> tuple[ProviderLiveProbe, ...]:
-    probes = await asyncio.gather(
-        *[probe_openai_compat_provider(provider, live_router_chat) for provider in LIVE_LLM_PROVIDERS]
-    )
+async def probe_all_openai_compat_providers(
+    probe: Callable[[str], Awaitable[ProviderLiveProbe]],
+) -> tuple[ProviderLiveProbe, ...]:
+    """Drain all requests before the Router fixture exits, retaining every unexpected exception."""
+    outcomes = await asyncio.gather(*(probe(name) for name in LIVE_LLM_PROVIDERS), return_exceptions=True)
+    probes: list[ProviderLiveProbe] = []
+    errors: list[Exception] = []
+    for name, outcome in zip(LIVE_LLM_PROVIDERS, outcomes, strict=True):
+        if isinstance(outcome, Exception):
+            outcome.add_note(f"Provider: {name}")
+            errors.append(outcome)
+        elif isinstance(outcome, BaseException):
+            raise outcome
+        else:
+            probes.append(outcome)
+    if errors:
+        raise ExceptionGroup(format_provider_live_report(probes), errors)
     return tuple(probes)

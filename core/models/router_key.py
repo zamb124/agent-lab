@@ -33,6 +33,10 @@ type ModelName = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[
 
 
 type RouterProjectId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
+type RouterProjectCheck = Literal[
+    "within_limit", "pending_rate", "project_byok_quota_exceeded", "project_daily_limit_exceeded",
+]
+type RouterOfferId = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 type RouterDailyLimit = Annotated[Decimal, Field(gt=0, allow_inf_nan=False, max_digits=18, decimal_places=8)]
 
 
@@ -48,20 +52,16 @@ class RouterImageParameter(StrictBaseModel):
 class RouterProjectMethod(StrictBaseModel):
     """Admin preview. Public invocation keys never receive connection identifiers."""
 
+    offer_id: RouterOfferId
+    project_check: RouterProjectCheck
+    maximum_token_rub: Decimal | None
+    maximum_usd: Decimal | None
     method: RouterMethod
     context_length: int | None = Field(default=None, gt=0)
     provider_label: Annotated[str, Field(min_length=1, max_length=255)]
     byok_task: Annotated[str, Field(min_length=1, max_length=64)] | None = None
     image_parameters: dict[str, RouterImageParameter] | None = None
     provider: Annotated[str, Field(min_length=1, max_length=255)]
-
-
-class RouterProjectCatalog(StrictBaseModel):
-    """One model alias may use different connections for different methods."""
-
-    project_id: RouterProjectId
-    byok: dict[str, list[RouterProjectMethod]]
-    managed: dict[str, list[RouterProjectMethod]]
 
 
 class RouterKeyPolicy(StrictBaseModel):

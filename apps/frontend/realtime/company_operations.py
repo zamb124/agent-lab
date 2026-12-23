@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from uuid import UUID
 
+from oxyde import atomic
 from pydantic import Field
 
 from apps.frontend.di import Di
@@ -21,6 +22,7 @@ from apps.frontend.models import (
     TeamMemberRoleUpdateResponse,
     TeamMemberUpdate,
 )
+from core.ai.router_access import RouterProjectCatalog
 from core.billing.router import (
     RouterDailyBudget,
     RouterProjectActivity,
@@ -28,7 +30,7 @@ from core.billing.router import (
     RouterProjectLimits,
 )
 from core.context import require_active_company
-from core.errors.boundary import PlatformNotFoundError
+from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.identity.company_membership import (
     remove_company_membership,
     set_company_member_roles,
@@ -37,7 +39,7 @@ from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, User
-from core.models.router_key import ROUTER_SCOPE, RouterProjectCatalog, RouterProjectId
+from core.models.router_key import ROUTER_SCOPE, RouterProjectId
 from core.models.router_project_limit import RouterProjectLimit
 from core.pagination import OffsetPage, decode_cursor
 from core.request_scope import require_company, require_company_admin
@@ -312,10 +314,22 @@ async def op_api_keys_create(
                 ValueError(f"invalid scope: {key_scope}. allowed: {', '.join(sorted(API_KEY_SCOPES))}")
             )
     try:
-        record, secret = await ApiKeyRecord.issue(
-            company_id=scope.company_id, name=payload.name, scopes=payload.scopes, created_by=user.user_id,
-            router_policy=payload.router_policy,
-        )
+        async with atomic(using="shared"):
+            if payload.router_policy is not None:
+                if not payload.router_offers:
+                    raise_invalid(ValueError("Select the current Router offers"))
+                access = di.router_http.access
+                company = await Company.for_billing(scope.company_id)
+                if access is None or not await access.matches_offers(
+                    company, scope.user_id, payload.router_policy, payload.router_offers,
+                ):
+                    raise PlatformConflictError("Review the current project catalog", error_code="router_catalog_changed")
+            elif payload.router_offers is not None:
+                raise_invalid(ValueError("Unexpected Router offers"))
+            record, secret = await ApiKeyRecord.issue(
+                company_id=scope.company_id, name=payload.name, scopes=payload.scopes, created_by=user.user_id,
+                router_policy=payload.router_policy,
+            )
     except ValueError as exc:
         raise_invalid(exc)
     logger.info("api_keys.created", key_id=record.key_id, company_id=scope.company_id)

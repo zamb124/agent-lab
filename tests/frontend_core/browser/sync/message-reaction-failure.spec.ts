@@ -5,10 +5,9 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { setViewport } from '@web/test-runner-commands';
 import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
 import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
@@ -19,7 +18,7 @@ import {
     messagesTranscribeCallOp,
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
+import { seedSyncTranslations, shot } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
 import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -49,21 +48,6 @@ const MESSAGE = {
 };
 
 const realRequest = platformWs.request;
-
-function seedSyncTranslations() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, sync: syncEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'sync' },
-        { source: 'system' },
-    );
-}
 
 describe('sync message reaction failure', () => {
     beforeEach(async () => {
@@ -114,27 +98,13 @@ describe('sync message reaction failure', () => {
             return status !== null && (status.textContent ?? '').includes('Saving reaction…');
         });
         expect(chip.textContent).to.include('1');
-        const pendingBox = stage.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: SHOT_PENDING,
-            x: pendingBox.x,
-            y: pendingBox.y,
-            width: pendingBox.width,
-            height: pendingBox.height,
-        });
+        await shot(stage, SHOT_PENDING);
         await waitUntil(() => {
             const alert = q(root, '[role="alert"]');
             return alert !== null && (alert.textContent ?? '').includes('Could not save reaction: reaction rejected');
         });
         expect(chip.textContent).to.include('1');
         expect(q(root, '[role="status"]')).to.equal(null);
-        const failedBox = stage.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: SHOT_FAILED,
-            x: failedBox.x,
-            y: failedBox.y,
-            width: failedBox.width,
-            height: failedBox.height,
-        });
+        await shot(stage, SHOT_FAILED);
     });
 });

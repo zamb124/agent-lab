@@ -433,11 +433,14 @@ class BillingService:
         project = budgets.get(operation.project_id)
         if project is None:
             return
-        if operation.cost_origin == COST_ORIGIN_COMPANY:
-            if project.byok_remaining == 0:
-                raise RouterProjectQuotaExceeded
-        elif project.managed.remaining_rub is not None and operation.held_rub > project.managed.remaining_rub:
-            raise BillingBalanceBlockedError("project_daily_limit_exceeded")
+        origin = operation.cost_origin
+        if origin not in ("company", "platform"):
+            raise ValueError("Invalid Router cost origin")
+        check = project.check(origin, operation.held_rub)
+        if check == "project_byok_quota_exceeded":
+            raise RouterProjectQuotaExceeded
+        if check == "project_daily_limit_exceeded":
+            raise BillingBalanceBlockedError(check)
 
     async def admit_router_operation[T](
         self, company_id: str, authorize: Callable[[Company], tuple[RouterAdmission, T]], *,

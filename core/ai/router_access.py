@@ -1,6 +1,7 @@
 """Application key boundary. A key can only narrow an already authorized project route."""
 
 import hashlib
+import hmac
 import json
 from collections.abc import Iterator, Sequence
 from time import monotonic_ns
@@ -32,7 +33,7 @@ from core.ai.router_routes import (
 )
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
-from core.billing.router import RouterAdmission, RouterBinding
+from core.billing.router import RouterAdmission, RouterBinding, RouterProjectBudget
 from core.config import LLMConfig, ProxyConfig
 from core.config.llm_openai_compat import (
     provider_smoke_model,
@@ -40,6 +41,7 @@ from core.config.llm_openai_compat import (
 )
 from core.http.router_egress import NetworkPath, router_proxy_urls
 from core.models.api_key import ApiKeyRecord
+from core.models.base import StrictBaseModel
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User, UserStatus
 from core.models.router_key import (
     ROUTER_METHOD_CAPABILITIES,
@@ -47,7 +49,7 @@ from core.models.router_key import (
     RouterImageParameter,
     RouterKeyPolicy,
     RouterMethod,
-    RouterProjectCatalog,
+    RouterProjectId,
     RouterProjectMethod,
 )
 from core.models.router_operation import RouterOperation
@@ -55,6 +57,15 @@ from core.types import JsonObject
 from core.utils.time import utcnow
 
 _IMAGE_METHODS = {"images/generations": "image_parameters", "images/edits": "image_edit_parameters"}
+
+
+class RouterProjectCatalog(StrictBaseModel):
+    """One model alias may use different connections for different methods."""
+
+    project_id: RouterProjectId
+    budget: RouterProjectBudget
+    byok: dict[str, list[RouterProjectMethod]]
+    managed: dict[str, list[RouterProjectMethod]]
 
 
 class InvalidRouterKey(Exception):
@@ -244,19 +255,48 @@ class RouterApplicationAccess:
 
     def _preview(
         self, scope: RouteScope, providers: CompanyAIProviders, catalog: dict[str, CatalogEntry],
+        *, budget: RouterProjectBudget, models: Sequence[str] | None = None,
     ) -> dict[str, list[RouterProjectMethod]]:
         offers: dict[str, list[RouterProjectMethod]] = {}
-        for connection, method in self._catalog_entries(self._available(scope, providers), catalog):
+        for connection, method in self._catalog_entries(self._available(scope, providers, models=models), catalog):
             target = connection.target
             params = self._image_parameters(target, method, catalog)
+            context = self._context_length(target, method, catalog)
+            label = connection.provider_label or provider_display_name(target.provider)
+            # A version of this offer only. Reordering a page or publishing another
+            # method must not invalidate an administrator's unrelated selections.
+            terms = json.dumps([
+                "router-offer-v1", scope, budget.revision, target.model_id, method, connection.revision, label,
+                str(target.maximum_usd), str(target.maximum_token_rub), context, params,
+            ], sort_keys=True, separators=(",", ":")).encode()
+            offer_id = hmac.digest(self.deployment.service_token.get_secret_value().encode(), terms, "sha256").hex()
             offers.setdefault(target.model_id, []).append(RouterProjectMethod(
-                method=method, provider=target.provider, byok_task=target.byok_task,
-                context_length=self._context_length(target, method, catalog),
-                provider_label=connection.provider_label or provider_display_name(target.provider),
+                project_check=budget.check(target.cost_origin, target.maximum_token_rub),
+                maximum_token_rub=target.maximum_token_rub, maximum_usd=target.maximum_usd,
+                offer_id=offer_id, method=method, provider=target.provider, byok_task=target.byok_task,
+                context_length=context, provider_label=label,
                 image_parameters={name: RouterImageParameter.model_validate(rule) for name, rule in params.items()}
                 if params else None,
             ))
         return offers
+
+    async def matches_offers(
+        self, company: Company, user_id: str, policy: RouterKeyPolicy, confirmed: list[str],
+    ) -> bool:
+        """Compare the exact grant set before issuance. Never admit, reserve or dispatch."""
+        if self.deployment.draining or company.status != "active":
+            return False
+        count = sum(map(len, policy.grants.values()))
+        if len(confirmed) != count or len(set(confirmed)) != count:
+            return False
+        scope = (company.company_id, user_id, policy.project_id, policy.cost_origin)
+        models = list(policy.grants)
+        entries = await self._project_entries(self.deployment.for_scope(scope, models))
+        providers = CompanyAIProviders.from_metadata(company.metadata) if policy.billing_mode == "byok" else CompanyAIProviders()
+        budgets = await self.control.billing.router_project_budgets(company.company_id, [policy.project_id], at=utcnow())
+        offers = self._preview(scope, providers, entries, budget=budgets[policy.project_id], models=models)
+        current = {offer.offer_id for model, group in offers.items() for offer in group if policy.allows(model, offer.method)}
+        return current == set(confirmed)
 
     async def project_catalogs(
         self, company: Company, user_id: str, *, offset: int, limit: int,
@@ -273,12 +313,14 @@ class RouterApplicationAccess:
             for payer in ("company", "platform")
             for target in self.deployment.for_scope((company.company_id, user_id, project, payer))
         )
+        budgets = await self.control.billing.router_project_budgets(company.company_id, visible, at=utcnow())
         for project in visible:
+            budget = budgets[project]
             scope = (company.company_id, user_id, project)
             page.append(RouterProjectCatalog(
-                project_id=project,
-                byok=self._preview((*scope, "company"), providers, catalog),
-                managed=self._preview((*scope, "platform"), providers, catalog),
+                project_id=project, budget=budget,
+                byok=self._preview((*scope, "company"), providers, catalog, budget=budget),
+                managed=self._preview((*scope, "platform"), providers, catalog, budget=budget),
             ))
         return page, len(projects)
 

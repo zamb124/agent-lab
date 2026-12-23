@@ -98,6 +98,7 @@ export interface ApiKeyCreate {
      */
     "scopes": string[];
     "router_policy"?: RouterKeyPolicy | null | undefined;
+    "router_offers"?: RouterOfferId[] | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2118,6 +2119,8 @@ export type RouterMethod = typeof RouterMethodValues[number];
 
 export const RouterMethodGroups = { "chat/completions": "llm_chat", "responses": "llm_chat", "messages": "llm_chat", "generateContent": "llm_chat", "streamGenerateContent": "llm_chat", "embeddings": "embedding", "rerank": "rerank", "images/generations": "image_gen", "images/edits": "image_edit", "audio/speech": "voice_tts", "audio/transcriptions": "voice_stt" } as const;
 
+export type RouterOfferId = string;
+
 /**
  * RouterProjectActivity
  */
@@ -2149,10 +2152,13 @@ export interface RouterProjectBudget {
  */
 export interface RouterProjectCatalog {
     "project_id": RouterProjectId;
+    "budget": RouterProjectBudget;
     "byok": Record<string, RouterProjectMethod[]>;
     "managed": Record<string, RouterProjectMethod[]>;
     [key: string]: unknown;
 }
+
+export type RouterProjectCheck = "within_limit" | "pending_rate" | "project_byok_quota_exceeded" | "project_daily_limit_exceeded";
 
 export type RouterProjectId = string;
 
@@ -2171,6 +2177,10 @@ export interface RouterProjectLimits {
  * Admin preview. Public invocation keys never receive connection identifiers.
  */
 export interface RouterProjectMethod {
+    "offer_id": RouterOfferId;
+    "project_check": RouterProjectCheck;
+    "maximum_token_rub": number | string | null;
+    "maximum_usd": number | string | null;
     "method": RouterMethod;
     "context_length"?: number | null | undefined;
     "provider_label": string;

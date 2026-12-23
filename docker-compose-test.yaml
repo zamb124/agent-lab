@@ -421,7 +421,10 @@ services:
   grafana-test:
     image: grafana/grafana:13.3.0
     container_name: agentlab_grafana_test
+    # Provision from source on every cold start. Keep SQLite fsync off Docker Desktop's disk.
+    shm_size: 128m
     environment:
+      GF_DATABASE_PATH: /dev/shm/grafana.db
       GF_SERVER_ROOT_URL: "http://localhost:3010"
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin

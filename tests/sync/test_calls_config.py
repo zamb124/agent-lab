@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import pytest
+from aiohttp import ClientTimeout
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from livekit.api import LiveKitAPI
 from livekit.api.twirp_client import TwirpError, TwirpErrorCode
 from livekit.protocol.egress import (
     EgressInfo,
@@ -14,7 +18,6 @@ from livekit.protocol.egress import (
     StopEgressRequest,
 )
 
-from apps.flows.di import FlowsDi
 from apps.sync.di import SyncDi
 from apps.sync.models.call import SyncCall
 from apps.sync.models.meetings import SyncCallRecording
@@ -22,6 +25,7 @@ from apps.sync.services.livekit_client import livekit_client, livekit_public_url
 from apps.sync.services.recording_service import stop_and_finalize_recording
 from core.config.models import CallsConfig
 from core.di.kit import check_di
+from tests.fixtures.billing import make_test_billing_service
 from tests.fixtures.emulators import EmulatorServer
 
 
@@ -71,8 +75,8 @@ def test_livekit_public_url_public_wins_and_blank_public_uses_internal() -> None
     )
 
 
-def test_livekit_client_rejects_blank_credentials(di: FlowsDi) -> None:
-    billing = di.billing_service
+def test_livekit_client_rejects_blank_credentials() -> None:
+    billing = make_test_billing_service()
     with pytest.raises(ValueError, match="calls.livekit_url must be configured"):
         _ = livekit_client(
             CallsConfig(livekit_url="  ", livekit_api_key="key", livekit_api_secret="secret"),
@@ -93,8 +97,8 @@ def test_livekit_client_rejects_blank_credentials(di: FlowsDi) -> None:
 
 
 @pytest.mark.asyncio
-async def test_stop_recording_rejects_missing_job_and_non_positive_duration(di: FlowsDi) -> None:
-    billing = di.billing_service
+async def test_stop_recording_rejects_missing_job_and_non_positive_duration() -> None:
+    billing = make_test_billing_service()
     call = SyncCall(
         call_id="call_duration",
         company_id="company_duration",
@@ -154,6 +158,7 @@ async def test_stop_recording_rejects_missing_job_and_non_positive_duration(di: 
         )
 
 
+@pytest.mark.parametrize("transport_timeout", [False, True], ids=["deadline", "disconnect"])
 @pytest.mark.parametrize(
     ("job", "room", "status", "accepted"),
     [
@@ -161,12 +166,14 @@ async def test_stop_recording_rejects_missing_job_and_non_positive_duration(di: 
         ("record", "call", EgressStatus.EGRESS_ENDING, True),
         ("record", "call", EgressStatus.EGRESS_ACTIVE, False),
         ("record", "call", EgressStatus.EGRESS_FAILED, False),
+        ("record", "call", EgressStatus.EGRESS_ABORTED, False),
         ("another", "call", EgressStatus.EGRESS_COMPLETE, False),
         ("record", "another", EgressStatus.EGRESS_COMPLETE, False),
     ],
 )
 async def test_stop_timeout_requires_livekit_confirmation(
-    di: FlowsDi, emulator_server: EmulatorServer, job: str, room: str, status: EgressStatus, accepted: bool,
+    emulator_server: EmulatorServer, job: str, room: str, status: EgressStatus, accepted: bool,
+    transport_timeout: bool,
 ) -> None:
     app = FastAPI()
     requests: list[str] = []
@@ -174,6 +181,10 @@ async def test_stop_timeout_requires_livekit_confirmation(
     @app.post("/twirp/livekit.Egress/StopEgress")
     async def stop(request: Request) -> Response:
         requests.append(StopEgressRequest.FromString(await request.body()).egress_id)
+        if transport_timeout:
+            # Consume the command but withhold the reply until the client times out.
+            assert (await request.receive())["type"] == "http.disconnect"
+            return Response(status_code=204)
         return JSONResponse({"code": "deadline_exceeded", "msg": "request timed out"}, status_code=408)
 
     @app.post("/twirp/livekit.Egress/ListEgress")
@@ -183,15 +194,23 @@ async def test_stop_timeout_requires_livekit_confirmation(
         return Response(ListEgressResponse(items=[info]).SerializeToString(), media_type="application/protobuf")
 
     with emulator_server.serve(app) as origin:
-        client = livekit_client(
-            CallsConfig(livekit_url=origin, livekit_api_key="test", livekit_api_secret="x" * 32),
-            di.billing_service,
-        )
-        result = client.stop_egress(egress_id="record", room_name="call", company_id="system", user_id="owner")
-        if accepted:
-            assert (await result).status == status
-        else:
-            with pytest.raises(TwirpError) as failure:
-                _ = await result
-            assert failure.value.code == TwirpErrorCode.DEADLINE_EXCEEDED
+        config = CallsConfig(livekit_url=origin, livekit_api_key="test", livekit_api_secret="x" * 32)
+        client = livekit_client(config, make_test_billing_service())
+        session = LiveKitAPI(
+            origin, config.livekit_api_key, config.livekit_api_secret, timeout=ClientTimeout(total=0.5),
+        ) if transport_timeout else nullcontext()
+        async with session as api:
+            result = client.stop_egress(
+                egress_id="record", room_name="call", company_id="system", user_id="owner",
+                api=api,
+            )
+            if accepted:
+                assert (await result).status == status
+            elif transport_timeout:
+                with pytest.raises(TimeoutError):
+                    _ = await result
+            else:
+                with pytest.raises(TwirpError) as failure:
+                    _ = await result
+                assert failure.value.code == TwirpErrorCode.DEADLINE_EXCEEDED
     assert requests == ["record", "call"]

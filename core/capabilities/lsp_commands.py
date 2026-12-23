@@ -35,7 +35,7 @@ def python_lsp_interpreter(root: Path | None = None) -> Path:
     def install() -> None:
         uv_cache = subprocess.check_output(["uv", "cache", "dir"], text=True).strip()
         _ = subprocess.run(
-            ["uv", "sync", "--locked", "--only-group", "python-lsp", "--python", sys.executable],
+            ["uv", "sync", "--locked", "--only-group", "python-lsp", "--link-mode", "copy", "--python", sys.executable],
             cwd=project,
             env=sandbox_process_env(
                 cache.parent,

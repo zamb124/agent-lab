@@ -17,7 +17,7 @@ import {
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
 import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
-import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
+import { seedSyncTranslations } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
 import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -31,21 +31,6 @@ const FACTORIES = [
     messagesTranscribeCallOp,
     callAcceptOp,
 ];
-
-function seedSyncTranslations() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, sync: syncEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'sync' },
-        { source: 'system' },
-    );
-}
 
 function guestSpeechMessage() {
     return {
