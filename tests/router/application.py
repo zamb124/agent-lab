@@ -1,5 +1,6 @@
 """Console-backed Router test setup."""
 from datetime import timedelta
+from uuid import uuid4
 
 from httpx2 import AsyncClient
 from pydantic import SecretStr
@@ -58,5 +59,5 @@ async def seed_application_key(
     async with owner.context():
         return await ApiKeyRecord.issue(
             company_id=owner.company_id, created_by=owner.user_id, name=name, scopes=[ROUTER_SCOPE],
-            router_policy=RouterKeyPolicy.model_validate(grant),
+            router_policy=RouterKeyPolicy.model_validate(grant), router_issuance_id=uuid4(),
         )

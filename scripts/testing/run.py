@@ -8,7 +8,7 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from time import monotonic
@@ -62,6 +62,7 @@ from scripts.testing.stack import (
 from scripts.testing.stack_lock import STACK_LOCK_FD, stack_lease
 from tests.timing.measure import append_jsonl
 
+FUNCTIONAL_BUDGET_SECONDS = 300
 _PYTHON = (sys.executable, "-m")
 _MAKE = ("make", "--no-print-directory")
 _STACK = (*_PYTHON, "scripts.testing.stack")
@@ -74,6 +75,7 @@ class Run:
         self.started = monotonic()
         self.functional: set[str] = functional_steps() if not only else set()
         self.functional_seconds: float | None = None
+        self.functional_overrun: dict[str, object] | None = None
         self.ready_at: float | None = None
         self.completed_at: float | None = None
         self.only = only
@@ -195,6 +197,26 @@ class Run:
                 print(f"Функциональные тесты и UI · {self.functional_seconds:.2f} с после готовности стека", flush=True)
         self._summary(now)
 
+    def report_functional_overrun(self) -> None:
+        """Snapshot the critical path even when no subprocess finishes for minutes."""
+        if self.ready_at is None or self.functional_seconds is not None or self.functional_overrun is not None:
+            return
+        now = monotonic()
+        running = {name: round(now - self.starts[name], 2) for name in sorted(self.functional & self.starts.keys())}
+        self.functional_overrun = {
+            "after_stack_seconds": round(now - self.ready_at, 2),
+            "running_seconds": running,
+            "not_started": sorted(self.functional - self.status.keys()),
+            **self.native_activity(now),
+        }
+        self._summary(now)
+        print(
+            f"Бюджет {FUNCTIONAL_BUDGET_SECONDS} с исчерпан · выполняются {', '.join(running)}"
+            + f" · заняли слот {', '.join(sorted(self.native_owners)) or '—'}"
+            + f" · ждут {', '.join(self.native_waiting) or '—'}",
+            flush=True,
+        )
+
     def observe_stack_owner(self, pid: int) -> None:
         if not self.stack_owners or self.stack_owners[-1] != pid:
             self.stack_owners.append(pid)
@@ -219,7 +241,8 @@ class Run:
             "after_stack_seconds": None if active is None else round(active, 3),
             "functional_seconds": None if self.functional_seconds is None else round(self.functional_seconds, 3),
             "functional_passed": functional_passed,
-            "within_300s_functional": functional_passed and self.functional_seconds is not None and self.functional_seconds <= 300,
+            "within_300s_functional": functional_passed and self.functional_seconds is not None and self.functional_seconds <= FUNCTIONAL_BUDGET_SECONDS,
+            "functional_overrun": self.functional_overrun,
             "taskiq": self.taskiq.peaks if "cleanup" in self.status else {},
             "steps": self.status,
             "seconds": self.durations,
@@ -370,15 +393,19 @@ class Run:
             await asyncio.sleep(0.1)
         return self.status.get("stack") == "OK"
 
+    def native_activity(self, now: float) -> dict[str, object]:
+        return {
+            "owners": sorted(self.native_owners),
+            "waiting": {job: round(now - start, 3) for job, start in self.native_waiting.items()},
+        }
+
     @asynccontextmanager
-    async def native_slot(self, name: str) -> AsyncIterator[None]:
+    async def native_slot(self, name: str) -> AsyncGenerator[None]:
         """Track each handoff, including cancelled waiters and changes of owner."""
         def snapshot() -> None:
             now = monotonic()
             append_jsonl(self.root / "native-slots.jsonl", {
-                "elapsed": round(now - self.started, 3),
-                "owners": sorted(self.native_owners),
-                "waiting": {job: round(now - start, 3) for job, start in self.native_waiting.items()},
+                "elapsed": round(now - self.started, 3), **self.native_activity(now),
             })
 
         self.native_waiting[name] = monotonic()
@@ -735,6 +762,8 @@ class Run:
                 return
             _ = monitors.enter_context(record_taskiq(self.root / "taskiq.jsonl", StackManifest.load().processes, self.taskiq))
             if not self.only:
+                budget = asyncio.get_running_loop().call_later(FUNCTIONAL_BUDGET_SECONDS, self.report_functional_overrun)
+                _ = monitors.callback(budget.cancel)
                 _ = jobs.create_task(self.worktracker_load(fd))
 
         if not self.only:

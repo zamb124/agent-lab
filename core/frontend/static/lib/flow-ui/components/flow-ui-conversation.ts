@@ -29,6 +29,7 @@ import { markdownToHtml } from '../../utils/markdown.js';
 import { catalogChoice, flowUIText, hitlComposerSendLabel } from '../utils/text.js';
 import { conversationStyles } from './flow-ui-conversation.styles.js';
 import './flow-ui-model-picker.js';
+import './flow-ui-task-controls.js';
 
 const FIRST_COMPOSER = 'linnex.composer';
 
@@ -608,7 +609,8 @@ export class FlowUIConversation extends LitElement {
         const locale = this._locale;
         const turnActive = !editing && host.store.turnActive;
         const streaming = !editing && host.store.streaming;
-        const canStop = !editing && (host.store.taskRunning || host.store.executingDevice) && this.settings.allow_cancel !== false && host.capabilities.cancel === true && host.hitlMode === null;
+        const canStop = !editing && !host.effectiveReadonly && host.store.taskWorking && this.settings.allow_cancel !== false
+            && host.capabilities.cancel === true && host.hitlMode === null;
         const sendLabel = hitlComposerSendLabel(locale, host.hitlMode) ?? flowUIText(locale, 'composer_send');
         const placeholderLabel = this._label(this.settings.placeholder);
         const placeholder = waitingOperator
@@ -680,8 +682,8 @@ export class FlowUIConversation extends LitElement {
                 ${showModels ? this._modelPicker(host, turnActive || streaming) : ''}
                 <span class="spacer"></span>
                 ${canStop
-                    ? html`<button type="button" class="icon-btn stop" ?disabled=${host.store.cancelling} aria-label=${flowUIText(locale, 'composer_stop')} title=${flowUIText(locale, 'composer_stop')}
-                        @click=${() => host.requestTaskCancellation()}>${flowUIGlyph('square', 12, host.platformUiOrigin)}</button>`
+                    ? html`<flow-ui-task-controls composer active can-cancel locale=${locale} .cancelling=${host.store.cancelling}
+                        @task-cancel=${() => host.requestTaskCancellation()}></flow-ui-task-controls>`
                     : html`<button type="button" class="icon-btn send" ?disabled=${!this._canSend} aria-label=${sendLabel} title=${sendLabel}
                         ?data-complete=${host.hitlMode === 'single_reply'} @click=${() => this._send()}>
                         ${host.hitlMode === 'single_reply' ? sendLabel : flowUIGlyph('send', 18, host.platformUiOrigin)}</button>`}

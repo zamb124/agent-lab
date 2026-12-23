@@ -15,9 +15,9 @@ import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
 import { type RouterKeyPolicy, type RouterMethod, type RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
 import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
-import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
+import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
 import { PROVIDER_SETTINGS_PATH } from '@platform/lib/components/llm/model-choice.js';
-import { routerOfferSearch, validDailyAmount } from '../_helpers/router-key.js';
+import { MAX_ROUTER_MODELS, routerOfferSearch, routerOfferTerms, validDailyAmount } from '../_helpers/router-key.js';
 
 type SelectedOffer = { model: string; method: RouterMethod; offer_id: string };
 type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
@@ -38,7 +38,15 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .router-form { display: grid; gap: var(--space-3); overflow-wrap: anywhere; }
+            .router-form { display: grid; gap: var(--space-3); overflow-wrap: anywhere; container-type: inline-size; }
+            .policy, .picker, .review { display: grid; min-width: 0; gap: var(--space-3); align-content: start; }
+            .review { align-self: start; border: 1px solid var(--glass-border-medium); border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--accent) 4%, transparent); padding: var(--space-4); }
+            .review .form-hint { margin: 0; line-height: 1.45; }
+            .review strong { font-size: var(--text-sm); }
+            @container (min-width: 42rem) {
+                .policy { grid-template-columns: minmax(0, 1fr) 16rem; gap: var(--space-5); }
+            }
             .key-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
             .key-terms > * { min-width: 0; margin-block: 0; }
             .access { display: grid; gap: var(--space-2); min-width: 0; }
@@ -108,9 +116,11 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         this._limit = '';
         this._days = '30';
         this._scopes = new Set();
-        this.size = 'lg';
         this._keys = this.useResource('frontend/api_keys');
     }
+    // Keep both fields stable if the server commits before the transport times out.
+    private readonly _issuanceId = crypto.randomUUID();
+    private _expiresAt: RouterKeyPolicy['expires_at'] | undefined;
     private _keys: ResourceController;
     private readonly _catalog = this.useResource('frontend/router_project_models');
 
@@ -133,6 +143,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         super.willUpdate(changed);
         // Portal attachment can reconnect the element during the initial update.
         if (!this.hasUpdated) this._applyPreset();
+        this.size = this._mode === 'platform' ? 'lg' : 'xl';
         this.title = this.t('api_key_modal.header_create');
         if (this.preset && this.preset !== 'memory') this.title += ' · ' + this.t('router_console.' + this.preset);
         const errors = this.validateForm();
@@ -188,7 +199,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         if (!this._projectChoices().includes(this._project)) {
             errors.project = this.t('api_key_modal.err_project');
         }
-        if (!this._selection.length || Object.keys(this._grants).length > 256) {
+        if (!this._selection.length || Object.keys(this._grants).length > MAX_ROUTER_MODELS) {
             errors.grants = this.t('api_key_modal.err_grants');
         } else if (this._outdated().length) {
             errors.grants = this.t('api_key_modal.changed');
@@ -207,11 +218,12 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             const policy: RouterKeyPolicy = {
                 billing_mode: this._mode, project_id: this._project,
                 grants: this._grants,
-                expires_at: utcFromMilliseconds(Date.now() + Number(this._days) * 86_400_000),
+                expires_at: this._expiresAt ??= utcFromMilliseconds(Date.now() + Number(this._days) * 86_400_000),
                 ...(this._mode === 'managed' && this._limit ? { daily_limit_rub: this._limit.replace(',', '.') } : {}),
             };
             const result = await this._keys.createAndWait({
                 name, scopes: ['router:invoke'], router_policy: policy,
+                router_issuance_id: this._issuanceId,
                 router_offers: this._selection.map(item => item.offer_id),
             });
             if (result === null) {
@@ -295,7 +307,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                 }}>${this.t('api_key_modal.remove_changed')}</platform-button>
             </div>` : nothing}
             <div class="offers">
-                ${rows.slice(0, this._visible).map(({ model, method, provider_label, offer_id, project_check, maximum_usd, maximum_token_rub }) => {
+                ${rows.slice(0, this._visible).map(offer => {
+                    const { model, method, provider_label, offer_id } = offer;
                     const chosen = selected.has(offer_id);
                     return html`<button class="btn btn-ghost grant" type="button"
                         data-model=${model} data-method=${method} aria-pressed=${String(chosen)}
@@ -303,14 +316,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                         <span class="mark" aria-hidden="true">${chosen ? html`<platform-icon name="check" size="16"></platform-icon>` : nothing}</span>
                         <span class="identity">
                             <strong>${model}</strong>
-                            <small>${provider_label}
-                            ${maximum_token_rub !== null ? html` · ${this.t('api_key_modal.hold')}
-                                ${formatPlatformCurrencyRub(Number(maximum_token_rub), this.platformLocale, { maximumFractionDigits: 12 })}` : nothing}
-                            ${maximum_usd !== null ? html` · ${this.t('api_key_modal.hold')}
-                                ${formatPlatformNumber(Number(maximum_usd), this.platformLocale, { maximumFractionDigits: 12 })} USD` : nothing}</small>
-                            ${project_check !== 'within_limit' ? html`<small class="notice" data-check=${project_check}>
-                                ${this.t('api_key_modal.' + project_check)}
-                            </small>` : nothing}
+                            <small>${provider_label}</small>
+                            ${routerOfferTerms(this, this.platformLocale, offer)}
                         </span>
                         <span class="method">${method}</span>
                     </button>`;
@@ -341,7 +348,6 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                     if (field === 'limit') this._limit = e.detail.value.trim();
                     this.isDirty = true;
                 }}></platform-field>
-            ${field === 'project' ? this._projectHint() : nothing}
         </div>`;
     }
 
@@ -366,18 +372,25 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
 
     private _routerFields() {
         return html`
-            <div class="form-hint">${this.t('api_key_modal.' + this._mode + '_hint')}</div>
-            ${this._projectChoices().length ? this._field('project', this._project) : nothing}
-            ${this._access()}
-            <div class="key-terms">
-                <platform-field type="enum" mode="edit" data-field="days"
-                    .label=${this.t('api_key_modal.duration')} .value=${this._days}
-                    .config=${{ values: ['7', '30', '60', '90'] }}
-                    @change=${(e: CustomEvent<{ value: string }>) => {
-                        this._days = e.detail.value;
-                        this.isDirty = true;
-                    }}></platform-field>
-                ${this._mode === 'managed' ? this._field('limit', this._limit) : nothing}
+            <div class="policy">
+                <div class="picker form-grid">
+                    ${this._projectChoices().length ? this._field('project', this._project) : nothing}
+                    ${this._access()}
+                </div>
+                <aside class="review form-grid">
+                    <strong>${this.t('api_key_modal.review')}</strong>
+                    <div class="form-hint">${this.t('api_key_modal.' + this._mode + '_hint')}</div>
+                    ${this._projectHint()}
+                    <platform-field type="enum" mode="edit" data-field="days"
+                        .label=${this.t('api_key_modal.duration')} .value=${this._days}
+                        .config=${{ values: ['7', '30', '60', '90'] }}
+                        @change=${(e: CustomEvent<{ value: string }>) => {
+                            if (this._days !== e.detail.value) this._expiresAt = undefined;
+                            this._days = e.detail.value;
+                            this.isDirty = true;
+                        }}></platform-field>
+                    ${this._mode === 'managed' ? this._field('limit', this._limit) : nothing}
+                </aside>
             </div>
         `;
     }

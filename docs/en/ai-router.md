@@ -28,7 +28,13 @@ Starting from [application keys](/ai-router/keys)? Choose a billing mode and pro
 
 Select **Selected** to review the entire selection, including rows hidden by search. Changing the project or billing mode clears permissions and the spending limit. If the catalog is empty, open **All connections** and check the route. You must choose a method to issue a key.
 
-Name the key and review the project, model, method and expiry. Confirm creation. The secret is shown once. Save it in your application’s secret store.
+All keys in a project share its daily limit. BYOK shows remaining requests. Managed shows available funds and active holds. A model’s hold applies to one request. For prices in USD, the RUB amount depends on the exchange rate and company plan at request time. Previewing access and issuing a key are free.
+
+If terms change, review the affected connections. Select each method again or choose **Remove changed methods**. Other selections stay intact. You can issue a key with an exhausted project quota. Requests will fail until the limit resets or an administrator increases it.
+
+Name the key and review the project, model, method and expiry. Confirm creation. The secret is shown once. Save it in your application’s secret store before leaving this view. If you lose the secret, revoke the key and issue a new one.
+
+If the connection drops, retry from the same form without changing the fields. If you see **Key already issued**, check the name and prefix. A retry cannot create a second key or reveal the secret again.
 
 Set two environment variables on your application server.
 
@@ -37,10 +43,9 @@ Set two environment variables on your application server.
 
 ## 3. Check access without generation
 
-```bash
-curl --fail-with-body "$ROUTER_BASE_URL/models" \
-  -H "Authorization: Bearer $ROUTER_API_KEY"
-```
+Choose cURL or the OpenAI SDK. Install `openai` with pip for Python or npm for Node.js. Save the Node.js example as a `.mjs` file.
+
+<!-- router-models-examples -->
 
 In the `data` array, find `id` for your model. An empty list means this key currently has no available models. Check the project, billing mode and route grants.
 
@@ -160,8 +165,8 @@ Under **Projects**, BYOK counts admitted requests even if a provider fails. Mana
 
 ### Find a charge
 
-1. Select **Requests** on the project row to see the latest 20 operations. Use **Older** and **Newer** to browse the history.
-2. To find a specific request, paste the `X-Request-ID` response header value and select **Find**. Search is limited to this project. Requests rejected before Billing admission may have no operation.
+1. Under [application keys](/ai-router/keys), select **Requests** next to the key to see its latest 20 operations. For all keys, select **Requests** on the [project](/ai-router/projects) row. Use **Older** and **Newer** to browse the history.
+2. To find a specific request, paste the `X-Request-ID` response header value and select **Find**. Search stays scoped to the chosen key or project. Requests rejected before Billing admission may have no operation.
 3. Compare the hold with the charge. A dash means data is unavailable. Wait for requests in review to settle before retrying. Check BYOK model charges with your provider.
 
 Use the copy button next to `X-Request-ID`. Even on a fallback attempt, it copies the ID of the whole request so you can find all its attempts in the project.

@@ -34,9 +34,15 @@ describe('UTC records from server events', () => {
     });
 
     it('keeps the exact persisted time through create, rename and reload, excluding the secret from rows', () => {
-        const issued = slice.reducer(slice.initial, createEvent(events.CREATED, { item: { ...key, secret: 'once' } }));
+        const request = createEvent(events.CREATE_REQUESTED, { name: key.name, scopes: key.scopes }, { source: 'local' });
+        const pending = slice.reducer(slice.initial, request);
+        const payload = { item: { ...key, secret: 'once' } };
+        const issued = slice.reducer(pending, createEvent(events.CREATED, payload, { causation_id: request.id }));
         expect(issued.items).to.deep.equal([key]);
         expect(issued.lastSecret).to.deep.equal({ key_id: key.key_id, secret: 'once' });
+        const unsolicited = slice.reducer(slice.initial, createEvent(events.CREATED, payload));
+        expect(unsolicited.items).to.deep.equal([key]);
+        expect(unsolicited.lastSecret).to.equal(null);
         const item = { ...key, name: 'Next', last_used: later };
         const renamed = slice.reducer(issued, createEvent(events.UPDATED, { item: { ...item, success: true } }));
         const loaded = slice.reducer(renamed, createEvent(events.LIST_LOADED, { items: [item], total: 1 }));

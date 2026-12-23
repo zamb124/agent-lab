@@ -7,6 +7,7 @@ import type { FlowUiWorkspace } from '@platform/lib/components/flow-ui-workspace
 import type { RepositoryAction } from '@platform/lib/utils/desktop-ipc/RepositoryAction.js';
 import '@platform/lib/components/platform-document-viewer-host.js';
 import { blockElement } from '@platform/lib/flow-ui/editor/selection.js';
+import { flowRecord } from '@platform/lib/flow-ui/components/platform-flow-ui-helpers.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 
 function key(target: Element, value: string, options: KeyboardEventInit = {}) {
@@ -93,6 +94,55 @@ describe('общая навигация по личным диалогам', () 
         await waitUntil(() => panel.querySelectorAll('.session').length === 2, 'no sessions');
         return { workspace, panel };
     }
+
+    it('переносит остановку в композер на время локальной команды и ждёт подтверждения отмены', async () => {
+        const { workspace } = await openWorkspace();
+        const chat = qs<PlatformFlowUI>(workspace, 'platform-flow-ui');
+        const { store, contextId } = chat;
+        if (!contextId || !store.interface) throw new Error('no chat');
+        store.setInterface({
+            ...store.interface, capabilities: { ...chat.capabilities, cancel: true },
+            viewer: { ...flowRecord(store.interface.viewer), can_share: true },
+        });
+        const task = { id: 'local', contextId, status: { state: 'TASK_STATE_INPUT_REQUIRED' } };
+        store.activeTaskId = task.id;
+        store.applyFrame({ result: { task } });
+        await elementUpdated(chat);
+        const toolbar = shadow(qs(shadow(chat), 'flow-ui-task-controls'));
+        await waitUntil(() => !!toolbar.querySelector('button'), 'waiting for user');
+        const block = blockElement(chat, 'conversation');
+        if (!block) throw new Error('no conversation');
+        const root = shadow(qs(block, 'flow-ui-conversation'));
+        store.setExecutingDevice('Mac');
+        const control = () => root.querySelector('.composer flow-ui-task-controls')?.shadowRoot?.querySelector('button');
+        await waitUntil(() => !!control(), 'local command');
+        const stop = control()!;
+        expect(toolbar.querySelector('button')).to.equal(null);
+        expect(stop.disabled).to.equal(false);
+        expect(stop.getBoundingClientRect().width).to.be.at.least(34);
+        const sent: string[] = [];
+        const confirm = new AbortController();
+        const request = window.fetch;
+        window.fetch = async (input, init) => {
+            if (typeof init?.body !== 'string') return request(input, init);
+            const { id, method, params } = JSON.parse(init.body);
+            if (method !== 'CancelTask') return request(input, init);
+            sent.push(params.id);
+            await new Promise<void>(resolve => confirm.signal.addEventListener('abort', () => resolve(), { once: true }));
+            return Response.json({ jsonrpc: '2.0', id, result: { ...task, status: { state: 'TASK_STATE_CANCELED' } } });
+        };
+        stop.click();
+        await waitUntil(() => sent.length > 0 && stop.disabled, 'stop in progress');
+        stop.click();
+        store.setExecutingDevice(null);
+        await waitUntil(() => !!toolbar.querySelector('button:disabled'), 'awaiting cancellation');
+        expect(root.querySelector('.send:enabled')).to.equal(null);
+        confirm.abort();
+        await waitUntil(() => !store.taskCancellable, 'cancel confirmation');
+        await waitUntil(() => !control() && !!root.querySelector('.composer .send'), 'next turn');
+        expect(sent).to.deep.equal([task.id]);
+        expect(toolbar.querySelector('button')).to.equal(null);
+    });
 
     it('переносит один фрагмент и требует подтверждения для публикации, коммита и слияния', async () => {
         const { workspace, panel } = await openWorkspace();

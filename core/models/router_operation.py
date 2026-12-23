@@ -135,7 +135,8 @@ class RouterOperation(PlatformModel):
 
     @classmethod
     async def project_by_created_at_desc(
-        cls, company_id: str, project_id: str, *, limit: int, operation_id: UUID | None, before: tuple[datetime, str] | None,
+        cls, company_id: str, project_id: str, *, limit: int, key_id: str | None,
+        operation_id: UUID | None, before: tuple[datetime, str] | None,
     ) -> list[Self]:
         """Bounded read of one company's project, independent of key rotation."""
         if not 1 <= limit <= 100:
@@ -147,6 +148,9 @@ class RouterOperation(PlatformModel):
         if before is not None:
             params.extend(before)
             where += " AND (created_at, operation_id) < ($4::timestamptz, $5::text)"
+        if key_id is not None:
+            params.append(key_id)
+            where += f" AND principal_id = ${len(params)}"
         if operation_id is not None:
             params.append(str(operation_id))
             where += f" AND (operation_id = ${len(params)} OR parent_id = ${len(params)})"

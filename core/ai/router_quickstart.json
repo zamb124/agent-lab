@@ -1,0 +1,42 @@
+[
+  {
+    "label": "cURL",
+    "language": "bash",
+    "code": [
+      "curl --fail-with-body \"${ROUTER_BASE_URL:?}/models\" \\",
+      "  -H \"Authorization: Bearer ${ROUTER_API_KEY:?}\""
+    ]
+  },
+  {
+    "label": "Python",
+    "language": "python",
+    "code": [
+      "import os",
+      "from openai import OpenAI",
+      "",
+      "client = OpenAI(",
+      "    base_url=os.environ[\"ROUTER_BASE_URL\"],",
+      "    api_key=os.environ[\"ROUTER_API_KEY\"],",
+      "    max_retries=0,",
+      ")",
+      "for model in client.models.list().data:",
+      "    print(model.id)"
+    ]
+  },
+  {
+    "label": "Node.js",
+    "language": "javascript",
+    "code": [
+      "import OpenAI from \"openai\";",
+      "",
+      "const baseURL = process.env.ROUTER_BASE_URL;",
+      "const apiKey = process.env.ROUTER_API_KEY;",
+      "if (!baseURL || !apiKey) {",
+      "  throw new Error(\"ROUTER_BASE_URL / ROUTER_API_KEY\");",
+      "}",
+      "const client = new OpenAI({ baseURL, apiKey, maxRetries: 0 });",
+      "const { data } = await client.models.list();",
+      "console.log(data.map(model => model.id));"
+    ]
+  }
+]

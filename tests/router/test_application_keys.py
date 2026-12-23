@@ -170,12 +170,15 @@ async def test_offer_confirmation_is_scoped_and_read_only(
     paid_offer = paid.managed["test/chat"][0].offer_id
     own_offer = own.byok["test/chat"][0].offer_id
     assert paid_offer != own_offer
-    byok_request = {"name": "Own", "scopes": ["router:invoke"], "router_policy": policy("byok")}
+    byok_request = {
+        "name": "Own", "scopes": ["router:invoke"], "router_policy": policy("byok"), "router_issuance_id": str(uuid4()),
+    }
     managed_request = {
-        "name": "Paid", "scopes": ["router:invoke"], "router_policy": {**policy("managed"), "project_id": "paid"},
+        "router_issuance_id": str(uuid4()), "name": "Paid", "scopes": ["router:invoke"], "router_policy": {**policy("managed"), "project_id": "paid"},
     }
     for payload, code in (
         (byok_request, 400),
+        ({**byok_request, "router_issuance_id": None, "router_offers": [own_offer]}, 400),
         ({**byok_request, "router_offers": [paid_offer]}, 409),
         ({**managed_request, "router_offers": [own_offer]}, 409),
         ({**byok_request, "router_offers": [own_offer, own_offer]}, 409),
@@ -183,6 +186,14 @@ async def test_offer_confirmation_is_scoped_and_read_only(
     ):
         result = await frontend_client.post(KEYS, headers=headers, json=payload)
         assert result.status_code == code
+    confirmed = {**byok_request, "router_offers": [own_offer]}
+    for scopes in (["router:invoke", "agents:read"], ["router:invoke", "rag:read"], [], ["router:invoke"] * 2):
+        mixed = await frontend_client.post(KEYS, headers=headers, json={**confirmed, "scopes": scopes})
+        assert mixed.status_code == 400
+    expired = await frontend_client.post(KEYS, headers=headers, json={
+        **confirmed, "router_policy": {**policy("byok"), "expires_at": "2020-01-01T00:00:00Z"},
+    })
+    assert expired.status_code == 400
     assert (await frontend_client.get(KEYS, headers=headers)).json()["total"] == 0
     assert not sends
     access.deployment.routes = [byok, managed.model_copy(update={"maximum_token_rub": Decimal(2)})]
@@ -192,9 +203,16 @@ async def test_offer_confirmation_is_scoped_and_read_only(
     for payload, offer, target, other in (
         (byok_request, own_offer, byok, managed), (managed_request, paid_offer, managed, byok),
     ):
-        issued = await frontend_client.post(KEYS, headers=headers, json={**payload, "router_offers": [offer]})
-        assert issued.status_code == 200 and offer not in issued.text
-        async with sdk(application_url, ApiKeyCreated.model_validate_json(issued.content).secret) as client:
+        draft = {**payload, "router_offers": [offer]}
+        attempts = await gather(*(frontend_client.post(KEYS, headers=headers, json=draft) for _ in range(3)))
+        assert all(item.status_code == 200 and offer not in item.text for item in attempts)
+        results = [ApiKeyCreated.model_validate_json(item.content) for item in attempts]
+        assert len({item.key_id for item in results}) == 1
+        secret, = [item.secret for item in results if item.secret is not None]
+        assert secret and sum(secret in item.text for item in attempts) == 1
+        conflict = await frontend_client.post(KEYS, headers=headers, json={**draft, "name": "Changed"})
+        assert conflict.status_code == 409
+        async with sdk(application_url, secret) as client:
             model, = (await client.models.list()).data
             assert model.id == "test/chat" and model.to_dict()["allowed_methods"] == ["chat/completions"]
             before = len(sends)
@@ -213,6 +231,10 @@ async def test_offer_confirmation_is_scoped_and_read_only(
             entry, = RouterProjectActivity.model_validate_json(activity.content).items
             assert entry.state == "settled" and entry.billing_mode == ("byok" if target is byok else "managed")
             assert entry.charged_rub == (0 if target is byok else Decimal("0.105"))
+        revoked = await frontend_client.delete(f"{KEYS}/{results[0].key_id}", headers=headers)
+        assert revoked.status_code == 200
+        replay = await frontend_client.post(KEYS, headers=headers, json=draft)
+        assert replay.status_code == 409 and secret not in replay.text
     assert sends == ["Bearer client-key", "Bearer provider-key"]
 
 
@@ -360,7 +382,7 @@ async def test_application_key_lifecycle(
 
     original_offer = await chat_offer()
     created = await frontend_client.post(KEYS, headers=auth_headers, json={
-        "router_offers": [original_offer],
+        "router_issuance_id": str(uuid4()), "router_offers": [original_offer],
         "name": "Support", "scopes": ["router:invoke"], "router_policy": grant,
     })
     assert created.status_code == 200
@@ -495,14 +517,18 @@ async def test_application_key_lifecycle(
         assert operation.charged_rub == (Decimal("0.105") if managed else 0)
         activity = await frontend_client.get(f"{KEYS}/project-activity?project_id=support", headers=auth_headers)
         assert activity.status_code == 200
-        rows = [require_json_object(row) for row in require_json_array(parse_json_object(activity.content)["items"])]
-        assert rows[0]["operation_id"] == operation_id and rows[0]["billing_mode"] == mode
-        assert Decimal(str(rows[0]["charged_rub"])) == operation.charged_rub
-        assert rows[0]["state"] == "settled" and Decimal(str(rows[0]["held_rub"])) == 0
-        assert not {"network_path", "connection_revision", "receipt", "principal_id", "tariff"} & rows[0].keys()
+        receipts = [require_json_object(row) for row in require_json_array(parse_json_object(activity.content)["items"])]
+        assert receipts[0]["operation_id"] == operation_id and receipts[0]["billing_mode"] == mode
+        assert Decimal(str(receipts[0]["charged_rub"])) == operation.charged_rub
+        assert receipts[0]["state"] == "settled" and Decimal(str(receipts[0]["held_rub"])) == 0
+        assert not {"network_path", "connection_revision", "receipt", "principal_id", "tariff"} & receipts[0].keys()
         lookup = f"{KEYS}/project-activity?operation_id={operation.operation_id}&project_id="
         match = await frontend_client.get(lookup + "support", headers=auth_headers)
-        assert match.json()["items"] == rows
+        assert match.json()["items"] == receipts
+        scoped = await frontend_client.get(lookup + f"support&key_id={key_id}", headers=auth_headers)
+        assert scoped.json()["key_id"] == key_id and scoped.json()["items"] == receipts
+        invalid_key = await frontend_client.get(lookup + "support&key_id=lnxr_invalid", headers=auth_headers)
+        assert invalid_key.status_code == 422
         assert not activity.json()["has_more"] and activity.json()["next_cursor"] is None
         for invalid in ("", f"&operation_id={operation.operation_id}"):
             bad_page = await frontend_client.get(
@@ -578,16 +604,19 @@ async def test_application_key_lifecycle(
     replacement_offer = await chat_offer(expected_check)
     assert replacement_offer != before_limit and before_limit != original_offer
     stale_key = await frontend_client.post(KEYS, headers=auth_headers, json={
-        "router_offers": [original_offer], "name": "Stale", "scopes": ["router:invoke"], "router_policy": policy(mode),
+        "router_issuance_id": str(uuid4()), "router_offers": [original_offer], "name": "Stale", "scopes": ["router:invoke"], "router_policy": policy(mode),
     })
     assert stale_key.status_code == 409
     assert parse_json_object((await frontend_client.get(KEYS, headers=auth_headers)).content)["total"] == 0
     rotated = await frontend_client.post(KEYS, headers=auth_headers, json={
-        "router_offers": [replacement_offer],
+        "router_issuance_id": str(uuid4()), "router_offers": [replacement_offer],
         "name": "Replacement", "scopes": ["router:invoke"], "router_policy": policy(mode),
     })
     assert rotated.status_code == 200
     replacement = parse_json_object(rotated.content)
+    for app_id, expected in ((replacement["key_id"], []), (key_id, receipts)):
+        scoped = await frontend_client.get(lookup + f"support&key_id={app_id}", headers=auth_headers)
+        assert scoped.json()["items"] == expected
     await check_projects()
     token = replacement["secret"]
     assert isinstance(token, str)
@@ -898,7 +927,7 @@ async def test_custom_media_connection_lifecycle(
     {"grants": {" a": ["responses"]}}, {"grants": {}}, {"grants": {"*": ["responses"]}}, {"grants": {"a": []}},
     {"grants": {"a": ["responses", "responses"]}}, {"grants": {"a": ["unknown"]}},
     {"models": ["test/chat"], "methods": ["responses"]},
-    {"project_id": ""}, {"daily_limit_rub": 1}, {"expires_at": "2020-01-01T00:00:00Z"},
+    {"project_id": ""}, {"daily_limit_rub": 1},
 ])
 async def test_invalid_policy(
     frontend_client: AsyncClient, auth_headers: dict[str, str], change: JsonObject,
@@ -907,18 +936,6 @@ async def test_invalid_policy(
         "name": "Invalid", "scopes": ["router:invoke"], "router_policy": {**policy("byok"), **change},
     })
     assert response.status_code in (400, 422)
-
-
-@pytest.mark.parametrize("scopes", [
-    ["router:invoke", "agents:read"], ["router:invoke", "rag:read"], [], ["router:invoke", "router:invoke"],
-])
-async def test_no_mixed_authority(
-    frontend_client: AsyncClient, auth_headers: dict[str, str], scopes: list[str],
-) -> None:
-    response = await frontend_client.post(KEYS, headers=auth_headers, json={
-        "name": "Mixed", "scopes": scopes, "router_policy": policy("byok"),
-    })
-    assert response.status_code == 400
 
 
 @pytest.mark.parametrize("change", ["withdraw", "revoke"])

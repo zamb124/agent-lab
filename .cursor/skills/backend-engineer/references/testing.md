@@ -134,6 +134,8 @@ Postgres теста: `max_connections=800`, `shm_size: 1g`, данные в name
 
 ## Триаж падения
 
+Если пройден рубеж 300 с, проверь `functional_overrun` в `summary.json`. Сопоставь `owners` и `waiting` с `native-slots.jsonl`, для браузера найди `timing LIVE` в `browser.log` и `touch.log`. Снимок не подтверждает полноту прогона.
+
 1. В `reports/tests/<id>/failures.jsonl` контроллер сразу пишет ID, воркер, этап и причину каждого сбоя или пропуска. При зависании сверяй `pytest-hung-worker.txt` и `platform_test_hang_guard_events.jsonl` в каталоге прогона. Проверяй `timing BLOCKED` и владельца ресурса до изменения кода. Не увеличивай таймаут для обхода очереди.
 2. Логи процессов стека — `/tmp/platform_test_stack/<name>.err`; readiness и ёмкость — `uv run python -m scripts.testing.stack status`, `/tmp/platform_test_stack.json`.
 3. Отчёты этапа 1 — `reports/pytest_workers_profile/latest/report.html` (`stack_undersized`, `likely_parallelism_failure`, `xdist_bottleneck`, `hang_guard_kills`, `worker_restarts`, `low_worker_utilization`, `phase1_truncated`; метрики `worker_utilization` = сумма времени junit / (workers × wall), wall из events.jsonl, `tests: executed/collected` — conftest пишет все собранные nodeids в `/tmp/platform_test_collected_nodeids.json`) и `reports/db_test_profile/latest/report.html` (медленные запросы).

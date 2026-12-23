@@ -201,7 +201,7 @@ export const conversationStyles = css`
     }
     @media (max-width: 520px), (pointer: coarse) {
         .composer textarea { font-size: max(16px, 1em); max-height: min(160px, calc(var(--embed-height, 100dvh) * .28)); }
-        .composer .icon-btn, .task .msg-action { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
+        .composer .icon-btn, .composer flow-ui-task-controls::part(control), .task .msg-action { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
         .task-feed { padding-block: var(--flow-ui-space-2); scrollbar-gutter: auto; }
         .composer-file-chip { padding: 0 0 0 12px; gap: 0; }
         .composer-file-chip button { width: 44px; height: 44px; border-radius: 50%; }
@@ -226,7 +226,7 @@ export const conversationStyles = css`
             padding-block: 10px;
         }
         .composer[data-inline-actions] .actions .spacer { display: none; }
-        .composer[data-inline-actions] .icon-btn { width: 44px; height: 44px; }
+        .composer[data-inline-actions] .icon-btn, .composer[data-inline-actions] flow-ui-task-controls::part(control) { width: 44px; height: 44px; }
         .composer[data-inline-actions] :is(.files, .error, .attachment-note, .offline-note) {
             flex: 1 0 100%;
             min-width: 0;
@@ -264,8 +264,11 @@ export const conversationStyles = css`
     }
     .icon-btn.send:not(:disabled):hover { background: var(--flow-ui-accent-hover); }
     .icon-btn.send .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
-    .icon-btn.stop { background: var(--flow-ui-text); color: var(--flow-ui-page-background); }
-    .icon-btn.stop .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
+    flow-ui-task-controls::part(control) {
+        width: 34px; height: 34px; border: 0; box-shadow: none;
+        background: var(--flow-ui-text); color: var(--flow-ui-page-background);
+    }
+    flow-ui-task-controls::part(control):focus-visible { box-shadow: var(--flow-ui-focus-ring); }
     .icon-btn[aria-pressed='true'] { background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); }
     @media (prefers-reduced-motion: reduce) {
         .composer, .icon-btn, .msg-action, .bubble-observability-actions { transition: none; }

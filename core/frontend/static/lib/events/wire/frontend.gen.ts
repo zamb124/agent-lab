@@ -98,6 +98,7 @@ export interface ApiKeyCreate {
      */
     "scopes": string[];
     "router_policy"?: RouterKeyPolicy | null | undefined;
+    "router_issuance_id"?: string | null | undefined;
     "router_offers"?: RouterOfferId[] | null | undefined;
     [key: string]: unknown;
 }
@@ -114,7 +115,7 @@ export interface ApiKeyCreated {
     "router_budget"?: RouterDailyBudget | null | undefined;
     "created_at": string;
     "last_used": string | null;
-    "secret": string;
+    "secret": string | null;
     "message"?: string | undefined;
     [key: string]: unknown;
 }
@@ -2052,6 +2053,7 @@ export interface RouterActivityItem {
  */
 export interface RouterActivityPayload {
     "project_id": RouterProjectId;
+    "key_id"?: RouterKeyId | null | undefined;
     "operation_id"?: string | null | undefined;
     "cursor"?: string | null | undefined;
     [key: string]: unknown;
@@ -2102,6 +2104,8 @@ export interface RouterImageParameter {
     [key: string]: unknown;
 }
 
+export type RouterKeyId = string;
+
 /**
  * RouterKeyPolicy
  */
@@ -2130,6 +2134,7 @@ export interface RouterProjectActivity {
     "prev_cursor"?: string | null | undefined;
     "has_more": boolean;
     "project_id": RouterProjectId;
+    "key_id"?: RouterKeyId | null | undefined;
     [key: string]: unknown;
 }
 

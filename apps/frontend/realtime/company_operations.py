@@ -39,7 +39,7 @@ from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, User
-from core.models.router_key import ROUTER_SCOPE, RouterProjectId
+from core.models.router_key import ROUTER_SCOPE, RouterKeyId, RouterKeyPolicy, RouterProjectId
 from core.models.router_project_limit import RouterProjectLimit
 from core.pagination import OffsetPage, decode_cursor
 from core.request_scope import require_company, require_company_admin
@@ -57,6 +57,7 @@ API_KEY_SCOPES: frozenset[str] = frozenset(
 
 class RouterActivityPayload(StrictBaseModel):
     project_id: RouterProjectId
+    key_id: RouterKeyId | None = None
     operation_id: UUID | None = None
     cursor: str | None = None
 
@@ -261,7 +262,7 @@ async def op_router_project_activity(
         except ValueError:
             raise_invalid(ValueError("Invalid activity cursor"))
     return await di.billing_service.router_project_activity(
-        scope.company_id, payload.project_id, operation_id=payload.operation_id, before=before,
+        scope.company_id, payload.project_id, key_id=payload.key_id, operation_id=payload.operation_id, before=before,
     )
 
 
@@ -316,19 +317,34 @@ async def op_api_keys_create(
     try:
         async with atomic(using="shared"):
             if payload.router_policy is not None:
-                if not payload.router_offers:
-                    raise_invalid(ValueError("Select the current Router offers"))
+                if not payload.router_offers or payload.router_issuance_id is None:
+                    raise_invalid(ValueError("Confirm the current Router offers and issuance ID"))
                 access = di.router_http.access
                 company = await Company.for_billing(scope.company_id)
+                # Same company lock as the insert. A lost response can be reconciled
+                # even after the catalog changes, without issuing another credential.
+                key_id = ApiKeyRecord.router_key_id(scope.company_id, user.user_id, payload.router_issuance_id)
+                existing = await ApiKeyRecord.get(key_id)
+                if existing is not None:
+                    if (
+                        existing.revoked or existing.company_id != scope.company_id or existing.created_by != user.user_id
+                        or existing.name != payload.name or existing.scopes != payload.scopes
+                        or existing.router_policy is None
+                        or RouterKeyPolicy.model_validate(existing.router_policy) != payload.router_policy
+                    ):
+                        raise PlatformConflictError("Issuance ID already used", error_code="router_issuance_conflict")
+                    result = ApiKeyCreated.from_record(existing, None)
+                    await _attach_router_budgets(scope.company_id, [result], di)
+                    return result
                 if access is None or not await access.matches_offers(
                     company, scope.user_id, payload.router_policy, payload.router_offers,
                 ):
                     raise PlatformConflictError("Review the current project catalog", error_code="router_catalog_changed")
-            elif payload.router_offers is not None:
+            elif payload.router_offers is not None or payload.router_issuance_id is not None:
                 raise_invalid(ValueError("Unexpected Router offers"))
             record, secret = await ApiKeyRecord.issue(
                 company_id=scope.company_id, name=payload.name, scopes=payload.scopes, created_by=user.user_id,
-                router_policy=payload.router_policy,
+                router_policy=payload.router_policy, router_issuance_id=payload.router_issuance_id,
             )
     except ValueError as exc:
         raise_invalid(exc)

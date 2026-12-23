@@ -23,7 +23,7 @@ import { readRouterBudget, readRouterPolicy, readRouterProject, readRouterCatalo
 
 interface ApiKeysSlice extends ResourceCollectionSlice<ApiKeyListItem> {
     revealFor: string | null;
-    lastSecret: { key_id: string; secret: string } | null;
+    lastSecret: { key_id: string; secret: string | null } | null;
 }
 
 function mapApiKeyItem(raw: ApiKeyListItem): ApiKeyListItem {
@@ -72,7 +72,8 @@ export const apiKeysResource = createResourceCollection<ApiKeyListItem, ApiKeysS
             if (!state.revealFor || state.revealFor !== event.meta.causation_id) return state;
             const payload = event.payload;
             const item = isPlainRecord(payload) ? payload.item : null;
-            if (isPlainRecord(item) && typeof item.key_id === 'string' && typeof item.secret === 'string') {
+            if (isPlainRecord(item) && typeof item.key_id === 'string'
+                && (typeof item.secret === 'string' || (item.secret === null && isPlainRecord(item.router_policy)))) {
                 return { ...state, revealFor: null, lastSecret: { key_id: item.key_id, secret: item.secret } };
             }
             return { ...state, revealFor: null };

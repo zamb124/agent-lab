@@ -18,7 +18,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.types import JsonValue, parse_json_object, parse_json_value
+from core.types import (
+    JsonValue,
+    parse_json_object,
+    parse_json_value,
+    require_json_array,
+    require_json_object,
+)
 from scripts.docs.scenario_taxonomy import (
     ScenarioTaxonomy,
     load_scenario_taxonomy,
@@ -570,12 +576,27 @@ def _copy_openapi_subdir(src_root: Path, dst_root: Path) -> None:
             _ = shutil.copy2(item, target)
 
 
+def _router_model_examples() -> str:
+    """Render the console's read-only examples for both language editions."""
+    source = Path("core/ai/router_quickstart.json")
+    rows = require_json_array(parse_json_value(source.read_text(encoding="utf-8")))
+    tabs: list[str] = []
+    for row in map(require_json_object, rows):
+        code = require_json_array(row["code"])
+        lines = "\n".join(f"    {line}" if line else "" for line in code)
+        tabs.append(f'=== "{row["label"]}"\n\n    ```{row["language"]}\n{lines}\n    ```')
+    return "\n\n".join(tabs)
+
+
 def _copy_root_markdown_pages(src_root: Path, dst_root: Path) -> None:
     _copy_optional_subdir(src_root, "memory", dst_root)
     for page in ROOT_MARKDOWN_PAGES:
         src = src_root / page
         if src.is_file():
-            _ = shutil.copy2(src, dst_root / page)
+            text = src.read_text(encoding="utf-8")
+            if "<!-- router-models-examples -->" in text:
+                text = text.replace("<!-- router-models-examples -->", _router_model_examples())
+            _ = (dst_root / page).write_text(text, encoding="utf-8")
 
 
 def _prepare_assets(docs_dir: Path, build_dir: Path) -> None:

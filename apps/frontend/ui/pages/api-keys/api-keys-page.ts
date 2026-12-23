@@ -13,6 +13,8 @@ import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/u
 import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-segmented-control.js';
+import examples from '../../../../../core/ai/router_quickstart.json' with { type: 'json' };
 import '@platform/lib/components/platform-filter-bar.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
@@ -28,16 +30,19 @@ import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { RouterMethodGroups, type ApiKeyListItem, type RouterActivityItem, type Money, type RouterMethod, type RouterProjectMethod } from '@platform/lib/events/wire/frontend.gen.js';
 
-import { routerOfferSearch } from '../../_helpers/router-key.js';
+import { routerOfferSearch, routerOfferTerms } from '../../_helpers/router-key.js';
 import { ROUTER_WORKSPACE } from '../../app/frontend-routes.js';
 
 const PROJECT_PAGE_SIZE = 6;
+const clients = examples.map(({ label, language }) => ({ label, value: language }));
 
 export class FrontendApiKeysPage extends PlatformPage {
     static override properties = {
         section: { type: String },
         _keyQuery: { state: true },
+        _example: { state: true },
         _activityProject: { state: true },
+        _activityKey: { state: true },
         _requestId: { state: true },
         _lookupId: { state: true },
         _activityCursors: { state: true },
@@ -50,6 +55,8 @@ export class FrontendApiKeysPage extends PlatformPage {
         _projectCount: { state: true },
     };
     declare _activityProject: string | null;
+    declare _activityKey: string | null;
+    declare _example: string;
     declare _requestId: string;
     declare _lookupId: string;
     declare _activityCursors: string[];
@@ -107,7 +114,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             .catalog article a { font-size: var(--text-sm); min-height: 44px; gap: var(--space-1); overflow-wrap: anywhere; }
             .catalog strong { display: block; font-family: var(--font-mono); color: var(--text-primary); }
             .methods { min-width: 0; align-items: flex-end; }
-            .method { display: grid; gap: var(--space-1); min-width: 0; }
+            .method { display: grid; gap: var(--space-1); min-width: 0; max-width: 18rem; }
             .method small { font-variant-numeric: tabular-nums; }
             .image-options { flex-basis: 100%; min-width: 0; font-size: var(--text-sm); }
             .image-options summary { color: var(--accent); cursor: pointer; padding-block: var(--space-3); }
@@ -126,7 +133,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             }
             .catalog .empty-action p { margin: 0; width: 100%; }
             .projects { margin-block: var(--space-5); }
-            .projects header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+            .projects header, .activity header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; }
             .projects article {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto;
@@ -229,7 +236,13 @@ export class FrontendApiKeysPage extends PlatformPage {
                 color: var(--text-primary);
                 word-break: break-all;
             }
-            .secret-banner .actions { display: flex; gap: var(--space-2); }
+            .secret-banner .actions, .quickstart .tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+            .quickstart { min-width: 0; overflow-wrap: anywhere; }
+            .quickstart summary { cursor: pointer; padding-block: var(--space-3); color: var(--accent); }
+            .quickstart p { color: var(--text-secondary); font-size: var(--text-sm); margin: 0 0 var(--space-3); }
+            .quickstart .tools { align-items: center; justify-content: space-between; }
+            .quickstart pre { margin: var(--space-2) 0 0; padding: var(--space-3); background: var(--glass-solid-medium);
+                font: var(--text-xs)/1.6 var(--font-mono); border-radius: var(--radius-md); white-space: pre-wrap; }
 
             .records-table td { font-size: var(--text-sm); }
             code { font-family: var(--font-mono); color: var(--text-secondary); }
@@ -261,6 +274,8 @@ export class FrontendApiKeysPage extends PlatformPage {
         if (company === this._loadedCompany && !changed.has('section')) return;
         this._loadedCompany = company;
         this._activityProject = null;
+        this._activityKey = null;
+        this._example = examples[0]!.language;
         this._requestId = '';
         this._lookupId = '';
         this._activityCursors = [];
@@ -350,27 +365,55 @@ export class FrontendApiKeysPage extends PlatformPage {
         `;
     }
 
-    _renderSecretBanner(lastSecret: ControllerFor<'frontend/api_keys'>['state']['lastSecret']) {
-        if (!lastSecret || !lastSecret.secret) return '';
+    private _quickstart() {
+        const example = examples.find(item => item.language === this._example);
+        if (!example) throw new Error('Invalid Router example');
+        const code = example.code.join('\n');
+        return html`<details class="quickstart">
+            <summary>${this.t('router_console.verify_models')}</summary>
+            <p>${this.t('router_console.verify_hint')}</p>
+            <div class="tools">
+                <platform-segmented-control density="compact" .items=${clients} .value=${this._example}
+                    aria-label=${this.t('router_console.client')}
+                    @change=${(event: CustomEvent<{ value: string }>) => { this._example = event.detail.value; }}>
+                </platform-segmented-control>
+                <platform-button density="compact" variant="ghost" icon="copy"
+                    @click=${() => this.copyToClipboard(code, {
+                        success_i18n_key: 'embed_code_modal.toast_copied', error_i18n_key: 'embed_code_modal.err_copy_failed',
+                    })}>${this.t('router_console.copy_example')}</platform-button>
+            </div>
+            <pre dir="ltr">${code}</pre>
+        </details>`;
+    }
+
+    private _renderSecretBanner(key: ApiKeyListItem, secret: string | null) {
         return html`
-            <div class="secret-banner">
+            <div class="secret-banner" ?data-recovered=${secret === null}>
                 <div class="head">
-                    <span>${this.t('api_key_modal.success_title')}</span>
+                    <span>${this.t(secret === null ? 'api_key_modal.already_issued' : 'api_key_modal.success_title')}</span>
                     <button class="btn btn-ghost" aria-label=${this.t('api_keys_page.hide')}
                         @click=${this._dismissSecret}>×</button>
                 </div>
-                <div class="warning">
-                    <strong>${this.t('api_keys_page.info_lead')}</strong>
-                    ${this.t('api_keys_page.info_body')}
-                </div>
-                <div class="secret">
-                    <code>${lastSecret.secret}</code>
-                </div>
-                <div class="actions">
-                    <button class="btn btn-primary" @click=${() => this._copySecret(lastSecret.secret)}>
-                        ${this.t('api_keys_page.copy_title')}
-                    </button>
-                </div>
+                ${secret === null ? html`
+                    <strong>${key.name} · ${key.key_prefix}</strong>
+                    <div class="warning" role="status">${this.t('api_key_modal.recover')}</div>
+                    <div class="actions">
+                        <button class="btn btn-ghost" @click=${() => this._revoke(key)}>${this.t('api_keys_page.revoke')}</button>
+                        <button class="btn btn-primary" @click=${this._dismissSecret}>${this.t('api_keys_page.hide')}</button>
+                    </div>
+                ` : html`
+                    <div class="warning">
+                        <strong>${this.t('api_keys_page.info_lead')}</strong>
+                        ${this.t('api_keys_page.info_body')}
+                    </div>
+                    <div class="secret"><code>${secret}</code></div>
+                    <div class="actions">
+                        <button class="btn btn-primary" @click=${() => this._copySecret(secret)}>
+                            ${this.t('api_keys_page.copy_title')}
+                        </button>
+                    </div>
+                    ${key.router_policy ? this._quickstart() : nothing}
+                `}
             </div>
         `;
     }
@@ -536,6 +579,13 @@ export class FrontendApiKeysPage extends PlatformPage {
                 </td>
                 <td class="record-controls">
                     ${this._canAdmin.value ? html`<div class="record-actions">
+                        ${policy ? html`<button class="btn btn-ghost" data-action="key-activity"
+                            aria-expanded=${String(this._activityKey === k.key_id)}
+                            ?disabled=${this._activity.busy}
+                            @click=${() => {
+                                this._activityKey = this._activityKey === k.key_id ? null : k.key_id;
+                                if (this._activityKey) this._loadActivity(policy.project_id);
+                            }}>${this.t(this._activityKey === k.key_id ? 'router_console.hide' : 'router_console.activity')}</button>` : nothing}
                         <button class="btn btn-ghost" @click=${() => this._rename(k)}>
                             ${this.t('api_keys_page.edit_title')}
                         </button>
@@ -545,6 +595,8 @@ export class FrontendApiKeysPage extends PlatformPage {
                     </div>` : nothing}
                 </td>
             </tr>
+            ${policy && this._activityKey === k.key_id ? html`
+                <tr><td colspan="5">${this._projectActivity(policy.project_id)}</td></tr>` : nothing}
         `;
     }
 
@@ -748,14 +800,18 @@ export class FrontendApiKeysPage extends PlatformPage {
                                 <span class="task">${[...new Set(methods.map(({ method }) => task(method)))].join(' · ')}</span>
                             </div>
                             <div class="methods">
-                                ${methods.map(({ method, context_length, offer_id }) => html`<div class="method">
-                                    ${context_length ? html`<small data-context=${context_length}>${this.t('router_console.context')} · ${context_length.toLocaleString(this.platformLocale)}</small>` : nothing}
-                                    <platform-button variant="secondary" block data-method=${method}
-                                        aria-label=${[this.t('router_console.create_' + preset), project, model, task(method), method].join(' · ')}
-                                        @click=${() => this.openModal(FrontendCreateApiKeyModal, { preset, route: { project, model, method, offer_id } })}>
-                                        ${method}
-                                    </platform-button>
-                                </div>`)}
+                                ${methods.map(offer => {
+                                    const { method, context_length, offer_id } = offer;
+                                    return html`<div class="method">
+                                        ${routerOfferTerms(this, this.platformLocale, offer)}
+                                        ${context_length ? html`<small data-context=${context_length}>${this.t('router_console.context')} · ${context_length.toLocaleString(this.platformLocale)}</small>` : nothing}
+                                        <platform-button variant="secondary" block data-method=${method}
+                                            aria-label=${[this.t('router_console.create_' + preset), project, model, task(method), method].join(' · ')}
+                                            @click=${() => this.openModal(FrontendCreateApiKeyModal, { preset, route: { project, model, method, offer_id } })}>
+                                            ${method}
+                                        </platform-button>
+                                    </div>`;
+                                })}
                             </div>
                             ${methods.map(offer => this._imageOptions(offer))}
                         </article>
@@ -772,19 +828,24 @@ export class FrontendApiKeysPage extends PlatformPage {
         this._activityCursors = cursors;
         const cursor = cursors.at(-1);
         this._requestId = this._lookupId = id;
-        void this._activity.run({ project_id: project, ...(id ? { operation_id: id } : {}), ...(cursor ? { cursor } : {}) });
+        void this._activity.run({
+            project_id: project, ...(this._activityKey ? { key_id: this._activityKey } : {}),
+            ...(id ? { operation_id: id } : {}), ...(cursor ? { cursor } : {}),
+        });
     }
 
     private _projectActivity(project: string) {
         const { busy, error, lastResult } = this._activity;
-        const rows = lastResult?.project_id === project ? lastResult.items : null;
+        const rows = lastResult?.project_id === project && (lastResult.key_id ?? null) === this._activityKey
+            ? lastResult.items : null;
         const history = this._activityCursors;
         const next = rows && !error && !busy && lastResult?.has_more ? lastResult.next_cursor : null;
         const id = this._requestId.trim();
         const invalid = id !== '' && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
         return html`<section class="activity" aria-busy=${busy}>
             <header>
-                <h3>${this.t(this._lookupId ? 'router_console.lookup_result' : 'router_console.activity')}</h3>
+                <h3>${this.t(this._lookupId ? 'router_console.lookup_result'
+                    : this._activityKey ? 'router_console.key_activity' : 'router_console.activity')}</h3>
                 <platform-button variant="ghost" .disabled=${busy}
                     @click=${() => this._loadActivity(project, this._lookupId, history)}>${this.t('router_limits.refresh')}</platform-button>
             </header>
@@ -807,7 +868,9 @@ export class FrontendApiKeysPage extends PlatformPage {
             ${invalid ? html`<p role="status">${this.t('router_console.invalid_id')}</p>` : ''}
             ${error ? html`<p role="alert">${this.t('router_console.activity_error')}</p>`
                 : busy || !rows ? html`<platform-empty-state loading></platform-empty-state>`
-                : !rows.length ? html`<p role="status">${this.t(this._lookupId ? 'router_console.no_request' : 'router_console.activity_empty')}</p>`
+                : !rows.length ? html`<p role="status">${this.t(this._lookupId ? 'router_console.no_request'
+                    : this._activityKey ? 'router_console.key_activity_empty' : 'router_console.activity_empty')}</p>
+                    ${this._activityKey && !this._lookupId && this._activityKey !== this._visibleKey ? this._quickstart() : nothing}`
                 : html`<p>${this.t('router_console.activity_hint')}</p>
                     <ul>${rows.map(row => html`<li>
                         <div class="receipt-head">
@@ -926,8 +989,8 @@ export class FrontendApiKeysPage extends PlatformPage {
             `;
         }
         const lastSecret = this._canAdmin.value ? this._keys.state.lastSecret : null;
-        const secret = lastSecret && this._keys.items.some(item => item.key_id === lastSecret.key_id && (!router || item.router_policy))
-            ? this._renderSecretBanner(lastSecret) : nothing;
+        const issued = lastSecret && this._keys.items.find(item => item.key_id === lastSecret.key_id && (!router || item.router_policy));
+        const secret = issued && lastSecret ? this._renderSecretBanner(issued, lastSecret.secret) : nothing;
         if (this.section === 'ai-router') return html`${this._routerHeader()}${secret}${this._overview()}`;
         if (this.section === 'ai-router-catalog') return html`${this._routerHeader()}${secret}${this._modelCatalog()}`;
         if (this.section === 'ai-router-projects') return html`${this._routerHeader()}${secret}${this._projectList()}`;

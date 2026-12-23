@@ -415,42 +415,32 @@ export class FlowUIStore {
     }
 
     task(taskId: string | null): import('../../a2a/a2a-task-accumulator.js').A2aAccumulatedTask | null {
-        if (taskId === null || taskId.length === 0) return null;
-        const task = this.tasks.tasksById[taskId];
-        return task === undefined ? null : task;
+        return taskId ? this.tasks.tasksById[taskId] ?? null : null;
     }
 
-    /**
-     * Активный Task выполняется: известен, не завершён и не ждёт ввода.
-     * Источник — состояние Task, а не открытость HTTP-стрима: после отмены
-     * или перезагрузки стрима может не быть, а Task всё ещё выполняется, и наоборот.
-     */
+    private activeTaskOpenUntil(settled: (state: unknown) => boolean): boolean {
+        const task = this.task(this.activeTaskId);
+        return task !== null && !settled(isPlainRecord(task.status) ? task.status.state : undefined);
+    }
+
+    /** Во время возобновления предыдущий снимок ещё может ждать ввода. */
     get taskRunning(): boolean {
-        if (this.resumingTaskId !== null && this.activeTaskId === this.resumingTaskId) return true;
-        const task = this.task(this.activeTaskId);
-        const status = task?.status;
-        return task !== null && !isSettledTaskState(
-            isPlainRecord(status) ? status.state : undefined,
-        );
+        return (this.resumingTaskId !== null && this.activeTaskId === this.resumingTaskId)
+            || this.activeTaskOpenUntil(isSettledTaskState);
     }
 
-    /**
-     * Активный Task можно отменить: он ещё не в terminal-состоянии. Сервер разрешает
-     * отмену припаркованных interrupts (`input-required`/`auth-required`/`handback`) —
-     * клиентская семантика зеркалит её: волна на client tools или HITL-вопросе остаётся
-     * живой работой, которую пользователь вправе прервать каноничным `tasks/cancel`.
-     */
+    /** CancelTask доступен и во время ожидания ввода, авторизации или локального инструмента. */
     get taskCancellable(): boolean {
-        const task = this.task(this.activeTaskId);
-        const status = task?.status;
-        return task !== null && !isTerminalTaskState(
-            isPlainRecord(status) ? status.state : undefined,
-        );
+        return this.activeTaskOpenUntil(isTerminalTaskState);
+    }
+
+    get taskWorking(): boolean {
+        return this.taskRunning || this.executingDevice !== null;
     }
 
     /** Ход ещё идёт: локальный ход до первого кадра Task или выполняющийся Task. */
     get turnActive(): boolean {
-        return this.pending !== null || this.taskRunning || this.executingDevice !== null || this.cancelling;
+        return this.pending !== null || this.taskWorking || this.cancelling;
     }
 
     orderedTasks(): import('../../a2a/a2a-task-accumulator.js').A2aAccumulatedTask[] {

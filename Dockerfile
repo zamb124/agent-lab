@@ -104,6 +104,7 @@ COPY core/frontend/static ./core/frontend/static
 COPY core/i18n/translations ./core/i18n/translations
 COPY core/billing/memory_allowance.json ./core/billing/
 COPY core/identity/mcp_clients.json ./core/identity/
+COPY core/ai/router_quickstart.json ./core/ai/
 COPY tests/ ./tests/
 COPY apps/ ./apps/
 RUN npm run typecheck:ui \
@@ -135,6 +136,7 @@ COPY conf.json ./
 COPY docs ./docs
 COPY core/__init__.py ./core/__init__.py
 COPY core/types.py ./core/types.py
+COPY --from=ui-builder /app/core/ai/router_quickstart.json ./core/ai/
 COPY core/utils/__init__.py ./core/utils/__init__.py
 COPY core/utils/slug.py ./core/utils/slug.py
 COPY core/utils/time.py ./core/utils/time.py

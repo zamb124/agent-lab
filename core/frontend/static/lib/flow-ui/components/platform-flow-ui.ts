@@ -629,7 +629,7 @@ export class PlatformFlowUI extends LitElement {
         const share = html`<flow-ui-share-menu .host=${this} locale=${locale} ?can-share=${viewer?.can_share === true} embed-page-url=${this._embedPageUrl()}></flow-ui-share-menu>`;
         const memoryBanks = settings.show_memory === false || settings.show_activity === false ? [] : memoryBanksOfInterface(this.interface);
         const memoryEvents = memoryBanks.length ? memoryActivityOfTasks(this.store.orderedTasks()) : [];
-        const working = this.store.taskRunning || this.store.executingDevice !== null;
+        const working = this.store.taskWorking;
         const inComposer = this.conversationPage && working && !this.effectiveReadonly && this.hitlMode === null;
         return html`<div class="top-actions">
             ${this.sessionNavigation && viewer?.auth_mode === 'platform' && this.client

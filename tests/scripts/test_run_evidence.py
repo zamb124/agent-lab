@@ -444,7 +444,7 @@ def test_interrupted_workers_report_progress_without_certifying_a_run(tmp_path: 
     )
     _ = (timing / "gw1.jsonl").write_text(
         '{"kind":"phase","nodeid":"active","phase":"call"}\n'
-        '{"kind":"phase","nodeid":"other","phase":"teardown"}\n{"kind":'
+        + '{"kind":"phase","nodeid":"other","phase":"teardown"}\n{"kind":'
     )
     inventory = pytest_inventory(tmp_path, ())
     with pytest.raises(ValueError, match="collected=3 teardown=1 unfinished=1 unseen=1 unexpected=1 malformed=1"):
@@ -802,6 +802,36 @@ async def test_failed_fcm_records_blocked_evidence_and_elapsed_time(
     assert report["functional_seconds"] is not None
     assert report["functional_passed"] is False
     assert report["within_300s_functional"] is False
+
+
+def test_functional_budget_records_owners_and_waiters_without_ending_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.testing.run import FUNCTIONAL_BUDGET_SECONDS, Run
+
+    run = Run("", reports=tmp_path)
+    now = run.started + 70
+    monkeypatch.setattr("scripts.testing.run.monotonic", lambda: now)
+    run.result("stack", "OK")
+    run.result("pytest", "RUNNING")
+    run.native_owners.add("desktop-build")
+    run.native_waiting["ios-resume"] = now + 20
+    now += FUNCTIONAL_BUDGET_SECONDS
+    run.report_functional_overrun()
+    run.native_owners.clear()
+    run.native_waiting.clear()
+    now += 40
+    run.result("pytest", "OK")
+    report = parse_json_object((run.root / "summary.json").read_text())
+    snapshot = report["functional_overrun"]
+    assert isinstance(snapshot, dict)
+    assert snapshot["after_stack_seconds"] == 300
+    assert snapshot["running_seconds"] == {"pytest": 300}
+    assert snapshot["owners"] == ["desktop-build"] and snapshot["waiting"] == {"ios-resume": 280}
+    not_started = snapshot["not_started"]
+    assert isinstance(not_started, list)
+    assert "ios-resume" in not_started and "k6-hard" not in not_started
+    assert report["functional_seconds"] is None and report["full_passed"] is False
 
 
 async def test_native_waiter_cancellation_keeps_actual_owner(tmp_path: Path) -> None:

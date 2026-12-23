@@ -4,7 +4,7 @@
 import re
 from typing import ClassVar, Literal, Self, override
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from apps.frontend.models.cookie_consent import (
     CookieConsentCreateBody as CookieConsentCreateBody,
@@ -20,7 +20,7 @@ from core.billing.settlement_rules import SettlementRulesDocument
 from core.config.models import LegalConfig, PublicSiteConfig
 from core.models.api_key import ApiKeyRecord
 from core.models.base import StrictBaseModel
-from core.models.router_key import RouterKeyPolicy, RouterOfferId
+from core.models.router_key import MAX_ROUTER_OFFERS, RouterKeyPolicy, RouterOfferId
 from core.models.sandbox_month import SandboxAllowance
 from core.tracing.models import Span
 from core.types import JsonObject
@@ -32,7 +32,8 @@ class ApiKeyCreate(StrictBaseModel):
     name: str = Field(description="Название ключа")
     scopes: list[str] = Field(description="Разрешения")
     router_policy: RouterKeyPolicy | None = None
-    router_offers: list[RouterOfferId] | None = Field(default=None, min_length=1, max_length=2816)
+    router_issuance_id: UUID4 | None = None
+    router_offers: list[RouterOfferId] | None = Field(default=None, min_length=1, max_length=MAX_ROUTER_OFFERS)
 
 
 class ApiKeyUpdate(BaseModel):
@@ -54,14 +55,16 @@ class ApiKeyListItem(BaseModel):
 
 class ApiKeyCreated(ApiKeyListItem):
     """Секрет возвращается только при создании."""
-    secret: str
-    message: str = "Сохраните секрет - он больше не будет показан"
+    secret: str | None
+    message: str = "Сохраните секрет, он больше не будет показан"
 
     @classmethod
-    def from_record(cls, record: ApiKeyRecord, secret: str) -> Self:
+    def from_record(cls, record: ApiKeyRecord, secret: str | None) -> Self:
         public = record.model_dump(include=set(ApiKeyListItem.model_fields))
         result = cls.model_validate({**public, "secret": secret})
-        if result.router_policy and result.router_policy.billing_mode == "managed":
+        if secret is None:
+            result.message = "Ключ уже создан. Повторный показ секрета невозможен."
+        elif result.router_policy and result.router_policy.billing_mode == "managed":
             # A newly issued key has no operations. Avoid a fallible read after the one-time issuance.
             _, reset = RouterDailyBudget.window(record.created_at)
             result.router_budget = RouterDailyBudget.from_totals(result.router_policy.daily_limit_rub, reset)

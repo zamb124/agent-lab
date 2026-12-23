@@ -507,6 +507,10 @@ describe('Router application grants', function () {
             await elementUpdated(el);
             expect(el.formErrors).to.deep.equal({});
             await aTimeout(300);
+            const picker = qs(root, '.picker').getBoundingClientRect();
+            const review = qs(root, '.review').getBoundingClientRect();
+            if (width === 1200) expect(review.left).to.be.greaterThan(picker.right);
+            else expect(review.top).to.be.greaterThan(picker.bottom);
             for (const row of root.querySelectorAll('.grant')) {
                 const bounds = row.getBoundingClientRect();
                 expect(row.scrollWidth).to.be.at.most(row.clientWidth + 1);
@@ -528,6 +532,8 @@ describe('Router application grants', function () {
             await waitUntil(() => root.querySelectorAll('.grant[aria-pressed=true]').length === 2);
             await el._performSave();
             expect(requests).to.have.length(2);
+            expect(requests[1]).to.deep.equal(requests[0]);
+            expect(requests[1]).to.have.property('router_issuance_id').that.matches(/^[a-f0-9-]{36}$/);
             expect(requests[1]).to.have.deep.property('router_offers', ['1'.repeat(64), '2'.repeat(64)]);
             const state = apiKeysResource.selectors.slice(bus.getState());
             const record = state.items[0];
@@ -544,11 +550,16 @@ describe('Router application grants', function () {
             } : null;
             const offsets: number[] = [];
             let activityRequests = 0;
+            const keyRequests: unknown[] = [];
             const updates: unknown[] = [];
             platformWs.request = opts => {
                 if (opts.type === 'frontend/router_project_limits/list_requested') return projects();
                 if (opts.type === 'frontend/router_project_models/list_requested') return catalog();
                 if (opts.type === 'frontend/router_project_activity/load_requested') {
+                    if (isPlainRecord(opts.payload) && opts.payload.key_id) {
+                        keyRequests.push(opts.payload);
+                        return Promise.resolve({ project_id: 'support', key_id: record.key_id, items: [], has_more: false });
+                    }
                     activityRequests++;
                     if (activityRequests === 5) {
                         expect(opts.payload).to.deep.equal({ project_id: 'support', cursor: 'next-page' });
@@ -638,12 +649,49 @@ describe('Router application grants', function () {
                 await elementUpdated(page);
                 expect(shadow(page).querySelectorAll('tbody tr')).to.have.length(count);
             }
+            const guide = qs(shadow(page), '.secret-banner .quickstart');
+            qs(guide, 'summary').click();
+            const client = qs(guide, 'platform-segmented-control');
+            for (const [value, method] of [['bash', '/models'], ['python', 'client.models.list()'], ['javascript', 'client.models.list()']]) {
+                client.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+                await elementUpdated(page);
+                const code = qs(guide, 'pre').textContent;
+                expect(code).to.include(method).and.to.include('ROUTER_API_KEY').and.to.include('ROUTER_BASE_URL');
+                expect(code).not.to.include('once');
+                expect(page.scrollWidth).to.be.at.most(width + 1);
+            }
+            qs(guide, 'summary').click();
             const details = qs(shadow(page), '.router-access details');
             qs(details, 'summary').click();
             expect(details.textContent).to.include('test/Chat');
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-key-list-${width}.png`, x: 0, y: 0, width, height: 844,
             });
+            const showRequests = qs(shadow(page), '[data-action=key-activity]');
+            showRequests.click();
+            await waitUntil(() => Boolean(shadow(page).querySelector('.activity [role=status]')));
+            expect(qs(shadow(page), '.activity').textContent).to.include('X-Request-ID');
+            const requestId = '00000000-0000-0000-0000-000000000003';
+            qs(shadow(page), '[data-field=request-id]').dispatchEvent(new CustomEvent('change', { detail: { value: requestId } }));
+            await elementUpdated(page);
+            qs(shadow(page), '[data-action=lookup]').click();
+            await waitUntil(() => keyRequests.length === 2 && !shadow(page).querySelector('.activity[aria-busy=true]'));
+            expect(keyRequests).to.deep.equal([
+                { project_id: 'support', key_id: record.key_id },
+                { project_id: 'support', key_id: record.key_id, operation_id: requestId },
+            ]);
+            showRequests.click();
+            await elementUpdated(page);
+            expect(shadow(page).querySelector('.activity')).to.equal(null);
+            const previousRequest = platformWs.request;
+            platformWs.request = () => Promise.resolve({ ...record, secret: null });
+            bus.dispatch(apiKeysResource.events.CREATE_REQUESTED, requests[1], { source: 'local' });
+            await waitUntil(() => Boolean(shadow(page).querySelector('[data-recovered]')));
+            const recovered = qs(shadow(page), '[data-recovered]');
+            expect(recovered.textContent).to.include(record.key_prefix);
+            expect(recovered.querySelector('code')).to.equal(null);
+            expect(recovered.textContent).not.to.include('once');
+            platformWs.request = previousRequest;
             bus.dispatch(apiKeysResource.events.REMOVED, { key_id: record.key_id }, { source: 'system' });
             expect(apiKeysResource.selectors.slice(bus.getState()).lastSecret).to.equal(null);
             await elementUpdated(page);
@@ -693,6 +741,8 @@ describe('Router application grants', function () {
                 const builtin = qs(shadow(page), '.catalog a[href="/ai-router/providers?capability=llm_chat&builtin=openai"]');
                 expect(builtin.textContent).to.include('OpenAI');
             }
+            const quote = qs(shadow(page), '.catalog .method [data-check=pending_rate]');
+            expect(quote.parentElement?.querySelector('[data-hold]')?.textContent).to.include('USD');
             const searchModels = qs(shadow(page), '[data-field=model-search]');
             qs(shadow(page), '.catalog').scrollIntoView();
             await executeServerCommand('review-screenshot', {

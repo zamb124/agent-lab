@@ -19,6 +19,8 @@ ROUTER_METHOD_CAPABILITIES: dict[str, "CapabilityLiteral"] = {
     "messages": "llm_chat", "generateContent": "llm_chat", "streamGenerateContent": "llm_chat",
 }
 
+MAX_ROUTER_MODELS = 256
+MAX_ROUTER_OFFERS = MAX_ROUTER_MODELS * len(ROUTER_METHOD_CAPABILITIES)
 ROUTER_SCOPE = "router:invoke"
 ROUTER_KEY_PREFIX = "lnxr_"
 
@@ -32,6 +34,7 @@ type RouterMethod = Annotated[
 type ModelName = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\s*\x00-\x1f\x7f]+$")]
 
 
+type RouterKeyId = Annotated[str, Field(pattern=r"^key_[A-Za-z0-9_-]{22}$")]
 type RouterProjectId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
 type RouterProjectCheck = Literal[
     "within_limit", "pending_rate", "project_byok_quota_exceeded", "project_daily_limit_exceeded",
@@ -69,7 +72,7 @@ class RouterKeyPolicy(StrictBaseModel):
 
     project_id: RouterProjectId
     billing_mode: Literal["byok", "managed"]
-    grants: dict[ModelName, Annotated[list[RouterMethod], Field(min_length=1)]] = Field(min_length=1, max_length=256)
+    grants: dict[ModelName, Annotated[list[RouterMethod], Field(min_length=1)]] = Field(min_length=1, max_length=MAX_ROUTER_MODELS)
     expires_at: Instant
     daily_limit_rub: RouterDailyLimit | None = None
 

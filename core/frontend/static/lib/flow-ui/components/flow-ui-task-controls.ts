@@ -1,5 +1,5 @@
 /**
- * Индикатор активного Task в chrome: кольцо «агент отвечает», при разрешённой отмене — стоп.
+ * Общая кнопка задачи в панели и композере: кольцо «агент отвечает», при разрешённой отмене — стоп.
  * Событие ``task-cancel`` обрабатывает ``<platform-flow-ui>``.
  */
 
@@ -8,6 +8,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { flowUIText, resolveFlowUILocale } from '../utils/text.js';
 
 export class FlowUITaskControls extends LitElement {
+    declare composer: boolean;
     declare waiting: boolean;
     declare active: boolean;
     declare canCancel: boolean;
@@ -15,6 +16,7 @@ export class FlowUITaskControls extends LitElement {
     declare locale: string;
 
     static override properties = {
+        composer: { type: Boolean },
         waiting: { type: Boolean },
         active: { type: Boolean },
         canCancel: { type: Boolean, attribute: 'can-cancel' },
@@ -33,6 +35,7 @@ export class FlowUITaskControls extends LitElement {
 
     constructor() {
         super();
+        this.composer = false;
         this.waiting = false;
         this.active = false;
         this.canCancel = false;
@@ -43,10 +46,11 @@ export class FlowUITaskControls extends LitElement {
     override render() {
         if (!this.active || (this.waiting && !this.canCancel)) return nothing;
         const locale = resolveFlowUILocale(this.locale);
-        const label = flowUIText(locale, this.cancelling ? 'task_cancelling' : this.waiting ? 'cancel_waiting' : this.canCancel ? 'stop_task' : 'task_running');
-        return html`<button type="button" class="task-run-control chrome-icon-btn" ?disabled=${!this.canCancel || this.cancelling} aria-label=${label} title=${label} aria-busy=${this.waiting ? nothing : 'true'}
+        const stop = this.composer ? 'composer_stop' : 'stop_task';
+        const label = flowUIText(locale, this.cancelling ? 'task_cancelling' : this.waiting ? 'cancel_waiting' : this.canCancel ? stop : 'task_running');
+        return html`<button type="button" class="task-run-control chrome-icon-btn" part="control" ?disabled=${!this.canCancel || this.cancelling} aria-label=${label} title=${label} aria-busy=${this.waiting ? nothing : 'true'}
             @click=${() => this.dispatchEvent(new CustomEvent('task-cancel', { bubbles: true, composed: true }))}>
-            ${this.waiting ? nothing : html`<span class="ring" aria-hidden="true"></span>`}
+            ${this.waiting || this.composer ? nothing : html`<span class="ring" aria-hidden="true"></span>`}
             ${this.canCancel ? html`<span class="stop" aria-hidden="true"></span>` : nothing}
         </button>`;
     }

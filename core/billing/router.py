@@ -20,7 +20,12 @@ from core.billing.model_pricing import (
 )
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
-from core.models.router_key import RouterDailyLimit, RouterProjectCheck, RouterProjectId
+from core.models.router_key import (
+    RouterDailyLimit,
+    RouterKeyId,
+    RouterProjectCheck,
+    RouterProjectId,
+)
 from core.pagination import CursorPage
 from core.types import JsonObject, parse_json_object
 from core.utils.time import Instant
@@ -177,6 +182,7 @@ class RouterActivityItem(StrictBaseModel):
 
 class RouterProjectActivity(CursorPage[RouterActivityItem]):
     project_id: RouterProjectId
+    key_id: RouterKeyId | None = None
 
 
 class RouterProjectQuotaExceeded(Exception):

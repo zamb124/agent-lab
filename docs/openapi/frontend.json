@@ -755,6 +755,34 @@
                 "type": "null"
               }
             ]
+          },
+          "router_issuance_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid4"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Router Issuance Id"
+          },
+          "router_offers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RouterOfferId"
+                },
+                "type": "array",
+                "maxItems": 2816,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Router Offers"
           }
         },
         "additionalProperties": false,
@@ -827,13 +855,20 @@
             "title": "Last Used"
           },
           "secret": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Secret"
           },
           "message": {
             "type": "string",
             "title": "Message",
-            "default": "Сохраните секрет - он больше не будет показан"
+            "default": "Сохраните секрет, он больше не будет показан"
           }
         },
         "type": "object",
@@ -13767,6 +13802,10 @@
         ],
         "title": "RouterImageParameter"
       },
+      "RouterKeyId": {
+        "type": "string",
+        "pattern": "^key_[A-Za-z0-9_-]{22}$"
+      },
       "RouterKeyPolicy-Input": {
         "properties": {
           "project_id": {
@@ -13780,22 +13819,21 @@
             ],
             "title": "Billing Mode"
           },
-          "models": {
-            "items": {
+          "grants": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RouterMethod"
+              },
+              "type": "array",
+              "minItems": 1
+            },
+            "propertyNames": {
               "$ref": "#/components/schemas/ModelName"
             },
-            "type": "array",
-            "maxItems": 256,
-            "minItems": 1,
-            "title": "Models"
-          },
-          "methods": {
-            "items": {
-              "$ref": "#/components/schemas/RouterMethod"
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Methods"
+            "type": "object",
+            "maxProperties": 256,
+            "minProperties": 1,
+            "title": "Grants"
           },
           "expires_at": {
             "type": "string",
@@ -13819,8 +13857,7 @@
         "required": [
           "project_id",
           "billing_mode",
-          "models",
-          "methods",
+          "grants",
           "expires_at"
         ],
         "title": "RouterKeyPolicy"
@@ -13838,22 +13875,21 @@
             ],
             "title": "Billing Mode"
           },
-          "models": {
-            "items": {
+          "grants": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RouterMethod"
+              },
+              "type": "array",
+              "minItems": 1
+            },
+            "propertyNames": {
               "$ref": "#/components/schemas/ModelName"
             },
-            "type": "array",
-            "maxItems": 256,
-            "minItems": 1,
-            "title": "Models"
-          },
-          "methods": {
-            "items": {
-              "$ref": "#/components/schemas/RouterMethod"
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Methods"
+            "type": "object",
+            "maxProperties": 256,
+            "minProperties": 1,
+            "title": "Grants"
           },
           "expires_at": {
             "type": "string",
@@ -13877,8 +13913,7 @@
         "required": [
           "project_id",
           "billing_mode",
-          "models",
-          "methods",
+          "grants",
           "expires_at"
         ],
         "title": "RouterKeyPolicy"
@@ -13912,6 +13947,10 @@
           "streamGenerateContent": "llm_chat"
         },
         "x-wire-values": true
+      },
+      "RouterOfferId": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
       },
       "RouterProjectActivity": {
         "properties": {
@@ -13950,6 +13989,16 @@
           },
           "project_id": {
             "$ref": "#/components/schemas/RouterProjectId"
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterKeyId"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -14029,6 +14078,9 @@
           "project_id": {
             "$ref": "#/components/schemas/RouterProjectId"
           },
+          "budget": {
+            "$ref": "#/components/schemas/RouterProjectBudget"
+          },
           "byok": {
             "additionalProperties": {
               "items": {
@@ -14054,11 +14106,21 @@
         "type": "object",
         "required": [
           "project_id",
+          "budget",
           "byok",
           "managed"
         ],
         "title": "RouterProjectCatalog",
         "description": "One model alias may use different connections for different methods."
+      },
+      "RouterProjectCheck": {
+        "type": "string",
+        "enum": [
+          "within_limit",
+          "pending_rate",
+          "project_byok_quota_exceeded",
+          "project_daily_limit_exceeded"
+        ]
       },
       "RouterProjectId": {
         "type": "string",
@@ -14111,8 +14173,48 @@
       },
       "RouterProjectMethod": {
         "properties": {
+          "offer_id": {
+            "$ref": "#/components/schemas/RouterOfferId"
+          },
+          "project_check": {
+            "$ref": "#/components/schemas/RouterProjectCheck"
+          },
+          "maximum_token_rub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Token Rub"
+          },
+          "maximum_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Usd"
+          },
           "method": {
             "$ref": "#/components/schemas/RouterMethod"
+          },
+          "context_length": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Length"
           },
           "provider_label": {
             "type": "string",
@@ -14157,6 +14259,10 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "offer_id",
+          "project_check",
+          "maximum_token_rub",
+          "maximum_usd",
           "method",
           "provider_label",
           "provider"

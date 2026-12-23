@@ -329,13 +329,14 @@ class BillingService:
 
     @staticmethod
     async def router_project_activity(
-        company_id: str, project_id: str, *, operation_id: uuid.UUID | None = None, before: tuple[datetime, str] | None = None,
+        company_id: str, project_id: str, *, key_id: str | None = None,
+        operation_id: uuid.UUID | None = None, before: tuple[datetime, str] | None = None,
     ) -> RouterProjectActivity:
         """Recent requests use recorded charges, including zero. Missing evidence stays unknown."""
         items: list[RouterActivityItem] = []
         page_size = 20
         window = await RouterOperation.project_by_created_at_desc(
-            company_id, project_id, limit=page_size + 1, operation_id=operation_id, before=before,
+            company_id, project_id, limit=page_size + 1, key_id=key_id, operation_id=operation_id, before=before,
         )
         operations = window[:page_size]
         has_more = len(window) > page_size
@@ -383,7 +384,7 @@ class BillingService:
                 proxy_replaced=bool(operation.receipt and operation.receipt.get("proxy_attempt") == "replacement"),
             ))
         return RouterProjectActivity(
-            project_id=project_id, items=items, has_more=has_more,
+            project_id=project_id, key_id=key_id, items=items, has_more=has_more,
             next_cursor=encode_cursor(operations[-1].created_at, operations[-1].operation_id) if has_more else None,
         )
 

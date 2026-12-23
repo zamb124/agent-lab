@@ -26,7 +26,7 @@ from apps.frontend.realtime.company_operations import (
 from core.ai.router_access import RouterProjectCatalog
 from core.billing.router import RouterProjectActivity, RouterProjectBudget, RouterProjectLimits
 from core.context import require_context
-from core.models.router_key import RouterProjectId
+from core.models.router_key import RouterKeyId, RouterProjectId
 from core.pagination import OffsetPage
 
 router = APIRouter(prefix="/api/api-keys", tags=["api-keys"])
@@ -50,11 +50,13 @@ async def create_api_key(key_data: ApiKeyCreate, di: Di) -> ApiKeyCreated:
 
 @router.get("/project-activity", response_model=RouterProjectActivity)
 async def project_activity(
-    project_id: RouterProjectId, di: Di, operation_id: UUID | None = None, cursor: str | None = None,
+    project_id: RouterProjectId, di: Di, key_id: RouterKeyId | None = None,
+    operation_id: UUID | None = None, cursor: str | None = None,
 ) -> RouterProjectActivity:
     """Latest 20 operations or a single X-Request-ID in this company project."""
     return await op_router_project_activity(
-        RouterActivityPayload(project_id=project_id, operation_id=operation_id, cursor=cursor), user=require_context().user, di=di,
+        RouterActivityPayload(project_id=project_id, key_id=key_id, operation_id=operation_id, cursor=cursor),
+        user=require_context().user, di=di,
     )
 
 

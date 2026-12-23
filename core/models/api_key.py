@@ -1,9 +1,12 @@
 """API-ключ компании. Таблица ``api_keys`` в ``platform_shared``."""
 
 import hashlib
+import json
 import secrets
+from base64 import urlsafe_b64encode
 from datetime import datetime
 from typing import ClassVar, Self
+from uuid import UUID
 
 from oxyde import Field as DbField
 from pydantic import SerializerFunctionWrapHandler, model_serializer
@@ -45,24 +48,33 @@ class ApiKeyRecord(PlatformModel):
             del payload["key_hash"]
         return payload
 
+    @staticmethod
+    def router_key_id(company_id: str, created_by: str, issuance_id: UUID) -> str:
+        """Scope the public id to one issuer and one draft. The secret is independently random."""
+        identity = json.dumps(["router-key-v1", company_id, created_by, issuance_id.hex], separators=(",", ":"))
+        value = hashlib.sha256(identity.encode()).digest()[:16]
+        return "key_" + urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
     @classmethod
     async def issue(
         cls, *, company_id: str, name: str, scopes: list[str], created_by: str,
-        router_policy: RouterKeyPolicy | None = None,
+        router_policy: RouterKeyPolicy | None = None, router_issuance_id: UUID | None = None,
     ) -> tuple[Self, str]:
         """Единственная вставка. В открытом виде секрет доступен только вызывающему."""
         if router_policy is None:
-            if ROUTER_SCOPE in scopes:
+            if ROUTER_SCOPE in scopes or router_issuance_id is not None:
                 raise ValueError("Router policy required")
             prefix = "hum_"
+            key_id = f"key_{secrets.token_urlsafe(16)}"
         else:
-            if scopes != [ROUTER_SCOPE] or router_policy.expires_at <= utcnow():
+            if router_issuance_id is None or scopes != [ROUTER_SCOPE] or router_policy.expires_at <= utcnow():
                 raise ValueError("Invalid Router scope or expiry")
             prefix = ROUTER_KEY_PREFIX
+            key_id = cls.router_key_id(company_id, created_by, router_issuance_id)
         secret = prefix + secrets.token_urlsafe(32)
         record = await cls.objects.create(
             instance=cls(
-                key_id=f"key_{secrets.token_urlsafe(16)}",
+                key_id=key_id,
                 company_id=company_id,
                 name=name,
                 key_hash=hashlib.sha256(secret.encode()).hexdigest(),

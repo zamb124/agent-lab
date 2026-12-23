@@ -1,3 +1,6 @@
+import { html, nothing } from 'lit';
+import type { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
 import {
     RouterMethodGroups, RouterMethodValues, type Money, type RouterDailyBudget, type RouterKeyPolicy,
     type RouterImageParameter, type RouterMethod, type RouterProjectBudget, type RouterProjectCatalog, type RouterProjectMethod,
@@ -5,7 +8,24 @@ import {
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { requireUtcInstant } from '@platform/lib/utils/instant.js';
 
+export const MAX_ROUTER_MODELS = 256;
 const methods = new Set<string>(RouterMethodValues);
+
+/** Show the same server quote before and after opening a key draft. */
+export function routerOfferTerms(host: PlatformElement, locale: string, offer: RouterProjectMethod) {
+    const { maximum_token_rub, maximum_usd, project_check } = offer;
+    const amount = maximum_token_rub != null
+        ? formatPlatformCurrencyRub(Number(maximum_token_rub), locale, { maximumFractionDigits: 12 })
+        : maximum_usd != null
+            ? formatPlatformNumber(Number(maximum_usd), locale, { maximumFractionDigits: 12 }) + ' USD'
+            : null;
+    return html`
+        ${amount ? html`<small data-hold>${host.t('api_key_modal.hold')} ${amount}</small>` : nothing}
+        ${project_check !== 'within_limit' ? html`<small class="notice" data-check=${project_check}>
+            ${host.t('api_key_modal.' + project_check)}
+        </small>` : nothing}
+    `;
+}
 
 function isRouterMethod(value: unknown): value is RouterMethod {
     return typeof value === 'string' && methods.has(value);
@@ -115,7 +135,7 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
 export function readRouterPolicy(policy: RouterKeyPolicy): RouterKeyPolicy {
     const { project_id, billing_mode, grants, daily_limit_rub, expires_at } = policy;
     if (!project_id || typeof project_id !== 'string' || !['byok', 'managed'].includes(billing_mode)
-        || !isPlainRecord(grants) || !Object.keys(grants).length || Object.keys(grants).length > 256
+        || !isPlainRecord(grants) || !Object.keys(grants).length || Object.keys(grants).length > MAX_ROUTER_MODELS
         || (daily_limit_rub != null && (billing_mode !== 'managed'
             || !Number.isFinite(Number(daily_limit_rub)) || Number(daily_limit_rub) <= 0))) {
         throw new TypeError('Invalid Router policy');
