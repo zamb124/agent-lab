@@ -4,7 +4,9 @@ set -eu
 check() {
     local pattern="$1"
     shift
-    if rg -nUP -g '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,html}' -g '!**/vendor/**' "$pattern" "$@" >&2; then
+    # An explicit include glob also selects ignored bundles containing third-party code.
+    if rg -nUP -g '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,html}' -g '!**/vendor/**' \
+        -g '!core/frontend/embed-dist/**' "$pattern" "$@" >&2; then
         exit 1
     else
         local status=$?
