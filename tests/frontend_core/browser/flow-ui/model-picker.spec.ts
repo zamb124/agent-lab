@@ -280,12 +280,6 @@ describe('flow-ui-model-picker', () => {
             await ensureTokensLoaded();
             const background = document.body.style.background;
             document.body.style.background = 'var(--bg-primary)';
-            const tokens = document.createElement('link');
-            tokens.rel = 'stylesheet';
-            tokens.href = '/core/frontend/static/lib/flow-ui/shell/tokens.css';
-            const loaded = new Promise<void>(resolve => { tokens.onload = () => resolve(); });
-            document.head.append(tokens);
-            await loaded;
             try {
                 await setViewport({ width, height: 640 });
                 document.documentElement.dataset.theme = theme;
@@ -402,7 +396,6 @@ describe('flow-ui-model-picker', () => {
                 press(input(el), 'Enter');
                 expect(sent).to.have.length(1);
             } finally {
-                tokens.remove();
                 document.body.style.background = background;
                 delete document.documentElement.dataset.theme;
                 document.documentElement.style.removeProperty('font-size');

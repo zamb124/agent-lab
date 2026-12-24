@@ -31,7 +31,7 @@ function release(version: number) {
             absWorkingDir: dir, entryPoints: ['index.js'], outdir: dir, allowOverwrite: true,
             chunkNames: '[name]', format: 'esm', bundle: true, splitting: true, metafile: true,
         });
-        writeUiRelease(dir, dir, metafile);
+        writeUiRelease({ root: dir, dist: dir, embedDist: dir }, metafile);
         const json = readFileSync(join(dir, 'ui-release.json'), 'utf8');
         const id = createHash('sha256').update(json).digest('hex');
         const html = readFileSync(join(dir, 'index.html'), 'utf8');
@@ -161,6 +161,21 @@ for (const engine of [chromium, webkit]) {
     });
 }
 
+test('release hashes the shared module from its own build', t => {
+    const root = mkdtempSync(join(tmpdir(), 'linnex-isolated-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const embedDist = mkdtempSync(join(root, 'embed-'));
+    const url = '/static/core/lib/shared.js';
+    const code = 'export const value = 42;';
+    writeFileSync(join(embedDist, 'shared.js'), code);
+    writeFileSync(join(root, 'index.js'), '');
+    writeFileSync(join(root, 'index.html'), `<head></head><script src="${base}index.js"></script><script src="${url}"></script>`);
+    writeUiRelease({ root, dist: root, embedDist }, { inputs: {}, outputs: {} });
+    const manifest = JSON.parse(readFileSync(join(root, 'ui-release.json'), 'utf8'));
+    assert.ok(manifest.startup.includes(url));
+    assert.equal(manifest.files[url], createHash('sha256').update(code).digest('hex'));
+});
+
 test('startup budget counts imports once per entry and excludes lazy views', t => {
     const dir = mkdtempSync(join(tmpdir(), 'linnex-startup-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -177,7 +192,7 @@ test('startup budget counts imports once per entry and excludes lazy views', t =
         absWorkingDir: dir, entryPoints: ['index.js', 'launch.js'], outdir: dir, allowOverwrite: true,
         chunkNames: '[name]', format: 'esm', bundle: true, splitting: true, metafile: true,
     });
-    const sizes = writeUiRelease(dir, dir, metafile);
+    const sizes = writeUiRelease({ root: dir, dist: dir, embedDist: dir }, metafile);
     const bytes = (name: string) => readFileSync(join(dir, name)).length;
     for (const entry of ['index.js', 'launch.js']) assert.equal(sizes.get(entry), bytes(entry) + bytes('chunk.js'));
     const manifest = JSON.parse(readFileSync(join(dir, 'ui-release.json'), 'utf8'));

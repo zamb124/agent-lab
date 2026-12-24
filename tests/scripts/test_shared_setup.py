@@ -143,7 +143,7 @@ async def test_stack_queue_is_cancellable_and_never_takes_a_cancelled_turn(
     order: list[str] = []
 
     async def queue(name: str) -> None:
-        async with stack_lock.stack_lease(wait=True):
+        async with stack_lock.resource_lease(wait=True):
             with pytest.raises(stack_lock.StackBusy):
                 _ = stack_lock.acquire_stack()
             order.append(name)
@@ -176,9 +176,9 @@ async def test_coordinator_releases_only_its_own_lease(
     ready = asyncio.Future[asyncio.subprocess.Process]()
 
     async def run() -> None:
-        async with stack_lock.stack_lease(wait=False) as owner:
+        async with stack_lock.resource_lease(wait=False) as owner:
             monkeypatch.setenv(stack_lock.STACK_LOCK_FD, str(os.dup(owner.fileno())))
-            async with stack_lock.stack_lease(wait=False):
+            async with stack_lock.resource_lease(wait=False):
                 pass
             with pytest.raises(stack_lock.StackBusy):
                 _ = stack_lock.acquire_stack()
@@ -206,6 +206,38 @@ async def test_coordinator_releases_only_its_own_lease(
             _ = await ready.result().communicate()
 
 
+async def test_web_queue_excludes_duplicate_matrix_without_consuming_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import os
+
+    from scripts.testing import stack_lock
+
+    monkeypatch.setattr(stack_lock, "_LOCK_PATH", str(tmp_path / "stack.lock"))
+    monkeypatch.setattr(stack_lock, "_WEB_PATH", str(tmp_path / "web.lock"))
+    monkeypatch.delenv(stack_lock.STACK_LOCK_FD, raising=False)
+    waiting = asyncio.Event()
+    owners: list[int] = []
+
+    def observe(pid: int) -> None:
+        owners.append(pid)
+        waiting.set()
+
+    async def next_browser() -> None:
+        async with stack_lock.resource_lease(web=True, wait=True, observe=observe):
+            assert owners == [os.getpid()]
+
+    async with asyncio.timeout(5), asyncio.TaskGroup() as jobs:
+        with stack_lock.acquire_stack() as stack:
+            monkeypatch.setenv(stack_lock.STACK_LOCK_FD, str(stack.fileno()))
+            async with stack_lock.resource_lease(web=True, wait=False):
+                second = jobs.create_task(next_browser())
+                _ = await waiting.wait()
+                assert not second.done()
+            await second
+            assert os.environ[stack_lock.STACK_LOCK_FD] == str(stack.fileno())
+
+
 async def test_queue_observes_a_new_owner_without_losing_its_turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -222,7 +254,7 @@ async def test_queue_observes_a_new_owner_without_losing_its_turn(
     run.result("stack-wait", "RUNNING")
 
     async def queue() -> None:
-        async with stack_lock.stack_lease(wait=run.wait_for_stack, observe=run.observe_stack_owner):
+        async with stack_lock.resource_lease(wait=run.wait_for_stack, observe=run.observe_stack_owner):
             admitted.set()
 
     async with asyncio.timeout(5), asyncio.TaskGroup() as jobs:

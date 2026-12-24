@@ -263,7 +263,7 @@ describe('networkle daily notes analyze entry point', function () {
             journalRows = [
                 { name: 'Встреча в мастерской Ивана', tags: ['мастерская', 'планы'],
                     description: '## Договорились\n\nНапечатать **небольшой тираж**. [@Иван](entity:person-ivan) пришлёт образцы бумаги в пятницу.' },
-                { name: 'Идеи для зимней коллекции', tags: ['идеи'],
+                { name: 'Без названия', tags: ['идеи'], attachment_ids: ['cover', 'sample'],
                     description: 'Попробовать натуральные оттенки и мягкую обложку. Найти образец льна с последней выставки.' },
                 { name: 'Поездка в типографию', tags: ['мастерская'],
                     description: 'Новый станок запустили. На следующей неделе привезти пробные оттиски и проверить поля.' },
@@ -288,6 +288,10 @@ describe('networkle daily notes analyze entry point', function () {
             expect(qs(root, '.note-text').textContent?.trim()).to.equal(
                 'Договорились Напечатать небольшой тираж. @Иван пришлёт образцы бумаги в пятницу.',
             );
+            const quickNote = qs(root, '[data-note-id="note-1"]');
+            expect(quickNote.textContent?.trim()).to.equal('Попробовать натуральные оттенки и мягкую обложку.');
+            expect(qs(root, '.file-count').textContent?.trim()).to.contain('2');
+            expect(root.querySelectorAll('.note-text')[1]?.textContent?.trim()).to.equal('Найти образец льна с последней выставки.');
             expect(root.querySelectorAll('.day-heading')).to.have.length(2);
             expect(qs<HTMLDetailsElement>(root, '.context-rail').open).to.equal(width > 767);
             expect(stage.scrollWidth).to.be.at.most(width);

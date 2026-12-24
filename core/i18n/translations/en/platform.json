@@ -1351,6 +1351,7 @@
         "close_panel": "Close",
         "description_label": "Description",
         "detail_title": "Task",
+        "set_due": "Set due date",
         "due_label": "Due date",
         "empty_description": "Add a description…",
         "open_entity": "Open in graph",

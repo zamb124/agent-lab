@@ -346,13 +346,13 @@ fn supervise() -> io::Result<i32> {
         libc::close(2);
     }
     let mut drained = false;
-    let mut status = None;
-    loop {
-        if status.is_none() {
-            status = child.try_wait().ok().flatten();
-        }
-        if status.is_some() && drained {
-            break;
+    // Keep the group leader unreaped while a background writer holds either pipe.
+    // This pins its PID until we can signal the group on timeout, even if sh exited.
+    let status = loop {
+        if drained {
+            if let Some(status) = child.try_wait()? {
+                break Some(status);
+            }
         }
         // SAFETY: один дескриптор канала владельца, память доступна до возврата.
         let ready = unsafe { libc::poll(&mut control, 1, 15) };
@@ -360,16 +360,16 @@ fn supervise() -> io::Result<i32> {
             continue;
         }
         if ready < 0 || control.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
-            break;
+            break None;
         }
         if ready > 0 {
             let mut byte = [0; 1];
             if io::stdin().read_exact(&mut byte).is_err() || byte[0] != 1 {
-                break;
+                break None;
             }
             drained = true;
         }
-    }
+    };
     if status.is_none() {
         session.stop_detached();
         // SAFETY: несобранный лидер основной группы создан выше.

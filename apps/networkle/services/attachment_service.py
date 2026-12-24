@@ -16,6 +16,7 @@ from apps.networkle.services.note_markdown_format_schedule import schedule_note_
 from core.authz.service import AuthzService
 from core.clients.rag_client import RagClient
 from core.context import get_context
+from core.errors.boundary import PlatformConflictError
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
@@ -23,7 +24,6 @@ from core.files.service import FilesService
 from core.logging import get_logger
 from core.rag import BaseRAGProvider
 from core.types import JsonObject
-from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -96,11 +96,12 @@ class AttachmentService:
             namespace, document_id, metadata=metadata, document_name=filename,
         )
 
-        if document_id not in entity.attachment_ids:
-            entity.attachment_ids.append(document_id)
-
-        attachment_had_extractable_text = False
-        if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID:
+        imported_text = None
+        if (
+            entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID
+            and not (entity.description or "").strip()
+            and document_id not in entity.attachment_ids
+        ):
             file_data = await self._download_file_bytes(record)
             try:
                 raw_text = await load_text_from_bytes(file_data, filename)
@@ -111,16 +112,10 @@ class AttachmentService:
                     filename=filename,
                     error=str(exc),
                 )
-                raw_text = ""
-            attachment_had_extractable_text = bool(raw_text.strip())
-            entity.description = merge_attachment_extracted_into_description(
-                entity.description,
-                filename,
-                raw_text,
-            )
+            else:
+                imported_text = merge_attachment_extracted_into_description(None, filename, raw_text)
 
-        entity.updated_at = utcnow()
-        merged = await NetworkleEntity.update_loaded(entity)
+        merged = await self._change_files(entity, document_id, add=True, imported_text=imported_text)
         await index_networkle_entity(self._entity_rag, merged, replace=True)
         if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID:
             note_date_iso = merged.note_date.isoformat() if merged.note_date is not None else None
@@ -135,8 +130,9 @@ class AttachmentService:
             )
 
         markdown_format_queued = False
-        if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID and attachment_had_extractable_text:
+        if imported_text and merged.description == imported_text:
             markdown_format_queued = await schedule_note_markdown_format(
+                imported_text=imported_text,
                 authz=self._authz,
                 note_id=entity_id,
                 company_id=company_id,
@@ -164,6 +160,27 @@ class AttachmentService:
             "task_id": task_id,
             "markdown_format_queued": markdown_format_queued,
         }
+
+    async def _change_files(
+        self, entity: NetworkleEntity, document_id: str, *, add: bool, imported_text: str | None = None,
+    ) -> NetworkleEntity:
+        # Indexing can take longer than autosave. Rebase only the file change on the latest revision.
+        for _ in range(3):
+            if (document_id in entity.attachment_ids) == add:
+                return entity
+            if add:
+                entity.attachment_ids.append(document_id)
+            else:
+                entity.attachment_ids.remove(document_id)
+            saved = await NetworkleEntity.update_attachments_if_current(entity, imported_text=imported_text)
+            if saved is not None:
+                return saved
+            fresh = await NetworkleEntity.get(entity.entity_id)
+            if fresh is None or fresh.namespace != entity.namespace or fresh.company_id != entity.company_id:
+                break
+            entity = fresh
+            imported_text = None
+        raise PlatformConflictError("Entity changed while updating attachments")
 
     async def _download_file_bytes(self, record: FileRecord) -> bytes:
         if record.storage_id == "" or record.s3_key == "":
@@ -196,9 +213,7 @@ class AttachmentService:
             raise ValueError(f"Entity {entity_id} has empty namespace")
         _ = await self._rag.delete_document_index(namespace, document_id)
 
-        entity.attachment_ids.remove(document_id)
-        entity.updated_at = utcnow()
-        entity = await NetworkleEntity.update_loaded(entity)
+        entity = await self._change_files(entity, document_id, add=False)
         await index_networkle_entity(self._entity_rag, entity, replace=True)
         if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID:
             note_date_iso = entity.note_date.isoformat() if entity.note_date is not None else None

@@ -9,6 +9,7 @@ export type NoteDraft = {
     date: string;
     tags: string[];
     files: string[];
+    fileNames?: string[];
     subtype: string;
     voice: string;
     context: string;
@@ -48,7 +49,8 @@ function readFields(id: string): NoteDraft | null {
     if (typeof title !== 'string' || typeof text !== 'string' || typeof date !== 'string'
         || typeof subtype !== 'string' || typeof voice !== 'string' || typeof context !== 'string'
         || !strings(tags) || !strings(files)) return null;
-    return { title, text, date, tags, files, subtype, voice, context };
+    const fileNames = strings(value.fileNames) ? value.fileNames : [];
+    return { title, text, date, tags, files, fileNames, subtype, voice, context };
 }
 
 export function writeNoteDraft(id: string, data: NoteDraft | null): boolean {

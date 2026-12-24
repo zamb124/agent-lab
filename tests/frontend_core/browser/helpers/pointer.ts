@@ -8,9 +8,7 @@ const parkMouse = () => sendMouse({ type: 'move', position: [0, 0] });
 export function describePointerThemes(register: () => void): void {
     describe('pointer states', () => {
         before(async () => {
-            await ensureTokensLoaded();
-            await emulateMedia({ reducedMotion: 'reduce' });
-            await parkMouse();
+            await Promise.all([ensureTokensLoaded(), emulateMedia({ reducedMotion: 'reduce' }), parkMouse()]);
         });
         after(() => emulateMedia({ reducedMotion: 'no-preference' }));
         afterEach(parkMouse);

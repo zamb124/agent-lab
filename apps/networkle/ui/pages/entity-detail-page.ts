@@ -462,6 +462,9 @@ export class NetworkleEntityDetailPage extends PlatformPage {
             this._isMobile = mql.matches;
         }
         if (this.shadowRoot) {
+            this.useDomEvent(this.shadowRoot, 'attachments-changed', () => {
+                void this._cardOp.run({ entity_id: this.itemId });
+            });
             this.useDomEvent(this.shadowRoot, 'networkle-entity-card-toolbar-state', (e) => this._onCardToolbarState(e));
             this.useDomEvent(this.shadowRoot, 'networkle-entity-card-storage-type-draft', (e) => this._onCardStorageTypeDraft(e));
         }

@@ -17,9 +17,8 @@
  */
 
 import '@platform/lib/components/platform-button.js';
-import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { emptyHint, scoreBar } from '../styles/networkle-shared.styles.js';
-import { attachmentAction, attachmentMenu, attachmentMeta, attachmentName, attachmentRow } from '../styles/attachments.styles.js';
+import { attachmentStyles, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles } from './attachments.js';
 import { html, css, nothing } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -57,7 +56,6 @@ import {
 import { extractNeighborEdges } from '../_helpers/neighbor-edges.js';
 import { ENTITY_STATUS_VALUES } from '../_helpers/entity-status.js';
 import { searchScorePercent, relationshipConfidencePercent } from '../_helpers/search-score-percent.js';
-import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import type {
     CSSResultGroup,
     PropertyDeclarations,
@@ -85,23 +83,6 @@ const MODE_EDIT = 'edit';
 const MODE_VIEW = 'view';
 
 
-let _entityCardAttachInputSeq = 0;
-function _nextEntityCardAttachInputId() {
-    _entityCardAttachInputSeq += 1;
-    return `entity-card-attach-${_entityCardAttachInputSeq}`;
-}
-
-function _entityCardFormatBytes(value: unknown): string {
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '';
-    if (value < 1024) return `${value} B`;
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function _entityCardAttachmentIcon(filename: unknown, contentType: unknown): string {
-    return resolveFileIconKey(filename as string | undefined, contentType as string | undefined);
-}
-
 export class NetworkleEntityCard extends PlatformElement {
     static i18nNamespace = 'networkle';
 
@@ -123,7 +104,6 @@ export class NetworkleEntityCard extends PlatformElement {
         _relationshipsData: { state: true },
         _relatedById: { state: true },
         _attachmentsData: { state: true },
-        _loadingAttachments: { state: true },
         _addRelOpen: { state: true },
         _addRelType: { state: true },
         _addRelDirection: { state: true },
@@ -132,11 +112,8 @@ export class NetworkleEntityCard extends PlatformElement {
         _addRelSearchResults: { state: true },
         _addRelSearching: { state: true },
         _addRelBusy: { state: true },
-        _uploading: { state: true },
         _grantsExpanded: { state: true },
         _relatedExpanded: { state: true },
-        _attachmentsPopoverOpen: { state: true },
-        _attachmentsPopoverMode: { state: true },
     };
     declare surface: string;
     declare panelMode: string;
@@ -153,7 +130,6 @@ export class NetworkleEntityCard extends PlatformElement {
     declare _relationshipsData: Record<string, unknown>[];
     declare _relatedById: Record<string, Record<string, unknown>>;
     declare _attachmentsData: Record<string, unknown>[];
-    declare _loadingAttachments: boolean;
     declare _addRelOpen: boolean;
     declare _addRelType: string;
     declare _addRelDirection: string;
@@ -162,14 +138,12 @@ export class NetworkleEntityCard extends PlatformElement {
     declare _addRelSearchResults: Record<string, unknown>[];
     declare _addRelSearching: boolean;
     declare _addRelBusy: boolean;
-    declare _uploading: boolean;
     declare _grantsExpanded: boolean;
     declare _relatedExpanded: boolean;
-    declare _attachmentsPopoverOpen: boolean;
-    declare _attachmentsPopoverMode: string;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        attachmentStyles,
         fieldPillStyles,
         css`
             :host {
@@ -281,30 +255,6 @@ export class NetworkleEntityCard extends PlatformElement {
                 padding: 0;
                 display: inline-flex;
                 align-items: center;
-            }
-            .edit-fields-heading-actions .attachments-menu {
-                display: inline-flex;
-                align-items: center;
-                line-height: 0;
-            }
-            .round-btn--compact {
-                width: 28px;
-                height: 28px;
-                padding: 0;
-                margin: 0;
-            }
-            .round-btn--compact platform-icon {
-                display: block;
-                line-height: 0;
-            }
-            .round-btn--compact .attachments-badge {
-                min-width: 14px;
-                height: 14px;
-                font-size: 9px;
-                line-height: 14px;
-                padding: 0 3px;
-                right: -2px;
-                top: -2px;
             }
             .edit-fields-heading {
                 font-size: 1.05rem;
@@ -704,74 +654,6 @@ export class NetworkleEntityCard extends PlatformElement {
                 margin-right: auto;
             }
 
-            .attachments-menu { position: relative; }
-            .attachments-badge {
-                position: absolute;
-                right: -4px;
-                top: -4px;
-                min-width: 18px;
-                height: 18px;
-                border-radius: 999px;
-                background: var(--accent);
-                color: var(--text-on-accent);
-                font-size: 11px;
-                line-height: 18px;
-                text-align: center;
-                padding: 0 5px;
-                box-sizing: border-box;
-                border: 1px solid var(--networkle-surface-elevated);
-                font-weight: 600;
-            }
-            .attachments-popover { ${attachmentMenu} }
-            .attachments-popover-row { ${attachmentRow} }
-            .attachments-popover-row:hover { background: var(--networkle-note-action-bg); }
-            .attachments-popover-row:focus-visible {
-                outline: var(--focus-outline);
-            }
-            .attachments-popover-info { min-width: 0; }
-            .attachments-popover-name { ${attachmentName} }
-            .attachments-popover-meta { ${attachmentMeta} }
-            .attachments-popover-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-            }
-            .attachment-action-btn { ${attachmentAction} }
-            .attachment-action-btn:hover {
-                background: var(--networkle-note-action-bg-hover);
-                color: var(--text-primary);
-            }
-            .attachments-popover-empty {
-                padding: 10px 12px;
-                color: var(--networkle-note-text-muted);
-                font-size: 13px;
-                line-height: 16px;
-            }
-            .round-btn,
-            label.round-btn {
-                position: relative;
-                width: 44px;
-                height: 44px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
-                margin: 0;
-                box-sizing: border-box;
-                background: var(--networkle-note-action-bg);
-                border: none;
-                border-radius: var(--radius-full);
-                color: var(--text-primary);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro);
-                -webkit-appearance: none;
-                appearance: none;
-            }
-            .round-btn:hover:not(:disabled),
-            label.round-btn:hover:not(:disabled) { background: var(--networkle-note-action-bg-hover); }
-            .round-btn:disabled,
-            label.round-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
             .icon-btn {
                 background: transparent; border: none;
                 color: var(--text-tertiary);
@@ -877,9 +759,7 @@ export class NetworkleEntityCard extends PlatformElement {
     private _grantsOp: OpController;
     private _relatedOp: OpController;
     private _namespaceSel: SelectController<string | null>;
-    private _attachmentsPopoverCloseTimer: ReturnType<typeof setTimeout> | null;
     private _typesQueryNamespace: string;
-    private _entityAttachmentInputId: string;
     private _searchTimer: ReturnType<typeof setTimeout> | null;
 
     constructor() {
@@ -900,7 +780,6 @@ export class NetworkleEntityCard extends PlatformElement {
         this._relationshipsData = [];
         this._relatedById = {};
         this._attachmentsData = [];
-        this._loadingAttachments = false;
         this._addRelOpen = false;
         this._addRelType = '';
         this._addRelDirection = 'outgoing';
@@ -909,13 +788,8 @@ export class NetworkleEntityCard extends PlatformElement {
         this._addRelSearchResults = [];
         this._addRelSearching = false;
         this._addRelBusy = false;
-        this._uploading = false;
         this._grantsExpanded = false;
         this._relatedExpanded = false;
-        this._attachmentsPopoverOpen = false;
-        this._attachmentsPopoverMode = '';
-        this._attachmentsPopoverCloseTimer = null;
-        this._entityAttachmentInputId = _nextEntityCardAttachInputId();
 
         this._createForm = this.useForm(CREATE_FORM);
         this._editForm = this.useForm(EDIT_FORM);
@@ -981,11 +855,7 @@ export class NetworkleEntityCard extends PlatformElement {
                     this.emit('entity-saved', { entity_id: this.entityId });
                 }
             });
-            this.useEvent(this._attachmentsListOp.op.events.SUCCEEDED, (event) => this._onAttachmentsLoaded(event));
-            return;
         }
-
-        this.useEvent(this._attachmentsListOp.op.events.SUCCEEDED, (event) => this._onAttachmentsLoaded(event));
     }
 
     override disconnectedCallback(): void {
@@ -993,10 +863,6 @@ export class NetworkleEntityCard extends PlatformElement {
         if (this._searchTimer !== null) {
             clearTimeout(this._searchTimer);
             this._searchTimer = null;
-        }
-        if (this._attachmentsPopoverCloseTimer !== null) {
-            clearTimeout(this._attachmentsPopoverCloseTimer);
-            this._attachmentsPopoverCloseTimer = null;
         }
         if (this.panelMode === MODE_CREATE) {
             this._createForm.close();
@@ -1086,7 +952,8 @@ export class NetworkleEntityCard extends PlatformElement {
         if (changed.has('entityId') && this.panelMode === MODE_VIEW && this.surface !== 'page') {
             const attachId = this._effectiveEntityId();
             if (attachId && !this.cardBundle) {
-                this._reloadAttachments();
+                this._attachmentsData = [];
+                void this._reloadAttachments();
             }
         }
         if (this.panelMode === MODE_EDIT && (changed.has('entityId') || changed.has('cardBundle'))) {
@@ -1217,19 +1084,13 @@ export class NetworkleEntityCard extends PlatformElement {
         this.emit('entity-created', { entity_id: item.entity_id });
     }
 
-    _reloadAttachments() {
+    private async _reloadAttachments() {
         const id = this._effectiveEntityId();
-        if (typeof id !== 'string' || id.length === 0) return;
-        this._loadingAttachments = true;
-        this._attachmentsListOp.run({ entity_id: id });
-    }
-
-    _onAttachmentsLoaded(event: PlatformEvent) {
-        this._loadingAttachments = false;
-        const payload = isPlainRecord(event.payload) ? event.payload : null;
-        const result = payload !== null && isPlainRecord(payload.result) ? payload.result : null;
-        if (!result || !Array.isArray(result.items)) {
-            throw new Error('NetworkleEntityCard._onAttachmentsLoaded: result.items must be array');
+        if (!id) return;
+        const result = await this._attachmentsListOp.run({ entity_id: id });
+        if (!this.isConnected || id !== this._effectiveEntityId() || result === null) return;
+        if (!isPlainRecord(result) || !Array.isArray(result.items)) {
+            throw new Error('NetworkleEntityCard: expected attachment list');
         }
         this._attachmentsData = result.items;
     }
@@ -2105,48 +1966,6 @@ export class NetworkleEntityCard extends PlatformElement {
         `;
     }
 
-    _onAttachmentInput(event: Event): void {
-        const input = event.target;
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('NetworkleEntityCard: attachment input required');
-        }
-        const files = input.files ? Array.from(input.files) : [];
-        const id = this._effectiveEntityId();
-        for (const file of files) this._uploadAttachment(file, id);
-        input.value = '';
-    }
-
-    _uploadAttachment(file: unknown, entityId: unknown): void {
-        if (!(file instanceof File)) {
-            throw new Error('NetworkleEntityCard._uploadAttachment: file required');
-        }
-        if (typeof entityId !== 'string' || entityId.length === 0) {
-            throw new Error('NetworkleEntityCard._uploadAttachment: entityId required');
-        }
-        const entity = this.entity;
-        if (!entity || typeof entity.entity_type !== 'string' || entity.entity_type.length === 0) {
-            throw new Error('entity-card: entity.entity_type required for attachment upload');
-        }
-        this._uploading = true;
-        this._attachmentUploadOp.run({
-            entity_id: entityId,
-            file,
-            entity_type: entity.entity_type,
-            entity_title: typeof entity.name === 'string' ? entity.name : entityId,
-        });
-    }
-
-    _onRemoveAttachment(att: Record<string, unknown> | null): void {
-        const id = this._effectiveEntityId();
-        if (typeof id !== 'string' || id.length === 0) {
-            throw new Error('NetworkleEntityCard._onRemoveAttachment: entity_id required');
-        }
-        if (!att || typeof att.document_id !== 'string' || att.document_id.length === 0) {
-            throw new Error('NetworkleEntityCard._onRemoveAttachment: document_id required');
-        }
-        this._attachmentDeleteOp.run({ entity_id: id, attachment_id: att.document_id });
-    }
-
     _shouldShowAttachmentsChrome() {
         if (this.layoutVariant !== 'full') return false;
         if (this.panelMode === MODE_CREATE) return false;
@@ -2154,246 +1973,36 @@ export class NetworkleEntityCard extends PlatformElement {
         return typeof id === 'string' && id.length > 0;
     }
 
-    _mapEntityCardAttachmentItems() {
-        return this._attachmentsData.map((item) => {
-            const attachmentId = typeof item.document_id === 'string' ? item.document_id : '';
-            const filename = typeof item.filename === 'string' && item.filename.length > 0
-                ? item.filename
-                : attachmentId;
-            const metadata = isPlainRecord(item.metadata) ? item.metadata : {};
-            const contentType = typeof metadata.content_type === 'string' ? metadata.content_type : '';
-            const sizeBytes = typeof item.size_bytes === 'number'
-                ? item.size_bytes
-                : (typeof metadata.size_bytes === 'number'
-                    ? metadata.size_bytes
-                    : (typeof metadata.file_size === 'number' ? metadata.file_size : 0));
-            const downloadUrl = typeof item.download_url === 'string' && item.download_url.length > 0
-                ? item.download_url
-                : (typeof item.url === 'string' ? item.url : '');
-            return {
-                id: attachmentId,
-                filename,
-                sizeBytes,
-                status: typeof item.status === 'string' ? item.status : '',
-                downloadUrl,
-                contentType,
-            };
-        });
+    private _refreshFiles(id: string) {
+        if (!this.isConnected || this._effectiveEntityId() !== id) return;
+        if (this.surface === 'page') this.emit('attachments-changed');
+        else void this._reloadAttachments();
     }
 
-    _entityAttachmentMode() {
-        return this.panelMode === MODE_EDIT ? 'edit' : 'view';
+    private async _uploadFiles(files: File[]) {
+        const id = this._effectiveEntityId();
+        const entity = this._resolveEntityForBadge();
+        if (!id || !entity || typeof entity.entity_type !== 'string') return;
+        const { changed } = await uploadEntityFiles(this._attachmentUploadOp, id, entity.entity_type, entity.name, files);
+        if (changed) this._refreshFiles(id);
     }
 
-    _openEntityAttachmentsPopover(mode: string): void {
-        this._cancelEntityAttachmentsPopoverClose();
-        this._attachmentsPopoverMode = mode;
-        this._attachmentsPopoverOpen = true;
+    private async _removeFile(attachmentId: string) {
+        const id = this._effectiveEntityId();
+        if (!id) return;
+        const result = await this._attachmentDeleteOp.run({ entity_id: id, attachment_id: attachmentId });
+        if (result !== null) this._refreshFiles(id);
     }
 
-    _closeEntityAttachmentsPopover() {
-        this._cancelEntityAttachmentsPopoverClose();
-        this._attachmentsPopoverOpen = false;
-        this._attachmentsPopoverMode = '';
+    private _renderEntityAttachmentsHeader() {
+        return renderAttachButton(this, this._attachmentUploadOp.busy,
+            files => void this._uploadFiles(files), this._attachmentDeleteOp.busy);
     }
 
-    _scheduleEntityAttachmentsPopoverClose() {
-        this._cancelEntityAttachmentsPopoverClose();
-        this._attachmentsPopoverCloseTimer = setTimeout(() => {
-            this._attachmentsPopoverCloseTimer = null;
-            this._closeEntityAttachmentsPopover();
-        }, 140);
-    }
-
-    _cancelEntityAttachmentsPopoverClose() {
-        if (this._attachmentsPopoverCloseTimer === null) return;
-        clearTimeout(this._attachmentsPopoverCloseTimer);
-        this._attachmentsPopoverCloseTimer = null;
-    }
-
-    _onEntityAttachmentsFocusOut(event: FocusEvent): void {
-        const next = event.relatedTarget;
-        const current = event.currentTarget;
-        if (!(current instanceof HTMLElement)) return;
-        if (next instanceof Node && current.contains(next)) return;
-        this._closeEntityAttachmentsPopover();
-    }
-
-    _onEntityAttachmentTriggerKeydown(event: KeyboardEvent): void {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        this._triggerEntityAttachmentFileInput();
-    }
-
-    _triggerEntityAttachmentFileInput() {
-        const root = this.renderRoot;
-        const input = root.querySelector('[data-role="entity-card-attachment-input"]');
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('NetworkleEntityCard: attachment file input missing');
-        }
-        input.click();
-    }
-
-    _onEntityAttachmentHeaderClick(mode: string, isOpen: boolean): void {
-        this._triggerEntityAttachmentFileInput();
-        if (isOpen) {
-            this._closeEntityAttachmentsPopover();
-            return;
-        }
-        this._openEntityAttachmentsPopover(mode);
-    }
-
-    _onRemoveAttachmentById(attachmentId: unknown): void {
-        if (typeof attachmentId !== 'string' || attachmentId.length === 0) return;
-        this._onRemoveAttachment({ document_id: attachmentId });
-    }
-
-    _openEntityAttachmentItem(item: Record<string, unknown> | null): void {
-        if (!item || typeof item !== 'object') return;
-        if (typeof item.id === 'string' && item.id.length > 0) {
-            this.openFile({
-                file_id: item.id,
-                original_name: item.filename,
-                content_type: item.contentType,
-                file_size: item.sizeBytes,
-                url: item.downloadUrl,
-            }, { source: 'networkle_entity_attachment' });
-            return;
-        }
-        if (typeof item.downloadUrl === 'string' && item.downloadUrl.length > 0) {
-            window.open(item.downloadUrl, '_blank', 'noopener');
-        }
-    }
-
-    _onEntityAttachmentRowKeydown(event: KeyboardEvent, item: Record<string, unknown>): void {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        this._openEntityAttachmentItem(item);
-    }
-
-    _renderEntityAttachmentsPopover(mode: string): TemplateResult {
-        const mapped = this._mapEntityCardAttachmentItems();
-        const editMode = mode === 'edit';
-        return html`
-            <div
-                class="attachments-popover"
-                role="menu"
-                @mouseenter=${() => this._cancelEntityAttachmentsPopoverClose()}
-                @mouseleave=${() => this._scheduleEntityAttachmentsPopoverClose()}
-            >
-                ${mapped.length === 0
-                    ? html`<div class="attachments-popover-empty">${this.t('note_view.attachments_empty_popover')}</div>`
-                    : mapped.map((item) => {
-                        const metaParts = [];
-                        const bytes = _entityCardFormatBytes(item.sizeBytes);
-                        if (bytes.length > 0) metaParts.push(bytes);
-                        if (item.status.length > 0) metaParts.push(item.status);
-                        const metaText = metaParts.join(' · ');
-                        const iconName = _entityCardAttachmentIcon(item.filename, item.contentType);
-                        return html`
-                            <div
-                                class="attachments-popover-row"
-                                role="button"
-                                tabindex="0"
-                                @click=${() => this._openEntityAttachmentItem(item)}
-                                @keydown=${(event: KeyboardEvent) => this._onEntityAttachmentRowKeydown(event, item)}
-                            >
-                                <platform-icon file-icon name=${iconName} size="16"></platform-icon>
-                                <div class="attachments-popover-info">
-                                    <p class="attachments-popover-name">${item.filename}</p>
-                                    <p class="attachments-popover-meta">${metaText}</p>
-                                </div>
-                                <div class="attachments-popover-actions">
-                                    ${item.id.length > 0 || item.downloadUrl.length > 0 ? html`
-                                        <button
-                                            type="button"
-                                            class="attachment-action-btn"
-                                            title=${this.t('note_view.download')}
-                                            @click=${(event: MouseEvent) => {
-                                                event.stopPropagation();
-                                                this._openEntityAttachmentItem(item);
-                                            }}
-                                        >
-                                            <platform-icon name="import" size="14"></platform-icon>
-                                        </button>
-                                    ` : nothing}
-                                    ${item.id.length > 0 ? html`
-                                        <button
-                                            type="button"
-                                            class="attachment-action-btn"
-                                            title=${editMode
-                                                ? this.t('note_edit.attachment_remove')
-                                                : this.t('note_view.attachment_remove')}
-                                            @click=${(event: MouseEvent) => {
-                                                event.stopPropagation();
-                                                this._onRemoveAttachmentById(item.id);
-                                            }}
-                                        >
-                                            <platform-icon name="trash" size="14"></platform-icon>
-                                        </button>
-                                    ` : nothing}
-                                </div>
-                            </div>
-                        `;
-                    })}
-            </div>
-        `;
-    }
-
-    _renderEntityAttachmentsHeader(opts?: { compact?: boolean }): TemplateResult {
-        const compact = opts && opts.compact === true;
-        const mode = this._entityAttachmentMode();
-        const editMode = mode === 'edit';
-        const isOpen = this._attachmentsPopoverOpen && this._attachmentsPopoverMode === mode;
-        const count = this._mapEntityCardAttachmentItems().length;
-        const buttonTitle = editMode ? this.t('note_edit.attachment_add') : this.t('note_view.action_attachments');
-        const onClick = () => this._onEntityAttachmentHeaderClick(mode, isOpen);
-        const btnClass = compact ? 'round-btn round-btn--compact' : 'round-btn';
-        const clipSize = compact ? '16' : '20';
-        return html`
-            ${renderFileInput({
-                id: this._entityAttachmentInputId,
-                dataRole: 'entity-card-attachment-input',
-                multiple: true,
-                onChange: this._onAttachmentInput,
-            })}
-            <div
-                class="attachments-menu"
-                @mouseenter=${() => this._openEntityAttachmentsPopover(mode)}
-                @mouseleave=${() => this._scheduleEntityAttachmentsPopoverClose()}
-                @focusin=${() => this._openEntityAttachmentsPopover(mode)}
-                @focusout=${this._onEntityAttachmentsFocusOut}
-            >
-                ${editMode
-                    ? html`
-                        <label
-                            class=${btnClass}
-                            title=${buttonTitle}
-                            for=${this._entityAttachmentInputId}
-                            tabindex="0"
-                            @click=${onClick}
-                            @keydown=${this._onEntityAttachmentTriggerKeydown}
-                        >
-                            <platform-icon name="paperclip" size=${clipSize}></platform-icon>
-                            ${count > 0 ? html`<span class="attachments-badge">${count}</span>` : nothing}
-                        </label>
-                    `
-                    : html`
-                        <button
-                            type="button"
-                            class=${btnClass}
-                            title=${buttonTitle}
-                            aria-haspopup="menu"
-                            aria-expanded=${String(isOpen)}
-                            @click=${onClick}
-                        >
-                            <platform-icon name="paperclip" size=${clipSize}></platform-icon>
-                            ${count > 0 ? html`<span class="attachments-badge">${count}</span>` : nothing}
-                        </button>
-                    `}
-                ${isOpen ? this._renderEntityAttachmentsPopover(mode) : nothing}
-            </div>
-        `;
+    private _renderEntityFiles() {
+        if (!this._shouldShowAttachmentsChrome()) return nothing;
+        return renderFiles(this, networkleFiles(this._attachmentsData), 'networkle_entity_attachment',
+            this._attachmentUploadOp.busy || this._attachmentDeleteOp.busy, id => void this._removeFile(id));
     }
 
     _onEditNavigate(entity: Record<string, unknown>): void {
@@ -2478,9 +2087,10 @@ export class NetworkleEntityCard extends PlatformElement {
                             <div class="edit-fields-heading-row">
                                 <h2 class="edit-fields-heading">${this.t('entity_card.object_data_section')}</h2>
                                 ${this._shouldShowAttachmentsChrome()
-                                    ? html`<div class="edit-fields-heading-actions">${this._renderEntityAttachmentsHeader({ compact: true })}</div>`
+                                    ? html`<div class="edit-fields-heading-actions">${this._renderEntityAttachmentsHeader()}</div>`
                                     : nothing}
                             </div>
+                            ${this._renderEntityFiles()}
                             <div class="edit-name-status-row">
                                 <platform-field
                                     type="string"
@@ -2576,6 +2186,7 @@ export class NetworkleEntityCard extends PlatformElement {
                     `
                     : nothing}
                 ${this.showEntityActions ? html`
+                ${this._renderEntityFiles()}
                 <div class="actions-bar">
                     ${this._shouldShowAttachmentsChrome()
                         ? html`<div class="actions-bar-lead">${this._renderEntityAttachmentsHeader()}</div>`
@@ -2643,6 +2254,7 @@ export class NetworkleEntityCard extends PlatformElement {
                             <div class="edit-fields-heading-row">
                                 <h2 class="edit-fields-heading">${this.t('entity_card.object_data_section')}</h2>
                             </div>
+                            ${this._renderEntityFiles()}
                             <div class="edit-name-status-row">
                                 <platform-field
                                     type="string"
@@ -2735,9 +2347,10 @@ export class NetworkleEntityCard extends PlatformElement {
                             <div class="edit-fields-heading-row">
                                 <h2 class="edit-fields-heading">${this.t('entity_card.object_data_section')}</h2>
                                 ${this._shouldShowAttachmentsChrome()
-                                    ? html`<div class="edit-fields-heading-actions">${this._renderEntityAttachmentsHeader({ compact: true })}</div>`
+                                    ? html`<div class="edit-fields-heading-actions">${this._renderEntityAttachmentsHeader()}</div>`
                                     : nothing}
                             </div>
+                            ${this._renderEntityFiles()}
                             <div class="edit-name-status-row">
                                 <div>
                                     <platform-field

@@ -1351,6 +1351,7 @@
         "close_panel": "Закрыть",
         "description_label": "Описание",
         "detail_title": "Задача",
+        "set_due": "Указать срок",
         "due_label": "Срок",
         "empty_description": "Добавить описание…",
         "open_entity": "Открыть в графе",

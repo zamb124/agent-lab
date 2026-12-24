@@ -93,9 +93,29 @@ async def _wait_for_index_model() -> None:
     if rag.embedding.provider != PROVIDER_INFERENCE:
         raise ValueError("Test index requires local inference")
     model = rag.embedding.api.model
-    async with asyncio.timeout(240):
-        while not index_ready(await InferenceModel.list_by_created_at_desc(), model):
-            await asyncio.sleep(0.25)
+    started = asyncio.get_running_loop().time()
+    previous = "catalog not read"
+    deadline = asyncio.timeout(240)
+    try:
+        async with deadline:
+            while True:
+                models = await InferenceModel.list_by_created_at_desc()
+                state = ", ".join(
+                    f"{row.kind}/{row.api_model_id}={row.status}"
+                    + (" (not routable)" if row.status == "ready" and not row.routable else "")
+                    for row in models
+                ) or "empty catalog"
+                if state != previous:
+                    elapsed = asyncio.get_running_loop().time() - started
+                    print(f"seed-networkle {elapsed:.1f}s inference: {state}", flush=True)
+                    previous = state
+                if index_ready(models, model):
+                    return
+                await asyncio.sleep(0.25)
+    except TimeoutError as error:
+        if deadline.expired():
+            error.add_note(f"Index {model} waiting for local inference: {previous}")
+        raise
 
 
 async def _main(phase: str) -> None:

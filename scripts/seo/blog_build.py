@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -46,7 +47,7 @@ from scripts.seo.seo_config import platform_name, seo_base_url
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BLOG_SOURCE_DIR = REPO_ROOT / "blog"
-SEO_DIST_DIR = REPO_ROOT / "seo-dist"
+SEO_DIST_DIR = Path(os.environ.get("LINNEX_UI_BUILD_ROOT", REPO_ROOT)) / "seo-dist"
 SHELL_TEMPLATE_PATH = Path(__file__).resolve().parent / "blog_shell.html"
 BLOG_ASSETS_DIR = REPO_ROOT / "apps" / "frontend" / "ui" / "assets" / "images" / "blog"
 
@@ -493,7 +494,7 @@ def build() -> list[dict[str, object]]:
 
 def main() -> int:
     index = build()
-    print(f"blog_build: {len(index)} постов → {SEO_DIST_DIR.relative_to(REPO_ROOT)}/blog/")
+    print(f"blog_build: {len(index)} постов → {SEO_DIST_DIR}/blog/")
     return 0
 
 

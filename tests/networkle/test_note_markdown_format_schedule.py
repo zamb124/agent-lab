@@ -23,6 +23,7 @@ async def test_schedule_note_markdown_format_skips_when_feature_disabled(monkeyp
 
     out = await schedule_note_markdown_format(
         **_schedule_dependencies(),
+        imported_text="Imported",
         note_id="note-1",
         company_id="company-1",
         namespace="default",
@@ -43,6 +44,7 @@ async def test_schedule_note_markdown_format_skips_without_context(monkeypatch: 
 
     out = await schedule_note_markdown_format(
         **_schedule_dependencies(),
+        imported_text="Imported",
         note_id="note-1",
         company_id="company-1",
         namespace="default",
@@ -80,6 +82,7 @@ async def test_schedule_note_markdown_format_coalesces_active_task(
 
     out = await schedule_note_markdown_format(
         authz=MagicMock(),
+        imported_text="Imported",
         note_id="note-1",
         company_id="company-1",
         namespace="default",
@@ -96,11 +99,14 @@ async def test_enqueue_note_markdown_format_task_requires_context(monkeypatch: p
         "apps.networkle.services.note_markdown_format_schedule.begin_note_markdown_format",
         _raise_context,
     )
-    from apps.networkle.services.note_markdown_format_schedule import enqueue_note_markdown_format_task
+    from apps.networkle.services.note_markdown_format_schedule import (
+        enqueue_note_markdown_format_task,
+    )
 
     with pytest.raises(ValueError, match="context"):
         _ = await enqueue_note_markdown_format_task(
             authz=MagicMock(),
+            imported_text="Imported",
             note_id="note-1",
             company_id="company-1",
             namespace="default",

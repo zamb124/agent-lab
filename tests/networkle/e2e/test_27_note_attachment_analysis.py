@@ -27,6 +27,7 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.networkle.config import get_networkle_settings
+from apps.networkle.di import NetworkleDi
 from tests.networkle.builders import isolated_note_date
 from tests.networkle.e2e._json_helpers import (
     http_json,
@@ -157,7 +158,7 @@ class TestResolveNoteText:
     async def test_description_without_attachments(
         self,
         networkle_client: AsyncClient,
-        networkle_worker_di,
+        networkle_worker_di: NetworkleDi,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
@@ -189,7 +190,7 @@ class TestResolveNoteText:
     async def test_small_attachment_included_verbatim(
         self,
         networkle_client: AsyncClient,
-        networkle_worker_di,
+        networkle_worker_di: NetworkleDi,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
@@ -230,6 +231,9 @@ class TestResolveNoteText:
             attachment_chars_limit=1_000_000,
         )
 
+        stored = await networkle_worker_di.entity_service.get_entity(note_id)
+        assert stored is not None
+        assert stored.description == description
         assert description in text
         assert "Иван Иванов" in text
         assert "Петр Петров" in text
@@ -238,7 +242,7 @@ class TestResolveNoteText:
     async def test_multiple_small_attachments_all_included(
         self,
         networkle_client: AsyncClient,
-        networkle_worker_di,
+        networkle_worker_di: NetworkleDi,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
@@ -285,7 +289,7 @@ class TestResolveNoteText:
     async def test_include_attachments_false_skips_files(
         self,
         networkle_client: AsyncClient,
-        networkle_worker_di,
+        networkle_worker_di: NetworkleDi,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
@@ -607,7 +611,7 @@ class TestAttachmentGuarantee:
     async def test_whitespace_only_attachment_raises(
         self,
         networkle_client: AsyncClient,
-        networkle_worker_di,
+        networkle_worker_di: NetworkleDi,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
@@ -650,7 +654,7 @@ class TestAttachmentGuarantee:
     async def test_valid_file_passes_resolve_note_text(
         self,
         networkle_client: AsyncClient,
-        networkle_worker_di,
+        networkle_worker_di: NetworkleDi,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:

@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 RESOURCE_DIR = "LINNEX_TEST_RESOURCE_DIR"
 _SOCKET = "ui.sock"
+_BROWSER_STOP_SECONDS = 15
 _EMPTY: frozenset[Never] = frozenset()
 FlowSeedStage = Literal[
     "flows-tools", "flows-bundles", "flows-mcp-defaults", "flows-mcp-sync",
@@ -135,18 +136,19 @@ async def ui_resource(name: BrowserProfile | Literal["centrifugo"]) -> str:
         return result
 
 
-async def _close_browser(child: asyncio.subprocess.Process) -> None:
+async def _close_browser(name: str, child: asyncio.subprocess.Process) -> None:
     assert child.stdin is not None
     child.stdin.close()
     try:
-        async with asyncio.timeout(15):
+        async with asyncio.timeout(_BROWSER_STOP_SECONDS):
             code = await child.wait()
-    except TimeoutError:
-        child.kill()
+    except TimeoutError as error:
+        if child.returncode is None:
+            child.kill()
         _ = await child.wait()
-        raise
+        raise TimeoutError(f"{name} owner PID {child.pid} did not stop in {_BROWSER_STOP_SECONDS}s") from error
     if code:
-        raise RuntimeError(f"Playwright owner exited with code {code}")
+        raise RuntimeError(f"{name} owner PID {child.pid} exited with code {code}")
 
 
 async def _start(name: str, lifetime: AsyncExitStack) -> str:
@@ -162,7 +164,7 @@ async def _start(name: str, lifetime: AsyncExitStack) -> str:
         driver / "node", Path(__file__).with_name("browsers.cjs"), driver / "package", name,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, start_new_session=True,
     )
-    _ = lifetime.push_async_callback(_close_browser, child)
+    _ = lifetime.push_async_callback(_close_browser, name, child)
     assert child.stdout is not None
     async with asyncio.timeout(125):
         endpoint = await child.stdout.readline()

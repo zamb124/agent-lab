@@ -7,6 +7,11 @@ from collections.abc import Mapping
 from pathlib import Path
 
 
+def single_thread_math_env() -> dict[str, str]:
+    """Keep independent CPU workers from each reserving the entire host for BLAS."""
+    return dict.fromkeys(("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"), "1")
+
+
 def child_process_env(updates: Mapping[str, str] | None = None) -> dict[str, str]:
     """Копия окружения текущего процесса. ``updates`` перекрывают одноимённые ключи."""
     env = dict(os.environ)
@@ -32,10 +37,7 @@ def sandbox_process_env(
         "LC_ALL": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
-        "OMP_NUM_THREADS": "1",
-        "OPENBLAS_NUM_THREADS": "1",
-        "MKL_NUM_THREADS": "1",
-        "NUMEXPR_NUM_THREADS": "1",
+        **single_thread_math_env(),
     }
     if extra is not None:
         env.update(dict(extra))
@@ -51,4 +53,5 @@ __all__ = [
     "child_process_env",
     "pod_name_env",
     "sandbox_process_env",
+    "single_thread_math_env",
 ]

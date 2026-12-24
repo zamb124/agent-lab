@@ -275,6 +275,27 @@ class NetworkleEntity(PlatformModel):
         return row
 
     @classmethod
+    async def update_attachments_if_current(
+        cls, entity: Self, *, imported_text: str | None = None,
+    ) -> Self | None:
+        """A file operation must never save a stale snapshot of the editor's fields."""
+        query = cls.objects.filter(
+            entity_id=entity.entity_id,
+            company_id=require_active_company().company_id,
+            updated_at=entity.updated_at,
+        )
+        if imported_text and not (entity.description or "").strip():
+            rows = await query.update(
+                returning=True, using="networkle", attachment_ids=entity.attachment_ids,
+                description=imported_text, updated_at=utcnow(),
+            )
+        else:
+            rows = await query.update(
+                returning=True, using="networkle", attachment_ids=entity.attachment_ids, updated_at=utcnow(),
+            )
+        return rows[0] if rows else None
+
+    @classmethod
     async def update_description_if_current(
         cls,
         entity_id: str,

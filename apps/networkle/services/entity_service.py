@@ -1320,7 +1320,8 @@ class EntityService:
         )
 
         attachment_text_merged = False
-        if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID and entity.attachment_ids:
+        # Only a file-only capture imports text. Attachments on a written note are separate sources.
+        if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID and entity.attachment_ids and not (entity.description or "").strip():
             merged_desc: str | None = entity.description
             for fid in entity.attachment_ids:
                 try:
@@ -1375,8 +1376,9 @@ class EntityService:
                 entity_subtype=entity.entity_subtype,
             )
 
-        if attachment_text_merged:
+        if attachment_text_merged and entity.description:
             _ = await schedule_note_markdown_format(
+                imported_text=entity.description,
                 authz=self._authz,
                 note_id=entity.entity_id,
                 company_id=entity.company_id,
@@ -1696,7 +1698,6 @@ class EntityService:
         note_date_before = entity.note_date.isoformat() if entity.note_date is not None else None
         namespace_before = entity.namespace
         is_note = entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID
-        attachment_ids_before = list(entity.attachment_ids or []) if is_note else []
 
         next_namespace_raw = updates["namespace"] if "namespace" in updates else entity.namespace
         if next_namespace_raw is not None and not isinstance(next_namespace_raw, str):
@@ -1776,28 +1777,6 @@ class EntityService:
                 if "attributes" in updates:
                     _ = task_attrs.pop("status", None)
             entity.attributes = task_attrs
-
-        if is_note and "attachment_ids" in updates:
-            prior = frozenset(attachment_ids_before)
-            added = [x for x in (entity.attachment_ids or []) if x not in prior]
-            merged_desc: str | None = entity.description
-            for fid in added:
-                try:
-                    text, att_name = await load_text_and_name_from_stored_file_id(fid)
-                except Exception as exc:
-                    logger.warning(
-                        "networkle.note.update.new.attachment.text",
-                        entity_id=entity_id,
-                        file_id=fid,
-                        error=str(exc),
-                    )
-                    continue
-                merged_desc = merge_attachment_extracted_into_description(
-                    merged_desc,
-                    att_name,
-                    text,
-                )
-            entity.description = merged_desc
 
         entity.updated_at = utcnow()
         units = write_units(entity.description or entity.name) if next_namespace != namespace_before else 0

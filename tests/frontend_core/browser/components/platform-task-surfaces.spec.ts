@@ -1,7 +1,7 @@
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { sendKeys } from '@web/test-runner-commands';
+import { sendKeys, executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { collectFactories, CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import { workItemGetOp, workItemMoveOp, workItemsResource, worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
@@ -24,6 +24,55 @@ describe('platform task-surfaces', function () {
 
     const a = { ...workItem('a', 'Estimate'), state: 'open', priority: 'normal', kind: 'generic' };
     const b = { ...a, work_item_id: 'b', title: 'Follow up' };
+
+    it('aligns the due control with priority and shows the local zone only when choosing time', async () => {
+        await setViewport({ width: 320, height: 760 });
+        try {
+            const bus = getPlatformBus();
+            bus.dispatch('team/members/loaded', { items: [] });
+            const el = await fixture<TestEl>(html`<platform-work-item-detail
+                style="position:fixed;inset:0" .item=${a}></platform-work-item-detail>`);
+            const root = shadow(el);
+            const dueRow = qs(root, '.inspector-row:has(platform-field[type="datetime"])');
+            const priorityRow = qs(root, '.inspector-row:nth-of-type(2)');
+            const due = qs(dueRow, 'platform-field');
+            const field = shadow(qs(shadow(due), 'platform-field-date'));
+            const picker = shadow(qs(field, 'platform-date-picker'));
+            const trigger = qs(picker, '.trigger');
+            await document.fonts.ready;
+            expect(field.querySelector('.clock-zone')).to.equal(null);
+            expect(trigger.textContent?.trim()).to.equal(due.placeholder);
+            expect(due.placeholder).not.to.equal('');
+            expect(trigger.getAttribute('aria-label')).to.equal(qs(dueRow, '.inspector-label').textContent);
+            expect(dueRow.offsetHeight).to.equal(priorityRow.offsetHeight);
+            expect(due.offsetWidth).to.equal(qs(priorityRow, 'platform-field').offsetWidth);
+            const priority = shadow(qs(shadow(qs(priorityRow, 'platform-field')), 'platform-field-enum'));
+            const priorityInput = qs(priority, '.field-pill-enum-input');
+            expect(getComputedStyle(trigger).fontSize).to.equal(getComputedStyle(priorityInput).fontSize);
+            const chevron = qs(priority, '.field-pill-enum-chevron platform-icon').getBoundingClientRect();
+            const icon = qs(trigger, 'platform-icon').getBoundingClientRect();
+            expect(icon.x + icon.width / 2).to.be.closeTo(chevron.x + chevron.width / 2, 1);
+            trigger.click();
+            await waitUntil(() => Boolean(picker.querySelector('.time-zone')));
+            const zone = qs(picker, '.time-zone');
+            expect(zone.title).to.equal(Intl.DateTimeFormat().resolvedOptions().timeZone);
+            expect(zone.textContent).not.to.contain('/');
+            await elementUpdated(el);
+            await executeServerCommand('review-screenshot', {
+                path: '/tmp/networkle-deadline-open-320.png', x: 0, y: 0, width: 320, height: 760,
+            });
+            trigger.click();
+            el.item = { ...a, due_date: '2026-12-24T11:30:00Z' };
+            await waitUntil(() => Boolean(picker.querySelector('.trigger-text:not(.trigger-placeholder)')));
+            const value = qs(picker, '.trigger-text');
+            expect(value.scrollWidth).to.be.at.most(value.clientWidth + 1);
+            await executeServerCommand('review-screenshot', {
+                path: '/tmp/networkle-deadline-320.png', x: 0, y: 0, width: 320, height: 760,
+            });
+        } finally {
+            await setViewport({ width: 1280, height: 900 });
+        }
+    });
 
     it('opens once on Space and keeps failure and pending feedback local to each card', async () => {
         const bus = getPlatformBus();

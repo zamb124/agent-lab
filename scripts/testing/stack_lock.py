@@ -13,6 +13,7 @@ from typing import BinaryIO
 
 STACK_LOCK_FD = "LINNEX_TEST_STACK_LOCK_FD"
 _LOCK_PATH = "/tmp/linnex-test-stack.lock"
+_WEB_PATH = "/tmp/linnex-test-web.lock"
 _WAIT_REPORT_SECONDS = 15.0
 
 
@@ -20,10 +21,10 @@ class StackBusy(RuntimeError):
     """Only a conflicting lease is retryable."""
 
 
-def _open() -> tuple[BinaryIO, bool]:
-    inherited = os.environ.pop(STACK_LOCK_FD, None)
+def _open(*, web: bool = False) -> tuple[BinaryIO, bool]:
+    inherited = None if web else os.environ.pop(STACK_LOCK_FD, None)
     if inherited is None:
-        fd = os.open(_LOCK_PATH, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        fd = os.open(_WEB_PATH if web else _LOCK_PATH, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     else:
         fd = int(inherited)
         if not os.path.samestat(os.fstat(fd), os.stat(_LOCK_PATH, follow_symlinks=False)):
@@ -32,19 +33,21 @@ def _open() -> tuple[BinaryIO, bool]:
     return os.fdopen(fd, "r+b"), inherited is None
 
 
-def _contention(fd: int, observe: Callable[[int], None] | None) -> str:
+def _contention(fd: int, observe: Callable[[int], None] | None, label: str) -> str:
     owner = os.pread(fd, 24, 0).strip()
     pid = int(owner) if owner.isdigit() else None
     if observe is not None and pid is not None:
         observe(pid)
-    return f"Тестовый стек занят. owner_pid={pid or 'unknown'} waiting_pid={os.getpid()}"
+    return f"{label} занят. owner_pid={pid or 'unknown'} waiting_pid={os.getpid()}"
 
 
-def _try_lock(handle: BinaryIO, *, wait: bool, observe: Callable[[int], None] | None = None) -> bool:
+def _try_lock(
+    handle: BinaryIO, *, wait: bool, observe: Callable[[int], None] | None = None, label: str = "Тестовый стек",
+) -> bool:
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError as exc:
-        message = _contention(handle.fileno(), observe)
+        message = _contention(handle.fileno(), observe, label)
         if not wait:
             raise StackBusy(message) from exc
         print(message, file=sys.stderr, flush=True)
@@ -52,11 +55,11 @@ def _try_lock(handle: BinaryIO, *, wait: bool, observe: Callable[[int], None] | 
     return True
 
 
-def _publish(handle: BinaryIO, owner: bool, started: float | None) -> None:
+def _publish(handle: BinaryIO, owner: bool, started: float | None, label: str = "Стек") -> None:
     if owner:
         _ = os.pwrite(handle.fileno(), f"{os.getpid():24d}".encode(), 0)
     if started is not None:
-        print(f"Стек получен через {monotonic() - started:.2f} с", file=sys.stderr, flush=True)
+        print(f"{label} получен через {monotonic() - started:.2f} с", file=sys.stderr, flush=True)
 
 
 def acquire_stack(*, wait: bool = False) -> BinaryIO:
@@ -73,7 +76,7 @@ def acquire_stack(*, wait: bool = False) -> BinaryIO:
     return handle
 
 
-async def _wait(fd: int, started: float, observe: Callable[[int], None] | None) -> None:
+async def _wait(fd: int, started: float, observe: Callable[[int], None] | None, label: str) -> None:
     # flock belongs to the shared open file description. Only the blocking call
     # runs in a child so cancellation can interrupt it without stranding a thread.
     waiter = await asyncio.create_subprocess_exec(
@@ -86,9 +89,9 @@ async def _wait(fd: int, started: float, observe: Callable[[int], None] | None) 
                 async with asyncio.timeout(_WAIT_REPORT_SECONDS):
                     _ = await waiter.wait()
             except TimeoutError:
-                print(f"{_contention(fd, observe)} elapsed={monotonic() - started:.1f}s", file=sys.stderr, flush=True)
+                print(f"{_contention(fd, observe, label)} elapsed={monotonic() - started:.1f}s", file=sys.stderr, flush=True)
         if waiter.returncode:
-            raise RuntimeError("Не удалось дождаться тестового стека")
+            raise RuntimeError(f"Не удалось получить ресурс {label}")
     finally:
         if waiter.returncode is None:
             with suppress(ProcessLookupError):
@@ -97,16 +100,19 @@ async def _wait(fd: int, started: float, observe: Callable[[int], None] | None) 
 
 
 @asynccontextmanager
-async def stack_lease(*, wait: bool, observe: Callable[[int], None] | None = None) -> AsyncGenerator[BinaryIO]:
+async def resource_lease(
+    *, wait: bool, observe: Callable[[int], None] | None = None, web: bool = False,
+) -> AsyncGenerator[BinaryIO]:
     """Queue in the kernel while the coordinator supervises independent suites."""
-    handle, owner = _open()
+    label = "Веб-набор" if web else "Тестовый стек"
+    handle, owner = _open(web=web)
     with handle:
         started = None
-        if not _try_lock(handle, wait=wait, observe=observe):
+        if not _try_lock(handle, wait=wait, observe=observe, label=label):
             started = monotonic()
-            await _wait(handle.fileno(), started, observe)
+            await _wait(handle.fileno(), started, observe, label)
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        _publish(handle, owner, started)
+        _publish(handle, owner, started, label)
         try:
             yield handle
         finally:

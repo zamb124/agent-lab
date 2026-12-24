@@ -111,6 +111,7 @@ export class FlowUIConversation extends LitElement {
     declare _dropActive: boolean;
     private _unsubscribe: (() => void) | null = null;
     private _stickToBottom = true;
+    private _renderedContext: string | null | undefined;
     private _observedFeed: HTMLElement | null = null;
     private readonly _feedSize = new ResizeObserver(() => this._followMessages());
     private _firstInput: { field: HTMLTextAreaElement; observer: IntersectionObserver } | null = null;
@@ -248,8 +249,13 @@ export class FlowUIConversation extends LitElement {
                 }
             }
         }
-        // ResizeObserver follows new turns and composer growth without forcing layout per keystroke.
-        if (changed.has('host')) this._followMessages();
+        // Equal-height histories do not trigger ResizeObserver. Follow once on
+        // the first populated render, after giving an explicit search hit priority.
+        const context = this.hasAttribute('data-empty') ? undefined : this._draftContext;
+        if (changed.has('host') || context !== this._renderedContext) {
+            this._renderedContext = context;
+            this._followMessages();
+        }
     }
 
     private _subscribe() {

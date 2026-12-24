@@ -1,15 +1,12 @@
 import { executeServerCommand, sendKeys, sendMouse, setViewport } from '@web/test-runner-commands';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import {
     searchProvidersLoadOp, searchProviderPutOp, searchProviderOrderPutOp, searchProviderDeleteOp,
 } from '@platform/lib/events/resources/search-providers.resource.js';
 import { waitUntil, fixture, fixtureCleanup, html, expect, nextFrame } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, shadow, settleAnimations } from '../helpers/dom.js';
-import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
-import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
-import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
+import { bootstrapLocalizedTestBus, resetPlatformState } from '../helpers/reset.js';
 import ru from '../../../../core/i18n/translations/ru/frontend.json' with { type: 'json' };
 import en from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
 import { providerBalancesLoadOp, settingsLoadOp, settingsUpdateOp } from '../../../../apps/frontend/ui/events/resources/settings.resource.js';
@@ -57,7 +54,6 @@ describe('Platform balances', () => {
     ] as const) {
         it(`opens, refreshes, retries and clears ${company} balances at ${width}px`, async function () {
             this.timeout(15000);
-            resetPlatformState();
             const height = width >= 768 ? 1024 : width === 430 ? 932 : 844;
             await setViewport({ width, height });
             const capture = async (name: string) => {
@@ -66,21 +62,16 @@ describe('Platform balances', () => {
                     path: `/tmp/router-balances-${width}-${name}-${devicePixelRatio}.png`,
                 });
             };
-            setDefaultI18nNamespace('frontend');
-            bootstrapTestBus({ factories: [
+            const bus = await bootstrapLocalizedTestBus('frontend', { factories: [
                 providerBalancesLoadOp, settingsLoadOp, settingsUpdateOp, searchProvidersLoadOp, searchProviderPutOp,
                 searchProviderOrderPutOp, searchProviderDeleteOp, llmModelScoresLoadOp, llmModelScoreUpsertOp,
                 llmModelScoreDeleteOp, llmModelScoresRefreshCacheOp, llmModelScoresProbeProvidersOp,
-            ] });
+            ] }, locale);
+            expect(bus.getState().i18n.locale).to.equal(locale);
             await ensureTokensLoaded();
             document.documentElement.style.background = 'var(--bg-primary)';
             document.documentElement.dataset.theme = theme;
-            const bus = getPlatformBus();
             const translations = locale === 'ru' ? ru : en;
-            bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
-                locale, bundle: { ...bus.getState().i18n.translations[locale], platform: locale === 'ru' ? platformRu : platformEn, frontend: translations },
-            }, { source: 'system' });
-            bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'frontend' }, { source: 'system' });
             bus.dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u', company_id: company } }, { source: 'system' });
             const measured = '2026-12-24T09:30:00Z';
             const items = [

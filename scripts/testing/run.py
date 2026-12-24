@@ -12,6 +12,7 @@ import sys
 from collections.abc import AsyncGenerator
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import final
 from uuid import uuid4
@@ -73,7 +74,7 @@ from scripts.testing.stack import (
     required_stack_stages,
     resolve_pytest_workers,
 )
-from scripts.testing.stack_lock import STACK_LOCK_FD, StackBusy, stack_lease
+from scripts.testing.stack_lock import STACK_LOCK_FD, StackBusy, resource_lease
 from scripts.testing.terminal import Terminal
 from tests.timing.measure import append_jsonl
 
@@ -440,6 +441,7 @@ class Run:
                 self.result(f"{name}-evidence", f"FAILED {exc}")
                 return
             self.progress[name] = BrowserProgress(self.root / f"{name}.log", expected)
+            options = (*options, "--port", str(local_ports(1)[0]))
         if name == "unit":
             options = (*options, "--reporter=json", f"--outputFile={receipt}")
         args = ("--", *options) if options else ()
@@ -476,21 +478,41 @@ class Run:
         print(f"Гейты {fraction(count, count)} · ошибок {failed}", flush=True)
 
     async def browser(self) -> None:
-        browser_port, touch_port = local_ports(2)
+        # A second coordinator used to launch a second Chromium/WebKit matrix,
+        # Vitest and the same gates while the first one was still running.
+        self.result("web-wait", "RUNNING")
+        try:
+            async with resource_lease(wait=True, web=True):
+                self.result("web-wait", "OK")
+                await self.web_checks()
+        finally:
+            if "web-wait" in self.starts:
+                self.result("web-wait", "INTERRUPTED")
+
+    async def standalone_ui_build(self) -> None:
+        # A concurrent stack owns its served chunks. Exercise the same publish
+        # pipeline here without replacing files under its open pages.
+        with TemporaryDirectory(prefix="ui-", dir=self.root) as output:
+            _ = await self.step("ui-build", *_MAKE, "ui-build", extra={"LINNEX_UI_BUILD_ROOT": output})
+
+    async def web_checks(self) -> None:
         args = (
             f"--coverage.reportsDirectory={self.cov / 'js'}",
             "--coverage.reporter=lcov",
             "--coverage.reporter=html",
             "--coverage.reporter=text",
         )
-        _ = await asyncio.gather(
-            self.node_tests(),
-            self.web_tests("unit", "test:core-unit", *args, "--maxWorkers", str(self.workers)),
-            self.web_tests("browser", "test:core-browser", "--port", str(browser_port)),
-            self.web_tests("touch", "test:core-touch", "--port", str(touch_port)),
-            self.step("ui-typecheck", *_JS, "npm", "run", "typecheck:ui"),
-            self.gates(),
-        )
+        async with asyncio.TaskGroup() as jobs:
+            _ = jobs.create_task(self.node_tests())
+            _ = jobs.create_task(self.step("ui-typecheck", *_JS, "npm", "run", "typecheck:ui"))
+            # Touch already fills the shared page budget across Chromium and WebKit.
+            # Keep their render loops responsive during cold module loading.
+            await self.web_tests("touch", "test:core-touch")
+            if self.only == "web":
+                _ = jobs.create_task(self.standalone_ui_build())
+            _ = jobs.create_task(self.web_tests("browser", "test:core-browser"))
+            _ = jobs.create_task(self.web_tests("unit", "test:core-unit", *args, "--maxWorkers", str(self.workers)))
+            _ = jobs.create_task(self.gates())
 
     async def sdk(self) -> None:
         if await self.step("sdk-build", *_PYTHON, "tests.sdk.typescript"):
@@ -592,9 +614,13 @@ class Run:
             self.result(evidence, f"FAILED {str(exc)[:500]}")
             self.result(name, "BLOCKED inventory")
             return
-        if name == "pytest" and not await self.stack_stage_available("readiness", starting=not self.profile):
-            self.result(name, "BLOCKED stack")
-            return
+        if name == "pytest":
+            # Full collection imports the entire platform in every worker. Let the
+            # CPU model queue drain first, then overlap collection with Flows seed.
+            stage = "seed-networkle" if not self.only else "readiness"
+            if not await self.stack_stage_available(stage, starting=bool(self.only) and not self.profile):
+                self.result(name, "BLOCKED stack")
+                return
         self.progress[name] = PytestProgress(directory, self.terminal, inventory)
         try:
             _ = await self.step(name, *command, fd=fd, extra=extra, timeout=timeout)
@@ -828,7 +854,7 @@ class Run:
     async def platform(self) -> None:
         self.result("stack-wait", "RUNNING")
         try:
-            async with stack_lease(wait=self.wait_for_stack, observe=self.observe_stack_owner) as lease:
+            async with resource_lease(wait=self.wait_for_stack, observe=self.observe_stack_owner) as lease:
                 self.result("stack-wait", "OK")
                 if self.only == "desktop-rust":
                     if await self.step("desktop-prepare", *_MAKE, "desktop-prepare"):
@@ -857,12 +883,19 @@ class Run:
                         _ = self.env.pop(RESOURCE_DIR)
                         resources.stop()
                         _ = await self.step("cleanup", *_STACK, "down", fd=fd)
-                        await resources.wait_closed()
-                        failed = report_startups(
-                            resources.directory, self.root / "resources.json",
-                            required=stages | warm | ({"pytest-dispatch"} if self.paths else set[str]()),
-                        )
-                        self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
+                        closed = False
+                        try:
+                            await resources.wait_closed()
+                            closed = True
+                        finally:
+                            # The per-run directory disappears on exit, even if a browser failed to close.
+                            failed = report_startups(
+                                resources.directory, self.root / "resources.json",
+                                required=stages | warm | ({"pytest-dispatch"} if self.paths else set[str]()),
+                            )
+                            if not closed:
+                                failed.append("UI shutdown")
+                            self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
         except StackBusy as error:
             self.result("stack-wait", f"BLOCKED {error}")
         except RuntimeError as error:
@@ -996,8 +1029,6 @@ class Run:
         async with asyncio.TaskGroup() as jobs:
             if self.paths or self.only in ("desktop-rust", "k6"):
                 _ = jobs.create_task(self.platform())
-            if self.only == "web":
-                _ = jobs.create_task(self.step("ui-build", *_MAKE, "ui-build"))
             if self.only == "static":
                 _ = jobs.create_task(self.gates())
             if self.only == "agent-access":

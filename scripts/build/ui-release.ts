@@ -7,14 +7,20 @@ import { uiAsset, type Manifest } from '../../core/frontend/static/lib/pwa/ui-ma
 const hash = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 const reference = /\b(?:src|href)="(\/[^"?#]+)"/gi;
 
+interface ReleasePaths {
+    root: string;
+    dist: string;
+    embedDist: string;
+}
+
 /** The same entry graph that esbuild publishes. No list of products or service routes. */
-export function writeUiRelease(root: string, dist: string, meta: Metafile): Map<string, number> {
+export function writeUiRelease({ root, dist, embedDist }: ReleasePaths, meta: Metafile): Map<string, number> {
     const index = readFileSync(join(dist, 'index.html'), 'utf8');
     const base = index.match(/<script\b[^>]*\bsrc="(\/[^"]+\/)index\.js"/)?.[1] ?? '';
     if (!base || !uiAsset(base + 'index.js')) throw new Error('Missing SPA module in ' + dist);
     const mounts = [
         [base, dist],
-        ['/static/core/lib/', join(root, 'core/frontend/embed-dist')],
+        ['/static/core/lib/', embedDist],
         ['/static/core/', join(root, 'core/frontend/static')],
     ] as const;
     const files: Record<string, string> = {};

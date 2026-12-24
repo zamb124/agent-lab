@@ -68,7 +68,7 @@ describe('chrome icon opacity', function () {
     beforeEach(async () => {
         resetPlatformState();
         bootstrapTestBus();
-        await ensureTokensLoaded('flow');
+        await ensureTokensLoaded();
         await setViewport({ width: 1100, height: 720 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

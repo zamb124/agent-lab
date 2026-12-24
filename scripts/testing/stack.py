@@ -63,6 +63,7 @@ from core.types import (
     parse_json_value,
     require_json_object,
 )
+from core.utils.process_env import single_thread_math_env
 from core.utils.time import utcnow_iso
 from mobile.scripts.firebase_profile import stack_fcm_env
 from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCatalog, cleanup
@@ -338,6 +339,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         port=9014,
         readiness_timeout=max(240.0, STACK_READINESS_TIMEOUT_SEC),
         env={
+            **single_thread_math_env(),
             "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN,
             "INFERENCE__INFRA__ENABLED_WORKERS": os.environ.get(
                 "INFERENCE__INFRA__ENABLED_WORKERS", '["embedding","rerank","vad"]',

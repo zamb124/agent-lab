@@ -202,7 +202,9 @@ describe('note action opacity', function () {
         expect(title.value).to.equal('Встреча с верфью');
         const cancel = byTitle(card, 'Отмена');
         const save = saveButton(card);
-        const attach = byTitle(card, 'Добавить файл');
+        const picker = shadow(card).querySelector('platform-button[aria-label="Добавить файл"]');
+        const attach = picker?.shadowRoot?.querySelector('button');
+        if (!(attach instanceof HTMLButtonElement)) throw new Error('file picker required');
         expect(cancel.disabled).to.equal(false);
         expect(save.disabled).to.equal(false);
         expect(attach.disabled).to.equal(false);
@@ -224,11 +226,11 @@ describe('note action opacity', function () {
         await waitUntil(() => saveButton(card).disabled === true, 'saving', { timeout: 3000 });
         expect(saveButton(card).textContent?.includes('Сохранение...')).to.equal(true);
         expect(byTitle(card, 'Отмена').disabled).to.equal(true);
-        expect(byTitle(card, 'Добавить файл').disabled).to.equal(false);
+        expect(attach.disabled).to.equal(true);
         expect(getComputedStyle(byTitle(card, 'Отмена')).opacity).to.equal(mutedOpacity);
         expect(getComputedStyle(saveButton(card)).opacity).to.equal(mutedOpacity);
         expect(getComputedStyle(byTitle(card, 'Отмена')).cursor).to.equal('not-allowed');
-        expect(getComputedStyle(byTitle(card, 'Добавить файл')).opacity).to.equal('1');
+        expect(getComputedStyle(attach).opacity).to.equal(mutedOpacity);
         byTitle(card, 'Отмена').click();
         expect(cancels).to.equal(0);
         await shoot(header, SAVING_SHOT);
@@ -242,7 +244,17 @@ describe('note action opacity', function () {
         restoreFetch();
         restoreFetch = mockApiFetch(() => new Promise(() => {}));
         const avatarFile = new File([new Uint8Array([137, 80, 78, 71])], 'drawing.png', { type: 'image/png' });
-        getPlatformBus().dispatch('platform/file_create/requested', { file: avatarFile, spec: '{}' }, { source: 'local' });
+        const input = qs<HTMLInputElement>(shadow(card), 'input[type=file]');
+        const files = new DataTransfer();
+        files.items.add(avatarFile);
+        input.files = files.files;
+        let uploadId = '';
+        const unsubscribe = getPlatformBus().subscribeAny(event => {
+            if (event.type === platformFileCreateOp.events.REQUESTED) uploadId = event.id;
+        });
+        input.dispatchEvent(new Event('change'));
+        unsubscribe();
+        expect(uploadId).not.to.equal('');
         await waitUntil(() => saveButton(card).disabled === true, 'uploading', { timeout: 3000 });
         expect(byTitle(card, 'Отмена').disabled).to.equal(false);
         expect(getComputedStyle(byTitle(card, 'Отмена')).opacity).to.equal('1');
@@ -255,7 +267,7 @@ describe('note action opacity', function () {
 
         getPlatformBus().dispatch('platform/file_create/succeeded', {
             result: { file_id: 'file-1', original_name: 'drawing.png', file_size: 4 },
-        }, { source: 'local' });
+        }, { source: 'local', causation_id: uploadId });
         await waitUntil(() => saveButton(card).disabled === false, 'uploaded', { timeout: 3000 });
         byTitle(card, 'Отмена').click();
         expect(cancels).to.equal(1);

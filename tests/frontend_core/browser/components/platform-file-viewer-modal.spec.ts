@@ -1,3 +1,4 @@
+import { tasksResource } from '../../../../apps/networkle/ui/events/resources/tasks.resource.js';
 /**
  * Global FileRecord viewer: любое UI-место открывает файл через
  * PlatformElement.openFile -> files.effect -> platform.file_viewer.
@@ -378,6 +379,7 @@ function networkleFactories() {
         entityTypesResource,
         relationshipsResource,
         relationshipTypesResource,
+        tasksResource,
         attachmentsListOp,
         attachmentUploadOp,
         attachmentDeleteOp,
@@ -758,54 +760,33 @@ describe('global file entrypoints dispatch the shared viewer event', () => {
         getPlatformBus().subscribeAny((event: any) => events.push(event));
         await mountStack();
 
-        const entityCard = (document.createElement('networkle-entity-card') as TestEl);
-        entityCard._openEntityAttachmentItem({
-            id: 'networkle-entity-docx',
-            filename: 'Entity.docx',
-            contentType: DOCX_MIME,
-            sizeBytes: 256,
-            downloadUrl: '/api/v1/files/download/networkle-entity-docx',
-        });
-        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'networkle-entity-docx', 'NETWORKLE entity attachment opened file');
-
-        events.length = 0;
-        entityCard._attachmentsData = [{
-            document_id: 'networkle-entity-row-docx',
-            filename: 'Entity Row.docx',
-            metadata: { content_type: DOCX_MIME, file_size: 300 },
-            download_url: '/api/v1/files/download/networkle-entity-row-docx',
-            status: 'ready',
-        }];
-        const entityPopover = await fixture<TestEl>(html`${entityCard._renderEntityAttachmentsPopover('view')}`);
-        expect(qs(entityPopover!, '.attachments-popover-row platform-icon[file-icon]').name).to.equal('word');
-        qs(entityPopover!, '.attachments-popover-row').click();
-        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'networkle-entity-row-docx', 'NETWORKLE entity attachment row opened file');
-
-        events.length = 0;
-        const noteCard = (document.createElement('networkle-note-card-view') as TestEl);
-        noteCard._openAttachmentItem({
-            id: 'networkle-note-docx',
-            filename: 'Note.docx',
-            contentType: DOCX_MIME,
-            sizeBytes: 512,
-            downloadUrl: '/api/v1/files/download/networkle-note-docx',
-        });
-        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'networkle-note-docx', 'NETWORKLE note attachment opened file');
-        expect(lastFileOpenEvent(events).payload.file.original_name).to.equal('Note.docx');
-
-        events.length = 0;
-        const noteRow = await fixture<TestEl>(html`${noteCard._renderAttachmentRow({
-            id: 'networkle-note-row-docx',
-            filename: 'Note Row.docx',
-            contentType: DOCX_MIME,
-            sizeBytes: 512,
-            status: 'ready',
-            downloadUrl: '/api/v1/files/download/networkle-note-row-docx',
-            canDelete: true,
-        }, 'view')}`);
-        expect(qs(noteRow!, 'platform-icon[file-icon]').name).to.equal('word');
-        (noteRow as TestEl).click();
-        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'networkle-note-row-docx', 'NETWORKLE note attachment row opened file');
-        expect(lastFileOpenEvent(events).payload.file.original_name).to.equal('Note Row.docx');
+        for (const id of ['entity', 'note']) {
+            const entity = {
+                entity_id: id, entity_type: id === 'note' ? 'note' : 'contact',
+                name: 'Пробный тираж', description: 'Печать в пятницу.', status: 'active', namespace: 'default',
+                attributes: {}, tags: [], attachment_ids: [id],
+            };
+            const attachments = [{
+                document_id: id,
+                filename: `${id}.docx`,
+                metadata: { content_type: DOCX_MIME, file_size: 300 },
+                download_url: `/api/v1/files/download/${id}`,
+                status: 'ready',
+            }];
+            const bundle = { entity, attachments, relationships: [], related_entities: [] };
+            const card = await fixture<TestEl>(id === 'entity' ? html`
+                <networkle-entity-card surface="page" panel-mode="view" layout-variant="full"
+                    entity-id=${id} .entity=${entity} .cardBundle=${bundle}></networkle-entity-card>` : html`
+                <networkle-note-card-view mode="view" .note=${entity} .card=${bundle}></networkle-note-card-view>`);
+            await elementUpdated(card);
+            const list = qs(shadow(card), '.networkle-files');
+            expect(qs(list, 'platform-icon[file-icon]').name).to.equal('word');
+            const button = qs(list, '.field-pill-file-ref-open');
+            expect(button.querySelector('platform-button')).to.equal(null);
+            button.click();
+            await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === id, 'NETWORKLE opened file');
+            expect(lastFileOpenEvent(events).payload.file.original_name).to.equal(`${id}.docx`);
+            events.length = 0;
+        }
     });
 });

@@ -2,6 +2,7 @@ import { fieldFeedback, type FieldFeedback } from '../platform-element/field-fee
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import type { SelectController } from '../events/select-controller.js';
+import { formatTimeZoneName } from '../utils/format-platform-date.js';
 import { instantMilliseconds, parseDateInputLocal } from '../utils/instant.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
@@ -231,7 +232,11 @@ const datePickerPopupStyles = css`
             .dp-portal-popup .weekday { padding-bottom: 0; }
         }
         .dp-portal-popup .time-layout { display: grid; gap: 8px; }
-        .dp-portal-popup .time-label { font-size: var(--text-xs); color: var(--text-tertiary); text-transform: uppercase; }
+        .dp-portal-popup .time-label {
+            display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2);
+            font-size: var(--text-xs); color: var(--text-secondary);
+        }
+        .dp-portal-popup .time-zone { font-weight: var(--font-medium); overflow-wrap: anywhere; }
         .dp-portal-popup .time-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .dp-portal-popup .time-field {
             display: flex; align-items: center; gap: 4px;
@@ -272,6 +277,7 @@ export class PlatformDatePicker extends PlatformElement {
         readonly: { type: Boolean, reflect: true },
         required: { type: Boolean, reflect: true },
         placeholder: { type: String },
+        displayZone: { attribute: false },
         label: { type: String },
         leadingIcon: { type: String, attribute: 'leading-icon' },
         embedded: { type: Boolean, reflect: true },
@@ -302,6 +308,7 @@ export class PlatformDatePicker extends PlatformElement {
     declare readonly: boolean;
     declare required: boolean;
     declare placeholder: string;
+    declare displayZone?: string;
     declare label: string;
     declare leadingIcon: string;
     declare embedded: boolean;
@@ -341,7 +348,7 @@ export class PlatformDatePicker extends PlatformElement {
             :host([compact]:not([embedded])) { min-width: 120px; }
 
             /* Внешний вид поля задаёт platform-field-shell либо родительский platform-field. */
-            .trigger {
+            :host button.trigger {
                 width: 100%;
                 min-width: 0;
                 min-height: var(--field-pill-number-spin-height);
@@ -350,7 +357,6 @@ export class PlatformDatePicker extends PlatformElement {
                 background: transparent;
                 padding: 0;
                 color: var(--field-pill-input-color);
-                font: inherit;
                 font-size: var(--field-pill-input-size);
                 font-weight: var(--field-pill-input-weight);
                 line-height: var(--field-pill-input-line);
@@ -359,6 +365,15 @@ export class PlatformDatePicker extends PlatformElement {
                 justify-content: space-between;
                 gap: var(--space-2);
                 cursor: pointer;
+            }
+
+            :host([embedded][mode="datetime"]) .trigger {
+                gap: 0;
+            }
+
+            :host([embedded][mode="datetime"]) .trigger > platform-icon {
+                flex: 0 0 var(--control-height-dense);
+                color: var(--text-secondary);
             }
 
             :host([compact]:not([embedded])) .trigger {
@@ -460,7 +475,9 @@ export class PlatformDatePicker extends PlatformElement {
                     <div class="range-label">${this._rangeStatusLabel()}</div>
                     <div class="footer-actions">
                         <button type="button" class="text-btn" @click=${() => this._selectToday()}>${this.t('date_picker.today')}</button>
-                        <button type="button" class="text-btn" @click=${() => this._clearValue()}>${this.t('date_picker.clear')}</button>
+                        ${this.required ? nothing : html`
+                            <button type="button" class="text-btn" @click=${() => this._clearValue()}>${this.t('date_picker.clear')}</button>
+                        `}
                         ${(this.mode === 'time' || this.mode === 'datetime') ? html`
                             <button type="button" class="text-btn" @click=${() => this._applyTimeChanges()}>${this.t('date_picker.apply')}</button>
                         ` : ''}
@@ -1200,7 +1217,12 @@ export class PlatformDatePicker extends PlatformElement {
         const minutes = value === null ? '' : String(value % 60);
         return html`
             <div class="time-layout">
-                <div class="time-label">${label}</div>
+                <div class="time-label">
+                    ${label}
+                    ${this.displayZone ? html`<span class="time-zone" title=${this.displayZone}>
+                        ${formatTimeZoneName(this.displayZone, this._effectiveLocale())}
+                    </span>` : nothing}
+                </div>
                 <div class="time-row">
                     <label class="time-field">
                         <span class="divider">${this.t('date_picker.hours_suffix')}</span>

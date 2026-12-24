@@ -1,14 +1,15 @@
 /** The same note can be reopened while a write is in flight. Keep only
  * unacknowledged edits, scoped to this platform session and workspace. */
-type TextFields = { name: string; description: string };
-type Write = (patch: Partial<TextFields>) => Promise<string | null>;
+type NoteFields = { name: string; description: string; note_date: string; tags: string[] };
+type Write = (patch: Partial<NoteFields>) => Promise<string | null>;
 const pending = new WeakMap<object, Map<string, NoteWritingSession>>();
 
 export class NoteWritingSession {
     private timer?: ReturnType<typeof setTimeout>;
     private saving: Promise<void> | undefined;
-    private accepted: TextFields;
-    current: TextFields;
+    private accepted: NoteFields;
+    current: NoteFields;
+    textActive = false;
     error = '';
     changed: (() => void) | undefined;
 
@@ -16,23 +17,33 @@ export class NoteWritingSession {
         return pending.get(bus)?.get(key);
     }
 
-    constructor(private bus: object, readonly key: string, initial: TextFields, readonly entityId: string) {
+    constructor(private bus: object, readonly key: string, initial: NoteFields, readonly entityId: string) {
         this.accepted = initial;
         this.current = initial;
     }
 
-    get dirty(): boolean {
-        return this.current.name !== this.accepted.name || this.current.description !== this.accepted.description;
+    private changes(): Partial<NoteFields> {
+        const { name, description, note_date, tags } = this.current;
+        const patch: Partial<NoteFields> = {};
+        if (name !== this.accepted.name) patch.name = name;
+        if (description !== this.accepted.description) patch.description = description;
+        if (note_date !== this.accepted.note_date) patch.note_date = note_date;
+        const previous = this.accepted.tags;
+        if (tags.length !== previous.length || tags.some((tag, i) => tag !== previous[i])) patch.tags = tags;
+        return patch;
     }
+
+    get dirty(): boolean { return Object.keys(this.changes()).length > 0; }
 
     get busy(): boolean { return Boolean(this.saving); }
 
-    edit(fields: TextFields, write: Write): void {
+    edit(fields: NoteFields, write: Write): void {
         this.current = fields;
         clearTimeout(this.timer);
         if (!this.dirty && !this.busy) {
             this.error = '';
             pending.get(this.bus)?.delete(this.key);
+            this.changed?.();
             return;
         }
         let drafts = pending.get(this.bus);
@@ -64,10 +75,7 @@ export class NoteWritingSession {
     private async drain(write: Write): Promise<void> {
         while (this.dirty) {
             const snapshot = this.current;
-            const patch: Partial<TextFields> = {};
-            if (snapshot.name !== this.accepted.name) patch.name = snapshot.name;
-            if (snapshot.description !== this.accepted.description) patch.description = snapshot.description;
-            const error = await write(patch);
+            const error = await write(this.changes());
             if (error) {
                 clearTimeout(this.timer);
                 this.error = error;

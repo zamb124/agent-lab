@@ -221,6 +221,12 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 overflow-wrap: anywhere;
                 letter-spacing: inherit;
             }
+            .note-lead {
+                display: -webkit-box;
+                -webkit-line-clamp: 3;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
+            }
             .note-open::after { content: ''; position: absolute; inset: 0; }
             .note-open:focus-visible { outline: none; }
             .note-open:focus-visible::after {
@@ -246,6 +252,14 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 margin-top: var(--space-2);
             }
             .note-links > *, .analyze-btn { position: relative; }
+            .file-count {
+                display: inline-flex;
+                align-items: center;
+                gap: var(--space-1);
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+                pointer-events: none;
+            }
             .note-tag {
                 display: inline-flex;
                 align-items: center;
@@ -1139,8 +1153,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         return `${s.slice(0, maxLength).trimEnd()}...`;
     }
 
-    _renderNoteCardPreview(note: Record<string, unknown>) {
-        const text = this._notePreview(note);
+    _renderNoteCardPreview(note: Record<string, unknown>, text: string) {
         const preview = text ? html`<p class="note-text">${text}</p>` : nothing;
         if (this._noteHasAnalysisError(note)) {
             const attrs = noteAttributes(note);
@@ -1310,6 +1323,12 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         const authorId = typeof note.user_id === 'string' && note.user_id.length > 0 ? note.user_id : '';
         const time = this._formatTime(note.created_at);
         const tags = this._noteTags(note);
+        const files = Array.isArray(note.attachment_ids) ? note.attachment_ids.length : 0;
+        const preview = this._notePreview(note);
+        const untitled = !note.name || note.name === this.t('note_page.untitled');
+        const lead = untitled && typeof note.description === 'string' && note.description.trim()
+            ? preview.match(/^.{1,95}?[.!?…](?=\s|$)/u)?.[0] ?? preview
+            : '';
         const date = this._query.trim() ? this._dayLabel(this._noteDay(note)) : '';
         return html`
             <article class="note-card">
@@ -1322,9 +1341,11 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                         <span class="match-score">${this.t(`entities.search_modes.${this._searchMode}`)} · ${Math.round(note.score * 100)}%</span>
                     ` : nothing}
                     <h3 class="note-title">
-                        <button class="note-open" data-note-id=${noteId} type="button" @click=${() => this._openNote(note)}>${note.name}</button>
+                        <button class="note-open" data-note-id=${noteId} type="button" @click=${() => this._openNote(note)}>
+                            ${lead ? html`<span class="note-lead">${lead}</span>` : note.name || this.t('note_page.untitled')}
+                        </button>
                     </h3>
-                    ${this._renderNoteCardPreview(note)}
+                    ${this._renderNoteCardPreview(note, preview.slice(lead.length).trimStart())}
                     ${isAnalyzing ? html`
                         <div class="note-analysis-progress">
                             <div class="note-analysis-progress-head">
@@ -1334,8 +1355,12 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                             ${renderProgress(progressStage, progressPct)}
                         </div>
                     ` : nothing}
-                    ${authorId || tags.length || related.length ? html`
+                    ${authorId || files || tags.length || related.length ? html`
                         <div class="note-links">
+                            ${files ? html`<span class="file-count" role="img"
+                                aria-label=${`${this.t('entity_modal.section_attachments')} · ${files}`}>
+                                <platform-icon name="paperclip" size="16" aria-hidden="true"></platform-icon>${files}
+                            </span>` : nothing}
                             ${authorId ? html`<platform-user-chip user-id=${authorId} size="sm"></platform-user-chip>` : nothing}
                             ${tags.map(tag => html`
                                 <button type="button" class="note-tag" aria-pressed=${String(this._activeTag() === tag)}

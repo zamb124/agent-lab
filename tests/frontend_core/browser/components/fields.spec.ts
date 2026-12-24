@@ -2,7 +2,7 @@
 import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
-import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import { formatPlatformDate, formatTimeZoneName } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/fields/platform-field-shell.js';
 import '@platform/lib/components/fields/platform-field-string.js';
@@ -540,7 +540,47 @@ describe('platform-field-boolean / date / array / object: smoke', () => {
         expect(values).to.deep.equal([true, false]);
     });
 
+    it('formats localized zone names in the browser without the IANA path', () => {
+        expect(formatTimeZoneName('Europe/Moscow', 'ru')).to.equal('Москва');
+        expect(formatTimeZoneName('Europe/Moscow', 'en')).to.include('Moscow');
+        expect(formatTimeZoneName('UTC', 'ru')).to.equal('UTC');
+    });
+
+    it('keeps a foreign time zone and the local equivalent outside the picker', async () => {
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Moscow'
+            ? 'America/New_York' : 'Europe/Moscow';
+        const field = await fixture<TestEl>(html`<platform-field type="datetime" mode="edit"
+            .config=${{ timezone: zone }} value="2026-12-31T23:30:00Z"></platform-field>`);
+        const input = shadow(qs(shadow(field), 'platform-field-date'));
+        const context = qs(input, '.clock-zone[title]');
+        expect(context.title).to.equal(zone);
+        expect(context.textContent).not.to.equal(zone);
+        expect(qs(input, '.clock-zone:not([title])').textContent).to.match(/\d+:\d{2}/);
+    });
+
     for (const type of ['date', 'datetime']) {
+        it(`${type}: only optional fields offer Clear, including after a change of requirement`, async () => {
+            const field = await fixture<TestEl>(html`<platform-field type=${type} mode="edit" required
+                .config=${{ timezone: 'Europe/Moscow' }} label="Дата"></platform-field>`);
+            const input = qs(shadow(field), 'platform-field-date');
+            const picker = qs(shadow(input), 'platform-date-picker');
+            const calendar = shadow(picker);
+            qs<HTMLButtonElement>(calendar, '.trigger').click();
+            await elementUpdated(picker);
+            const actions = () => calendar.querySelectorAll('.footer-actions button').length;
+            const requiredCount = type === 'date' ? 1 : 2;
+            expect(actions()).to.equal(requiredCount);
+            field.removeAttribute('required');
+            await elementUpdated(field);
+            expect(actions()).to.equal(requiredCount + 1);
+            const changes: unknown[] = [];
+            field.addEventListener('change', event => {
+                if (event instanceof CustomEvent) changes.push(event.detail);
+            });
+            qs<HTMLButtonElement>(calendar, '.footer-actions button:nth-child(2)').click();
+            expect(changes).to.deep.equal([{ value: null }]);
+        });
+
         it(`${type}: передаёт форме только одно нормализованное значение при выборе и очистке`, async () => {
             const field = await fixture<TestEl>(html`<platform-field type=${type} .config=${{ timezone: 'Europe/Moscow' }} mode="edit" label="Дата"></platform-field>`);
             const input = qs(shadow(field), 'platform-field-date');

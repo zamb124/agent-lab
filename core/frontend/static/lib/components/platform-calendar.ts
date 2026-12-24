@@ -3197,7 +3197,7 @@ export class PlatformCalendar extends PlatformElement {
         return renderTimeChoice({
             name, zone: this._eventForm.timezone, locale: this._localeSelect.value,
             label: this._calT(start ? 'time_start' : 'time_end'),
-            resolution: this._resolveTime(field), calendar: true, allDay: this._eventForm.all_day,
+            resolution: this._resolveTime(field), zoneInControl: true, allDay: this._eventForm.all_day,
             onOffset: offset => this._onEventFormChange(name, offset),
             onSuggestion: minute => this._onEventFormChange(field, minute),
         });

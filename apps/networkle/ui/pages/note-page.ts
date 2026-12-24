@@ -732,6 +732,7 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                     @refresh-summary=${this._onRefreshSummary}
                     @format-markdown-request=${this._onFormatMarkdownRequest}
                     @markdown-format-attachment-queued=${this._onMarkdownFormatAttachmentQueued}
+                    @attachments-changed=${this._reloadCardOnly}
                     @task-links-changed=${this._reloadCardOnly}
                     @overlay-panel-toggle=${this._onOverlayPanelToggle}
                 ></networkle-note-card-view>

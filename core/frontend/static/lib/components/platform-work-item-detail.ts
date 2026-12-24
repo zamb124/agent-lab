@@ -236,6 +236,9 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 display: flex;
                 align-items: center;
             }
+            .inspector-control > platform-field {
+                flex: 1;
+            }
             .inspector-control platform-spinner {
                 width: 16px;
                 height: 16px;
@@ -568,6 +571,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
                             pill-density="dense"
                             pill-embed
                             .label=${''}
+                            aria-label=${this.t('work_item.due_label')}
+                            .placeholder=${this.t('work_item.set_due')}
                             .value=${this._dueDraft}
                             @change=${(e: CustomEvent<{ value?: unknown }>) => void this._saveDue(e.detail?.value)}
                         ></platform-field>

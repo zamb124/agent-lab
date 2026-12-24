@@ -33,7 +33,6 @@ export function qsa<T extends Element = TestEl>(root: ParentNode, selector: stri
 }
 
 const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
-const FLOW_TOKENS_HREF = '/core/frontend/static/lib/flow-ui/shell/tokens.css';
 
 export async function loadStylesheet(href: string): Promise<void> {
     const existing = document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][href="${href}"]`);
@@ -56,17 +55,18 @@ export async function loadStylesheet(href: string): Promise<void> {
 // A loaded token sheet can still render fallback glyphs until the first layout.
 async function loadTokens(): Promise<void> {
     await loadStylesheet(TOKENS_HREF);
-    const sans = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim();
+    const styles = getComputedStyle(document.documentElement);
+    // The platform sheet imports Flow UI. A second link would hide a broken import.
+    if (!styles.getPropertyValue('--flow-ui-space-1').trim()) throw new Error('Missing Flow UI tokens');
+    const sans = styles.getPropertyValue('--font-sans').trim();
     const faces = await document.fonts.load(`1em ${sans}`);
     if (!faces.length) throw new Error(`Missing platform font: ${sans}`);
 }
 
 let tokensReady: Promise<void> | undefined;
 
-export async function ensureTokensLoaded(scope?: 'flow'): Promise<void> {
-    tokensReady ??= loadTokens();
-    await tokensReady;
-    if (scope === 'flow') await loadStylesheet(FLOW_TOKENS_HREF);
+export function ensureTokensLoaded(): Promise<void> {
+    return tokensReady ??= loadTokens();
 }
 
 /** Дождаться конца CSS-анимаций элемента: геометрию меряем после enter-анимации, а не на её первом кадре. */

@@ -2,7 +2,7 @@
 import { css, html, nothing } from 'lit';
 import en from '../../../../i18n/translations/en/time_input.json' with { type: 'json' };
 import ru from '../../../../i18n/translations/ru/time_input.json' with { type: 'json' };
-import { browserTimeZone, formatPlatformDate, formatPlatformDateTime } from './format-platform-date.js';
+import { browserTimeZone, formatPlatformDate, formatPlatformDateTime, formatTimeZoneName } from './format-platform-date.js';
 import type { MinuteResolution } from './instant.js';
 
 interface TimeChoice {
@@ -11,7 +11,7 @@ interface TimeChoice {
     name: string;
     resolution: MinuteResolution | null;
     label?: string;
-    calendar?: boolean;
+    zoneInControl?: boolean;
     allDay?: boolean;
     disabled?: boolean;
     onOffset(offset: string): void;
@@ -28,7 +28,8 @@ export function renderTimeChoice(choice: TimeChoice) {
         ? html`<span class="clock-zone">${label}${text.local} · ${formatPlatformDateTime(resolution.value, locale, viewer)}</span>`
         : nothing;
     const suggestion = choice.allDay ? undefined : resolution?.suggestion;
-    const context = choice.calendar ? nothing : html`<span class="clock-zone">${zone}</span>`;
+    const context = choice.zoneInControl ? nothing
+        : html`<span class="clock-zone" title=${zone}>${formatTimeZoneName(zone, locale)}</span>`;
     if (!resolution || resolution.offsets.length === 1) {
         return html`${context}${local}`;
     }

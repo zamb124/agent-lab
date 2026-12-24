@@ -40,21 +40,19 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     service="networkle",
     tag="notes",
     doc_slug="daily-notes",
-    title="Ежедневные заметки: дневник рабочего дня",
-    title_en="Daily notes: working day diary",
+    title="Как сохранить итоги звонка и найти их по дате встречи",
+    title_en="Save a call summary and find it by meeting date",
     description=(
-        "**Для чего:** Запишите договорённости после звонка и найдите их по дате встречи.\n\n"
-        "**Какие проблемы решает:** договорённости теряются в чатах и голове. Заметка за день "
-        "занимает минуту, а потом легко вспомнить, что и когда обсуждали.\n\n"
-        "**Результат:** заметка сохранена и лежит в ленте за свою дату — к ней можно вернуться и "
-        "привязать к записям."
+        "**Для чего:** Запишите условия заказа в ежедневник и приложите файл поставщика.\n\n"
+        "**Какие проблемы решает:** Вчера вы договорились о скидке по телефону, а условия оплаты пришли отдельным файлом. "
+        "Сохраните их вместе, чтобы перед оплатой не искать переписку.\n\n"
+        "**Результат:** Под датой звонка в ленте появится заметка с тегом и вложением."
     ),
     description_en=(
-        "**Purpose:** Write down what you agreed on a call and find the note by date.\n\n"
-        "**Problems solved:** agreements get lost in chats and memory. A daily note takes a minute, "
-        "then it is easy to recall what was discussed and when.\n\n"
-        "**Result:** the note is saved in the feed under its date — you can come back and link it to "
-        "records."
+        "**Goal.** Record the order terms in your notebook and attach the supplier’s file.\n\n"
+        "**Problem.** You agreed on a discount yesterday by phone. The supplier sent payment terms "
+        "in a separate file. Keep both together so you can check them before paying.\n\n"
+        "**Result.** Your feed will show the tagged note and its attachment under the date of the call."
     ),
 )
 @pytest.mark.asyncio
@@ -67,30 +65,22 @@ async def test_networkle_daily_notes(
     scenario: ScenarioRecorder,
 ) -> None:
     page = ui_page_system
-    note_text = f"Созвон с поставщиком {unique_id[:4]}: договорились о скидке 10%."
+    note_text = f"Согласовали с поставщиком скидку 10% на заказ № {unique_id[:4]}."
 
     await networkle_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
 
-    await page.goto(f"{networkle_ui.origin}/networkle/notes", wait_until="domcontentloaded")
+    _ = await page.goto(f"{networkle_ui.origin}/networkle/notes", wait_until="domcontentloaded")
     notes_page = page.locator("networkle-daily-notes-page")
     await expect(notes_page).to_be_visible(timeout=60_000)
     await scenario.step(
-        "Дневник заметок",
+        "Откройте ежедневник",
         page,
         screenshot_name="notes-feed",
         focus=None,
-        label_en="Notes diary",
-        details=(
-            "Раздел «Заметки» — лента записей по дням. Сверху — выбор "
-            "периода и диктовка голосом, кнопка «Добавить заметку» "
-            "открывает редактор."
-        ),
-        details_en=(
-            "The Notes section is a feed of entries by day. On top — a "
-            "period picker and voice dictation; the Add note button "
-            "opens the editor."
-        ),
+        label_en="Open your notebook",
+        details="В разделе «Ежедневные заметки» нажмите «Добавить заметку». Откроется пустая страница.",
+        details_en="Open Daily notes and select Add note. A blank page opens.",
     )
 
     create_btn = notes_page.locator(".cta-btn").first
@@ -103,62 +93,84 @@ async def test_networkle_daily_notes(
     await expect(editor).to_be_visible(timeout=30_000)
     await editor.locator("[contenteditable], textarea, .pm-editor").first.click()
     await page.keyboard.type(note_text)
+    async with page.expect_file_chooser() as picker:
+        await note_page.locator(".attach-files").click()
+    await (await picker.value).set_files(
+        {"name": "Условия.txt", "mimeType": "text/plain", "buffer": "Срок оплаты — 14 дней.".encode()}
+    )
+    attachment = note_page.locator(".field-pill-file-ref-open").filter(has_text="Условия.txt")
+    await expect(attachment).to_be_visible(timeout=30_000)
     await scenario.step(
-        "Пишем заметку",
+        "Запишите скидку и прикрепите условия оплаты",
         page,
         screenshot_name="note-editor",
         focus=None,
-        label_en="Writing a note",
+        label_en="Record the discount and attach the payment terms",
         details=(
-            "Редактор поддерживает разметку: заголовки, списки, ссылки на "
-            "записи через «@». Пишите как в обычном блокноте — что "
-            "обсуждали, о чём договорились, что сделать завтра."
+            "Введите размер скидки и номер заказа. Заголовок можно пропустить. "
+            "Нажмите на скрепку и выберите файл поставщика. Когда увидите его имя, нажмите «Создать заметку»."
         ),
         details_en=(
-            "The editor supports markup: headings, lists, record links "
-            "via @. Write like in a regular notepad — what was "
-            "discussed, what was agreed, what to do tomorrow."
+            "Type the discount and order number. You can leave the title blank. "
+            "Select the paperclip and choose the supplier’s file. Once the filename appears, select Create note."
         ),
     )
 
     save_btn = note_page.locator("button.pill-btn").last
     await expect(save_btn).to_be_enabled(timeout=10_000)
     await save_btn.click()
-    await expect(note_page.get_by_text(note_text, exact=False)).to_be_visible(timeout=30_000)
+    await expect(note_page.locator(".markdown")).to_have_text(note_text, timeout=30_000)
+    await expect(attachment).to_be_visible(timeout=30_000)
+    # Дату и теги меняем прямо в карточке. Повторное чтение проверяет ответ сервера.
+    fields = note_page.locator(".note-fields")
+    day = fields.locator("button.trigger")
+    original = await day.inner_text()
+    await day.click()
+    await fields.locator(".day-btn.selected").press("ArrowLeft")
+    await fields.locator('.day-btn[tabindex="0"]').press("Enter")
+    await expect(day).not_to_have_text(original)
+    selected = await day.inner_text()
+    tag = fields.locator("input.tag-input")
+    await tag.fill("Встреча")
+    await tag.press("Enter")
+    await expect(fields.get_by_role("status")).to_be_hidden(timeout=15_000)
+    _ = await page.reload(wait_until="domcontentloaded")
+    await expect(day).to_have_text(selected, timeout=30_000)
+    await expect(fields.locator(".tag-label")).to_have_text("Встреча")
+    await expect(note_page.locator(".markdown")).to_have_text(note_text)
+    await expect(attachment).to_be_visible(timeout=30_000)
     await scenario.step(
-        "Заметка сохранена",
+        "Выберите день звонка и добавьте тег",
         page,
         screenshot_name="note-saved",
         focus=None,
-        label_en="Note saved",
+        label_en="Choose the date of the call and add a tag",
         details=(
-            "После сохранения заметка открывается в режиме чтения — "
-            "дата проставлена автоматически. Ниже можно привязать её к "
-            "записям клиентов и сделок."
+            "Нажмите на дату под заголовком и выберите вчерашний день. Введите тег «Встреча» и нажмите Enter. "
+            "Изменения сохранятся автоматически. Текст и вложение останутся в заметке."
         ),
         details_en=(
-            "After saving the note opens in read mode — the date is set "
-            "automatically. Below you can link it to customer and deal "
-            "records."
+            "Select the date under the title and choose yesterday. Type a tag and press Enter. "
+            "The note saves automatically and keeps its text and attachment."
         ),
     )
 
-    await page.goto(f"{networkle_ui.origin}/networkle/notes", wait_until="domcontentloaded")
+    _ = await page.goto(f"{networkle_ui.origin}/networkle/notes", wait_until="domcontentloaded")
     await expect(notes_page).to_be_visible(timeout=60_000)
     await expect(notes_page.get_by_text(note_text, exact=False)).to_be_visible(timeout=30_000)
     await scenario.step(
-        "Заметка в ленте",
+        "Проверьте запись за вчера",
         page,
         screenshot_name="note-in-feed",
         focus=None,
-        label_en="Note in the feed",
+        label_en="Check yesterday’s entry",
         details=(
-            "**Демонстрация результата.** Вернитесь к дате встречи в ленте и найдите сохранённую заметку.\n\n"
-            "**Итог.** Теперь к договорённостям можно вернуться по дате."
+            "**Демонстрация результата.** Вернитесь в ежедневник. Под заголовком «Вчера» найдите строку со скидкой. Рядом с тегом видна скрепка с числом файлов.\n\n"
+            "**Итог.** Когда придёт счёт, откройте запись за день звонка и сверьте сумму с условиями поставщика."
         ),
         details_en=(
-            "**Result demonstration.** Find the saved note under the meeting date in your feed.\n\n"
-            "**Summary.** Use that date to look up what you agreed."
+            "**Result demonstration.** Return to the notebook. Under Yesterday, find the discount. The paperclip next to the tag shows the attachment count.\n\n"
+            "**Summary.** When the invoice arrives, open the note for the day of the call to check it against the supplier’s terms."
         ),
     )
 
@@ -210,7 +222,7 @@ async def test_networkle_suggests_quick_add_scenario(
         name="Контакт",
         namespace=namespace,
     )
-    await networkle_api_create_entity(
+    _ = await networkle_api_create_entity(
         networkle_ui.origin,
         auth_token_system,
         entity_type="note",
@@ -242,7 +254,7 @@ async def test_networkle_suggests_quick_add_scenario(
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
     await networkle_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(f"{networkle_ui.origin}/networkle/suggests", wait_until="domcontentloaded")
+    _ = await page.goto(f"{networkle_ui.origin}/networkle/suggests", wait_until="domcontentloaded")
     suggests_page = page.locator("networkle-suggests-page")
     await expect(suggests_page).to_be_visible(timeout=60_000)
     await expect(
@@ -314,7 +326,7 @@ async def test_networkle_suggests_quick_add_scenario(
     if not resolved:
         raise AssertionError("missed_entity suggest was not resolved")
 
-    await page.goto(f"{networkle_ui.origin}/networkle/entities", wait_until="domcontentloaded")
+    _ = await page.goto(f"{networkle_ui.origin}/networkle/entities", wait_until="domcontentloaded")
     entities_page = page.locator("networkle-entities-page")
     await expect(entities_page).to_be_visible(timeout=60_000)
     await expect(entities_page.get_by_text(contact_name, exact=False).first).to_be_visible(
@@ -473,7 +485,7 @@ async def test_networkle_ai_note_analysis_scenario(
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
     await networkle_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(f"{networkle_ui.origin}/networkle/notes/{note_id}", wait_until="domcontentloaded")
+    _ = await page.goto(f"{networkle_ui.origin}/networkle/notes/{note_id}", wait_until="domcontentloaded")
     note_page = page.locator("networkle-note-page")
     await expect(note_page).to_be_visible(timeout=60_000)
     await expect(note_page.get_by_text(note_title, exact=False).first).to_be_visible(timeout=60_000)
@@ -530,7 +542,7 @@ async def test_networkle_ai_note_analysis_scenario(
         analysis_modal.get_by_text(re.compile("применён|applied", re.I), exact=False).first
     ).to_be_visible(timeout=60_000)
 
-    await page.goto(f"{networkle_ui.origin}/networkle/entities", wait_until="domcontentloaded")
+    _ = await page.goto(f"{networkle_ui.origin}/networkle/entities", wait_until="domcontentloaded")
     entities_page = page.locator("networkle-entities-page")
     await expect(entities_page).to_be_visible(timeout=60_000)
     await expect(entities_page.get_by_text(contact_name, exact=False).first).to_be_visible(

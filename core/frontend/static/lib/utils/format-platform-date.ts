@@ -28,6 +28,20 @@ export function browserTimeZone(): string {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+/** Localized zone name without assuming a UTC offset before the user chooses a day. */
+export function formatTimeZoneName(zone: string, locale: string): string {
+    const language = _resolveLocale(locale);
+    if (zone === 'UTC') return zone;
+    // Chromium's abbreviated Russian names may use the English city (e.g. Moscow).
+    const russian = language === 'ru-RU';
+    const parts = new Intl.DateTimeFormat(language, {
+        timeZone: zone, timeZoneName: russian ? 'longGeneric' : 'shortGeneric',
+    }).formatToParts();
+    const name = parts.find(part => part.type === 'timeZoneName');
+    if (!name) throw new RangeError('Missing time zone name');
+    return russian ? name.value.replace(/, стандартное время$/u, '') : name.value;
+}
+
 /** Один снимок местной даты для всей операции, включая дни перехода часов. */
 export function calendarToday(zone = browserTimeZone(), now = Date.now()) {
     return dateAt(now, zone);

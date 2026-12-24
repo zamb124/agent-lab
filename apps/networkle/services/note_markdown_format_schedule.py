@@ -12,6 +12,7 @@ from apps.networkle.services.networkle_note_broadcast import broadcast_networkle
 from apps.networkle.tasks.task_names import NETWORKLE_FORMAT_NOTE_DESCRIPTION_MARKDOWN
 from core.authz.service import AuthzService
 from core.context import get_context, resolve_namespace_or_raise
+from core.files.checksum import compute_content_checksum_sha256
 from core.logging import get_logger
 from core.tasks import enqueue
 from core.test_scope import (
@@ -55,7 +56,7 @@ def _user_id() -> str:
     return ctx.user.user_id
 
 
-async def begin_note_markdown_format(*, note_id: str) -> NetworkleTask:
+async def begin_note_markdown_format(*, note_id: str, imported_text: str | None = None) -> NetworkleTask:
     note = await NetworkleEntity.get(note_id)
     if note is None:
         raise ValueError("Note not found")
@@ -91,6 +92,7 @@ async def begin_note_markdown_format(*, note_id: str) -> NetworkleTask:
         payload={
             "note_id": note_id,
             "note_name": note.name or "",
+            "source_text_sha256": compute_content_checksum_sha256((imported_text if imported_text is not None else desc).encode()),
         },
     )
     row = await NetworkleTask.create(row)
@@ -144,12 +146,13 @@ async def begin_note_markdown_format(*, note_id: str) -> NetworkleTask:
 async def enqueue_note_markdown_format_task(
     *,
     authz: AuthzService,
+    imported_text: str,
     note_id: str,
     company_id: str,
     namespace: str,
 ) -> bool:
     """Ставит задачу в TaskIQ. Требует активный request context (JWT, user). Возвращает True, если задача поставлена и разослан WS ``started``."""
-    task = await begin_note_markdown_format(note_id=note_id)
+    task = await begin_note_markdown_format(note_id=note_id, imported_text=imported_text)
     logger.info(
         "note_markdown_format_task_started",
         note_id=note_id,
@@ -186,6 +189,7 @@ async def enqueue_note_markdown_format_task(
 async def schedule_note_markdown_format(
     *,
     authz: AuthzService,
+    imported_text: str,
     note_id: str,
     company_id: str,
     namespace: str,
@@ -202,6 +206,7 @@ async def schedule_note_markdown_format(
         return False
     try:
         return await enqueue_note_markdown_format_task(
+            imported_text=imported_text,
             authz=authz,
             note_id=note_id,
             company_id=company_id,

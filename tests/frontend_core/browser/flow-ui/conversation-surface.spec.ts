@@ -215,15 +215,18 @@ describe('flow-ui conversation surface', () => {
     it('reveals a search hit above the latest turns and clears the target on context change', async () => {
         const element = await fixture<TestEl>(html`<platform-flow-ui editing locale="en" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>`);
         await waitUntil(() => !!conversationEl(element)?.shadowRoot?.querySelector('.task-feed'), 'feed');
+        const loadTurns = (contextId: string) => {
+            for (let i = 0; i < 12; i++) {
+                const id = 'turn-' + i;
+                element.store.applyFrame({ result: { task: {
+                    id, contextId, status: { state: 'TASK_STATE_COMPLETED' },
+                    history: [{ role: 'ROLE_USER', taskId: id, parts: [{ text: 'Question ' + i }] }],
+                    artifacts: [{ artifactId: 'response', name: 'response', parts: [{ text: 'Answer ' + i }] }],
+                } } });
+            }
+        };
         element.store.resetContext('history');
-        for (let i = 0; i < 12; i++) {
-            const id = 'turn-' + i;
-            element.store.applyFrame({ result: { task: {
-                id, contextId: 'history', status: { state: 'TASK_STATE_COMPLETED' },
-                history: [{ role: 'ROLE_USER', taskId: id, parts: [{ text: 'Question ' + i }] }],
-                artifacts: [{ artifactId: 'response', name: 'response', parts: [{ text: 'Answer ' + i }] }],
-            } } });
-        }
+        loadTurns('history');
         const feed = qs<HTMLElement>(shadow(conversationEl(element)!), '.task-feed');
         feed.style.maxHeight = '180px';
         feed.style.overflow = 'auto';
@@ -239,6 +242,13 @@ describe('flow-ui conversation surface', () => {
         element.store.revealTaskId = 'turn-2';
         element.store.resetContext('new');
         expect(element.store.revealTaskId).to.equal(null);
+        // A switch can replace every turn without changing the layout.
+        const height = feed.scrollHeight;
+        loadTurns('new');
+        await elementUpdated(conversationEl(element)!);
+        expect(feed.scrollHeight).to.equal(height);
+        expect(feed.scrollTop).to.be.greaterThan(0);
+        expect(feed.scrollHeight - feed.clientHeight - feed.scrollTop).to.be.lessThan(2);
     });
 
     it('shows icon-only copy, tracing and logs actions on a settled assistant turn', async () => {

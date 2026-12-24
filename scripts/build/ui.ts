@@ -39,6 +39,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+const OUTPUT_ROOT = process.env.LINNEX_UI_BUILD_ROOT ?? ROOT;
 const APPS_DIR = path.join(ROOT, 'apps');
 const CORE_STATIC = path.join(ROOT, 'core', 'frontend', 'static');
 
@@ -70,7 +71,7 @@ const STARTUP_BUDGET_BYTES: Readonly<Record<string, number>> = {
 
 /** Embed-точки входа: self-contained бандлы, отдаваемые по стабильным URL. */
 const LIB_DIR = path.join(CORE_STATIC, 'lib');
-const EMBED_DIST = path.join(ROOT, 'core', 'frontend', 'embed-dist');
+const EMBED_DIST = path.join(OUTPUT_ROOT, 'core', 'frontend', 'embed-dist');
 const EMBED_ENTRYPOINTS = [
     'embed-flow-ui/flow-ui-embed-autoload.ts',
     'flow-ui/shell/embed-autoload.ts',
@@ -148,7 +149,7 @@ function discoverApps(): UiApp[] {
                     .sort()
                     .map((f) => path.join(uiDir, f)),
             ];
-            apps.push({ svc, uiDir, entries, outDir: path.join(APPS_DIR, svc, 'ui-dist') });
+            apps.push({ svc, uiDir, entries, outDir: path.join(OUTPUT_ROOT, 'apps', svc, 'ui-dist') });
         }
     }
     return apps;
@@ -215,7 +216,7 @@ async function buildApp(app: UiApp): Promise<void> {
     const result = await esbuild.build(buildOptions(app));
     const bundledInputs = new Set(Object.keys(result.metafile.inputs).map((p) => path.resolve(ROOT, p)));
     const copied = copyUnbundledAssets(uiDir, outDir, bundledInputs);
-    const sizes = DEV ? undefined : writeUiRelease(ROOT, outDir, result.metafile);
+    const sizes = DEV ? undefined : writeUiRelease({ root: ROOT, dist: outDir, embedDist: EMBED_DIST }, result.metafile);
     const outputs = Object.keys(result.metafile.outputs)
         .map((p) => path.relative(outDir, path.resolve(ROOT, p)))
         .filter((p) => p.endsWith('.js'));
@@ -325,7 +326,7 @@ async function buildPageModules(outDir: string) {
  * Окно Linnex Agent (`frontendDist` Tauri): только companion, его чанки и core-ассеты,
  * на которые он ссылается абсолютными `/static/core/assets/...` (токены, шрифты, иконки, логотип).
  */
-const DESKTOP_DIST = path.join(ROOT, 'desktop', 'ui-dist');
+const DESKTOP_DIST = path.join(OUTPUT_ROOT, 'desktop', 'ui-dist');
 const COMPANION_UI_DIR = path.join(APPS_DIR, 'frontend', 'ui');
 const DESKTOP_CORE_ASSET_DIRS = ['css', 'fonts', 'icons', 'service_logos'];
 

@@ -12,10 +12,9 @@
  */
 import { shot } from '../helpers/screenshot.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import type { PlatformMarkdownEditor } from '@platform/lib/components/platform-markdown-editor.js';
 import { executeServerCommand, sendKeys, sendMouse, setViewport } from '@web/test-runner-commands';
@@ -52,8 +51,6 @@ describe('networkle note create — memory capture zero step', function () {
     this.timeout(20_000);
 
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('networkle');
         createPayloads.length = 0;
         platformWs.request = (opts) => {
             const type = opts.type;
@@ -93,7 +90,7 @@ describe('networkle note create — memory capture zero step', function () {
             }
             return Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 });
         };
-        bootstrapTestBus({
+        await bootstrapLocalizedTestBus('networkle', {
             factories: [
                 entitiesResource,
                 entityCardOp,
@@ -112,8 +109,7 @@ describe('networkle note create — memory capture zero step', function () {
                 graphViewSlice,
                 noteComposeSlice,
             ],
-        });
-        seedNetworkle();
+        }, 'en');
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
         await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 950 });
@@ -134,23 +130,149 @@ describe('networkle note create — memory capture zero step', function () {
         }
     });
 
+    const deepQuery = (root: ParentNode, selector: string): Element | null => {
+        const direct = root.querySelector(selector);
+        if (direct !== null) return direct;
+        for (const el of root.querySelectorAll('*')) {
+            if (el instanceof HTMLElement && el.shadowRoot) {
+                const found = deepQuery(el.shadowRoot, selector);
+                if (found !== null) return found;
+            }
+        }
+        return null;
+    };
+
     const existing = {
         entity_id: 'note-edit', entity_type: 'note', namespace: 'agent-brain',
         name: 'Пробный тираж', description: 'Печать в пятницу.\n\n**Фотоальбом** уже в мастерской.',
         note_date: '2026-12-24', tags: ['печать'], attachment_ids: [],
     };
 
-    async function openNote() {
+    async function openNote(attachments: Record<string, unknown>[] = []) {
         seedNetworkle('ru');
         const view = await fixture<HTMLElement>(html`
-            <networkle-note-card-view mode="view" .note=${existing}
+            <networkle-note-card-view mode="view" .note=${existing} .card=${{ attachments }}
                 style="display:block;height:100dvh;padding:var(--space-3);box-sizing:border-box;background:var(--bg-primary)"
             ></networkle-note-card-view>
         `);
-        seedNetworkle('ru');
         await elementUpdated(view);
         return shadow(view);
     }
+
+    for (const width of [320, 390, 1440]) {
+        it(`changes a day and tags in the reading surface at ${width}px without opening the editor`, async () => {
+            const height = width === 320 ? 640 : 844;
+            await setViewport({ width, height });
+            const theme = width === 390 ? 'dark' : 'light';
+            document.documentElement.dataset.theme = theme;
+            const writes: unknown[] = [];
+            const original = platformWs.request;
+            const root = await openNote();
+            const updated = { ...existing, note_date: '2026-12-10', tags: ['печать', 'Альбом'] };
+            platformWs.request = async opts => {
+                if (opts.type !== 'networkle/entities/update_requested') return original(opts);
+                writes.push(opts.payload);
+                Object.assign(root.host, { note: updated });
+                return updated;
+            };
+            await document.fonts.ready;
+            const trigger = deepQuery(root, 'button.trigger');
+            if (!(trigger instanceof HTMLButtonElement)) throw new Error('Missing calendar trigger');
+            const tags = deepQuery(root, 'input.tag-input');
+            if (!(tags instanceof HTMLInputElement)) throw new Error('Missing tag input');
+            expect(Math.abs(tags.getBoundingClientRect().y - trigger.getBoundingClientRect().y)).to.be.lessThan(15);
+            const touch = matchMedia('(pointer: coarse)').matches;
+            const press = async (control: HTMLButtonElement) => {
+                const { left, top, width, height } = control.getBoundingClientRect();
+                const x = Math.round(left + width / 2);
+                const y = Math.round(top + height / 2);
+                if (touch) await executeServerCommand('tap-control', { x, y });
+                else await sendMouse({ type: 'click', position: [x, y] });
+            };
+            if (touch) expect(trigger.getBoundingClientRect().height).to.be.at.least(48);
+            await press(trigger);
+            const day = 'button[data-date="2026-12-10"]';
+            await waitUntil(() => Boolean(deepQuery(root, day)?.getBoundingClientRect().height));
+            const button = deepQuery(root, day);
+            if (!(button instanceof HTMLButtonElement)) throw new Error('Missing calendar day');
+            const popup = deepQuery(root, 'platform-popover:popover-open');
+            if (!(popup instanceof HTMLElement)) throw new Error('Missing open date picker');
+            await waitUntil(() => getComputedStyle(popup).opacity === '1');
+            expect(popup.querySelectorAll('.footer-actions button').length).to.equal(1);
+            expect(popup.getBoundingClientRect().right).to.be.at.most(width);
+            expect(popup.getBoundingClientRect().bottom).to.be.at.most(height);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/networkle-inline-calendar-${width}-${theme}.png`, x: 0, y: 0, width, height,
+            });
+            await press(button);
+            await waitUntil(() => !deepQuery(root, day));
+            tags.focus();
+            tags.value = 'Альбом';
+            tags.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+            await waitUntil(() => writes.length > 0, 'metadata autosaved', { timeout: 3500 });
+            await elementUpdated(root.host);
+            expect(writes).to.deep.equal([{ entity_id: existing.entity_id, note_date: updated.note_date, tags: updated.tags }]);
+            expect(root.querySelector('.markdown strong')?.textContent).to.equal('Фотоальбом');
+            expect(root.querySelector('.title-input, platform-markdown-editor, .note-properties')).to.equal(null);
+            expect(trigger.textContent).to.contain('10.12.2026');
+            expect(root.host.scrollWidth).to.be.at.most(width);
+            tags.blur();
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/networkle-inline-tags-${width}-${theme}.png`, x: 0, y: 0, width, height,
+            });
+        });
+    }
+
+    it('replaces an untitled note in a single click without typing over the generated name', async () => {
+        const root = await openNote();
+        Object.assign(root.host, { note: { ...existing, name: 'Без названия' } });
+        await elementUpdated(root.host);
+        const original = platformWs.request;
+        const writes: unknown[] = [];
+        platformWs.request = async opts => {
+            if (opts.type !== 'networkle/entities/update_requested') return original(opts);
+            writes.push(opts.payload);
+            return existing;
+        };
+        qs<HTMLElement>(root, '.title').click();
+        await elementUpdated(root.host);
+        const title = qs<HTMLTextAreaElement>(root, '.title-input');
+        expect(title.value).to.equal('');
+        expect(root.activeElement).to.equal(title);
+        await sendKeys({ type: 'Album' });
+        title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+        await waitUntil(() => writes.length === 1);
+        expect(writes).to.deep.equal([{ entity_id: existing.entity_id, name: 'Album' }]);
+    });
+
+    it('keeps unsaved tags through a failed write and sends only new changes when typing continues', async () => {
+        const original = platformWs.request;
+        const writes: unknown[] = [];
+        const root = await openNote();
+        platformWs.request = async opts => {
+            if (opts.type !== 'networkle/entities/update_requested') return original(opts);
+            writes.push(opts.payload);
+            if (writes.length === 1) throw new WsTransportError('Сервис временно недоступен', 'unavailable');
+            return { ...existing, tags: [], name: 'Тираж' };
+        };
+        const remove = deepQuery(root, 'button.tag-remove');
+        if (!(remove instanceof HTMLButtonElement)) throw new Error('Missing remove tag action');
+        remove.click();
+        await waitUntil(() => Boolean(root.querySelector('.retry-write')), 'retry tag removal', { timeout: 3500 });
+        expect(root.querySelector('.title-input')).to.equal(null);
+        expect(deepQuery(root, 'button.tag-remove')).to.equal(null);
+        qs<HTMLElement>(root, '.title').click();
+        await elementUpdated(root.host);
+        const title = qs<HTMLTextAreaElement>(root, '.title-input');
+        title.value = 'Тираж';
+        title.dispatchEvent(new Event('input'));
+        qs<HTMLButtonElement>(root, '.retry-write').click();
+        await waitUntil(() => writes.length === 2);
+        expect(writes).to.deep.equal([
+            { entity_id: existing.entity_id, tags: [] },
+            { entity_id: existing.entity_id, tags: [], name: 'Тираж' },
+        ]);
+    });
 
     for (const { width, height, theme } of [...notebookViewports, { width: 320, height: 640, theme: 'light' }]) {
         it(`places the caret in visible prose and autosaves just the text at ${width} in ${theme}`, async () => {
@@ -173,7 +295,6 @@ describe('networkle note create — memory capture zero step', function () {
                     style="display:block;height:100dvh;padding:var(--space-3);box-sizing:border-box;background:var(--bg-primary)"
                 ></networkle-note-page>
             `);
-            seedNetworkle('ru');
             await waitUntil(() => Boolean(shadow(page).querySelector('networkle-note-card-view')));
             const root = shadow(qs(shadow(page), 'networkle-note-card-view'));
             const text = qs(root, '.markdown strong').firstChild;
@@ -208,6 +329,49 @@ describe('networkle note create — memory capture zero step', function () {
         });
     }
 
+    for (const width of [320, 1440]) {
+        it(`keeps files one tap away while writing at ${width}px`, async () => {
+            const height = width === 320 ? 690 : 890;
+            await setViewport({ width, height });
+            document.documentElement.dataset.theme = width === 320 ? 'light' : 'dark';
+            const requests: unknown[] = [];
+            const original = platformWs.request;
+            platformWs.request = async opts => {
+                if (opts.type !== 'networkle/attachments/remove_requested') return original(opts);
+                requests.push(opts.payload);
+                return { removed: true };
+            };
+            const root = await openNote([{
+                document_id: 'photo', filename: 'Макет фотоальбома — согласованная обложка.pdf', status: 'ready',
+                metadata: { content_type: 'application/pdf', file_size: 211024 },
+            }, {
+                document_id: 'plan', filename: 'Тираж.xlsx', size_bytes: 4096,
+            }]);
+            expect(root.querySelectorAll('.field-pill-file-ref-open')).to.have.length(2);
+            qs<HTMLElement>(root, '.title').click();
+            await waitUntil(() => Boolean(root.querySelector('.title-input')));
+            const input = qs<HTMLInputElement>(root, 'input[type=file]');
+            let picked = 0;
+            input.addEventListener('click', event => { event.preventDefault(); picked++; });
+            qs<HTMLElement>(root, '.attach-files').click();
+            expect(picked).to.equal(1);
+            await document.fonts.ready;
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/networkle-files-${width}.png`, x: 0, y: 0, width, height,
+            });
+            for (const selector of ['.header-actions', '.networkle-files', '.field-pill-file-ref-row']) {
+                const node = qs<HTMLElement>(root, selector);
+                expect(node.scrollWidth, selector).to.be.at.most(node.clientWidth + 1);
+            }
+            let refreshed = 0;
+            root.host.addEventListener('attachments-changed', () => refreshed++);
+            qs<HTMLElement>(root, '.field-pill-file-ref-row platform-button').click();
+            await waitUntil(() => refreshed === 1);
+            expect(requests).to.deep.equal([{ entity_id: existing.entity_id, attachment_id: 'photo' }]);
+            expect(root.querySelector('.title-input')).to.exist;
+        });
+    }
+
     it('restores a tab draft only in its workspace and drops it after confirmed creation', async () => {
         await setViewport({ width: 390, height: 844 });
         seedNetworkle('ru');
@@ -222,6 +386,11 @@ describe('networkle note create — memory capture zero step', function () {
             return root;
         };
         const root = await openComposer('draft-proof');
+        getPlatformBus().dispatch(platformFileCreateOp.events.SUCCEEDED, {
+            result: { file_id: 'unrelated', original_name: 'Other.pdf' },
+        });
+        await elementUpdated(root.host);
+        expect(root.querySelector('.field-pill-file-ref-open')).to.equal(null);
         const title = qs<HTMLTextAreaElement>(root, '.title-input');
         title.value = 'Пробный тираж';
         title.dispatchEvent(new Event('input'));
@@ -413,7 +582,6 @@ describe('networkle note create — memory capture zero step', function () {
                     <networkle-note-page .noteId=${'new'} style="height:100%;"></networkle-note-page>
                 </div>
             `);
-            seedNetworkle('ru');
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
             const page = shadow(qs(stage, 'networkle-note-page'));
             const root = shadow(qs(page, 'networkle-note-card-view'));
@@ -439,7 +607,12 @@ describe('networkle note create — memory capture zero step', function () {
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/networkle-compose-${width}-${theme}.png`, x: 0, y: 0, width, height,
             });
-            expect(qs<HTMLDetailsElement>(root, '.note-properties').open).to.equal(width > 767);
+            expect(root.querySelector('.note-properties')).to.equal(null);
+            for (const type of ['date', 'array']) {
+                const field = qs(root, `.note-fields platform-field[type="${type}"]`);
+                expect(field.getBoundingClientRect().width).to.be.greaterThan(90);
+                expect(field.getBoundingClientRect().right).to.be.at.most(width);
+            }
             const submit = qs<HTMLButtonElement>(width > 767 ? root : page, '.pill-btn');
             expect(submit.getBoundingClientRect().right).to.be.at.most(width);
             expect(submit.clientWidth).to.be.at.least(48);
@@ -466,7 +639,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
         const view = document.querySelector('networkle-note-card-view');
@@ -474,7 +646,6 @@ describe('networkle note create — memory capture zero step', function () {
 
         // Форма новой заметки открылась: поле заголовка ждёт слов пользователя
         await waitUntil(() => {
-            seedNetworkle();
             return view.shadowRoot!.querySelector('textarea.title-input') instanceof HTMLTextAreaElement;
         }, 'create form title input rendered', { timeout: 8000 });
 
@@ -535,7 +706,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
         const view = document.querySelector('networkle-note-card-view');
@@ -543,7 +713,6 @@ describe('networkle note create — memory capture zero step', function () {
 
         // Пользователь пишет заголовок — как в основном тесте рождения
         await waitUntil(() => {
-            seedNetworkle();
             return view.shadowRoot!.querySelector('textarea.title-input') instanceof HTMLTextAreaElement;
         }, 'create form rendered', { timeout: 8000 });
         const titleInput = view.shadowRoot!.querySelector('textarea.title-input');
@@ -552,18 +721,6 @@ describe('networkle note create — memory capture zero step', function () {
         titleInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 
         // Пользователь ставит дату памяти — открывает календарь date-поля.
-        // Глубокий обход shadow: platform-field → виджет → пикер
-        const deepQuery = (root: ParentNode, selector: string): Element | null => {
-            const direct = root.querySelector(selector);
-            if (direct !== null) return direct;
-            for (const el of root.querySelectorAll('*')) {
-                if (el instanceof HTMLElement && el.shadowRoot) {
-                    const found = deepQuery(el.shadowRoot, selector);
-                    if (found !== null) return found;
-                }
-            }
-            return null;
-        };
         await waitUntil(() => deepQuery(view.shadowRoot!, '.trigger') instanceof HTMLElement,
             'date trigger rendered', { timeout: 6000 });
         const trigger = deepQuery(view.shadowRoot!, '.trigger');
@@ -642,14 +799,12 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
         const view = document.querySelector('networkle-note-card-view');
         if (!(view instanceof HTMLElement) || !view.shadowRoot) throw new Error('note card view required');
 
         await waitUntil(() => {
-            seedNetworkle();
             return view.shadowRoot!.querySelector('platform-markdown-editor') instanceof HTMLElement;
         }, 'editor rendered', { timeout: 8000 });
 
@@ -661,7 +816,6 @@ describe('networkle note create — memory capture zero step', function () {
         // Popover открылся и показал Ивана Петрова человеческим именем —
         // дебаунс 200ms + ответ обычного query графа
         await waitUntil(() => {
-            seedNetworkle();
             const rows = view.shadowRoot!.querySelectorAll('.mention-row');
             return rows.length > 0 && (view.shadowRoot!.textContent ?? '').includes('Ivan Petrov');
         }, 'mention popover with Ivan rendered', { timeout: 6000 });
@@ -728,7 +882,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
         const view = document.querySelector('networkle-note-card-view');
@@ -736,7 +889,6 @@ describe('networkle note create — memory capture zero step', function () {
 
         // Имя Ивана в тексте — живой чип, а не буквы: память знает, о ком она
         await waitUntil(() => {
-            seedNetworkle();
             const chip = view.shadowRoot!.querySelector('.mention-chip');
             return chip instanceof HTMLElement && (chip.textContent ?? '').includes('Ivan Petrov');
         }, 'mention chip rendered in view', { timeout: 8000 });
@@ -791,7 +943,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
         const view = document.querySelector('networkle-note-card-view');
@@ -799,7 +950,6 @@ describe('networkle note create — memory capture zero step', function () {
 
         // Сводка читается человеческим языком из атрибутов сущности
         await waitUntil(() => {
-            seedNetworkle();
             const panel = view.shadowRoot!.querySelector('.summary-card');
             return panel instanceof HTMLElement && (panel.textContent ?? '').includes('430 units');
         }, 'ai summary rendered from entity attributes', { timeout: 8000 });
@@ -853,7 +1003,6 @@ describe('networkle note create — memory capture zero step', function () {
         }) as typeof platformWs.request;
 
         try {
-            seedNetworkle();
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
             const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
             getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
@@ -868,7 +1017,6 @@ describe('networkle note create — memory capture zero step', function () {
             // Система показывает ЧТО будет забыто — человеческое имя заметки,
             // а не голый идентификатор: решение осознанное
             await waitUntil(() => {
-                seedNetworkle();
                 return (modal.shadowRoot!.textContent ?? '').includes('Outdated note');
             }, 'entity human name in confirmation', { timeout: 8000 });
 
@@ -938,7 +1086,6 @@ describe('networkle note create — memory capture zero step', function () {
                     ></networkle-note-card-view>
                 </div>
             `);
-            seedNetworkle();
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
             const view = document.querySelector('networkle-note-card-view');
@@ -1003,7 +1150,6 @@ describe('networkle note create — memory capture zero step', function () {
                     <networkle-note-card-view style="display:block;height:100%;" mode="edit"
                         .note=${null} defaultNamespace="agent-brain"></networkle-note-card-view>
                 </div>`);
-            seedNetworkle();
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
             const view = document.querySelector('networkle-note-card-view');
             if (!(view instanceof HTMLElement) || !view.shadowRoot) throw new Error('view required');
@@ -1018,7 +1164,6 @@ describe('networkle note create — memory capture zero step', function () {
             if (!(saveButton instanceof HTMLButtonElement)) throw new Error('save required');
             saveButton.click();
             await waitUntil(() => {
-                seedNetworkle();
                 return (view.shadowRoot!.textContent ?? '').includes('Could not save the note');
             }, 'honest failure message', { timeout: 9000 });
             expect(titleInput.value).to.equal('Met Ivan: fragile but important');
@@ -1062,7 +1207,6 @@ describe('networkle note create — memory capture zero step', function () {
                     <networkle-note-card-view style="display:block;height:100%;" mode="edit"
                         .note=${null} defaultNamespace="agent-brain"></networkle-note-card-view>
                 </div>`);
-            seedNetworkle();
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
             const view = document.querySelector('networkle-note-card-view');
             if (!(view instanceof HTMLElement) || !view.shadowRoot) throw new Error('view required');
@@ -1080,7 +1224,6 @@ describe('networkle note create — memory capture zero step', function () {
             if (!(first instanceof HTMLButtonElement)) throw new Error('save required');
             first.click();
             await waitUntil(() => {
-                seedNetworkle();
                 return (view.shadowRoot!.textContent ?? '').includes('Could not save the note');
             }, 'failure visible', { timeout: 9000 });
 

@@ -113,6 +113,26 @@ describe('Touch controls', () => {
         expect(qs(root, 'platform-work-item-preview').hasAttribute('preview-open')).to.be.false;
     });
 
+    it('keeps embedded date and tag controls tappable at dense spacing', async () => {
+        await viewport();
+        const row = await fixture<HTMLElement>(html`<div style="display:flex">
+            <platform-field type="date" mode="edit" aria-label="Дата" pill-embed required
+                pill-density="dense" .value=${'2026-12-24'}></platform-field>
+            <platform-field type="array" mode="edit" aria-label="Теги" pill-embed
+                pill-density="dense" .value=${[]}></platform-field>
+        </div>`);
+        const date = shadow(qs(shadow(qs(row, '[type=date]')), 'platform-field-date'));
+        const picker = shadow(qs(date, 'platform-date-picker'));
+        const trigger = qs(picker, '.trigger');
+        const array = shadow(qs(shadow(qs(row, '[type=array]')), 'platform-field-array'));
+        const tags = shadow(qs(array, 'tag-input'));
+        checkTargets(row, trigger, qs(tags, '.tag-container'));
+        expect(parseFloat(getComputedStyle(qs(tags, 'input')).fontSize)).to.be.at.least(16);
+        await tap(trigger);
+        await waitUntil(() => Boolean(picker.querySelector('.day-btn.selected')));
+        expect(picker.querySelectorAll('.footer-actions button').length).to.equal(1);
+    });
+
     it('removes just the tapped tag and leaves the next entry ready at 320px', async function () {
         this.timeout(15000);
         await viewport();

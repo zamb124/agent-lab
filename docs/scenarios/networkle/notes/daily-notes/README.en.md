@@ -1,33 +1,33 @@
-# Daily notes: working day diary
+# Save a call summary and find it by meeting date
 
-**Purpose:** Write down what you agreed on a call and find the note by date.
+**Goal.** Record the order terms in your notebook and attach the supplier’s file.
 
-**Problems solved:** agreements get lost in chats and memory. A daily note takes a minute, then it is easy to recall what was discussed and when.
+**Problem.** You agreed on a discount yesterday by phone. The supplier sent payment terms in a separate file. Keep both together so you can check them before paying.
 
-**Result:** the note is saved in the feed under its date — you can come back and link it to records.
+**Result.** Your feed will show the tagged note and its attachment under the date of the call.
 
-## Step 1. Notes diary
+## Step 1. Open your notebook
 
-The Notes section is a feed of entries by day. On top — a period picker and voice dictation; the Add note button opens the editor.
+Open Daily notes and select Add note. A blank page opens.
 
-![Notes diary](daily-notes--01-notes-feed.png)
+![Open your notebook](daily-notes--01-notes-feed.png)
 
-## Step 2. Writing a note
+## Step 2. Record the discount and attach the payment terms
 
-The editor supports markup: headings, lists, record links via @. Write like in a regular notepad — what was discussed, what was agreed, what to do tomorrow.
+Type the discount and order number. You can leave the title blank. Select the paperclip and choose the supplier’s file. Once the filename appears, select Create note.
 
-![Writing a note](daily-notes--02-note-editor.png)
+![Record the discount and attach the payment terms](daily-notes--02-note-editor.png)
 
-## Step 3. Note saved
+## Step 3. Choose the date of the call and add a tag
 
-After saving the note opens in read mode — the date is set automatically. Below you can link it to customer and deal records.
+Select the date under the title and choose yesterday. Type a tag and press Enter. The note saves automatically and keeps its text and attachment.
 
-![Note saved](daily-notes--03-note-saved.png)
+![Choose the date of the call and add a tag](daily-notes--03-note-saved.png)
 
-## Step 4. Note in the feed
+## Step 4. Check yesterday’s entry
 
-**Result demonstration.** Find the saved note under the meeting date in your feed.
+**Result demonstration.** Return to the notebook. Under Yesterday, find the discount. The paperclip next to the tag shows the attachment count.
 
-**Summary.** Use that date to look up what you agreed.
+**Summary.** When the invoice arrives, open the note for the day of the call to check it against the supplier’s terms.
 
-![Note in the feed](daily-notes--04-note-in-feed.png)
+![Check yesterday’s entry](daily-notes--04-note-in-feed.png)

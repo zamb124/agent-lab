@@ -35,6 +35,7 @@ export class PlatformFieldDate extends PlatformElement {
         value: { type: String },
         mode: { type: String },
         disabled: { type: Boolean },
+        required: { type: Boolean },
         datetime: { type: Boolean },
         zone: { type: String },
         pending: { state: true },
@@ -44,6 +45,7 @@ export class PlatformFieldDate extends PlatformElement {
     declare value: string | null;
     declare mode: string;
     declare disabled: boolean;
+    declare required: boolean;
     declare datetime: boolean;
     declare zone: string | undefined;
     private declare pending: string | undefined;
@@ -82,6 +84,7 @@ export class PlatformFieldDate extends PlatformElement {
         this.value = null;
         this.mode = 'view';
         this.disabled = false;
+        this.required = false;
         this.datetime = false;
         this.placeholder = '';
     }
@@ -149,17 +152,20 @@ export class PlatformFieldDate extends PlatformElement {
         return html`
             <platform-date-picker
                 mode=${pickerMode}
+                .displayZone=${this.datetime ? this.timeZone : undefined}
                 .ariaLabel=${this.ariaLabel}
                 .fieldFeedback=${this.fieldFeedback}
                 value-format="iso"
                 .value=${raw.length === 0 ? null : raw}
                 .placeholder=${this.placeholder}
                 ?disabled=${this.disabled}
+                ?required=${this.required}
                 ?embedded=${true}
                 @change=${this._onChange}
             ></platform-date-picker>
             ${this.datetime ? renderTimeChoice({
                 zone: this.timeZone, locale: this.locale.value, name: 'offset', resolution,
+                zoneInControl: this.timeZone === browserTimeZone(),
                 disabled: this.disabled, onOffset: offset => this.commit(raw, offset),
                 onSuggestion: minute => this.commit(minute),
             }) : null}

@@ -14,6 +14,7 @@ from apps.networkle.tasks.networkle_context import set_networkle_context
 from apps.networkle.tasks.task_names import NETWORKLE_FORMAT_NOTE_DESCRIPTION_MARKDOWN
 from core.ai.router_flow import ProxyScope, ProxyTurn
 from core.config import get_settings
+from core.files.checksum import compute_content_checksum_sha256
 from core.logging import get_logger
 from core.tasks import platform_task
 from core.text_transforms.chunking import split_text_into_markdown_chunks
@@ -137,6 +138,22 @@ async def format_note_description_markdown_task(
         )
         return {"status": "skipped_empty_description", "note_id": note_id}
 
+    async def skip_stale() -> JsonObject:
+        logger.info("note_markdown_format_skip_stale_description", note_id=note_id)
+        await _journal_terminal_markdown(
+            task_id=task_id,
+            company_id=company_id,
+            snapshot_user_id=snapshot_user_id,
+            status="completed",
+            stage="skipped_stale",
+            progress_pct=100,
+            payload_patch={"markdown_format_result": "skipped_stale"},
+        )
+        return {"status": "skipped_stale", "note_id": note_id}
+
+    if row.payload.get("source_text_sha256") != compute_content_checksum_sha256(desc.encode()):
+        return await skip_stale()
+
     chunk_lim = int(get_settings().text_transforms.markdown_max_chunk_chars)
     chunks_total = len(split_text_into_markdown_chunks(str(desc).strip(), chunk_lim)) or 1
     try:
@@ -184,20 +201,7 @@ async def format_note_description_markdown_task(
         description=markdown,
     )
     if merged is None:
-        logger.info(
-            "note_markdown_format_skip_stale_description",
-            note_id=note_id,
-        )
-        await _journal_terminal_markdown(
-            task_id=task_id,
-            company_id=company_id,
-            snapshot_user_id=snapshot_user_id,
-            status="completed",
-            stage="skipped_stale",
-            progress_pct=100,
-            payload_patch={"markdown_format_result": "skipped_stale"},
-        )
-        return {"status": "skipped_stale", "note_id": note_id}
+        return await skip_stale()
 
     await index_networkle_entity(
         di.networkle_rag_provider,

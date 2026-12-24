@@ -263,8 +263,8 @@ describe('note markdown format opacity', function () {
         await card.updateComplete;
         expect(card.mode).to.equal('edit');
         expect(card.shadowRoot?.querySelector('button.note-markdown-format-btn')).to.equal(null);
-        const row = card.shadowRoot?.querySelector('.edit-row');
-        if (!(row instanceof HTMLElement)) throw new Error('note create form required');
+        const fields = card.shadowRoot?.querySelectorAll('.note-fields platform-field');
+        expect(Array.from(fields ?? [], field => field.getAttribute('type'))).to.deep.equal(['date', 'array']);
         card.remove();
     });
 });

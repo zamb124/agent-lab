@@ -144,6 +144,29 @@ describe('networkle-entity-card', () => {
         expect(qs(shadow(el), '.title-field').value).to.equal('Grace');
     });
 
+    it('keeps unsaved fields and focus when refreshing files in the full card', async () => {
+        const entity = { entity_id: 'e1', entity_type: 'contact', name: 'Alex', status: 'active' };
+        const attachments = [{ document_id: 'file', filename: 'Plan.pdf', content_type: 'application/pdf' }];
+        const card = await fixture<TestEl>(html`
+            <networkle-entity-card panel-mode="edit" entity-id="e1" layout-variant="full" surface="page"
+                .cardBundle=${{ entity, attachments }}></networkle-entity-card>
+        `);
+        const root = shadow(card);
+        const field = qs(root, 'platform-field[type="string"]');
+        const name = qs(shadow(qs(shadow(field), 'platform-field-string')), 'input');
+        name.focus();
+        name.value = 'Alexandra';
+        name.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(qs(root, '.field-pill-file-ref-open').textContent).to.contain('Plan.pdf');
+        card.cardBundle = { entity, attachments: [{ document_id: 'gone', status: 'missing', filename: 'missing' }] };
+        await elementUpdated(card);
+        expect(root.activeElement).to.equal(field);
+        expect(entityEditForm.selectors.slice(getPlatformBus().getState()).draft.name).to.equal('Alexandra');
+        const unavailable = qs(root, '.field-pill-file-ref-open');
+        expect(unavailable.disabled).to.equal(true);
+        expect(unavailable.textContent).to.contain('Файл недоступен');
+    });
+
     it('lets the detail page own the card request and waits for the matching bundle', async () => {
         let requests = 0;
         const stop = getPlatformBus().subscribeType(entityCardOp.events.REQUESTED, () => { requests++; });
