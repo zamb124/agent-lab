@@ -31,6 +31,7 @@ import { html, svg, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-button.js';
 import { readMindmapView, writeMindmapView } from '../_helpers/mindmap-view-preference.js';
 import type {
     CSSResultGroup,
@@ -535,8 +536,10 @@ export class NetworkleMindmapCanvas extends PlatformElement {
                 user-select: none;
                 pointer-events: none;
             }
-            .mm-node-inner.mm-root-text {
-                color: var(--platform-btn-primary-text);
+            .mm-open {
+                display: grid;
+                place-items: center;
+                height: 100%;
             }
             .mm-label {
                 flex: 1;
@@ -1114,10 +1117,13 @@ export class NetworkleMindmapCanvas extends PlatformElement {
             const accent = this._typeColor(entityType, access);
             const iconName = this._typeIcon(entityType, access);
             const displayLabel = label.length > 46 ? `${label.slice(0, 44)}…` : label;
-            const innerCls = isRoot ? 'mm-node-inner mm-root-text' : 'mm-node-inner';
-            const fillBg = isRoot ? accent : 'var(--networkle-surface)';
+            const openCard = portrait && !this.fitAll && access && meta !== undefined;
+            const actionWidth = openCard ? 52 : 0;
+            const fillBg = isRoot
+                ? `color-mix(in srgb, ${accent} 18%, var(--networkle-surface))`
+                : 'var(--networkle-surface)';
             const fo = html`
-                <div xmlns="http://www.w3.org/1999/xhtml" class=${innerCls}>
+                <div xmlns="http://www.w3.org/1999/xhtml" class="mm-node-inner">
                     <platform-icon name=${iconName} size=${this.compact ? '14' : '18'}></platform-icon>
                     <span class="mm-label">${displayLabel}</span>
                 </div>
@@ -1165,11 +1171,30 @@ export class NetworkleMindmapCanvas extends PlatformElement {
                         stroke=${highlightedIds.has(id) ? 'var(--accent-quaternary)' : accent}
                         stroke-width="2"
                     />
-                    <foreignObject class="mm-fo" x="0" y="0" width="${p.w}" height="${p.h}">
+                    <foreignObject class="mm-fo" x="0" y="0" width="${p.w - actionWidth}" height="${p.h}">
                         ${fo}
                     </foreignObject>
                 </g>
             `);
+            if (openCard) {
+                // A sibling control keeps card navigation separate from panning and changing the root.
+                const action = html`
+                    <div xmlns="http://www.w3.org/1999/xhtml" class="mm-open">
+                        <platform-button variant="ghost" density="touch" icon-only icon="arrow-right"
+                            aria-label=${`${this.t('graph.context_open_entity')} · ${label}`}
+                            @pointerdown=${(e: PointerEvent) => e.stopPropagation()}
+                            @click=${(e: MouseEvent) => {
+                                e.stopPropagation();
+                                this.emit('ctx-action', { action: 'open-entity', nodeId: id });
+                            }}>
+                        </platform-button>
+                    </div>
+                `;
+                nodeEls.push(svg`
+                    <foreignObject x=${p.x + p.w / 2 - actionWidth} y=${p.y - p.h / 2}
+                        width=${actionWidth} height=${p.h}>${action}</foreignObject>
+                `);
+            }
         }
 
         const cx = vbX + vbW / 2;

@@ -2,10 +2,10 @@
  * Создание сущности NETWORKLE не добавляет второе поле поверх отступа острова.
  */
 
+import { expectRecordNavigation } from './record-navigation.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { headerTitle, inset } from '../helpers/page-header.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
@@ -30,52 +30,18 @@ import { relatedEntitiesOp } from '../../../../apps/networkle/ui/events/resource
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/networkle/ui/pages/entity-create-page.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/networkle-entity-create-inset.png';
 const TITLE = 'New entity';
 const realRequest = platformWs.request;
 
-function seedNetworkle() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, networkle: networkleEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
-
-function headerTitle(hostSelector: string): HTMLElement | null {
-    const host = document.querySelector(hostSelector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) return null;
-    const header = hostSelector === '#ref-header'
-        ? host
-        : host.shadowRoot.querySelector('page-header');
-    if (!(header instanceof HTMLElement) || header.shadowRoot === null) return null;
-    const title = header.shadowRoot.querySelector('.title');
-    return title instanceof HTMLElement ? title : null;
-}
-
-function inset(title: HTMLElement, islandSelector: string): number {
-    const island = document.querySelector(islandSelector);
-    if (!(island instanceof HTMLElement)) throw new Error(`${islandSelector} required`);
-    return Math.round(title.getBoundingClientRect().left - island.getBoundingClientRect().left);
-}
-
 describe('networkle entity create inset', function () {
     this.timeout(20_000);
 
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('networkle');
         platformWs.request = () => Promise.resolve({ items: [], total: 0, limit: 200, offset: 0 });
-        bootstrapTestBus({
+        await bootstrapLocalizedTestBus('networkle', {
             factories: [
                 entitiesResource,
                 entityCardOp,
@@ -92,8 +58,7 @@ describe('networkle entity create inset', function () {
                 grantsListOp,
                 relatedEntitiesOp,
             ],
-        });
-        seedNetworkle();
+        }, 'en');
         await ensureTokensLoaded();
         await setViewport({ width: 1500, height: 800 });
         document.body.style.margin = '0';
@@ -105,7 +70,88 @@ describe('networkle entity create inset', function () {
         fixtureCleanup();
     });
 
-    it('новая сущность начинается с того же края, что и заголовок острова', async () => {
+    async function openCreator() {
+        const request = platformWs.request;
+        const items = ['note', 'person', 'project'].map(type => ({
+            type_id: type, list_entity_type: type, namespace: 'default', icon: type === 'person' ? 'user' : 'file-text',
+            name: type.charAt(0).toUpperCase() + type.slice(1), required_fields: {}, optional_fields: {},
+        }));
+        platformWs.request = opts => opts.type === 'networkle/entity_types/list_requested'
+            ? Promise.resolve({ items, total: items.length, limit: 200, offset: 0 })
+            : request(opts);
+        const page = await fixture<TestEl>(html`<networkle-entity-create-page style="height:100dvh"></networkle-entity-create-page>`);
+        const header = shadow(page);
+        const card = shadow(qs(header, 'networkle-entity-card'));
+        await waitUntil(() => card.querySelectorAll('platform-picker-card').length === items.length);
+        const pick = (title: string) => {
+            const row = Array.from(card.querySelectorAll('platform-picker-card')).find(el => el instanceof HTMLElement && el.title === title);
+            if (!(row instanceof HTMLElement)) throw new Error('Missing type ' + title);
+            qs(shadow(row), 'button').click();
+        };
+        return { header, card, pick };
+    }
+
+    it('opens the notebook composer directly for the note type', async () => {
+        const { header, pick } = await openCreator();
+        expect(header.querySelector('platform-button[icon="check"]')).to.equal(null);
+        expectRecordNavigation(() => pick('Note'), 'note', 'new');
+    });
+
+    it('keeps entered text if switching to the note composer is cancelled', async () => {
+        await setViewport({ width: 390, height: 780 });
+        const { card, pick } = await openCreator();
+        pick('Person');
+        const field = '.edit-name-status-row platform-field';
+        await waitUntil(() => card.querySelector(field));
+        qs(card, field).dispatchEvent(new CustomEvent('change', { detail: { value: 'Ada' } }));
+        qs(shadow(qs(card, '.edit-fields-heading-row platform-button')), 'button').click();
+        await waitUntil(() => card.querySelector('platform-picker-card'));
+        pick('Note');
+        const dialog = () => document.querySelector('platform-confirm-modal')?.shadowRoot;
+        await waitUntil(() => dialog()?.querySelector('.btn-secondary'));
+        const cancel = dialog()?.querySelector<HTMLButtonElement>('.btn-secondary');
+        if (!cancel) throw new Error('Cancel button required');
+        cancel.click();
+        await waitUntil(() => card.querySelector(field));
+        expect(qs(card, field).value).to.equal('Ada');
+        expect(qs(card, '.edit-fields-heading').textContent?.trim()).to.equal('Person');
+    });
+
+    it('focuses the name, retains shared fields on type change and saves once with the keyboard', async () => {
+        await setViewport({ width: 390, height: 780 });
+        const { header, card, pick } = await openCreator();
+        const name = () => qs(card, '.edit-name-status-row platform-field');
+        pick('Person');
+        await waitUntil(() => card.querySelector('.edit-name-status-row') && card.activeElement === name(), 'focus after type selection');
+        name().dispatchEvent(new CustomEvent('change', { detail: { value: 'Studio' } }));
+        await waitUntil(() => !qs(header, 'platform-button[icon="check"]').disabled);
+        const change = qs(card, '.edit-fields-heading-row platform-button');
+        expect(change.textContent?.trim()).to.equal(networkleEn.entity_modal.change_type);
+        qs(shadow(change), 'button').click();
+        await waitUntil(() => card.querySelector('platform-picker-card'));
+        pick('Project');
+        await waitUntil(() => card.querySelector('.edit-fields-heading')?.textContent?.trim() === 'Project');
+        expect(name().value).to.equal('Studio');
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-create-switch-390.png' });
+        const requests: unknown[] = [];
+        const request = platformWs.request;
+        platformWs.request = async opts => {
+            if (opts.type !== 'networkle/entities/create_requested') return request(opts);
+            requests.push(opts.payload);
+            return { entity_id: 'p1', entity_type: 'project', name: 'Studio' };
+        };
+        const key = (repeat: boolean) => name().dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', ctrlKey: true, repeat, bubbles: true, composed: true, cancelable: true,
+        }));
+        expect(key(true)).to.equal(false);
+        expect(requests).to.have.length(0);
+        expect(key(false)).to.equal(false);
+        await waitUntil(() => requests.length > 0);
+        expect(requests).to.have.length(1);
+        expect(requests[0]).to.deep.include({ entity_type: 'project', name: 'Studio' });
+    });
+
+    it('keeps the creation header aligned with the reference island', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="display:flex;gap:var(--space-4);padding:var(--space-6);align-items:flex-start;">
                 <platform-island id="ref" style="display:block;width:480px;height:220px;">
@@ -116,7 +162,6 @@ describe('networkle entity create inset', function () {
                 </platform-island>
             </div>
         `);
-        seedNetworkle();
         await waitUntil(
             () => headerTitle('#ref-header')?.textContent === TITLE
                 && headerTitle('networkle-entity-create-page')?.textContent === TITLE,

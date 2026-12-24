@@ -1291,7 +1291,10 @@ def _selected_services(selection: str) -> set[str]:
 
 
 def required_stack_stages(selection: str) -> frozenset[str]:
-    stages = {"infra", "ui-build", "router-build", "platform", "seed-networkle", "readiness", "seed-flows", "seed-reconcile"}
+    stages = {
+        "infra", "ui-build", "router-build", "platform", "index-inference",
+        "seed-networkle", "readiness", "seed-flows", "seed-reconcile",
+    }
     stages.update(get_args(FlowSeedStage))
     only = _selected_services(selection)
     if not only or "sandbox" in only:

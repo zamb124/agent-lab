@@ -8,9 +8,10 @@
  *   1. На open `entitiesResource.get(noteId)` подгружает имя заметки в шапку.
  *   2. Тело — `<networkle-mini-graph viewMode="3d" .entityId=${noteId}>`.
  *   3. Клик по сущности в графе — `entity-open` событие → close модалку и
- *      navigate('entity', { itemId }).
+ *      переход к записи по её типу.
  */
 
+import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { entityTitle } from '../styles/networkle-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -101,7 +102,7 @@ export class NetworkleNoteGraphModal extends PlatformModal {
         if (typeof entityId !== 'string' || entityId.length === 0) return;
         if (entityId === this.noteId) return;
         this.close();
-        this.navigate('entity', { itemId: entityId });
+        this.navigate(recordRoute(event.detail.entity_type), { itemId: entityId });
     }
 
     override renderHeader() {

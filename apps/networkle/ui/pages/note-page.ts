@@ -19,9 +19,10 @@
  *   - `saved` { entity }        → mode=`view` + перезагрузка card.
  *   - `created` { entity }      → navigate на новый id.
  *   - `delete-note`             → openModal('networkle.entity_delete', redirectRoute='notes').
- *   - `entity-open` { entityId} → toast (страница entity-detail в G/4).
+ *   - `entity-open` { entityId} → открытие заметки или карточки по типу записи.
  */
 
+import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { centeredPageState } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
@@ -34,6 +35,7 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 import '../components/note-card-view.js';
+import type { NetworkleNoteCardView } from '../components/note-card-view.js';
 import { networkleNotePageMobileToolbarHostStyles } from '../styles/networkle-note-page-mobile-toolbar-host.styles.js';
 import type {
     CSSResultGroup,
@@ -174,7 +176,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
     private _draftVersionInitialized: boolean;
     private _lastDraftVersion: number | null;
     private _lastAutoOpenedDraftVersion: number | null;
-    private _noteToolbarHost: HTMLElement | null;
 
     constructor() {
         super();
@@ -197,7 +198,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
         this._draftVersionInitialized = false;
         this._lastDraftVersion = null;
         this._lastAutoOpenedDraftVersion = null;
-        this._noteToolbarHost = null;
     }
 
     override connectedCallback(): void {
@@ -321,11 +321,9 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        const hostCandidate = this.renderRoot?.querySelector('.networkle-note-page-card-toolbar-host');
-        const nextToolbarHost = hostCandidate instanceof HTMLElement ? hostCandidate : null;
-        if (nextToolbarHost !== this._noteToolbarHost) {
-            this._noteToolbarHost = nextToolbarHost;
-            this.requestUpdate();
+        const card = this.renderRoot.querySelector<NetworkleNoteCardView>('networkle-note-card-view');
+        if (card) {
+            card.mobileHeaderActionsHost = this.renderRoot.querySelector<HTMLElement>('.networkle-note-page-card-toolbar-host');
         }
 
         const note = this._resolveNote();
@@ -508,11 +506,7 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
             return;
         }
         const entityType = detail && typeof detail.entity_type === 'string' ? detail.entity_type.trim() : '';
-        if (entityType === 'note') {
-            this.navigate('note', { itemId: entityId });
-            return;
-        }
-        this.navigate('entity', { itemId: entityId });
+        if (entityId !== this.noteId) this.navigate(recordRoute(entityType), { itemId: entityId });
     }
 
     _onDeleteNote() {
@@ -644,7 +638,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                         .note=${null}
                         mode="edit"
                         defaultNamespace=${this._currentNamespace()}
-                        .mobileHeaderActionsHost=${this._noteToolbarHost}
                         @cancel=${this._onEditCancel}
                         @created=${this._onEditCreated}
                     ></networkle-note-card-view>
@@ -688,7 +681,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                         .note=${note}
                         .card=${this._card}
                         mode="edit"
-                        .mobileHeaderActionsHost=${this._noteToolbarHost}
                         @cancel=${this._onEditCancel}
                         @saved=${this._onEditSaved}
                     ></networkle-note-card-view>
@@ -724,7 +716,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                     .markdownFormatting=${this._markdownFormatting}
                     .markdownFormatProgress=${this._markdownFormatProgress}
                     .mobileHeaderPanel=${this._mobileHeaderPanel}
-                    .mobileHeaderActionsHost=${this._noteToolbarHost}
                     mode="view"
                     @entity-open=${this._onEntityOpen}
                     @delete-note=${this._onDeleteNote}

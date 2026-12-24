@@ -311,6 +311,14 @@ describe('networkle note create — memory capture zero step', function () {
             );
             const editor = qs<PlatformMarkdownEditor>(root, 'platform-markdown-editor');
             editor.insertTextAtCursor('каталог и ');
+            if (width === 1440 && theme === 'light') {
+                const save = new KeyboardEvent('keydown', {
+                    key: 'ы', code: 'KeyS', ctrlKey: true, bubbles: true, composed: true, cancelable: true,
+                });
+                editor.dispatchEvent(save);
+                expect(save.defaultPrevented).to.equal(true);
+                expect(root.querySelector('platform-markdown-editor')).to.equal(editor);
+            }
             await waitUntil(() => writes.length > 0, 'debounced write', { timeout: 3000 });
             expect(writes).to.deep.equal([{
                 entity_id: existing.entity_id, description: existing.description.replace('Фотоальбом', 'Фотокаталог и альбом'),

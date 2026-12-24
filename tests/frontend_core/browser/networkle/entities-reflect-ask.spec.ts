@@ -8,6 +8,7 @@
  * выдержка. Панель не отдельный экран — часть той же ленты NetWorkle.
  */
 
+import { expectRecordNavigation } from './record-navigation.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
@@ -44,9 +45,9 @@ const REFLECT_RESPONSE = {
             quote: 'Квартальная цель Ивана выросла до 420 единиц.',
         },
         {
-            entity_id: 'mm-1',
+            entity_id: 'note-1',
             entity_name: 'Ivan evaluates risks before speed',
-            entity_type: 'mental_model',
+            entity_type: 'note',
             quote: 'Сначала риски, потом скорость.',
         },
     ],
@@ -236,6 +237,9 @@ describe('networkle entities — reflect ask panel', function () {
         // Обе цитаты видны именами сущностей — живые ссылки в граф
         expect(answerText).to.include('Ivan quarterly target moved to 420 units');
         expect(answerText).to.include('Ivan evaluates risks before speed');
+
+        expectRecordNavigation(() => qs(shadow(panel), '.ask-citation:first-child').click(), 'entity', 'fact-target');
+        expectRecordNavigation(() => qs(shadow(panel), '.ask-citation:last-child').click(), 'note', 'note-1');
 
         // Кадр 2: ответ с цитатами — финальный осмотр стилей
         const boxAnswer = panel.getBoundingClientRect();

@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
@@ -155,10 +157,8 @@ async def test_networkle_first_entity(
 
     create_page = page.locator("networkle-entity-create-page")
     await expect(create_page).to_be_visible(timeout=30_000)
-    contact_type = create_page.locator(".type-card", has_text="Контакт")
-    if await contact_type.count() == 0:
-        contact_type = create_page.locator(".type-card", has_text="contact")
-    await expect(contact_type.first).to_be_visible(timeout=30_000)
+    contact_type = create_page.get_by_role("button", name=re.compile(r"^(Контакт|Contact)(?:\s|$)", re.IGNORECASE))
+    await expect(contact_type).to_be_visible(timeout=30_000)
     await scenario.step(
         "Выбираем тип записи",
         page,
@@ -176,7 +176,7 @@ async def test_networkle_first_entity(
             "Contact."
         ),
     )
-    await contact_type.first.click()
+    await contact_type.click()
 
     entity_name_field = create_page.locator("networkle-entity-card platform-field").first
     await ui_set_platform_field(entity_name_field, entity_name)

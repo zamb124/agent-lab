@@ -6,7 +6,7 @@
  * которое карточка эмитит в updated().
  */
 
-import { html, css } from 'lit';
+import { nothing, html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
@@ -22,9 +22,11 @@ export class NetworkleEntityCreatePage extends PlatformPage {
     static i18nNamespace = 'networkle';
 
     static override properties: PropertyDeclarations = {
+        _pickingType: { state: true },
         _saveDisabled: { state: true },
         _submitting: { state: true },
     };
+    declare _pickingType: boolean;
     declare _saveDisabled: boolean;
     declare _submitting: boolean;
 
@@ -67,6 +69,7 @@ export class NetworkleEntityCreatePage extends PlatformPage {
 
     constructor() {
         super();
+        this._pickingType = true;
         this._saveDisabled = true;
         this._submitting = false;
     }
@@ -87,6 +90,7 @@ export class NetworkleEntityCreatePage extends PlatformPage {
         if (typeof saveDisabled !== 'boolean' || typeof submitting !== 'boolean') {
             throw new Error('networkle-entity-card-toolbar-state: invalid detail');
         }
+        this._pickingType = ev.detail.pickingType === true;
         this._saveDisabled = saveDisabled;
         this._submitting = submitting;
     }
@@ -116,11 +120,13 @@ export class NetworkleEntityCreatePage extends PlatformPage {
             <div class="create-shell">
                 <div class="header-wrap">
                     <page-header breadcrumb-label=${this.t('routes.entity_new')} title=${this.t('entity_detail_page.create_title')}>
-                        <platform-button slot="actions" variant="primary" icon="check"
-                            ?disabled=${this._saveDisabled} ?loading=${this._submitting}
-                            aria-label=${this._submitting ? this.t('entity_modal.action_saving') : this.t('entity_modal.action_create')}
-                            @click=${this._onToolbarSave}
-                        ></platform-button>
+                        ${this._pickingType ? nothing : html`
+                            <platform-button slot="actions" variant="primary" icon="check"
+                                ?disabled=${this._saveDisabled} ?loading=${this._submitting}
+                                aria-label=${this._submitting ? this.t('entity_modal.action_saving') : this.t('entity_modal.action_create')}
+                                @click=${this._onToolbarSave}
+                            ></platform-button>
+                        `}
                         <platform-button slot="actions" variant="ghost" icon="close"
                             aria-label=${this.t('entity_modal.action_cancel')} @click=${this._onToolbarCancel}
                         ></platform-button>

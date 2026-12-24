@@ -27,18 +27,16 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Карточка записи: поля и связи с другими записями",
     title_en="Record card: fields and links to other records",
     description=(
-        "**Для чего:** Свяжите карточку клиента со сделкой, чтобы переходить между ними из любой "
-        "записи.\n\n"
-        "**Какие проблемы решает:** без связей карточка — просто строка в таблице. Связанные записи "
-        "показывают окружение: контакт работает в компании, сделка относится к проекту.\n\n"
-        "**Результат:** в карточке записи виден список связанных объектов, а новую связь можно "
-        "добавить за полминуты."
+        "**Для чего:** Укажите, в какой компании работает контакт.\n\n"
+        "**Какие проблемы решает:** Если у компаний похожие названия, проверьте "
+        "выбранную организацию перед созданием связи.\n\n"
+        "**Результат:** Из карточки контакта можно открыть компанию одним нажатием."
     ),
     description_en=(
-        "**Purpose:** Link a customer to a deal and open either record from the other.\n\n"
-        "**Problems solved:** without links a card is just a table row. Linked records show the "
-        "neighbourhood: a contact works at a company, a deal belongs to a project.\n\n"
-        "**Result:** the record card lists linked objects, and a new link takes half a minute to add."
+        "**Purpose:** Record which company a contact works for.\n\n"
+        "**Problems solved:** For companies with similar names, you can check the "
+        "selected organization before linking it.\n\n"
+        "**Result:** Open the company directly from the contact card in one click."
     ),
 )
 @pytest.mark.asyncio
@@ -56,7 +54,9 @@ async def test_networkle_entity_detail_and_links_scenario(
     org_name = f"ООО «Вектор» {unique_id[:6]}"
     contact_name = f"Мария Смирнова {unique_id[:6]}"
 
-    await networkle_api_ensure_namespace(networkle_ui.origin, auth_token_system, namespace=namespace)
+    await networkle_api_ensure_namespace(
+        networkle_ui.origin, auth_token_system, namespace=namespace
+    )
     for type_id, type_name in (
         ("organization", "Организация"),
         ("contact", "Контакт"),
@@ -79,7 +79,7 @@ async def test_networkle_entity_detail_and_links_scenario(
         name=org_name,
         namespace=namespace,
     )
-    await networkle_api_create_entity(
+    contact_id = await networkle_api_create_entity(
         networkle_ui.origin,
         auth_token_system,
         entity_type="contact",
@@ -90,10 +90,14 @@ async def test_networkle_entity_detail_and_links_scenario(
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
     await networkle_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(f"{networkle_ui.origin}/networkle/entities/{org_id}", wait_until="domcontentloaded")
+    await page.goto(
+        f"{networkle_ui.origin}/networkle/entities/{contact_id}", wait_until="domcontentloaded"
+    )
     detail_page = page.locator("networkle-entity-detail-page")
     await expect(detail_page).to_be_visible(timeout=60_000)
-    await expect(detail_page.get_by_text(org_name, exact=False).first).to_be_visible(timeout=60_000)
+    await expect(detail_page.get_by_text(contact_name, exact=False).first).to_be_visible(
+        timeout=60_000
+    )
     await scenario.step(
         "Карточка записи",
         page,
@@ -114,10 +118,6 @@ async def test_networkle_entity_detail_and_links_scenario(
         ),
     )
 
-    edit_button = detail_page.get_by_role("button", name=re.compile("^Edit$|^Редактировать$"))
-    await expect(edit_button).to_be_visible(timeout=30_000)
-    await edit_button.click()
-
     add_button = detail_page.get_by_role(
         "button", name=re.compile("Добавить связь|Add relationship")
     )
@@ -129,10 +129,9 @@ async def test_networkle_entity_detail_and_links_scenario(
     rel_fields = rel_form.locator("platform-field")
     await ui_set_platform_field(rel_fields.nth(1), "works_at")
     target_input = rel_form.get_by_placeholder(re.compile("Find entity|Найти сущность"))
-    await target_input.fill(contact_name)
-    result_button = rel_form.locator(".search-result", has_text=contact_name)
-    await expect(result_button).to_be_visible(timeout=30_000)
-    await result_button.click()
+    await target_input.fill(org_name)
+    result_button = rel_form.locator(".search-result", has_text=org_name)
+    await expect(result_button).to_be_in_viewport(ratio=1, timeout=30_000)
     await scenario.step(
         "Новая связь",
         page,
@@ -140,34 +139,30 @@ async def test_networkle_entity_detail_and_links_scenario(
         focus=None,
         label_en="New link form",
         details=(
-            "Нажмите «Редактировать», затем «Добавить связь» — "
-            "откроется форма: выберите тип связи (например, «Работает "
-            "в») и начните вводить имя записи — подходящие карточки "
-            "подставятся сами. Осталось нажать «Создать связь»."
+            "Нажмите «Добавить связь», выберите «Работает в» и начните вводить "
+            "название компании. Выберите организацию из подсказок."
         ),
         details_en=(
-            "Click Edit, then Add relationship — the form opens: pick "
-            "a link type (for example, Works at) and start typing a "
-            "record name — matching cards are suggested. Then click "
-            "Create relationship."
+            "Select Add relationship, choose Works at and start typing the "
+            "company name. Select the organization from the suggestions."
         ),
     )
-
+    await result_button.click()
     submit = rel_form.get_by_role("button", name=re.compile("Создать связь|Create relationship"))
     await expect(submit).to_be_enabled(timeout=10_000)
-    await submit.click()
-    await expect(detail_page.get_by_text(contact_name, exact=False).first).to_be_visible(
-        timeout=60_000
-    )
     await scenario.step(
         "Проверьте найденную запись",
         page,
         focus=None,
         screenshot_name="checkpoint-1",
         label_en="Confirm the matching record",
-        details="Проверьте имя выбранной записи перед созданием связи. Это исключает связь не с той карточкой; выбранный контакт должен быть виден в форме.",
-        details_en="Check the selected record name before creating the link. This prevents linking the wrong card; the chosen contact must be visible in the form.",
+        details="Проверьте название компании и нажмите «Создать связь».",
+        details_en="Check the company name and select Create relationship.",
     )
+    await submit.click()
+    linked_org = detail_page.locator(".related-card", has_text=org_name)
+    await expect(linked_org).to_be_visible(timeout=60_000)
+    await linked_org.scroll_into_view_if_needed()
     await scenario.step(
         "Запись связана",
         page,
@@ -184,6 +179,11 @@ async def test_networkle_entity_detail_and_links_scenario(
             "**Summary.** You can now open the related record from this card."
         ),
     )
+    await linked_org.click()
+    await expect(page).to_have_url(
+        re.compile(rf"/networkle/entities/{re.escape(org_id)}(?:[?#].*)?$")
+    )
+    await expect(detail_page.locator("page-header")).to_have_attribute("title", org_name)
 
 
 @pytest.mark.scenario(
@@ -221,7 +221,9 @@ async def test_networkle_relationship_types_scenario(
 
     await networkle_ui.open(page)
     await page.set_viewport_size(_DESKTOP)
-    await page.goto(f"{networkle_ui.origin}/networkle/relationship_types", wait_until="domcontentloaded")
+    await page.goto(
+        f"{networkle_ui.origin}/networkle/relationship_types", wait_until="domcontentloaded"
+    )
     types_page = page.locator("networkle-relationship-types-page")
     await expect(types_page).to_be_visible(timeout=60_000)
     await expect(types_page.locator(".type-card").first).to_be_visible(timeout=60_000)
@@ -274,12 +276,9 @@ async def test_networkle_relationship_types_scenario(
         ),
     )
 
-    submit = types_page.get_by_role("button", name=re.compile("Создать|Create"))
-    await expect(submit).to_be_enabled(timeout=10_000)
-    await submit.click()
-    created_card = types_page.locator(".type-card", has_text=type_name)
-    await expect(created_card).to_be_visible(timeout=60_000)
-    await created_card.scroll_into_view_if_needed()
+    palette = form.locator("platform-palette-color-picker")
+    await palette.get_by_role("button", name=re.compile("^mint ")).click()
+    await expect(palette.locator("button.active")).to_have_count(1)
     await scenario.step(
         "Проверьте параметры типа связи",
         page,
@@ -289,6 +288,12 @@ async def test_networkle_relationship_types_scenario(
         details="Перед созданием проверьте имя, описание и направление связи. Так подпись будет понятна в карточках и на графе.",
         details_en="Before creating, review the name, description and direction. This keeps the label clear on cards and in the graph.",
     )
+    submit = types_page.get_by_role("button", name=re.compile("Создать|Create"))
+    await expect(submit).to_be_enabled(timeout=10_000)
+    await submit.click()
+    created_card = types_page.locator(".type-card", has_text=type_name)
+    await expect(created_card).to_be_visible(timeout=60_000)
+    await created_card.scroll_into_view_if_needed()
     await scenario.step(
         "Тип в каталоге",
         page,

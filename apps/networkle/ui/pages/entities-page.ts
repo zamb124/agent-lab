@@ -19,6 +19,7 @@
  *     (delivery=None), не UI push: список обновляется после локальных мутаций.
  */
 
+import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { SEARCH_MODES } from '../_helpers/entity-query.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -51,6 +52,7 @@ import { isCalendarDay } from '@platform/lib/utils/instant.js';
 import { openNetworkleLaraAssistant } from '../_helpers/open-networkle-lara-assistant.js';
 import { readNetworkleListViewMode, writeNetworkleListViewMode } from '../_helpers/networkle-list-view-mode-preference.js';
 import '../pages/entity-detail-page.js';
+import type { NetworkleEntityDetailPage } from './entity-detail-page.js';
 import '../components/networkle-reflect-ask.js';
 import type {
     CSSResultGroup,
@@ -1091,10 +1093,26 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
     }
 
     _onEmbeddedEntityRemoved() {
-        this._closeEntityDetail();
+        this._dismissEntityDetail();
     }
 
-    _closeEntityDetail() {
+    private async _changeDetail(next: string | null): Promise<void> {
+        const previous = this._currentEntityId;
+        const detail = this.renderRoot.querySelector<NetworkleEntityDetailPage>('networkle-entity-detail-page');
+        if (next !== previous && detail?.hasPendingChanges && !await detail.confirmLeave()) return;
+        if (!this.isConnected || previous !== this._currentEntityId) return;
+        if (next === null) this._dismissEntityDetail();
+        else {
+            this._currentEntityId = next;
+            this._mobileTab = 'card';
+        }
+    }
+
+    _closeEntityDetail(): void {
+        void this._changeDetail(null);
+    }
+
+    private _dismissEntityDetail(): void {
         if (!this._currentEntityId) return;
         const id = this._currentEntityId;
         this._currentEntityId = null;
@@ -1109,12 +1127,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
     }
 
     _onSelectEntity(entityId: string): void {
-        if (this._currentEntityId === entityId && this.open) {
-            this._closeEntityDetail();
-            return;
-        }
-        this._currentEntityId = entityId;
-        this._mobileTab = 'card';
+        void this._changeDetail(this._currentEntityId === entityId && this.open ? null : entityId);
     }
 
     _onCreateEntity() {
@@ -1385,9 +1398,11 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         `;
     }
 
-    _onEntityListClick(id: string, event: MouseEvent): void {
+    _onEntityListClick(entity: EntityResponse, event: MouseEvent): void {
+        const id = requireEntityId(entity);
         if (event.shiftKey) this._markOrMerge(id);
         else if (event.ctrlKey || event.metaKey) this._onToggleSelect(id, !this._selectedIds.has(id));
+        else if (recordRoute(entity.entity_type) === 'note') this.navigate('note', { itemId: id });
         else this._onSelectEntity(id);
     }
 
@@ -1541,8 +1556,8 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         const id = requireEntityId(entity);
         const label = this._selectedIds.has(id) ? this.t('entities_page.row_selected', { name: entity.name }) : entity.name;
         return html`<button class="surface-action row-action" type="button" data-entity-id=${id}
-            aria-label=${label} aria-expanded=${String(this._currentEntityId === id)}
-            @click=${(event: MouseEvent) => this._onEntityListClick(id, event)}
+            aria-label=${label} aria-expanded=${recordRoute(entity.entity_type) === 'note' ? nothing : String(this._currentEntityId === id)}
+            @click=${(event: MouseEvent) => this._onEntityListClick(entity, event)}
         ></button>`;
     }
 

@@ -152,6 +152,10 @@ export const entitiesListResource = createCursorList<EntityResponse>({
     },
     errorToastKey: 'networkle:toast.entities_list.failed',
     extraReducer: (state, event) => {
+        const saved = opSucceededResult(event, entityUpdateOp);
+        if (saved && state.items.some(item => item.entity_id === saved.entity_id)) {
+            return { ...state, items: state.items.map(item => item.entity_id === saved.entity_id ? saved : item) };
+        }
         const bulkDelete = opSucceededResult(event, entityBulkDeleteOp);
         if (bulkDelete !== null) {
             if (bulkDelete.deleted.length === 0) {

@@ -36,6 +36,7 @@
  * Живые обновления — полный набор push-событий для обоих canvas-view.
  */
 
+import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { readInstantMilliseconds, utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { html, css, nothing } from 'lit';
 import { GRAPH_COMPACT_WIDTH } from '../styles/networkle-shared.styles.js';
@@ -79,7 +80,8 @@ import type { GraphCanvasViewMode } from '../_helpers/graph-view-mode.js';
 import type { NetworkleGraphUiSlice, NetworkleGraphViewSlice, GraphMobilePanel } from '../events/networkle.types.js';
 import type { RouterState } from '@platform/lib/events/reducers/router.js';
 
-import { cssVar } from '@platform/lib/utils/css-var.js';
+import { graphColors } from './graph-colors.js';
+
 const VIEW_MODES = ['influence', 'related', 'path'];
 const PANEL_IDS = ['search', 'timeline', 'legend', 'meta'];
 
@@ -1492,11 +1494,11 @@ export class NetworkleGraphWorkspace extends PlatformElement {
     }
 
     _nodeColor(node: Record<string, unknown> | null): string {
-        if (node && node.access === false) return cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)');
+        if (node && node.access === false) return graphColors.muted;
         const entityType = node && typeof node.entity_type === 'string' ? node.entity_type.trim() : '';
-        if (!entityType) return cssVar('--accent-tertiary', '#8b5cf6');
+        if (!entityType) return graphColors.node;
         const colors = this._getEntityTypeColors();
-        return colors.get(entityType) || cssVar('--accent-tertiary', '#8b5cf6');
+        return colors.get(entityType) || graphColors.node;
     }
 
     _isEdgeDirected(edge: Record<string, unknown>): boolean {
@@ -1587,7 +1589,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
         if (!node || typeof node.id !== 'string') return;
         this._selectedNodeId = node.id;
         if (nativeEvent?.altKey) {
-            this._openEntityModal(node.id);
+            this._openEntityCard(node.id);
             return;
         }
         if (nativeEvent?.shiftKey) {
@@ -1721,7 +1723,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
     _onContextAction(event: CustomEvent) {
         const { action, nodeId } = event.detail;
         if (action === 'open-entity' && nodeId) {
-            this._openEntityModal(nodeId);
+            this._openEntityCard(nodeId);
         } else if (action === 'focus' && nodeId) {
             if (this._canvasView === 'mindmap') {
                 const mm = this.renderRoot?.querySelector('networkle-mindmap-canvas') as _MindmapCanvasEl | null;
@@ -1809,8 +1811,10 @@ export class NetworkleGraphWorkspace extends PlatformElement {
         this._reloadAll();
     }
 
-    _openEntityModal(entityId: string): void {
-        this.navigate('entity', { itemId: entityId }, { search: '?edit=1' });
+    _openEntityCard(entityId: string): void {
+        const row = this._graphNodes.find(node => node.entity_id === entityId || node.id === entityId);
+        if (row?.access === false) return;
+        this.navigate(recordRoute(row?.entity_type ?? this._entitiesById.get(entityId)?.entity_type), { itemId: entityId });
     }
 
     _openMergeModal(entityIdA: string, entityIdB: string): void {
@@ -2127,6 +2131,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                               .fitNonce=${this._fitNonce}
                               .selectedNodeId=${this._selectedNodeId}
                               .highlightNodeIds=${this._highlightNodeIds}
+                              @ctx-action=${this._onContextAction}
                               @node-click=${this._onMindmapNodeClick}
                               @node-dblclick=${this._onMindmapNodeDblClick}
                               @node-contextmenu=${this._onMindmapNodeContextMenu}

@@ -3,12 +3,11 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { headerTitle, inset } from '../helpers/page-header.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
 import { namespacesResource } from '../../../../apps/networkle/ui/events/resources/namespaces.resource.js';
 import {
     namespaceIntegrationsListOp,
@@ -29,51 +28,17 @@ const TITLE = 'Integrations';
 const NAMESPACE = 'docs';
 const realRequest = platformWs.request;
 
-function seedNetworkle() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, networkle: networkleEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
-
-function headerTitle(hostSelector: string): HTMLElement | null {
-    const host = document.querySelector(hostSelector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) return null;
-    const header = hostSelector === '#ref-header'
-        ? host
-        : host.shadowRoot.querySelector('page-header');
-    if (!(header instanceof HTMLElement) || header.shadowRoot === null) return null;
-    const title = header.shadowRoot.querySelector('.title');
-    return title instanceof HTMLElement ? title : null;
-}
-
-function inset(title: HTMLElement, islandSelector: string): number {
-    const island = document.querySelector(islandSelector);
-    if (!(island instanceof HTMLElement)) throw new Error(`${islandSelector} required`);
-    return Math.round(title.getBoundingClientRect().left - island.getBoundingClientRect().left);
-}
-
 describe('networkle namespace integrations inset', function () {
     this.timeout(20_000);
 
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('networkle');
         platformWs.request = (opts) => {
             if (opts.type === 'networkle/namespace_integrations/list_requested') {
                 return Promise.resolve({ items: [] });
             }
             return Promise.resolve({});
         };
-        bootstrapTestBus({
+        await bootstrapLocalizedTestBus('networkle', {
             factories: [
                 namespacesResource,
                 namespaceIntegrationsListOp,
@@ -84,8 +49,7 @@ describe('networkle namespace integrations inset', function () {
                 namespaceIntegrationCustomFieldsSyncOp,
                 taskGetOp,
             ],
-        });
-        seedNetworkle();
+        }, 'en');
         await ensureTokensLoaded();
         await setViewport({ width: 1500, height: 800 });
         document.body.style.margin = '0';
@@ -108,7 +72,6 @@ describe('networkle namespace integrations inset', function () {
                 </platform-island>
             </div>
         `);
-        seedNetworkle();
         getPlatformBus().dispatch(
             'networkle/namespaces/list_loaded',
             { items: [{ name: NAMESPACE, description: '' }], total: 1 },

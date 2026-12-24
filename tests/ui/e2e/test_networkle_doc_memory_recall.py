@@ -113,15 +113,17 @@ async def test_networkle_memory_recall(
         screenshot_name="memory-search-semantic",
         focus=search_input,
         label_en="Try different wording",
-        details="Замените запрос на «как Иван любит отчёты». В нашем примере нашлась та же заметка. Сверьте имя клиента и содержание, особенно если в списке несколько похожих записей.",
-        details_en="Try «как Иван любит отчёты» (how Ivan likes reports). Here the same note appears. Check the customer’s name and the text, especially when several results look similar.",
+        details="Замените запрос на «как Иван любит отчёты». Проверьте имя клиента и текст. Нажмите Enter в поиске, чтобы открыть первую заметку. Другой результат можно выбрать стрелками.",
+        details_en="Try «как Иван любит отчёты» (how Ivan likes reports). Check the customer’s name and the text. Press Enter in the search field to open the first note. Use the arrow keys to select a different result.",
     )
 
     # Из результата возвращаемся к исходному запросу и выбранной заметке.
     await search_input.press("ArrowDown")
     result = notes_page.locator(".note-open").first
     await expect(result).to_be_focused()
-    await result.press("Enter")
+    await result.press("ArrowUp")
+    await expect(search_input).to_be_focused()
+    await search_input.press("Enter")
     await expect(page.locator("networkle-note-card-view h1.title")).to_be_visible(timeout=30_000)
     await page.go_back()
     await expect(search_input).to_have_value("как Иван любит отчёты", timeout=20_000)
@@ -140,9 +142,11 @@ async def test_networkle_memory_recall(
         screenshot_name="memory-search-honest-empty",
         focus=search_input,
         label_en="When there are no matches",
-        details="По запросу «марсианские переговоры» записей нет. Такое бывает и из-за опечатки. Проверьте название банка, сократите запрос до одного слова или попробуйте фамилию клиента.",
-        details_en="A search for ‘Martian negotiations’ returns no records. A typo can also lead to an empty list. Check the bank, shorten the query or try the customer’s surname.",
+        details="По запросу «марсианские переговоры» записей нет. Проверьте написание или сократите запрос. Если хотите записать новую мысль и у вас нет черновика, нажмите «Создать заметку из запроса». Текст запроса станет заголовком.",
+        details_en="A search for ‘Martian negotiations’ returns no records. Check the spelling or shorten the query. If you have no draft, choose “Use search as note title” to start a new note with the query as its title.",
     )
+
+    await expect(notes_page.locator(".create-from-search")).to_be_visible()
 
     # Шаг 5. Возврат к ленте — память на месте
     await search_input.fill("")
@@ -157,3 +161,9 @@ async def test_networkle_memory_recall(
         details="**Демонстрация результата.** Очистите строку поиска. В «Ежедневнике» снова видна карточка с пожеланиями Ивана.\n\n**Итог.** Вы нашли нужную запись и очистили строку поиска. Сами заметки остались без изменений.",
         details_en="**Result demonstration.** Clear the search field. Ivan’s preferences appear in the feed again.\n\n**Summary.** You found the record and cleared the search field. The notes remain unchanged.",
     )
+
+    # Проверяем переход из пустой выдачи, не сохраняя новую сущность.
+    await search_input.fill("марсианские переговоры")
+    await notes_page.locator(".create-from-search").click(timeout=25_000)
+    composer = page.locator("networkle-note-card-view")
+    await expect(composer.locator(".title-input")).to_have_value("марсианские переговоры", timeout=20_000)

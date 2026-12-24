@@ -9,6 +9,7 @@
  * та же страница детали NetWorkle, что у клиента или сделки.
  */
 
+import { expectRecordNavigation } from './record-navigation.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -241,13 +242,18 @@ describe('networkle entity detail — memory observation page', function () {
         window.fetch = (input, init) => {
             const url = input instanceof Request ? input.url : String(input);
             if (!url.includes('/networkle/api/v1/entities/query')) return realFetch(input, init);
-            return Promise.resolve(Response.json({ items: [ENTITY], next_cursor: null, has_more: false }));
+            return Promise.resolve(Response.json({ items: [ENTITY, {
+                ...ENTITY, entity_id: 'note-1', entity_type: 'note', name: 'Weekly notes',
+            }], next_cursor: null, has_more: false }));
         };
         try {
             const page = await fixture<TestEl>(html`<networkle-entities-page style="height:100dvh"></networkle-entities-page>`);
             const root = shadow(page);
             await waitUntil(() => root.querySelector('.row-action') && !root.querySelector('.list-results[inert]'));
-            const trigger = qs(root, '.row-action');
+            const note = qs(root, '.row-action[data-entity-id="note-1"]');
+            expectRecordNavigation(() => note.click(), 'note', 'note-1');
+            expect(root.querySelector('.detail-panel')).to.equal(null);
+            const trigger = qs(root, '.row-action[data-entity-id="obs-new-1"]');
             trigger.focus();
             await sendKeys({ press: 'Enter' });
             await waitUntil(() => root.querySelector('networkle-entity-detail-page')?.shadowRoot?.querySelector('networkle-entity-card'), 'embedded entity');
@@ -277,7 +283,7 @@ describe('networkle entity detail — memory observation page', function () {
         }
     });
 
-    async function linkedTask(edit: boolean) {
+    async function linkedTask() {
         const request = platformWs.request;
         let reads = 0;
         const task = { ...ENTITY, entity_type: 'task', work_item_id: 'linked-1' };
@@ -293,7 +299,7 @@ describe('networkle entity detail — memory observation page', function () {
         const bus = getPlatformBus();
         bus.dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
         bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
-            routeKey: 'entity', params: { itemId: 'obs-new-1' }, pathname: '/networkle/entities/obs-new-1', search: edit ? '?edit=1' : '',
+            routeKey: 'entity', params: { itemId: 'obs-new-1' }, pathname: '/networkle/entities/obs-new-1', search: '',
         }, { source: 'system' });
         const host = await fixture<TestEl>(html`<div>
             <networkle-entity-detail-page itemId="obs-new-1" style="height:100dvh"></networkle-entity-detail-page>
@@ -307,14 +313,14 @@ describe('networkle entity detail — memory observation page', function () {
     }
 
     it('renders one Worktracker entry and makes one read for the whole card', async () => {
-        const { reads, card } = await linkedTask(false);
+        const { reads, card } = await linkedTask();
         expect(shadow(card).querySelector('platform-work-item-badge')).to.equal(null);
         expect(reads()).to.equal(1);
     });
 
     it('returns from Worktracker to the same NETWORKLE draft and keyboard trigger', async () => {
         await setViewport({ width: 390, height: 844 });
-        const { page, root, badge, card, reads } = await linkedTask(true);
+        const { page, root, badge, card, reads } = await linkedTask();
         const header = shadow(qs(root, 'page-header'));
         const title = qs(header, '.title');
         await document.fonts.ready;
@@ -345,7 +351,7 @@ describe('networkle entity detail — memory observation page', function () {
     });
 
     it('dismisses the linked inspector when the active company changes', async () => {
-        const { badge } = await linkedTask(false);
+        const { badge } = await linkedTask();
         qs(shadow(badge), 'button').click();
         const modal = () => document.querySelector('networkle-linked-task-modal');
         await waitUntil(() => modal()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
@@ -353,7 +359,50 @@ describe('networkle entity detail — memory observation page', function () {
         await waitUntil(() => !modal(), 'old company inspector dismissed');
     });
 
-    it('loads a single card in edit mode and keeps save reachable across rotation', async () => {
+    it('keeps relationship results in view and retries a failed link without retyping', async () => {
+        await setViewport({ width: 390, height: 720 });
+        const request = platformWs.request;
+        const target = { ...ENTITY, entity_id: 'obs-3', name: 'Updated forecast' };
+        const attempts: unknown[] = [];
+        platformWs.request = async opts => {
+            if (opts.type === 'networkle/entities/query_requested') return { items: [target] };
+            if (opts.type === 'networkle/relationships/create_requested') {
+                attempts.push(opts.payload);
+                if (attempts.length === 1) throw new WsTransportError('Unavailable', 'unavailable');
+                return { relationship_id: 'r-new' };
+            }
+            return request(opts);
+        };
+        const page = await fixture<TestEl>(html`
+            <networkle-entity-detail-page itemId="obs-new-1" style="height:100dvh"></networkle-entity-detail-page>
+        `);
+        const root = shadow(page);
+        await waitUntil(() => root.querySelector('networkle-entity-card')?.shadowRoot?.querySelector('.btn-add-rel-pill'));
+        const card = shadow(qs(root, 'networkle-entity-card'));
+        qs(card, '.btn-add-rel-pill').click();
+        await waitUntil(() => card.querySelector('.rel-add'));
+        const fields = card.querySelectorAll('.rel-add platform-field');
+        fields[1]!.dispatchEvent(new CustomEvent('change', { detail: { value: 'supports' } }));
+        fields[2]!.dispatchEvent(new CustomEvent('change', { detail: { value: 'forecast' } }));
+        await waitUntil(() => card.querySelector('.search-result'), 'relationship target', { timeout: 5000 });
+        const result = qs(card, '.search-result');
+        const rect = result.getBoundingClientRect();
+        expect(rect.top).to.be.greaterThan(0);
+        expect(rect.bottom).to.be.at.most(innerHeight);
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-relation-search-390.png' });
+        result.click();
+        const submit = qs<HTMLButtonElement>(card, '.rel-add .btn-primary');
+        await waitUntil(() => !submit.disabled);
+        submit.click();
+        await waitUntil(() => attempts.length === 1 && submit.isConnected && !submit.disabled);
+        expect(qs(card, '.rel-add platform-field[type="string"]').value).to.equal(target.name);
+        submit.click();
+        await waitUntil(() => !card.querySelector('.rel-add'));
+        expect(attempts).to.have.length(2);
+        expect(attempts[1]).to.deep.equal(attempts[0]);
+    });
+
+    it('edits a single card directly, keeps the draft across rotation and tabs, cancels in place', async () => {
         const request = platformWs.request;
         let loads = 0;
         platformWs.request = opts => {
@@ -361,15 +410,19 @@ describe('networkle entity detail — memory observation page', function () {
             return request(opts);
         };
         getPlatformBus().dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
-            routeKey: 'entity', params: { itemId: 'obs-new-1' }, pathname: '/networkle/entities/obs-new-1', search: '?edit=1',
+            routeKey: 'entity', params: { itemId: 'obs-new-1' }, pathname: '/networkle/entities/obs-new-1', search: '',
         }, { source: 'system' });
         const page = await fixture<TestEl>(html`
             <networkle-entity-detail-page itemId="obs-new-1" style="height:100dvh"></networkle-entity-detail-page>
         `);
         const root = shadow(page);
         const submit = () => root.querySelector('platform-button[icon="check"]')?.shadowRoot?.querySelector('button');
-        await waitUntil(() => submit()?.disabled === false, 'editor ready');
-        const card = qs(root, 'networkle-entity-card[panel-mode="edit"]');
+        await waitUntil(() => root.querySelector('networkle-entity-card')?.shadowRoot?.querySelector('.edit-name-status-row'));
+        const card = qs(root, 'networkle-entity-card');
+        expect(submit()).not.to.exist;
+        const name = qs(shadow(card), '.edit-name-status-row platform-field[type="string"]');
+        name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Draft before graph' } }));
+        await waitUntil(() => submit()?.disabled === false, 'save after first change');
         for (const width of [320, 740, 1120]) {
             await setViewport({ width, height: width === 740 ? 360 : 700 });
             await document.fonts.ready;
@@ -378,13 +431,12 @@ describe('networkle entity detail — memory observation page', function () {
                 const rect = submit()?.getBoundingClientRect();
                 return rect && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
             }, `save fits at ${width}px`);
+            await executeServerCommand('review-screenshot', { path: `/tmp/networkle-entity-direct-${width}.png` });
             expect(qs(root, 'networkle-entity-card')).to.equal(card);
             expect(submit()?.getAttribute('aria-label')).to.equal(page.t('entity_modal.action_save'));
         }
         const group = shadow(qs(root, '.tabs platform-segmented-control'));
         const tabs = group.querySelectorAll('button');
-        const name = qs(shadow(card), '.edit-name-status-row platform-field[type="string"]');
-        name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Draft before graph' } }));
         tabs[2]!.click();
         await waitUntil(() => root.querySelector('networkle-mini-graph'), 'graph mounted');
         expect(qs(root, 'networkle-entity-card')).to.equal(card);
@@ -392,7 +444,47 @@ describe('networkle entity detail — memory observation page', function () {
         await waitUntil(() => !root.querySelector('networkle-mini-graph'), 'card visible again');
         expect(name.value).to.equal('Draft before graph');
         expect(entityEditForm.selectors.slice(getPlatformBus().getState()).draft.name).to.equal('Draft before graph');
+        qs(root, 'platform-button[icon="close"]').click();
+        await waitUntil(() => name.value === ENTITY.name && !submit(), 'reverted without navigation');
         expect(loads).to.equal(1);
+    });
+
+    it('saves in the list panel and preserves typing during the request and a failed refresh', async () => {
+        const request = platformWs.request;
+        let done!: () => void;
+        let saves = 0;
+        let reads = 0;
+        platformWs.request = opts => {
+            if (opts.type === 'networkle/entities/update_requested') {
+                saves++;
+                return new Promise(resolve => { done = () => resolve({ ...ENTITY, name: 'Saved' }); });
+            }
+            if (opts.type === 'networkle/entities/card_requested' && ++reads > 1) {
+                return Promise.reject(new WsTransportError('load_failed', 'unavailable'));
+            }
+            return request(opts);
+        };
+        const panel = await fixture<TestEl>(html`
+            <networkle-entity-detail-page embedded itemId="obs-new-1" style="width:420px;height:760px"></networkle-entity-detail-page>
+        `);
+        const root = shadow(panel);
+        await waitUntil(() => root.querySelector('networkle-entity-card')?.shadowRoot?.querySelector('.edit-name-status-row'));
+        const card = qs(root, 'networkle-entity-card');
+        const name = qs(shadow(card), '.edit-name-status-row platform-field[type="string"]');
+        const type = (value: string) => name.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+        type('Saved ');
+        await waitUntil(() => root.querySelector('platform-button[icon="check"]'));
+        const save = qs(shadow(qs(root, 'platform-button[icon="check"]')), 'button');
+        save.click();
+        await waitUntil(() => saves === 1 && save.disabled);
+        type('Still typing');
+        done();
+        await waitUntil(() => reads === 2 && !save.disabled);
+        expect(name.value).to.equal('Still typing');
+        expect(qs(root, 'networkle-entity-card')).to.equal(card);
+        qs(root, 'platform-button[icon="close"]').click();
+        await waitUntil(() => name.value === 'Saved' && !root.querySelector('platform-button[icon="check"]'));
+        expect(saves).to.equal(1);
     });
 
     it('показывает локализованную подсказку при отказе загрузки карточки', async () => {
@@ -458,6 +550,9 @@ describe('networkle entity detail — memory observation page', function () {
         }, 'superseded evidence rendered', { timeout: 6000 });
         expect(cardDeepText()).to.include('Quarterly target was 380 units');
         expect(cardDeepText()).to.include('Client signed the expansion letter of intent');
+        const card = qs(shadow(page), 'networkle-entity-card');
+        const neighbors = shadow(qs(shadow(card), 'networkle-related-neighbor-rows'));
+        expectRecordNavigation(() => qs(neighbors, '.related-card').click(), 'entity', 'obs-old-1');
         const box = page.getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: SHOT,
@@ -506,6 +601,11 @@ describe('networkle entity detail — memory observation page', function () {
 
         expect(relationshipRequests, 'карточка и граф используют один справочник связей').to.equal(1);
         expect(graphRequests, 'один запрос графа при открытии вкладки').to.equal(1);
+        const mini = qs(shadow(page), 'networkle-mini-graph');
+        const canvas = qs(shadow(mini), 'networkle-mindmap-canvas');
+        const target = qs(shadow(canvas), '.node-hit[aria-label*="380"]');
+        expectRecordNavigation(() => target.dispatchEvent(new MouseEvent('click', { bubbles: true })), 'entity', 'obs-old-1');
+        expectRecordNavigation(() => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })), 'entity', 'obs-old-1');
         const host = page.shadowRoot.querySelector('.entity-graph-preview-host');
         if (!(host instanceof HTMLElement)) throw new Error('graph host required');
         const box = host.getBoundingClientRect();

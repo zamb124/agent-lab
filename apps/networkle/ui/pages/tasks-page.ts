@@ -5,7 +5,6 @@
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
 import { isMobileViewport } from '@platform/lib/utils/work-item-deeplink.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
@@ -13,7 +12,6 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-work-item-row.js';
 import '@platform/lib/components/platform-work-item-board.js';
 import '@platform/lib/components/platform-work-item-detail.js';
-import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '../modals/activity-task-create-modal.js';
 import type {
@@ -22,22 +20,15 @@ import type {
     PropertyValues,
     TemplateResult,
 } from 'lit';
-import type {
-    OpController,
-    ResourceController,
-} from '@platform/lib/base/use-resource.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
 
 export class NetworkleTasksPage extends NetworkleNamespacePage {
     static override properties: PropertyDeclarations = {
         ...NetworkleNamespacePage.properties,
         _viewMode: { state: true },
         _selectedId: { state: true },
-        _selectedItem: { state: true },
     };
     declare _viewMode: 'list' | 'board';
     declare _selectedId: string;
-    declare _selectedItem: Record<string, unknown> | null;
 
     static override styles: CSSResultGroup = [
         NetworkleNamespacePage.styles,
@@ -93,55 +84,42 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
         `,
     ];
 
-    private _routeParamsSel: SelectController<Record<string, unknown> | undefined>;
-    private _workItems: ResourceController | null;
-    private _createOp!: OpController;
-    private _lastNs: string | null | undefined = null;
+    private readonly _workItems = this.useResource('worktracker/work_items', { autoload: false });
+    private readonly _routeTaskId = this.select(state => {
+        const id = state.router.params?.workItemId;
+        return state.router.routeKey === 'task' && typeof id === 'string' ? id : '';
+    });
+    private readonly _companyId = this.select(state => state.auth.user?.company_id);
+    private _lastCompany: string | undefined;
+    private _lastNs: string | null = null;
 
     constructor() {
         super();
         this._viewMode = 'list';
         this._selectedId = '';
-        this._selectedItem = null;
-        this._workItems = null;
-        this._routeParamsSel = this.select((s) => s.router.params);
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this._workItems = this.useResource('worktracker/work_items', { autoload: false });
-        this._createOp = this.useOp('networkle/activity_task_create');
-        this._reload();
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        const ns = this._networkleNamespaceSel.value;
-        if (ns !== this._lastNs) {
-            this._lastNs = ns;
-            this._reload();
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        const company = this._companyId.value;
+        if (!company || this._routeTaskId.value) {
+            this._lastCompany = undefined;
+            return;
         }
-        const params = this._routeParamsSel.value;
-        const routeId = params && typeof params.workItemId === 'string' ? params.workItemId : '';
-        if (routeId && routeId !== this._selectedId) {
-            this._selectedId = routeId;
-            const workItems = this._workItems;
-            const items = workItems === null ? [] : workItems.items;
-            const fromList = items.find((item) => isPlainRecord(item) && item.work_item_id === routeId);
-            this._selectedItem = isPlainRecord(fromList) ? fromList : null;
-            if (!this._selectedItem) {
-                if (workItems === null) {
-                    throw new Error('tasks-page: work items resource required');
-                }
-                workItems.get(routeId);
-            }
+        const ns = this._networkleNamespaceSel.value;
+        if (company !== this._lastCompany || ns !== this._lastNs) {
+            this._lastCompany = company;
+            this._lastNs = ns;
+            this._closePanel();
+            // The namespace effect can settle in the same turn as the first render.
+            queueMicrotask(() => {
+                if (this.isConnected && !this._routeTaskId.value && this._companyId.value === company
+                    && this._networkleNamespaceSel.value === ns) this._reload();
+            });
         }
     }
 
     _reload() {
-        if (!this._workItems) {
-            return;
-        }
         const namespace = this._networkleNamespaceSel.value;
         const query: Record<string, unknown> = {
             kind: 'networkle_activity',
@@ -160,23 +138,20 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
         this.openModal('networkle.activity_task_create', { namespace });
     }
 
-    _onOpen(detail: { work_item_id?: unknown; mobile?: unknown; item?: unknown } | null) {
+    _onOpen(detail: { work_item_id?: unknown; mobile?: unknown } | null) {
         if (!detail || typeof detail.work_item_id !== 'string') {
             throw new Error('NetworkleTasksPage: work_item_id required');
         }
         const mobile = detail.mobile === true || isMobileViewport();
-        this._selectedId = detail.work_item_id;
-        this._selectedItem = isPlainRecord(detail.item) ? detail.item : null;
         if (mobile) {
             this.navigate('task', { workItemId: detail.work_item_id });
             return;
         }
-        this.toggleAttribute('data-no-panel', false);
+        this._selectedId = detail.work_item_id;
     }
 
     _closePanel() {
         this._selectedId = '';
-        this._selectedItem = null;
     }
 
     _onOpenEntity(detail: { entity_id?: unknown } | null) {
@@ -187,33 +162,26 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
     }
 
     override render(): TemplateResult {
-        const items = Array.isArray(this._workItems?.items) ? this._workItems.items : [];
-        const loading = Boolean(this._workItems?.loading);
-        const selectedId = this._selectedId;
-        const showPanel = Boolean(selectedId) && !isMobileViewport();
-        this.toggleAttribute('data-no-panel', !showPanel);
-
-        const routeKey = this.select((s) => s.router.routeKey).value;
-        const fromCache = selectedId && this._workItems && this._workItems.byId
-            ? this._workItems.byId[selectedId]
-            : null;
-        const selectedItem = this._selectedItem !== null
-            ? this._selectedItem
-            : (fromCache === null || fromCache === undefined ? null : fromCache);
-        if (routeKey === 'task' && selectedId) {
+        const routeId = this._routeTaskId.value;
+        if (routeId) {
             return html`
                 <div class="page">
                     <platform-breadcrumbs></platform-breadcrumbs>
                     <platform-work-item-detail
                         layout="page"
-                        work-item-id=${selectedId}
-                        .item=${selectedItem}
+                        work-item-id=${routeId}
                         show-graph-link
                         @open-networkle-entity=${(e: CustomEvent) => this._onOpenEntity(e.detail)}
                     ></platform-work-item-detail>
                 </div>
             `;
         }
+
+        const { items, loading } = this._workItems;
+        const selectedId = this._selectedId;
+        const selectedItem = items.find(item => item.work_item_id === selectedId);
+        const showPanel = Boolean(selectedItem) && !isMobileViewport();
+        this.toggleAttribute('data-no-panel', !showPanel);
 
         return html`
             <div class="page">
@@ -280,7 +248,7 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                                             <platform-work-item-detail
                                                 layout="panel"
                                                 work-item-id=${selectedId}
-                                                .item=${this._selectedItem}
+                                                .item=${selectedItem}
                                                 show-graph-link
                                                 @close-requested=${() => this._closePanel()}
                                                 @open-networkle-entity=${(e: CustomEvent) => this._onOpenEntity(e.detail)}

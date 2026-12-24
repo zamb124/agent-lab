@@ -10,6 +10,7 @@
  * не существует — один workspace для всех пространств.
  */
 
+import { expectRecordNavigation } from './record-navigation.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
@@ -165,6 +166,28 @@ describe('networkle graph workspace — agent memory space', function () {
         fixtureCleanup();
     });
 
+    it('opens a note from the phone graph without fetching an entity form', async () => {
+        const request = platformWs.request;
+        const note = { entity_id: 'note-1', entity_type: 'note', name: 'Follow-up notes', level: 1 };
+        const graph = {
+            root_entity_id: 'person-1', nodes: [...OVERVIEW_GRAPH.nodes, note],
+            edges: [...OVERVIEW_GRAPH.edges, {
+                source_entity_id: 'person-1', target_entity_id: note.entity_id, relationship_type: 'supports', weight: 1,
+            }],
+        };
+        platformWs.request = opts => ['networkle/entities/overview_graph_requested', 'networkle/entities/influence_graph_requested']
+            .includes(opts.type) ? Promise.resolve(graph) : request(opts);
+        await setViewport({ width: 390, height: 760 });
+        const stage = await fixture<TestEl>(html`<networkle-graph-workspace style="height:720px"></networkle-graph-workspace>`);
+        seedNetworkle();
+        const root = shadow(stage);
+        await waitForPhoneGraph(root);
+        const canvas = qs(root, 'networkle-mindmap-canvas');
+        const open = qs(shadow(canvas), '.mm-open platform-button[aria-label*="Follow-up"]');
+        expectRecordNavigation(() => qs(shadow(open), 'button').click(), 'note', note.entity_id);
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-graph-note-390.png' });
+    });
+
     it('телефон оставляет полотно свободным, раскрывает одну панель и сохраняет десктопный вид', async () => {
         await setViewport({ width: 390, height: 660 });
         const stage = await fixture<TestEl>(html`<networkle-graph-workspace style="height:570px"></networkle-graph-workspace>`);
@@ -178,9 +201,15 @@ describe('networkle graph workspace — agent memory space', function () {
         const fit = qs(root, '.mobile-controls button[aria-pressed]');
         fit.click();
         await waitUntil(() => fit.getAttribute('aria-pressed') === 'true');
+        expect(shadow(canvas).querySelector('.mm-open')).to.equal(null);
         fit.click();
         await waitUntil(() => fit.getAttribute('aria-pressed') === 'false');
         await executeServerCommand('review-screenshot', { path: '/tmp/networkle-mobile-graph.png' });
+        const open = qs(shadow(canvas), '.mm-open platform-button[aria-label*="Ivan Petrov"]');
+        const target = qs(shadow(open), 'button');
+        expect(target.getBoundingClientRect().width).to.be.at.least(48);
+        expect(target.getBoundingClientRect().height).to.be.at.least(48);
+        expectRecordNavigation(() => target.click(), 'entity', 'person-1');
         for (const [panel, selector] of [
             ['tools', 'networkle-graph-toolbar'], ['timeline', 'networkle-graph-timeline'],
             ['info', 'networkle-graph-legend'], ['search', 'networkle-graph-search-pill'],

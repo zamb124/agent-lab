@@ -101,9 +101,9 @@ function _toastOnActiveTaskConflict(ctx: EffectCtx, err: unknown, event: Platfor
  * @param {string} idField
  * @returns {object}
  */
-function _mergeTaskIntoCollectionState<S extends { items: readonly any[]; byId: Readonly<Record<string, unknown>> }>(state: S, task: Record<string, unknown>, idField: string): S {
+function _mergeTaskIntoCollectionState<S extends { items: readonly unknown[]; byId: Readonly<Record<string, unknown>> }>(state: S, task: Record<string, unknown>, idField: string): S {
     const id = task[idField];
-    const idx = state.items.findIndex((x) => x && x[idField] === id);
+    const idx = state.items.findIndex((x) => anyRecord(x)?.[idField] === id);
     const items = idx === -1 ? [...state.items, task] : state.items.map((x, i) => (i === idx ? task : x));
     const byId = { ...state.byId, [String(id)]: task };
     return {

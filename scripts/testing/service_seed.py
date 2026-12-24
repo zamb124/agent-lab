@@ -16,7 +16,7 @@ from core.di.process import open_di
 from core.identity.company_membership import ensure_system_actor_membership
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.models.inference_model import InferenceModel
-from scripts.testing.resources import RESOURCE_DIR, startup
+from scripts.testing.resources import RESOURCE_DIR, stack_stage, startup
 
 
 async def _seed_flows_bundle() -> None:
@@ -87,12 +87,16 @@ def index_ready(models: list[InferenceModel], model: str) -> bool:
 
 async def _wait_for_index_model() -> None:
     """HTTP readiness precedes model warmup. Never retry the indexing operation."""
-    rag = get_settings().rag
-    if not rag.enabled:
-        return
-    if rag.embedding.provider != PROVIDER_INFERENCE:
-        raise ValueError("Test index requires local inference")
-    model = rag.embedding.api.model
+    with stack_stage("index-inference", owner="seed-networkle"):
+        rag = get_settings().rag
+        if not rag.enabled:
+            return
+        if rag.embedding.provider != PROVIDER_INFERENCE:
+            raise ValueError("Test index requires local inference")
+        await _wait_for_inference(rag.embedding.api.model)
+
+
+async def _wait_for_inference(model: str) -> None:
     started = asyncio.get_running_loop().time()
     previous = "catalog not read"
     deadline = asyncio.timeout(240)

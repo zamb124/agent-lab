@@ -3,12 +3,9 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
 import {
     suggestsListOp,
     suggestResolveOp,
@@ -25,37 +22,19 @@ const SHOT = '/tmp/networkle-suggests-inset.png';
 const TITLE = 'AI suggestions';
 const realRequest = platformWs.request;
 
-function seedNetworkle() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, networkle: networkleEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
-
 describe('networkle suggests inset', function () {
     this.timeout(20_000);
 
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('networkle');
         platformWs.request = (opts) => {
             if (opts.type.endsWith('list_requested')) {
                 return Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 });
             }
             return Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 });
         };
-        bootstrapTestBus({
+        await bootstrapLocalizedTestBus('networkle', {
             factories: [suggestsListOp, suggestResolveOp, suggestDismissOp, entitiesResource],
-        });
-        seedNetworkle();
+        }, 'en');
         await ensureTokensLoaded();
         await setViewport({ width: 1500, height: 800 });
         document.body.style.margin = '0';
@@ -78,7 +57,6 @@ describe('networkle suggests inset', function () {
                 </platform-island>
             </div>
         `);
-        seedNetworkle();
         await waitUntil(
             () => headerTitle('#ref-header')?.textContent === TITLE
                 && headerTitle('networkle-suggests-page')?.textContent === TITLE

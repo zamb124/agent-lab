@@ -45,6 +45,7 @@ class StackProgress:
     def read(self) -> str:
         ready = 0
         pending: list[str] = []
+        failed: list[str] = []
         for name in sorted(self.required):
             status = startup_status(self.directory, name)
             if status is None:
@@ -53,8 +54,15 @@ class StackProgress:
                 ready += 1
             elif status.status == "starting":
                 pending.append(name)
-        detail = fraction(ready, len(self.required))
-        return detail + (" · " + ", ".join(pending) if pending else "")
+            else:
+                reason = status.error_type or "FAILED"
+                failed.append(f"{name} ({reason}, {status.seconds:g}с)")
+        parts = [fraction(ready, len(self.required))]
+        if failed:
+            parts.append("ошибки " + ", ".join(failed))
+        if pending:
+            parts.append(", ".join(pending))
+        return " · ".join(parts)
 
 
 class Journal:

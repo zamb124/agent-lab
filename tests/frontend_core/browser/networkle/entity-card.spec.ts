@@ -2,15 +2,9 @@
  * Smoke: NetworkleEntityCard — create и edit: верстка, статусы из entities.status, score у связи.
  */
 
-import type { SliceDef } from '@platform/lib/events/reducers/index.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, aTimeout } from '../helpers/render.js';
-import { resetPlatformState } from '../helpers/reset.js';
-import {
-    bootstrapPlatformBus,
-    registerFactory,
-    getPlatformBus,
-    CoreEvents,
-} from '@platform/lib/events/index.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import {
     entitiesResource,
     entityCardOp,
@@ -50,49 +44,9 @@ const FACTORIES = [
     relatedEntitiesOp,
 ];
 
-function setupNetworkleBus() {
-    const slices: Record<string, SliceDef> = {};
-    const effects: any[] = [];
-    for (const f of FACTORIES) {
-        registerFactory(f);
-        slices[f.sliceKey] = f.slice;
-        effects.push(f.effect);
-    }
-    return bootstrapPlatformBus({
-        baseUrl: '',
-        routes: [],
-        slices,
-        effects,
-    });
-}
-
-function seedNetworkleTranslations() {
-    const bus = getPlatformBus();
-    const state = bus.getState().i18n;
-    const prevRu = state.translations.ru;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        {
-            locale: 'ru',
-            bundle: {
-                ...prevRu,
-                networkle: networkleRu,
-            },
-        },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'ru', default_namespace: null },
-        { source: 'system' },
-    );
-}
-
 describe('networkle-entity-card', () => {
-    beforeEach(() => {
-        resetPlatformState();
-        setupNetworkleBus();
-        seedNetworkleTranslations();
+    beforeEach(async () => {
+        await bootstrapLocalizedTestBus('networkle', { factories: FACTORIES });
     });
     afterEach(() => {
         qsa(document!, 'networkle-entity-card').forEach((el) => el.remove());
@@ -228,7 +182,7 @@ describe('networkle-entity-card', () => {
         await elementUpdated(pfEnum);
         const activeRow = qs(shadow(pfEnum), '[data-enum-value="active"]');
         expect(activeRow, 'status enum row active').to.exist;
-        expect((activeRow.textContent || '').includes('Актив')).to.equal(true);
+        expect(activeRow.textContent).to.include(networkleRu.entities.status.active);
     });
 
     it('panel-mode=edit: связь с score показывает полосу силы связи', async () => {

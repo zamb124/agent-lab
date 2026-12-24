@@ -53,6 +53,7 @@ import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-popover.js';
 import '@platform/lib/components/glass-card.js';
 import '@platform/lib/components/platform-spinner.js';
+import { recordShortcut } from '../_helpers/record-shortcuts.js';
 import { draftId, noteAuthor, readNoteDraft, writeNoteDraft } from '../_helpers/note-draft.js';
 import '@platform/lib/components/platform-button.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
@@ -1648,19 +1649,6 @@ export class NetworkleNoteCardView extends PlatformElement {
             this._contextSearchQuery = ctxLabel;
         }
     }
-    _takeComposeDescription() {
-        const slice = this._noteCompose.value;
-        if (!slice || typeof slice.description !== 'string') {
-            throw new Error('networkle-note-card-view: networkle/note_compose.description must be string');
-        }
-        const seed = slice.description;
-        if (seed.length === 0) {
-            return '';
-        }
-        this._noteCompose.setDescription({ description: '' });
-        return seed;
-    }
-
     private _composeDocumentId(): string {
         return draftId(this._writingScope.value, this.defaultNamespace);
     }
@@ -1694,9 +1682,12 @@ export class NetworkleNoteCardView extends PlatformElement {
             const saved = readNoteDraft(id);
             const draft = saved === 'unavailable' ? null : saved;
             this._draftStatus = saved === 'unavailable' ? 'failed' : draft ? 'restored' : '';
-            const seed = this._takeComposeDescription();
-            this._editName = draft ? draft.title : '';
-            this._editDescription = draft ? [draft.text, seed].filter(Boolean).join('\n\n') : seed;
+            const input = this._noteCompose.value.seed;
+            const seed = input?.draftId === id ? input : null;
+            if (input) this._noteCompose.setSeed({ reset: true });
+            this._editName = draft ? draft.title : seed ? seed.title : '';
+            const dictated = seed ? seed.description : '';
+            this._editDescription = draft ? [draft.text, dictated].filter(Boolean).join('\n\n') : dictated;
             this._editDate = draft ? draft.date : calendarToday().toString();
             this._editTags = draft ? draft.tags : [];
             this._editAttachmentIds = draft ? draft.files : [];
@@ -2844,21 +2835,22 @@ export class NetworkleNoteCardView extends PlatformElement {
 
     _onEditorKeydown(event: KeyboardEvent): void {
         if (event.defaultPrevented || event.isComposing) return;
-        if (this._mentionOpen && event.target instanceof PlatformMarkdownEditor) {
+        const shortcut = recordShortcut(event);
+        if (this._mentionOpen && event.target instanceof PlatformMarkdownEditor && shortcut !== 'save') {
             this._onMentionKeydown(event);
             return;
         }
-        if (event.key !== 'Enter') return;
-        if (event.ctrlKey || event.metaKey) {
+        if (shortcut) {
             if (!(event.target instanceof HTMLElement)
                 || !event.target.matches('.title-input, .description-md-editor')) return;
             event.preventDefault();
             event.stopPropagation();
-            if (!event.repeat) {
-                if (this._writing) void this._finishWriting();
-                else this._onSaveEdit();
-            }
-        } else if (event.target instanceof HTMLTextAreaElement && event.target.classList.contains('title-input')) {
+            if (event.repeat) return;
+            if (!this._writing) void this._onSaveEdit();
+            else if (shortcut === 'save') void this._saveWriting();
+            else void this._finishWriting();
+        } else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey
+            && event.target instanceof HTMLTextAreaElement && event.target.classList.contains('title-input')) {
             event.preventDefault();
             this.renderRoot.querySelector<PlatformMarkdownEditor>('.description-md-editor')?.focusAt(0);
         }
@@ -2985,8 +2977,6 @@ export class NetworkleNoteCardView extends PlatformElement {
                         }
                         this._graphView.setViewMode({ viewMode: next });
                     }}
-                    @entity-open=${(e: CustomEvent) =>
-                        this._emitEntityOpen(e.detail.entityId, e.detail.entity_type)}
                 ></networkle-mini-graph>
             </div>
         `;
@@ -3002,8 +2992,6 @@ export class NetworkleNoteCardView extends PlatformElement {
                     .entityTypeRows=${this._entityTypeItems()}
                     .emptyText=${this.t('note_view.no_neighbors')}
                     .showRemove=${false}
-                    @entity-open=${(e: CustomEvent) =>
-                        this._emitEntityOpen(e.detail.entityId, e.detail.entity_type)}
                 ></networkle-related-neighbor-rows>
             </section>
         `;
@@ -3206,7 +3194,8 @@ export class NetworkleNoteCardView extends PlatformElement {
         }
         if (changed.has('mode') && this.mode === 'edit' && this.note === null
             && !this._editDescription && window.matchMedia('(pointer: fine)').matches) {
-            this.renderRoot.querySelector<HTMLTextAreaElement>('.title-input')?.focus({ preventScroll: true });
+            if (this._editName) this.renderRoot.querySelector<PlatformMarkdownEditor>('.description-md-editor')?.focusAt(0);
+            else this.renderRoot.querySelector<HTMLTextAreaElement>('.title-input')?.focus({ preventScroll: true });
         }
     }
 
@@ -3469,7 +3458,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                                         class="summary-tag summary-tag--clickable tag-${tone}"
                                         @click=${(e: MouseEvent) => {
                                             e.stopPropagation();
-                                            this._emitEntityOpen(resolved.entity_id);
+                                            this._emitEntityOpen(resolved.entity_id, resolved.entity_type);
                                         }}
                                     >
                                         <platform-icon name=${chipIcon} size="12"></platform-icon>${tag}

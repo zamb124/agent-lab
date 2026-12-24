@@ -3,81 +3,36 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, createAsyncOp, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { headerTitle, inset } from '../helpers/page-header.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { setPlatformNamespaceSelection } from '@platform/lib/utils/platform-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
-import { workItemsResource } from '../../../../core/frontend/static/lib/events/resources/work-items.resource.js';
+import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { workItem } from '../../helpers/work-item.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/networkle/ui/pages/tasks-page.js';
+import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/networkle-tasks-inset.png';
 const TITLE = 'Tasks';
 const realRequest = platformWs.request;
 
-const activityTaskCreateOp = createAsyncOp({
-    name: 'networkle/activity_task_create',
-    successToastKey: 'networkle:toast.activity_task_created',
-    errorToastKey: 'networkle:toast.activity_task_create_failed',
-    transport: 'ws',
-    wsTimeoutMs: 8_000,
-    commandType: 'networkle/activity_tasks/create_requested',
-    restMirror: { method: 'POST', path: '/networkle/api/v1/activity-tasks' },
-    request: async () => {
-        throw new Error('create is not part of this test');
-    },
-});
-
-function seedNetworkle() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, networkle: networkleEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
-
-function headerTitle(hostSelector: string): HTMLElement | null {
-    const host = document.querySelector(hostSelector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) return null;
-    const header = hostSelector === '#ref-header'
-        ? host
-        : host.shadowRoot.querySelector('page-header');
-    if (!(header instanceof HTMLElement) || header.shadowRoot === null) return null;
-    const title = header.shadowRoot.querySelector('.title');
-    return title instanceof HTMLElement ? title : null;
-}
-
-function inset(title: HTMLElement, islandSelector: string): number {
-    const island = document.querySelector(islandSelector);
-    if (!(island instanceof HTMLElement)) throw new Error(`${islandSelector} required`);
-    return Math.round(title.getBoundingClientRect().left - island.getBoundingClientRect().left);
-}
-
 describe('networkle tasks inset', function () {
     this.timeout(20_000);
 
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('networkle');
         platformWs.request = (opts) => {
             if (opts.type.endsWith('list_requested')) {
                 return Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 });
             }
             return Promise.resolve({});
         };
-        bootstrapTestBus({ factories: [workItemsResource, activityTaskCreateOp] });
-        seedNetworkle();
+        await bootstrapLocalizedTestBus('networkle', { factories: [...worktrackerWorkItemFactories] }, 'en');
         await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 700 });
         document.body.style.margin = '0';
@@ -87,6 +42,53 @@ describe('networkle tasks inset', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('запрашивает список один раз при открытии и один раз при смене пространства', async () => {
+        const namespaces: unknown[] = [];
+        seedCompanyNamespaceSelection('c-test', 'first');
+        platformWs.request = (opts) => {
+            if (opts.type === 'worktracker/work_items/list_requested') {
+                namespaces.push(isPlainRecord(opts.payload) ? opts.payload.namespace : null);
+            }
+            return Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 });
+        };
+        const page = await fixture<TestEl>(html`<networkle-tasks-page></networkle-tasks-page>`);
+        await waitUntil(() => namespaces.length > 0, 'first list');
+        await page.updateComplete;
+        setPlatformNamespaceSelection('c-test', 'second');
+        await waitUntil(() => namespaces.includes('second'), 'second list');
+        setPlatformNamespaceSelection('c-test', null);
+        await waitUntil(() => namespaces.at(-1) === undefined, 'company list');
+        await page.updateComplete;
+        expect(namespaces).to.deep.equal(['first', 'second', undefined]);
+    });
+
+    it('по прямой ссылке открывает задачу через Worktracker без запроса списка', async () => {
+        const requests: string[] = [];
+        const bus = getPlatformBus();
+        seedCompanyNamespaceSelection('c-test', 'first');
+        bus.dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
+        bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            routeKey: 'task', params: { workItemId: 'linked-1' }, pathname: '/networkle/tasks/linked-1', search: '',
+        }, { source: 'system' });
+        await waitUntil(() => bus.getState().router.routeKey === 'task');
+        const request = platformWs.request;
+        platformWs.request = opts => {
+            if (opts.type === 'worktracker/work_items/item_requested') {
+                requests.push('item');
+                return Promise.resolve({ ...workItem('linked-1', 'Review contract'), state: 'open', priority: 'normal', kind: 'generic' });
+            }
+            if (opts.type === 'worktracker/work_items/list_requested') requests.push('list');
+            return request(opts);
+        };
+        const page = await fixture<TestEl>(html`<networkle-tasks-page></networkle-tasks-page>`);
+        const detail = page.shadowRoot?.querySelector('platform-work-item-detail');
+        await waitUntil(() => {
+            const field = detail?.shadowRoot?.querySelector('.title-block platform-field');
+            return field && 'value' in field && field.value === 'Review contract';
+        }, 'task loaded');
+        expect(requests).to.deep.equal(['item']);
     });
 
     it('задачи начинаются с того же края, что и заголовок острова', async () => {
@@ -100,7 +102,6 @@ describe('networkle tasks inset', function () {
                 </platform-island>
             </div>
         `);
-        seedNetworkle();
         await waitUntil(
             () => headerTitle('#ref-header')?.textContent === TITLE
                 && headerTitle('networkle-tasks-page')?.textContent === TITLE,

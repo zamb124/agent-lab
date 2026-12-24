@@ -86,7 +86,7 @@ export interface NetworkleDailyNotesUiSlice extends Record<string, unknown> {
 // ============================================================================
 
 export interface NetworkleNoteComposeSlice extends Record<string, unknown> {
-    description: string;
+    seed: { draftId: string; title: string; description: string } | null;
 }
 
 

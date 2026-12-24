@@ -54,6 +54,24 @@ def test_stack_counts_only_required_ready_stages(tmp_path: Path) -> None:
     assert progress.read() == "2/2 (100%)"
 
 
+async def test_failed_stack_preserves_stage_and_error_after_cleanup(tmp_path: Path) -> None:
+    run = Run("", reports=tmp_path)
+    directory = tmp_path / "resources"
+    directory.mkdir()
+    run.progress["stack"] = StackProgress(directory, frozenset({"index-inference", "seed-flows"}))
+    run.result("stack", "RUNNING")
+    with pytest.raises(TimeoutError), startup(directory, "index-inference"):
+        raise TimeoutError("private connection details")
+    run.result("stack", "FAILED (1) stack.log")
+    (directory / "index-inference.startup.json").unlink()
+    directory.rmdir()
+    failure = run.status["stack"]
+    assert failure in await run.progress_line(run.started + 300)
+    assert "0/2 (0%)" in failure and "index-inference (TimeoutError," in failure
+    assert "private connection details" not in failure and "seed-flows" not in failure
+    assert "index-inference (TimeoutError," in (run.root / "summary.json").read_text()
+
+
 def test_parallel_progress_uses_unique_teardowns_and_partial_writes(tmp_path: Path) -> None:
     evidence = Evidence(tmp_path)
     progress = PytestProgress(tmp_path)

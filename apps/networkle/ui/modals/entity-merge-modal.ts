@@ -337,7 +337,6 @@ export class NetworkleEntityMergeModal extends PlatformModal {
     private _entities: ResourceController;
     private _entityTypes: ResourceController;
     private _mergeOp: OpController;
-    private _loadedIds: Set<any>;
 
     constructor() {
         super();
@@ -354,7 +353,6 @@ export class NetworkleEntityMergeModal extends PlatformModal {
         this._entityTypes = this.useResource(ENTITY_TYPES_NAME);
         this._mergeOp = this.useOp(MERGE_OP_NAME);
 
-        this._loadedIds = new Set();
     }
 
     override connectedCallback(): void {
@@ -369,13 +367,6 @@ export class NetworkleEntityMergeModal extends PlatformModal {
             throw new Error('NetworkleEntityMergeModal: entityIdA == entityIdB');
         }
 
-        this.useEvent(this._entities.resource.events.ITEM_LOADED, (event) => {
-            if (!isPlainRecord(event.payload)) return;
-            const item = event.payload.item;
-            if (!isPlainRecord(item)) return;
-            const id = item.entity_id;
-            if (typeof id === 'string') this._loadedIds.add(id);
-        });
         this.useEvent(this._mergeOp.op.events.SUCCEEDED, () => this.close());
         this.useEvent(this._mergeOp.op.events.FAILED, (event) => {
             const payload = event.payload;

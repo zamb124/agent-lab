@@ -22,6 +22,8 @@ import {
     createMatteSphereNodeGroup,
     maxIncidentWeightOrOne,
     positionGraphLinkLabelMesh,
+    loadGraph3D,
+    createGraph3D,
 } from './graph-3d-helpers.js';
 import {
     buildEntityTypeColorMapFromItems,
@@ -43,7 +45,9 @@ import type {
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
-import { cssVar } from '@platform/lib/utils/css-var.js';
+import type { ForceGraph3DInstance } from '3d-force-graph';
+import { graphColors } from './graph-colors.js';
+
 const API_MAX_DEPTH = 5;
 const MINI_NODE_REL_SIZE = 4;
 
@@ -57,9 +61,9 @@ interface GraphSceneNode extends Record<string, unknown> {
     x?: number;
     y?: number;
     z?: number;
-    fx?: number | undefined;
-    fy?: number | undefined;
-    fz?: number | undefined;
+    fx?: number;
+    fy?: number;
+    fz?: number;
 }
 
 interface GraphSceneLink {
@@ -74,27 +78,6 @@ interface GraphPoint {
     x: number;
     y: number;
     z: number;
-}
-
-interface ForceGraphCamera {
-    position: { set(x: number, y: number, z: number): void };
-    lookAt(x: number, y: number, z: number): void;
-}
-
-interface ForceGraphControls {
-    enableRotate: boolean;
-}
-
-interface ForceGraphInstance {
-    graphData(data: { nodes: GraphSceneNode[]; links: GraphSceneLink[] }): ForceGraphInstance;
-    graphData(): { nodes?: GraphSceneNode[] };
-    width(value: number): void;
-    height(value: number): void;
-    camera(): ForceGraphCamera;
-    cameraPosition(): GraphPoint | null;
-    controls(): ForceGraphControls | null;
-    d3Force(name: string, force: () => void): void;
-    _destructor?: () => void;
 }
 
 function isGraphPoint(value: unknown): value is GraphPoint {
@@ -425,7 +408,7 @@ export class NetworkleMiniGraph extends PlatformElement {
     private _hasGraphRoute: SelectController<boolean>;
     private _entityTypes: ResourceController;
     private _relationshipTypes: ResourceController;
-    private _graphInstance: ForceGraphInstance | null;
+    private _graphInstance: ForceGraph3DInstance<GraphSceneNode, GraphSceneLink> | null;
     private _resizeObserver: ResizeObserver | null;
     private _graphPayload: Record<string, unknown> | null;
 
@@ -497,8 +480,8 @@ export class NetworkleMiniGraph extends PlatformElement {
             const id = this._trimEntityId();
             if (this.viewMode === '3d' && this._graphPayload && id.length > 0) {
                 void this.updateComplete.then(() =>
-                    this._ensureThree().then(() => {
-                        if (this._trimEntityId() === id && this.viewMode === '3d') {
+                    loadGraph3D().then(() => {
+                        if (this.isConnected && this._trimEntityId() === id && this.viewMode === '3d' && !this._graphInstance) {
                             this._initGraph();
                         }
                     }),
@@ -522,16 +505,16 @@ export class NetworkleMiniGraph extends PlatformElement {
 
     _resolveNodeColor(node: Record<string, unknown>): string {
         if (node.access === false) {
-            return cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)');
+            return graphColors.muted;
         }
         const entityType = typeof node.entity_type === 'string' ? node.entity_type.trim() : '';
         if (!entityType) {
-            return cssVar('--accent-tertiary', '#8b5cf6');
+            return graphColors.node;
         }
         const types = this._entityTypes.items;
         const match = types.find((t) => t.type_id === entityType);
         if (!match || typeof match.color !== 'string' || !match.color.trim()) {
-            return cssVar('--accent-tertiary', '#8b5cf6');
+            return graphColors.node;
         }
         return match.color.trim();
     }
@@ -672,23 +655,6 @@ export class NetworkleMiniGraph extends PlatformElement {
         throw new Error('NetworkleMiniGraph: viewMode must be 3d or mindmap');
     }
 
-    /**
-     * Кастомные узлы (sphere + спрайты подписей) берут THREE с window —
-     * тот же инстанс, что внутри ForceGraph3D (один чанк `three` в сборке).
-     * Ленивый импорт: three.js не грузится до первого открытия графа.
-     */
-    async _ensureThree() {
-        if (typeof window === 'undefined') {
-            throw new Error('NetworkleMiniGraph._ensureThree: window is not available');
-        }
-        if (window.THREE && typeof window.THREE.SphereGeometry === 'function' && typeof window.ForceGraph3D === 'function') {
-            return;
-        }
-        const [mod, fg] = await Promise.all([import('three'), import('3d-force-graph')]);
-        window.THREE = mod;
-        window.ForceGraph3D = fg.default;
-    }
-
     async _loadGraph() {
         const id = this._trimEntityId();
         if (id.length === 0) {
@@ -726,8 +692,8 @@ export class NetworkleMiniGraph extends PlatformElement {
         this.requestUpdate();
         await this.updateComplete;
         if (!isCurrent() || this.viewMode !== '3d') return;
-        await this._ensureThree();
-        if (isCurrent() && this.viewMode === '3d') this._initGraph();
+        await loadGraph3D();
+        if (isCurrent() && this.viewMode === '3d' && !this._graphInstance) this._initGraph();
     }
 
     _normalizeSceneNodes() {
@@ -859,25 +825,20 @@ export class NetworkleMiniGraph extends PlatformElement {
     }
 
     _initGraph() {
-        const factory = window.ForceGraph3D;
-        if (typeof factory !== 'function') {
-            throw new Error('ForceGraph3D is not available in window');
-        }
         const wrap = this.renderRoot?.querySelector('.mini-canvas-wrap');
         const container = this.renderRoot?.querySelector('.mini-canvas');
-        if (!wrap || !container) {
+        if (!wrap || !(container instanceof HTMLElement)) {
             throw new Error('Mini graph canvas container not found');
         }
-        const labelColor = cssVar('--text-primary', '#f0f4ff');
-        const linkLabelColor = cssVar('--text-secondary', '#d4dae8');
+        const labelColor = graphColors.title;
+        const linkLabelColor = graphColors.subtitle;
 
         const { nodes: sceneNodes, links: sceneLinks } = this._buildSceneData(this._displayDepth);
 
-        const linkBaseColor = cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)');
-        const linkDirectedColor = cssVar('--success', '#10b981');
+        const linkBaseColor = graphColors.muted;
+        const linkDirectedColor = graphColors.directed;
 
-        this._graphInstance = factory()(container)
-            .backgroundColor('rgba(0,0,0,0)')
+        this._graphInstance = createGraph3D<GraphSceneNode, GraphSceneLink>(container)
             .width(container.clientWidth)
             .height(container.clientHeight)
             .showNavInfo(false)
@@ -893,7 +854,7 @@ export class NetworkleMiniGraph extends PlatformElement {
             })
             .nodeLabel(() => '')
             .nodeThreeObject((node: GraphSceneNode) => {
-                const subtitleColor = cssVar('--text-secondary', '#d4dae8');
+                const subtitleColor = graphColors.subtitle;
                 return createMatteSphereNodeGroup(node, {
                     nodeRelSize: MINI_NODE_REL_SIZE,
                     labelColor,
@@ -904,7 +865,6 @@ export class NetworkleMiniGraph extends PlatformElement {
             .nodeThreeObjectExtend(false)
             .linkColor((link: GraphSceneLink) => (link.directed ? linkDirectedColor : linkBaseColor))
             .linkWidth((link: GraphSceneLink) => (link.directed ? 0.9 : 0.6))
-            .linkOpacity((link: GraphSceneLink) => (link.directed ? 0.75 : 0.45))
             .linkDirectionalArrowLength((link: GraphSceneLink) => (link.directed ? 7 : 0))
             .linkDirectionalArrowRelPos(0.88)
             .linkDirectionalArrowColor((link: GraphSceneLink) => (link.directed ? linkDirectedColor : linkBaseColor))
@@ -916,7 +876,7 @@ export class NetworkleMiniGraph extends PlatformElement {
                 const label = this._relationshipTypeLabel(link.relation_type);
                 return createGraphLinkLabelPlane(label, linkLabelColor, 13, 26);
             })
-            .linkPositionUpdate((mesh: unknown, coords: { start: unknown; end: unknown }) => {
+            .linkPositionUpdate((mesh, coords: { start: unknown; end: unknown }) => {
                 if (!isGraphPoint(coords.start) || !isGraphPoint(coords.end)) {
                     return false;
                 }
@@ -924,12 +884,10 @@ export class NetworkleMiniGraph extends PlatformElement {
                 return positionGraphLinkLabelMesh(mesh, coords.start, coords.end, camera);
             })
             .enableNodeDrag(true)
-            .onNodeClick((node: GraphSceneNode) => {
-                this.emit('entity-open', { entityId: node.id });
-            })
+            .onNodeClick(node => this._openNode(node.id))
             .onNodeDragEnd((node: GraphSceneNode) => {
-                node.fx = node.x;
-                node.fy = node.y;
+                if (node.x !== undefined) node.fx = node.x;
+                if (node.y !== undefined) node.fy = node.y;
                 node.fz = 0;
             })
             .onEngineStop(() => {
@@ -964,7 +922,7 @@ export class NetworkleMiniGraph extends PlatformElement {
             camera.position.set(0, 0, 280);
             camera.lookAt(0, 0, 0);
             const controls = this._graphInstance.controls();
-            if (controls) {
+            if ('enableRotate' in controls) {
                 controls.enableRotate = false;
             }
             this._applyGraphContainerSize();
@@ -1109,27 +1067,11 @@ export class NetworkleMiniGraph extends PlatformElement {
         return { nodes: outNodes, edges: outEdges, rootId: root };
     }
 
-    _onMindmapNodeDblClick(e: CustomEvent<{ node?: unknown }>) {
-        const detail = e.detail;
-        const node = isPlainRecord(detail) ? detail.node : null;
-        if (!isPlainRecord(node)) {
-            return;
-        }
-        const nodeId = node.id;
-        if (typeof nodeId !== 'string' || nodeId.length === 0) {
-            return;
-        }
-        let entityType = '';
-        const payload = this._graphPayload;
-        const nodes = payload && Array.isArray(payload.nodes) ? payload.nodes : [];
-        const row = nodes.find((raw) => {
-            const rid = raw && (raw.entity_id || raw.id);
-            return typeof rid === 'string' && rid === nodeId;
-        });
-        if (row && typeof row.entity_type === 'string' && row.entity_type.length > 0) {
-            entityType = row.entity_type;
-        }
-        this.emit('entity-open', { entityId: nodeId, entity_type: entityType });
+    private _openNode(id: unknown): void {
+        if (typeof id !== 'string' || !id || id === this.entityId) return;
+        const row = this._getFetchedNodes().find(node => node.entity_id === id || node.id === id);
+        if (!row || row.access === false) return;
+        this.emit('entity-open', { entityId: id, entity_type: row.entity_type });
     }
 
     override render(): TemplateResult {
@@ -1300,10 +1242,9 @@ export class NetworkleMiniGraph extends PlatformElement {
                                       .entityTypeColors=${colorsPlain}
                                       .entityTypeIcons=${iconsPlain}
                                       .relationshipTypeLabels=${relLabelsPlain}
-                                      defaultAccent=${cssVar('--accent', '#99A6F9')}
                                       .fitNonce=${this._fitNonce}
                                       .compactZoom=${this._compactZoom}
-                                      @node-dblclick=${this._onMindmapNodeDblClick}
+                                      @node-click=${(e: CustomEvent<{ node: { id: string } }>) => this._openNode(e.detail.node.id)}
                                       @compact-zoom-change=${this._onMindmapCompactZoomChange}
                                   ></networkle-mindmap-canvas>
                               `

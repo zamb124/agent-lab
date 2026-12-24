@@ -34,6 +34,7 @@ class Startup(BaseModel):
     status: Literal["starting", "ready", "failed"]
     seconds: float = 0.0
     owner: str | None = None
+    error_type: str | None = None
 
 
 def startup_status(directory: Path, name: str) -> Startup | None:
@@ -87,8 +88,9 @@ def startup(directory: Path, name: str, *, join: bool = False, owner: str | None
         pending.unlink()
     try:
         yield True
-    except BaseException:
+    except BaseException as error:
         record.status = "failed"
+        record.error_type = type(error).__name__
         raise
     else:
         record.status = "ready"

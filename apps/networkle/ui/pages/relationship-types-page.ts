@@ -11,7 +11,7 @@
  */
 
 import '@platform/lib/components/platform-button.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
@@ -27,10 +27,7 @@ import type {
     ResourceController,
 } from '@platform/lib/base/use-resource.js';
 
-const PALETTE = [
-    '#007aff', '#5856d6', '#34c759', '#ff9500', '#ff3b30',
-    '#af52de', '#00c7be', '#ff2d55', '#5ac8fa', '#ffcc00',
-];
+import '@platform/lib/components/platform-palette-color-picker.js';
 
 interface RelTypeDraft {
     type_id: string;
@@ -101,11 +98,21 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
             .form-grid {
                 display: grid;
                 gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, max(280px, 42%)), 1fr));
                 align-items: start;
             }
 
-            .form-grid platform-field {
+            .form-section {
+                max-width: 880px;
+                box-sizing: border-box;
+                width: 100%;
+            }
+
+            .form-grid platform-field[type="text"] {
+                grid-column: 1 / -1;
+            }
+
+            .form-grid platform-field, .form-grid platform-field-shell {
                 min-width: 0;
             }
 
@@ -113,24 +120,6 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
                 display: flex;
                 gap: var(--space-2);
                 flex-wrap: wrap;
-            }
-
-            .palette {
-                display: flex;
-                gap: var(--space-1);
-                flex-wrap: wrap;
-            }
-
-            .palette-dot {
-                width: 22px;
-                height: 22px;
-                border-radius: var(--radius-full);
-                border: 2px solid transparent;
-                cursor: pointer;
-            }
-
-            .palette-dot.active {
-                border-color: var(--text-primary);
             }
 
             .type-grid {
@@ -284,7 +273,7 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
         if (!this._showForm) return '';
         const d = this._draft;
         return html`
-            <div class="section">
+            <div class="section form-section">
                 <strong>${this.t('relationship_types_page.form_title')}</strong>
                 <div class="form-grid">
                     <platform-field
@@ -335,15 +324,10 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
                         .label=${this.t('relationship_types_page.label_color')}
                         editable
                     >
-                        <div class="palette">
-                            ${PALETTE.map((c) => html`
-                                <div
-                                    class="palette-dot ${d.color === c ? 'active' : ''}"
-                                    style="background:${c}"
-                                    @click=${() => this._updateDraft('color', d.color === c ? '' : c)}
-                                ></div>
-                            `)}
-                        </div>
+                        <platform-palette-color-picker allow-clear
+                            .value=${d.color}
+                            @change=${(e: CustomEvent<{ value: string }>) => this._updateDraft('color', e.detail.value)}
+                        ></platform-palette-color-picker>
                     </platform-field-shell>
                     <platform-field
                         type="boolean"
@@ -354,15 +338,12 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
                     ></platform-field>
                 </div>
                 <div class="form-footer">
-                    <button class="btn btn-primary" ?disabled=${this._saving} @click=${this._onSubmit}>
-                        <platform-icon name="check" size="14"></platform-icon>
-                        ${this._saving
-                            ? this.t('relationship_types_page.saving')
-                            : this.t('relationship_types_page.create')}
-                    </button>
-                    <button class="btn btn-secondary" ?disabled=${this._saving} @click=${this._toggleForm}>
+                    <platform-button variant="primary" icon="check" ?loading=${this._saving}
+                        aria-label=${this._saving ? this.t('relationship_types_page.saving') : this.t('relationship_types_page.create')}
+                        @click=${this._onSubmit}></platform-button>
+                    <platform-button variant="ghost" ?disabled=${this._saving} @click=${this._toggleForm}>
                         ${this.t('relationship_types_page.cancel')}
-                    </button>
+                    </platform-button>
                 </div>
             </div>
         `;
@@ -423,13 +404,14 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
                 title=${this.t('relationship_types_page.hero_title')}
                 subtitle=${this.t('relationship_types_page.hero_subtitle')}
             >
-                <platform-button slot="actions" icon=${this._showForm ? 'close' : 'plus'}
-                    aria-label=${this._showForm ? this.t('relationship_types_page.cancel') : this.t('relationship_types_page.add')}
-                    @click=${this._toggleForm}></platform-button>
+                ${this._showForm ? nothing : html`
+                    <platform-button slot="actions" icon="plus"
+                        aria-label=${this.t('relationship_types_page.add')} @click=${this._toggleForm}></platform-button>
+                `}
             </page-header>
             <div class="scroll">
                 ${this._renderForm()}
-                ${this._renderList()}
+                ${this._showForm && !this._resource.items.length ? nothing : this._renderList()}
             </div>
         `;
     }

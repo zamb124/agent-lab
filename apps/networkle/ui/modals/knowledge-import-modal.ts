@@ -327,8 +327,8 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
         this._networkleNamespaceSel = this.select(selectNetworkleApiNamespace);
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('open') && this.open) {
             this._selectedTypeIds = [];
             this._reloadEntityTypesForImport();
@@ -340,9 +340,8 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
         this.useEvent(this._startImport.op.events.SUCCEEDED, () => this.close());
         this.useEvent(CoreEvents.UI_NAMESPACE_CHANGED, () => {
             this._selectedTypeIds = [];
-            this._reloadEntityTypesForImport();
+            if (this.open) this._reloadEntityTypesForImport();
         });
-        this._reloadEntityTypesForImport();
     }
 
     _reloadEntityTypesForImport() {

@@ -70,8 +70,8 @@ export function ensureTokensLoaded(): Promise<void> {
 }
 
 /** Дождаться конца CSS-анимаций элемента: геометрию меряем после enter-анимации, а не на её первом кадре. */
-export async function settleAnimations(el: Element): Promise<void> {
-    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+export async function settleAnimations(el: Element, options?: GetAnimationsOptions): Promise<void> {
+    await Promise.all(el.getAnimations(options).map((animation) => animation.finished));
 }
 
 /** Reach the native search input so tests exercise the same events as typing. */

@@ -11,11 +11,15 @@
  *     в просмотре и редактировании: `full` (двухколоночная схема, связи; вложения — кнопка в шапке
  *     области карточки и popover, как у заметки);
  *     в боковой панели `detailSummary` ограничивает блоки без дубля с другими вкладками.
- *   - compact-stack — принудительно одна колонка (аватар сверху), для узкой панели быстрого просмотра
  *   - cardBundle — { entity, relationships, related_entities, attachments } от страницы, обязателен для edit
  *   - prefillEntityType / prefillNamespace — для create
  */
 
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
+import { deepFindFocusable } from '@platform/lib/components/fields/platform-field-shell.js';
+import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
+import { recordShortcut } from '../_helpers/record-shortcuts.js';
+import { recordRoute } from '../_helpers/entity-type-ids.js';
 import '@platform/lib/components/platform-button.js';
 import { emptyHint, scoreBar } from '../styles/networkle-shared.styles.js';
 import { attachmentStyles, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles } from './attachments.js';
@@ -70,7 +74,6 @@ import type {
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 
-import { cssVar } from '@platform/lib/utils/css-var.js';
 const CREATE_FORM = 'networkle/entity_create_form';
 const EDIT_FORM = 'networkle/entity_edit_form';
 const ENTITIES_NAME = 'networkle/entities';
@@ -81,7 +84,6 @@ const RELATIONSHIP_TYPES_NAME = 'networkle/relationship_types';
 const MODE_CREATE = 'create';
 const MODE_EDIT = 'edit';
 const MODE_VIEW = 'view';
-
 
 export class NetworkleEntityCard extends PlatformElement {
     static i18nNamespace = 'networkle';
@@ -97,7 +99,6 @@ export class NetworkleEntityCard extends PlatformElement {
         prefillNamespace: { type: String, attribute: 'prefill-namespace' },
         showEntityActions: { type: Boolean, attribute: 'show-entity-actions' },
         /** Вертикальная схема (аватар сверху), как на узкой ширине — для панели быстрого просмотра */
-        compactStack: { type: Boolean, attribute: 'compact-stack' },
         /** Тулбар редактирования рендерит родитель (entity-detail-page) */
         _step: { state: true },
         _entityData: { state: true },
@@ -111,7 +112,6 @@ export class NetworkleEntityCard extends PlatformElement {
         _addRelTarget: { state: true },
         _addRelSearchResults: { state: true },
         _addRelSearching: { state: true },
-        _addRelBusy: { state: true },
         _grantsExpanded: { state: true },
         _relatedExpanded: { state: true },
     };
@@ -124,7 +124,6 @@ export class NetworkleEntityCard extends PlatformElement {
     declare prefillEntityType: string;
     declare prefillNamespace: string;
     declare showEntityActions: boolean;
-    declare compactStack: boolean;
     declare _step: string;
     declare _entityData: Record<string, unknown> | null;
     declare _relationshipsData: Record<string, unknown>[];
@@ -137,12 +136,12 @@ export class NetworkleEntityCard extends PlatformElement {
     declare _addRelTarget: Record<string, unknown> | null;
     declare _addRelSearchResults: Record<string, unknown>[];
     declare _addRelSearching: boolean;
-    declare _addRelBusy: boolean;
     declare _grantsExpanded: boolean;
     declare _relatedExpanded: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        pickerGridStyles,
         attachmentStyles,
         fieldPillStyles,
         css`
@@ -182,50 +181,14 @@ export class NetworkleEntityCard extends PlatformElement {
                 container-name: entity-card-sheet;
             }
 
-            .edit-two-col {
+            .type-mark {
                 display: grid;
-                grid-template-columns: clamp(96px, 20cqi, 220px) minmax(0, 1fr);
-                gap: var(--space-6);
-                align-items: start;
-            }
-            .entity-card-layout-container--force-stack .edit-two-col {
-                grid-template-columns: minmax(0, 1fr);
-            }
-            .edit-aside {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: var(--space-2);
-            }
-            .edit-avatar-wrap {
-                width: 100%;
-                max-width: 220px;
-                aspect-ratio: 1;
-                border-radius: 28px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: linear-gradient(
-                    145deg,
-                    color-mix(in srgb, var(--edit-type-color, var(--accent)) 42%, var(--text-primary)),
-                    color-mix(in srgb, var(--edit-type-color, var(--accent)) 18%, var(--bg-surface))
-                );
-                color: color-mix(in srgb, var(--edit-type-color, var(--accent)) 75%, var(--text-primary));
-                box-shadow: var(--glass-shadow-subtle);
-            }
-            @container entity-card-sheet (max-width: 480px) {
-                .edit-two-col {
-                    grid-template-columns: minmax(0, 1fr);
-                    gap: var(--space-3);
-                }
-                .edit-avatar-wrap {
-                    max-width: 72px;
-                    border-radius: var(--radius-xl);
-                }
-            }
-            .edit-avatar-wrap platform-icon {
-                width: min(140px, 64%);
-                height: min(140px, 64%);
+                place-items: center;
+                width: 36px;
+                height: 36px;
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--edit-type-color, var(--accent)) 16%, transparent);
+                color: color-mix(in srgb, var(--edit-type-color, var(--accent)) 60%, var(--text-primary));
             }
             .edit-fields {
                 display: flex;
@@ -235,7 +198,7 @@ export class NetworkleEntityCard extends PlatformElement {
             }
             .edit-fields-heading-row {
                 display: grid;
-                grid-template-columns: minmax(0, 1fr) auto;
+                grid-template-columns: auto minmax(0, 1fr) auto;
                 align-items: center;
                 gap: var(--space-3);
                 margin-bottom: 0;
@@ -262,51 +225,34 @@ export class NetworkleEntityCard extends PlatformElement {
                 color: var(--text-primary);
             }
             .edit-subheading {
-                margin: var(--space-2) 0 0;
+                margin: 0 0 var(--space-3);
                 font-size: 13px;
                 font-weight: 600;
                 color: var(--text-secondary);
             }
             .edit-name-status-row {
                 display: grid;
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: minmax(0, 2fr) minmax(160px, 1fr);
                 gap: var(--space-3);
             }
-            .ecard-status-view {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-                min-width: 0;
-            }
-            .ecard-status-view-body {
-                min-height: 28px;
-                display: flex;
-                align-items: center;
-            }
-            .ecard-desc-empty {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-                margin-top: var(--space-2);
-            }
-            @media (max-width: 640px) {
-                .edit-name-status-row {
-                    grid-template-columns: 1fr;
-                }
+            .edit-name-status-row > :only-child { grid-column: 1 / -1; }
+            @container entity-card-sheet (max-width: 520px) {
+                .edit-name-status-row { grid-template-columns: minmax(0, 1fr); }
             }
             .edit-attrs-grid .attrs-grid {
                 display: grid;
-                grid-template-columns: repeat(2, 1fr);
+                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: var(--space-4);
                 padding: 0;
                 border: none;
                 background: transparent;
             }
-            @media (max-width: 720px) {
+            @container entity-card-sheet (max-width: 640px) {
                 .edit-attrs-grid .attrs-grid {
                     grid-template-columns: 1fr;
                 }
             }
+            .edit-attrs-grid .attrs-grid > :only-child { grid-column: 1 / -1; }
             .edit-related-block {
                 margin-top: var(--space-2);
             }
@@ -549,57 +495,7 @@ export class NetworkleEntityCard extends PlatformElement {
                 border-radius: 50%;
                 background: var(--accent);
             }
-            .change-link {
-                background: transparent;
-                border: none;
-                color: var(--accent);
-                cursor: pointer;
-                font-size: var(--text-xs);
-                padding: 0;
-            }
-
-            .type-grid {
-                display: grid;
-                gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            }
-            .type-card {
-                padding: var(--space-3);
-                border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-lg);
-                background: var(--networkle-surface-muted);
-                text-align: left;
-                cursor: pointer;
-                display: grid;
-                gap: var(--space-1);
-                transition: border-color var(--motion-duration-micro), transform var(--motion-duration-micro);
-            }
-            .type-card:hover {
-                border-color: var(--selection-stroke);
-                transform: translateY(-1px);
-            }
-            .type-card .name {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                color: var(--text-primary);
-                font-weight: 600;
-                font-size: var(--text-sm);
-            }
-            .type-card .desc {
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
-                line-height: 1.4;
-            }
-            .type-card .id {
-                font-family: var(--font-mono);
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-            }
-
             .empty-hint { ${emptyHint} }
-
-
 
             .section {
                 display: grid;
@@ -665,6 +561,7 @@ export class NetworkleEntityCard extends PlatformElement {
             .icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             .rel-add {
+                scroll-margin-block: var(--space-3);
                 display: grid;
                 gap: var(--space-2);
                 padding: var(--space-3);
@@ -687,6 +584,9 @@ export class NetworkleEntityCard extends PlatformElement {
             }
             .search-result {
                 display: grid;
+                min-width: 0;
+                overflow-wrap: anywhere;
+                min-height: var(--control-height);
                 gap: 2px;
                 padding: var(--space-1) var(--space-2);
                 border-radius: var(--radius-md);
@@ -701,10 +601,9 @@ export class NetworkleEntityCard extends PlatformElement {
                 background: var(--selection-bg);
                 border-color: var(--selection-stroke);
             }
-            .search-result .id {
-                color: var(--text-tertiary);
+            .search-result .target-type {
+                color: var(--text-secondary);
                 font-size: var(--text-xs);
-                font-family: var(--font-mono);
             }
 
             .footer-actions {
@@ -750,6 +649,7 @@ export class NetworkleEntityCard extends PlatformElement {
     private _relationshipTypes: ResourceController;
     private _updateOp: OpController;
     private saveRequestId: string | null = null;
+    private submittedDraft: Readonly<Record<string, unknown>> | null = null;
     private _attachmentsListOp: OpController;
     private _attachmentUploadOp: OpController;
     private _attachmentDeleteOp: OpController;
@@ -773,7 +673,6 @@ export class NetworkleEntityCard extends PlatformElement {
         this.prefillEntityType = '';
         this.prefillNamespace = '';
         this.showEntityActions = true;
-        this.compactStack = false;
 
         this._step = 'form';
         this._entityData = null;
@@ -787,7 +686,6 @@ export class NetworkleEntityCard extends PlatformElement {
         this._addRelTarget = null;
         this._addRelSearchResults = [];
         this._addRelSearching = false;
-        this._addRelBusy = false;
         this._grantsExpanded = false;
         this._relatedExpanded = false;
 
@@ -846,12 +744,17 @@ export class NetworkleEntityCard extends PlatformElement {
             this.useEvent(this._updateOp.op.events.REQUESTED, event => {
                 if (this._editForm.submitting && isPlainRecord(event.payload) && event.payload.entity_id === this.entityId) {
                     this.saveRequestId = event.id;
+                    this.submittedDraft = this._editForm.draft;
                 }
             });
             this.useEvent(this._updateOp.op.events.SUCCEEDED, event => {
                 if (!this.saveRequestId || event.meta.causation_id !== this.saveRequestId) return;
                 const result = isPlainRecord(event.payload) ? event.payload.result : null;
                 if (isPlainRecord(result) && result.entity_id === this.entityId) {
+                    if (this.submittedDraft && typeof result.name === 'string') {
+                        this.mergeUnchangedFields(result, this.submittedDraft);
+                    }
+                    this.submittedDraft = null;
                     this.emit('entity-saved', { entity_id: this.entityId });
                 }
             });
@@ -896,10 +799,20 @@ export class NetworkleEntityCard extends PlatformElement {
         };
     }
 
+    private hasChanges(): boolean {
+        if (!this._entityData) return false;
+        const draft = this._editForm.draft;
+        return Object.entries(this.editValues(this._entityData)).some(([key, value]) =>
+            JSON.stringify(value) !== JSON.stringify(draft[key]));
+    }
+
     private applyEditBundle(): void {
         const card = this.cardBundle;
         const previous = this._entityData;
-        if (previous?.entity_id !== this.entityId) this.saveRequestId = null;
+        if (previous?.entity_id !== this.entityId) {
+            this.saveRequestId = null;
+            this.submittedDraft = null;
+        }
         if (!card || !isPlainRecord(card.entity) || card.entity.entity_id !== this.entityId) {
             if (previous && previous.entity_id !== this.entityId) {
                 this._entityData = null;
@@ -909,21 +822,24 @@ export class NetworkleEntityCard extends PlatformElement {
             return;
         }
         this._applyRelatedAttachmentsFromBundle(card);
-        const form = this._editForm;
-        const next = this.editValues(card.entity);
-        if (!previous || previous.entity_id !== this.entityId || !form.open) {
-            form.openForm(next);
+        if (!previous || previous.entity_id !== this.entityId || !this._editForm.open) {
+            this._editForm.openForm(this.editValues(card.entity));
+            this._entityData = card.entity;
         } else {
-            // Refresh untouched fields without resetting validation, focus or an in-flight submit.
-            const baseline = this.editValues(previous);
-            for (const [field, value] of Object.entries(next)) {
-                const original = JSON.stringify(baseline[field]);
-                if (JSON.stringify(form.draft[field]) === original && JSON.stringify(value) !== original) {
-                    form.setField(field, value);
-                }
+            this.mergeUnchangedFields(card.entity, this.editValues(previous));
+        }
+    }
+
+    // Preserve typing after Save and local edits during a file or relationship refresh.
+    private mergeUnchangedFields(entity: Record<string, unknown>, baseline: Readonly<Record<string, unknown>>): void {
+        const form = this._editForm;
+        for (const [field, value] of Object.entries(this.editValues(entity))) {
+            const original = JSON.stringify(baseline[field]);
+            if (JSON.stringify(form.draft[field]) === original && JSON.stringify(value) !== original) {
+                form.setField(field, value);
             }
         }
-        this._entityData = card.entity;
+        this._entityData = entity;
     }
 
     _applyRelatedAttachmentsFromBundle(card: Record<string, unknown>): void {
@@ -943,6 +859,7 @@ export class NetworkleEntityCard extends PlatformElement {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
+        if (changed.has('entityId') && this._addRelOpen) this._toggleAddRelationship();
         if (changed.has('entityId') && this.panelMode === MODE_VIEW) {
             const id = this._effectiveEntityId();
             if (id && (!this.entity || this.entity.entity_id !== id)) {
@@ -996,12 +913,17 @@ export class NetworkleEntityCard extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
+        if (this._addRelOpen && (changed.has('_addRelOpen') || changed.has('_addRelSearchResults')
+            || changed.has('_addRelSearching'))) {
+            this.shadowRoot?.querySelector('.rel-add')?.scrollIntoView({ block: 'nearest' });
+        }
         if (this.surface !== 'page') return;
         if (this.panelMode === MODE_EDIT) {
             const form = this._editForm;
             const draft = form.draft;
             const has_name = typeof draft.name === 'string' && draft.name.trim().length > 0;
             this.emit('networkle-entity-card-toolbar-state', {
+                dirty: this.hasChanges(),
                 saveDisabled: !this._entityData || form.submitting || !has_name,
                 submitting: form.submitting,
             });
@@ -1015,7 +937,8 @@ export class NetworkleEntityCard extends PlatformElement {
             const draft = form.draft;
             const has_name = typeof draft.name === 'string' && draft.name.trim().length > 0;
             this.emit('networkle-entity-card-toolbar-state', {
-                saveDisabled: this._step === 'type' || form.submitting || !has_name,
+                pickingType: this._step === 'type',
+                saveDisabled: form.submitting || !has_name,
                 submitting: form.submitting,
             });
         }
@@ -1060,19 +983,47 @@ export class NetworkleEntityCard extends PlatformElement {
         this._entityTypes.load({ namespace: ns });
     }
 
-    _onTypePick(typeId: unknown): void {
+    private async _onTypePick(typeId: unknown): Promise<void> {
         if (typeof typeId !== 'string' || typeId.length === 0) {
             throw new Error('NetworkleEntityCard._onTypePick: typeId required');
         }
-        this._createForm.setField('entity_type', typeId);
-        this._createForm.setField('attributes', {});
+        const form = this._createForm;
+        const draft = form.draft;
+        const note = recordRoute(typeId) === 'note';
+        const changing = draft.entity_type !== typeId;
+        const hasAttributes = isPlainRecord(draft.attributes) && Object.keys(draft.attributes).length > 0;
+        const hasCommonFields = Boolean(draft.name || draft.description || (Array.isArray(draft.tags) && draft.tags.length));
+        if (changing && (hasAttributes || (note && hasCommonFields))) {
+            const discard = await platformConfirm(this.t(note ? 'entity_detail_page.discard_hint' : 'entity_modal.change_type_hint'), {
+                title: this.t('entity_modal.change_type'),
+                confirmText: this.t('entity_modal.change_type'),
+                cancelText: this.t('entity_detail_page.keep_editing'),
+                confirmVariant: 'danger',
+            });
+            if (!this.isConnected || form.draft !== draft) return;
+            if (!discard) {
+                this._step = 'form';
+                return;
+            }
+        }
+        if (note) {
+            this.navigate('note', { itemId: 'new' });
+            return;
+        }
+        if (changing) {
+            form.setField('entity_type', typeId);
+            form.setField('attributes', {});
+        }
         this._step = 'form';
+        requestAnimationFrame(() => {
+            if (!this.isConnected || this._step !== 'form' || this.shadowRoot?.activeElement) return;
+            const field = this.renderRoot.querySelector('.edit-name-status-row platform-field');
+            if (field?.shadowRoot) deepFindFocusable(field.shadowRoot)?.focus();
+        });
     }
 
-    _onChangeType() {
-        this._createForm.setField('entity_type', '');
-        this._createForm.setField('attributes', {});
-        this._step = 'type';
+    _onChangeType(): void {
+        if (!this._createForm.submitting) this._step = 'type';
     }
 
     _onCreated(event: PlatformEvent) {
@@ -1210,9 +1161,18 @@ export class NetworkleEntityCard extends PlatformElement {
         this._activeForm().setField('tags', next);
     }
 
+    private _onFormShortcut(event: KeyboardEvent): void {
+        if (!recordShortcut(event)) return;
+        if (event.target instanceof Element && event.target.closest('.edit-related-block')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const name = this._activeForm().draft.name;
+        if (!event.repeat && typeof name === 'string' && name.trim()) this._performSave();
+    }
+
     _performSave() {
         const form = this._activeForm();
-        if (form.submitting || (this.panelMode === MODE_EDIT && !this._entityData)) return;
+        if (form.submitting || (this.panelMode === MODE_EDIT && !this.hasChanges())) return;
         form.submit();
     }
 
@@ -1234,7 +1194,10 @@ export class NetworkleEntityCard extends PlatformElement {
         if (this.panelMode !== MODE_EDIT) {
             throw new Error('NetworkleEntityCard.triggerEditCancel: panelMode must be edit');
         }
-        this._onFooterCancel();
+        if (!this._entityData || this._editForm.submitting) return;
+        this.saveRequestId = null;
+        this.submittedDraft = null;
+        this._editForm.openForm(this.editValues(this._entityData));
     }
 
     setEditTemplateFromListRow(item: Record<string, unknown>): void {
@@ -1354,14 +1317,12 @@ export class NetworkleEntityCard extends PlatformElement {
         const uiMode = this._fieldUiMode();
 
         if (schema.length === 0) {
-            if (this.panelMode !== MODE_CREATE && Object.keys(attributes).length > 0) {
-                const hideWork = this._isTaskEntityType();
+            const hideWork = this._isTaskEntityType();
+            const visible = Object.entries(attributes).filter(([key]) => !hideWork || !this._isWorkAttributeKey(key));
+            if (this.panelMode !== MODE_CREATE && visible.length > 0) {
                 return html`
                     <div class="attrs-grid">
-                        ${Object.entries(attributes).map(([key, value]) => {
-                            if (hideWork && this._isWorkAttributeKey(key)) {
-                                return nothing;
-                            }
+                        ${visible.map(([key, value]) => {
                             const inferred = this._inferAttrFieldType(key, value);
                             const readOnlyExternal = key === 'external_refs';
                             const editable = uiMode === 'edit' && !readOnlyExternal;
@@ -1381,6 +1342,7 @@ export class NetworkleEntityCard extends PlatformElement {
                     </div>
                 `;
             }
+            if (this.surface === 'page') return nothing;
             return html`<platform-empty-state icon="schema" title=${this.t('entity_modal.attrs_empty')}></platform-empty-state>`;
         }
         return html`
@@ -1450,32 +1412,31 @@ export class NetworkleEntityCard extends PlatformElement {
         return html`
             <div class="form-row">
                 <label class="form-label">${this.t('entity_modal.label_type')}</label>
-                <div class="type-grid">
-                    ${items.map((typ) => html`
-                        <button
-                            type="button"
-                            class="type-card"
-                            @click=${() => this._onTypePick(typ.type_id)}
-                        >
-                            <span class="name">
-                                <span class="swatch" style=${`background: ${typeof typ.color === 'string' && typ.color.length > 0 ? typ.color : cssVar('--accent', '#99A6F9')}`}></span>
-                                <platform-icon name=${typeof typ.icon === 'string' && typ.icon.length > 0 ? typ.icon : 'circle'} size="14"></platform-icon>
-                                ${typ.name}
-                            </span>
-                            <span class="desc">${typeof typ.description === 'string' && typ.description.length > 0 ? typ.description : this.t('entity_modal.type_no_description')}</span>
-                            <span class="id">${typ.type_id}</span>
-                        </button>
+                <div class="picker-grid picker-grid--rows">
+                    ${items.map(typ => html`
+                        <platform-picker-card row
+                            .title=${typ.name}
+                            .icon=${typeof typ.icon === 'string' && typ.icon ? typ.icon : 'folder'}
+                            .selected=${typ.type_id === this._createForm.draft.entity_type}
+                            @select=${() => this._onTypePick(typ.type_id)}
+                        ></platform-picker-card>
                     `)}
                 </div>
             </div>
         `;
     }
 
+    private _renderChangeType() {
+        return html`<platform-button variant="ghost" density="compact"
+            ?disabled=${this._createForm.submitting} @click=${this._onChangeType}
+        >${this.t('entity_modal.change_type')}</platform-button>`;
+    }
+
     _renderTypeBadge() {
         const type = this._selectedType();
         if (this.panelMode === MODE_CREATE) {
             if (!type) return nothing;
-            const swatch_color = typeof type.color === 'string' && type.color.length > 0 ? type.color : cssVar('--accent', '#99A6F9');
+            const swatch_color = typeof type.color === 'string' && type.color.length > 0 ? type.color : 'var(--accent)';
             const draft = this._createForm.draft;
             return html`
                 <div class="badge-row">
@@ -1488,16 +1449,14 @@ export class NetworkleEntityCard extends PlatformElement {
                         <platform-icon name="folder" size="12"></platform-icon>
                         ${draft.namespace}
                     </span>
-                    <button type="button" class="change-link" @click=${this._onChangeType}>
-                        ${this.t('entity_modal.change_type')}
-                    </button>
+                    ${this._renderChangeType()}
                 </div>
             `;
         }
         const ent = this._resolveEntityForBadge();
         if (!ent) return nothing;
         const typeName = type ? type.name : ent.entity_type;
-        const typeColor = type && typeof type.color === 'string' && type.color.length > 0 ? type.color : cssVar('--accent', '#99A6F9');
+        const typeColor = type && typeof type.color === 'string' && type.color.length > 0 ? type.color : 'var(--accent)';
         const typeIcon = type && typeof type.icon === 'string' && type.icon.length > 0 ? type.icon : 'circle';
         return html`
             <div class="badge-row">
@@ -1683,8 +1642,7 @@ export class NetworkleEntityCard extends PlatformElement {
         this._relationships.remove(rel.relationship_id);
     }
 
-    _renderRelationshipsSection(options: { readOnly?: boolean } = {}): TemplateResult {
-        const readOnly = options.readOnly === true;
+    _renderRelationshipsSection(): TemplateResult {
         const titleKey = this.surface === 'page'
             ? 'entity_card.related_objects_section'
             : 'entity_modal.section_relationships';
@@ -1692,20 +1650,20 @@ export class NetworkleEntityCard extends PlatformElement {
         return html`
             <div class="section-title">
                 <span>${this.t(titleKey)}</span>
-                ${readOnly ? nothing : html`
                 <button
                     type="button"
                     class=${addBtnClass}
+                    ?disabled=${this._relationships.createInFlight}
+                    aria-expanded=${String(this._addRelOpen)}
                     @click=${() => this._toggleAddRelationship()}
                 >
                     ${this._addRelOpen
                         ? this.t('entity_modal.action_cancel_add_relationship')
                         : this.t('entity_modal.action_add_relationship')}
                 </button>
-                `}
             </div>
-            ${this._renderRelationshipsList({ readOnly })}
-            ${!readOnly && this._addRelOpen ? this._renderAddRelationship() : nothing}
+            ${this._addRelOpen ? this._renderAddRelationship() : nothing}
+            ${this._relationshipsData.length ? this._renderRelationshipsList() : nothing}
         `;
     }
 
@@ -1756,19 +1714,14 @@ export class NetworkleEntityCard extends PlatformElement {
         });
     }
 
-    _renderRelationshipsList(options: { readOnly?: boolean } = {}): TemplateResult {
-        const readOnly = options.readOnly === true;
-        if (this._relationshipsData.length === 0) {
-            return html`<platform-empty-state icon="circular-connection" title=${this.t('entity_modal.relationships_empty')}></platform-empty-state>`;
-        }
+    _renderRelationshipsList(): TemplateResult {
         const rows = this._neighborRowsFromLocalState();
         return html`
             <networkle-related-neighbor-rows
                 .rows=${rows}
                 .entityTypeRows=${this._entityTypesCatalogRows()}
                 .emptyText=${this.t('entity_modal.relationships_empty')}
-                .showRemove=${!readOnly}
-                @entity-open=${(e: CustomEvent) => this._onOpenRelated(e.detail.entityId)}
+                .showRemove=${true}
                 @relationship-remove=${(e: CustomEvent) => this._onRemoveRelationship({ relationship_id: e.detail.relationshipId })}
             ></networkle-related-neighbor-rows>
         `;
@@ -1804,8 +1757,8 @@ export class NetworkleEntityCard extends PlatformElement {
     _addRelationshipDirectionEnumConfig() {
         return {
             values: [
-                { value: 'outgoing', label: this.t('entity_modal.direction_outgoing') },
-                { value: 'incoming', label: this.t('entity_modal.direction_incoming') },
+                { value: 'outgoing', label: this.t('neighbor_row.outgoing_from_object') },
+                { value: 'incoming', label: this.t('neighbor_row.incoming_to_object') },
             ],
         };
     }
@@ -1876,14 +1829,14 @@ export class NetworkleEntityCard extends PlatformElement {
     }
 
     _canSubmitRelationship() {
-        if (this._addRelBusy) return false;
+        if (this._relationships.createInFlight) return false;
         if (typeof this._addRelType !== 'string' || this._addRelType.length === 0) return false;
         if (!this._addRelTarget || typeof this._addRelTarget.entity_id !== 'string') return false;
         if (this._addRelTarget.entity_id === this._effectiveEntityId()) return false;
         return true;
     }
 
-    _onSubmitRelationship() {
+    async _onSubmitRelationship(): Promise<void> {
         if (!this._canSubmitRelationship()) return;
         if (!this._entityData) {
             throw new Error('NetworkleEntityCard._onSubmitRelationship: entity not loaded');
@@ -1896,21 +1849,21 @@ export class NetworkleEntityCard extends PlatformElement {
         }
         const sourceId = isOutgoing ? myId : relTarget.entity_id;
         const targetId = isOutgoing ? relTarget.entity_id : myId;
-        this._addRelBusy = true;
-        this._relationships.create({
+        const id = await this._relationships.createAndWait({
             source_entity_id: sourceId,
             target_entity_id: targetId,
             relationship_type: this._addRelType,
             namespace: this._entityData.namespace,
         });
-        this._toggleAddRelationship();
-        this._addRelBusy = false;
+        if (id !== null && this._addRelOpen && this._effectiveEntityId() === myId) {
+            this._toggleAddRelationship();
+        }
     }
 
     _renderAddRelationship() {
         const types = this._relationshipTypes.items;
         return html`
-            <div class="rel-add">
+            <div class="rel-add" ?inert=${this._relationships.createInFlight} aria-busy=${String(this._relationships.createInFlight)}>
                 <div class="row">
                     <platform-field
                         type="enum"
@@ -1938,15 +1891,22 @@ export class NetworkleEntityCard extends PlatformElement {
                     ></platform-field>
                 </div>
                 ${this._addRelSearching
-                    ? html`<platform-empty-state loading></platform-empty-state>`
-                    : nothing}
+                    ? html`<platform-spinner></platform-spinner>`
+                    : !this._addRelTarget && this._addRelTargetQuery.trim().length >= 2
+                        && !this._addRelError && !this._addRelSearchResults.length
+                        ? html`<span class="empty-hint" role="status">${this.t('entity_modal.target_no_results')}</span>`
+                        : nothing}
                 ${this._addRelSearchResults.length > 0
                     ? html`
                         <div class="search-results">
                             ${this._addRelSearchResults.map((item: Record<string, unknown>) => html`
                                 <button type="button" class="search-result" @click=${() => this._onPickRelTarget(item)}>
                                     <span>${item.name}</span>
-                                    <span class="id">${item.entity_id}</span>
+                                    <span class="target-type">${entityTypeDisplayName(
+                                        item.entity_type, this._entityTypes.items,
+                                        typeof item.namespace === 'string' ? item.namespace : '',
+                                    )}${this._addRelSearchResults.some(other => other !== item && other.name === item.name)
+                                        ? html` · ${item.entity_id}` : nothing}</span>
                                 </button>
                             `)}
                         </div>
@@ -2010,7 +1970,7 @@ export class NetworkleEntityCard extends PlatformElement {
         if (typeof entityId !== 'string' || entityId.length === 0) {
             throw new Error('NetworkleEntityCard: entity_id required');
         }
-        this.navigate('entity', { itemId: entityId }, { search: '?edit=1' });
+        this.navigate(recordRoute(entity.entity_type), { itemId: entityId });
     }
 
     _onShare(entity: Record<string, unknown>): void {
@@ -2038,13 +1998,6 @@ export class NetworkleEntityCard extends PlatformElement {
         }
     }
 
-    _onOpenRelated(relatedId: unknown) {
-        if (typeof relatedId !== 'string' || relatedId.length === 0) {
-            throw new Error('NetworkleEntityCard: related entity id required');
-        }
-        this.dispatch('networkle/entity_card/related_selected', { entity_id: relatedId }, { source: 'local' });
-    }
-
     _renderRelated() {
         if (this._relatedOp.busy) {
             return html`<platform-empty-state loading></platform-empty-state>`;
@@ -2056,89 +2009,7 @@ export class NetworkleEntityCard extends PlatformElement {
                 .entities=${items}
                 .entityTypeRows=${this._entityTypesCatalogRows()}
                 .emptyText=${this.t('entity_card.requests_empty')}
-                @entity-open=${(e: CustomEvent) => this._onOpenRelated(e.detail.entityId)}
             ></networkle-related-entity-cards>
-        `;
-    }
-
-    _renderViewBodyPage(entity: Record<string, unknown>): TemplateResult {
-        const type = this._selectedType();
-        const typeIcon = type && typeof type.icon === 'string' && type.icon.length > 0 ? type.icon : 'folder';
-        const nameValue = typeof entity.name === 'string' ? entity.name : '';
-        const descRaw = typeof entity.description === 'string' ? entity.description : '';
-        const descTrimmed = descRaw.trim();
-        const statusRaw = entity.status;
-        const statusNorm = typeof statusRaw === 'string' ? statusRaw.trim() : '';
-        const showStatusPill = statusNorm.length > 0 && ENTITY_STATUS_VALUES.includes(statusNorm);
-        const showRelAtt = this.layoutVariant === 'full';
-
-        return html`
-            <div class="scroll">
-                ${this._renderSemanticIndexRibbon(entity)}
-                <div class="edit-page-sheet">
-                    <div class="entity-card-layout-container ${this.compactStack ? 'entity-card-layout-container--force-stack' : ''}">
-                    <div class="edit-two-col">
-                        <aside class="edit-aside">
-                            <div class="edit-avatar-wrap">
-                                <platform-icon name=${typeIcon} size="140"></platform-icon>
-                            </div>
-                        </aside>
-                        <div class="edit-fields">
-                            <div class="edit-fields-heading-row">
-                                <h2 class="edit-fields-heading">${this.t('entity_card.object_data_section')}</h2>
-                                ${this._shouldShowAttachmentsChrome()
-                                    ? html`<div class="edit-fields-heading-actions">${this._renderEntityAttachmentsHeader()}</div>`
-                                    : nothing}
-                            </div>
-                            ${this._renderEntityFiles()}
-                            <div class="edit-name-status-row">
-                                <platform-field
-                                    type="string"
-                                    mode="view"
-                                    label=${this.t('entity_modal.label_name')}
-                                    .value=${nameValue}
-                                ></platform-field>
-                                <div class="ecard-status-view">
-                                    <span class="section-title text-only">${this.t('entity_modal.label_status')}</span>
-                                    <div class="ecard-status-view-body">
-                                        ${showStatusPill
-                                            ? html`<span class="status-badge ${statusNorm}">${this.t(this._entityStatusLabelKey(statusNorm))}</span>`
-                                            : html`<span class="field-pill-readonly-muted">${this.t('entity_card.view_status_empty')}</span>`}
-                                    </div>
-                                </div>
-                            </div>
-                            ${descTrimmed.length > 0
-                                ? html`
-                                    <platform-field
-                                        type="text"
-                                        mode="view"
-                                        label=${this.t('entity_modal.label_description')}
-                                        .value=${descRaw}
-                                    ></platform-field>
-                                `
-                                : html`
-                                    <div class="ecard-desc-empty">
-                                        <span class="section-title text-only">${this.t('entity_modal.label_description')}</span>
-                                        <p class="field-pill-readonly-muted">${this.t('entity_detail_page.empty_description')}</p>
-                                    </div>
-                                `}
-                            ${this._renderTagsSection(true)}
-                            <div class="edit-attrs-block">
-                                <h3 class="edit-subheading">${this.t('entity_modal.label_attributes')}</h3>
-                                <div class="edit-attrs-grid">${this._renderAttributesSection()}</div>
-                            </div>
-                            ${showRelAtt
-                                ? html`
-                                    <div class="edit-related-block section">
-                                        ${this._renderRelationshipsSection({ readOnly: true })}
-                                    </div>
-                                `
-                                : nothing}
-                        </div>
-                    </div>
-                    </div>
-                </div>
-            </div>
         `;
     }
 
@@ -2155,10 +2026,6 @@ export class NetworkleEntityCard extends PlatformElement {
                     hint=${this.t('entity_card.empty_pick_subtitle')}
                 ></platform-empty-state>
             `;
-        }
-
-        if (this.surface === 'page') {
-            return this._renderViewBodyPage(entity);
         }
 
         const nameValue = typeof entity.name === 'string' ? entity.name : '';
@@ -2227,71 +2094,7 @@ export class NetworkleEntityCard extends PlatformElement {
         `;
     }
 
-    _renderCreateBodyPage() {
-        if (this._step === 'type') {
-            return html`
-                <div class="scroll">${this._renderTypeStep()}</div>
-            `;
-        }
-        const type = this._selectedType();
-        if (!type) {
-            return html`<div class="scroll"><platform-empty-state icon="alert-triangle" title=${this.t('entity_modal.type_missing')}></platform-empty-state></div>`;
-        }
-        const form = this._createForm;
-        const draft = form.draft;
-        const typeIcon = typeof type.icon === 'string' && type.icon.length > 0 ? type.icon : 'folder';
-        return html`
-            <form class="scroll" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
-                <div class="edit-page-sheet">
-                    <div class="entity-card-layout-container ${this.compactStack ? 'entity-card-layout-container--force-stack' : ''}">
-                    <div class="edit-two-col">
-                        <aside class="edit-aside">
-                            <div class="edit-avatar-wrap">
-                                <platform-icon name=${typeIcon} size="140"></platform-icon>
-                            </div>
-                        </aside>
-                        <div class="edit-fields">
-                            <div class="edit-fields-heading-row">
-                                <h2 class="edit-fields-heading">${this.t('entity_card.object_data_section')}</h2>
-                            </div>
-                            ${this._renderEntityFiles()}
-                            <div class="edit-name-status-row">
-                                <platform-field
-                                    type="string"
-                                    mode="edit"
-                                    label=${this.t('entity_modal.label_name')}
-                                    placeholder=${this.t('entity_modal.name_placeholder')}
-                                    .value=${draft.name}
-                                    .error=${this._fieldError('name')}
-                                    @change=${this._onDraftNamePlatformChange}
-                                ></platform-field>
-                            </div>
-                            <platform-field
-                                type="text"
-                                mode="edit"
-                                label=${this.t('entity_modal.label_description')}
-                                placeholder=${this.t('entity_modal.description_placeholder')}
-                                .value=${draft.description}
-                                .error=${this._fieldError('description')}
-                                @change=${this._onDraftDescriptionPlatformChange}
-                            ></platform-field>
-                            ${this._renderTagsSection(true)}
-                            <div class="edit-attrs-block">
-                                <h3 class="edit-subheading">${this.t('entity_modal.label_attributes')}</h3>
-                                <div class="edit-attrs-grid">${this._renderAttributesSection()}</div>
-                            </div>
-                        </div>
-                    </div>
-                    </div>
-                </div>
-            </form>
-        `;
-    }
-
     _renderCreateBody() {
-        if (this.surface === 'page') {
-            return this._renderCreateBodyPage();
-        }
         if (this._step === 'type') {
             return html`<div class="scroll">${this._renderTypeStep()}</div>`;
         }
@@ -2300,6 +2103,7 @@ export class NetworkleEntityCard extends PlatformElement {
             return html`<div class="scroll"><platform-empty-state icon="alert-triangle" title=${this.t('entity_modal.type_missing')}></platform-empty-state></div>`;
         }
         const draft = this._createForm.draft;
+        if (this.surface === 'page') return this._renderPageForm(draft, null);
         const syntheticEntity = {
             entity_type: draft.entity_type,
             entity_subtype: '',
@@ -2325,52 +2129,43 @@ export class NetworkleEntityCard extends PlatformElement {
         `;
     }
 
-    _renderEditBodyPage(draft: Readonly<Record<string, unknown>>, showRelAtt: boolean): TemplateResult {
-        const entity = this._entityData;
-        if (entity === null) {
-            throw new Error('NetworkleEntityCard: entity not loaded');
-        }
+    private _renderPageForm(draft: Readonly<Record<string, unknown>>, entity: Record<string, unknown> | null): TemplateResult {
         const type = this._selectedType();
+        const attributes = this._renderAttributesSection();
         const typeIcon = type && typeof type.icon === 'string' && type.icon.length > 0 ? type.icon : 'folder';
         return html`
             <form class="scroll" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
-                ${this._renderSemanticIndexRibbon(entity)}
+                ${entity ? this._renderSemanticIndexRibbon(entity) : nothing}
                 <div class="edit-page-sheet">
-                    <div class="entity-card-layout-container ${this.compactStack ? 'entity-card-layout-container--force-stack' : ''}">
-                    <div class="edit-two-col">
-                        <aside class="edit-aside">
-                            <div class="edit-avatar-wrap">
-                                <platform-icon name=${typeIcon} size="140"></platform-icon>
-                            </div>
-                        </aside>
-                        <div class="edit-fields">
+                    <div class="entity-card-layout-container">
+                        <div class="edit-fields" @keydown=${this._onFormShortcut}>
                             <div class="edit-fields-heading-row">
-                                <h2 class="edit-fields-heading">${this.t('entity_card.object_data_section')}</h2>
+                                <span class="type-mark"><platform-icon name=${typeIcon} size="21"></platform-icon></span>
+                                <h2 class="edit-fields-heading">${entity ? this.t('entity_card.object_data_section') : type?.name}</h2>
+                                ${entity ? nothing : this._renderChangeType()}
                                 ${this._shouldShowAttachmentsChrome()
                                     ? html`<div class="edit-fields-heading-actions">${this._renderEntityAttachmentsHeader()}</div>`
                                     : nothing}
                             </div>
                             ${this._renderEntityFiles()}
                             <div class="edit-name-status-row">
-                                <div>
-                                    <platform-field
-                                        type="string"
-                                        mode="edit"
-                                        label=${this.t('entity_modal.label_name')}
-                                        placeholder=${this.t('entity_modal.name_placeholder')}
-                                        .value=${draft.name}
-                                        .error=${this._fieldError('name')}
-                                        @change=${this._onDraftNamePlatformChange}
-                                    ></platform-field>
-                                </div>
                                 <platform-field
+                                    type="string"
+                                    mode="edit"
+                                    label=${this.t('entity_modal.label_name')}
+                                    placeholder=${this.t('entity_modal.name_placeholder')}
+                                    .value=${draft.name}
+                                    .error=${this._fieldError('name')}
+                                    @change=${this._onDraftNamePlatformChange}
+                                ></platform-field>
+                                ${entity ? html`<platform-field
                                     type="enum"
                                     mode="edit"
                                     label=${this.t('entity_modal.label_status')}
                                     .value=${draft.status}
                                     .config=${this._entityStatusEnumConfig()}
                                     @change=${this._onStatusInput}
-                                ></platform-field>
+                                ></platform-field>` : nothing}
                             </div>
                             <platform-field
                                 type="text"
@@ -2382,11 +2177,11 @@ export class NetworkleEntityCard extends PlatformElement {
                                 @change=${this._onDraftDescriptionPlatformChange}
                             ></platform-field>
                             ${this._renderTagsSection(true)}
-                            <div class="edit-attrs-block">
+                            ${attributes === nothing ? nothing : html`<div class="edit-attrs-block">
                                 <h3 class="edit-subheading">${this.t('entity_modal.label_attributes')}</h3>
-                                <div class="edit-attrs-grid">${this._renderAttributesSection()}</div>
-                            </div>
-                            ${showRelAtt
+                                <div class="edit-attrs-grid">${attributes}</div>
+                            </div>`}
+                            ${entity && this.layoutVariant === 'full'
                                 ? html`
                                     <div class="edit-related-block section">
                                         ${this._renderRelationshipsSection()}
@@ -2394,7 +2189,6 @@ export class NetworkleEntityCard extends PlatformElement {
                                 `
                                 : nothing}
                         </div>
-                    </div>
                     </div>
                 </div>
             </form>
@@ -2408,7 +2202,7 @@ export class NetworkleEntityCard extends PlatformElement {
         const draft = this._editForm.draft;
         const showRelAtt = this.layoutVariant === 'full';
         if (this.surface === 'page') {
-            return this._renderEditBodyPage(draft, showRelAtt);
+            return this._renderPageForm(draft, this._entityData);
         }
         return html`
             <form class="scroll form-grid" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>

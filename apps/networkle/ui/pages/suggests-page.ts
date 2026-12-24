@@ -7,6 +7,7 @@
  *   - useResource('networkle/entities') — lazy-названия целевых сущностей.
  */
 
+import { NOTE_ROOT_ENTITY_TYPE_ID, recordRoute } from '../_helpers/entity-type-ids.js';
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -648,22 +649,17 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
         this._dismissOp.run({ namespace, suggest_id: requireSuggestId(suggest, 'NetworkleSuggestsPage._onDismiss') });
     }
 
-    _openEntity(entityId: unknown) {
-        if (typeof entityId !== 'string' || entityId.length === 0) {
-            throw new Error('NetworkleSuggestsPage._openEntity: entityId required');
-        }
-        this.navigate('entity', { itemId: entityId });
-    }
-
-    _renderTargetChip(entityId: string): TemplateResult {
+    _renderTargetChip(entityId: string, entityType?: string): TemplateResult {
+        const entity = this._entities.byId[entityId];
+        const route = recordRoute(entityType ?? (isPlainRecord(entity) ? entity.entity_type : undefined));
         return html`
             <button
                 type="button"
                 class="target-chip"
                 title=${entityId}
-                @click=${() => this._openEntity(entityId)}
+                @click=${() => this.navigate(route, { itemId: entityId })}
             >
-                <platform-icon name="box" size="12"></platform-icon>
+                <platform-icon name=${route === 'note' ? 'file-text' : 'box'} size="12"></platform-icon>
                 <span>${this._entityTitle(entityId)}</span>
             </button>
         `;
@@ -705,7 +701,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             <div class="details">
                 <div class="detail-row">
                     <div class="detail-label">${this.t('suggests_page.missed_note')}</div>
-                    <div class="targets">${this._renderTargetChip(payload.note_id)}</div>
+                    <div class="targets">${this._renderTargetChip(payload.note_id, NOTE_ROOT_ENTITY_TYPE_ID)}</div>
                 </div>
                 <div class="detail-row">
                     <div class="detail-label">${this.t('suggests_page.draft_version')}</div>

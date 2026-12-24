@@ -10,7 +10,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import AsyncGenerator
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -233,7 +233,7 @@ class Run:
             owner = f" · PID {self.stack_owners[-1]}" if self.stack_owners else ""
             parts.append(f"ждём стенд{owner} · {now - self.starts['stack-wait']:.0f}с")
         elif self.status.get("stack", "").startswith("FAILED"):
-            parts.append("стенд не поднялся · см. stack.log")
+            parts.append(f"стенд не поднялся · {self.status['stack']}")
         if self.gate_names:
             done = sum(name in self.durations for name in self.gate_names)
             if done < len(self.gate_names):
@@ -276,6 +276,10 @@ class Run:
                 print(f"{self.terminal.elapsed(now - self.started)}  {line}", flush=True)
 
     def result(self, name: str, status: str, *, checked: int | None = None) -> None:
+        if name == "stack" and status.startswith("FAILED") and (progress := self.progress.get(name)):
+            # Capture before cleanup removes the temporary per-stage receipts.
+            with suppress(OSError, ValueError):
+                status += f" · {progress.read()}"
         self.status[name] = status
         now = monotonic()
         if status == "RUNNING":
@@ -1084,7 +1088,7 @@ class Run:
         if self.status.get("stack-wait", "").startswith("BLOCKED"):
             print("pytest не запускался. Для ожидания стенда используйте make test WAIT_FOR_STACK=1")
         elif self.status.get("stack", "").startswith("FAILED"):
-            print(f"Стенд не поднялся · {self.root / 'stack.log'}")
+            print(f"Стенд не поднялся · {self.status['stack']}")
         if missing:
             print(f"Нет результатов для {len(missing)} этапов · список в summary.json")
         print(f"Отчёт {self.root / 'summary.json'}")

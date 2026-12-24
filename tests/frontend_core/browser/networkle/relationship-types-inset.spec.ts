@@ -3,12 +3,10 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { headerTitle, inset } from '../helpers/page-header.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
 import { relationshipTypesResource } from '../../../../apps/networkle/ui/events/resources/relationship-types.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -19,52 +17,17 @@ const SHOT = '/tmp/networkle-relationship-types-inset.png';
 const TITLE = 'Relationship types';
 const realRequest = platformWs.request;
 
-function seedNetworkle() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, networkle: networkleEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
-
-function headerTitle(hostSelector: string): HTMLElement | null {
-    const host = document.querySelector(hostSelector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) return null;
-    const header = hostSelector === '#ref-header'
-        ? host
-        : host.shadowRoot.querySelector('page-header');
-    if (!(header instanceof HTMLElement) || header.shadowRoot === null) return null;
-    const title = header.shadowRoot.querySelector('.title');
-    return title instanceof HTMLElement ? title : null;
-}
-
-function inset(title: HTMLElement, islandSelector: string): number {
-    const island = document.querySelector(islandSelector);
-    if (!(island instanceof HTMLElement)) throw new Error(`${islandSelector} required`);
-    return Math.round(title.getBoundingClientRect().left - island.getBoundingClientRect().left);
-}
-
 describe('networkle relationship types inset', function () {
     this.timeout(20_000);
 
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('networkle');
         platformWs.request = (opts) => {
             if (opts.type.endsWith('list_requested')) {
                 return Promise.resolve({ items: [], total: 0, limit: 200, offset: 0 });
             }
             return Promise.resolve({});
         };
-        bootstrapTestBus({ factories: [relationshipTypesResource] });
-        seedNetworkle();
+        await bootstrapLocalizedTestBus('networkle', { factories: [relationshipTypesResource] }, 'en');
         await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 800 });
         document.body.style.margin = '0';
@@ -87,7 +50,6 @@ describe('networkle relationship types inset', function () {
                 </platform-island>
             </div>
         `);
-        seedNetworkle();
         await waitUntil(
             () => headerTitle('#ref-header')?.textContent === TITLE
                 && headerTitle('networkle-relationship-types-page')?.textContent === TITLE

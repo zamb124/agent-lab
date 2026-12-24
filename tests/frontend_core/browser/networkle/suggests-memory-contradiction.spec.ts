@@ -9,6 +9,7 @@
  * открывает саму сущность. Человек сам решает — принять или отклонить.
  */
 
+import { expectRecordNavigation } from './record-navigation.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
@@ -815,6 +816,9 @@ describe('networkle suggests memory contradiction card', function () {
             seedNetworkle();
             return page.shadowRoot!.querySelector('.action-btn.resolve') instanceof HTMLButtonElement;
         }, 'apply draft button rendered', { timeout: 6000 });
+        const source = page.shadowRoot.querySelector('.target-chip');
+        if (!(source instanceof HTMLButtonElement)) throw new Error('source note required');
+        expectRecordNavigation(() => source.click(), 'note', 'note-meeting-1');
         const applyButton = page.shadowRoot!.querySelector('.action-btn.resolve');
         if (!(applyButton instanceof HTMLButtonElement)) throw new Error('apply draft button required');
         applyButton.click();

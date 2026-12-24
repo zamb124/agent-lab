@@ -1,5 +1,5 @@
 /**
- * graph-canvas — обёртка над `3d-force-graph` (window.ForceGraph3D, lazy npm-чанк).
+ * graph-canvas — обёртка над `3d-force-graph` (3D, lazy npm-чанк).
  *
  * Презентационный компонент: всё состояние графа приходит через properties,
  * взаимодействие наружу — DOM-события `node-click`, `node-dblclick`,
@@ -15,6 +15,9 @@ import {
     createGraphLinkLabelPlane,
     createGraphNodeLabelSprite,
     createGraphTextSprite,
+    createGraph3D,
+    graphThree,
+    loadGraph3D,
     maxIncidentWeightOrOne,
     positionGraphLinkLabelMesh,
     finiteOrZero,
@@ -26,11 +29,11 @@ import type {
     PropertyValues,
     TemplateResult,
 } from 'lit';
-import type {
-} from '@platform/lib/base/use-resource.js';
+import type { ForceGraph3DInstance } from '3d-force-graph';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 
-import { cssVar } from '@platform/lib/utils/css-var.js';
+import { graphColors } from './graph-colors.js';
+
 const GRAPH_PRESETS = {
     dense: { charge: -60, linkWidth: 0.8, nodeRelSize: 5 },
     readable: { charge: -120, linkWidth: 1.5, nodeRelSize: 6 },
@@ -39,55 +42,6 @@ const GRAPH_PRESETS = {
 const GRAPH_WORLD_RADIUS = 220;
 const MIN_CAMERA_DISTANCE = 760;
 const ADAPTIVE_LABEL_DISTANCE = 900;
-
-interface ForceGraphApi {
-    backgroundColor(color: string): this;
-    cooldownTicks(count: number): this;
-    warmupTicks(count: number): this;
-    showNavInfo(show: boolean): this;
-    nodeLabel(readLabel: () => string): this;
-    nodeVal(readValue: (node: Record<string, unknown>) => number): this;
-    linkLabel(readLabel: () => string): this;
-    nodeThreeObject(): (node: Record<string, unknown>) => unknown;
-    nodeThreeObject(build: (node: Record<string, unknown>) => unknown): this;
-    nodeThreeObjectExtend(extend: boolean): this;
-    linkColor(readColor: (link: Record<string, unknown>) => string): this;
-    linkWidth(readWidth: (link: Record<string, unknown>) => number): this;
-    linkOpacity(readOpacity: (link: Record<string, unknown>) => number): this;
-    linkThreeObjectExtend(extend: boolean): this;
-    linkThreeObject(): (link: Record<string, unknown>) => unknown;
-    linkThreeObject(build: (link: Record<string, unknown>) => unknown): this;
-    linkPositionUpdate(update: (
-        mesh: { visible: boolean },
-        coords: { start: unknown; end: unknown },
-        link: Record<string, unknown>,
-    ) => boolean): this;
-    linkDirectionalArrowLength(readLength: (link: Record<string, unknown>) => number): this;
-    linkDirectionalArrowRelPos(position: number): this;
-    linkDirectionalArrowColor(readColor: (link: Record<string, unknown>) => string | null): this;
-    linkDirectionalParticles(readCount: (link: Record<string, unknown>) => number): this;
-    linkDirectionalParticleWidth(readWidth: (link: Record<string, unknown>) => number): this;
-    linkDirectionalParticleSpeed(speed: number): this;
-    enableNodeDrag(enabled: boolean): this;
-    onNodeClick(handle: (node: Record<string, unknown>, event: unknown) => void): this;
-    onNodeHover(handle: (node: Record<string, unknown> | null) => void): this;
-    onLinkClick(handle: (link: Record<string, unknown>) => void): this;
-    onNodeDragEnd(handle: (node: Record<string, unknown>) => void): this;
-    onEngineStop(handle: () => void): this;
-    d3VelocityDecay(value: number): this;
-    d3Force(name: string, force?: unknown): { strength(value: number): unknown };
-    nodeRelSize(size: number): this;
-    width(px: number): this;
-    height(px: number): this;
-    zoomToFit(durationMs: number, paddingPx: number): this;
-    graphData(data?: unknown): { nodes?: Record<string, unknown>[] };
-    cameraPosition(
-        position?: { x: number; y: number; z: number },
-        lookAt?: { x: number; y: number; z: number },
-        durationMs?: number,
-    ): { x: number; y: number; z: number };
-    _destructor(): void;
-}
 
 function graphNumber(value: unknown, fallback: number): number {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -157,7 +111,7 @@ export class NetworkleGraphCanvas extends PlatformElement {
 
     private _themeSelect: SelectController<string | undefined> | null = null;
     private _lastAppliedTheme: string | null = null;
-    private _graphInstance: ForceGraphApi | null;
+    private _graphInstance: ForceGraph3DInstance | null;
     private _graphContainerEl: HTMLElement | null;
     private _resizeObserver: ResizeObserver | null;
     private _autoFitPending: boolean;
@@ -176,7 +130,7 @@ export class NetworkleGraphCanvas extends PlatformElement {
         this.selectedEdgeId = '';
         this.pathSourceId = '';
         this.pathTargetId = '';
-        this.nodeColorFn = () => cssVar('--accent-tertiary', '#8b5cf6');
+        this.nodeColorFn = () => graphColors.node;
         this.edgeDirectedFn = () => true;
         this.relationshipTypeColors = new Map();
         this.incidentWeightSubtitleFn = null;
@@ -195,7 +149,8 @@ export class NetworkleGraphCanvas extends PlatformElement {
     }
 
     override firstUpdated(changed: PropertyValues<this>): void {
-        void this._ensureGraphVendor().then(() => {
+        void loadGraph3D().then(() => {
+            if (!this.isConnected) return;
             this._initGraph();
             this._syncGraph();
         });
@@ -358,17 +313,12 @@ export class NetworkleGraphCanvas extends PlatformElement {
     }
 
     _initGraph() {
-        const factory = window.ForceGraph3D;
-        if (typeof factory !== 'function') {
-            throw new Error('ForceGraph3D is not available in window');
-        }
         const container = this.renderRoot?.querySelector('#graph-canvas');
         if (!(container instanceof HTMLElement)) {
             throw new Error('Graph canvas container is not available');
         }
         this._graphContainerEl = container;
-        const graph = factory()(container)
-            .backgroundColor('rgba(0,0,0,0)')
+        const graph = createGraph3D(container)
             .cooldownTicks(120)
             .warmupTicks(80)
             .showNavInfo(false)
@@ -376,20 +326,17 @@ export class NetworkleGraphCanvas extends PlatformElement {
             .nodeVal((node: Record<string, unknown>) => Math.cbrt(graphNumber(node.size, 1)))
             .linkLabel(() => '')
             .nodeThreeObject((node: Record<string, unknown>) => {
-                if (!window.THREE) {
-                    return null;
-                }
-                const THREE = window.THREE;
+                const THREE = graphThree();
                 const nodeRelSize = GRAPH_PRESETS[this.graphPreset as keyof typeof GRAPH_PRESETS].nodeRelSize;
                 const baseRadius = Math.cbrt(graphNumber(node.size, 1)) * nodeRelSize * 0.5;
                 const isSelected = typeof node.id === 'string' && node.id.length > 0 && node.id === this.selectedNodeId;
                 const selectionScale = isSelected ? 1.2 : 1;
                 const radius = baseRadius * selectionScale;
                 const geometry = new THREE.SphereGeometry(radius, 32, 24);
-                const baseColor = node.color || cssVar('--accent-tertiary', '#8b5cf6');
+                const baseColor = graphText(node.color) || graphColors.node;
                 const material = new THREE.MeshStandardMaterial({
                     color: baseColor,
-                    emissive: isSelected ? 0x3d8cff : 0x000000,
+                    emissive: graphColors.selected,
                     emissiveIntensity: isSelected ? 0.65 : 0,
                     roughness: isSelected ? 0.42 : 0.75,
                     metalness: isSelected ? 0.12 : 0.05,
@@ -400,7 +347,7 @@ export class NetworkleGraphCanvas extends PlatformElement {
                 if (isSelected) {
                     const ringGeom = new THREE.TorusGeometry(radius * 1.08, Math.max(0.35, radius * 0.07), 10, 48);
                     const ringMat = new THREE.MeshBasicMaterial({
-                        color: 0x6eb6ff,
+                        color: graphColors.selected,
                         transparent: true,
                         opacity: 0.92,
                     });
@@ -408,8 +355,8 @@ export class NetworkleGraphCanvas extends PlatformElement {
                     ring.rotation.x = Math.PI / 2;
                     group.add(ring);
                 }
-                const labelColor = cssVar('--text-primary', '#f0f4ff');
-                const subtitleColor = cssVar('--text-secondary', '#d4dae8');
+                const labelColor = graphColors.title;
+                const subtitleColor = graphColors.subtitle;
                 const weightSum = typeof node.incident_weight_sum === 'number' && Number.isFinite(node.incident_weight_sum)
                     ? node.incident_weight_sum
                     : 0;
@@ -428,7 +375,7 @@ export class NetworkleGraphCanvas extends PlatformElement {
                         maxTitleLength: 28,
                         maxSubtitleLength: 32,
                     })
-                    : this._createTextSprite(firstGraphText([node.name, node.id]), labelColor, 24);
+                    : createGraphTextSprite(firstGraphText([node.name, node.id]), labelColor, 24, 28);
                 if (sprite) {
                     sprite.visible = this._shouldShowNodeLabel(node);
                     sprite.position.set(0, radius + 3, 0);
@@ -438,13 +385,12 @@ export class NetworkleGraphCanvas extends PlatformElement {
             })
             .nodeThreeObjectExtend(false)
             .linkColor((link: Record<string, unknown>) => {
-                if (link.path_kind === 'directed') return cssVar('--success', '#10b981');
-                if (link.path_kind === 'undirected') return cssVar('--warning', '#f59e0b');
-                if (link.path_kind === 'both') return cssVar('--success', '#10b981');
-                if (link.highlighted) return '#ff6b6b';
+                if (link.path_kind === 'directed' || link.path_kind === 'both') return graphColors.directed;
+                if (link.path_kind === 'undirected') return graphColors.undirected;
+                if (link.highlighted) return graphColors.highlighted;
                 const typeColor = this.relationshipTypeColors.get(graphText(link.relation_type));
                 if (typeColor) return typeColor;
-                return cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)');
+                return graphColors.muted;
             })
             .linkWidth((link: Record<string, unknown>) => {
                 if (link.path_kind === 'directed' || link.path_kind === 'undirected' || link.path_kind === 'both') {
@@ -458,27 +404,18 @@ export class NetworkleGraphCanvas extends PlatformElement {
                 }
                 return weightWidth;
             })
-            .linkOpacity((link: Record<string, unknown>) => {
-                if (link.path_kind === 'directed' || link.path_kind === 'undirected' || link.path_kind === 'both') {
-                    return 0.95;
-                }
-                if (link.highlighted || link.id === this.selectedEdgeId) return 0.95;
-                if (this._isLinkNearSelectedNode(link)) return 0.75;
-                return 0.45;
-            })
             .linkThreeObjectExtend(true)
             .linkThreeObject((link: Record<string, unknown>) => {
-                const linkLabelColor = cssVar('--text-secondary', '#d4dae8');
+                const linkLabelColor = graphColors.subtitle;
                 const typeKey = typeof link.relation_type === 'string' && link.relation_type.trim().length > 0
                     ? link.relation_type.trim()
                     : 'related';
                 const human = this._resolveLinkRelationshipLabel(typeKey);
                 const mesh = createGraphLinkLabelPlane(human, linkLabelColor, 17, 30);
-                if (!mesh) return null;
                 mesh.visible = this._shouldShowLinkLabel(link);
                 return mesh;
             })
-            .linkPositionUpdate((mesh: { visible: boolean }, { start, end }: { start: unknown; end: unknown }, link: Record<string, unknown>) => {
+            .linkPositionUpdate((mesh, { start, end }: { start: unknown; end: unknown }, link: Record<string, unknown>) => {
                 if (!isVec3(start) || !isVec3(end)) return false;
                 mesh.visible = this._shouldShowLinkLabel(link);
                 if (!mesh.visible) return true;
@@ -492,11 +429,10 @@ export class NetworkleGraphCanvas extends PlatformElement {
             })
             .linkDirectionalArrowRelPos(0.88)
             .linkDirectionalArrowColor((link: Record<string, unknown>) => {
-                if (link.path_kind === 'directed') return cssVar('--success', '#10b981');
-                if (link.path_kind === 'both') return cssVar('--success', '#10b981');
+                if (link.path_kind === 'directed' || link.path_kind === 'both') return graphColors.directed;
                 const typeColor = this.relationshipTypeColors.get(graphText(link.relation_type));
                 if (typeColor) return typeColor;
-                return null;
+                return graphColors.muted;
             })
             .linkDirectionalParticles((link: Record<string, unknown>) => {
                 if (link.highlighted) return 4;
@@ -507,7 +443,7 @@ export class NetworkleGraphCanvas extends PlatformElement {
             .linkDirectionalParticleSpeed(0.006)
             .enableNodeDrag(true)
             .onNodeClick((node: Record<string, unknown>, event: unknown) => this._onCanvasNodeClick(node, event))
-            .onNodeHover((node: Record<string, unknown>) => {
+            .onNodeHover((node) => {
                 this._hoveredNodeId = node ? firstGraphText([node.id]) : '';
             })
             .onLinkClick((link: Record<string, unknown>) => {
@@ -532,7 +468,7 @@ export class NetworkleGraphCanvas extends PlatformElement {
                     this._fitGraphToViewport(300, 90);
                 }
             });
-        graph.d3Force('charge').strength(GRAPH_PRESETS[this.graphPreset as keyof typeof GRAPH_PRESETS].charge);
+        this._setCharge(graph);
         graph.d3VelocityDecay(0.5);
         graph.d3Force('box', this._createBoundingForce(GRAPH_WORLD_RADIUS));
         graph.nodeRelSize(GRAPH_PRESETS[this.graphPreset as keyof typeof GRAPH_PRESETS].nodeRelSize);
@@ -551,6 +487,13 @@ export class NetworkleGraphCanvas extends PlatformElement {
         if (widthPx <= 0 || heightPx <= 0) return;
         this._graphInstance.width(widthPx);
         this._graphInstance.height(heightPx);
+    }
+
+    private _setCharge(graph: ForceGraph3DInstance): void {
+        const force = graph.d3Force('charge');
+        if (force && typeof force.strength === 'function') {
+            force.strength(GRAPH_PRESETS[this.graphPreset as keyof typeof GRAPH_PRESETS].charge);
+        }
     }
 
     _createBoundingForce(worldRadius: number): (alpha: number) => void {
@@ -632,7 +575,7 @@ export class NetworkleGraphCanvas extends PlatformElement {
             this._autoFitPending = false;
         }
         this._graphInstance.graphData(graphData);
-        this._graphInstance.d3Force('charge').strength(GRAPH_PRESETS[this.graphPreset as keyof typeof GRAPH_PRESETS].charge);
+        this._setCharge(this._graphInstance);
         this._graphInstance.nodeRelSize(GRAPH_PRESETS[this.graphPreset as keyof typeof GRAPH_PRESETS].nodeRelSize);
         if (graphData.nodes.length === 0) return;
         if (graphData.nodes.length === 1) {
@@ -640,19 +583,6 @@ export class NetworkleGraphCanvas extends PlatformElement {
             return;
         }
         this._autoFitPending = true;
-    }
-
-    /**
-     * Ленивая загрузка three.js и 3d-force-graph из npm-чанков: тот же
-     * инстанс `three` внутри ForceGraph3D — один shared-чанк в сборке.
-     */
-    async _ensureGraphVendor(): Promise<void> {
-        if (typeof window.ForceGraph3D === 'function' && window.THREE) {
-            return;
-        }
-        const [three, fg] = await Promise.all([import('three'), import('3d-force-graph')]);
-        window.THREE = three;
-        window.ForceGraph3D = fg.default;
     }
 
     _onCanvasNodeClick(node: Record<string, unknown>, event: unknown): void {
@@ -726,9 +656,6 @@ export class NetworkleGraphCanvas extends PlatformElement {
         return sourceId === this.selectedNodeId || targetId === this.selectedNodeId;
     }
 
-    _createTextSprite(text: string, color = '#f2f5ff', fontSize = 22, maxLength = 28) {
-        return createGraphTextSprite(text, color, fontSize, maxLength);
-    }
 }
 
 customElements.define('networkle-graph-canvas', NetworkleGraphCanvas);

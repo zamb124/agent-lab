@@ -7,6 +7,7 @@
  * evidence — явное «недостаточно данных», не выдуманный ответ.
  */
 
+import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -211,9 +212,9 @@ export class NetworkleReflectAsk extends PlatformElement {
         this.requestUpdate();
     }
 
-    private _onCitation(entityId: string) {
+    private _onCitation(entityId: string, entityType: string) {
         if (entityId.length === 0) return;
-        this.navigate('entity', { itemId: entityId });
+        this.navigate(recordRoute(entityType), { itemId: entityId });
     }
 
     private _renderResult(): TemplateResult | typeof nothing {
@@ -258,7 +259,7 @@ export class NetworkleReflectAsk extends PlatformElement {
                                     type="button"
                                     class="surface-action ask-citation"
                                     title=${citation.quote}
-                                    @click=${() => this._onCitation(citation.entity_id)}
+                                    @click=${() => this._onCitation(citation.entity_id, citation.entity_type)}
                                 >
                                     <span class="ask-citation-name">${citation.entity_name}</span>
                                     <span class="ask-citation-quote">${citation.quote}</span>

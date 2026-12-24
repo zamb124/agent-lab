@@ -20,13 +20,13 @@ Enter «короткие отчёты» (short reports). A card titled ‘How to
 
 ## Step 3. Try different wording
 
-Try «как Иван любит отчёты» (how Ivan likes reports). Here the same note appears. Check the customer’s name and the text, especially when several results look similar.
+Try «как Иван любит отчёты» (how Ivan likes reports). Check the customer’s name and the text. Press Enter in the search field to open the first note. Use the arrow keys to select a different result.
 
 ![Try different wording](memory-recall--03-memory-search-semantic.png)
 
 ## Step 4. When there are no matches
 
-A search for ‘Martian negotiations’ returns no records. A typo can also lead to an empty list. Check the bank, shorten the query or try the customer’s surname.
+A search for ‘Martian negotiations’ returns no records. Check the spelling or shorten the query. If you have no draft, choose “Use search as note title” to start a new note with the query as its title.
 
 ![When there are no matches](memory-recall--04-memory-search-honest-empty.png)
 

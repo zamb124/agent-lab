@@ -73,6 +73,11 @@ async def test_networkle_daily_notes(
     _ = await page.goto(f"{networkle_ui.origin}/networkle/notes", wait_until="domcontentloaded")
     notes_page = page.locator("networkle-daily-notes-page")
     await expect(notes_page).to_be_visible(timeout=60_000)
+    await expect(notes_page.locator(".summary-panel")).to_be_visible(timeout=30_000)
+    await expect(notes_page.locator(".cards-scroll")).to_have_attribute(
+        "aria-busy", "false", timeout=30_000
+    )
+    await expect(notes_page.locator('platform-empty-state[icon="warning"]')).to_have_count(0)
     await scenario.step(
         "Откройте ежедневник",
         page,

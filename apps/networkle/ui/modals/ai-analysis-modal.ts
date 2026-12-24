@@ -822,8 +822,8 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
         });
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         const ent = this._entity();
         const rawNs = ent && typeof ent.namespace === 'string' ? ent.namespace.trim() : '';
         if (rawNs.length === 0) {

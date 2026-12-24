@@ -5,12 +5,29 @@
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 import { cssVar } from '@platform/lib/utils/css-var.js';
-// THREE.js грузится lazy-чанком на window (общий инстанс с 3d-force-graph); any-фасад.
-declare global {
-    interface Window {
-        THREE?: any;
-        ForceGraph3D?: any;
-    }
+import { graphColors } from './graph-colors.js';
+
+import type { Object3D } from 'three';
+import type { ForceGraph3DInstance, LinkObject, NodeObject } from '3d-force-graph';
+
+let three: typeof import('three');
+// The vendor exports the default node shape even though graphData accepts custom rows.
+type GraphConstructor = new <N extends NodeObject, L extends LinkObject<N>>(container: HTMLElement) => ForceGraph3DInstance<N, L>;
+let Graph: GraphConstructor;
+
+export async function loadGraph3D(): Promise<void> {
+    const [library, graph] = await Promise.all([import('three'), import('3d-force-graph')]);
+    three = library;
+    Graph = graph.default as GraphConstructor;
+}
+
+export function createGraph3D<N extends NodeObject = NodeObject, L extends LinkObject<N> = LinkObject<N>>(container: HTMLElement) {
+    // The WebGL adapter parses an explicit alpha channel and rejects CSS 'transparent'.
+    return new Graph<N, L>(container).backgroundColor('rgba(0,0,0,0)').linkOpacity(0.75);
+}
+
+export function graphThree() {
+    return three;
 }
 
 export function finiteOrZero(value: unknown): number {
@@ -64,10 +81,6 @@ export const GRAPH_NODE_BASE_RADIUS_ROOT = 1.5;
 export const GRAPH_NODE_BASE_RADIUS_LEVEL = 1.0;
 export const GRAPH_NODE_WEIGHT_BONUS_MAX = 2.5;
 
-// Алиасы для обратной совместимости с импортами, если есть
-export const GRAPH_NODE_SIZE_BASE_ROOT = GRAPH_NODE_BASE_RADIUS_ROOT;
-export const GRAPH_NODE_SIZE_BASE_LEVEL = GRAPH_NODE_BASE_RADIUS_LEVEL;
-
 /**
  * Сумма весов инцидентных рёбер по id узла для текущего среза графа.
  * Петля (source === target) учитывает вес один раз.
@@ -115,8 +128,8 @@ export function computeGraphNodeDisplaySize(level: number, totalWeight: number, 
     return r * r * r;
 }
 
-export function createGraphTextSprite(text: unknown, color: string, fontSize = 16, maxLength = 20): any {
-    if (!window.THREE || typeof window.THREE.CanvasTexture !== 'function' || typeof window.THREE.Sprite !== 'function') {
+export function createGraphTextSprite(text: unknown, color: string, fontSize = 16, maxLength = 20) {
+    if (!three || typeof three.CanvasTexture !== 'function' || typeof three.Sprite !== 'function') {
         throw new Error('THREE.js is not available for text sprite rendering');
     }
     const baseText = typeof text === 'string' && text.trim().length > 0 ? text.trim() : 'entity';
@@ -139,15 +152,15 @@ export function createGraphTextSprite(text: unknown, color: string, fontSize = 1
     context.strokeStyle = context.shadowColor;
     context.strokeText(labelText, 8, canvas.height / 2);
     context.fillText(labelText, 8, canvas.height / 2);
-    const texture = new window.THREE.CanvasTexture(canvas);
+    const texture = new three.CanvasTexture(canvas);
     texture.needsUpdate = true;
-    const material = new window.THREE.SpriteMaterial({
+    const material = new three.SpriteMaterial({
         map: texture,
         transparent: true,
         depthTest: false,
         depthWrite: false,
     });
-    const sprite = new window.THREE.Sprite(material);
+    const sprite = new three.Sprite(material);
     const scale = fontSize >= 20 ? 0.07 : 0.06;
     sprite.scale.set(canvas.width * scale, canvas.height * scale, 1);
     sprite.renderOrder = 999;
@@ -157,8 +170,8 @@ export function createGraphTextSprite(text: unknown, color: string, fontSize = 1
 /**
  * Плоскость с текстом вдоль ребра: локальный X — направление подписи, нормаль к камере в {@link positionGraphLinkLabelMesh}.
  */
-export function createGraphLinkLabelPlane(text: unknown, color: string, fontSize = 13, maxLength = 22): any {
-    const THREE = window.THREE;
+export function createGraphLinkLabelPlane(text: unknown, color: string, fontSize = 13, maxLength = 22) {
+    const THREE = three;
     if (!THREE || typeof THREE.CanvasTexture !== 'function' || typeof THREE.PlaneGeometry !== 'function') {
         throw new Error('THREE.js is not available for link label rendering');
     }
@@ -210,8 +223,8 @@ export function createGraphLinkLabelPlane(text: unknown, color: string, fontSize
  * @param {{ x: number, y: number, z: number }} end
  * @param {{ x: number, y: number, z: number } | null | undefined} cameraPosition
  */
-export function positionGraphLinkLabelMesh(mesh: any, start: { x: number; y: number; z: number }, end: { x: number; y: number; z: number }, cameraPosition: { x: number; y: number; z: number } | null | undefined): boolean {
-    const THREE = window.THREE;
+export function positionGraphLinkLabelMesh(mesh: Object3D, start: { x: number; y: number; z: number }, end: { x: number; y: number; z: number }, cameraPosition: { x: number; y: number; z: number } | null | undefined): boolean {
+    const THREE = three;
     if (!mesh || !THREE || !start || !end) {
         return false;
     }
@@ -252,7 +265,7 @@ export function positionGraphLinkLabelMesh(mesh: any, start: { x: number; y: num
 /**
  * Подпись узла: основная строка + опциональная вторая (например суммарный вес связей).
  */
-export function createGraphNodeLabelSprite(options: GraphNodeSpriteOptions): any {
+export function createGraphNodeLabelSprite(options: GraphNodeSpriteOptions) {
     const {
         title,
         subtitle,
@@ -265,9 +278,9 @@ export function createGraphNodeLabelSprite(options: GraphNodeSpriteOptions): any
     } = options;
     const sub = typeof subtitle === 'string' && subtitle.trim().length > 0 ? subtitle.trim() : '';
     if (!sub) {
-        return createGraphTextSprite(title, typeof titleColor === 'string' ? titleColor : cssVar('--text-primary', '#f0f4ff'), titleFontSize, maxTitleLength);
+        return createGraphTextSprite(title, typeof titleColor === 'string' ? titleColor : graphColors.title, titleFontSize, maxTitleLength);
     }
-    if (!window.THREE || typeof window.THREE.CanvasTexture !== 'function' || typeof window.THREE.Sprite !== 'function') {
+    if (!three || typeof three.CanvasTexture !== 'function' || typeof three.Sprite !== 'function') {
         throw new Error('THREE.js is not available for text sprite rendering');
     }
     const baseTitle = typeof title === 'string' && title.trim().length > 0 ? title.trim() : 'entity';
@@ -297,7 +310,7 @@ export function createGraphNodeLabelSprite(options: GraphNodeSpriteOptions): any
     context.shadowBlur = 6;
 
     context.font = `700 ${titleFontSize}px Inter, sans-serif`;
-    context.fillStyle = typeof titleColor === 'string' ? titleColor : cssVar('--text-primary', '#f0f4ff');
+    context.fillStyle = typeof titleColor === 'string' ? titleColor : graphColors.title;
     context.lineWidth = 4;
     context.strokeStyle = strokeCol;
     const y1 = padY;
@@ -306,7 +319,7 @@ export function createGraphNodeLabelSprite(options: GraphNodeSpriteOptions): any
 
     const subCol = typeof subtitleColor === 'string' && subtitleColor.trim().length > 0
         ? subtitleColor.trim()
-        : (typeof titleColor === 'string' ? titleColor : cssVar('--text-primary', '#f0f4ff'));
+        : (typeof titleColor === 'string' ? titleColor : graphColors.title);
     context.font = `600 ${subtitleFontSize}px Inter, sans-serif`;
     context.fillStyle = subCol;
     context.lineWidth = 3;
@@ -314,15 +327,15 @@ export function createGraphNodeLabelSprite(options: GraphNodeSpriteOptions): any
     context.strokeText(line2, padX, y2);
     context.fillText(line2, padX, y2);
 
-    const texture = new window.THREE.CanvasTexture(canvas);
+    const texture = new three.CanvasTexture(canvas);
     texture.needsUpdate = true;
-    const material = new window.THREE.SpriteMaterial({
+    const material = new three.SpriteMaterial({
         map: texture,
         transparent: true,
         depthTest: false,
         depthWrite: false,
     });
-    const sprite = new window.THREE.Sprite(material);
+    const sprite = new three.Sprite(material);
     const scale = titleFontSize >= 20 ? 0.07 : 0.06;
     sprite.scale.set(canvas.width * scale, canvas.height * scale, 1);
     sprite.renderOrder = 999;
@@ -332,19 +345,19 @@ export function createGraphNodeLabelSprite(options: GraphNodeSpriteOptions): any
 /**
  * Матовая сфера + подпись, как на основном graph-canvas.
  */
-export function createMatteSphereNodeGroup(node: MatteSphereNodeLike, options: MatteSphereOptions): any {
-    const THREE = window.THREE;
+export function createMatteSphereNodeGroup(node: MatteSphereNodeLike, options: MatteSphereOptions) {
+    const THREE = three;
     if (!THREE) {
         throw new Error('THREE.js is not available');
     }
     const nodeRelSize = typeof options.nodeRelSize === 'number' ? options.nodeRelSize : 4;
-    const labelColor = typeof options.labelColor === 'string' ? options.labelColor : cssVar('--text-primary', '#f0f4ff');
+    const labelColor = typeof options.labelColor === 'string' ? options.labelColor : graphColors.title;
     const labelFontSize = typeof options.labelFontSize === 'number' ? options.labelFontSize : 16;
     const subtitleColor = typeof options.subtitleColor === 'string' ? options.subtitleColor : labelColor;
     const radius = Math.cbrt(node.size || 1) * nodeRelSize * 0.5;
     const geometry = new THREE.SphereGeometry(radius, 32, 24);
     const material = new THREE.MeshStandardMaterial({
-        color: node.color || cssVar('--accent-tertiary', '#8b5cf6'),
+        color: typeof node.color === 'string' && node.color || graphColors.node,
         roughness: 0.75,
         metalness: 0.05,
     });

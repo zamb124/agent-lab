@@ -15,19 +15,23 @@ import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/ren
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import { getPlatformBus } from '@platform/lib/events/index.js';
+import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { expectRecordNavigation } from './record-navigation.js';
 import { notebookViewports, seedNetworkle } from './notebook-fixture.js';
 import {
     noteLatestRangeOp,
+    noteMarkdownFormatOp,
     noteAnalyzeStartOp,
     entityCardsBulkOp,
     notesListResource,
 } from '../../../../apps/networkle/ui/events/resources/notes.resource.js';
 import {
     entitiesResource,
+    entityCardOp,
     entityUpdateOp,
     entitySearchOp,
 } from '../../../../apps/networkle/ui/events/resources/entities.resource.js';
@@ -46,13 +50,15 @@ import {
 } from '../../../../apps/networkle/ui/events/resources/tasks.resource.js';
 import { entityTypesResource } from '../../../../apps/networkle/ui/events/resources/entity-types.resource.js';
 import { dailyNotesUiSlice } from '../../../../apps/networkle/ui/events/resources/daily-notes-ui.resource.js';
+import { relationshipTypesResource } from '../../../../apps/networkle/ui/events/resources/relationship-types.resource.js';
 import { relationshipsResource } from '../../../../apps/networkle/ui/events/resources/relationships.resource.js';
+import { draftId, noteAuthor, readNoteDraft, writeNoteDraft } from '../../../../apps/networkle/ui/_helpers/note-draft.js';
 import { noteComposeSlice } from '../../../../apps/networkle/ui/events/resources/note-compose.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/networkle/ui/pages/daily-notes-page.js';
-import '../../../../apps/networkle/ui/components/note-card-view.js';
-import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
+import '../../../../apps/networkle/ui/pages/note-page.js';
+import { ensureTokensLoaded, qs, settleAnimations, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/networkle-daily-notes-analyze-memory.png';
 const realRequest = platformWs.request;
@@ -98,6 +104,9 @@ describe('networkle daily notes analyze entry point', function () {
         // лежат в том же графе NetWorkle, лента ходит REST-зеркалом той же команды
         window.fetch = (input, init) => {
             const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+            if (new URL(url, location.href).pathname === '/api/team/members') {
+                return Promise.resolve(jsonResponse({ items: [] }));
+            }
             if (url.includes('/networkle/api/v1/entities/query')) {
                 if (typeof init?.body !== 'string') throw new Error('notes query must send JSON');
                 const request: unknown = JSON.parse(init.body);
@@ -176,6 +185,9 @@ describe('networkle daily notes analyze entry point', function () {
         bootstrapTestBus({
             factories: [
                 noteLatestRangeOp,
+                noteMarkdownFormatOp,
+                entityCardOp,
+                relationshipTypesResource,
                 noteAnalyzeStartOp,
                 entityCardsBulkOp,
                 dailySummaryOp,
@@ -213,6 +225,157 @@ describe('networkle daily notes analyze entry point', function () {
         fixtureCleanup();
     });
 
+    async function journalSearch(width = 1440) {
+        await setViewport({ width, height: 900 });
+        const page = await fixture<HTMLElement>(html`
+            <networkle-daily-notes-page style="display:block;height:100dvh;padding:var(--space-3);box-sizing:border-box"></networkle-daily-notes-page>
+        `);
+        const root = shadow(page);
+        await waitUntil(() => Boolean(root.querySelector('.note-open')), 'journal ready');
+        const field = qs<HTMLElement>(root, '.search-box');
+        field.focus();
+        const type = (value: string) => field.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+        const enter = () => field.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true, composed: true,
+        }));
+        return { root, type, enter };
+    }
+
+    it('keeps the profile and graph card, merging only a verified author match', async () => {
+        journalRows = [{ ...NOTE, user_id: 'u-test', name: 'Paper samples', description: 'Report on the new paper stock.' }];
+        const request = platformWs.request;
+        const member = { name: 'Test User', entity_type: 'member', entity_id: 'member-1', attributes: { platform_user_id: 'u-test' } };
+        platformWs.request = opts => {
+            if (opts.type !== 'networkle/entities/cards_bulk_requested') return request(opts);
+            return Promise.resolve({
+                [NOTE.entity_id]: { related_entities: [
+                    member, { ...member, entity_id: 'member-2', attributes: { platform_user_id: 'someone-else' } },
+                ] },
+            });
+        };
+        const { root } = await journalSearch(390);
+        await waitUntil(() => Boolean(root.querySelector('.note-author platform-button')));
+        expect(qs(root, '.note-author platform-user-chip').getAttribute('user-id')).to.equal('u-test');
+        expect(root.querySelectorAll('.entity-link')).to.have.length(1);
+        expect(qs(root, '.entity-link').textContent?.trim()).to.equal('Test User');
+        const card = qs<HTMLElement>(root, '.note-author platform-button');
+        expect(card.getAttribute('aria-label')).to.equal(`${networkleEn.daily_notes_page.summary_entity_open} · Test User`);
+        expectRecordNavigation(() => card.click(), 'entity', 'member-1');
+        expectRecordNavigation(() => qs(root, '.entity-link').click(), 'entity', 'member-2');
+    });
+
+    it('opens the first ranked match on Enter without refetching', async () => {
+        const { root, type, enter } = await journalSearch();
+        type('sketch');
+        await waitUntil(() => Boolean(root.querySelector('[data-note-id="sketch-1"]')));
+        const count = feedBodies.length;
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-search-enter-1440.png', x: 0, y: 0, width: 1440, height: 900,
+        });
+        expectRecordNavigation(enter, 'note', 'sketch-1');
+        expect(feedBodies.length).to.equal(count);
+    });
+
+    for (const action of ['open', 'change', 'blur']) {
+        it(`Enter during typing only opens a still relevant search result (${action})`, async () => {
+            const { root, type, enter } = await journalSearch();
+            const routes: unknown[] = [];
+            const stop = getPlatformBus().subscribeType(CoreEvents.ROUTER_NAVIGATE_REQUESTED, e => routes.push(e.payload));
+            try {
+                type('sketch');
+                enter();
+                if (action === 'change') type('other');
+                if (action === 'blur') qs<HTMLElement>(root, '.cta-btn').focus();
+                await waitUntil(() => Boolean(root.querySelector('[data-note-id="sketch-1"]')), 'fresh result');
+                expect(feedBodies.filter(body => body.query === 'sketch')).to.have.length(1);
+                if (action === 'open') {
+                    expect(routes).to.have.length(1);
+                    expect(routes[0]).to.deep.include({ routeKey: 'note', params: { itemId: 'sketch-1' } });
+                } else expect(routes).to.be.empty;
+            } finally {
+                stop();
+            }
+        });
+    }
+
+    it('turns an empty search into a titled draft with the caret in the body', async () => {
+        const { root, type, enter } = await journalSearch(390);
+        const request = platformWs.request;
+        const creates: unknown[] = [];
+        platformWs.request = opts => {
+            if (opts.type !== 'networkle/entities/create_requested') return request(opts);
+            creates.push(opts.payload);
+            return Promise.resolve({ ...NOTE, entity_id: 'paper-new', name: 'Paper catalogue' });
+        };
+        emptyBank = true;
+        type('  Paper catalogue  ');
+        enter();
+        await waitUntil(() => Boolean(root.querySelector('.create-from-search')));
+        expect(creates).to.be.empty;
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-query-draft-1-390.png', x: 0, y: 0, width: 390, height: 900,
+        });
+        expectRecordNavigation(() => qs(root, '.create-from-search').click(), 'note', 'new');
+        root.host.remove();
+        const page = await fixture<HTMLElement>(html`
+            <networkle-note-page .noteId=${'new'}
+                style="display:block;height:100dvh;padding:var(--space-3);box-sizing:border-box"></networkle-note-page>
+        `);
+        const view = qs(shadow(page), 'networkle-note-card-view');
+        const editor = shadow(view);
+        expect(qs<HTMLTextAreaElement>(editor, '.title-input').value).to.equal('Paper catalogue');
+        expect(noteComposeSlice.selectors.slice(getPlatformBus().getState()).seed).to.equal(null);
+        await waitUntil(() => !!editor.querySelector('platform-markdown-editor')?.shadowRoot?.querySelector('.cm-focused'),
+            'ready to write', { timeout: 5000 });
+        expect(creates).to.be.empty;
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-query-draft-2-390.png', x: 0, y: 0, width: 390, height: 900,
+        });
+        let saved = false;
+        view.addEventListener('created', () => { saved = true; });
+        const save = new KeyboardEvent('keydown', {
+            key: 's', metaKey: true, cancelable: true, bubbles: true, composed: true,
+        });
+        qs(editor, 'platform-markdown-editor').dispatchEvent(save);
+        expect(save.defaultPrevented).to.equal(true);
+        await waitUntil(() => saved, 'created note');
+        expect(readNoteDraft(draftId(noteAuthor(getPlatformBus().getState()), 'agent-brain'))).to.equal(null);
+        expect(creates).to.have.length(1);
+        expect(creates[0]).to.deep.include({ name: 'Paper catalogue', entity_type: 'note', namespace: 'agent-brain' });
+    });
+
+    it('protects the existing tab draft when a search has no matches', async () => {
+        const id = draftId(noteAuthor(getPlatformBus().getState()), 'agent-brain');
+        const draft = { title: 'Unfinished', text: 'Keep this', tags: [], date: '2026-01-01',
+            files: [], subtype: '', voice: '', context: '' };
+        expect(writeNoteDraft(id, draft)).to.equal(true);
+        try {
+            const { root, type, enter } = await journalSearch(390);
+            emptyBank = true;
+            type('Catalogue');
+            enter();
+            await waitUntil(() => Boolean(root.querySelector('.reset-search')));
+            expect(root.querySelector('.create-from-search')).to.equal(null);
+            expect(readNoteDraft(id)).to.deep.include(draft);
+        } finally {
+            writeNoteDraft(id, null);
+        }
+    });
+
+    it('does not transfer a search title into a different space', async () => {
+        const { root, type, enter } = await journalSearch(390);
+        emptyBank = true;
+        type('Private catalogue');
+        enter();
+        await waitUntil(() => Boolean(root.querySelector('.create-from-search')));
+        qs(root, '.create-from-search').click();
+        const view = await fixture<HTMLElement>(html`
+            <networkle-note-card-view mode="edit" defaultNamespace="other"></networkle-note-card-view>
+        `);
+        expect(qs<HTMLTextAreaElement>(shadow(view), '.title-input').value).to.equal('');
+        expect(noteComposeSlice.selectors.slice(getPlatformBus().getState()).seed).to.equal(null);
+    });
+
     it('keeps relevance order, search mode and links across result pages', async () => {
         const page = await fixture<HTMLElement>(html`<networkle-daily-notes-page></networkle-daily-notes-page>`);
         const root = shadow(page);
@@ -247,6 +410,7 @@ describe('networkle daily notes analyze entry point', function () {
         expect(qs(journal, '.search-box')).to.have.property('value', 'sketch');
         expect(qs(journal, 'platform-segmented-control')).to.have.property('value', 'semantic');
         expect(feedBodies.length).to.equal(calls);
+        await settleAnimations(qs(journal, '.context-rail'), { subtree: true });
         await executeServerCommand('review-screenshot', {
             path: '/tmp/networkle-search-return-1440.png', x: 0, y: 0, width: 1440, height: 900,
         });
@@ -282,6 +446,7 @@ describe('networkle daily notes analyze entry point', function () {
             const root = shadow(qs(stage, 'networkle-daily-notes-page'));
             await waitUntil(() => root.querySelectorAll('.note-card').length === 4, 'four notes', { timeout: 8000 });
             await document.fonts.ready;
+            await settleAnimations(qs(root, '.context-rail'), { subtree: true });
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/networkle-journal-${width}-${theme}.png`, x: 0, y: 0, width, height,
             });
@@ -305,6 +470,21 @@ describe('networkle daily notes analyze entry point', function () {
             qs(root, '.active-tag platform-button').click();
             await waitUntil(() => feedBodies.at(-1)?.filters === undefined, 'clear tag');
             expect(feedBodies.at(-1)?.query).to.equal('Ivan');
+            await waitUntil(() => !!root.querySelector('.note-tag'));
+            emptyBank = true;
+            qs(root, '.note-tag').click();
+            await waitUntil(() => !!root.querySelector('.create-from-search'));
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/networkle-journal-reset-${width}-${theme}.png`, x: 0, y: 0, width, height,
+            });
+            const count = feedBodies.length;
+            emptyBank = false;
+            qs(root, '.reset-search').click();
+            await waitUntil(() => root.querySelectorAll('.note-card').length === 4, 'journal restored');
+            expect(feedBodies).to.have.length(count + 1);
+            expect(feedBodies.at(-1)?.query).not.to.equal('Ivan');
+            expect(root.querySelector('.active-tag')).to.equal(null);
+            expect(qs(root, '.search-box')).to.have.property('value', '');
         });
     }
 
@@ -577,17 +757,7 @@ describe('networkle daily notes analyze entry point', function () {
             composed: true,
         }));
 
-        // Слова легли в срез черновика — честная передача в composer
-        await waitUntil(() => {
-            const state = getPlatformBus().getState() as {
-                resources?: Record<string, { value?: { description?: string } }>;
-            };
-            const slices = state as unknown as Record<string, unknown>;
-            void slices;
-            const compose = (state as { networkle_note_compose?: { description?: string } });
-            void compose;
-            return JSON.stringify(state).includes(dictated.slice(0, 30));
-        }, 'dictated words seeded into compose slice', { timeout: 6000 });
+        expect(noteComposeSlice.selectors.slice(getPlatformBus().getState()).seed?.description).to.equal(dictated);
 
         // Пользователь оказывается в composer — монтируем его как после навигации:
         // продиктованные слова уже ждут в редакторе готовой заметкой

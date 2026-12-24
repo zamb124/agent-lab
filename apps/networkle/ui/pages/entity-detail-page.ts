@@ -2,8 +2,8 @@
  * NetworkleEntityDetailPage — страница карточки одной сущности NETWORKLE.
  *
  * Маршрут: `/networkle/entities/:itemId` (роутер передаёт `itemId` через `params`).
- * Редактирование: query `?edit=1` на полной странице маршрута `entity`. В режиме `embedded`
- * в панели списка кнопка «Редактировать» ведёт на тот же маршрут с `?edit=1`.
+ * Поля и связи доступны сразу, в том числе в панели списка. Сохранение и отмена
+ * появляются после правки. Смена вкладки не размонтирует форму.
  *
  * Источники данных:
  *   - `useResource('networkle/entities')`           — entity по id (GET /entities/{id}).
@@ -11,14 +11,12 @@
  *   - `useResource('networkle/relationship_types')` — подписи типов связей.
  *
  * Заголовок, контекст и команды принадлежат общему page-header во всех раскладках.
- * Карточка: `networkle-entity-card`; в режиме `?edit=1` тулбар редактирования
- * в шапке страницы. Встроенный режим `embedded` на списке сущностей:
- * без breadcrumbs на родителе и внутри; компактный ряд действий (только иконки);
- * карточка с `compact-stack` — вертикальная схема как на узкой ширине; при удалении — `embedded-entity-removed`.
  */
 
+import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { centeredPageState } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
+import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import { renderLinkedTask } from '../modals/linked-task-modal.js';
@@ -96,12 +94,6 @@ const TAB_RELATIONS = 'relations';
 const TAB_GRAPH = 'graph';
 const ALL_TABS = [TAB_CARD, TAB_RELATIONS, TAB_GRAPH];
 
-function _isEditSearch(searchRaw: unknown): boolean {
-    const raw = typeof searchRaw === 'string' ? searchRaw : '';
-    const q = raw.startsWith('?') ? raw.slice(1) : raw;
-    return new URLSearchParams(q).get('edit') === '1';
-}
-
 function _isAccessSearch(searchRaw: unknown): boolean {
     const raw = typeof searchRaw === 'string' ? searchRaw : '';
     const q = raw.startsWith('?') ? raw.slice(1) : raw;
@@ -118,6 +110,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         _card: { state: true },
         _cardError: { state: true },
         _activeTab: { state: true },
+        _dirty: { state: true },
         _editToolbarSaveDisabled: { state: true },
         _editToolbarSubmitting: { state: true },
         _templatePickerOpen: { state: true },
@@ -129,6 +122,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
     declare _card: Record<string, unknown> | null;
     declare _cardError: boolean;
     declare _activeTab: string;
+    declare _dirty: boolean;
     declare _editToolbarSaveDisabled: boolean;
     declare _editToolbarSubmitting: boolean;
     declare _templatePickerOpen: boolean;
@@ -154,7 +148,6 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                 width: 100%;
                 overflow: hidden;
             }
-
 
             .header-wrap {
                 display: grid;
@@ -309,7 +302,6 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                 color: var(--text-primary);
             }
 
-
             .card-section {
                 display: flex;
                 flex-direction: column;
@@ -437,6 +429,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         this._cardError = false;
         this._activeTab = TAB_CARD;
         this._lastRequestedId = '';
+        this._dirty = false;
         this._editToolbarSaveDisabled = true;
         this._editToolbarSubmitting = false;
         this._templatePickerOpen = false;
@@ -486,7 +479,11 @@ export class NetworkleEntityDetailPage extends PlatformPage {
             if (this._cardOp.isStaleResult(event)) {
                 return;
             }
-            this._card = null;
+            // A failed refresh must not unmount a live draft.
+            if (this._card !== null) {
+                this.toast('entity_modal.load_failed', { type: 'error' });
+                return;
+            }
             this._cardError = true;
         });
 
@@ -508,6 +505,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         if (typeof d.saveDisabled !== 'boolean' || typeof d.submitting !== 'boolean') {
             throw new Error('networkle-entity-card-toolbar-state: invalid detail');
         }
+        this._dirty = d.dirty === true;
         this._editToolbarSaveDisabled = d.saveDisabled;
         this._editToolbarSubmitting = d.submitting;
     }
@@ -526,6 +524,9 @@ export class NetworkleEntityDetailPage extends PlatformPage {
             this._activeTab = TAB_CARD;
         }
         if (changed.has('itemId')) {
+            this._dirty = false;
+            this._templatePickerOpen = false;
+            this._draftStorageTypePair = { entity_type: '', entity_subtype: '' };
             this._accessModalOpened = false;
             this._card = null;
             this._cardError = false;
@@ -536,16 +537,6 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                 this._activeTab = TAB_CARD;
                 this._reload();
             }
-        }
-        const editing = this._isEditingCard();
-        if (!editing) {
-            if (this._templatePickerOpen) {
-                this._templatePickerOpen = false;
-            }
-            if (this._draftStorageTypePair.entity_type !== '' || this._draftStorageTypePair.entity_subtype !== '') {
-                this._draftStorageTypePair = { entity_type: '', entity_subtype: '' };
-            }
-            return;
         }
         const entity = this._entity();
         if (!entity || typeof entity.namespace !== 'string' || entity.namespace.length === 0) {
@@ -621,33 +612,28 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         }
     }
 
-    _isEditingCard() {
-        if (this.embedded) {
-            return false;
+    get hasPendingChanges(): boolean {
+        return this._dirty || this._editToolbarSubmitting;
+    }
+
+    private confirmingLeave = false;
+
+    async confirmLeave(): Promise<boolean> {
+        if (this.confirmingLeave || this._editToolbarSubmitting) return false;
+        if (!this.hasPendingChanges) return true;
+        this.confirmingLeave = true;
+        const id = this.itemId;
+        try {
+            const discard = await platformConfirm(this.t('entity_detail_page.discard_hint'), {
+                title: this.t('entity_detail_page.discard_title'),
+                confirmText: this.t('entity_detail_page.discard'),
+                cancelText: this.t('entity_detail_page.keep_editing'),
+                confirmVariant: 'danger',
+            });
+            return Boolean(discard && this.isConnected && this.itemId === id && !this._editToolbarSubmitting);
+        } finally {
+            this.confirmingLeave = false;
         }
-        return _isEditSearch(this._routerSearchSel.value);
-    }
-
-    _onEdit() {
-        this._activeTab = TAB_CARD;
-        if (typeof this.itemId !== 'string' || this.itemId.length === 0) {
-            return;
-        }
-        this.navigate('entity', { itemId: this.itemId }, { search: '?edit=1' });
-    }
-
-    _onCardSaved() {
-        this._editToolbarSaveDisabled = true;
-        this._editToolbarSubmitting = false;
-        // entityUpdateOp already refreshes the matching card, including its relationships.
-        this._entities.get(this.itemId);
-        this.navigate('entity', { itemId: this.itemId });
-    }
-
-    _onCardEditCancelled() {
-        this._editToolbarSaveDisabled = true;
-        this._editToolbarSubmitting = false;
-        this.navigate('entity', { itemId: this.itemId });
     }
 
     _onShare() {
@@ -662,29 +648,11 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         this.openModal('networkle.entity_delete', { entityId: this.itemId, redirectRoute: 'entities' });
     }
 
-    _navigateToLinkedEntity(entityId: unknown, entityTypeRaw: unknown) {
-        if (typeof entityId !== 'string' || entityId.length === 0) {
-            return;
-        }
-        if (entityId === this.itemId) {
-            return;
-        }
-        const et = typeof entityTypeRaw === 'string' ? entityTypeRaw.trim() : '';
-        if (et === 'note') {
-            this.navigate('note', { itemId: entityId });
-            return;
-        }
-        this.navigate('entity', { itemId: entityId });
-    }
-
-    _onMiniGraphEntityOpen(event: CustomEvent) {
-        if (!isPlainRecord(event.detail)) {
-            throw new Error('NetworkleEntityDetailPage: mini-graph entity-open detail required');
-        }
-        const detail = event.detail;
-        const entityId = detail && typeof detail.entityId === 'string' ? detail.entityId : '';
-        const entityType = detail && typeof detail.entity_type === 'string' ? detail.entity_type : '';
-        this._navigateToLinkedEntity(entityId, entityType);
+    private async _onRelatedClick(event: CustomEvent): Promise<void> {
+        const { entityId, entity_type } = eventDetail(event, 'entity-open');
+        if (typeof entityId !== 'string' || !entityId || entityId === this.itemId) return;
+        if (this.hasPendingChanges && !await this.confirmLeave()) return;
+        this.navigate(recordRoute(entity_type), { itemId: entityId });
     }
 
     _onMiniGraphViewModeRequest(event: CustomEvent<{ viewMode?: unknown }>) {
@@ -694,16 +662,6 @@ export class NetworkleEntityDetailPage extends PlatformPage {
             throw new Error('NetworkleEntityDetailPage: view-mode-request requires viewMode mindmap|3d');
         }
         this._graphView.setViewMode({ viewMode: raw });
-    }
-
-    _onRelatedClick(event: CustomEvent) {
-        if (!isPlainRecord(event.detail)) {
-            throw new Error('NetworkleEntityDetailPage: related click detail required');
-        }
-        const detail = event.detail;
-        const entityId = typeof detail.entityId === 'string' ? detail.entityId : '';
-        const entityType = typeof detail.entity_type === 'string' ? detail.entity_type : '';
-        this._navigateToLinkedEntity(entityId, entityType);
     }
 
     _relationshipTypeLabel(typeId: unknown): string {
@@ -766,7 +724,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         }
 
         const entity = this._entity();
-        if (entity === null || this._entities.loading) {
+        if (entity === null) {
             return html`
                 <div class="body">
                     <platform-empty-state loading></platform-empty-state>
@@ -779,11 +737,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         const entityLabel = typeof entity.name === 'string' && entity.name.length > 0
             ? entity.name
             : this.itemId;
-        const editingCard = this._isEditingCard();
-        const baseSubtitle = this._buildSubtitle(entity);
-        const headerSubtitle = editingCard
-            ? `${this.t('entity_card.edit_object_title')} · ${baseSubtitle}`
-            : baseSubtitle;
+        const headerSubtitle = this._buildSubtitle(entity);
         return html`
             <div class="detail-shell">
                 <div class="header-wrap">
@@ -791,7 +745,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                         title=${entityLabel}
                         subtitle=${headerSubtitle}
                     >
-                        ${this._renderDetailHeaderActions(entity, editingCard, isBusy)}
+                        ${this._renderDetailHeaderActions(entity, isBusy)}
                             ${(() => {
                                 const stamp = this._scopeStamp(entity);
                                 return stamp !== null
@@ -976,25 +930,23 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         return st.length > 0 ? `${ent.entity_type} / ${st}` : ent.entity_type;
     }
 
-    _renderDetailHeaderActions(entity: Record<string, unknown>, editingCard: boolean, isBusy: boolean): TemplateResult {
+    _renderDetailHeaderActions(entity: Record<string, unknown>, isBusy: boolean): TemplateResult {
         const compact = this.embedded || this._isMobile;
         const submitting = this._editToolbarSubmitting;
-        const primary = editingCard
-            ? (submitting ? this.t('entity_modal.action_saving') : this.t('entity_modal.action_save'))
-            : this.t('entity_detail_page.action_edit');
+        const dirty = this.hasPendingChanges;
         return html`
-            ${editingCard && !this._isMobile ? this._renderEditTemplateBox(entity, isBusy) : nothing}
-            <platform-button slot="actions" variant="primary" ?icon-only=${compact}
-                icon=${editingCard ? 'check' : 'edit'} aria-label=${primary}
-                ?loading=${editingCard && submitting} ?disabled=${editingCard && this._editToolbarSaveDisabled}
-                @click=${editingCard ? this._onToolbarSave : this._onEdit}
-            ></platform-button>
-            ${editingCard ? html`
-                <platform-button slot="actions" variant="ghost" ?icon-only=${compact} icon="close"
+            ${!compact ? this._renderEditTemplateBox(entity, isBusy) : nothing}
+            ${dirty ? html`
+                <platform-button slot="actions" variant="primary" ?icon-only=${compact}
+                    icon="check" aria-label=${submitting ? this.t('entity_modal.action_saving') : this.t('entity_modal.action_save')}
+                    ?loading=${submitting} ?disabled=${this._editToolbarSaveDisabled}
+                    @click=${this._onToolbarSave}
+                ></platform-button>
+                <platform-button slot="actions" variant="ghost" ?icon-only=${compact} icon="close" ?disabled=${submitting}
                     aria-label=${this.t('entity_modal.action_cancel')} @click=${this._onToolbarCancelEdit}
                 ></platform-button>
             ` : nothing}
-            ${compact && editingCard ? nothing : html`
+            ${compact && dirty ? nothing : html`
                 <platform-button slot="actions" variant="ghost" icon-only icon="share"
                     aria-label=${this.t('entity_detail_page.action_share')} @click=${this._onShare}
                 ></platform-button>
@@ -1002,9 +954,9 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                     aria-label=${this.t('entity_detail_page.action_access_request')} @click=${this._onAccessRequest}
                 ></platform-button>
             `}
-            <platform-button slot="actions" variant="ghost" danger ?icon-only=${compact || editingCard}
+            <platform-button slot="actions" variant="ghost" danger ?icon-only=${compact || dirty}
                 icon="trash" ?disabled=${isBusy || submitting} @click=${this._onDelete}
-                aria-label=${editingCard ? this.t('entity_card.delete_object_tooltip') : this.t('entity_detail_page.action_delete')}
+                aria-label=${this.t('entity_detail_page.action_delete')}
             ></platform-button>
         `;
     }
@@ -1026,19 +978,14 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         if (!root) {
             throw new Error('NetworkleEntityDetailPage._onToolbarCancelEdit: shadowRoot missing');
         }
-        const card = editCard(root);
-        if (card !== null) {
-            card.triggerEditCancel();
-            return;
-        }
-        this._onCardEditCancelled();
+        editCard(root)?.triggerEditCancel();
+        this._templatePickerOpen = false;
     }
 
     _buildSubtitle(entity: Record<string, unknown>): string {
         const parts: string[] = [];
         if (typeof entity.namespace === 'string' && entity.namespace.length > 0) parts.push(entity.namespace);
-        if (typeof entity.entity_type === 'string' && entity.entity_type.length > 0) parts.push(entity.entity_type);
-        if (typeof entity.entity_subtype === 'string' && entity.entity_subtype.length > 0) parts.push(entity.entity_subtype);
+        if (this.embedded || this._isMobile) parts.push(this._detailTemplateDisplayLabel(entity));
         return parts.join(' · ');
     }
 
@@ -1050,45 +997,25 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                     namespace=${typeof entity.namespace === 'string' ? entity.namespace : ''}
                     .viewMode=${this._graphView.value?.viewMode}
                     @view-mode-request=${this._onMiniGraphViewModeRequest}
-                    @entity-open=${this._onMiniGraphEntityOpen}
                 ></networkle-mini-graph>
             </div>
         `;
     }
 
     _renderActiveTab(entity: Record<string, unknown>): TemplateResult {
-        const editingCard = this._isEditingCard();
         return html`
-            <div class="body ${this._activeTab === TAB_GRAPH ? 'graph' : 'detail-body-muted'}">
-                ${editingCard
-                    ? html`
-                        <networkle-entity-card
-                            class=${this._activeTab === TAB_CARD ? '' : 'edit-card-hidden-host'}
-                            surface="page"
-                            panel-mode="edit"
-                            layout-variant="full"
-                            ?compact-stack=${this.embedded}
-                            entity-id=${this.itemId}
-                            .cardBundle=${this._card}
-                            .showEntityActions=${false}
-                            @entity-saved=${this._onCardSaved}
-                            @edit-cancelled=${this._onCardEditCancelled}
-                        ></networkle-entity-card>
-                    `
-                    : this._activeTab === TAB_CARD
-                        ? html`
-                            <networkle-entity-card
-                                surface="page"
-                                panel-mode="view"
-                                layout-variant="full"
-                                ?compact-stack=${this.embedded}
-                                .entity=${entity}
-                                entity-id=${this.itemId}
-                                .cardBundle=${this._card}
-                                .showEntityActions=${false}
-                            ></networkle-entity-card>
-                        `
-                        : nothing}
+            <div class="body ${this._activeTab === TAB_GRAPH ? 'graph' : 'detail-body-muted'}"
+                @entity-open=${this._onRelatedClick}>
+                <networkle-entity-card
+                    class=${this._activeTab === TAB_CARD ? '' : 'edit-card-hidden-host'}
+                    surface="page"
+                    panel-mode="edit"
+                    layout-variant="full"
+                    ?compact-stack=${this.embedded}
+                    entity-id=${this.itemId}
+                    .cardBundle=${this._card}
+                    .showEntityActions=${false}
+                ></networkle-entity-card>
                 ${this._activeTab === TAB_RELATIONS ? this._renderRelationsTab(entity) : nothing}
                 ${this._activeTab === TAB_GRAPH ? this.renderGraph(entity) : nothing}
             </div>
@@ -1125,7 +1052,6 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                     .entityTypeRows=${this._entityTypesCatalogRows()}
                     .emptyText=${this.t('entity_detail_page.empty_neighbors')}
                     .showRemove=${false}
-                    @entity-open=${this._onRelatedClick}
                 ></networkle-related-neighbor-rows>
             </div>
         `;

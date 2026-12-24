@@ -1,10 +1,10 @@
 # Record card: fields and links to other records
 
-**Purpose:** Link a customer to a deal and open either record from the other.
+**Purpose:** Record which company a contact works for.
 
-**Problems solved:** without links a card is just a table row. Linked records show the neighbourhood: a contact works at a company, a deal belongs to a project.
+**Problems solved:** For companies with similar names, you can check the selected organization before linking it.
 
-**Result:** the record card lists linked objects, and a new link takes half a minute to add.
+**Result:** Open the company directly from the contact card in one click.
 
 ## Step 1. Record card
 
@@ -14,13 +14,13 @@ The record card keeps everything in one place: name, status, template fields and
 
 ## Step 2. New link form
 
-Click Edit, then Add relationship — the form opens: pick a link type (for example, Works at) and start typing a record name — matching cards are suggested. Then click Create relationship.
+Select Add relationship, choose Works at and start typing the company name. Select the organization from the suggestions.
 
 ![New link form](entity-detail-and-links--02-entity-link-form.png)
 
 ## Step 3. Confirm the matching record
 
-Check the selected record name before creating the link. This prevents linking the wrong card; the chosen contact must be visible in the form.
+Check the company name and select Create relationship.
 
 ![Confirm the matching record](entity-detail-and-links--03-checkpoint-1.png)
 
