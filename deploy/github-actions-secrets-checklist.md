@@ -152,10 +152,17 @@ Reg.ru API принимает запросы **только с whitelist IP**. �
 
 Полное описание назначения — в [`deploy/README.md`](README.md).
 
-## Router GitVerse
+## Ключи Router в GitVerse и Kubernetes
 
-Для синхронизации двух основных ключей в репозиторий `zambas/agent-lab` на macOS запустите из корня `bash deploy/scripts/gitverse_sync_ci_secrets.sh --router`. Скрипт читает только `llm.cloud_ru.api_key` и `llm.aitunnel.api_key` из локального файла `conf.local.json`. Токен GitVerse берётся из связки ключей macOS. Запуск без флага работает с реестром образов.
+GitVerse и production хранят секреты независимо. Локальный `make prod` сохраняет текущие значения `platform-secrets`, если не задано полное окружение деплоя. GitVerse возвращает только метаданные секретов.
 
-Ключи моделей получают только Frontend, Flows и flows-worker. Для чтения публичных каталогов ключи не требуются.
+Чтобы передать один ключ Requesty из `llm.requesty.api_key` в игнорируемом `conf.local.json`, выполните команды из корня репозитория на версии чарта, развёрнутой в кластере.
 
-Секреты GitVerse нельзя прочитать обратно через API. Храните резервную копию в менеджере паролей. Для локального `make prod` секреты GitVerse автоматически не выгружаются. При формировании нового `platform-secrets` передайте значения через переменные окружения из таблицы. При повторном использовании существующего Secret Helm сохраняет его значения.
+```bash
+bash deploy/scripts/gitverse_sync_ci_secrets.sh --router requesty
+make k8s-secrets-sync ROUTER_PROVIDER=requesty
+```
+
+Первая команда обновляет `LLM__REQUESTY__API_KEY` в `zambas/agent-lab`. Авторизация GitVerse берётся из связки ключей macOS. Вторая команда обновляет только `llm-requesty-api-key` через Helm с сохранением остальных значений. После обновления перезапустите по очереди потребителей ключа и дождитесь готовности каждого через `kubectl rollout status`. Для Requesty это `idle-worker`, `flows-worker`, `flows` и `frontend`. Проверьте синхронизацию каталога и выбор модели в Flows.
+
+Допустимые имена провайдеров — `cloud_ru`, `aitunnel` и `requesty`. Первые два используются в `flows-worker`, `flows` и `frontend`. Флаг `--router` без имени отправляет в GitVerse оба основных ключа и Requesty при наличии. Запуск скрипта без параметров синхронизирует доступ к реестру образов.

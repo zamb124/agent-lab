@@ -173,7 +173,7 @@ kubectl delete secret platform-secrets -n platform
 | `CUSTOMER_AUTH_SBER_CLIENT_ID` / `CUSTOMER_AUTH_SBER_CLIENT_SECRET` | (опционально) Sber ID для customer-auth (token/userinfo требуют mTLS партнёра) |
 | `CUSTOMER_AUTH_SMSRU_API_ID` / `CUSTOMER_AUTH_SMSRU_SENDER` | (опционально) SMS.RU SMS-фолбек customer-auth, расходы платформы |
 
-Эти переменные задаются в GitHub Actions как env и передаются в Helm одним `--set-json platformSecrets=...` через `deploy/scripts/helm_platform_secrets_json.sh` (jq экранирует многострочные секреты).
+Для полной синхронизации `deploy/scripts/helm_platform_secrets_json.sh` собирает значения из окружения. Helm получает JSON через стандартный ввод. [Как обновить отдельный ключ Router в GitVerse и Kubernetes](github-actions-secrets-checklist.md#ключи-router-в-gitverse-и-kubernetes).
 
 ### OpenFGA pin (Helm `--set`, не platform-secrets)
 
@@ -186,7 +186,7 @@ Pin store/model **автоматический** после helm: `openfga_boots
 
 ## Ручной деплой (без CI)
 
-Нужны **kubectl**, **helm**, **jq** (`brew install jq` / `apt install jq`) — jq собирает JSON секретов для `helm --set-json`.
+Нужны **kubectl**, **helm**, **jq** (`brew install jq` / `apt install jq`) — jq собирает JSON секретов для Helm.
 
 ```bash
 # 1. KUBECONFIG настроен (kubectl get nodes показывает одну ноду master)

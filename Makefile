@@ -407,23 +407,20 @@ k8s-restore:
 	@if [ -z "$(FILE)" ]; then echo "Usage: make k8s-restore FILE=<path/to/dump.sql.gz>"; exit 1; fi
 	@PLATFORM_NS=$(K8S_NAMESPACE) YES="$${YES:-0}" bash deploy/scripts/restore-postgres.sh $(FILE)
 
-# Обновить Secret platform-secrets через Helm (релиз уже установлен; те же переменные ENV, что для деплоя).
-# Запуск: source .env.k8s.secrets && make k8s-secrets-sync
-k8s-secrets-sync:
-	@if [ -z "$(POSTGRES_PASSWORD)" ] || [ -z "$(AUTH_JWT_SECRET)" ]; then \
-		echo "Заполните переменные окружения (POSTGRES_PASSWORD, AUTH_JWT_SECRET, ...). См. deploy/README.md"; \
-		exit 1; \
-	fi
-	@if ! kubectl get ns "$(K8S_NAMESPACE)" >/dev/null 2>&1; then \
-		echo "Namespace $(K8S_NAMESPACE) не найден. Сначала: make k8s-deploy (helm создаёт ns через --create-namespace)."; \
-		exit 1; \
-	fi
+# ROUTER_PROVIDER обновляет один ключ из conf.local.json. Остальные значения сохраняет Helm.
+k8s-secrets-sync: render-helm-app-conf
 	@bash -ec '\
 	set -euo pipefail; \
+	if [ -n "$${ROUTER_PROVIDER:-}" ]; then \
+	  secrets="$$(python3 deploy/scripts/router_api_keys.py --helm "$$ROUTER_PROVIDER")"; \
+	else \
+	  : "$${POSTGRES_PASSWORD:?Заполните переменные окружения для полной синхронизации}"; \
+	  : "$${AUTH_JWT_SECRET:?Заполните переменные окружения для полной синхронизации}"; \
+	  secrets="$$(bash deploy/scripts/helm_platform_secrets_json.sh)"; \
+	fi; \
 	helm upgrade $(K8S_RELEASE) $(HELM_CHART) \
-	  --namespace $(K8S_NAMESPACE) \
-	  --reuse-values \
-	  --set-json "platformSecrets=$$(bash deploy/scripts/helm_platform_secrets_json.sh)" \
+	  --namespace $(K8S_NAMESPACE) --reuse-values \
+	  --values - <<< "{\"platformSecrets\":$$secrets}" \
 	  --wait --timeout $(HELM_WAIT_TIMEOUT) \
 	'
 
@@ -504,7 +501,7 @@ help:
 	@echo "  make k8s-logs SVC=frontend - Логи Deployment frontend"
 	@echo "  make k8s-rollback        - helm rollback на предыдущую ревизию"
 	@echo "  make k8s-helm-clear-pending - снять pending-upgrade/install/rollback у Helm (не откат Pod)"
-	@echo "  make k8s-secrets-sync    - Обновить Secret platform-secrets через helm (--reuse-values)"
+	@echo "  make k8s-secrets-sync    - Синхронизация секретов Helm, один ключ через ROUTER_PROVIDER=requesty"
 	@echo "  make k8s-uninstall       - helm uninstall (PVC сохраняются)"
 	@echo "  make k8s-gpu-prune         - старые agent-lab теги на master (диск <85%)"
 	@echo "  make k8s-openfga-bootstrap [APPLY=0] - Bootstrap OpenFGA (default APPLY=1: Secret openfga-ids + helm pin)"

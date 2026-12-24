@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Без параметров синхронизирует доступ к реестру образов для linnex-mac.
-# --router синхронизирует только два ключа моделей из локального конфига.
+# --router синхронизирует ключи моделей из локального конфига, в том числе по одному.
 # Авторизация GitVerse через связку ключей macOS. Значения не выводим.
 set +x
 set -euo pipefail
@@ -10,8 +10,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/_common.sh"
 
 case "$#:${1:-}" in
-  0:|1:--router) ;;
-  *) log_error "Использование: $0 [--router]"; exit 2 ;;
+  0:|1:--router|2:--router) ;;
+  *) log_error "Использование: $0 [--router [provider]]"; exit 2 ;;
 esac
 
 require_command curl || exit 1
@@ -44,11 +44,11 @@ put_secret() {
     return 1
   fi
   log_do "${name}"
-  # GitVerse принимает значение в query. Не помещаем его или токен в argv и логи.
+  # Передаём значение в теле формы. URL, аргументы процесса и логи не содержат ключа.
   code="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -q --http1.1 -s --max-time 30 \
     -o /dev/null -w '%{http_code}' -X PUT -H @- \
     -H "Accept: application/vnd.gitverse.object+json;version=1" \
-    -G --data-urlencode "value@${file}" \
+    -H "Content-Type: application/x-www-form-urlencoded" --data-urlencode "value@${file}" \
     "https://api.gitverse.ru/repos/${OWNER}/${REPO}/actions/secrets/${name}")" || {
       log_error "${name}: нет подтверждения GitVerse"
       return 1
@@ -67,21 +67,7 @@ log_section "GitVerse CI secrets"
 FAILED=0
 
 if [ "${1:-}" = "--router" ]; then
-  python3 - "${SCRIPT_DIR}/../../conf.local.json" "$WORK" <<'PYTHON'
-import json
-import sys
-from pathlib import Path
-
-config, work = map(Path, sys.argv[1:])
-llm = json.loads(config.read_bytes())["llm"]
-for slug in ("cloud_ru", "aitunnel", "requesty"):
-    key = llm.get(slug, {}).get("api_key")
-    if slug == "requesty" and not key:
-        continue
-    if not isinstance(key, str) or not key or key.startswith("YOUR_") or not all("!" <= ch <= "~" for ch in key):
-        sys.exit(f"Проверьте llm.{slug}.api_key")
-    (work / f"LLM__{slug.upper()}__API_KEY").write_text(key)
-PYTHON
+  python3 "$SCRIPT_DIR/router_api_keys.py" --gitverse-dir "$WORK" "${2-all}"
   for file in "$WORK"/LLM__*__API_KEY; do
     put_secret "$(basename "$file")" "$file" || FAILED=1
   done
