@@ -58,7 +58,7 @@ import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/networkle/ui/pages/daily-notes-page.js';
 import '../../../../apps/networkle/ui/pages/note-page.js';
-import { ensureTokensLoaded, qs, settleAnimations, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/networkle-daily-notes-analyze-memory.png';
 const realRequest = platformWs.request;
@@ -224,6 +224,13 @@ describe('networkle daily notes analyze entry point', function () {
         window.fetch = realFetch;
         fixtureCleanup();
     });
+
+    async function waitForJournalRail(root: ShadowRoot) {
+        const rail = qs<HTMLDetailsElement>(root, '.context-rail');
+        if (rail.open) {
+            await waitUntil(() => getComputedStyle(rail, '::details-content').opacity === '1', 'summary fully visible');
+        }
+    }
 
     async function journalSearch(width = 1440) {
         await setViewport({ width, height: 900 });
@@ -410,7 +417,7 @@ describe('networkle daily notes analyze entry point', function () {
         expect(qs(journal, '.search-box')).to.have.property('value', 'sketch');
         expect(qs(journal, 'platform-segmented-control')).to.have.property('value', 'semantic');
         expect(feedBodies.length).to.equal(calls);
-        await settleAnimations(qs(journal, '.context-rail'), { subtree: true });
+        await waitForJournalRail(journal);
         await executeServerCommand('review-screenshot', {
             path: '/tmp/networkle-search-return-1440.png', x: 0, y: 0, width: 1440, height: 900,
         });
@@ -446,7 +453,7 @@ describe('networkle daily notes analyze entry point', function () {
             const root = shadow(qs(stage, 'networkle-daily-notes-page'));
             await waitUntil(() => root.querySelectorAll('.note-card').length === 4, 'four notes', { timeout: 8000 });
             await document.fonts.ready;
-            await settleAnimations(qs(root, '.context-rail'), { subtree: true });
+            await waitForJournalRail(root);
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/networkle-journal-${width}-${theme}.png`, x: 0, y: 0, width, height,
             });
