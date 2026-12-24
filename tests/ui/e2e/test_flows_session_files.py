@@ -8,10 +8,9 @@ from playwright.async_api import Page, expect
 from core.files.models import FileRecord
 from core.types import require_json_object
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_click_clear,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
     flows_upload_policy,
 )
@@ -29,15 +28,10 @@ pytestmark = [
 
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker")
 async def test_same_filename_in_two_sessions(
-    flows_ui: AppUI, ui_page_system: Page, unique_id: str, auth_token_system: str, tmp_path: Path
+    flows_ui: AppUI, ui_page_system: Page, install_flow_bundle: InstallFlowBundle, tmp_path: Path
 ) -> None:
     page = ui_page_system
-    flow_id = flows_doc_flow_id("sessions", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "policy_reader", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("policy_reader", "sessions")
     chat = page.locator("flows-chat-page platform-flow-ui")
     matches = page.locator(".task-feed .fu-alert")
     card = page.locator(".cards a.fu-file")
@@ -82,4 +76,3 @@ async def test_same_filename_in_two_sessions(
         assert previous.ok and await previous.body() == first_payload
     finally:
         _ = await page.screenshot(path=tmp_path / "session-files.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

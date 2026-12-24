@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.fixtures.shared_setup import SharedFixture
 from tests.scheduling import GuestPool, dispatch
 from tests.scripts.pytest_probe import run_pytest_probe
 
@@ -352,10 +353,11 @@ def test_collection_overlaps_service_probes_but_dispatch_waits(tmp_path: Path, s
         assert "Stack unavailable before dispatch" in output
 
 
-def test_waiting_readers_start_before_the_publisher_finishes(tmp_path: Path) -> None:
-    """A ready directory lets all three readers proceed during the first test's call."""
+@pytest.mark.parametrize("publication", [SharedFixture.geo_directory_ready, SharedFixture.synced_live_catalog])
+def test_waiting_readers_start_before_the_publisher_finishes(tmp_path: Path, publication: SharedFixture) -> None:
+    """A ready publication lets all three readers proceed during the first test's call."""
     probe = tmp_path / "test_readers.py"
-    _ = probe.write_text("""import socket
+    _ = probe.write_text(f"""import socket
 from pathlib import Path
 
 import pytest
@@ -364,23 +366,23 @@ from scripts.testing.resources import startup, startup_status
 root = Path(__file__).parent
 
 @pytest.fixture(scope="session")
-def geo_directory_ready():
+def {publication.name}():
     with socket.socket() as listener:
-        with startup(root, "geo", join=True) as owner:
+        with startup(root, "{publication.value}", join=True) as owner:
             if owner:
                 listener.bind(("127.0.0.1", 0))
                 listener.listen()
                 listener.settimeout(5)
                 (root / "port").write_text(str(listener.getsockname()[1]))
-        assert startup_status(root, "geo").status == "ready"
+        assert startup_status(root, "{publication.value}").status == "ready"
         yield listener if owner else None
 
 @pytest.mark.parametrize("case", range(3))
-def test_reader(case, geo_directory_ready, worker_id):
-    (root / f"worker-{case}").write_text(worker_id)
-    if geo_directory_ready is not None:
+def test_reader(case, {publication.name}, worker_id):
+    (root / f"worker-{{case}}").write_text(worker_id)
+    if {publication.name} is not None:
         for _ in range(2):
-            peer, _ = geo_directory_ready.accept()
+            peer, _ = {publication.name}.accept()
             peer.close()
     else:
         port = int((root / "port").read_text())
@@ -458,6 +460,18 @@ def test_native_guest_holds_window_and_sandbox_together() -> None:
     assert dispatch(pending, [], [[0]], resources, (0, 3, 1, 1), guests=guests, cold=windows) == [3, 4]
     assert pending == [1, 2]
     assert dispatch(pending, [], [], resources, (0, 3, 1, 1), guests=guests, cold=windows) == [2, 1]
+
+
+def test_long_calls_leave_room_for_short_work_without_idling() -> None:
+    resources = bytes(10)
+    slow = frozenset({0, 2, 4, 6, 8})
+    pending = [6, 7, 8, 9]
+    peers = [[0, 1], [3, 2], [4, 5]]
+    assert dispatch(pending, [], peers, resources, (0,), slow=slow) == [7, 9]
+    assert dispatch(pending, [], peers, resources, (0,), slow=slow) == [6, 8]
+    assert not pending
+    assert dispatch([6, 7, 8, 9], [], [[0], [1]], resources, (0,), slow=slow) == [6, 7]
+    assert dispatch([7, 6, 8], [], peers, resources, (0,), slow=slow, preparing=[frozenset({7})]) == [6, 8]
 
 
 def test_slow_calls_do_not_share_the_same_lookahead() -> None:

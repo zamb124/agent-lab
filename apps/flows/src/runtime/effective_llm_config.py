@@ -5,12 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig, flow_model_choice
-from core.ai.company_settings import (
-    CUSTOM_PROVIDER_REF_PREFIX,
-    LINNEX_LLM_PROVIDER,
-)
+from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
+from core.ai.company_settings import LINNEX_LLM_PROVIDER
 from core.ai.company_settings.resolver import load_company_ai_providers, resolve_llm_fallback_models
+from core.ai.llm_config import llm_connection_error, validate_free_fallbacks
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import LINNEX_LLM_FREE_MODEL, AICapability, split_linnex_llms_model_ref
@@ -20,7 +18,6 @@ from core.ai.resolver import (
     COST_ORIGIN_PLATFORM,
     resolve_ai_model,
 )
-from core.llm_context.merge import deep_merge_dict
 from core.models.billing_models import BillingCostOrigin
 from core.types import JsonObject
 
@@ -61,15 +58,14 @@ def _resolved_config(
     """Выбранный источник задаёт транспорт и оплату. Резерв задаёт только автор шага."""
     if not resolved.provider or not resolved.model:
         raise ValueError(f"capability {resolved.capability.value}: {source} requires provider and model")
-    if resolved.headers:
-        raise ValueError("Router does not accept custom HTTP headers for LLM requests")
+    if error := llm_connection_error(resolved.headers, resolved.body, resolved.api_key):
+        raise ValueError(error)
     if base.extra_request_body and not base.provider:
         raise ValueError("Select a provider before adding provider-specific request parameters")
     data = base.model_dump(mode="python", exclude_none=True)
     data.update(
         provider=resolved.provider,
         model=resolved.model,
-        extra_request_body=deep_merge_dict(resolved.body, base.extra_request_body or {}) or None,
     )
     config = NodeLLMConfig.model_validate(data).with_connection(
         resolved.connection_id, base_url=resolved.base_url, folder_id=resolved.folder_id,
@@ -121,27 +117,16 @@ def _resolve_pin(
             raise ValueError(f"LlmNode {node_id}: linnex_llm requires free or a verified provider:model reference")
         if capability != AICapability.LLM_CHAT or base.has_connection_overrides:
             raise ValueError(f"LlmNode {node_id}: Free requires llm_chat without connection overrides")
-    if base.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
-        try:
-            resolved = resolve_ai_model(
-                capability,
-                selection=AISelection(provider=base.provider, model=base.model),
-                include_platform_default=False,
-            )
-        except KeyError as exc:
-            raise ValueError(
-                f"LlmNode {node_id}: custom provider {base.provider!r} for model {base.model!r} not found"
-            ) from exc
-        if resolved is None:
-            raise ValueError(f"LlmNode {node_id}: custom provider {base.provider!r} could not be resolved")
-        return _resolved_config(base, resolved, source="flow_custom_provider_ref")
-    return EffectiveLLMConfig(
-        config=base,
-        capability=capability,
-        cost_origin=COST_ORIGIN_PLATFORM,
-        billing_resource_name=None,
-        source="flow_explicit_primary",
-    )
+    try:
+        resolved = resolve_ai_model(
+            capability, selection=AISelection(provider=base.provider, model=base.model), include_platform_default=False,
+        )
+    except KeyError as exc:
+        raise ValueError(f"LlmNode {node_id}: provider {base.provider!r} for model {base.model!r} not found") from exc
+    if resolved is None:
+        raise ValueError(f"LlmNode {node_id}: provider {base.provider!r} could not be resolved")
+    source = "flow_custom_provider_ref" if resolved.metadata.get("custom_provider_id") else "flow_explicit_primary"
+    return _resolved_config(base, resolved, source=source)
 
 
 async def resolve_effective_llm_config_for_node(
@@ -160,13 +145,7 @@ async def resolve_effective_llm_config_for_node(
         return primary
     if primary.capability in _IMAGE_CAPABILITIES:
         raise ValueError("Image nodes do not support fallback_models")
-    for fallback in config.fallback_models:
-        if config.provider == LINNEX_LLM_PROVIDER and fallback.provider != LINNEX_LLM_PROVIDER:
-            raise ValueError("Free requires a pinned free fallback")
-        if fallback.provider == LINNEX_LLM_PROVIDER and (
-            split_linnex_llms_model_ref(fallback.model) is None or fallback.has_connection_overrides
-        ):
-            raise ValueError("Free fallback requires a specific verified model without connection overrides")
+    validate_free_fallbacks(config.provider, config.fallback_models)
     fallbacks = resolve_llm_fallback_models(
         load_company_ai_providers(), primary.capability, primary_origin=primary.cost_origin,
         fallback_models=config.fallback_models,
@@ -185,11 +164,10 @@ async def _primary(
         and node_config is not None
         and base.allows_chat_model_selection(node_type=node_config.node_type, capability=capability)
     ):
-        choice = flow_model_choice(llm_selection.provider, llm_selection.model)
         await llm_models_service.require_company_catalog_model(
             capability, llm_selection.provider, llm_selection.model,
         )
-        if choice == "free":
+        if llm_selection.model_choice == "free":
             return _explicit_free(base, capability, node_id, source="user_selection")
         selected = resolve_ai_model(
             capability,

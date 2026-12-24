@@ -40,6 +40,10 @@ function validProvider() {
     return {
         provider: 'openrouter',
         configured: true,
+        diagnostics: {
+            spend: 'confirmed', route: 'direct_then_proxy', eligible: 1, charge_review: 0,
+            expired: 0, privacy_blocked: 0, quota_wait_seconds: 0,
+        },
         availability: 'available',
         model_count: 1,
         blocked_model_count: 0,
@@ -61,6 +65,18 @@ describe('normalizeLlmModelScoreList', () => {
         expect(normalized.providers).toHaveLength(1);
         expect(normalized.items[0]?.availability).toBe('available');
         expect(normalized.providers[0]?.provider).toBe('openrouter');
+        expect(normalized.providers[0]?.diagnostics).toStrictEqual(validProvider().diagnostics);
+    });
+
+    it('rejects missing diagnostics and invalid routing, spend or counters', () => {
+        const provider = validProvider();
+        const parse = (diagnostics: unknown) => normalizeLlmModelScoreList({
+            items: [validItem()], providers: [{ ...provider, diagnostics }],
+        });
+        expect(() => parse(undefined)).toThrow(/Missing Free diagnostics/);
+        expect(() => parse({ ...provider.diagnostics, route: 'unknown' })).toThrow(/Invalid Free route/);
+        expect(() => parse({ ...provider.diagnostics, spend: 'unknown' })).toThrow(/Invalid Free spend/);
+        expect(() => parse({ ...provider.diagnostics, eligible: -1 })).toThrow(/Invalid Free count/);
     });
 
     it('keeps chat evidence distinct from quality and rejects impossible counts', () => {

@@ -71,6 +71,27 @@ async function mountDocument(props: any = {}) {
 describe('platform-markdown-editor registration & defaults', () => {
     setupEditorSuite();
 
+    it('switches prose on and off without changing the document or other editors', async function () {
+        this.timeout(20_000);
+        const editor = await mountDocument({ label: 'Journal', placeholder: 'Start a note' });
+        const other = await mountDocument({ value: 'Keep my settings' });
+        const root = shadow(editor);
+        expect(editor.prose).to.equal(false);
+        expect(q(root, '.cm-lineNumbers')).to.exist;
+        editor.prose = true;
+        await elementUpdated(editor);
+        expect(q(root, '.cm-lineNumbers')).to.equal(null);
+        expect(qs(root, '.cm-content').getAttribute('aria-label')).to.equal('Journal');
+        expect(qs(root, '.cm-placeholder').textContent).to.equal('Start a note');
+        expect(q(shadow(other), '.cm-lineNumbers')).to.exist;
+        editor.insertTextAtCursor('My **draft**');
+        editor.prose = false;
+        await elementUpdated(editor);
+        expect(editor.getValue()).to.equal('My **draft**');
+        expect(q(root, '.cm-lineNumbers')).to.exist;
+        expect(other.getValue()).to.equal('Keep my settings');
+    });
+
     it('registers custom element once', () => {
         expect(customElements.get('platform-markdown-editor')).to.exist;
     });

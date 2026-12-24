@@ -209,6 +209,8 @@ async def check_page_headers(page: Page) -> None:
         const root = host.shadowRoot;
         const row = root.querySelector('.header').getBoundingClientRect();
         const group = root.querySelector('.actions').getBoundingClientRect();
+        // page-header sizes its actions for the input device, independently of viewport width.
+        const actionSize = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 32;
         const left = root.querySelector('.header-left').getBoundingClientRect();
         const errors = [];
         const trail = root.querySelector('slot[name=breadcrumbs]').assignedElements({flatten:true})[0];
@@ -226,8 +228,8 @@ async def check_page_headers(page: Page) -> None:
             if (!button || !button.matches('button')) continue;
             const box = button.getBoundingClientRect();
             if (!box.width) continue;
-            if (Math.abs(box.height - 32) > 0.5 || box.right > row.right + 1 ||
-                (el.matches('[icon-only], .more') && Math.abs(box.width - 32) > 0.5))
+            if (Math.abs(box.height - actionSize) > 0.5 || box.right > row.right + 1 ||
+                (el.matches('[icon-only], .more') && Math.abs(box.width - actionSize) > 0.5))
                 errors.push([el.outerHTML.slice(0, 70), box.width, box.height]);
         }
         return errors;

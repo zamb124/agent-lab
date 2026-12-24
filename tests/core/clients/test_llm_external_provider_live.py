@@ -36,7 +36,6 @@ from tests.core.clients.live_llm_provider_helpers import (
     EXPECTED_CHAT_MARKER,
     LIVE_LLM_PROVIDERS,
     SMOKE_MAX_TOKENS,
-    LiveCatalog,
     LiveRouterChat,
     catalog_id_candidates_for_runtime_model,
     classify_http_status_error,
@@ -48,7 +47,7 @@ from tests.core.clients.live_llm_provider_helpers import (
     skip_provider_rate_limit,
     skip_provider_transient_unavailable,
 )
-from tests.fixtures.llm_runtime import make_test_llm_models_service
+from tests.fixtures.llm_runtime import LiveCatalog, make_test_llm_models_service
 from tests.fixtures.router_billing import admission
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(120)]
@@ -61,15 +60,14 @@ async def test_live_provider_model_catalog_returns_configured_smoke_model(
     provider: str, discover_live_catalog: LiveCatalog,
 ) -> None:
     _ = configured_provider(provider)
-    service = make_test_llm_models_service()
-
-    models = await live_catalog(provider, service.fetch_models_by_provider)
+    records = await discover_live_catalog(provider)
+    models = [record.model_id for record in records]
 
     assert isinstance(models, list)
     assert models, f"{provider}: models catalog вернул пустой список"
     assert all(isinstance(model_id, str) and model_id.strip() for model_id in models)
 
-    runtime_model = (await live_smoke_model_candidates(provider, discover_live_catalog))[0]
+    runtime_model = (await live_smoke_model_candidates(provider, discover_live_catalog, records=records))[0]
     catalog_candidates = catalog_id_candidates_for_runtime_model(provider, runtime_model)
     expected_model_id = next((candidate for candidate in catalog_candidates if candidate in models), None)
     if expected_model_id is None:

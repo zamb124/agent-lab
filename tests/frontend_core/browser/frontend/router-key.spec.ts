@@ -19,7 +19,7 @@ import { apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationO
 import '../../../../apps/frontend/ui/pages/api-keys/api-keys-page.js';
 
 import {
-    aiProvidersLoadOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
+    aiProvidersLoadOp, aiProviderNetworkPutOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
     aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp,
 } from '../../../../apps/frontend/ui/events/resources/settings.resource.js';
 import '../../../../apps/frontend/ui/components/company-ai-providers.js';
@@ -37,7 +37,7 @@ describe('Router application grants', function () {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
         bootstrapTestBus({ factories: [apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationOp, routerKeyHistoryOp, routerKeyArchiveOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
-            aiProvidersLoadOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
+            aiProvidersLoadOp, aiProviderNetworkPutOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
             aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp] });
         await ensureTokensLoaded();
         bodyStyles = document.body.style.cssText;
@@ -74,6 +74,8 @@ describe('Router application grants', function () {
         const providers = await fixture<TestEl>(html`<company-ai-providers router-page style="min-height: 100vh"></company-ai-providers>`);
         await elementUpdated(providers);
         expect(shadow(providers).querySelector('.custom-provider-list')).to.equal(null);
+        expect(shadow(providers).querySelector('provider-network')).to.equal(null);
+        expect(calls).not.to.include('frontend/ai_providers/snapshot_requested');
         const bus = getPlatformBus();
         bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
             pathname: '/ai-router/providers', routeKey: 'ai-router-providers', search: '?capability=llm_chat&extra=discard',
@@ -210,9 +212,276 @@ describe('Router application grants', function () {
         expect(reads).to.equal(2);
     });
 
+    it('keeps a company route closed until an administrator resolves a new platform restriction', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
+            locale: 'ru', bundle: { ...bus.getState().i18n.translations.ru, platform: platformRu, frontend: ru },
+        }, { source: 'system' });
+        bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'frontend' }, { source: 'system' });
+        document.documentElement.dataset.theme = 'light';
+        await setViewport({ width: 1440, height: 900 });
+        const provider = 'cloud_ru';
+        const policy = { provider, label: 'Cloud.ru', inherited: 'proxy', choices: ['proxy', 'blocked'] };
+        const calls: unknown[] = [];
+        platformWs.request = opts => {
+            if (opts.type === 'frontend/ai_providers/snapshot_requested') return Promise.resolve({
+                network: { system: false, proxy_configured: true, providers: [
+                    { ...policy, override: 'direct', active: 'blocked' },
+                    { ...policy, provider: 'aitunnel', label: 'AITUNNEL', active: 'proxy', override: null },
+                ] }, catalog: {}, capabilities: [], custom_capabilities: [], custom_providers: [],
+            });
+            if (opts.type !== 'frontend/ai_providers/network_update_requested' || !isPlainRecord(opts.payload)) {
+                throw new Error('Unexpected request');
+            }
+            calls.push(opts.payload);
+            return Promise.resolve({ ...policy, active: 'proxy', override: opts.payload.mode });
+        };
+        bus.dispatch(CoreEvents.AUTH_LOGIN_SUCCEEDED, {
+            user: { user_id: 'admin', company_id: 'company', canAdmin: true },
+        }, { source: 'local' });
+        const page = await fixture<TestEl>(html`<company-ai-providers router-page></company-ai-providers>`);
+        const root = shadow(page);
+        await waitUntil(() => Boolean(root.querySelector('provider-network')));
+        const ui = shadow(qs(root, 'provider-network'));
+        expect(qs(ui, '.notice').textContent).to.contain(ru.provider_network.conflict);
+        expect(ui.querySelector('[aria-pressed=true]')).to.equal(null);
+        expect(ui.querySelectorAll('.route:disabled')).to.have.length(3);
+        expect(calls).to.have.length(0);
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/provider-policy.png', x: 0, y: 0, width: 1440, height: 900,
+        });
+        qs(ui, '[data-action=reset]').click();
+        await waitUntil(() => !ui.querySelector('[data-action=reset]'));
+        expect(qs(ui, '[data-mode=proxy]').getAttribute('aria-pressed')).to.equal('true');
+        expect(calls).to.deep.equal([{ provider, expected: 'direct', mode: null }]);
+        qs(ui, '[data-mode=proxy]').click();
+        await waitUntil(() => Boolean(ui.querySelector('[data-action=reset]')));
+        expect(calls[1]).to.deep.equal({ provider, expected: null, mode: 'proxy' });
+        qs(ui, '[data-mode=proxy]').click();
+        await elementUpdated(page);
+        expect(calls).to.have.length(2);
+    });
+
     for (const [mode, width, locale, theme] of [
         ['byok', 390, 'ru', 'light'], ['managed', 1200, 'ru', 'dark'], ['managed', 320, 'en', 'dark'],
+        ['byok', 360, 'en', 'dark'],
     ] as const) {
+        it(`changes provider routes without editing credentials at ${width}px`, async () => {
+            const bus = getPlatformBus();
+            bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
+                locale, bundle: { ...bus.getState().i18n.translations[locale], platform: locale === 'ru' ? platformRu : platformEn, frontend: locale === 'ru' ? ru : en },
+            }, { source: 'system' });
+            bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'frontend' }, { source: 'system' });
+            document.documentElement.dataset.theme = theme;
+            if (width === 320) document.documentElement.style.fontSize = '125%';
+            await setViewport({ width, height: 844 });
+            const system = mode === 'managed';
+            const routes = ['direct', 'direct_then_proxy', 'proxy_then_direct', 'proxy', 'blocked'];
+            const row = { provider: 'aitunnel', label: 'AITUNNEL', inherited: 'direct', override: null, active: 'direct', choices: routes };
+            const locked = { provider: 'custom:team', label: 'Team', inherited: 'proxy', override: null, active: 'proxy', choices: ['proxy', 'blocked'] };
+            const providers = [
+                row,
+                ...['BotHub', 'Caila', 'Cloud.ru', 'Yandex'].map(label => ({
+                    ...row, label, provider: label === 'Cloud.ru' ? 'cloud_ru' : label.toLowerCase(),
+                })),
+                ...['Cerebras', 'DeepInfra', 'Groq', 'Hugging Face', 'Mistral', 'Requesty', 'SambaNova', 'Z.ai'].map(label => ({
+                    ...locked, label, provider: label.toLowerCase().replace(/[. ]/g, ''),
+                })),
+                ...['Google', 'NVIDIA', 'OpenAI', 'OpenRouter'].map(label => ({
+                    ...row, label, provider: label.toLowerCase(), inherited: 'blocked', active: 'blocked', choices: ['blocked'],
+                })),
+            ].sort((a, b) => a.label.localeCompare(b.label));
+            providers.push(locked);
+            let release = () => {};
+            const pending = new Promise<void>(resolve => { release = resolve; });
+            const changes: unknown[] = [];
+            platformWs.request = opts => {
+                if (opts.type === 'frontend/ai_providers/snapshot_requested') return Promise.resolve({
+                    network: { system, proxy_configured: width !== 360, providers }, catalog: {}, capabilities: [], custom_capabilities: [],
+                    custom_providers: [{ id: 'team', label: 'Team', key_masked: '***', base_url: 'https://models.example.org/v1',
+                        capabilities: ['llm_chat'], model_by_capability: { llm_chat: 'internal' } }],
+                });
+                if (opts.type !== 'frontend/ai_providers/network_update_requested' || !isPlainRecord(opts.payload)) {
+                    throw new Error('Unexpected request');
+                }
+                changes.push(opts.payload);
+                if (opts.payload.mode === 'proxy') return Promise.reject(new WsTransportError('Conflict'));
+                const result = { ...row, active: opts.payload.mode ?? row.inherited, override: opts.payload.mode };
+                if (width === 1200 && opts.payload.mode === 'proxy_then_direct') return pending.then(() => result);
+                return Promise.resolve(result);
+            };
+            bus.dispatch(CoreEvents.AUTH_LOGIN_SUCCEEDED, {
+                user: { user_id: 'admin', company_id: system ? 'system' : 'company', canAdmin: true },
+            }, { source: 'local' });
+            const page = await fixture<TestEl>(html`<company-ai-providers router-page></company-ai-providers>`);
+            const root = shadow(page);
+            await waitUntil(() => Boolean(root.querySelector('provider-network')));
+            const navigate = async (search: string) => {
+                bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+                    pathname: '/ai-router/providers', routeKey: 'ai-router-providers', search,
+                }, { source: 'system' });
+                await elementUpdated(page);
+            };
+            let panel = qs(root, 'provider-network');
+            let ui = shadow(panel);
+            const option = (route: string) => qs<HTMLButtonElement>(ui, '[data-mode="' + route + '"]');
+            expect(option('direct').getAttribute('aria-pressed')).to.equal('true');
+            option('proxy_then_direct').click();
+            if (width === 1200) {
+                await waitUntil(() => option('proxy_then_direct').hasAttribute('data-pending'));
+                expect(option('direct').getAttribute('aria-pressed')).to.equal('true');
+                option('proxy_then_direct').click();
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/provider-pending.png', x: 0, y: 0, width, height: 844,
+                });
+                await navigate('?provider=team');
+                const detail = shadow(qs(root, 'provider-network'));
+                expect(detail.querySelector('[aria-busy=true]')).not.to.equal(null);
+                expect(qs(detail, '[data-mode=proxy]').getAttribute('aria-pressed')).to.equal('true');
+                release();
+                await waitUntil(() => !detail.querySelector('[aria-busy=true]'));
+                expect(qs(detail, '[data-mode=proxy]').getAttribute('aria-pressed')).to.equal('true');
+                await navigate('');
+                panel = qs(root, 'provider-network');
+                ui = shadow(panel);
+            }
+            await waitUntil(() => option('proxy_then_direct').getAttribute('aria-pressed') === 'true');
+            expect(changes).to.deep.equal([{ provider: 'aitunnel', expected: null, mode: 'proxy_then_direct' }]);
+            await aTimeout(150);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/provider-network-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            expect(panel.scrollWidth).to.be.at.most(width + 1);
+            expect(Boolean(ui.querySelector('.notice[role=alert]'))).to.equal(width === 360);
+            qs(ui, '[data-action=reset]').click();
+            await waitUntil(() => option('direct').getAttribute('aria-pressed') === 'true');
+            expect(changes[1]).to.deep.equal({ provider: 'aitunnel', expected: 'proxy_then_direct', mode: null });
+            option('proxy').click();
+            await waitUntil(() => Boolean(ui.querySelector('[role=alert]')));
+            expect(option('direct').getAttribute('aria-pressed')).to.equal('true');
+            if (width === 390) await executeServerCommand('review-screenshot', {
+                path: '/tmp/provider-conflict.png', x: 0, y: 0, width, height: 844,
+            });
+            if (width === 390) {
+                const editor = qs(root, 'platform-llm-context-editor');
+                const draft = { profile: 'balanced' };
+                editor.dispatchEvent(new CustomEvent('change', { detail: { config: draft } }));
+                await elementUpdated(page);
+                qs(ui, '[role=alert] button').click();
+                await waitUntil(() => !ui.querySelector('[role=alert]'));
+                expect(qs(root, 'platform-llm-context-editor').config).to.deep.equal(draft);
+                expect(option('direct').getAttribute('aria-pressed')).to.equal('true');
+            }
+            qs(ui, '[data-action=block]').click();
+            const confirm = qs(document, 'platform-confirm-modal');
+            await elementUpdated(confirm);
+            qs(shadow(confirm), 'button.btn-secondary').click();
+            expect(changes).to.have.length(3);
+            await elementUpdated(confirm);
+            qs(ui, '[data-action=block]').click();
+            const block = qs(document, 'platform-confirm-modal');
+            await elementUpdated(block);
+            if (width === 390) {
+                await aTimeout(250);
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/provider-confirm.png', x: 0, y: 0, width, height: 844,
+                });
+            }
+            qs(shadow(block), 'button.btn-danger').click();
+            await waitUntil(() => !ui.querySelector('[data-action=block]'));
+            expect(changes[3]).to.deep.equal({ provider: 'aitunnel', expected: null, mode: 'blocked' });
+            expect(ui.querySelector('[aria-pressed=true]')).to.equal(null);
+            if (width === 390) await executeServerCommand('review-screenshot', {
+                path: '/tmp/provider-blocked.png', x: 0, y: 0, width, height: 844,
+            });
+            option('direct_then_proxy').click();
+            await waitUntil(() => option('direct_then_proxy').getAttribute('aria-pressed') === 'true');
+            expect(changes[4]).to.deep.equal({ provider: 'aitunnel', expected: 'blocked', mode: 'direct_then_proxy' });
+            if (width === 360) {
+                expect(qs(ui, '.notice').textContent).to.contain(en.provider_network.no_backup);
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/provider-no-backup.png', x: 0, y: 0, width, height: 844,
+                });
+            }
+            const field = qs(ui, 'platform-field[type=enum]');
+            if (width === 390) {
+                const picker = shadow(qs(shadow(field), 'platform-field-enum'));
+                const combo = qs<HTMLInputElement>(picker, '[role=combobox]');
+                combo.focus();
+                await waitUntil(() => combo.getAttribute('aria-expanded') === 'true');
+                await aTimeout(200);
+                expect(picker.querySelectorAll('[data-enum-value]')).to.have.length(providers.length);
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/provider-picker.png', x: 0, y: 0, width, height: 844,
+                });
+                await sendKeys({ type: 'team' });
+                await sendKeys({ press: 'ArrowDown' });
+                await sendKeys({ press: 'Enter' });
+                await waitUntil(() => option('proxy').getAttribute('aria-pressed') === 'true');
+            } else {
+                field.dispatchEvent(new CustomEvent('change', { detail: { value: 'custom:team' } }));
+            }
+            await elementUpdated(panel);
+            expect(option('direct').disabled).to.equal(true);
+            option('direct').click();
+            expect(changes).to.have.length(5);
+            field.dispatchEvent(new CustomEvent('change', { detail: { value: 'aitunnel' } }));
+            await elementUpdated(panel);
+            expect(option('direct_then_proxy').getAttribute('aria-pressed')).to.equal('true');
+            if (width === 1200) {
+                expect(ui.querySelectorAll('.entry')).to.have.length(providers.length);
+                const list = qs(ui, '.results');
+                expect(list.clientHeight).to.be.greaterThan(180);
+                expect(list.scrollHeight).to.be.greaterThan(list.clientHeight);
+                expect(qs(ui, '.workspace').clientHeight).to.be.at.most(qs(ui, '.editor').scrollHeight + 1);
+                const search = qs(ui, 'platform-field[type=string]');
+                const input = qs<HTMLInputElement>(shadow(qs(shadow(search), 'platform-field-string')), 'input');
+                input.focus();
+                await sendKeys({ type: 'goog' });
+                await waitUntil(() => ui.querySelectorAll('.entry').length === 1);
+                await sendKeys({ press: 'ArrowDown' });
+                expect(ui.activeElement).to.equal(qs(ui, '[data-provider=google]'));
+                await sendKeys({ press: 'Enter' });
+                await waitUntil(() => ui.querySelectorAll('.route:disabled').length === 4);
+                expect(ui.querySelector('.actions button')).to.equal(null);
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/provider-restricted.png', x: 0, y: 0, width, height: 844,
+                });
+                input.focus();
+                await sendKeys({ type: 'xyz' });
+                await waitUntil(() => Boolean(ui.querySelector('.empty')));
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/provider-empty.png', x: 0, y: 0, width, height: 844,
+                });
+                qs(ui, '.empty button').click();
+                await waitUntil(() => ui.querySelectorAll('.entry').length === providers.length);
+                input.focus();
+                await sendKeys({ type: 'cloud_ru' });
+                await waitUntil(() => ui.querySelectorAll('.entry').length === 1);
+                await sendKeys({ press: 'Enter' });
+                await waitUntil(() => qs(ui, 'h4').textContent === 'Cloud.ru');
+                await setViewport({ width: 768, height: 960 });
+                await waitUntil(() => field.clientWidth > 0);
+                expect(panel.scrollWidth).to.be.at.most(768);
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/provider-tablet.png', x: 0, y: 0, width: 768, height: 960,
+                });
+                await setViewport({ width, height: 844 });
+                expect(changes).to.have.length(5);
+            }
+            await navigate('?provider=team');
+            const custom = shadow(qs(root, 'provider-network'));
+            expect(qs<HTMLButtonElement>(custom, '[data-mode=direct]').disabled).to.equal(true);
+            expect(custom.querySelector('platform-field')).to.equal(null);
+            expect(qs(custom, '[data-mode=proxy]').getAttribute('aria-pressed')).to.equal('true');
+            if (locale === 'ru') {
+                await aTimeout(150);
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/provider-locked-${width}.png`, x: 0, y: 0, width, height: 844,
+                });
+            }
+        });
+
         it(`shows provider models and recovers from an unavailable snapshot at ${width}px`, async () => {
             const bus = getPlatformBus();
             bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
@@ -426,6 +695,11 @@ describe('Router application grants', function () {
             const projects = () => Promise.resolve({ items: [project], total: 1 });
             const terms = mode === 'byok' ? byokTerms : managedTerms;
             const otherTerms = mode === 'managed' ? byokTerms : usdTerms;
+            const publication = {
+                publication_id: 'a'.repeat(64), version: 'lab/V3',
+                profile: mode === 'managed' ? 'text_chat_v1' : locale === 'ru' ? 'function_chat_v1' : 'vision_chat_v1',
+                providers: mode === 'byok' ? ['custom:lab', 'custom:second'] : ['openai', 'second'],
+            };
             const catalog = () => Promise.resolve({
                 items: [{ project_id: 'support', budget: project, [mode]: {
                     'test/Chat': [
@@ -433,6 +707,8 @@ describe('Router application grants', function () {
                         { ...(mode === 'byok' ? byokTerms : usdTerms), offer_id: '2'.repeat(64), method: 'responses', provider: mode === 'byok' ? 'custom:second' : 'openrouter', provider_label: mode === 'byok' ? 'Lab West' : 'OpenRouter' },
                     ],
                     'test/Vector': [{ ...terms, offer_id: '3'.repeat(64), method: 'embeddings', provider: mode === 'byok' ? 'custom:team' : 'openai', provider_label: mode === 'byok' ? 'Team' : 'OpenAI' }],
+                    'test/Version': [{ ...terms, offer_id: '8'.repeat(64), method: 'chat/completions',
+                        provider: publication.providers[0], provider_label: 'Lab', publication }],
                 }, [mode === 'managed' ? 'byok' : 'managed']: {
                     'test/Canvas': [{
                         ...otherTerms, offer_id: '4'.repeat(64), method: 'images/generations', provider: mode === 'managed' ? 'custom:studio' : 'openrouter',
@@ -517,10 +793,24 @@ describe('Router application grants', function () {
             await toggle('embeddings');
             await change('grant-search', '');
             await toggle('responses');
-            expect(root.querySelectorAll('.grant[aria-pressed=true]')).to.have.length(2);
+            await change('grant-search', 'V3 second');
+            expect(root.querySelectorAll('.grant')).to.have.length(1);
+            expect(qs(root, '[data-publication]').textContent).to.contain('lab/V3');
+            const profileLabel = mode === 'byok'
+                ? (locale === 'ru' ? 'вызов функций' : 'image analysis')
+                : (locale === 'ru' ? 'только текстовый чат' : 'text chat only');
+            expect(qs(root, '[data-publication]').textContent).to.contain(profileLabel);
+            expect(root.querySelectorAll('.grant [data-recipient]')).to.have.length(2);
+            expect(root.querySelector('.grant a')).to.equal(null);
+            await toggle('chat/completions');
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/router-version-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            await change('grant-search', '');
+            expect(root.querySelectorAll('.grant[aria-pressed=true]')).to.have.length(3);
             qs(root, '[data-selected-only]').click();
             await elementUpdated(el);
-            expect(root.querySelectorAll('[data-method]')).to.have.length(2);
+            expect(root.querySelectorAll('[data-method]')).to.have.length(3);
             qs(root, '[data-selected-only]').click();
             await elementUpdated(el);
             expect(el.formErrors).to.deep.equal({});
@@ -547,18 +837,21 @@ describe('Router application grants', function () {
             expect(requests).to.have.length(1);
             expect(el.isDirty).to.equal(true);
             expect(bus.getState().modals.stack).to.have.length(1);
-            await waitUntil(() => root.querySelectorAll('.grant[aria-pressed=true]').length === 2);
+            await waitUntil(() => root.querySelectorAll('.grant[aria-pressed=true]').length === 3);
             await el._performSave();
             expect(requests).to.have.length(2);
             expect(requests[1]).to.deep.equal(requests[0]);
             expect(requests[1]).to.have.property('router_issuance_id').that.matches(/^[a-f0-9-]{36}$/);
-            expect(requests[1]).to.have.deep.property('router_offers', ['1'.repeat(64), '2'.repeat(64)]);
+            expect(requests[1]).to.have.deep.property('router_offers', ['1'.repeat(64), '2'.repeat(64), '8'.repeat(64)]);
             const state = apiKeysResource.selectors.slice(bus.getState());
             const record = state.items[0];
             if (!record) throw new Error('Missing created key');
             expect(record.scopes).to.deep.equal(['router:invoke']);
             expect(record.router_policy?.billing_mode).to.equal(mode);
-            expect(record.router_policy?.grants).to.deep.equal({ 'test/Chat': ['chat/completions', 'responses'] });
+            expect(record.router_policy?.grants).to.deep.equal({
+                'test/Chat': ['chat/completions', 'responses'], 'test/Version': ['chat/completions'],
+            });
+            expect(record.router_policy?.publications).to.deep.equal({ 'test/Version': publication.publication_id });
             expect(record.router_policy?.daily_limit_rub).to.equal(mode === 'managed' ? '20.50' : undefined);
             expect(record).not.to.have.property('secret');
             expect(state.lastSecret?.secret).to.equal(issuedSecret);
@@ -628,7 +921,8 @@ describe('Router application grants', function () {
                     if (activityRequests === 1) return Promise.reject(new WsTransportError('Offline'));
                     return Promise.resolve({ project_id: 'support', next_cursor: 'next-page', has_more: true, items: [{
                         operation_id: '00000000-0000-0000-0000-000000000001', model_id: inference ? 'test/Voice' : 'test/Chat',
-                        endpoint: inference ? 'audio/speech' : 'responses', created_at: '2026-12-22T08:00:00Z', billing_mode: mode,
+                        endpoint: inference ? 'audio/speech' : 'chat/completions', created_at: '2026-12-22T08:00:00Z', billing_mode: mode,
+                        model_selection: inference ? null : { version: publication.version, provider: publication.providers[1], position: 2 },
                         state: 'settled', charged_rub: mode === 'byok' ? '0' : '0.105', held_rub: '0',
                         request_id: '00000000-0000-0000-0000-000000000001', proxy_replaced: true,
                         pricing: mode === 'byok' ? null : inference ? {
@@ -796,7 +1090,7 @@ describe('Router application grants', function () {
             expect(keyPanel.scrollWidth).to.be.at.most(keyPanel.clientWidth + 1);
             qs(keyPanel, '[data-action=copy-rules]').click();
             await waitUntil(() => document.querySelector('frontend-create-api-key-modal')
-                ?.shadowRoot?.querySelectorAll('[data-method]').length === 2);
+                ?.shadowRoot?.querySelectorAll('[data-method]').length === 3);
             const draft = qs(document, 'frontend-create-api-key-modal');
             const draftRoot = shadow(draft);
             expect(draft._grants).to.deep.equal({});
@@ -952,10 +1246,14 @@ describe('Router application grants', function () {
             }
             qs(shadow(page), '[data-action=clear-model-search]').click();
             await elementUpdated(page);
-            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(5);
+            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(6);
+            expect(qs(shadow(page), '.catalog [data-publication]').textContent).to.contain('lab/V3');
+            const links = shadow(page).querySelectorAll<HTMLAnchorElement>('.catalog [data-recipient] a');
+            expect(Array.from(links, link => new URL(link.href).searchParams.get('provider')))
+                .to.deep.equal(mode === 'byok' ? ['lab', 'second'] : []);
             const task = qs(shadow(page), '[data-field=model-task]');
             expect(task.getBoundingClientRect().height).to.be.greaterThan(0);
-            for (const [value, count] of [['image_gen', 1], ['image_edit', mode === 'byok' ? 1 : 0], ['', 5]] as const) {
+            for (const [value, count] of [['image_gen', 1], ['image_edit', mode === 'byok' ? 1 : 0], ['', 6]] as const) {
                 task.dispatchEvent(new CustomEvent('change', { detail: { value } }));
                 await elementUpdated(page);
                 expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(count);
@@ -1012,7 +1310,7 @@ describe('Router application grants', function () {
                 payer.dispatchEvent(new CustomEvent('change', { detail: { value } }));
                 await elementUpdated(page);
                 const cards = shadow(page).querySelectorAll('.catalog article');
-                expect(cards).to.have.length(value ? value === mode ? 3 : 2 : 5);
+                expect(cards).to.have.length(value ? value === mode ? 4 : 2 : 6);
                 if (value) for (const card of cards) expect(qs(card, '.payer').getAttribute('data-mode')).to.equal(value);
             }
             searchModels.dispatchEvent(new CustomEvent('change', { detail: { value: 'lab west' } }));
@@ -1021,7 +1319,7 @@ describe('Router application grants', function () {
             expect(qs(shadow(page), '.catalog article a').getAttribute('href')).to.equal(anchor.getAttribute('href'));
             searchModels.dispatchEvent(new CustomEvent('change', { detail: { value: 'custom:' + ref } }));
             await elementUpdated(page);
-            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(1);
+            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(mode === 'byok' ? 2 : 1);
             expect(qs(shadow(page), '.catalog [data-method]').getAttribute('data-method'))
                 .to.equal(mode === 'byok' ? 'responses' : 'audio/speech');
             searchModels.dispatchEvent(new CustomEvent('change', { detail: { value: 'support RESPONSES' } }));
@@ -1049,6 +1347,8 @@ describe('Router application grants', function () {
             qs(shadow(page), '.activity platform-button').click();
             await waitUntil(() => shadow(page).querySelectorAll('.activity li').length === 2);
             const activity = qs(shadow(page), '.activity');
+            expect(qs(activity, '[data-model-selection]').textContent).to.contain('lab/V3').and.contain('second');
+            expect(activity.querySelectorAll('[data-model-selection]')).to.have.length(1);
             expect(getComputedStyle(qs(activity, 'h3')).color).to.equal(headingColor);
             expect(activity.querySelectorAll('[data-unit=cache-share]')).to.have.length(1);
             expect(qs(activity, '[data-unit=cache-share]').textContent).to.match(/50\s?%/);
@@ -1096,7 +1396,7 @@ describe('Router application grants', function () {
                 expect(page.scrollWidth).to.be.at.most(width + 1);
                 qs(pricing, 'summary').click();
             } else {
-                expect(activity.textContent).to.include('Прокси бесплатно');
+                expect(activity.textContent).to.include(locale === 'ru' ? 'Прокси бесплатно' : 'Free proxy');
             }
             activity.scrollIntoView();
             await aTimeout(300);
@@ -1217,7 +1517,7 @@ describe('Router application grants', function () {
             const reopened = shadow(next);
             await waitUntil(() => Boolean(reopened.querySelector('[data-field=project]')));
             qs(reopened, '[data-field=project]').dispatchEvent(new CustomEvent('change', { detail: { value: 'support' } }));
-            await waitUntil(() => reopened.querySelectorAll('[data-method]').length === 3);
+            await waitUntil(() => reopened.querySelectorAll('[data-method]').length === 4);
             expect(next._grants).to.deep.equal({});
             expect(shadow(next).querySelector('[data-field=mode]')).to.equal(null);
         });

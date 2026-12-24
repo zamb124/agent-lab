@@ -96,8 +96,8 @@ def chat_events(body: JsonObject) -> Response:
         details = {"reasoning": "fixture"}
     elif case == "refusal":
         details = {"refusal": "not available"}
-    elif case == "tools":
-        signature: JsonObject = {"extra_content": {"google": {"thought_signature": "opaque-2"}}}
+    elif case in ("tools", "portable"):
+        signature: JsonObject = {} if case == "portable" else {"extra_content": {"google": {"thought_signature": "opaque-2"}}}
         deltas: list[JsonObject] = [
             {"tool_calls": [{"index": 0, "id": "c0", "type": "function", **signature,
                              "function": {"name": "lookup", "arguments": "{"}},
@@ -252,11 +252,18 @@ def install_chat_provider(app: FastAPI, sends: list[str]) -> None:
         if isinstance(body.get("fixture_status"), int):
             status = body["fixture_status"]
             assert isinstance(status, int)
+            headers = {"x-should-retry": "false"} if body.get("fixture_code") == "veto" else {}
+            if isinstance(delay := body.get("fixture_delay"), str):
+                headers["retry-after"] = delay
             return JSONResponse({"error": {"message": "private-provider-detail", "code": body.get("fixture_code")}},
                                 status_code=status,
-                                headers={"x-should-retry": "false"} if body.get("fixture_code") == "veto" else {})
+                                headers=headers)
         if body.get("fixture_case"):
             return chat_events(body)
+        if body["messages"] == [{"role": "user", "content": "portable"}]:
+            assert body["stream"] is True and body["parallel_tool_calls"] is True and body["tool_choice"] == "required"
+            assert body["tools"] == [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
+            return chat_events({"fixture_case": "portable"})
         if body["messages"] == [{"role": "user", "content": "timeout"}]:
             return Response(status_code=408)
         if body["messages"] == [{"role": "user", "content": "partial-tool"}]:
@@ -269,8 +276,9 @@ def install_chat_provider(app: FastAPI, sends: list[str]) -> None:
             "cost": 0.000001,
             "prompt_tokens_details": {"cached_tokens": 80, "cache_write_tokens": 5},
         }
-        if (request.headers["authorization"] == "Bearer free-key"
-                or body["messages"] == [{"role": "user", "content": "token-price"}]):
+        if request.headers["authorization"] == "Bearer free-key":
+            usage["cost"] = 0.0
+        elif body["messages"] == [{"role": "user", "content": "token-price"}]:
             _ = usage.pop("cost")
         if body["messages"] == [{"role": "user", "content": "mixed-ttl"}]:
             _ = usage.pop("cost")

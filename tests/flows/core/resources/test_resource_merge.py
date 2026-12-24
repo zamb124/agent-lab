@@ -14,7 +14,35 @@ from apps.flows.src.resources.merge_llm import (
     merge_llm_resource_config_with_patch,
     merge_llm_resource_into_node_config,
 )
+from core.ai.providers.specs import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
+from core.ai.requirements import LLMSelection
 from core.types import JsonObject
+
+
+@pytest.mark.parametrize("models", [["primary"], ["backup", "backup"]])
+def test_duplicate_reserves_are_rejected_after_inheritance(models: list[str]) -> None:
+    base = LLMResourceConfig(provider="openai", model="primary")
+    with pytest.raises(ValidationError, match="repeats an earlier route"):
+        _ = merge_llm_resource_config_with_patch(base, {
+            "fallback_models": [{"provider": "openai", "model": model} for model in models],
+        })
+
+
+@pytest.mark.parametrize(("provider", "model", "kind"), [
+    (LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL, "free"),
+    ("openrouter", "lab/model:free", "fixed"),
+])
+def test_chat_node_and_resource_preserve_the_same_explicit_choice(provider: str, model: str, kind: str) -> None:
+    selection = LLMSelection(provider=provider, model=model)
+    values = selection.model_dump(mode="json")
+    base = LLMResourceConfig(provider="openai", model="base")
+    resource = merge_llm_resource_config_with_patch(base, values)
+    node = merge_llm_resource_into_node_config(base, NodeLLMConfig.model_validate(values))
+    assert selection.model_choice == node.model_choice == resource.model_choice == kind
+    assert (resource.provider, resource.model) == (node.provider, node.model) == (provider, model)
+    assert LLMResourcePatch().model_choice == NodeLLMConfig().model_choice == "inherit"
+    with pytest.raises(ValidationError):
+        _ = LLMSelection.model_validate({"model": model})
 
 
 @pytest.mark.parametrize(
@@ -76,7 +104,7 @@ def test_merge_llm_patch_deep_merges_extra_request_body() -> None:
 @pytest.mark.parametrize("field", ["extra_request_headers", "connection_id"])
 def test_resource_patch_rejects_transport_overrides(field: str) -> None:
     with pytest.raises(ValidationError, match="extra_forbidden"):
-        LLMResourcePatch.model_validate({field: {"X-Test": "ignored"}})
+        _ = LLMResourcePatch.model_validate({field: {"X-Test": "ignored"}})
 
 
 def test_llm_resource_patch_accepts_sampling_fields() -> None:

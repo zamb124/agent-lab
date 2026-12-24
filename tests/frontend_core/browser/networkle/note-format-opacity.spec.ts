@@ -21,6 +21,7 @@ import { attachmentUploadOp, attachmentDeleteOp } from '../../../../apps/network
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { namespacesResource } from '../../../../apps/networkle/ui/events/resources/namespaces.resource.js';
 import { graphViewSlice } from '../../../../apps/networkle/ui/events/resources/graph-view.resource.js';
+import { relationshipsResource } from '../../../../apps/networkle/ui/events/resources/relationships.resource.js';
 import { noteComposeSlice } from '../../../../apps/networkle/ui/events/resources/note-compose.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/networkle/ui/components/note-card-view.js';
@@ -130,6 +131,7 @@ describe('note markdown format opacity', function () {
                 namespacesResource,
                 graphViewSlice,
                 noteComposeSlice,
+                relationshipsResource,
             ],
         });
         setDefaultI18nNamespace('networkle');
@@ -179,8 +181,8 @@ describe('note markdown format opacity', function () {
         const ready = formatButton(card);
         expect(ready.disabled).to.equal(false);
         expect(getComputedStyle(ready).opacity).to.equal('1');
-        expect(getComputedStyle(ready).width).to.equal('36px');
-        expect(getComputedStyle(ready).height).to.equal('36px');
+        expect(getComputedStyle(ready).width).to.equal('48px');
+        expect(getComputedStyle(ready).height).to.equal('48px');
         expect(shadow(card).querySelector('.note-markdown-format-banner')).to.equal(null);
         const title = shadow(card).querySelector('h1.title');
         if (!(title instanceof HTMLElement) || title.textContent === null) throw new Error('note title required');
@@ -225,7 +227,12 @@ describe('note markdown format opacity', function () {
         expect(shadow(card).querySelector('button.note-markdown-format-btn')).to.equal(null);
         const empty = shadow(card).querySelector('.empty-text');
         if (!(empty instanceof HTMLElement) || empty.textContent === null) throw new Error('empty note text required');
-        expect(empty.textContent.trim()).to.equal('Заметка пуста.');
+        expect(empty.textContent.trim()).to.equal('Начните писать…');
+        empty.click();
+        await waitUntil(
+            () => Boolean(shadow(card).querySelector('platform-markdown-editor')?.shadowRoot?.querySelector('.cm-focused')),
+            'empty note is ready for typing after one click', { timeout: 5000 },
+        );
     });
 
     it('показывает одну метку области видимости и убирает её на обычной заметке', async () => {

@@ -24,6 +24,7 @@ from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS, TASK_SYNC_LLM_
 from core.clients.scheduler_client import SchedulerClient
 from core.config.base import BaseSettings
 from core.context import require_active_company
+from core.db.advisory_lock import try_session_advisory_lock
 from core.logging import get_logger
 from core.scheduler.models import (
     PlatformScheduleCreateRequest,
@@ -83,10 +84,6 @@ class LLMModelsService:
             raise ValueError(f"Unknown provider: {provider}")
         return registry.get(normalized_provider)
 
-    async def fetch_models_by_provider(self, provider: str) -> list[str]:
-        """Fetch provider model ids from canonical ``core.ai`` model discovery."""
-        return [record.model_id for record in await self.discover_model_records_by_provider(provider)]
-
     async def fetch_model_records_by_provider(self, provider: str) -> list[AIModelRecord]:
         """Fetch full provider model records from dynamic discovery and probes."""
         return await self._adapter(provider).list_models(probe_embeddings=True)
@@ -111,24 +108,19 @@ class LLMModelsService:
             return storage_dimension
         return None
 
-    async def fetch_models(self) -> list[str]:
-        """Fetch models from the configured default provider."""
-        return await self.fetch_models_by_provider(self._settings.llm.provider)
-
     async def sync_models_by_provider(self, provider: str) -> int:
         """Sync model records from one provider into the single catalog storage."""
-        provider = provider.strip()
-        records = await self.fetch_model_records_by_provider(provider)
-        if provider == "requesty":
-            # The authenticated endpoint is a complete, key-scoped snapshot.
-            # Withdraw disappeared routes even when the last free model is gone.
-            await AIModelRecord.withdraw_missing(provider, {row.model_id for row in records})
-            if not records:
-                return 0
-        if not records:
-            raise RuntimeError(f"provider {provider} did not return models")
-
-        count = await AIModelRecord.sync_catalog(records)
+        adapter = self._adapter(provider)
+        provider = adapter.provider
+        # Coalesce competing schedulers before discovery. Never let a slow old result
+        # resurrect a model removed by a newer (possibly empty) catalog.
+        async with try_session_advisory_lock(self._settings.database.shared_url, "ai_models", provider) as acquired:
+            if not acquired:
+                raise RuntimeError(f"catalog sync already running for {provider}")
+            records = await adapter.list_models(probe_embeddings=True)
+            count = await AIModelRecord.publish_catalog(
+                provider, records, authoritative=adapter.authoritative_catalog,
+            )
         logger.info("ai.event", records_count=count, provider=provider)
         return count
 
@@ -146,6 +138,7 @@ class LLMModelsService:
             adapter.provider
             for adapter in self._registry().all()
             if adapter.can_discover()
+            and (adapter.provider == PROVIDER_INFERENCE or self._settings.proxy.router.mode_for(adapter.provider) != "blocked")
         ]
         outcomes = await asyncio.gather(
             *(self.sync_models_by_provider(provider) for provider in providers),
@@ -155,7 +148,7 @@ class LLMModelsService:
         for provider, outcome in zip(providers, outcomes, strict=True):
             if isinstance(outcome, BaseException):
                 logger.warning(
-                    "ai.provider_sync_failed", provider=provider, error=str(outcome)
+                    "ai.provider_sync_failed", provider=provider, error_type=type(outcome).__name__
                 )
                 continue
             results[provider] = outcome

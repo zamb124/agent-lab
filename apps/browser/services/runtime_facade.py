@@ -9,12 +9,14 @@ from apps.browser.models.types import BrowserRuntimeSettingsView
 from apps.browser.services.cdp_pool import CDPConnectionPool
 from apps.browser.services.context_factory import ContextFactory
 from apps.browser.services.control_adapter_factory import build_browser_control_adapter
+from apps.browser.services.crawl_proxy import CrawlProxy
 from apps.browser.services.lifecycle import CDPLifecycleManagerImpl
 from apps.browser.services.observe_store import ControlObserveStore
 from apps.browser.services.page_lease_manager import PageLeaseManager
 from apps.browser.services.playwright_interactor import PlaywrightBrowserInteractor
 from apps.browser.services.session_store import SessionStateStore
 from core.clients.redis_client import RedisClient
+from core.config import ProxyConfig
 from core.files.service import FilesService
 from core.logging import get_logger
 from core.types import JsonObject
@@ -53,12 +55,14 @@ class BrowserRuntimeFacade:
         *,
         redis_client: RedisClient,
         files_service: FilesService,
+        proxy: ProxyConfig,
+        crawl_proxy: CrawlProxy | None = None,
     ) -> None:
         self.settings: BrowserRuntimeSettingsView = settings
         self.pool: CDPConnectionPool = CDPConnectionPool(
             on_endpoint_disconnected=self._on_endpoint_disconnected,
         )
-        self.context_factory: ContextFactory = ContextFactory()
+        self.context_factory: ContextFactory = ContextFactory(proxy=proxy, crawl_proxy=crawl_proxy)
         self.session_store: SessionStateStore = SessionStateStore(
             redis_client=redis_client,
             ttl_sec=settings.session_state_ttl_sec,

@@ -109,6 +109,8 @@ export class NetworkleEntityMergeModal extends PlatformModal {
         css`
             .body {
                 display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                overflow-wrap: anywhere;
                 gap: var(--space-5);
                 padding: var(--space-2) 0;
             }
@@ -135,12 +137,14 @@ export class NetworkleEntityMergeModal extends PlatformModal {
 
             .sides {
                 display: grid;
-                grid-template-columns: 1fr auto 1fr;
+                grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
                 gap: var(--space-3);
                 align-items: stretch;
             }
             .side {
                 display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                align-content: start;
                 gap: var(--space-2);
                 padding: var(--space-3);
                 border-radius: var(--radius-md);
@@ -168,9 +172,7 @@ export class NetworkleEntityMergeModal extends PlatformModal {
                 font-size: var(--text-base);
                 font-weight: 600;
                 color: var(--text-primary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
+                white-space: normal;
             }
             .side .meta {
                 display: flex;
@@ -181,6 +183,9 @@ export class NetworkleEntityMergeModal extends PlatformModal {
             }
             .side .meta .badge {
                 display: inline-flex;
+                min-width: 0;
+                max-width: 100%;
+                box-sizing: border-box;
                 align-items: center;
                 gap: 4px;
                 padding: 2px var(--space-2);
@@ -291,6 +296,17 @@ export class NetworkleEntityMergeModal extends PlatformModal {
             .single-value.empty { color: var(--text-tertiary); font-style: italic; }
 
             @media (max-width: 600px) {
+                .sides { gap: var(--space-1); }
+                .side { padding: var(--space-2); }
+                .side .role { letter-spacing: normal; text-transform: none; }
+                .side .meta .badge {
+                    padding: 0;
+                    gap: var(--space-1);
+                    border: 0;
+                    background: transparent;
+                }
+                .side .meta .badge platform-icon { flex-shrink: 0; }
+                .swap-btn { width: var(--control-min-tap-target); height: var(--control-min-tap-target); }
                 .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
                 .field-row .label, .field-row .single-value {
                     grid-column: 1 / -1;

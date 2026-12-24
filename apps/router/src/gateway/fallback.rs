@@ -3,7 +3,7 @@ use super::Failure;
 use axum::http::StatusCode;
 use serde_json::Value;
 
-const INVALID: Failure = Failure(StatusCode::BAD_REQUEST, "invalid_fallback_models");
+const INVALID: Failure = Failure::new(StatusCode::BAD_REQUEST, "invalid_fallback_models");
 const MAX_FALLBACKS: usize = 3;
 
 pub(super) struct ModelChain {

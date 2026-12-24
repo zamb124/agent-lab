@@ -57,11 +57,15 @@ class NetworkleLinkedTaskModal extends PlatformModal {
 customElements.define('networkle-linked-task-modal', NetworkleLinkedTaskModal);
 registerModalKind(NetworkleLinkedTaskModal.modalKind, 'networkle-linked-task-modal');
 
+export function openLinkedTask(host: PlatformElement, workItemId: string) {
+    return host.openModal(NetworkleLinkedTaskModal, { workItemId });
+}
+
 export function renderLinkedTask(host: PlatformElement, workItemId: unknown) {
     if (typeof workItemId !== 'string' || !workItemId.trim()) return nothing;
     return html`<platform-work-item-badge work-item-id=${workItemId} variant="chip" size="sm" interactive
         .showPreview=${false}
-        .openItem=${(id: string) => host.openModal(NetworkleLinkedTaskModal, { workItemId: id })}
+        .openItem=${(id: string) => openLinkedTask(host, id)}
         @click=${(event: Event) => event.stopPropagation()}
     ></platform-work-item-badge>`;
 }

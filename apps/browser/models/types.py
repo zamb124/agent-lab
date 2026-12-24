@@ -40,7 +40,6 @@ class ContextSignature:
     - Стоит: всегда, когда нужен управляемый реюз/изоляция контекстов.
     """
 
-    proxy_policy: str
     shared_storage_key: str | None
     anti_bot_tier: str
     stealth_init_version: str
@@ -49,11 +48,12 @@ class ContextSignature:
     user_agent: str | None
     page_mode: PageMode
     permissions_fingerprint: str
+    route_id: str = "direct"
 
     def stable_hash(self) -> str:
         payload = json.dumps(
             {
-                "proxy_policy": self.proxy_policy,
+                "route_id": self.route_id,
                 "shared_storage_key": self.shared_storage_key,
                 "anti_bot_tier": self.anti_bot_tier,
                 "stealth_init_version": self.stealth_init_version,
@@ -92,13 +92,13 @@ class BrowserAcquireRequest:
     session_id: str
     page_mode: PageMode
     shared_storage_key: str | None
-    proxy_policy: str
     anti_bot_tier: str
     timeout_ms: int
     endpoint_key: str
     session_mode: SessionMode
     restore_state_key: str | None
     context_signature: ContextSignature
+    initial_url: str | None = None
 
 
 @dataclass
@@ -122,7 +122,6 @@ class BrowserAcquireResult:
     page: BrowserPage
     context: BrowserContextHandle
     browser_id: str
-    proxy_id: str | None
     cold_start: bool
     endpoint_key: str
     context_signature_hash: str
@@ -188,7 +187,7 @@ class SessionStateBlob:
     Сериализованное состояние сессии для restore-сценария.
 
     Связи:
-    - Хранится в `SessionStateStore` и используется в `save_state/restore_state`.
+    - Хранится в `SessionStateStore` и используется при сохранении и восстановлении контекста.
 
     Инварианты:
     - `storage_state` пригоден для `browser.new_context(storage_state=...)`.
@@ -204,16 +203,7 @@ class SessionStateBlob:
     storage_state: BrowserStorageState
     session_storage_by_origin: dict[str, dict[str, str]]
     current_url: str
-    proxy_policy: str
-    anti_bot_tier: str
-    locale: str
-    timezone_id: str
-    user_agent: str | None
-    page_mode: PageMode
-    permissions_fingerprint: str
-    last_snapshot_ref: str | None
-    pause_ttl_soft_sec: int | None = None
-    pause_ttl_hard_sec: int | None = None
+    context_signature_hash: str
 
 
 ControlBackend = Literal["playwright", "browser_use", "agent_browser"]

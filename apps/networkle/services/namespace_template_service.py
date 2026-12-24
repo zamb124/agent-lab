@@ -102,52 +102,82 @@ class NamespaceTemplateService:
                 company_id=company_id,
             )
 
-    async def ensure_memory_types_in_namespace(self, namespace_name: str) -> None:
-        """Гарантирует типы памяти (fact/observation/mental_model) в произвольном namespace.
+    @staticmethod
+    def _type_from_template(
+        item: NamespaceTemplateType, company_id: str, namespace_name: str
+    ) -> EntityType:
+        return EntityType(
+            type_id=item.type_id,
+            company_id=company_id,
+            namespace=namespace_name,
+            parent_type_id=item.parent_type_id,
+            name=item.name,
+            description=item.description,
+            prompt=item.prompt,
+            required_fields=item.required_fields,
+            optional_fields=item.optional_fields,
+            icon=item.icon,
+            color=item.color,
+            is_system=False,
+            is_event=item.is_event,
+            check_duplicates=item.check_duplicates,
+            weight_coefficient=item.weight_coefficient,
+            is_context_anchor=item.is_context_anchor,
+            is_voice_target=item.is_voice_target,
+        )
 
-        Ленивая материализация user-scope слоя триумвирата: retain в personal namespace
-        собеседника сперва доводит каталог типов банка памяти до этого пространства.
-        Источник клонов — любой namespace компании, где тип уже есть (банк agent_memory).
-        """
+    async def ensure_memory_types_in_namespace(self, namespace_name: str) -> None:
+        """Дополняет личную память даже до создания первого банка в компании."""
         name = namespace_name.strip()
         if not name:
             raise ValueError("namespace_name is required")
-        company_id = self._get_company_id()
-        for type_id in ("fact", "observation", "mental_model"):
-            await self._clone_type_into_namespace_if_missing(type_id, name, company_id)
+        await self._ensure_namespace_types(
+            self._get_company_id(), name, ["fact", "observation", "mental_model"],
+            template_id="agent_memory",
+        )
 
-    async def _clone_type_into_namespace_if_missing(
+    async def _ensure_namespace_types(
         self,
-        type_id: str,
-        target_namespace: str,
         company_id: str,
+        namespace: str,
+        type_ids: list[str],
+        *,
+        template_id: str | None = None,
     ) -> None:
-        row = await EntityType.by_company_namespace_and_type_id(
-            company_id=company_id,
-            namespace=target_namespace,
-            type_id=type_id,
-        )
-        if row is not None:
+        if not type_ids:
             return
-        source_ns: str | None = None
-        for item in await self._load_company_types():
-            if item.company_id != company_id:
-                continue
-            if item.namespace == target_namespace:
-                continue
-            if item.type_id == type_id:
-                source_ns = item.namespace
-                break
-        if source_ns is None:
-            raise ValueError(
-                f"Entity type {type_id!r} was not found in any company namespace. Add the type in the catalog or via a namespace template."
-            )
-        _ = await EntityType.ensure_in_namespace(
-            type_id,
-            source_namespace=source_ns,
-            target_namespace=target_namespace,
-            company_id=company_id,
+        existing = await EntityType.list_by_type_ids_unordered(
+            company_id, namespace=namespace, type_ids=type_ids
         )
+        missing = set(type_ids) - {row.type_id for row in existing}
+        if not missing:
+            return
+
+        copies: dict[str, EntityType] = {}
+        for source in await self._load_company_types():
+            if source.company_id != company_id or source.type_id not in missing:
+                continue
+            if source.type_id not in copies:
+                copies[source.type_id] = EntityType.copy_into_namespace(source, namespace)
+
+        if template_id is not None and missing - copies.keys():
+            template = await NamespaceTemplate.by_template_id(company_id, template_id)
+            if template is not None:
+                definitions = await NamespaceTemplateType.list_for_template_by_type_id_asc(
+                    template.template_key
+                )
+                for item in definitions:
+                    if item.type_id in missing and item.type_id not in copies:
+                        copies[item.type_id] = self._type_from_template(item, company_id, namespace)
+
+        unavailable = sorted(missing - copies.keys())
+        if unavailable:
+            raise PlatformNotFoundError(
+                f"Missing entity types in company catalog: {', '.join(unavailable)}",
+                error_code="not_found",
+            )
+        for tid in sorted(missing):
+            _ = await EntityType.create_if_missing(copies[tid])
 
     async def expanded_allowed_type_ids_for_namespace_update(
         self, allowed_type_ids: list[str]
@@ -216,25 +246,7 @@ class NamespaceTemplateService:
 
         await EntityType.create_many(
             [
-                EntityType(
-                    type_id=item.type_id,
-                    company_id=company_id,
-                    namespace=namespace_name,
-                    parent_type_id=item.parent_type_id,
-                    name=item.name,
-                    description=item.description,
-                    prompt=item.prompt,
-                    required_fields=item.required_fields,
-                    optional_fields=item.optional_fields,
-                    icon=item.icon,
-                    color=item.color,
-                    is_system=False,
-                    is_event=item.is_event,
-                    check_duplicates=item.check_duplicates,
-                    weight_coefficient=item.weight_coefficient,
-                    is_context_anchor=item.is_context_anchor,
-                    is_voice_target=item.is_voice_target,
-                )
+                self._type_from_template(item, company_id, namespace_name)
                 for item in template_types
             ]
             + platform_copies
@@ -349,12 +361,9 @@ class NamespaceTemplateService:
 
             current_allowed_type_ids = set(editability.current_allowed_type_ids)
             if requested_set != current_allowed_type_ids:
-                for type_id in sorted(requested_set - current_allowed_type_ids):
-                    await self._clone_type_into_namespace_if_missing(
-                        type_id,
-                        namespace_name,
-                        company_id,
-                    )
+                await self._ensure_namespace_types(
+                    company_id, namespace_name, sorted(requested_set - current_allowed_type_ids)
+                )
                 for type_id in sorted(current_allowed_type_ids - requested_set):
                     if type_id in {
                         NOTE_ROOT_ENTITY_TYPE_ID,

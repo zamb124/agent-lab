@@ -59,13 +59,23 @@ fn destination(target: &serde_json::Value) -> Result<(&str, Egress), Failure> {
 }
 
 fn alternate(target: &serde_json::Value, primary: &Egress) -> Result<Option<Egress>, Failure> {
-    let Some(value) = target.get("alternate") else {
+    replacement(
+        target.get("alternate"),
+        primary,
+        target["direct_backup"] == true,
+    )
+}
+
+fn replacement(
+    value: Option<&serde_json::Value>,
+    primary: &Egress,
+    direct_backup: bool,
+) -> Result<Option<Egress>, Failure> {
+    let Some(value) = value else {
         return Ok(None);
     };
     let route: Egress = serde_json::from_value(value.clone()).map_err(|_| NO_ROUTE)?;
-    if !matches!(primary, Egress::Direct)
-        || !matches!(&route, Egress::Proxy { url } if super::trusted_url(url))
-    {
+    if !route.can_replace(primary, direct_backup) {
         return Err(NO_ROUTE);
     }
     Ok(Some(route))
@@ -101,7 +111,7 @@ fn prepare<'a>(
             .ok_or(NO_ROUTE)?;
         let client = g
             .transport
-            .for_route(replacement.unwrap_or(route))
+            .for_route(replacement.unwrap_or(route), endpoint)
             .ok_or(NO_ROUTE)?;
         let mut request = client.post(endpoint);
         if let Some(extra) = target.get("headers") {
@@ -228,9 +238,31 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
         headers.insert(field, value);
     }
     let profile = crate::providers::catalog::Catalog::from_grant(target).ok_or(NO_ROUTE)?;
+    if let crate::providers::catalog::Catalog::Balance(account) = profile
+        && let Some(field) = account.key_header()
+    {
+        let bearer = headers.remove(header::AUTHORIZATION).ok_or(NO_ROUTE)?;
+        let key = bearer
+            .to_str()
+            .ok()
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or(NO_ROUTE)?;
+        let mut value = header::HeaderValue::from_str(key).map_err(|_| NO_ROUTE)?;
+        value.set_sensitive(true);
+        headers.insert(field, value);
+    }
     let mut alternate = alternate(target, &route)?;
-    for retry in 0..2 {
-        let client = g.transport.for_route(route.clone()).ok_or(NO_ROUTE)?;
+    let mut connect_backup = match (&route, &alternate, target.get("connect_backup")) {
+        (_, _, None) => None,
+        (Egress::Direct, Some(proxy), backup) => replacement(backup, proxy, false)?,
+        _ => return Err(NO_ROUTE),
+    };
+    // At most two GETs. A failed CONNECT sends no request to the provider.
+    for retry in 0..3 {
+        let client = g
+            .transport
+            .for_route(route.clone(), endpoint)
+            .ok_or(NO_ROUTE)?;
         let request = client
             .get(&url)
             .headers(headers.clone())
@@ -256,17 +288,35 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
             Err(error) => Err(error),
         };
         // A provider's HTTP decision never authorizes a different network path.
-        if retry == 0
-            && matches!(response, Err(Failure(_, "egress_unavailable")))
-            && let Some(next) = alternate.take()
-        {
+        let next = match (&response, retry) {
+            (
+                Err(Failure {
+                    code: "egress_unavailable",
+                    ..
+                }),
+                0,
+            ) => alternate.take(),
+            (
+                Err(Failure {
+                    code: "egress_unavailable",
+                    ..
+                }),
+                1,
+            ) if route != Egress::Direct => connect_backup.take(),
+            _ => None,
+        };
+        if let Some(next) = next {
             route = next;
+            g.metrics.replacements.inc();
             continue;
         }
-        // A catalog GET is idempotent. Reuse its grant once for a transient
-        // failure if control did not supply an alternate. Never replay inference.
+        // A read timeout may follow received headers. Retry this idempotent GET
+        // on the same path only, even when control supplied a connect backup.
         let transient = match &response {
-            Err(Failure(_, "upstream_timeout")) => true,
+            Err(Failure {
+                code: "upstream_timeout",
+                ..
+            }) => true,
             Ok(reply) => matches!(reply.status().as_u16(), 408 | 502 | 503 | 504),
             _ => false,
         };
@@ -285,7 +335,7 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
         }
         let status = response?.status();
         if status.is_client_error() || status.is_server_error() {
-            return Err(Failure(status, "provider_rejected"));
+            return Err(Failure::new(status, "provider_rejected"));
         }
         return Err(UNKNOWN);
     }
@@ -305,7 +355,9 @@ pub(super) async fn execute(
         .ok_or(INVALID)?;
     let valid = match method.as_str() {
         "audio/transcriptions" | "audio/vad" => mime.starts_with("multipart/form-data; boundary="),
-        "embeddings" | "rerank" | "audio/speech" | "models" => mime == "application/json",
+        "embeddings" | "rerank" | "audio/speech" | "models" | "balance" => {
+            mime == "application/json"
+        }
         _ => false,
     };
     if !valid || headers.get_all(header::CONTENT_TYPE).iter().count() != 1 {
@@ -324,7 +376,11 @@ pub(super) async fn execute(
         )
         .await?;
     if grant.get("catalog").is_some() {
-        if method != "models"
+        let balance = grant["catalog"]["catalog_profile"]
+            .as_str()
+            .is_some_and(|profile| profile.starts_with("balance_"));
+        let expected = if balance { "balance" } else { "models" };
+        if method != expected
             || ["operation_id", "external", "permit"]
                 .iter()
                 .any(|key| grant.get(*key).is_some())
@@ -332,6 +388,9 @@ pub(super) async fn execute(
             return Err(NO_ROUTE);
         }
         return catalog(&g, &grant).await;
+    }
+    if method == "balance" {
+        return Err(NO_ROUTE);
     }
     if method == "rerank"
         && let Some(cache) = grant.get("cache")
@@ -597,6 +656,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn direct_alternate_requires_an_explicit_proxy_first_grant() {
+        let proxy = Egress::Proxy {
+            url: "https://proxy.example".into(),
+            auth: None,
+            connect_only: false,
+        };
+        let mut grant = json!({"alternate":{"kind":"direct"}});
+        assert!(alternate(&grant, &proxy).is_err());
+        grant["direct_backup"] = json!(true);
+        assert!(matches!(
+            alternate(&grant, &proxy),
+            Ok(Some(Egress::Direct))
+        ));
+        assert!(alternate(&grant, &Egress::Direct).is_err());
+        grant["alternate"] = json!({"kind":"proxy","url":"https://other.example"});
+        assert!(alternate(&grant, &proxy).is_err());
+    }
+
     #[tokio::test]
     async fn catalog_deadline_covers_a_partial_body() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -623,7 +701,11 @@ mod tests {
         headers.await.unwrap();
         assert!(matches!(
             reply,
-            Err(Failure(StatusCode::BAD_GATEWAY, "upstream_timeout"))
+            Err(Failure {
+                status: StatusCode::BAD_GATEWAY,
+                code: "upstream_timeout",
+                ..
+            })
         ));
     }
 }

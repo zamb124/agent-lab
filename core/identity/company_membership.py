@@ -32,6 +32,7 @@ class _Membership:
     company_roles: list[str] | None
     user_roles: list[str] | None
     active_company_id: str | None = None
+    status: UserStatus | None = None
 
     async def store(
         self, company: Company, user: User, *, allow_empty: bool = True,
@@ -40,7 +41,10 @@ class _Membership:
         cid = company.company_id
         async with atomic(using="shared"):
             updated = await User.for_membership_update(user, create=self.user_roles is not None)
-            previous = _Membership(company.members.get(user.user_id), updated.companies.get(cid), updated.active_company_id)
+            previous = _Membership(
+                company.members.get(user.user_id), updated.companies.get(cid), updated.active_company_id,
+                status=updated.status if self.status is not None else None,
+            )
             if self.user_roles is None:
                 _ = updated.companies.pop(cid, None)
                 if updated.active_company_id == cid and previous.user_roles is not None:
@@ -57,18 +61,22 @@ class _Membership:
                 stored = await Company.discard_member(cid, user.user_id)
             else:
                 stored = company
-            await _save_roster(updated)
+            await _save_roster(updated, status=self.status)
         company.members = stored.members
         company.updated_at = stored.updated_at
         user.companies = updated.companies
         user.groups = updated.groups
         user.active_company_id = updated.active_company_id
+        user.status = updated.status
         user.updated_at = updated.updated_at
         return previous
 
 
-async def _save_roster(user: User) -> None:
+async def _save_roster(user: User, *, status: UserStatus | None = None) -> None:
     fields = ["companies", "active_company_id", "updated_at"]
+    if status is not None and user.status != status:
+        user.status = status
+        fields.append("status")
     if user.user_id == SYSTEM_ACTOR_USER_ID:
         user.groups = list(dict.fromkeys([*user.groups, *_SYSTEM_ACTOR_GROUPS]))
         fields.append("groups")
@@ -104,9 +112,11 @@ async def remove_company_membership(
     company: Company,
     user: User,
     allow_empty_companies: bool = False,
+    deactivate_user: bool = False,
 ) -> None:
     """Снимает членство с обеих сторон и удаляет OpenFGA tuples."""
-    previous = await _Membership(None, None).store(company, user, allow_empty=allow_empty_companies)
+    removal = _Membership(None, None, status=UserStatus.INACTIVE if deactivate_user else None)
+    previous = await removal.store(company, user, allow_empty=allow_empty_companies)
     try:
         await remove_company_member(authz, company_id=company.company_id, user_id=user.user_id)
     except AuthzUnavailable:

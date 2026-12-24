@@ -15,7 +15,9 @@ async def test_soak_100_acquire_fetch_release(
     interactor = browser_runtime.interactor
     request = fetch_request(js_page_url)
     for i in range(100):
-        lease = await interactor.acquire(acquire_request(browser_runtime.settings.default_endpoint_key, f"soak-{unique_id}-{i}"))
+        lease = await interactor.acquire(acquire_request(
+            browser_runtime.settings.default_endpoint_key, f"soak-{unique_id}-{i}", initial_url=request.url,
+        ))
         try:
             out = await interactor.fetch(lease.page, request)
             assert out.status_code == 200

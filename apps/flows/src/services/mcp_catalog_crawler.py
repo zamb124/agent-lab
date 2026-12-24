@@ -31,6 +31,7 @@ from core.types import (
     parse_json_object,
     parse_yaml_value,
 )
+from core.utils.chunked_async import run_bounded_map
 from core.utils.time import utcnow
 
 logger = get_logger(__name__)
@@ -231,19 +232,55 @@ async def _verify_catalog_entry(
     return MCPCatalogVerifyStatus.VERIFIED, MCPAuthPolicy.NONE, len(tools)
 
 
-async def _upsert_allowlist_seed_entries(
-    *,
-    allowlist: dict[str, MCPCatalogAllowlistEntry],
-    crawled_at: datetime,
-    seen_catalog_ids: set[str],
-    verify_budget: int,
-    verify_timeout_seconds: float,
-) -> tuple[int, int, int, int]:
-    """Curated allowlist seeds с upstream_url — MCP вне official registry."""
-    upserted = 0
-    verified = 0
-    verify_failed = 0
-    budget = verify_budget
+@dataclass(frozen=True)
+class MCPCatalogSeedStats:
+    upserted: int
+    verified: int
+    verify_failed: int
+
+
+async def _store_entries(
+    entries: list[MCPCatalogEntry], *, budget: int, timeout: float,
+) -> MCPCatalogSeedStats:
+    """Reserve verification slots in catalog order before starting any network I/O."""
+    pending: list[MCPCatalogEntry] = []
+    stored = await MCPCatalogEntry.get_many([entry.catalog_id for entry in entries])
+    for entry in entries:
+        existing = stored.get(entry.catalog_id)
+        if (
+            existing is not None
+            and existing.upstream_url == entry.upstream_url
+            and existing.transport_type == entry.transport_type
+        ):
+            entry.verify_status = existing.verify_status
+            entry.tool_count_snapshot = existing.tool_count_snapshot
+            entry.last_verified_at = existing.last_verified_at
+        if entry.verify_status == MCPCatalogVerifyStatus.PENDING and len(pending) < budget:
+            pending.append(entry)
+
+    async def verify(entry: MCPCatalogEntry) -> bool:
+        status, policy, count = await _verify_catalog_entry(
+            upstream_url=entry.upstream_url,
+            transport_type=MCPTransportType(entry.transport_type),
+            timeout_seconds=timeout,
+        )
+        entry.verify_status = status
+        entry.auth_policy = policy
+        entry.tool_count_snapshot = count
+        entry.last_verified_at = entry.last_crawled_at
+        return status != MCPCatalogVerifyStatus.UNREACHABLE
+
+    verified = sum(await run_bounded_map(pending, verify, max_concurrent=4))
+    for entry in entries:
+        entry.catalog_snapshot_hash = entry.recompute_snapshot_hash()
+        _ = await MCPCatalogEntry.set(entry)
+    return MCPCatalogSeedStats(len(entries), verified, len(pending) - verified)
+
+
+def _allowlist_entries(
+    allowlist: dict[str, MCPCatalogAllowlistEntry], crawled_at: datetime,
+) -> list[MCPCatalogEntry]:
+    entries: list[MCPCatalogEntry] = []
     for allow in allowlist.values():
         if allow.upstream_url is None:
             continue
@@ -285,39 +322,8 @@ async def _upsert_allowlist_seed_entries(
             last_crawled_at=crawled_at,
             last_verified_at=None,
         )
-        seen_catalog_ids.add(entry.catalog_id)
-        existing = await MCPCatalogEntry.get(entry.catalog_id)
-        if existing is not None:
-            entry.verify_status = existing.verify_status
-            entry.tool_count_snapshot = existing.tool_count_snapshot
-            entry.last_verified_at = existing.last_verified_at
-            if (
-                existing.upstream_url != entry.upstream_url
-                or existing.transport_type != entry.transport_type
-            ):
-                entry.verify_status = MCPCatalogVerifyStatus.PENDING
-                entry.tool_count_snapshot = 0
-                entry.last_verified_at = None
-        should_verify = budget > 0 and entry.verify_status == MCPCatalogVerifyStatus.PENDING
-        if should_verify:
-            verify_status, auth_policy, tool_count = await _verify_catalog_entry(
-                upstream_url=entry.upstream_url,
-                transport_type=MCPTransportType(entry.transport_type),
-                timeout_seconds=verify_timeout_seconds,
-            )
-            entry.verify_status = verify_status
-            entry.auth_policy = auth_policy
-            entry.tool_count_snapshot = tool_count
-            entry.last_verified_at = crawled_at
-            budget -= 1
-            if verify_status == MCPCatalogVerifyStatus.UNREACHABLE:
-                verify_failed += 1
-            else:
-                verified += 1
-        entry.catalog_snapshot_hash = entry.recompute_snapshot_hash()
-        _ = await MCPCatalogEntry.set(entry)
-        upserted += 1
-    return upserted, verified, verify_failed, budget
+        entries.append(entry)
+    return entries
 
 
 def _entry_from_registry(
@@ -386,13 +392,6 @@ def _entry_from_registry(
     )
 
 
-@dataclass(frozen=True)
-class MCPCatalogSeedStats:
-    upserted: int
-    verified: int
-    verify_failed: int
-
-
 async def upsert_allowlist_seed_entries_only(
     *,
     allowlist: dict[str, MCPCatalogAllowlistEntry] | None = None,
@@ -401,19 +400,9 @@ async def upsert_allowlist_seed_entries_only(
     settings = get_settings()
     catalog_cfg = settings.mcp_catalog
     resolved_allowlist = allowlist if allowlist is not None else load_mcp_catalog_allowlist()
-    crawled_at = utcnow()
-    seen_catalog_ids: set[str] = set()
-    upserted, verified, verify_failed, _budget = await _upsert_allowlist_seed_entries(
-        allowlist=resolved_allowlist,
-        crawled_at=crawled_at,
-        seen_catalog_ids=seen_catalog_ids,
-        verify_budget=catalog_cfg.max_verify_per_crawl,
-        verify_timeout_seconds=catalog_cfg.verify_timeout_seconds,
-    )
-    return MCPCatalogSeedStats(
-        upserted=upserted,
-        verified=verified,
-        verify_failed=verify_failed,
+    return await _store_entries(
+        _allowlist_entries(resolved_allowlist, utcnow()),
+        budget=catalog_cfg.max_verify_per_crawl, timeout=catalog_cfg.verify_timeout_seconds,
     )
 
 
@@ -427,24 +416,14 @@ async def crawl_mcp_registry() -> MCPCatalogCrawlStats:
 
     allowlist = load_mcp_catalog_allowlist()
     crawled_at = utcnow()
-    seen_catalog_ids: set[str] = set()
-    fetched = 0
-    upserted = 0
-    verified = 0
-    verify_failed = 0
-    verify_budget = catalog_cfg.max_verify_per_crawl
-    cursor: str | None = None
-
-    seed_upserted, seed_verified, seed_verify_failed, verify_budget = await _upsert_allowlist_seed_entries(
-        allowlist=allowlist,
-        crawled_at=crawled_at,
-        seen_catalog_ids=seen_catalog_ids,
-        verify_budget=verify_budget,
-        verify_timeout_seconds=catalog_cfg.verify_timeout_seconds,
+    seeds = _allowlist_entries(allowlist, crawled_at)
+    seen_catalog_ids = {entry.catalog_id for entry in seeds}
+    stats = await _store_entries(
+        seeds, budget=catalog_cfg.max_verify_per_crawl, timeout=catalog_cfg.verify_timeout_seconds,
     )
-    upserted += seed_upserted
-    verified += seed_verified
-    verify_failed += seed_verify_failed
+    fetched = 0
+    upserted, verified, verify_failed = stats.upserted, stats.verified, stats.verify_failed
+    cursor: str | None = None
 
     while True:
         page = await _fetch_registry_page(
@@ -452,6 +431,7 @@ async def crawl_mcp_registry() -> MCPCatalogCrawlStats:
             cursor=cursor,
             page_limit=catalog_cfg.crawl_page_limit,
         )
+        entries: list[MCPCatalogEntry] = []
         for item in _registry_list_items_from_page(page):
             if not _is_latest_registry_item(item):
                 continue
@@ -467,42 +447,17 @@ async def crawl_mcp_registry() -> MCPCatalogCrawlStats:
                 continue
             if entry.catalog_id in seen_catalog_ids:
                 continue
-            fetched += 1
             seen_catalog_ids.add(entry.catalog_id)
-            existing = await MCPCatalogEntry.get(entry.catalog_id)
-            if existing is not None:
-                entry.verify_status = existing.verify_status
-                entry.tool_count_snapshot = existing.tool_count_snapshot
-                entry.last_verified_at = existing.last_verified_at
-                if (
-                    existing.upstream_url != entry.upstream_url
-                    or existing.transport_type != entry.transport_type
-                ):
-                    entry.verify_status = MCPCatalogVerifyStatus.PENDING
-                    entry.tool_count_snapshot = 0
-                    entry.last_verified_at = None
-            should_verify = (
-                verify_budget > 0
-                and entry.verify_status == MCPCatalogVerifyStatus.PENDING
-            )
-            if should_verify:
-                verify_status, auth_policy, tool_count = await _verify_catalog_entry(
-                    upstream_url=entry.upstream_url,
-                    transport_type=MCPTransportType(entry.transport_type),
-                    timeout_seconds=catalog_cfg.verify_timeout_seconds,
-                )
-                entry.verify_status = verify_status
-                entry.auth_policy = auth_policy
-                entry.tool_count_snapshot = tool_count
-                entry.last_verified_at = crawled_at
-                verify_budget -= 1
-                if verify_status == MCPCatalogVerifyStatus.UNREACHABLE:
-                    verify_failed += 1
-                else:
-                    verified += 1
-            entry.catalog_snapshot_hash = entry.recompute_snapshot_hash()
-            _ = await MCPCatalogEntry.set(entry)
-            upserted += 1
+            entries.append(entry)
+
+        stats = await _store_entries(
+            entries, budget=catalog_cfg.max_verify_per_crawl - verified - verify_failed,
+            timeout=catalog_cfg.verify_timeout_seconds,
+        )
+        fetched += len(entries)
+        upserted += stats.upserted
+        verified += stats.verified
+        verify_failed += stats.verify_failed
 
         metadata = page.get("metadata")
         next_cursor: str | None = None

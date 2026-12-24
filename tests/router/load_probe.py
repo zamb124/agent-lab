@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import sys
 import time
 from collections import Counter
@@ -24,7 +25,33 @@ class Sample:
     total_ms: float
 
 
-async def run(base: str, key: str, model: str, *, rate: int, reuse: bool) -> dict[str, object]:
+def router_metrics(snapshot: str) -> dict[str, str]:
+    return {
+        name: value for line in snapshot.splitlines()
+        if line.startswith("router_") and "{" not in line
+        for name, value in [line.split()]
+    }
+
+
+def _stage_means(previous: str, current: str) -> dict[str, float]:
+    """Delta of matching sum/count pairs. Includes each series' single warmup."""
+    before, after = router_metrics(previous), router_metrics(current)
+    means: dict[str, float] = {}
+    for metric, value in after.items():
+        if not metric.endswith("_seconds_sum"):
+            continue
+        name = metric.removesuffix("_seconds_sum")
+        count = name + "_seconds_count"
+        delta = int(after[count]) - int(before[count])
+        seconds = float(value) - float(before[metric])
+        if delta < 0 or seconds < 0:
+            raise ValueError("Router restarted during the probe")
+        if delta:
+            means[name.removeprefix("router_")] = round(seconds * 1000 / delta, 3)
+    return means
+
+
+async def run(base: str, keys: list[str], model: str, *, rate: int, reuse: bool) -> dict[str, object]:
     endpoint = urlsplit(base)
     if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
         raise ValueError("Only the local Router test fixture may be measured")
@@ -35,7 +62,7 @@ async def run(base: str, key: str, model: str, *, rate: int, reuse: bool) -> dic
         trust_env=False, follow_redirects=False, timeout=10,
         limits=httpx2.Limits(max_connections=limit, max_keepalive_connections=limit if reuse else 0),
     ) as client:
-        async def request(at: float) -> Sample:
+        async def request(at: float, key: str) -> Sample:
             if rate:
                 await asyncio.sleep(max(0, at - time.monotonic()))
             async with slots:
@@ -57,12 +84,15 @@ async def run(base: str, key: str, model: str, *, rate: int, reuse: bool) -> dic
                     status = type(error).__name__
                 return Sample(status, round((start - at) * 1000, 3), elapsed(start), elapsed(at))
 
-        warmup = await request(time.monotonic())
+        warmup = await request(time.monotonic(), keys[0])
         start = time.monotonic()
-        samples = await asyncio.gather(*(request(start + (i / rate if rate else 0)) for i in range(12)))
+        samples = await asyncio.gather(*(
+            request(start + (i / rate if rate else 0), keys[i % len(keys)]) for i in range(12)
+        ))
         return {
             "rate_per_second": rate or None, "parallelism": limit, "keepalive": reuse,
             "duration_ms": elapsed(start), "warmup": asdict(warmup),
+            "host_load_1m": os.getloadavg()[0],
             "statuses": dict(Counter(s.status for s in samples)),
             "total_ms": timings([s.total_ms for s in samples]),
             "request_ms": timings([s.request_ms for s in samples]),
@@ -72,14 +102,17 @@ async def run(base: str, key: str, model: str, *, rate: int, reuse: bool) -> dic
 
 async def main() -> None:
     source = parse_json_object(sys.stdin.buffer.read())
-    url, key, provider = source["url"], source["key"], source["provider"]
-    assert isinstance(url, str) and isinstance(key, str) and isinstance(provider, str)
+    url, raw_keys, provider = source["url"], source["keys"], source["provider"]
+    assert isinstance(url, str) and isinstance(raw_keys, list) and isinstance(provider, str)
+    keys = [key for key in raw_keys if isinstance(key, str) and key]
+    assert keys and len(set(keys)) == len(raw_keys)
     report: list[dict[str, object]] = []
     scenarios = [(0, True), (25, True), (0, False)]
     async with httpx2.AsyncClient(trust_env=False) as metrics:
         metrics_url = url.removesuffix("/v1") + "/metrics"
         baseline = await metrics.get(metrics_url)
         _ = baseline.raise_for_status()
+        previous = baseline.text
         for offset in range(len(scenarios)):
             for index, (rate, reuse) in enumerate(scenarios[offset:] + scenarios[:offset]):
                 first_router = (offset + index) % 2 == 1
@@ -89,7 +122,7 @@ async def main() -> None:
                     series = f"round={offset + 1} router={via_router} rate={rate} keepalive={reuse}"
                     print(f"probe start {series}", file=sys.stderr, flush=True)
                     sample = await run(
-                        url if via_router else provider, key if via_router else "client-key",
+                        url if via_router else provider, keys if via_router else ["client-key"],
                         "test/chat" if via_router else "upstream", rate=rate, reuse=reuse,
                     )
                     print(
@@ -100,10 +133,13 @@ async def main() -> None:
                         snapshot = await metrics.get(metrics_url)
                         assert snapshot.status_code == 200
                         sample["cumulative_metrics"] = snapshot.text
+                        sample["stage_mean_ms"] = _stage_means(previous, snapshot.text)
+                        previous = snapshot.text
                     report.append({"round": offset + 1, "router": via_router, **sample})
     print(json.dumps({
         "python": python_version(), "httpx2": version("httpx2"), "payload_bytes": 1024,
-        "initial_metrics": baseline.text, "runs": report,
+        "initial_metrics": baseline.text, "runs": report, "key_count": len(keys),
+        "host_cpus": os.cpu_count(),
     }))
 
 

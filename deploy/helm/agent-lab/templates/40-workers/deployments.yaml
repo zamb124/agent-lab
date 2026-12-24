@@ -23,6 +23,8 @@ spec:
       labels:
         app: {{ $name }}
         app.kubernetes.io/component: worker
+      annotations:
+        {{- include "agentlab.confChecksum" $ | nindent 8 }}
     spec:
 {{- include "agentlab.podImagePullSecrets" $ | nindent 6 }}
 {{- include "agentlab.nodeSchedule" (list $ $worker.nodeName) | nindent 6 }}

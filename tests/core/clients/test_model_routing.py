@@ -499,18 +499,18 @@ def test_retry_after_ttl_seconds_http_date():
     assert ttl is not None and 40 <= ttl <= 50
 
 
-def test_retry_after_ttl_seconds_empty_header_raises():
+@pytest.mark.parametrize("value", ["  ", "-1", "invalid", "9" * 8000])
+def test_retry_after_invalid_header_falls_back_to_policy(value: str):
     import httpx2
 
     from core.clients.llm.candidate_cooldown import retry_after_ttl_seconds
 
     response = httpx2.Response(
         429,
-        headers={"Retry-After": "  "},
+        headers={"Retry-After": value},
         request=httpx2.Request("POST", "https://example.test/v1/chat/completions"),
     )
-    with pytest.raises(ValueError, match="Retry-After header is empty"):
-        _ = retry_after_ttl_seconds(response)
+    assert retry_after_ttl_seconds(response) is None
 
 
 def test_provider_root_preserves_versions_and_enforces_explicit_v1_contract() -> None:

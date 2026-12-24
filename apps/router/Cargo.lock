@@ -608,6 +608,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "httpdate",
  "imagesize",
  "prometheus",
  "reqwest",

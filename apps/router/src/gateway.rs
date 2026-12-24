@@ -72,12 +72,17 @@ struct Gateway {
 type Shared = Arc<Gateway>;
 
 #[derive(Clone, Copy)]
-pub struct Failure(StatusCode, &'static str);
-const NO_ROUTE: Failure = Failure(StatusCode::SERVICE_UNAVAILABLE, "egress_unavailable");
-const UNAVAILABLE: Failure = Failure(StatusCode::SERVICE_UNAVAILABLE, "control_unavailable");
-const UNKNOWN: Failure = Failure(StatusCode::BAD_GATEWAY, "upstream_outcome_unknown");
-const INVALID: Failure = Failure(StatusCode::BAD_REQUEST, "invalid_request");
-const UNAUTHORIZED: Failure = Failure(StatusCode::UNAUTHORIZED, "invalid_api_key");
+pub struct Failure {
+    status: StatusCode,
+    code: &'static str,
+    retry_after: Option<u32>,
+}
+
+const NO_ROUTE: Failure = Failure::new(StatusCode::SERVICE_UNAVAILABLE, "egress_unavailable");
+const UNAVAILABLE: Failure = Failure::new(StatusCode::SERVICE_UNAVAILABLE, "control_unavailable");
+const UNKNOWN: Failure = Failure::new(StatusCode::BAD_GATEWAY, "upstream_outcome_unknown");
+const INVALID: Failure = Failure::new(StatusCode::BAD_REQUEST, "invalid_request");
+const UNAUTHORIZED: Failure = Failure::new(StatusCode::UNAUTHORIZED, "invalid_api_key");
 
 pub fn router(config: &Config) -> Result<Router, Box<dyn std::error::Error>> {
     let telemetry = Metrics::new()?;
@@ -184,7 +189,7 @@ async fn multipart_request(
         Err(providers::media::InvalidUpload::Large) => {
             return Failure::rejection(StatusCode::PAYLOAD_TOO_LARGE).into_response();
         }
-        Err(err) => return Failure(StatusCode::BAD_REQUEST, err.code()).into_response(),
+        Err(err) => return Failure::new(StatusCode::BAD_REQUEST, err.code()).into_response(),
     };
     dispatch(g, headers, data, path, context, Some(upload), None)
         .await
@@ -203,7 +208,7 @@ async fn dispatch(
     let model = data["model"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
-        .ok_or(Failure(StatusCode::BAD_REQUEST, "missing_model"))?
+        .ok_or(Failure::new(StatusCode::BAD_REQUEST, "missing_model"))?
         .to_owned();
     let signed = wire_digest.is_some();
     let chain = fallback::ModelChain::take(&mut data, &model, path, signed)?;
@@ -216,7 +221,7 @@ async fn dispatch(
     shape.normalize_caller(&mut headers).ok_or(UNAUTHORIZED)?;
     let fields = admission::fields(&data).ok_or(INVALID)?;
     let retry_key = crate::fingerprint::retry_key(&headers)
-        .map_err(|_| Failure(StatusCode::BAD_REQUEST, "invalid_idempotency_key"))?;
+        .map_err(|_| Failure::new(StatusCode::BAD_REQUEST, "invalid_idempotency_key"))?;
     let normalized = serde_json::to_vec(&data).map_err(|_| INVALID)?;
     let mut fingerprint = crate::fingerprint::Fingerprint::new(b"router-operation-v1");
     fingerprint.add(path.as_bytes());
@@ -234,7 +239,7 @@ async fn dispatch(
         let (edge, pixels) = upload
             .as_ref()
             .and_then(Upload::reference_bounds)
-            .ok_or(Failure(StatusCode::BAD_REQUEST, "invalid_image"))?;
+            .ok_or(Failure::new(StatusCode::BAD_REQUEST, "invalid_image"))?;
         dimensions["smallest_input_edge"] = json!(edge);
         dimensions["largest_input_pixels"] = json!(pixels);
     }
@@ -251,6 +256,12 @@ async fn dispatch(
         "body_bytes": normalized.len() + upload.as_ref().map_or(0, Upload::len),
         "max_tokens": max_tokens,
     });
+    if !signed
+        && path == "chat/completions"
+        && let Some(profile) = crate::providers::ChatProfile::classify(&data)
+    {
+        call["route_profile"] = json!(profile);
+    }
     if let Some(digest) = wire_digest {
         call["wire_digest"] = Value::String(digest);
     }
@@ -298,13 +309,21 @@ async fn dispatch(
         .send(&g, &headers, &call, receipt, &mut proxy_replaced)
         .await;
         match delivery {
-            Err(attempts::DeliveryFailure::Refused(error)) => {
-                let Some(alias) = next else {
-                    if !signed {
-                        return Err(error);
+            Err(attempts::DeliveryFailure::Rejected {
+                failure,
+                allow_next,
+                retry_after,
+            }) => {
+                let Some(alias) = next.filter(|_| allow_next) else {
+                    let mut response = failure.into_response();
+                    if signed && allow_next {
+                        response.extensions_mut().insert(errors::ModelRefused);
                     }
-                    let mut response = error.into_response();
-                    response.extensions_mut().insert(errors::ModelRefused);
+                    if let Some(value) = retry_after {
+                        response
+                            .headers_mut()
+                            .insert(axum::http::header::RETRY_AFTER, value);
+                    }
                     return Ok(response);
                 };
                 index += 1;

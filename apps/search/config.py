@@ -12,9 +12,10 @@ from core.config import BaseSettings
 from core.config.loader import get_project_root
 from core.config.service_settings import ServiceSettingsCache
 from core.search.index_models import SearchIndexCrawlTaxonomy
+from core.search.providers import SEARCH_ACCOUNTS, ExternalSearchProvider
 from core.types import parse_json_object
 
-SearchProviderId = Literal["tinyfish", "linkup", "serper", "tavily", "index"]
+SearchProviderId = Literal[ExternalSearchProvider, "index"]
 
 
 class SearchTinyFishConfig(BaseModel):
@@ -135,7 +136,7 @@ class SearchIntegrationConfig(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     provider_order: list[SearchProviderId] = Field(
-        default_factory=lambda: ["index", "tinyfish", "linkup", "serper", "tavily"]
+        default_factory=lambda: ["index", *SEARCH_ACCOUNTS]
     )
     provider_state_key_prefix: str = Field(default="search:providers", min_length=1)
     available_ttl_seconds: int = Field(default=300, ge=30, le=86_400)

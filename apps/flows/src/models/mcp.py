@@ -129,6 +129,11 @@ class MCPServerConfig(CompanyScopedModel):
             raise ValueError("mcp_server_id does not match company_id and server_id")
         return self
 
+    @classmethod
+    async def for_sync(cls) -> list[Self]:
+        """Include inactive rows for reconciliation, always within the active company."""
+        return await cls.objects.all()
+
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = is_create, update_fields

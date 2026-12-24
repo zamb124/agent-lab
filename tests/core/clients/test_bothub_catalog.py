@@ -53,3 +53,24 @@ def test_invalid_family_or_duplicate_model_cannot_replace_catalog() -> None:
         _ = adapter._extract_provider_model_records([{"id": "invalid", "children": {}}])
     with pytest.raises(ValueError, match="duplicate"):
         _ = adapter._extract_provider_model_records([{"id": "duplicate", "features": ["TEXT_TO_TEXT"]}] * 2)
+
+
+def test_only_exact_chat_offers_without_conflicting_prices_enter_free() -> None:
+    adapter = _adapter()
+    records = adapter._extract_provider_model_records([
+        {"id": "model", "children": [
+            {"id": "model:free", "features": ["TEXT_TO_TEXT"]},
+            {"id": "model:free-old", "features": ["TEXT_TO_TEXT"]},
+            {"id": "conflict:free", "features": ["TEXT_TO_TEXT"], "pricing": {"input": 0, "output": 1}},
+            {"id": "embed:free", "features": ["EMBEDDING"]},
+        ]},
+    ])
+    adapter._apply_chat_tariff(records, {"data": [
+        {"id": "model:free", "free_chat": True},
+        {"id": "conflict:free", "free_chat": True},
+        {"id": "embed:free", "free_chat": True},
+    ]})
+    assert [r.model_id for r in records if r.is_free] == ["model:free"]
+    assert records[0].free_reason == "zero_price_catalog"
+    adapter._apply_chat_tariff(records, {"data": [{"id": "model:free", "free_chat": False}]})
+    assert all(not r.is_free and r.free_reason is None for r in records)

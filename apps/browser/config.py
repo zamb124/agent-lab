@@ -6,11 +6,13 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from apps.browser.models.types import BrowserRuntimeSettingsView
+from apps.browser.services.crawl_proxy import CrawlProxy, proxy_settings
 from core.config import BaseSettings
 from core.config.service_settings import ServiceSettingsCache
+from core.http.proxy_pool import approved_proxies
 
 
 class BrowserRuntimeIntegrationConfig(BaseModel):
@@ -40,6 +42,8 @@ class BrowserRuntimeIntegrationConfig(BaseModel):
 
     default_endpoint_key: str = Field(default="default")
     cdp_url: str = Field(default="")
+    crawl_probe_url: str = ""
+    crawl_pool_enabled: bool = False
     cdp_endpoints: dict[str, str] = Field(default_factory=dict)
     default_page_ttl_sec: int = Field(default=300, ge=60)
     warm_idle_sec: int = Field(default=300, ge=0)
@@ -73,6 +77,10 @@ class BrowserSettings(BaseSettings):
     Переиспользование:
     - Стоит: как единый settings-класс сервиса browser.
     """
+    # Only the test-stack probe consumes ambient proxy settings.
+    https_proxy: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    no_proxy: str = Field(default="", exclude=True, repr=False)
+
     browser: BrowserRuntimeIntegrationConfig = Field(
         default_factory=BrowserRuntimeIntegrationConfig,
     )
@@ -133,3 +141,19 @@ def settings_to_runtime_view(settings: HasBrowserRuntimeConfig) -> BrowserRuntim
         session_state_ttl_sec=cfg.session_state_ttl_sec,
         crawl_fetch_max_inflight=cfg.crawl_fetch_max_inflight,
     )
+
+
+def crawl_proxy(settings: BrowserSettings) -> CrawlProxy | None:
+    probe = settings.browser.crawl_probe_url
+    policy = settings.proxy
+    if not settings.testing or not probe or policy.browser != "direct":
+        return None
+    if (policy.enabled or settings.browser.crawl_pool_enabled) and policy.proxies:
+        routes = approved_proxies(policy.proxies, allow_http_connect=policy.router.allow_http_connect)
+    elif settings.https_proxy is not None:
+        routes = approved_proxies([settings.https_proxy.get_secret_value()], allow_http_connect=True)
+    else:
+        return None
+    if not routes:
+        raise ValueError("Invalid browser test proxy")
+    return CrawlProxy(probe, {key: proxy_settings(route, settings.no_proxy) for key, route in routes.items()})

@@ -38,6 +38,7 @@ class OpenAICompatibleModelCatalogAdapter(BaseModelCatalogAdapter):
         if provider not in OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS:
             raise ValueError(f"unknown OpenAI-compatible model catalog provider: {provider!r}")
         self.provider = provider
+        self.authoritative_catalog: bool = provider == "requesty"
         super().__init__(settings)
 
     @override
@@ -53,11 +54,8 @@ class OpenAICompatibleModelCatalogAdapter(BaseModelCatalogAdapter):
         cfg = self._configured_llm_provider()
         if cfg is None:
             raise ValueError(f"{self.provider} provider config is not configured")
-        payload = await self._fetch_provider_catalog_payload(
-            response_label=f"{self.provider}.models.response",
-        )
         records = self._with_image_model_seed_records(
-            self._extract_provider_model_records(payload),
+            await self._discover_records(),
             google_image_model_seeds(self.provider, cfg),
         )
         # Public metadata sync must stay a GET even when platform credentials exist.
@@ -65,6 +63,10 @@ class OpenAICompatibleModelCatalogAdapter(BaseModelCatalogAdapter):
             records = await self._probe_embedding_dimensions(records)
         logger.info("ai.event", provider=self.provider, records_count=len(records))
         return records
+
+    async def _discover_records(self) -> list[AIModelRecord]:
+        payload = await self._fetch_provider_catalog_payload(response_label=f"{self.provider}.models.response")
+        return self._extract_provider_model_records(payload)
 
 
 __all__ = ["OpenAICompatibleModelCatalogAdapter"]

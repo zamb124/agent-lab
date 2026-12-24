@@ -11,8 +11,8 @@ from core.capabilities.tokens import SignedClaims
 from core.models.inference_model import InferenceModelKind
 from core.types import JsonObject
 
-type Purpose = Literal["execute", "discovery", "probe", "warmup", "cache"]
-type Method = Literal["embeddings", "rerank", "audio/speech", "audio/transcriptions", "audio/vad", "audio/vad/stream", "models"]
+type Purpose = Literal["execute", "discovery", "probe", "warmup", "cache", "balance"]
+type Method = Literal["embeddings", "rerank", "audio/speech", "audio/transcriptions", "audio/vad", "audio/vad/stream", "models", "balance"]
 KINDS: dict[Method, InferenceModelKind] = {
     "embeddings": "embedding", "rerank": "rerank", "audio/speech": "tts",
     "audio/transcriptions": "stt", "audio/vad": "vad", "audio/vad/stream": "vad",

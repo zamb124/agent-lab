@@ -23,6 +23,7 @@ import { attachmentUploadOp, attachmentDeleteOp } from '../../../../apps/network
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { namespacesResource } from '../../../../apps/networkle/ui/events/resources/namespaces.resource.js';
 import { graphViewSlice } from '../../../../apps/networkle/ui/events/resources/graph-view.resource.js';
+import { relationshipsResource } from '../../../../apps/networkle/ui/events/resources/relationships.resource.js';
 import { noteComposeSlice } from '../../../../apps/networkle/ui/events/resources/note-compose.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/networkle/ui/components/note-card-view.js';
@@ -131,6 +132,7 @@ describe('note action opacity', function () {
                 namespacesResource,
                 graphViewSlice,
                 noteComposeSlice,
+                relationshipsResource,
             ],
         });
         setDefaultI18nNamespace('networkle');
@@ -195,8 +197,8 @@ describe('note action opacity', function () {
         expect(getComputedStyle(content).paddingTop).to.equal('24px');
         expect(getComputedStyle(content).paddingLeft).to.equal('24px');
 
-        const title = shadow(card).querySelector('input.title-input');
-        if (!(title instanceof HTMLInputElement)) throw new Error('note title required');
+        const title = shadow(card).querySelector('textarea.title-input');
+        if (!(title instanceof HTMLTextAreaElement)) throw new Error('note title required');
         expect(title.value).to.equal('Встреча с верфью');
         const cancel = byTitle(card, 'Отмена');
         const save = saveButton(card);
@@ -208,12 +210,16 @@ describe('note action opacity', function () {
         const saveStyle = getComputedStyle(save);
         expect(saveStyle.opacity).to.equal('1');
         expect(contrast(saveStyle.color, saveStyle.backgroundColor)).to.be.at.least(4.5);
-        expect(getComputedStyle(cancel).width).to.equal('44px');
-        expect(getComputedStyle(save).height).to.equal('44px');
+        expect(getComputedStyle(cancel).width).to.equal('48px');
+        expect(getComputedStyle(save).height).to.equal('48px');
         const header = shadow(card).querySelector('header.header');
         if (!(header instanceof HTMLElement)) throw new Error('note header required');
         await shoot(header, READY_SHOT);
 
+        let finishUpdate = () => {};
+        const response = new Promise<typeof NOTE>(resolve => { finishUpdate = () => resolve(NOTE); });
+        const previous = platformWs.request;
+        platformWs.request = opts => opts.type === 'networkle/entities/update_requested' ? response : previous(opts);
         save.click();
         await waitUntil(() => saveButton(card).disabled === true, 'saving', { timeout: 3000 });
         expect(saveButton(card).textContent?.includes('Сохранение...')).to.equal(true);
@@ -227,10 +233,8 @@ describe('note action opacity', function () {
         expect(cancels).to.equal(0);
         await shoot(header, SAVING_SHOT);
 
-        getPlatformBus().dispatch('networkle/entity_update/succeeded', {
-            result: { entity_id: 'note-1', name: 'Встреча с верфью' },
-        }, { source: 'local' });
-        await waitUntil(() => saveButton(card).disabled === false, 'saved', { timeout: 3000 });
+        finishUpdate();
+        await waitUntil(() => saved === 1 && !saveButton(card).disabled, 'saved', { timeout: 3000 });
         expect(saved).to.equal(1);
         expect(getComputedStyle(saveButton(card)).opacity).to.equal('1');
         expect(saveButton(card).textContent?.includes('Сохранить')).to.equal(true);
@@ -283,8 +287,8 @@ describe('note action opacity', function () {
         card.mode = 'edit';
         await elementUpdated(card);
         await waitUntil(() => saveButton(card).textContent?.includes('Создать заметку') === true, 'create label', { timeout: 3000 });
-        const draftTitle = shadow(card).querySelector('input.title-input');
-        if (!(draftTitle instanceof HTMLInputElement)) throw new Error('draft title required');
+        const draftTitle = shadow(card).querySelector('textarea.title-input');
+        if (!(draftTitle instanceof HTMLTextAreaElement)) throw new Error('draft title required');
         expect(draftTitle.value).to.equal('');
         expect(draftTitle.placeholder).to.equal('Название заметки');
         saveButton(card).click();

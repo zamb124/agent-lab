@@ -368,7 +368,7 @@
         "err_token_failed": "Failed to obtain call token.",
         "err_connect_failed": "Failed to connect to the call.",
         "toast_link_copied": "Call link copied.",
-        "toast_copy_link_failed": "Could not get the call link.",
+        "toast_copy_link_failed": "Could not copy the call link.",
         "toast_recording_admin_only": "Only the meeting admin can control recording.",
         "toast_screen_failed": "Could not start screen sharing.",
         "toast_audio_settings_failed": "Could not apply audio settings.",
@@ -578,7 +578,6 @@
         "err_create": "Failed to create thread"
     },
     "calls": {
-        "toast_link_created": "Link created",
         "err_link_create": "Failed to create link",
         "toast_adhoc_created": "Meeting started",
         "err_adhoc_create": "Failed to start meeting"

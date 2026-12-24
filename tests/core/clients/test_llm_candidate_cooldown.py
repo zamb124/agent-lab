@@ -115,12 +115,13 @@ async def test_candidate_cooldown_json_roundtrip(unique_id: str) -> None:
             35,
             error=llm_http_error(429, "slow down"),
         )
+        await CandidateCooldownStore(redis).set_cooldown(candidate, 1, error=llm_http_error(429, "late answer"))
         states = await CandidateCooldownStore(redis).state_map([candidate])
         state = states[candidate_key(candidate)]
         assert state.record.error_class == AIProviderErrorClass.RATE_LIMITED
         assert state.record.http_status == 429
         assert "slow down" in state.record.error_text
-        assert state.ttl_seconds > 0
+        assert 20 <= state.ttl_seconds <= 35
         raw = await redis.get(cooldown_redis_key(candidate))
         assert raw is not None
         payload = parse_json_object(raw)

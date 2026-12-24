@@ -40,10 +40,13 @@ def retry_after_ttl_seconds(response: httpx2.Response) -> int | None:
         return None
     stripped = raw.strip()
     if not stripped:
-        raise ValueError("Retry-After header is empty")
-    if stripped.isdigit():
-        return max(1, int(stripped))
-    parsed = parse_instant(parsedate_to_datetime(stripped))
+        return None
+    if stripped.isascii() and stripped.isdecimal():
+        return max(1, int(stripped)) if len(stripped) <= 10 else None
+    try:
+        parsed = parse_instant(parsedate_to_datetime(stripped))
+    except (ValueError, TypeError, OverflowError):
+        return None
     remaining = (parsed - utcnow()).total_seconds()
     return max(1, int(math.ceil(remaining)))
 
@@ -117,9 +120,18 @@ class CandidateCooldownStore:
             raise ValueError("candidate cooldown: provider is required")
         key = cooldown_redis_key(candidate)
         record = classify_ai_provider_error(provider, error)
-        wrote = await self._redis.set(key, record.model_dump_json(), ttl=ttl_seconds)
-        if not wrote:
-            raise RedisOperationError(f"failed to write LLM candidate cooldown {key}")
+        # Concurrent replies may arrive out of order. Never shorten an active limit.
+        wrote = await self._redis.eval(
+            """
+            local left = redis.call('PTTL', KEYS[1])
+            if left == -1 or left >= tonumber(ARGV[2]) * 1000 then return 1 end
+            redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+            return 1
+            """,
+            1, key, record.model_dump_json(), ttl_seconds,
+        )
+        if wrote != 1:
+            raise RedisOperationError("failed to publish LLM candidate cooldown")
 
 
 __all__ = [

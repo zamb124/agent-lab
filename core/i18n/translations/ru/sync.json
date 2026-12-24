@@ -368,7 +368,7 @@
         "err_token_failed": "Не удалось получить токен звонка.",
         "err_connect_failed": "Не удалось подключиться к звонку.",
         "toast_link_copied": "Ссылка на звонок скопирована.",
-        "toast_copy_link_failed": "Не удалось получить ссылку на звонок.",
+        "toast_copy_link_failed": "Не удалось скопировать ссылку на звонок.",
         "toast_recording_admin_only": "Запись может управлять только админ встречи.",
         "toast_screen_failed": "Не удалось включить демонстрацию экрана.",
         "toast_audio_settings_failed": "Не удалось применить настройки звука.",
@@ -578,7 +578,6 @@
         "err_create": "Не удалось создать тред"
     },
     "calls": {
-        "toast_link_created": "Ссылка создана",
         "err_link_create": "Не удалось создать ссылку",
         "toast_adhoc_created": "Встреча запущена",
         "err_adhoc_create": "Не удалось запустить встречу"

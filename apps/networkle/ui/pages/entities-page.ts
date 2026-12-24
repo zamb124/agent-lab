@@ -19,6 +19,7 @@
  *     (delivery=None), не UI push: список обновляется после локальных мутаций.
  */
 
+import { SEARCH_MODES } from '../_helpers/entity-query.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-segmented-control.js';
@@ -67,7 +68,6 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 const MERGE_DRAG_MIME = 'application/x-networkle-entity-merge';
-const SEARCH_MODES = ['text', 'semantic', 'hybrid'];
 const STATUS_FILTERS = ['active', 'archived'];
 
 function requireEntityId(row: EntityResponse): string {
@@ -1737,6 +1737,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
     }
 
     override render(): TemplateResult {
+        const namespace = this._currentNamespace();
         const items = this._entities.items;
         const loading = this._entities.loading;
         const loadingMore = this._entities.loadingMore;
@@ -1766,10 +1767,8 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                     ${this._renderListMenu(items)}
                     <div class="cards-scroll">
                         ${this._renderQuickFilters()}
-                        ${this._currentNamespace() !== null ? html`
-                            <networkle-reflect-ask class="reflect-ask-panel"
-                                namespace=${this._currentNamespace() ?? ''}
-                            ></networkle-reflect-ask>
+                        ${namespace !== null ? html`
+                            <networkle-reflect-ask class="reflect-ask-panel" namespace=${namespace}></networkle-reflect-ask>
                         ` : nothing}
                         ${loading ? html`<div class="list-overlay"><platform-spinner size="lg"></platform-spinner></div>` : nothing}
                         <div class="list-results" aria-busy=${String(loading)} ?inert=${loading}>

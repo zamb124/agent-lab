@@ -813,6 +813,47 @@ groups:
       description: MCP error rate is {{ printf "%.2f" $values.B.Value }}% ({{ printf "%.3f" $values.E.Value }} calls/s)
     labels:
       severity: warning
+  - uid: inference-placement-failures
+    title: Inference model publication failures
+    condition: C
+    data:
+    - refId: A
+      queryType: instant
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: loki
+      model:
+        expr: sum(count_over_time({namespace="platform", service="inference"} | json | message=~"inference[.](prepare[.]failed|router[.]waiting|ready[.]renew[.]failed|memory[.]exhausted|operation[.]failed|publish[.]retry)" [15m]))
+        refId: A
+    - refId: B
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        expression: A
+        reducer: last
+        refId: B
+        type: reduce
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        expression: $B > 0
+        refId: C
+        type: math
+    noDataState: OK
+    execErrState: Error
+    for: 0s
+    annotations:
+      summary: Inference model needs attention
+      description: Check Inference placement logs, Router readiness and the published model catalog. Process health alone does not confirm model availability.
+    labels:
+      severity: warning
+      service: inference
   - uid: seo-snapshot-failures
     title: SEO Snapshot Failures
     condition: C
@@ -1205,9 +1246,7 @@ groups:
         to: 0
       datasourceUid: loki
       model:
-        # sidecar chromium-cdp не имеет проб (CDP только loopback, в образе
-        # нет wget/curl) — деградацию видит browser-app: каждый разрыв
-        # DevTools-сокета выбрасывает handle с browser.cdp.disconnected_evicted.
+        # Browser регистрирует потерю CDP даже при успешной TCP-пробе Chromium.
         expr: sum(count_over_time({namespace="platform", service="browser"} | json | message=~"browser[.]cdp[.]disconnected_evicted" [30m]))
         refId: A
     - refId: B
@@ -1233,8 +1272,8 @@ groups:
     execErrState: Error
     for: 5m
     annotations:
-      summary: Chromium CDP sidecar flapping on browser
-      description: '{{ printf "%.0f" $values.B.Value }} CDP disconnects in 30m — chromium-cdp sidecar restarting or OOMing; crawl/SEO snapshot renders degrade or fail'
+      summary: Browser repeatedly loses its Chromium connection
+      description: '{{ printf "%.0f" $values.B.Value }} CDP disconnects in 30m — check chromium-cdp restarts, memory and network policy'
     labels:
       severity: warning
       service: browser

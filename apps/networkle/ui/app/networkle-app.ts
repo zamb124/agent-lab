@@ -61,7 +61,6 @@ import {
     noteAnalysisErrorDismissOp,
     noteAnalyzeStartOp,
     noteMarkdownFormatOp,
-    noteSearchOp,
     entityCardsBulkOp,
 } from '../events/resources/notes.resource.js';
 import {
@@ -301,7 +300,6 @@ export class NetworkleApp extends PlatformApp {
         noteAnalysisDraftRepairOp,
         noteAnalyzeStartOp,
         noteMarkdownFormatOp,
-        noteSearchOp,
         entityCardsBulkOp,
         dailySummaryOp,
         periodSummaryOp,

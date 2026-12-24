@@ -25,9 +25,9 @@ from core.http.egress_route_preference import (
     egress_prefer_proxy_delete,
     egress_prefer_proxy_get,
     egress_prefer_proxy_set,
-    normalized_http_origin,
     redis_key_for_origin,
 )
+from core.utils.http_origin import normalized_http_origin
 from tests.core.http_proxy_helpers import (
     ClosedCallResponse,
     install_mock_httpx_client,

@@ -137,6 +137,7 @@ export interface CmModule {
         theme(spec: Record<string, unknown>, options?: { dark?: boolean }): unknown;
         updateListener: { of(fn: (update: CmViewUpdateLike) => void): unknown };
         lineWrapping: unknown;
+        contentAttributes: { of(attrs: Record<string, string>): unknown };
     };
     Compartment: new () => CmCompartmentLike;
     history(): unknown;
@@ -144,6 +145,7 @@ export interface CmModule {
     defaultKeymap: unknown[];
     historyKeymap: unknown[];
     lineNumbers(): unknown;
+    placeholder(text: string): unknown;
     highlightActiveLine(): unknown;
     highlightActiveLineGutter(): unknown;
     json(): unknown;
@@ -171,6 +173,7 @@ const CM_REQUIRED_EXPORTS = [
     'syntaxHighlighting',
     'defaultHighlightStyle',
     'lineNumbers',
+    'placeholder',
     'highlightActiveLine',
     'highlightActiveLineGutter',
     'defaultKeymap',

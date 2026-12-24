@@ -21,6 +21,7 @@ from core.billing.model_pricing import (
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
 from core.models.router_key import (
+    ModelName,
     RouterDailyLimit,
     RouterKeyId,
     RouterProjectCheck,
@@ -156,12 +157,21 @@ class RouterUnitPrice(StrictBaseModel):
         return cls.model_validate({name: data[name] for name in cls.model_fields})
 
 
+class RouterModelSelection(StrictBaseModel):
+    """Public facts at admission. Never reconstruct these from the current catalog."""
+
+    version: ModelName
+    provider: ModelName
+    position: Annotated[StrictInt, Field(ge=1, le=16)]
+
+
 class RouterActivityItem(StrictBaseModel):
-    """Only display fields. No tariff internals, route, credential, caller or content."""
+    """Only display fields. No tariff internals, addresses, credential, caller or content."""
 
     operation_id: str
     created_at: Instant
     model_id: str
+    model_selection: RouterModelSelection | None = None
     endpoint: str
     billing_mode: Literal["byok", "managed"]
     state: Literal["admitted", "settled", "rejected", "reconciliation"]
@@ -198,13 +208,18 @@ class RouterBinding(StrictBaseModel):
     project_id: Identifier
     principal_id: Identifier
     connection_revision: Identifier
+    model_selection: RouterModelSelection | None = None
     cost_origin: BillingCostOrigin
     inference_units: Counter | None = None
     unit_provider: InferenceUnitProvider = PROVIDER_INFERENCE
-    free_pool: bool = False
+    free_provider: Identifier | None = None
     maximum_usd: Money | None = None
     maximum_token_rub: Money | None = None
     daily_limit_rub: Money | None = None
+
+    @property
+    def free_pool(self) -> bool:
+        return self.free_provider is not None
 
     @model_validator(mode="after")
     def check_pricing(self) -> Self:
@@ -372,7 +387,7 @@ def settled_pricing(
     snapshot_data: JsonObject | None, usage: ProviderUsage | None, charged: Decimal | None, *, inference_units: int | None = None,
 ) -> RouterUsdPrice | RouterTokenPrice | RouterUnitPrice | None:
     """Only explain an amount reproduced exactly from the original billing evidence."""
-    if not snapshot_data or snapshot_data == {"source": "platform_free"} or charged is None:
+    if not snapshot_data or snapshot_data.get("source") == "platform_free" or charged is None:
         return None
     if inference_units is not None:
         price = RouterUnitPrice.from_snapshot(snapshot_data, inference_units)

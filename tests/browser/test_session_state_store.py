@@ -6,6 +6,7 @@ import pytest
 
 from apps.browser.models.types import ContextSignature
 from apps.browser.services.session_store import SessionStateStore
+from tests.fixtures.auth import temporary_company_context
 
 
 class _FakeRedis:
@@ -52,7 +53,7 @@ class _FakePage:
 
 def _sig() -> ContextSignature:
     return ContextSignature(
-        proxy_policy="http://proxy.local:3128",
+        route_id="route-a",
         shared_storage_key="bucket-test",
         anti_bot_tier="white",
         stealth_init_version="v1",
@@ -76,19 +77,17 @@ async def test_session_state_store_put_get_delete_and_unknown_key_raises() -> No
         page,  # pyright: ignore[reportArgumentType]
         shared_storage_key="bucket-test",
         context_signature=sig,
-        last_snapshot_ref=None,
     )
 
     blob = await store.get(key)
     assert blob.shared_storage_key == "bucket-test"
     assert blob.current_url == "https://example.com/a"
-    assert blob.proxy_policy == sig.proxy_policy
-    assert blob.locale == sig.locale
-    assert blob.timezone_id == sig.timezone_id
-    assert blob.user_agent == sig.user_agent
-    assert blob.page_mode == sig.page_mode
-    assert blob.permissions_fingerprint == sig.permissions_fingerprint
-    assert blob.last_snapshot_ref is None
+    assert blob.context_signature_hash == sig.stable_hash()
+    with temporary_company_context("browser-other-company"):
+        with pytest.raises(KeyError, match="Unknown state_key"):
+            _ = await store.get(key)
+        await store.delete(key)
+    assert await store.get(key) == blob
     assert blob.session_storage_by_origin["https://example.com"] == {"k": "v"}
 
     await store.delete(key)

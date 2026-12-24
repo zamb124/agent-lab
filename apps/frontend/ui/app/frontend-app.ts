@@ -102,10 +102,11 @@ import {
     billingTopupOp,
 } from '../events/resources/billing.resource.js';
 import {
+    providerBalancesLoadOp,
     settingsLoadOp,
     settingsUpdateOp,
     aiProvidersLoadOp,
-    aiProviderCapabilityPutOp,
+    aiProviderNetworkPutOp, aiProviderCapabilityPutOp,
     aiProviderCapabilityDeleteOp,
     aiProviderLlmContextPutOp,
     aiProviderLlmContextDeleteOp,
@@ -213,7 +214,7 @@ import '../pages/company-voice-providers/company-voice-providers-page.js';
 import '../pages/embed-configs-page.js';
 import '../pages/billing/billing-page.js';
 import '../pages/scheduler-tasks-page.js';
-import '../pages/settings/settings-page.js';
+const settingsPage = routeModule(() => import('../pages/settings/settings-page.js'));
 import '../pages/leads-requests-page.js';
 const tracingPage = routeModule(() => import('../pages/admin/tracing-page.js'));
 const crawlPage = routeModule(() => import('../pages/admin/crawl-report-page.js'));
@@ -314,6 +315,7 @@ export class FrontendApp extends PlatformApp {
         billingUsageLoadOp,
         billingHistoryLoadOp,
         ...(billingReadOnly ? [] : [billingPlanChangeOp, billingTopupOp]),
+        providerBalancesLoadOp,
         settingsLoadOp,
         companyStoragesLoadOp,
         companyStoragesProbeOp,
@@ -326,7 +328,7 @@ export class FrontendApp extends PlatformApp {
         companyStorageMigrationSlice,
         settingsUpdateOp,
         aiProvidersLoadOp,
-        aiProviderCapabilityPutOp,
+        aiProviderNetworkPutOp, aiProviderCapabilityPutOp,
         aiProviderCapabilityDeleteOp,
         aiProviderLlmContextPutOp,
         aiProviderLlmContextDeleteOp,
@@ -757,7 +759,7 @@ export class FrontendApp extends PlatformApp {
             case 'embed-configs':     content = html`<frontend-embed-configs-page></frontend-embed-configs-page>`; break;
             case 'billing':           content = html`<frontend-billing-page></frontend-billing-page>`; break;
             case 'scheduler-tasks':   content = html`<frontend-scheduler-tasks-page></frontend-scheduler-tasks-page>`; break;
-            case 'settings':          content = html`<frontend-settings-page></frontend-settings-page>`; break;
+            case 'settings':          content = settingsPage(html`<frontend-settings-page></frontend-settings-page>`); break;
             case 'lead-requests':     content = html`<frontend-leads-requests-page></frontend-leads-requests-page>`; break;
             case 'platform-tracing':  content = tracingPage(html`<frontend-tracing-page></frontend-tracing-page>`); break;
             case 'crawl-report':      content = crawlPage(html`<frontend-crawl-report-page></frontend-crawl-report-page>`); break;

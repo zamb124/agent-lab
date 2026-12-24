@@ -43,7 +43,8 @@ from core.scheduler.models import (
     PlatformScheduleType,
     ScheduledTaskStatus,
 )
-from tests.fixtures.live_catalog import SyncCatalog
+from tests.fixtures.live_catalog import CatalogReader, SyncCatalog, catalog_provider
+from tests.fixtures.llm_runtime import LiveCatalog
 from tests.flows.fixtures.llm_runner import make_llm_runner
 
 
@@ -294,135 +295,71 @@ class TestLLMModelsServiceSchedulerIdempotency:
         assert service._sync_schedule_task_id is None
 
 
+@pytest.fixture
+def flow_provider_catalog(di: FlowsDi, discover_live_catalog: CatalogReader) -> LiveCatalog:
+    from apps.flows.config import get_settings as flow_settings
+    from core.config.llm_openai_compat import provider_is_configured_for_free_pool
+
+    async def read(provider: str):
+        llm = flow_settings().llm
+        if provider == "bothub":
+            assert llm.bothub and llm.bothub.api_key, "BotHub API key не настроен в конфиге"
+        if provider == "openrouter" and not provider_is_configured_for_free_pool(llm, provider):
+            pytest.skip("OpenRouter API key не настроен в конфиге")
+        if provider == "openai" and not (llm.openai and llm.openai.api_key):
+            pytest.skip("OpenAI не настроен: в LLMConfig нет openai или api_key")
+        try:
+            return await discover_live_catalog(
+                provider, load=di.llm_models_service.discover_model_records_by_provider, required=True,
+            )
+        except AIProviderAdapterError as exc:
+            if exc.status_code in (401, 403):
+                if provider == "openrouter":
+                    pytest.skip("OpenRouter API отклонил запрос (неверный или отозванный ключ, ограничение доступа)")
+                if provider == "bothub":
+                    raise AssertionError("BotHub API отклонил запрос (неверный или отозванный ключ, ограничение доступа)") from exc
+            raise
+
+    return read
+
+
+async def _catalog_ids(catalog: LiveCatalog, provider: str) -> list[str]:
+    records = await catalog(provider)
+    assert isinstance(records, list) and records, f"{provider}: каталог моделей пуст"
+    ids = [row.model_id for row in records]
+    assert all(isinstance(model_id, str) and model_id.strip() for model_id in ids)
+    return ids
+
+
 @pytest.mark.network
 @pytest.mark.timeout(120)
 class TestLLMModelsServiceRealAPI:
-    """
-    Реальные тесты синхронизации моделей от провайдеров.
-    Ходят к настоящим API endpoint'ам.
-    """
+    """Реальные каталоги поставщиков через Router."""
 
     @pytest.mark.asyncio
-    async def test_fetch_bothub_models_real_api(self, di: FlowsDi) -> None:
-        """
-        Реальный запрос к BotHub API для получения списка моделей.
-        Использует endpoint: https://bothub.chat/api/v2/model/list?children=1
-        """
-        from apps.flows.config import get_settings
-
-        settings = get_settings()
-        assert settings.llm.bothub and settings.llm.bothub.api_key, (
-            "BotHub API key не настроен в конфиге"
-        )
-
-        service = di.llm_models_service
-
-        try:
-            models = await service.fetch_models_by_provider("bothub")
-        except AIProviderAdapterError as exc:
-            if exc.status_code in (401, 403):
-                raise AssertionError(
-                    "BotHub API отклонил запрос (неверный или отозванный ключ, ограничение доступа)"
-                ) from exc
-            raise
-
-        # BotHub должен вернуть список моделей
-        assert isinstance(models, list)
-        assert len(models) > 0, "BotHub должен вернуть хотя бы одну модель"
-
-        # Проверяем что все элементы - строки
-        for model_id in models:
-            assert isinstance(model_id, str)
-            assert len(model_id) > 0
-
-        print(f"BotHub вернул {len(models)} моделей")
-        print(f"Примеры моделей: {models[:5]}")
+    @catalog_provider("bothub")
+    async def test_fetch_bothub_models_real_api(self, flow_provider_catalog: LiveCatalog, provider: str) -> None:
+        _ = await _catalog_ids(flow_provider_catalog, provider)
 
     @pytest.mark.asyncio
-    async def test_fetch_openrouter_models_real_api(self, di: FlowsDi) -> None:
-        """
-        Реальный запрос к OpenRouter API для получения списка моделей.
-        Использует endpoint: {base_url}/models
-        """
-        from apps.flows.config import get_settings
-
-        settings = get_settings()
-        from core.config.llm_openai_compat import provider_is_configured_for_free_pool
-
-        if not provider_is_configured_for_free_pool(settings.llm, "openrouter"):
-            pytest.skip("OpenRouter API key не настроен в конфиге")
-
-        service = di.llm_models_service
-
-        try:
-            models = await service.fetch_models_by_provider("openrouter")
-        except AIProviderAdapterError as exc:
-            if exc.status_code in (401, 403):
-                pytest.skip(
-                    "OpenRouter API отклонил запрос (неверный или отозванный ключ, ограничение доступа)"
-                )
-            raise
-
-        # OpenRouter должен вернуть список моделей
-        assert isinstance(models, list)
-        assert len(models) > 0, "OpenRouter должен вернуть хотя бы одну модель"
-
-        # Проверяем что все элементы - строки
-        for model_id in models:
-            assert isinstance(model_id, str)
-            assert len(model_id) > 0
-
-        # Проверяем что есть известные модели (примеры)
-        model_ids_lower = [m.lower() for m in models]
-        has_gpt = any("gpt" in m for m in model_ids_lower)
-        has_claude = any("claude" in m for m in model_ids_lower)
-
-        assert has_gpt or has_claude, "OpenRouter должен содержать GPT или Claude модели"
-
-        print(f"OpenRouter вернул {len(models)} моделей")
-        print(f"Примеры моделей: {models[:5]}")
+    @catalog_provider("openrouter")
+    async def test_fetch_openrouter_models_real_api(self, flow_provider_catalog: LiveCatalog, provider: str) -> None:
+        models = await _catalog_ids(flow_provider_catalog, provider)
+        assert any("gpt" in m.lower() or "claude" in m.lower() for m in models), "OpenRouter должен содержать GPT или Claude модели"
 
     @pytest.mark.asyncio
-    async def test_fetch_openai_models_real_api(self, di: FlowsDi) -> None:
-        """
-        Реальный запрос к OpenAI API для получения списка моделей.
-        Использует endpoint: {base_url}/models
-        """
-        from apps.flows.config import get_settings
-
-        settings = get_settings()
-        if not (settings.llm.openai and settings.llm.openai.api_key):
-            pytest.skip("OpenAI не настроен: в LLMConfig нет openai или api_key")
-
-        service = di.llm_models_service
-
-        models = await service.fetch_models_by_provider("openai")
-
-        # OpenAI должен вернуть список моделей
-        assert isinstance(models, list)
-        assert len(models) > 0, "OpenAI должен вернуть хотя бы одну модель"
-
-        # Проверяем что все элементы - строки
-        for model_id in models:
-            assert isinstance(model_id, str)
-            assert len(model_id) > 0
-
-        # Проверяем что есть известные модели OpenAI
-        model_ids_lower = [m.lower() for m in models]
-        has_gpt = any("gpt" in m for m in model_ids_lower)
-        has_davinci = any("davinci" in m for m in model_ids_lower)
-        has_whisper = any("whisper" in m for m in model_ids_lower)
-        has_embedding = any("embedding" in m for m in model_ids_lower)
-
-        assert has_gpt or has_davinci or has_whisper or has_embedding, (
-            "OpenAI должен содержать GPT, Davinci, Whisper или Embedding модели"
-        )
-
-        print(f"OpenAI вернул {len(models)} моделей")
-        print(f"Примеры моделей: {models[:10]}")
+    @catalog_provider("openai")
+    async def test_fetch_openai_models_real_api(self, flow_provider_catalog: LiveCatalog, provider: str) -> None:
+        models = await _catalog_ids(flow_provider_catalog, provider)
+        assert any(
+            family in m.lower() for m in models for family in ("gpt", "davinci", "whisper", "embedding")
+        ), "OpenAI должен содержать GPT, Davinci, Whisper или Embedding модели"
 
     @pytest.mark.asyncio
-    async def test_sync_models_saves_correct_provider(self, di: FlowsDi) -> None:
+    @pytest.mark.catalog_writer
+    async def test_sync_models_saves_correct_provider(
+        self, di: FlowsDi, flow_provider_catalog: LiveCatalog,
+    ) -> None:
         """
         Полный цикл синхронизации: fetch от реального API и сохранение в БД.
         """
@@ -438,15 +375,7 @@ class TestLLMModelsServiceRealAPI:
         if provider == "openrouter":
             if not (settings.llm.openrouter and settings.llm.openrouter.api_key):
                 pytest.skip("OpenRouter API key не настроен")
-            try:
-                probe_service = di.llm_models_service
-                _ = await probe_service.fetch_models_by_provider("openrouter")
-            except AIProviderAdapterError as exc:
-                if exc.status_code in (401, 403):
-                    pytest.skip(
-                        "OpenRouter API отклонил запрос (неверный или отозванный ключ, ограничение доступа)"
-                    )
-                raise
+            _ = await flow_provider_catalog(provider)
 
         service = di.llm_models_service
 
@@ -497,27 +426,11 @@ class TestLLMModelsServiceRealAPI:
                 )
 
     @pytest.mark.asyncio
-    async def test_bothub_models_response_structure(self, di: FlowsDi) -> None:
-        """
-        Тест структуры ответа от BotHub API.
-        Проверяем что парсим response правильно.
-        """
-        from apps.flows.config import get_settings
-
-        settings = get_settings()
-        assert settings.llm.bothub and settings.llm.bothub.api_key, (
-            "BotHub API key не настроен в конфиге"
-        )
-
-        service = di.llm_models_service
-        records = await service.discover_model_records_by_provider("bothub")
-
+    @catalog_provider("bothub")
+    async def test_bothub_models_response_structure(self, flow_provider_catalog: LiveCatalog, provider: str) -> None:
+        records = await flow_provider_catalog(provider)
         assert records, "Должны извлечь хотя бы одну модель"
-        assert all(record.provider == "bothub" for record in records)
-        assert all(record.model_id.strip() for record in records)
-        print(
-            f"Извлечено {len(records)} моделей: {[record.model_id for record in records[:10]]}..."
-        )
+        assert all(record.provider == provider and record.model_id.strip() for record in records)
 
 
 class TestLLMTransportYandex:

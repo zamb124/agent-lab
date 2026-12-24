@@ -11,7 +11,7 @@ from core.ai.provider_error import (
     router_error_code,
 )
 from core.clients.llm.billing import LLMCallMeter
-from core.clients.llm.errors import LLMStreamIncompleteError
+from core.clients.llm.errors import LLMSelectionUnavailableError, LLMStreamIncompleteError
 from core.clients.llm.messages import LLMToolCall
 from core.clients.llm.openai_api_codec import (
     build_chat_completion_chunk,
@@ -89,21 +89,16 @@ def _llm_proxy_error_provider(state: ProxyCallState, fallback_provider: str | No
     return require_error_provider(fallback_provider)
 
 
-def _llm_proxy_pool_exhausted(exc: Exception) -> bool:
-    if not isinstance(exc, RuntimeError):
-        return False
-    error_text = str(exc).lower()
-    return "cooldown" in error_text or "нет доступных" in error_text or "free-pool" in error_text
-
-
 def is_rate_limit_error(exc: Exception, *, provider: str) -> bool:
-    if _llm_proxy_pool_exhausted(exc):
-        return True
     record = classify_ai_provider_error(provider, exc)
     return record.error_class == AIProviderErrorClass.RATE_LIMITED
 
 
 def call_error(exc: Exception, model: str, *, provider: str) -> WsCommandError:
+    if isinstance(exc, LLMSelectionUnavailableError):
+        return WsCommandError(
+            "unavailable", t("flows.llm_proxy.selection_unavailable"), error_code="llm_proxy_model_unavailable",
+        )
     code = "outcome_unknown" if isinstance(exc, LLMStreamIncompleteError) else router_error_code(exc)
     if code in ("operation_already_admitted", "operation_conflict"):
         return WsCommandError("conflict", t("flows.llm_proxy.duplicate"), error_code=code)

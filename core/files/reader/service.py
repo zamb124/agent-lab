@@ -35,8 +35,9 @@ from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives.serialization import pkcs7
 from pydantic import TypeAdapter
 
+from core.ai.providers import AICapability
 from core.ai.router_flow import ProxyScope, ProxyTurn
-from core.ai.runtime import resolve_vision_ai_model
+from core.ai.runtime import require_llm_model
 from core.config import get_settings
 from core.context import get_context
 from core.data_tables.sqlite_format import summarize_sqlite_bytes
@@ -645,7 +646,7 @@ async def run_vision_on_image_bytes(
             ),
         ],
     )
-    resolved_llm = resolve_vision_ai_model(vision_model)
+    resolved_llm = require_llm_model(AICapability.LLM_VISION, model=vision_model)
     llm = FileDecoder.require_text_transform().llm_runtime.vision_client(resolved_llm)
     actx = get_context()
     if actx is None or actx.active_company is None:

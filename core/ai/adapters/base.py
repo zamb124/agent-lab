@@ -7,6 +7,7 @@ from core.ai.models import AIModelRecord
 
 class AIProviderAdapter(ABC):
     provider: str
+    authoritative_catalog: bool = False
 
     @abstractmethod
     async def list_models(self, *, probe_embeddings: bool = True) -> list[AIModelRecord]:

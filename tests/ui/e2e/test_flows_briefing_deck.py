@@ -14,12 +14,11 @@ from pptx.enum.chart import XL_CHART_TYPE
 from pptx.shapes.autoshape import Shape
 from pptx.shapes.graphfrm import GraphicFrame
 
-from tests.ui.desktop.native_chat import FIND, open_native_chat, send_native_message
+from tests.ui.desktop.native_chat import CHAT_CLIENTS, FIND, open_native_chat, send_native_message
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
 )
 from tests.ui.harness import AppUI
@@ -138,21 +137,13 @@ async def native_deck(page: Page, home: AppUI, flows: AppUI, flow_id: str, tmp_p
 
 
 @pytest.mark.usefixtures("native_window_slot", "sandbox_services", "taskiq_worker", "office_service")
-@pytest.mark.parametrize("client", ["web", "desktop"])
+@pytest.mark.parametrize("client", CHAT_CLIENTS)
 async def test_briefing_deck(
-    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page, unique_id: str, auth_token_system: str,
+    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page, install_flow_bundle: InstallFlowBundle,
     tmp_path: Path, client: str, unused_tcp_port: int,
 ) -> None:
-    flow_id = flows_doc_flow_id("deck", unique_id)
-    installed = await ui_page_system.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "briefing_deck", "name": flow_id},
-    )
-    assert installed.ok, installed.status
-    try:
-        if client == "web":
-            await verify_deck(ui_page_system, flows_ui, flow_id, tmp_path)
-        else:
-            await native_deck(ui_page_system, frontend_ui, flows_ui, flow_id, tmp_path, unused_tcp_port)
-    finally:
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+    flow_id = await install_flow_bundle("briefing_deck", "deck")
+    if client == "web":
+        await verify_deck(ui_page_system, flows_ui, flow_id, tmp_path)
+    else:
+        await native_deck(ui_page_system, frontend_ui, flows_ui, flow_id, tmp_path, unused_tcp_port)

@@ -4,8 +4,10 @@ use std::collections::HashSet;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Catalog {
+    Balance(super::balance::Account),
     Authenticated,
     Requesty,
+    BothubPricing,
     CloudRu,
     AiTunnel,
 }
@@ -16,15 +18,21 @@ impl Catalog {
         match target.get("catalog_profile") {
             None if headers.contains_key("authorization") => Some(Self::Authenticated),
             Some(profile)
-                if profile == "requesty"
-                    && headers.len() == 1
+                if headers.len() == 1
                     && headers
                         .get("authorization")?
                         .as_str()
                         .is_some_and(|s| s.starts_with("Bearer ") && s.len() > 7)
                     && target["query"] == "" =>
             {
-                Some(Self::Requesty)
+                match profile.as_str()? {
+                    name if name.starts_with("balance_") => {
+                        super::balance::Account::parse(name).map(Self::Balance)
+                    }
+                    "requesty" => Some(Self::Requesty),
+                    "bothub_pricing" => Some(Self::BothubPricing),
+                    _ => None,
+                }
             }
             Some(profile) if headers.is_empty() && target["query"] == "" => {
                 match profile.as_str()? {
@@ -39,7 +47,9 @@ impl Catalog {
 
     pub(crate) fn normalize(self, body: Vec<u8>) -> Option<Vec<u8>> {
         let rows = match self {
+            Self::Balance(account) => return account.project(&body),
             Self::Authenticated => return Some(body),
+            Self::BothubPricing => bothub_pricing(&serde_json::from_slice(&body).ok()?)?,
             Self::Requesty => requesty(&serde_json::from_slice(&body).ok()?)?,
             Self::CloudRu => cloud_ru(&serde_json::from_slice(&body).ok()?)?,
             Self::AiTunnel => aitunnel(&serde_json::from_slice(&body).ok()?)?,
@@ -63,6 +73,31 @@ impl Catalog {
         }
         serde_json::to_vec(&json!({"object":"list","data":rows})).ok()
     }
+}
+
+// A web variant alone says nothing about account API charges. BotHub lists
+// unmetered chat variants with the :free ID and two explicit empty charge lists.
+fn bothub_pricing(raw: &Value) -> Option<Vec<Value>> {
+    if raw["platform"] != "API_COMPLETIONS" {
+        return None;
+    }
+    raw["models"]
+        .as_array()?
+        .iter()
+        .map(|row| {
+            let id = row["id"].as_str()?;
+            let free = id.ends_with(":free")
+                && contains(&row["features"], "TEXT_TO_TEXT")
+                && row["prices"].as_array().is_some_and(Vec::is_empty)
+                && row["generationPrices"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty)
+                && row["isDiscounted"] == false
+                && row["discount"].as_f64() == Some(1.0)
+                && row.get("schedule").is_none();
+            Some(json!({"id":id, "free_chat":free}))
+        })
+        .collect()
 }
 
 fn contains(values: &Value, target: &str) -> bool {
@@ -271,9 +306,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bothub_free_chat_requires_an_unconditional_account_offer() {
+        let offer = json!({"id":"example:free", "features":["TEXT_TO_TEXT"],
+            "prices":[], "generationPrices":[], "discount":1, "isDiscounted":false});
+        let tariff = |rows: Value| json!({"platform":"API_COMPLETIONS", "models":rows});
+        let normalize =
+            |rows: Value| Catalog::BothubPricing.normalize(tariff(rows).to_string().into_bytes());
+        assert_eq!(
+            bothub_pricing(&tariff(json!([offer]))).unwrap(),
+            [json!({"id":"example:free","free_chat":true})]
+        );
+        assert!(normalize(json!([offer, offer])).is_none());
+        assert!(bothub_pricing(&json!({"platform":"WEB","models":[offer]})).is_none());
+        for (field, value) in [
+            ("id", json!("example")),
+            ("features", json!(["EMBEDDING"])),
+            ("prices", json!([{"key":"input","caps":1}])),
+            ("generationPrices", json!([{"caps":1}])),
+            ("prices", Value::Null),
+            ("isDiscounted", json!(true)),
+            ("discount", json!(0)),
+            ("schedule", json!({})),
+        ] {
+            let mut row = offer.clone();
+            row[field] = value;
+            assert_eq!(
+                bothub_pricing(&tariff(json!([row]))).unwrap()[0]["free_chat"],
+                false,
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
     fn public_grants_reject_unknown_profiles_headers_and_query() {
         for grant in [
             json!({"headers": {}, "query": ""}),
+            json!({"catalog_profile":"bothub_pricing","headers":{}, "query":""}),
             json!({"catalog_profile":"requesty","headers":{}, "query":""}),
             json!({"catalog_profile":"requesty","headers":{"x-title":"test"}, "query":""}),
             json!({"catalog_profile":"requesty","headers":{"authorization":"Bearer test"}, "query":"key=bad"}),

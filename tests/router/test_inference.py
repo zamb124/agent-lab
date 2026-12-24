@@ -33,7 +33,9 @@ from core.billing.router import RouterProjectLimits, RouterReceipt
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, ProxyConfig, get_settings
 from core.config.models import InferenceInfraConfig
+from core.config.router_egress import RouterEgressPolicy
 from core.context import reset_context, set_context
+from core.errors.boundary import PlatformUnavailableError
 from core.middleware.auth.route_config import RouteMatcher
 from core.models.billing_models import UsageRecord
 from core.models.billing_resource_price import BillingResourcePrice
@@ -53,13 +55,11 @@ from tests.router.client import running_router
 
 def test_proxy_origins_are_exact_and_unique() -> None:
     origin = "https://provider.example:443"
-    token = SecretStr(TEST_ROUTER_CONTROL_TOKEN)
-    policy = RouterDeployment(service_token=token, network="test", inference_project="vectors",
-                              proxy_origins=[origin])
-    assert policy.egress_for("test", "https://PROVIDER.example/v1/embeddings") == "proxy"
-    assert policy.egress_for("test", "https://provider.example:8443/v1/embeddings") == "direct"
-    assert policy.egress_for("test", "https://provider.example.org/v1/embeddings") == "direct"
-    policy.provider_egress = {
+    policy = RouterEgressPolicy(providers={"custom:test": "direct_then_proxy"}, proxy_origins=[origin])
+    assert policy.egress_for("custom:test", "https://PROVIDER.example/v1/embeddings") == "proxy"
+    assert policy.egress_for("custom:test", "https://provider.example:8443/v1/embeddings") == "direct_then_proxy"
+    assert policy.egress_for("custom:test", "https://provider.example.org/v1/embeddings") == "direct_then_proxy"
+    policy.providers = {
         "custom:lab": "direct_then_proxy", "cloud_ru": "direct", "openrouter": "blocked", "openai": "proxy",
     }
     assert policy.egress_for("custom:lab", origin) == "proxy"
@@ -70,12 +70,10 @@ def test_proxy_origins_are_exact_and_unique() -> None:
     assert policy.egress_for("openai", "https://other.test/v1") == "proxy"
     for typo in ("openroutr", "OpenRouter", " openrouter", "custom:", "custom:space here"):
         with pytest.raises(ValidationError):
-            _ = RouterDeployment(service_token=token, network="test", inference_project="vectors",
-                                 provider_egress={typo: "proxy"})
+            _ = RouterEgressPolicy(providers={typo: "proxy"})
     for origins in ([origin, origin], [origin + "/v1"], ["https://provider.example"], ["https://user@host:443"]):
         with pytest.raises(ValidationError):
-            _ = RouterDeployment(service_token=token, network="test", inference_project="vectors",
-                                 proxy_origins=origins)
+            _ = RouterEgressPolicy(providers={}, proxy_origins=origins)
 
 
 def test_replica_routes_have_no_anonymous_platform_exception() -> None:
@@ -193,10 +191,9 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
 
     app.add_api_websocket_route("/v1/audio/vad/stream", vad)
     routes = app.router.routes[-3:]
-    worker = asyncio.create_task(runtime.queue.serve())
     payload: JsonObject = {"model": row.api_model_id, "input": ["alpha", "beta"]}
     try:
-        async with running_router(router_executable, emulator_server.origin + "/control",
+        async with runtime.serving(), running_router(router_executable, emulator_server.origin + "/control",
                                   replica=emulator_server.origin) as (url, _):
             with (patch.object(get_settings().server, "router_service_url", url.removesuffix("/v1")),
                   patch.object(InferenceModel, "by_api_model_id", return_value=row)):
@@ -328,8 +325,6 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                             break
                         await asyncio.sleep(0.05)
     finally:
-        runtime.queue.close()
-        await worker
         for route in routes:
             app.router.routes.remove(route)
 
@@ -635,13 +630,25 @@ async def test_router_company_text_models(
             rejected = [item for item in page.items if item.state == "rejected"]
             assert len(rejected) == 1 and rejected[0].held_rub == 0
             await _check_inference_proxy(access, origin, cid)
+            access.control.egress.policy = RouterEgressPolicy(providers={"openai": "proxy_then_direct"})
+            access.proxy = ProxyConfig(enabled=True, proxies=["http://127.0.0.1:1"])
+            before = len(calls)
+            result = await invoke("embeddings", {"model": "vectors", "input": ["first", "second"]},
+                                  provider="openai", byok=True, timeout=10)
+            assert result.status_code == 200, result.text
+            assert calls[before:] == [("/embeddings", "Bearer fixture-b")]
+            operation = await RouterOperation.get(str(UUID(hex=result.headers["x-linnex-attempt"])))
+            assert operation and operation.state == "settled" and operation.network_path and operation.receipt
+            assert operation.network_path["alternate_direct"]
+            assert operation.receipt["proxy_attempt"] == "replacement"
+            assert operation.receipt.get("proxy_connect_us") is None
             await save_profile("fixture-b", base="http://127.0.0.1:1")
             await _check_inference_proxy(access, "http://127.0.0.1:1", cid, direct_first=True)
-        with pytest.raises(ValueError, match="Embedding request failed"):
+        with pytest.raises(PlatformUnavailableError, match="Embedding request failed"):
             await client.generate_embeddings(["first", "second"])
         assert await adapter.probe_embedding_dimension("vectors") is None
         assert calls == [("/v1/embeddings", "Bearer catalog-only"), ("/embeddings", "Bearer fixture-a"), ("/rerank", "Bearer fixture-b"),
-                         ("/embeddings", "Bearer fixture-b")]
+                         ("/embeddings", "Bearer fixture-b"), ("/embeddings", "Bearer fixture-b")]
     finally:
         del app.router.routes[start:]
         reset_context(token)
@@ -650,10 +657,8 @@ async def test_router_company_text_models(
 async def _check_inference_proxy(
     access: RouterApplicationAccess, origin: str, cid: str, *, direct_first: bool = False,
 ) -> None:
-    access.deployment = RouterDeployment(
-        service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
-        proxy_origins=[] if direct_first else [origin],
-        provider_egress={"openai": "direct_then_proxy"} if direct_first else {},
+    access.control.egress.policy = RouterEgressPolicy(
+        proxy_origins=[] if direct_first else [origin], providers={"openai": "direct_then_proxy"},
     )
     body: JsonObject = {"model": "vectors", "input": ["first", "second"]}
     if not direct_first:
@@ -681,21 +686,25 @@ async def _check_inference_proxy(
 
     async with await asyncio.start_server(proxy, "127.0.0.1", 0) as server:
         access.proxy = ProxyConfig(enabled=True, proxies=[f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"])
+        if not direct_first:
+            access.proxy.proxies.insert(0, "http://127.0.0.1:1")
         result = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
         assert result.status_code == 200
     assert received == [f"POST {origin}/embeddings HTTP/1.1\r\n".encode()]
     operation = await RouterOperation.get(str(UUID(hex=result.headers["x-linnex-attempt"])))
     assert operation and operation.state == "settled" and operation.charged_rub == 0
     assert operation.network_path and not operation.network_path["can_replace"]
-    assert operation.network_path["alternate_proxy" if direct_first else "proxy"]
+    assert operation.network_path["alternate_proxy"]
+    assert bool(operation.network_path["proxy"]) != direct_first
+    assert operation.network_path["alternate_proxy"] != operation.network_path["proxy"]
     receipt = RouterReceipt.model_validate(operation.receipt)
-    assert bool(receipt.proxy_attempt) == direct_first
+    assert receipt.proxy_attempt == "replacement"
     assert receipt.proxy_connect_us is not None and receipt.inference_units == 2
     page = await access.control.billing.router_project_activity(cid, "inference")
     item = next(row for row in page.items if row.operation_id == operation.operation_id)
     assert item.inference_units == 2 and item.pricing is None and item.billing_mode == "byok"
+    assert item.proxy_replaced
     if direct_first:
-        assert item.proxy_replaced
         return
     # The listening socket has closed. This must produce a new rejection, never a direct POST.
     refused = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)

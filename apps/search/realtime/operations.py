@@ -40,7 +40,6 @@ from apps.search.models import (
     UpsertStats,
 )
 from apps.search.services.company_search_schema import (
-    COMPANY_SEARCH_METADATA_KEY,
     CompanyLinkupSearchProvider,
     CompanySearchProviderBase,
     CompanySearchProviders,
@@ -50,7 +49,6 @@ from apps.search.services.company_search_schema import (
     CompanyTavilySearchProvider,
     CompanyTinyFishSearchProvider,
     SearchCredentialSource,
-    SearchProviderId,
 )
 from apps.search.tasks.task_names import CRAWL_IMPORT_SEED_DOMAINS, CRAWL_ORCHESTRATOR_TICK
 from core.ai.company_settings import encrypt_secret, mask_encrypted_secret
@@ -74,6 +72,11 @@ from core.search.models import (
     MetaSearchSerpMoreRequest,
     SearchProvidersSnapshot,
     SerpClickEvent,
+)
+from core.search.providers import (
+    COMPANY_SEARCH_METADATA_KEY,
+    SEARCH_ACCOUNTS,
+    ExternalSearchProvider,
 )
 from core.tasks import enqueue
 from core.types import JsonObject
@@ -183,15 +186,15 @@ class SearchProviderUpdateRequest(BaseModel):
 
 
 class SearchProviderUpdatePayload(SearchProviderUpdateRequest):
-    provider_id: SearchProviderId
+    provider_id: ExternalSearchProvider
 
 
 class SearchProviderOrderPayload(StrictBaseModel):
-    provider_order: list[SearchProviderId]
+    provider_order: list[ExternalSearchProvider]
 
 
 class SearchProviderIdPayload(StrictBaseModel):
-    provider_id: SearchProviderId
+    provider_id: ExternalSearchProvider
 
 
 class SearchOkResult(StrictBaseModel):
@@ -579,8 +582,6 @@ async def op_query_providers_snapshot(
 # ---------------------------------------------------------------------------
 
 
-_PROVIDER_IDS: tuple[SearchProviderId, ...] = ("tinyfish", "linkup", "serper", "tavily")
-
 
 async def _load_company(company_id: str) -> Company:
     company = await Company.get(company_id)
@@ -610,7 +611,7 @@ async def _save_company_settings(
 
 
 def _platform_provider_config(
-    provider_id: SearchProviderId,
+    provider_id: ExternalSearchProvider,
 ) -> SearchTinyFishConfig | SearchLinkupConfig | SearchSerperConfig | SearchTavilyConfig:
     platform_config = get_search_settings().search
     if provider_id == "tinyfish":
@@ -622,7 +623,7 @@ def _platform_provider_config(
     return platform_config.tavily
 
 
-def _provider_view(provider_id: SearchProviderId, settings: CompanySearchProviders) -> CompanySearchProviderView:
+def _provider_view(provider_id: ExternalSearchProvider, settings: CompanySearchProviders) -> CompanySearchProviderView:
     provider = settings.provider(provider_id)
     platform_provider = _platform_provider_config(provider_id)
     company_key = provider.credential_source == "company" and provider.api_key_encrypted is not None
@@ -705,7 +706,7 @@ async def op_providers_list(
     settings = _company_settings(company)
     return CompanySearchProvidersResponse(
         provider_order=list(settings.provider_order),
-        providers=[_provider_view(provider_id, settings) for provider_id in _PROVIDER_IDS],
+        providers=[_provider_view(provider_id, settings) for provider_id in SEARCH_ACCOUNTS],
     )
 
 

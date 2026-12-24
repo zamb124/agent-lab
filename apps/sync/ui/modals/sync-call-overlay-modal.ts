@@ -149,7 +149,6 @@ function isPictureInPictureAction(action: string): action is MediaSessionAction 
 }
 
 const SCROLL_TOP_THRESHOLD = 60;
-const COPY_LINK_FEEDBACK_MS = 2000;
 
 function _canUseMediaDevices() {
     if (typeof navigator === 'undefined') return false;
@@ -191,7 +190,6 @@ export class SyncCallOverlayModal extends PlatformModal {
         _deviceLists: { state: true },
         _audioOutputSupported: { state: true },
         _fullscreenTileKey: { state: true },
-        _copyLinkFeedback: { state: true },
         _chatInput: { state: true },
         _chatSending: { state: true },
         /** Пользователь свернул плавающую панель «камера при демонстрации экрана» (трек не гасим). */
@@ -223,7 +221,6 @@ export class SyncCallOverlayModal extends PlatformModal {
     declare _deviceLists: DeviceLists;
     declare _audioOutputSupported: boolean;
     declare _fullscreenTileKey: string | null;
-    declare _copyLinkFeedback: boolean;
     declare _chatInput: string;
     declare _chatSending: boolean;
     declare _sharePipDismissed: boolean;
@@ -611,37 +608,48 @@ export class SyncCallOverlayModal extends PlatformModal {
                 padding: var(--space-3);
             }
             .chat-item {
+                flex: none;
+                align-self: flex-start;
+                max-width: 88%;
+                box-sizing: border-box;
+                overflow-wrap: anywhere;
                 background: var(--sync-call-surface);
                 border: 1px solid var(--sync-call-border);
-                border-radius: var(--radius-md);
-                padding: 8px 10px;
+                border-radius: var(--radius-xl);
+                border-bottom-left-radius: var(--radius-sm);
+                padding: var(--space-2) var(--space-3);
                 color: var(--sync-call-text);
             }
             .chat-item.self {
-                background: color-mix(in srgb, var(--accent) 22%, transparent);
-                border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+                align-self: flex-end;
+                background: var(--accent);
+                color: var(--text-on-accent);
+                border-color: transparent;
+                border-bottom-left-radius: var(--radius-xl);
+                border-bottom-right-radius: var(--radius-sm);
             }
-            .chat-meta {
-                display: flex;
-                justify-content: space-between;
-                gap: 6px;
-                margin-bottom: 4px;
-                font-size: 11px;
+            .chat-author {
+                margin-bottom: var(--space-1);
+                font-size: var(--text-xs);
+                font-weight: var(--font-semibold);
                 color: var(--sync-call-text-subtle);
             }
             .chat-text {
                 margin: 0;
                 white-space: pre-wrap;
-                word-break: break-word;
-                color: var(--sync-call-text);
                 font-size: var(--text-sm);
                 line-height: 1.4;
             }
+            .chat-time {
+                display: block;
+                text-align: right;
+                margin-top: var(--space-1);
+                font-size: var(--text-xs);
+            }
             .chat-delivery {
-                margin: 6px 0 0;
+                margin: var(--space-1) 0 0;
                 font-size: var(--text-xs);
                 line-height: 1.35;
-                color: var(--sync-call-text-subtle);
             }
             .chat-older-status,
             .chat-older-error {
@@ -659,14 +667,15 @@ export class SyncCallOverlayModal extends PlatformModal {
                 align-items: flex-start;
                 gap: 2px;
             }
-            .chat-item.self .chat-delivery-failed { align-items: flex-end; }
+            .chat-item.self .chat-delivery-failed { align-items: flex-end; color: inherit; }
             .chat-retry {
                 align-self: flex-end;
                 margin: 0;
                 padding: 0;
                 border: none;
                 background: transparent;
-                color: var(--error);
+                color: inherit;
+                text-decoration: underline;
                 font: inherit;
                 font-weight: 600;
                 cursor: pointer;
@@ -953,18 +962,8 @@ export class SyncCallOverlayModal extends PlatformModal {
                 border-radius: var(--radius-md);
             }
 
-            /* platform-field в оверлее всегда на тёмном фоне; без локальных токенов текст enum — цвет light-theme. */
-            .menu platform-field,
-            .menu-devices-inline platform-field {
-                display: block;
+            .menu platform-field {
                 margin-bottom: var(--space-2);
-                --text-primary: color-mix(in srgb, var(--sync-call-text) 95%, transparent);
-                --text-secondary: color-mix(in srgb, var(--sync-call-text) 65%, transparent);
-                --text-tertiary: color-mix(in srgb, var(--sync-call-text) 55%, transparent);
-                --glass-solid-medium: var(--sync-call-panel-strong);
-                --glass-solid-subtle: color-mix(in srgb, var(--sync-call-text) 10%, transparent);
-                --glass-border-subtle: var(--sync-call-border-strong);
-                --accent-subtle: color-mix(in srgb, var(--accent) 28%, transparent);
             }
 
             .error-bar {
@@ -1147,7 +1146,6 @@ export class SyncCallOverlayModal extends PlatformModal {
     private _lk: LkModule | null;
     private readonly _audio = new Map<Track, HTMLMediaElement>();
     private readonly _video = new Map<HTMLVideoElement, Track>();
-    private _copyLinkTimer: number | null;
     private _minimizeDeferTimer: number | null;
     private _suppressHangupUntil: number;
     private _roomConnectRequestId: number;
@@ -1181,7 +1179,6 @@ export class SyncCallOverlayModal extends PlatformModal {
         this._audioOutputSupported = typeof HTMLMediaElement !== 'undefined'
             && 'setSinkId' in HTMLMediaElement.prototype;
         this._fullscreenTileKey = null;
-        this._copyLinkFeedback = false;
         this._chatInput = '';
         this._chatSending = false;
         this._sharePipDismissed = false;
@@ -1196,7 +1193,6 @@ export class SyncCallOverlayModal extends PlatformModal {
         this._micBusy = false;
         this._camBusy = false;
         this._reconnecting = false;
-        this._copyLinkTimer = null;
         this._minimizeDeferTimer = null;
         /** После тапа «свернуть» игнорировать сброс, пока не закончится жест (ложный hit на трубку). */
         this._suppressHangupUntil = 0;
@@ -1287,10 +1283,6 @@ export class SyncCallOverlayModal extends PlatformModal {
 
     override disconnectedCallback(): void {
         this.removeEventListener('pointerdown', this._onHostMinimizePointerCapture, true);
-        if (this._copyLinkTimer !== null) {
-            window.clearTimeout(this._copyLinkTimer);
-            this._copyLinkTimer = null;
-        }
         if (this._minimizeDeferTimer !== null) {
             window.clearTimeout(this._minimizeDeferTimer);
             this._minimizeDeferTimer = null;
@@ -2189,33 +2181,20 @@ export class SyncCallOverlayModal extends PlatformModal {
     }
 
     async _copyLink() {
-        if (!this.callId || !this.channelId) return;
-        try {
-            await this._linkCreateOp.run({
-                channel_id: this.channelId,
-                call_type: 'video',
-                call_id: this.callId,
-            });
-        } catch (_err) {
-            this.toast('call_overlay.toast_copy_link_failed', { type: 'error' });
+        if (!this.callId || !this.channelId || this._linkCreateOp.busy) return;
+        const link = recordOrNull(await this._linkCreateOp.run({
+            channel_id: this.channelId,
+            call_type: 'video',
+            call_id: this.callId,
+        }));
+        if (typeof link?.join_url !== 'string' || link.join_url.trim() === '') {
+            this.toast('calls.err_link_create', { type: 'error' });
             return;
         }
-        const link = recordOrNull(this._linkCreateOp.lastResult);
-        const url = link && typeof link.join_url === 'string' ? link.join_url : '';
-        if (url === '') {
-            this.toast('call_overlay.toast_copy_link_failed', { type: 'error' });
-            return;
-        }
-        this.copyToClipboard(url, {
+        this.copyToClipboard(link.join_url, {
             success_i18n_key: 'sync:call_overlay.toast_link_copied',
             error_i18n_key: 'sync:call_overlay.toast_copy_link_failed',
         });
-        this._copyLinkFeedback = true;
-        if (this._copyLinkTimer !== null) window.clearTimeout(this._copyLinkTimer);
-        this._copyLinkTimer = window.setTimeout(() => {
-            this._copyLinkFeedback = false;
-            this._copyLinkTimer = null;
-        }, COPY_LINK_FEEDBACK_MS);
     }
 
     _toggleChatPanel() {
@@ -2609,9 +2588,10 @@ export class SyncCallOverlayModal extends PlatformModal {
                         >${this.t('call_overlay.login_account')}</button>
                     ` : ''}
                     ${this.callId ? html`
-                        <button type="button" class="ctrl header-icon-btn" title=${this.t('call_overlay.copy_link_title')} @click=${this._copyLink}>
-                            ${this._copyLinkFeedback
-                                ? html`<platform-icon name="check" size="16"></platform-icon>`
+                        <button type="button" class="ctrl header-icon-btn" title=${this.t('call_overlay.copy_link_title')}
+                            ?disabled=${this._linkCreateOp.busy} @click=${this._copyLink}>
+                            ${this._linkCreateOp.busy
+                                ? html`<platform-spinner size="16"></platform-spinner>`
                                 : html`<platform-icon name="copy" size="16"></platform-icon>`}
                         </button>
                     ` : ''}
@@ -2659,8 +2639,8 @@ export class SyncCallOverlayModal extends PlatformModal {
                     ? html`<p class="menu-hint">${this.t('call_overlay.media_devices_empty_hint')}</p>`
                     : '')
                 : html`<p class="menu-hint">${this.t('call_overlay.media_devices_insecure_hint')}</p>`}
-            <div class="menu-section-title">${this.t('call_overlay.label_mic')}</div>
-            <platform-field
+            <platform-field on-media
+                label=${this.t('call_overlay.label_mic')}
                 type="enum"
                 mode="edit"
                 pill-density="compact"
@@ -2669,8 +2649,8 @@ export class SyncCallOverlayModal extends PlatformModal {
                 @change=${this._onAudioInputChange}
             ></platform-field>
             ${this.callType !== 'audio' ? html`
-                <div class="menu-section-title">${this.t('call_overlay.label_camera')}</div>
-                <platform-field
+                <platform-field on-media
+                    label=${this.t('call_overlay.label_camera')}
                     type="enum"
                     mode="edit"
                     pill-density="compact"
@@ -2680,8 +2660,8 @@ export class SyncCallOverlayModal extends PlatformModal {
                 ></platform-field>
             ` : ''}
             ${this._audioOutputSupported ? html`
-                <div class="menu-section-title">${this.t('call_overlay.label_speaker')}</div>
-                <platform-field
+                <platform-field on-media
+                    label=${this.t('call_overlay.label_speaker')}
                     type="enum"
                     mode="edit"
                     pill-density="compact"
@@ -2859,11 +2839,9 @@ export class SyncCallOverlayModal extends PlatformModal {
                         const errorText = typeof m._error === 'string' && m._error !== '' ? m._error : null;
                         return html`
                             <article class="chat-item ${isOwn ? 'self' : ''}">
-                                <div class="chat-meta">
-                                    <span>${senderName}</span>
-                                    <span>${time}</span>
-                                </div>
+                                ${isOwn ? nothing : html`<div class="chat-author">${senderName}</div>`}
                                 <p class="chat-text">${text}</p>
+                                ${time ? html`<time class="chat-time" datetime=${m.sent_at}>${time}</time>` : nothing}
                                 ${pending ? html`<p class="chat-delivery" role="status">${this.t('message_bubble.send_pending')}</p>` : ''}
                                 ${errorText !== null ? html`
                                     <div class="chat-delivery chat-delivery-failed" role="alert">

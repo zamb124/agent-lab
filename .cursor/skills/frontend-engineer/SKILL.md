@@ -1,11 +1,23 @@
 ---
 name: frontend-engineer
-description: "Frontend инженер Платформы: TypeScript strict + Lit 3 + EventBus + шесть фабрик, эталонная архитектура без фолбеков и замалчивания, честное состояние мутаций (immediate intent вместо optimistic update) и единая планка UI. Код, расходящийся с эталоном, — недоделка независимо от возраста, автора и объёма правки: затронутый контур уходит в эталон целиком, сколько бы это ни стоило по времени. Без задачи или по «проверь фронт / что не доделано / выровняй UI» — автономный рекурсивный цикл: discovery ui_audit → срез по приоритету → устранение корня → гейты → следующий срез, пока discovery не пуст; большой рефакторинг ради корня — норма. Использовать ВСЕГДА при правках core/frontend/static/lib/**, apps/*/ui/**, tests/frontend_core/**, tests/ui/design-system/**, core/i18n/translations/**, tsconfig*, scripts/build/ui.ts и UI-гейтов; при упоминании TypeScript, tsc, esbuild, ui-dist, Lit, PlatformElement, PlatformPage, PlatformApp, PlatformModal, PlatformFormModal, useResource, useOp, useForm, useCursorList, useFacets, useSlice, createAsyncOp, createResourceCollection, createCursorList, createFacets, createForm, createSlice, dispatch, EventBus, restMirror, transport='ws', commandType, modal, bottom sheet, sidebar, breadcrumbs, toast, platform-field, tokens.css, i18n, optimistic update, оптимистичное обновление, immediate intent, намерение, pending, откат, drag-and-drop, планка UI, плавность, mobile UI; при ошибках tsc, check_ui_canon, check_ui_factories, check_field_canon, check_i18n_keys, check_core_frontend_canon, check_command_rest_mirror, check_ui_kit_docs, check_ui_kit_canon."
+description: "UI/UX Linnex — дизайн, редизайн, лендинги, аудит кликов, «проверь фронт», «выровняй UI». Всегда при правках core/frontend/static/lib/**, apps/*/ui/**, tests/frontend_core/**, tests/ui/design-system/**, core/i18n/translations/**, tsconfig*, scripts/build/ui.ts и UI-гейтов. TypeScript, tsc, esbuild, ui-dist, Lit, PlatformElement, PlatformPage, PlatformApp, PlatformModal, PlatformFormModal, useResource, useOp, useForm, useCursorList, useFacets, useSlice, createAsyncOp, createResourceCollection, createCursorList, createFacets, createForm, createSlice, dispatch, EventBus, restMirror, transport='ws', commandType, modal, bottom sheet, sidebar, breadcrumbs, toast, platform-field, tokens.css, i18n, optimistic update, оптимистичное обновление, immediate intent, намерение, pending, откат, drag-and-drop, планка UI, плавность, mobile UI, check_ui_canon, check_ui_factories, check_field_canon, check_i18n_keys, check_core_frontend_canon, check_command_rest_mirror, check_ui_kit_docs, check_ui_kit_canon."
 ---
 
 # Frontend Engineer
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
+
+Процедура UI-работы и автономного выравнивания UI под эталон. Нормы — `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc` и правило домена; эталон, к которому сходится код, — `references/target-architecture.md`; честное состояние мутаций — `references/immediate-intent.md`; планка экранов — `references/ui-bar.md`. Скил норм не пересказывает: он задаёт порядок работы и не даёт закрыть работу, пока код расходится с эталоном.
+
+## Проектирование экрана
+
+При создании, изменении или аудите экрана начни с `frontend.mdc` § Дизайн. До выбора компонентов зафиксируй путь по `references/ui-bar.md` § Усилия пользователя и спроектируй композицию по `references/design-standard.md` § Композиция. При приёмке повтори сценарий и сравни кадры. Это относится и к запросам «сделай красивее» и «сократи число кликов».
+
+## Сценарии сервисов
+
+В AI-провайдерах проверь выбор маршрута компании и SYSTEM без режима редактирования, наследование, закрытые пути, отсутствие пула, конфликт сохранения, подтверждение блокировки и сброс. Сверь список с отдельной страницей подключения и проверь узкий экран с увеличенным текстом.
+
+Для выбора Router сверяй видимый источник оплаты с серверным предложением при одинаковых названиях моделей. Переключи проект во время загрузки, отзови подключение, вернись в редактор. Проверь сохранность черновика и отсутствие подмены модели, ключа и счёта. Отдельно сверь экран до отправки с фактом в квитанции → `billing.mdc` § Канон.
 
 В консоли Router открой карточку одной модели из каталога и из настроек проекта. Проверь различие прав вызова и управления, восстановление прогресса после перезагрузки, отказ публикации при нехватке памяти и доступность с клавиатуры. Сверь тест модели с журналом Router → `inference.mdc` § UI.
 
@@ -26,8 +38,6 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 Для вложенного проекта проверь сохранность `node_type`, `tool_id`, команды и `program_id` в `tool-ref.spec.ts`.
 
 Для редактора функций проверяй `tests/ui/e2e/test_flows_code_lsp.py` и `test_flows_node_assistant.py`. Шаг отладки продолжает текущий Play. Предложение Lara проверяй чтением сохранённой ноды до и после подтверждения.
-
-Процедура UI-работы и автономного выравнивания UI под эталон. Нормы — `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc` и правило домена; эталон, к которому сходится код, — `references/target-architecture.md`; честное состояние мутаций — `references/immediate-intent.md`; планка экранов — `references/ui-bar.md`. Скил норм не пересказывает: он задаёт порядок работы и не даёт закрыть работу, пока код расходится с эталоном.
 
 ## Закон
 
@@ -195,7 +205,7 @@ LOOP:
 - [ ] `make ui` зелёный; Python или гейты затронуты — `make lint` зелёный или падения доказаны baseline.
 - [ ] `ui_audit.py` после ≤ до по каждой секции в границе; затронутый контур — 0 находок и 0 расхождений с эталоном.
 - [ ] Мутация показывает намерение на элементе из slice фабрики; вид результата — после исхода или push; отказ возвращает подтверждённый вид и показывает причину `op.error`; повтор до исхода заменяет намерение.
-- [ ] Экран проходит приёмку `references/ui-bar.md`; кадры четырёх исходов мутации — в отчёте.
+- [ ] Экран проходит приёмку `references/ui-bar.md`. В отчёте есть путь пользователя, проверка композиции и для мутации кадры четырёх исходов.
 - [ ] Нет `any`, `as unknown as`, non-null без контракта, `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`, `catch` без привязки, `console`, `||`/`??`-фолбеков в новом коде.
 - [ ] Типы элемента и результата объявлены у фабрики; страница импортирует их `import type`, не переобъявляет.
 - [ ] Новый `t('key')` есть в `core/i18n/translations/ru/<ns>.json` и `en/<ns>.json`; динамических ключей нет.

@@ -11,6 +11,29 @@
 export type AIProviderErrorClass = "rate_limited" | "payment_required" | "auth_rejected" | "probe_denied" | "timeout" | "transient" | "http_error" | "transport" | "content_filter" | "unspecified";
 
 /**
+ * AIProviderNetwork
+ */
+export interface AIProviderNetwork {
+    "provider": string;
+    "label": string;
+    "inherited": ProviderEgress;
+    "override": ProviderEgress | null;
+    "active": ProviderEgress;
+    "choices": ProviderEgress[];
+    [key: string]: unknown;
+}
+
+/**
+ * AIProviderNetworkUpdate
+ */
+export interface AIProviderNetworkUpdate {
+    "provider": string;
+    "expected": ProviderEgress | null;
+    "mode": ProviderEgress | null;
+    [key: string]: unknown;
+}
+
+/**
  * AIProvidersCapabilityIdPayload
  */
 export interface AIProvidersCapabilityIdPayload {
@@ -442,6 +465,17 @@ export interface BadgeUnbindPayload {
 }
 
 /**
+ * BalanceAmount
+ */
+export interface BalanceAmount {
+    "amount": string;
+    "period_budget"?: boolean | undefined;
+    "estimated"?: boolean | undefined;
+    "unit": string;
+    [key: string]: unknown;
+}
+
+/**
  * Результат смены тарифного плана компании.
  */
 export interface BillingPlanChangeResponse {
@@ -552,6 +586,7 @@ export interface CompanyCreated {
  * Текущие базовые настройки активной компании.
  */
 export interface CompanySettingsResponse {
+    "can_view_provider_balances": boolean;
     "company_id": string;
     "name": string;
     "subdomain": string | null;
@@ -1232,6 +1267,22 @@ export interface FlowUIConversationSettings {
 }
 
 /**
+ * FreeProviderDiagnostics
+ */
+export interface FreeProviderDiagnostics {
+    "spend": SpendStatus;
+    "route": FreeRoute;
+    "eligible": number;
+    "charge_review": number;
+    "expired": number;
+    "privacy_blocked": number;
+    "quota_wait_seconds": number;
+    [key: string]: unknown;
+}
+
+export type FreeRoute = ProviderEgress | "not_configured" | "no_proxy";
+
+/**
  * InviteGeneratePayload
  */
 export interface InviteGeneratePayload {
@@ -1428,6 +1479,7 @@ export interface LLMProviderProbeSnapshot {
  * LLMProviderRuntimeStatus
  */
 export interface LLMProviderRuntimeStatus {
+    "diagnostics"?: FreeProviderDiagnostics | null | undefined;
     "provider": string;
     "configured": boolean;
     "availability": LLMModelAvailability;
@@ -2075,12 +2127,51 @@ export interface PlatformTracingSpanItem {
 }
 
 /**
- * Only display fields. No tariff internals, route, credential, caller or content.
+ * ProviderBalance
+ */
+export interface ProviderBalance {
+    "provider": string;
+    "label": string;
+    "capability"?: string | null | undefined;
+    "group": ProviderBalanceGroup;
+    "status": ProviderBalanceStatus;
+    "checked_at": string | null;
+    "measured_at": string | null;
+    "balance": BalanceAmount | null;
+    [key: string]: unknown;
+}
+
+export type ProviderBalanceGroup = "ai" | "search";
+
+export type ProviderBalanceStatus = "ok" | "pending" | "unsupported" | "not_configured" | "billing_required" | "denied" | "rate_limited" | "unavailable" | "stale";
+
+/**
+ * ProviderBalanceUpdate
+ */
+export interface ProviderBalanceUpdate {
+    "group": ProviderBalanceGroup;
+    [key: string]: unknown;
+}
+
+/**
+ * ProviderBalances
+ */
+export interface ProviderBalances {
+    "items": ProviderBalance[];
+    "checking"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+export type ProviderEgress = "direct" | "proxy" | "direct_then_proxy" | "proxy_then_direct" | "blocked";
+
+/**
+ * Only display fields. No tariff internals, addresses, credential, caller or content.
  */
 export interface RouterActivityItem {
     "operation_id": string;
     "created_at": string;
     "model_id": string;
+    "model_selection"?: RouterModelSelection | null | undefined;
     "endpoint": string;
     "billing_mode": "byok" | "managed";
     "state": "admitted" | "settled" | "rejected" | "reconciliation";
@@ -2131,6 +2222,8 @@ export interface RouterCacheWrite {
     "tokens": Counter;
     [key: string]: unknown;
 }
+
+export type RouterChatProfile = "text_chat_v1" | "function_chat_v1" | "vision_chat_v1";
 
 /**
  * RouterDailyBudget
@@ -2210,6 +2303,7 @@ export interface RouterKeyPolicy {
     "grants": Record<string, RouterMethod[]>;
     "expires_at": string;
     "daily_limit_rub"?: RouterDailyLimit | null | undefined;
+    "publications"?: Record<string, RouterOfferId> | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2227,6 +2321,16 @@ export const RouterMethodValues = ["chat/completions", "responses", "messages", 
 export type RouterMethod = typeof RouterMethodValues[number];
 
 export const RouterMethodGroups = { "chat/completions": "llm_chat", "responses": "llm_chat", "messages": "llm_chat", "generateContent": "llm_chat", "streamGenerateContent": "llm_chat", "embeddings": "embedding", "rerank": "rerank", "images/generations": "image_gen", "images/edits": "image_edit", "audio/speech": "voice_tts", "audio/transcriptions": "voice_stt" } as const;
+
+/**
+ * Public facts at admission. Never reconstruct these from the current catalog.
+ */
+export interface RouterModelSelection {
+    "version": ModelName;
+    "provider": ModelName;
+    "position": number;
+    [key: string]: unknown;
+}
 
 export type RouterOfferId = string;
 
@@ -2290,6 +2394,7 @@ export interface RouterProjectLimits {
  */
 export interface RouterProjectMethod {
     "offer_id": RouterOfferId;
+    "publication"?: RouterPublication | null | undefined;
     "project_check": RouterProjectCheck;
     "maximum_token_rub": number | string | null;
     "maximum_usd": number | string | null;
@@ -2299,6 +2404,17 @@ export interface RouterProjectMethod {
     "byok_task"?: string | null | undefined;
     "image_parameters"?: Record<string, RouterImageParameter> | null | undefined;
     "provider": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Ordered recipients approved as equivalent for one exact model version.
+ */
+export interface RouterPublication {
+    "publication_id": RouterOfferId;
+    "profile": RouterChatProfile;
+    "version": ModelName;
+    "providers": ModelName[];
     [key: string]: unknown;
 }
 
@@ -2431,6 +2547,8 @@ export interface SidebarNavEntry {
     "children"?: SidebarNavEntry[] | undefined;
     [key: string]: unknown;
 }
+
+export type SpendStatus = "unconfirmed" | "expired" | "changed" | "quota_missing" | "confirmed";
 
 /**
  * StatusOk
@@ -2731,6 +2849,7 @@ export interface FrontendCommandMap {
     "frontend/ai_providers/custom_update_requested": { payload: CustomProviderUpdatePayload; result: AIProvidersMutationResult },
     "frontend/ai_providers/llm_context_remove_requested": { payload: EmptyPayload; result: AIProvidersMutationResult },
     "frontend/ai_providers/llm_context_update_requested": { payload: LLMContextPatch; result: AIProvidersMutationResult },
+    "frontend/ai_providers/network_update_requested": { payload: AIProviderNetworkUpdate; result: AIProviderNetwork },
     "frontend/ai_providers/resolved_requested": { payload: EmptyPayload; result: Record<string, JsonValue> },
     "frontend/ai_providers/snapshot_requested": { payload: AIProvidersSnapshotPayload; result: Record<string, JsonValue> },
     "frontend/api_keys/archive_requested": { payload: OffsetPayload; result: OffsetPage_ArchivedRouterKey_ },
@@ -2816,6 +2935,7 @@ export interface FrontendCommandMap {
     "frontend/platform_tracing/facet_users_requested": { payload: TracingFacetPayload; result: PlatformTracingFacetItemsResponse },
     "frontend/platform_tracing/spans_requested": { payload: TracingSpansPayload; result: CursorPage_PlatformTracingSpanItem_ },
     "frontend/platform_tracing/trace_tree_requested": { payload: TracingTraceIdPayload; result: TracingTraceTree },
+    "frontend/provider_balances/list_requested": { payload: EmptyPayload; result: ProviderBalances },
     "frontend/router_project_activity/load_requested": { payload: RouterActivityPayload; result: RouterProjectActivity },
     "frontend/router_project_limits/list_requested": { payload: OffsetPayload; result: OffsetPage_RouterProjectBudget_ },
     "frontend/router_project_limits/update_requested": { payload: RouterProjectLimits; result: RouterProjectBudget },
@@ -2850,6 +2970,9 @@ export interface FrontendEventMap {
     "frontend/ai_providers/llm_context_update_failed": PlatformCommandEventPayload,
     "frontend/ai_providers/llm_context_update_requested": PlatformCommandEventPayload,
     "frontend/ai_providers/llm_context_update_succeeded": PlatformCommandEventPayload,
+    "frontend/ai_providers/network_update_failed": PlatformCommandEventPayload,
+    "frontend/ai_providers/network_update_requested": PlatformCommandEventPayload,
+    "frontend/ai_providers/network_update_succeeded": PlatformCommandEventPayload,
     "frontend/ai_providers/resolved_failed": PlatformCommandEventPayload,
     "frontend/ai_providers/resolved_requested": PlatformCommandEventPayload,
     "frontend/ai_providers/resolved_succeeded": PlatformCommandEventPayload,
@@ -3106,6 +3229,10 @@ export interface FrontendEventMap {
     "frontend/platform_tracing/trace_tree_failed": PlatformCommandEventPayload,
     "frontend/platform_tracing/trace_tree_requested": PlatformCommandEventPayload,
     "frontend/platform_tracing/trace_tree_succeeded": PlatformCommandEventPayload,
+    "frontend/provider_balances/list_failed": PlatformCommandEventPayload,
+    "frontend/provider_balances/list_requested": PlatformCommandEventPayload,
+    "frontend/provider_balances/list_succeeded": PlatformCommandEventPayload,
+    "frontend/provider_balances/updated": ProviderBalanceUpdate,
     "frontend/router_project_activity/load_failed": PlatformCommandEventPayload,
     "frontend/router_project_activity/load_requested": PlatformCommandEventPayload,
     "frontend/router_project_activity/load_succeeded": PlatformCommandEventPayload,

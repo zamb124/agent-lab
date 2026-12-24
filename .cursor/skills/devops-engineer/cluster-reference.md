@@ -14,7 +14,15 @@
 - `templates/`: `01-platform-secrets.yaml`, `02-configmap-app-conf.yaml`, `10-postgres/`, `11-redis/`, `30-apps/`, `40-workers/`, `50-gpu/`, `60-external/` (livekit, livekit-egress, coturn, onlyoffice), `61-centrifugo/` (Centrifugo v6 + `redis-realtime` noeviction), `70-observability/`, `80-ingress/`; источники ConfigMap — `files/`.
 - `values.yaml`: `applications.<name>` (порт, реплики, command), `workers.<name>`, `inference`, `livekit`, `coturn`, `onlyoffice`, `observability.*`, `ingress.*`, `platformSecrets`; общий env — `_helpers.tpl::agentlab.appEnv`.
 - Frontend — initContainer `extract-static` копирует `/app/static/` в `emptyDir` `shared-static`; npm lazy-чанки (three, echarts и др.) отдаются внутри `apps/<svc>/ui-dist/chunks/`.
-- Browser — sidecar `chromium-cdp` (`zenika/alpine-chrome`, CDP `127.0.0.1:9222`), без Ingress, ClusterIP `http://browser:8009`.
+- Browser — `http://browser:8009` без Ingress. Отдельный Deployment `chromium-cdp` без токена и секретов принимает CDP по ClusterIP на TCP 9222 только от Browser. Политику исходящего трафика задаёт `proxy.browser`. Для `proxy` обязательны HTTPS-прокси с фиксированными IPv4. Проверять применение правил CNI и ограничения на узле.
+
+## Сетевая проверка Browser
+
+В штатной схеме Browser управляет одним Chromium через внутренний CDP. Разные Pod позволяют ограничить трафик Chromium независимо от сетевого доступа Browser. `make k8s-lint` проверяет единственный экземпляр Chromium, замену без второй реплики и правила сети.
+
+Для проверки CNI сначала сверьте текущий контекст `kubectl config current-context`. Запустите `bash deploy/scripts/browser-acceptance.sh`. На время проверки скрипт запускает дополнительную копию Chromium и два контрольных Pod в отдельном namespace. Резерв для проверки составляет 60 мCPU и 160 МиБ. Используется шаблон платформы без прикладных секретов. Релиз платформы не меняется. При выходе скрипт сверяет UID и дожидается удаления созданного namespace.
+
+Проверяются HTTP-ответ CDP, запрет доступа к CDP постороннему Pod, доступность контрольных адресов, закрытый HTTPS узла и разрешённая пара IP и порта в режиме прокси. В прямом режиме проверяются DNS и TCP до сайта документации Requesty. Успех проверки не подтверждает обработку CONNECT и фильтрацию адресов на внешнем прокси. При замене CNI или узла прогон требуется повторить.
 
 ## Ingress и TLS
 
@@ -44,3 +52,10 @@
 
 - `deploy/cluster-setup.md`: `bootstrap-master.sh` (NVIDIA, MicroK8s, аддоны `dns hostpath-storage ingress cert-manager`, лейбл GPU, `harden-ssh.sh`), `bootstrap-nvidia.sh`.
 - Whitelist Reg.ru API — `77.91.94.127`; DNS и TLS — `setup-brand-dns.sh`, `setup-wildcard-tls.sh`.
+
+## Приёмка Free и Browser
+
+- Перед выпуском выполнить `make k8s-lint`. На стенде с локальным образом из Helm запустить `uv run python -m scripts.gates.repo.browser_chart deploy/helm/agent-lab --smoke`. Проверка использует изолированную сеть Docker, не скачивает образы и не публикует порты. Проверить выборку Pod по метке `app=chromium-cdp`, действующие сетевые политики и доступ из Browser через `/browser/api/v1/health/cdp`. Отдельно проверить сетевой контроль на узле и изоляцию прокси. Успешный рендер и TCP-проба не подтверждают запрет трафика.
+- В кабинете каждого поставщика сверить жёсткий запрет внешних списаний на всех используемых ключах, применимость к параметрам запроса, остаток лимита и срок действия. Уведомления и нулевая цена не заменяют запрет. Сохранить подтверждение в журнале эксплуатации. До проверки оставить `llm.platform_free_pool.zero_spend` пустым.
+- Для проверенной конфигурации получить ревизию в окружении сервиса через `free_connection_revision(get_settings().llm, provider)` из `core.ai.free_pool`. В защищённой конфигурации задать для поставщика `revision` и `valid_until` (RFC 3339, UTC) внутри `llm.platform_free_pool.zero_spend`. Срок ограничен реальным сроком проверки. Не публиковать ключи и не продлевать подтверждение автоматически. Задать проверенные лимиты в `quotas`. Выкатить один комплект на все процессы, обновить каталог и сверить отображаемый статус.
+- В журнале Router по `tariff.source=platform_free` сверить `tariff.provider`, `model_id`, `receipt.usage.cost`, `state` и `charged_rub` с отчётом поставщика за тот же интервал. Отсутствие операций либо стоимости не доказывает нулевые расходы. Любое расхождение останавливает приёмку. Отозвать подтверждение у затронутого провайдера и передать расхождение на сверку. Обновление каталога не снимает `charge_review`.

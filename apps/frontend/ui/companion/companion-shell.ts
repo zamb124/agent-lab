@@ -177,20 +177,24 @@ export class CompanionShell extends PlatformElement {
         .bar { padding: var(--space-2) var(--space-3); }
         .bar .agent-switch { margin-inline-end: auto; font-size: var(--text-base); font-weight: var(--font-semibold); }
         .bar .agent-switch span, .account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .bar img { filter: var(--flow-ui-glyph-filter); }
-        .bar button.chip {
+        .fu-glyph { filter: var(--flow-ui-glyph-filter); }
+        :is(.bar, .account) button.chip {
             background: transparent; border: none; border-radius: var(--radius-md);
             padding: var(--space-2); width: auto; height: auto;
         }
-        .bar button.chip:hover { background: var(--bg-tertiary); }
-        .account { padding: var(--space-3) var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
-        .account img { width: 28px; height: 28px; border-radius: var(--radius-full); background: var(--flow-ui-logo-disc-bg); }
-        .account div { min-width: 0; }
+        :is(.bar, .account) button.chip:hover { background: var(--bg-tertiary); }
+        .account { padding: var(--space-3) 0 0 var(--space-2); border-top: 1px solid var(--border-subtle); }
+        .account > img { flex: none; width: 28px; height: 28px; border-radius: var(--radius-full); background: var(--flow-ui-logo-disc-bg); }
+        .account div { flex: 1; min-width: 0; }
+        .account button.chip {
+            display: inline-flex; align-items: center; justify-content: center;
+            flex: none; width: 36px; height: 36px; padding: 0;
+        }
         .account span { display: block; font-size: var(--text-sm); font-weight: var(--font-medium); }
         .account span + span { font-size: var(--text-xs); color: var(--text-secondary); }
         @media (max-width: 600px) {
             .bar { padding-inline: var(--space-1); gap: 0; }
-            .bar button.chip { min-height: 44px; }
+            :is(.bar, .account) button.chip { min-height: 44px; min-width: 44px; }
         }
         .chip {
             border: 1px solid var(--border-default); background: var(--bg-surface);
@@ -723,14 +727,14 @@ export class CompanionShell extends PlatformElement {
                         title=${this._text('chat_agents_button')} @click=${(event: Event) => leaveChatWorkspace(event, () => { this._phase = 'picker'; })}>
                         <span>${agent?.name ?? this._activeFlowId}</span>${flowUIGlyph('chevron-down', 15)}
                     </button>
-                    ${this._renderThemeToggle()}
-                    <button class="chip logout" title=${this._text('logout')} aria-label=${this._text('logout')}
-                        @click=${(event: Event) => leaveChatWorkspace(event, () => void this._logout())}>${flowUIGlyph('logout', 18)}</button>
                 </div>
                 <div class="account" slot="account">
                     <img src=${BRAND_LOGO_PATH} alt="">
                     <div><span title=${credentials.account.user_name}>${credentials.account.user_name}</span>
                         <span title=${credentials.account.company_name}>${credentials.account.company_name}</span></div>
+                    ${this._renderThemeToggle()}
+                    <button class="chip logout" title=${this._text('logout')} aria-label=${this._text('logout')}
+                        @click=${(event: Event) => leaveChatWorkspace(event, () => void this._logout())}>${flowUIGlyph('logout', 18)}</button>
                 </div>
                 <platform-flow-ui
                     flow-id=${this._activeFlowId}

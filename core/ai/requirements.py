@@ -4,7 +4,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field
 
-from core.ai.llm_config import LLMIdentifier
+from core.ai.llm_config import LLMIdentifier, ModelChoice, model_choice
 from core.ai.models import AIModelRecord
 from core.ai.providers import AICapability, split_provider_prefixed_model
 from core.models import StrictBaseModel
@@ -34,6 +34,10 @@ class LLMSelection(StrictBaseModel):
 
     provider: LLMIdentifier
     model: LLMIdentifier
+
+    @property
+    def model_choice(self) -> ModelChoice:
+        return model_choice(self.provider, self.model)
 
 
 class AISelection(LLMSelection):

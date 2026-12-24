@@ -77,7 +77,7 @@ function entity(entityId: string, name: string) {
     return {
         entity_id: entityId,
         company_id: 'cmp-yard',
-        namespace: 'yard',
+        namespace: 'shipyard_northern_production_department',
         entity_type: 'organization',
         entity_subtype: null,
         name,
@@ -202,6 +202,19 @@ describe('entity merge opacity', function () {
         const panel = shadow(root).querySelector('.modal');
         if (!(panel instanceof HTMLElement)) throw new Error('merge panel required');
         await shoot(panel, READY_SHOT);
+        for (const width of [320, 390]) {
+            await setViewport({ width, height: 844 });
+            await elementUpdated(root);
+            expect(content.scrollWidth).to.be.at.most(content.clientWidth + 1);
+            for (const side of shadow(root).querySelectorAll('.side')) {
+                expect(side.scrollWidth).to.be.at.most(side.clientWidth + 1);
+            }
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/networkle-merge-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+        }
+        await setViewport({ width: 1280, height: 980 });
+        await elementUpdated(root);
 
         submitButton(root).click();
         await waitUntil(() => swapButton(root).disabled === true, 'merge busy', { timeout: 3000 });

@@ -143,16 +143,16 @@ def test_browser_evidence_requires_distinct_paths_and_clean_sessions(tmp_path: P
     source.touch()
     receipt = tmp_path / "browser.json"
 
-    def verify(second: str, *, errors: bool = False) -> int:
+    def verify(second: str, *, errors: bool = False, passed: bool = True) -> int:
         results = {
             "tests": [],
             "suites": [
-                {"name": title, "tests": [{"name": "tap", "passed": True}], "suites": []}
+                {"name": title, "tests": [{"name": "tap", "passed": title == "menu" or passed}], "suites": []}
                 for title in ("menu", second)
             ],
         }
         _ = receipt.write_text(json.dumps([{
-            "file": file, "browser": "chromium", "passed": True, "results": results,
+            "file": file, "browser": "chromium", "passed": passed, "results": results,
             "errors": [{"message": "unhandled rejection"}] if errors else [],
         }]))
         return verify_web(tmp_path, "browser", receipt)
@@ -162,6 +162,8 @@ def test_browser_evidence_requires_distinct_paths_and_clean_sessions(tmp_path: P
         _ = verify("menu")
     with pytest.raises(ValueError, match="failed sessions"):
         _ = verify("dialog", errors=True)
+    with pytest.raises(ValueError, match=r"page.spec.ts .*FAILED dialog / tap"):
+        _ = verify("dialog", passed=False)
 
 
 def test_unit_evidence_rejects_a_duplicate_inside_one_file(tmp_path: Path) -> None:

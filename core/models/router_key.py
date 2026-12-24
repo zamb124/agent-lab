@@ -52,10 +52,23 @@ class RouterImageParameter(StrictBaseModel):
     values: list[str] | None = None
 
 
+type RouterChatProfile = Literal["text_chat_v1", "function_chat_v1", "vision_chat_v1"]
+
+
+class RouterPublication(StrictBaseModel):
+    """Ordered recipients approved as equivalent for one exact model version."""
+
+    publication_id: RouterOfferId
+    profile: RouterChatProfile
+    version: ModelName
+    providers: list[ModelName] = Field(min_length=2, max_length=16)
+
+
 class RouterProjectMethod(StrictBaseModel):
     """Admin preview. Public invocation keys never receive connection identifiers."""
 
     offer_id: RouterOfferId
+    publication: RouterPublication | None = None
     project_check: RouterProjectCheck
     maximum_token_rub: Decimal | None
     maximum_usd: Decimal | None
@@ -75,6 +88,7 @@ class RouterKeyPolicy(StrictBaseModel):
     grants: dict[ModelName, Annotated[list[RouterMethod], Field(min_length=1)]] = Field(min_length=1, max_length=MAX_ROUTER_MODELS)
     expires_at: Instant
     daily_limit_rub: RouterDailyLimit | None = None
+    publications: dict[ModelName, RouterOfferId] | None = Field(default=None, min_length=1, max_length=MAX_ROUTER_MODELS)
 
     @model_validator(mode="after")
     def check_scope(self) -> Self:
@@ -82,6 +96,8 @@ class RouterKeyPolicy(StrictBaseModel):
             raise ValueError("BYOK has no Managed budget")
         if any(len(set(methods)) != len(methods) for methods in self.grants.values()):
             raise ValueError("Duplicate method for model")
+        if self.publications and any(self.grants.get(model) != ["chat/completions"] for model in self.publications):
+            raise ValueError("Publication requires an explicit chat grant")
         return self
 
     def allows(self, model: str, method: str) -> bool:

@@ -26,7 +26,7 @@ class BrowserInteractor(Protocol):
     - Реализация (`PlaywrightBrowserInteractor`) используется control adapter-ом.
 
     Инварианты:
-    - API acquire/fetch/save/restore/release должно оставаться стабильным для orchestration-слоя.
+    - API acquire/fetch/save/release должно оставаться стабильным для orchestration-слоя.
 
     Переиспользование:
     - Стоит: как обязательный интерфейс для любых новых backend-реализаций interactor.
@@ -36,7 +36,5 @@ class BrowserInteractor(Protocol):
     async def fetch(self, page: BrowserPage, req: BrowserFetchRequest) -> BrowserFetchResult: ...
 
     async def save_state(self, context: BrowserContextHandle, shared_storage_key: str) -> str: ...
-
-    async def restore_state(self, context: BrowserContextHandle, state_key: str) -> None: ...
 
     async def release(self, page: BrowserPage) -> None: ...

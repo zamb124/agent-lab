@@ -16,16 +16,19 @@
  *
  * `networkle/notes_list` остаётся HTTP: createCursorList шлёт UI-filters,
  * а команда `networkle/entities/query_requested` принимает EntitySearchQueryRequest.
- * `noteSearchOp` / `noteLatestRangeOp` — те же имена фабрик (causation_id в daily-notes),
+ * `noteLatestRangeOp` определяет стартовый период по последним записям,
  * commandType = `networkle/entities/query_requested`, payload = EntitySearchQueryRequest.
  */
 
 import {
     createCursorList,
+    opSucceededResult,
     createAsyncOp,
     CoreEvents,
 } from '@platform/lib/events/index.js';
 import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
+import { entityUpdateOp } from './entities.resource.js';
+import { buildEntityQuery } from '../../_helpers/entity-query.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 /**
@@ -71,24 +74,6 @@ function _toastOnActiveTaskConflict(ctx: EffectCtx, err: unknown, event: Platfor
     );
 }
 
-function _buildNoteDateFilter(filters: Record<string, unknown>): Record<string, unknown> | null {
-    const leaves: Record<string, unknown>[] = [];
-    if (typeof filters.date_from === 'string' && filters.date_from.length > 0) {
-        leaves.push({ field: 'note_date', op: '$gte', value: filters.date_from });
-    }
-    if (typeof filters.date_to === 'string' && filters.date_to.length > 0) {
-        leaves.push({ field: 'note_date', op: '$lte', value: filters.date_to });
-    }
-    const [first, ...rest] = leaves;
-    if (first === undefined) return null;
-    return rest.length === 0 ? first : { $and: leaves };
-}
-
-/**
- * @param {object} note
- * @param {object} filters
- * @returns {boolean}
- */
 function _noteMatchesListFilters(note: Record<string, unknown>, filters: Record<string, unknown> | null) {
     if (!filters || typeof filters !== 'object') {
         return true;
@@ -103,8 +88,9 @@ function _noteMatchesListFilters(note: Record<string, unknown>, filters: Record<
             return false;
         }
     }
-    if (typeof filters.q === 'string' && filters.q.length > 0) {
-        return true;
+    const tags = note.tags;
+    if (Array.isArray(filters.tags) && filters.tags.some(tag => !Array.isArray(tags) || !tags.includes(tag))) {
+        return false;
     }
     const noteDate = typeof note.note_date === 'string' ? note.note_date : null;
     if (typeof filters.date_from === 'string' && filters.date_from.length > 0) {
@@ -126,27 +112,11 @@ export const notesListResource = createCursorList({
     pageSize: 50,
     httpMethod: 'POST',
     restMirror: { method: 'POST', path: '/networkle/api/v1/entities/query' },
-    buildQuery: (filters) => {
-        if (!filters || typeof filters !== 'object') {
-            throw new Error('notesListResource.buildQuery: filters required');
-        }
-        const body: Record<string, unknown> = { entity_type: 'note' };
-        if (typeof filters.namespace === 'string' && filters.namespace.length > 0) {
-            body.namespace = filters.namespace;
-        }
-        if (typeof filters.entity_subtype === 'string' && filters.entity_subtype.length > 0) {
-            body.entity_subtype = filters.entity_subtype;
-        }
-        if (typeof filters.q === 'string' && filters.q.length > 0) {
-            body.query = filters.q;
-        }
-        const dsl = _buildNoteDateFilter(filters);
-        if (dsl !== null) body.filters = dsl;
-        return body;
-    },
+    buildQuery: (filters) => buildEntityQuery({ ...filters, entity_type: 'note' }, 'note_date'),
     errorToastKey: 'networkle:toast.notes_list.failed',
     extraReducer: (state, event) => {
-        if (event.type !== 'networkle/note/updated') {
+        const updated = opSucceededResult(event, entityUpdateOp);
+        if (updated ? updated.entity_type !== 'note' : event.type !== 'networkle/note/updated') {
             return state;
         }
         if (!isPlainRecord(event.payload)) {
@@ -157,14 +127,15 @@ export const notesListResource = createCursorList({
         if (isPlainRecord(markdownFormat) && (markdownFormat.phase === 'partial' || markdownFormat.phase === 'started')) {
             return state;
         }
-        const noteId = payload.note_id;
+        const noteId = updated ? updated.entity_id : payload.note_id;
         if (typeof noteId !== 'string' || noteId.length === 0) {
             return state;
         }
         const filters = state.filters && typeof state.filters === 'object' ? state.filters : {};
         const items = Array.isArray(state.items) ? state.items : [];
 
-        if (payload.action === 'deleted') {
+        const note = updated ? updated : payload.note;
+        if (payload.action === 'deleted' || (isPlainRecord(note) && !_noteMatchesListFilters(note, filters))) {
             const nextItems = items.filter((item) => item && item.entity_id !== noteId);
             if (nextItems.length === items.length) {
                 return state;
@@ -172,22 +143,14 @@ export const notesListResource = createCursorList({
             return { ...state, items: nextItems };
         }
 
-        const note = payload.note;
-        if (!isPlainRecord(note) || typeof note.entity_id !== 'string') {
-            return state;
-        }
-        if (!_noteMatchesListFilters(note, filters)) {
-            const nextItems = items.filter((item) => item && item.entity_id !== noteId);
-            if (nextItems.length === items.length) {
-                return state;
-            }
-            return { ...state, items: nextItems };
-        }
+        if (!isPlainRecord(note) || note.entity_id !== noteId) return state;
         const idx = items.findIndex((item) => item && item.entity_id === noteId);
         if (idx === -1) {
+            // Only the server can decide if a new note matches a ranked query.
+            if (filters.q || updated) return state;
             return { ...state, items: [note, ...items] };
         }
-        const nextItems = items.map((item, i) => (i === idx ? note : item));
+        const nextItems = items.map((item, i) => i === idx ? { ...item, ...note } : item);
         return { ...state, items: nextItems };
     },
 });
@@ -261,15 +224,6 @@ export const noteAnalysisDraftRepairOp = createAsyncOp({
             'networkle:toast.note.draft_repair_queue_failed',
         );
     },
-});
-
-export const noteSearchOp = createAsyncOp({
-    name: 'networkle/note_search',
-    silent: true,
-    transport: 'ws',
-    wsTimeoutMs: 8_000,
-    commandType: 'networkle/entities/query_requested',
-    restMirror: { method: 'POST', path: '/networkle/api/v1/entities/query' },
 });
 
 export const entityCardsBulkOp = createAsyncOp({
@@ -349,7 +303,6 @@ declare module '@platform/lib/events/factory-registry.js' {
         'networkle/note_analysis_draft_discard': typeof noteAnalysisDraftDiscardOp;
         'networkle/note_analysis_error_dismiss': typeof noteAnalysisErrorDismissOp;
         'networkle/note_analysis_draft_repair': typeof noteAnalysisDraftRepairOp;
-        'networkle/note_search': typeof noteSearchOp;
         'networkle/entity_cards_bulk': typeof entityCardsBulkOp;
         'networkle/note_analyze_start': typeof noteAnalyzeStartOp;
         'networkle/note_markdown_format': typeof noteMarkdownFormatOp;

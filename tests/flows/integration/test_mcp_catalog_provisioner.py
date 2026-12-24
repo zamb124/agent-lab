@@ -12,12 +12,17 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from httpx2 import AsyncClient
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models.mcp import MCPServerConfig, MCPServerSource, MCPTransportType
-from apps.flows.src.models.mcp_catalog import MCPCatalogEntry, MCPCatalogVerifyStatus
+from apps.flows.src.models.mcp_catalog import MCPAuthPolicy, MCPCatalogEntry, MCPCatalogVerifyStatus
 from apps.flows.src.services.mcp_catalog_crawler import (
+    MCPCatalogAllowlistEntry,
+    MCPCatalogSeedStats,
     crawl_mcp_registry,
     load_mcp_catalog_allowlist,
+    upsert_allowlist_seed_entries_only,
 )
 from apps.flows.src.services.mcp_catalog_ids import (
     catalog_id_from_registry_name,
@@ -25,10 +30,13 @@ from apps.flows.src.services.mcp_catalog_ids import (
 )
 from apps.flows.src.services.mcp_catalog_provisioner import (
     provision_mcp_catalog_for_company,
+    reconcile_mcp_catalog_for_company,
     resync_catalog_tools_for_company,
 )
+from apps.flows.src.services.mcp_sync import sync_mcp_servers
 from apps.flows.src.tasks.mcp_catalog_tasks import mcp_catalog_provision_companies_task
 from core.integrations.mcp import MCP_PROTOCOL_VERSION
+from tests.fixtures.mcp_modes_stub import MCPStubFactory
 from tests.fixtures.mcp_registry_stub import build_registry_server_item
 from tests.flows.integration.mcp_catalog_helpers import (
     build_verified_catalog_entry,
@@ -38,6 +46,8 @@ from tests.flows.integration.mcp_catalog_helpers import (
     persist_catalog_entry,
     write_allowlist_yaml,
 )
+
+pytestmark = pytest.mark.usefixtures("isolated_mcp_catalog")
 
 
 def test_catalog_id_from_registry_name_slug_contract() -> None:
@@ -72,7 +82,33 @@ async def test_allowlist_yaml_loads_auth_template_from_real_file(tmp_path: Path)
     assert entry.auth_policy.value == "api_key"
 
 
-@pytest.mark.asyncio
+async def test_seed_budget_keeps_order_and_reuses_verified_entries(
+    local_mcp_http_url: str, unique_id: str,
+) -> None:
+    seeds = {
+        key: MCPCatalogAllowlistEntry(
+            catalog_id=key, registry_name=f"test.local/{key}", upstream_url=local_mcp_http_url,
+            platform_approved=True, auth_policy=MCPAuthPolicy.NONE, auth_template={}, required_variables=[],
+        )
+        for key in (f"seed_{unique_id}_{n}" for n in range(3))
+    }
+    try:
+        with mcp_catalog_settings(max_verify_per_crawl=2):
+            for count, verified in ((2, 2), (1, 3), (0, 3)):
+                stats = await upsert_allowlist_seed_entries_only(allowlist=seeds)
+                assert stats == MCPCatalogSeedStats(upserted=3, verified=count, verify_failed=0)
+                for index, key in enumerate(seeds):
+                    entry = await MCPCatalogEntry.get(key)
+                    assert entry is not None
+                    expected = MCPCatalogVerifyStatus.VERIFIED if index < verified else MCPCatalogVerifyStatus.PENDING
+                    assert entry.verify_status == expected
+                    assert (entry.last_verified_at is not None) == (index < verified)
+                    assert entry.catalog_snapshot_hash == entry.recompute_snapshot_hash()
+    finally:
+        for key in seeds:
+            _ = await MCPCatalogEntry.delete_by_id(key)
+
+
 async def test_crawl_skips_stdio_and_http_only_remotes(
     local_mcp_registry_stub,
     unique_id: str,
@@ -134,7 +170,6 @@ async def test_crawl_skips_stdio_and_http_only_remotes(
     _ = await MCPCatalogEntry.delete_by_id(unreachable_catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_crawl_deprecates_catalog_entries_missing_from_registry(
     local_mcp_registry_stub,
     unique_id: str,
@@ -164,7 +199,6 @@ async def test_crawl_deprecates_catalog_entries_missing_from_registry(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_crawl_preserves_verify_status_when_upstream_unchanged(
     local_mcp_registry_stub,
     unique_id: str,
@@ -214,7 +248,6 @@ async def test_crawl_preserves_verify_status_when_upstream_unchanged(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_crawl_applies_allowlist_auth_template_to_catalog_entry(
     local_mcp_registry_stub,
     tmp_path: Path,
@@ -270,7 +303,6 @@ async def test_crawl_applies_allowlist_auth_template_to_catalog_entry(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_provision_all_verified_adds_server_with_full_http_contract(
     client,
     local_mcp_http_url: str,
@@ -314,7 +346,9 @@ async def test_provision_all_verified_adds_server_with_full_http_contract(
     mcp_tools = await list_server_tools(client, server_id)
     assert len(mcp_tools) == 1
     assert mcp_tools[0]["tool_id"] == body["cached_tools"][0]
-    assert mcp_tools[0]["parameters_schema"]["type"] == "object"
+    schema = mcp_tools[0]["parameters_schema"]
+    assert isinstance(schema, dict)
+    assert schema["type"] == "object"
     assert mcp_tools[0]["mcp_schema_version"] == MCP_PROTOCOL_VERSION
 
     await cleanup_catalog_and_server(
@@ -324,7 +358,6 @@ async def test_provision_all_verified_adds_server_with_full_http_contract(
     )
 
 
-@pytest.mark.asyncio
 async def test_provision_approved_only_skips_unapproved_entry(
     client,
     local_mcp_http_url: str,
@@ -355,7 +388,6 @@ async def test_provision_approved_only_skips_unapproved_entry(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_provision_approved_only_provisions_platform_approved_entry(
     client,
     local_mcp_http_url: str,
@@ -412,7 +444,6 @@ async def test_provision_approved_only_provisions_platform_approved_entry(
     )
 
 
-@pytest.mark.asyncio
 async def test_provision_updates_unlocked_server_when_catalog_snapshot_changes(
     client,
     local_mcp_http_url: str,
@@ -452,7 +483,6 @@ async def test_provision_updates_unlocked_server_when_catalog_snapshot_changes(
     )
 
 
-@pytest.mark.asyncio
 async def test_provision_skips_override_locked_server(
     client,
     local_mcp_http_url: str,
@@ -505,7 +535,6 @@ async def test_provision_skips_override_locked_server(
     )
 
 
-@pytest.mark.asyncio
 async def test_provision_deprecates_active_catalog_server_when_entry_removed_from_policy(
     client,
     local_mcp_http_url: str,
@@ -545,7 +574,6 @@ async def test_provision_deprecates_active_catalog_server_when_entry_removed_fro
     )
 
 
-@pytest.mark.asyncio
 async def test_provision_does_not_touch_manual_server(
     client,
     local_mcp_http_url: str,
@@ -583,7 +611,6 @@ async def test_provision_does_not_touch_manual_server(
     _ = await client.delete(f"/flows/api/v1/mcp/servers/{manual_server_id}")
 
 
-@pytest.mark.asyncio
 async def test_reset_catalog_defaults_restores_snapshot_and_resyncs_tools(
     client,
     local_mcp_http_url: str,
@@ -653,7 +680,6 @@ async def test_reset_catalog_defaults_restores_snapshot_and_resyncs_tools(
     )
 
 
-@pytest.mark.asyncio
 async def test_reset_catalog_defaults_rejects_manual_source(
     client,
     local_mcp_http_url: str,
@@ -681,7 +707,6 @@ async def test_reset_catalog_defaults_rejects_manual_source(
     _ = await client.delete(f"/flows/api/v1/mcp/servers/{manual_server_id}")
 
 
-@pytest.mark.asyncio
 async def test_resync_catalog_tools_for_company_refreshes_cached_tools(
     client,
     local_mcp_http_url: str,
@@ -723,7 +748,6 @@ async def test_resync_catalog_tools_for_company_refreshes_cached_tools(
     )
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_provision_companies_task_aggregates_stats(
     client,
     local_mcp_http_url: str,
@@ -757,7 +781,6 @@ async def test_mcp_catalog_provision_companies_task_aggregates_stats(
     assert delete_response.status_code == 200
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_auto_provision_disabled_is_noop(
     local_mcp_http_url: str,
     unique_id: str,
@@ -792,7 +815,6 @@ def test_mcp_catalog_config_model_default_auto_provision() -> None:
     assert MCPCatalogConfig().auto_provision == "disabled"
 
 
-@pytest.mark.asyncio
 async def test_provision_does_not_deactivate_opt_in_installed_server(
     client,
     local_mcp_http_url: str,
@@ -833,7 +855,6 @@ async def test_provision_does_not_deactivate_opt_in_installed_server(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_store_list_install_uninstall_api(
     client,
     local_mcp_http_url: str,
@@ -886,7 +907,6 @@ async def test_mcp_catalog_store_list_install_uninstall_api(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_mcp_servers_list_search_and_pagination(
     client,
     local_mcp_http_url: str,
@@ -933,7 +953,6 @@ async def test_mcp_servers_list_search_and_pagination(
     _ = await client.delete(f"/flows/api/v1/mcp/servers/{second_server_id}")
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_lists_platform_curated_without_search(
     client,
     local_mcp_http_url: str,
@@ -969,7 +988,6 @@ async def test_mcp_catalog_lists_platform_curated_without_search(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_auto_provisioned_catalog_entry_allows_store_uninstall(
     client,
     local_mcp_http_url: str,
@@ -1002,7 +1020,6 @@ async def test_auto_provisioned_catalog_entry_allows_store_uninstall(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_install_is_idempotent(
     client,
     local_mcp_http_url: str,
@@ -1034,14 +1051,12 @@ async def test_mcp_catalog_install_is_idempotent(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_list_rejects_unknown_tier(client) -> None:
     response = await client.get("/flows/api/v1/mcp/catalog", params={"tier": "unknown"})
     assert response.status_code == 400
     assert response.json()["detail"] == "Only tier=store is supported"
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_store_pagination_offset(
     client,
     local_mcp_http_url: str,
@@ -1082,7 +1097,6 @@ async def test_mcp_catalog_store_pagination_offset(
         _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_search_matches_registry_name_and_description(
     client,
     local_mcp_http_url: str,
@@ -1120,7 +1134,6 @@ async def test_mcp_catalog_search_matches_registry_name_and_description(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_mcp_catalog_install_and_uninstall_platform_curated(
     client,
     local_mcp_http_url: str,
@@ -1163,7 +1176,6 @@ async def test_mcp_catalog_install_and_uninstall_platform_curated(
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
 
 
-@pytest.mark.asyncio
 async def test_mcp_servers_search_matches_context7_alias(
     client,
     local_mcp_http_url: str,
@@ -1190,3 +1202,27 @@ async def test_mcp_servers_search_matches_context7_alias(
     assert server_id in matched_ids
 
     _ = await MCPServerConfig.delete_by_id(MCPServerConfig.server_row_id_for_active_company(server_id))
+
+
+async def test_company_seed_syncs_each_new_server_once(
+    di: FlowsDi, client: AsyncClient, mcp_modes_stub: MCPStubFactory, unique_id: str,
+) -> None:
+    url, state = mcp_modes_stub()
+    catalog_id = f"seed_{unique_id}"
+    _ = await persist_catalog_entry(entry=build_verified_catalog_entry(catalog_id=catalog_id, upstream_url=url))
+    with mcp_catalog_settings(auto_provision="all_verified"):
+        changes = await reconcile_mcp_catalog_for_company()
+        assert changes.added == 1
+        assert not state.recorded_requests
+        synced = await sync_mcp_servers(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
+        assert synced == {"servers": 1, "tools": 1, "failed": 0}
+        again = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
+    assert (again.added, again.updated, again.sync_ok, again.sync_failed) == (0, 0, 0, 0)
+    assert sum(request.jsonrpc_method == "tools/list" for request in state.recorded_requests) == 1
+    await cleanup_catalog_and_server(
+        client=client, catalog_id=catalog_id, server_id=server_id_from_catalog_id(catalog_id),
+    )

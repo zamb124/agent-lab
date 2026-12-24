@@ -25,7 +25,13 @@ CRAWL_RECLAIM_STALE_FETCHING = declare_task(
     "crawl_reclaim_stale_fetching", queue="search", scheduled=True, retry=True, max_retries=1
 )
 
+TASK_REFRESH_SEARCH_BALANCES = declare_task("refresh_search_balances", queue="search", scheduled=True)
+
+TASK_REFRESH_COMPANY_SEARCH_BALANCES = declare_task("refresh_company_search_balances", queue="search")
+
 __all__ = [
+    "TASK_REFRESH_COMPANY_SEARCH_BALANCES",
+    "TASK_REFRESH_SEARCH_BALANCES",
     "CRAWL_DISCOVER_DOMAIN",
     "CRAWL_ENRICH_URL",
     "CRAWL_FETCH_URL",

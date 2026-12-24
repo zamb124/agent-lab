@@ -28,7 +28,6 @@ import '@platform/lib/components/platform-modal-stack.js';
 
 import './modals/lead-form-modal.js';
 import './modals/create-api-key-modal.js';
-import './modals/edit-api-key-modal.js';
 import './modals/create-embed-modal.js';
 import './modals/embed-code-modal.js';
 import './modals/create-scheduler-task-modal.js';

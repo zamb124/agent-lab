@@ -44,11 +44,15 @@ from core.ai.providers import (
     VOICE_CAPABILITIES,
     AICapability,
     platform_provider_specs_for_capability,
+    provider_display_name,
     validate_platform_provider_for_capability,
 )
+from core.ai.providers.specs import LLM_PROVIDER_DEFAULT_BASE_URLS
 from core.ai.resolver import resolve_ai_model
+from core.ai.router_network import has_permitted_proxy, network_policy
 from core.config import get_settings
 from core.config.models import PlatformBrandConfig
+from core.config.router_egress import ProviderEgress
 from core.context import require_active_company, reset_context, set_context
 from core.errors.boundary import PlatformNotFoundError
 from core.llm_context import LLMContextPatch
@@ -56,7 +60,7 @@ from core.llm_context.resolver import resolve_llm_context_policy
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.context_models import Context
-from core.models.identity_models import Company, User
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.platform_brand.resolver import (
     resolve_brand_or_primary,
     resolve_context_host,
@@ -70,6 +74,21 @@ logger = get_logger(__name__)
 
 class AIProvidersSnapshotPayload(StrictBaseModel):
     public_host: str | None = Field(default=None, description="Host браузера для бренда подписей каталога")
+
+
+class AIProviderNetworkUpdate(StrictBaseModel):
+    provider: str = Field(min_length=1)
+    expected: ProviderEgress | None
+    mode: ProviderEgress | None
+
+
+class AIProviderNetwork(StrictBaseModel):
+    provider: str
+    label: str
+    inherited: ProviderEgress
+    override: ProviderEgress | None
+    active: ProviderEgress
+    choices: list[ProviderEgress]
 
 
 class AIProvidersCapabilityPayload(AIProvidersCapabilityUpdate):
@@ -586,6 +605,46 @@ def _validated_ai_providers(aip: CompanyAIProviders) -> CompanyAIProviders:
     )
 
 
+async def _network_rows(di: Di, company: Company, aip: CompanyAIProviders) -> list[AIProviderNetwork]:
+    access = di.router_http.access
+    base = access.control.egress.policy if access else get_settings().proxy.router
+    inherited = await network_policy(base, company.company_id, inherited=True)
+    configured = aip.egress or {}
+    effective = inherited.scoped(configured)
+    names = {key: provider_display_name(key) for key in LLM_PROVIDER_DEFAULT_BASE_URLS}
+    names.update({f"{CUSTOM_PROVIDER_REF_PREFIX}{p.id}": p.label for p in aip.custom_providers})
+    return [
+        AIProviderNetwork(
+            provider=key, label=names[key], inherited=inherited.mode_for(key), override=configured.get(key),
+            active=effective.mode_for(key), choices=list(inherited.choices(key)),
+        )
+        for key in sorted(names, key=lambda item: names[item].casefold())
+    ]
+
+
+async def op_ai_providers_network_update(
+    payload: AIProviderNetworkUpdate, *, user: User, di: Di,
+) -> AIProviderNetwork:
+    company = await _require_admin_company(di)
+    aip = _load_aip(company)
+    entries = await _network_rows(di, company, aip)
+    current = next((entry for entry in entries if entry.provider == payload.provider), None)
+    if current is None or (payload.mode is not None and payload.mode not in current.choices):
+        raise_invalid(ValueError("Network route is not permitted for this provider"))
+    if current.override != payload.expected:
+        raise_invalid(ValueError("Provider network policy changed. Reload before saving."))
+    routes = dict(aip.egress or {})
+    if payload.mode is None:
+        _ = routes.pop(payload.provider, None)
+    else:
+        routes[payload.provider] = payload.mode
+    updated = _validated_ai_providers(aip.model_copy(update={"egress": routes or None}))
+    await _save_aip(company, updated)
+    logger.info("ai_providers.network_updated", company_id=company.company_id, user_id=user.user_id,
+                provider=payload.provider, previous=payload.expected, mode=payload.mode)
+    return next(row for row in await _network_rows(di, company, updated) if row.provider == payload.provider)
+
+
 async def op_ai_providers_snapshot(
     payload: AIProvidersSnapshotPayload, *, user: User, di: Di
 ) -> JsonObject:
@@ -595,7 +654,15 @@ async def op_ai_providers_snapshot(
     aip = _load_aip(company)
     brand = resolve_brand_or_primary(payload.public_host)
     linnex_llms_models = await di.platform_free_models_cache.read_linnex_llms_model_options()
+    access = di.router_http.access
     return {
+        "network": {
+            "system": company.company_id == SYSTEM_COMPANY_ID,
+            "proxy_configured": bool(access and has_permitted_proxy(
+                access.proxy, access.control.egress.policy, secure_destination=True,
+            )),
+            "providers": [require_json_object(row.model_dump(mode="json")) for row in await _network_rows(di, company, aip)],
+        },
         "capabilities": _public_capabilities(aip),
         "custom_capabilities": list(CompanyCustomOpenAICompatibleProvider.supported_capabilities),
         "custom_providers": [_custom_provider_to_public(p) for p in aip.custom_providers],
@@ -839,7 +906,8 @@ async def op_ai_providers_custom_remove(
             )
         )
     updated_providers = [p for p in aip.custom_providers if p.id != payload.provider_id]
-    updated_aip = _validated_ai_providers(aip.model_copy(update={"custom_providers": updated_providers}))
+    routes = {key: mode for key, mode in (aip.egress or {}).items() if key != ref}
+    updated_aip = _validated_ai_providers(aip.model_copy(update={"custom_providers": updated_providers, "egress": routes or None}))
     await _save_aip(company, updated_aip)
     return AIProvidersMutationResult()
 

@@ -2,16 +2,20 @@
 
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from hashlib import sha256
 from math import isfinite
 from threading import Lock
 from time import monotonic
 from typing import Protocol, final, runtime_checkable
+from urllib.parse import unquote, urlsplit
 
 import httpx2
 from httpx2._types import RequestExtensions
 from pydantic import Field
 
 from core.models.base import StrictBaseModel
+from core.utils.http_origin import normalized_http_origin, trusted_router_url
 
 type Trace = Callable[[str, RequestExtensions], Awaitable[None]]
 
@@ -39,6 +43,43 @@ def configured_routes(urls: Sequence[str]) -> list[str]:
             and address.port != 0
         ):
             routes.append(str(address).rstrip("/"))
+    return routes
+
+
+@dataclass(frozen=True, slots=True)
+class ProxyEndpoint:
+    """Validated route. Credentials are only materialized by the selected transport."""
+
+    server: str
+    username: str | None = field(default=None, repr=False)
+    password: str | None = field(default=None, repr=False)
+    connect_only: bool = False
+
+
+def approved_proxies(
+    urls: Sequence[str], *, allow_http_connect: bool = False, secure_destination: bool = True,
+) -> dict[str, ProxyEndpoint]:
+    """One identity per origin. Duplicate credentials do not create a replacement route."""
+    routes: dict[str, ProxyEndpoint] = {}
+    for raw in configured_routes(urls):
+        parsed = urlsplit(raw)
+        server = parsed._replace(netloc=parsed.netloc.rsplit("@", 1)[-1]).geturl()
+        connect_only = not trusted_router_url(server)
+        if connect_only and not (secure_destination and allow_http_connect and parsed.scheme == "http" and parsed.hostname):
+            continue
+        username = password = None
+        if parsed.username is not None:
+            if not secure_destination or not parsed.username or not parsed.password:
+                continue
+            try:
+                username = unquote(parsed.username, errors="strict")
+                password = unquote(parsed.password, errors="strict")
+            except UnicodeDecodeError:
+                continue
+            if ":" in username or not username.isprintable() or not password.isprintable():
+                continue
+        route_id = sha256(normalized_http_origin(server).encode()).hexdigest()
+        _ = routes.setdefault(route_id, ProxyEndpoint(server, username, password, connect_only))
     return routes
 
 

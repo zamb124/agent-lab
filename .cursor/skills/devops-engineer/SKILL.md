@@ -93,7 +93,7 @@ gh secret set KUBECONFIG_B64 --repo "$(git remote get-url origin | sed -E 's/.*[
 | tempo | StatefulSet | master | `observability.tempo.nodeName` | 50Gi | Trace OTel 7 дней |
 | grafana | Deployment | master | `observability.grafana.nodeName` | 10Gi | UI + provisioned dashboards/alerts |
 | alloy | DaemonSet | все ноды | — (DaemonSet) | — | Сбор pod-логов (kubelet API) + OTLP relay в Tempo |
-| flows / frontend / networkle / rag / sync / scheduler-api / office / voice / browser | Deployment | master | `applications.<name>.nodeName` | — | App services; browser Pod включает sidecar Chromium CDP (9222) |
+| flows / frontend / networkle / rag / sync / scheduler-api / office / voice / browser | Deployment | master | `applications.<name>.nodeName` | — | Browser подключается к отдельному Deployment chromium-cdp через внутренний Service (9222) |
 | flows-worker (×2) / scheduler / rag-worker / sync-worker / networkle-worker / idle-worker | Deployment | master | `workers.<name>.nodeName` | — | TaskIQ workers |
 | livekit + livekit-egress | Deployment | master (hostNetwork) | `livekit.nodeName` / `livekitEgress.nodeName` | — | WebRTC сигналинг + egress; при смене ноды → `rebind-public-node.sh` |
 | coturn | DaemonSet | master (hostNetwork) | `coturn.nodeName` | — | TURN-сервер для WebRTC; при смене → `rebind-public-node.sh` |

@@ -21,6 +21,8 @@ from pathlib import Path
 
 import httpx2
 
+from core.http import public_download_client
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES_DIR = REPO_ROOT / "tests" / "flows" / "a2a_conformance" / "fixtures" / "official"
 
@@ -29,11 +31,11 @@ DEFAULT_COMMIT = "173695755607e884aa9acf8ce4feed90e32727a1"
 PROTO_PATH_IN_REPO = "specification/a2a.proto"
 
 
-async def _http_get(client: httpx2.AsyncClient, url: str) -> bytes:
+async def _http_get(url: str) -> bytes:
     # A socket timeout alone starts over for every resolved address.
     try:
-        async with asyncio.timeout(60):
-            response = await client.get(url)
+        async with public_download_client(60) as client:
+            response = await client.get(url, headers={"User-Agent": "agent-lab-a2a-fixture-pin/1.0"})
             _ = response.raise_for_status()
             return response.content
     except (TimeoutError, httpx2.TimeoutException) as exc:
@@ -77,12 +79,10 @@ def _parse_version_file(text: str) -> dict[str, str]:
 
 
 async def _fetch_fixtures(tag: str, commit: str) -> tuple[bytes, bytes]:
-    headers = {"User-Agent": "agent-lab-a2a-fixture-pin/1.0"}
-    async with httpx2.AsyncClient(follow_redirects=True, headers=headers, timeout=60) as client:
-        async with asyncio.TaskGroup() as jobs:
-            proto = jobs.create_task(_http_get(client, _proto_url(commit)))
-            schema = jobs.create_task(_http_get(client, _json_url(tag)))
-        return proto.result(), schema.result()
+    async with asyncio.TaskGroup() as jobs:
+        proto = jobs.create_task(_http_get(_proto_url(commit)))
+        schema = jobs.create_task(_http_get(_json_url(tag)))
+    return proto.result(), schema.result()
 
 
 def pin(*, tag: str, commit: str) -> None:
@@ -96,9 +96,9 @@ def pin(*, tag: str, commit: str) -> None:
     proto_sha = _sha256(proto_bytes)
     json_sha = _sha256(json_bytes)
 
-    (FIXTURES_DIR / "a2a.proto").write_bytes(proto_bytes)
-    (FIXTURES_DIR / "a2a.json").write_bytes(json_bytes)
-    (FIXTURES_DIR / "VERSION").write_text(
+    _ = (FIXTURES_DIR / "a2a.proto").write_bytes(proto_bytes)
+    _ = (FIXTURES_DIR / "a2a.json").write_bytes(json_bytes)
+    _ = (FIXTURES_DIR / "VERSION").write_text(
         _version_text(tag=tag, commit=commit, proto_sha=proto_sha, json_sha=json_sha),
         encoding="utf-8",
     )
@@ -168,21 +168,28 @@ def check_remote(*, tag: str, commit: str) -> int:
     return 0
 
 
+class _Options(argparse.Namespace):
+    check: bool = False
+    check_remote: bool = False
+    tag: str = DEFAULT_TAG
+    commit: str = DEFAULT_COMMIT
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    _ = parser.add_argument(
         "--check",
         action="store_true",
         help="Verify VERSION + sha256 on disk (no network)",
     )
-    parser.add_argument(
+    _ = parser.add_argument(
         "--check-remote",
         action="store_true",
         help="Verify local pin and compare with official remote artifacts",
     )
-    parser.add_argument("--tag", default=DEFAULT_TAG)
-    parser.add_argument("--commit", default=DEFAULT_COMMIT)
-    args = parser.parse_args()
+    _ = parser.add_argument("--tag")
+    _ = parser.add_argument("--commit")
+    args = parser.parse_args(namespace=_Options())
     if args.check and args.check_remote:
         print("FAIL: задайте либо --check, либо --check-remote", file=sys.stderr)
         return 1

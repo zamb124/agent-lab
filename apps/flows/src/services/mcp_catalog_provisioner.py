@@ -9,12 +9,9 @@ from apps.flows.src.models.mcp import MCPServerConfig, MCPServerSource, MCPTrans
 from apps.flows.src.models.mcp_catalog import MCPCatalogEntry, MCPCatalogVerifyStatus
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.mcp_catalog_ids import server_id_from_catalog_id
-from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
-from core.logging import get_logger
+from apps.flows.src.services.mcp_sync import sync_mcp_servers
 from core.utils.time import utcnow
 from core.variables.service import VariablesService
-
-logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -83,25 +80,23 @@ def apply_catalog_entry_to_server(
     return catalog_entry_to_server_config(entry, catalog_auto_provisioned=server.catalog_auto_provisioned)
 
 
-async def provision_mcp_catalog_for_company(
-    *,
-    variables_service: VariablesService,
-    flow_access_service: FlowAccessService,
-) -> MCPCatalogProvisionStats:
-    settings = get_settings()
-    auto_provision = settings.mcp_catalog.auto_provision
+@dataclass(frozen=True)
+class MCPCatalogChanges:
+    added: int
+    updated: int
+    skipped_locked: int
+    deprecated: int
+    servers: list[MCPServerConfig]
+
+
+async def reconcile_mcp_catalog_for_company() -> MCPCatalogChanges:
+    """Apply catalog changes before selecting the servers to sync."""
+    auto_provision = get_settings().mcp_catalog.auto_provision
     if auto_provision == "disabled":
-        return MCPCatalogProvisionStats(
-            added=0,
-            updated=0,
-            skipped_locked=0,
-            deprecated=0,
-            sync_ok=0,
-            sync_failed=0,
-        )
+        return MCPCatalogChanges(0, 0, 0, 0, [])
 
     entries = await MCPCatalogEntry.list(limit=20_000)
-    existing_servers = await MCPServerConfig.list(limit=5000)
+    existing_servers = await MCPServerConfig.for_sync()
     existing_by_catalog_id: dict[str, MCPServerConfig] = {}
     for server in existing_servers:
         if server.catalog_id is not None:
@@ -111,8 +106,7 @@ async def provision_mcp_catalog_for_company(
     updated = 0
     skipped_locked = 0
     deprecated = 0
-    sync_ok = 0
-    sync_failed = 0
+    changed: list[MCPServerConfig] = []
     provisionable_ids: set[str] = set()
 
     for entry in entries:
@@ -124,21 +118,7 @@ async def provision_mcp_catalog_for_company(
         if existing is None:
             _ = await MCPServerConfig.set(desired)
             added += 1
-            try:
-                _ = await sync_mcp_server_tools(
-                    variables_service=variables_service,
-                    flow_access_service=flow_access_service,
-                    server_config=desired,
-                )
-                sync_ok += 1
-            except Exception as exc:
-                sync_failed += 1
-                logger.warning(
-                    "flows.mcp.catalog.sync.failed.add",
-                    catalog_id=entry.catalog_id,
-                    error=exc,
-                    exc_info=True,
-                )
+            changed.append(desired)
             continue
 
         if existing.source != MCPServerSource.CATALOG:
@@ -147,45 +127,21 @@ async def provision_mcp_catalog_for_company(
             skipped_locked += 1
             continue
 
-        merged = existing.model_copy(
-            update={
-                "name": desired.name,
-                "url": desired.url,
-                "transport_type": desired.transport_type,
-                "headers": desired.headers,
-                "description": desired.description,
-                "is_active": desired.is_active,
-                "catalog_snapshot_hash": desired.catalog_snapshot_hash,
-            }
-        )
-        changed = (
-            merged.name != existing.name
-            or merged.url != existing.url
-            or merged.transport_type != existing.transport_type
-            or merged.headers != existing.headers
-            or merged.description != existing.description
-            or merged.is_active != existing.is_active
-            or merged.catalog_snapshot_hash != existing.catalog_snapshot_hash
-        )
-        if not changed:
+        updates = {
+            "name": desired.name,
+            "url": desired.url,
+            "transport_type": desired.transport_type,
+            "headers": desired.headers,
+            "description": desired.description,
+            "is_active": desired.is_active,
+            "catalog_snapshot_hash": desired.catalog_snapshot_hash,
+        }
+        merged = existing.model_copy(update=updates)
+        if merged == existing:
             continue
         _ = await MCPServerConfig.set(merged)
         updated += 1
-        try:
-            _ = await sync_mcp_server_tools(
-                variables_service=variables_service,
-                flow_access_service=flow_access_service,
-                server_config=merged,
-            )
-            sync_ok += 1
-        except Exception as exc:
-            sync_failed += 1
-            logger.warning(
-                "flows.mcp.catalog.sync.failed.update",
-                catalog_id=entry.catalog_id,
-                error=exc,
-                exc_info=True,
-            )
+        changed.append(merged)
 
     for server in existing_servers:
         if server.source != MCPServerSource.CATALOG:
@@ -205,13 +161,26 @@ async def provision_mcp_catalog_for_company(
         _ = await MCPServerConfig.set(inactive)
         deprecated += 1
 
+    return MCPCatalogChanges(added, updated, skipped_locked, deprecated, changed)
+
+
+async def provision_mcp_catalog_for_company(
+    *,
+    variables_service: VariablesService,
+    flow_access_service: FlowAccessService,
+) -> MCPCatalogProvisionStats:
+    changes = await reconcile_mcp_catalog_for_company()
+    synced = await sync_mcp_servers(
+        variables_service=variables_service, flow_access_service=flow_access_service,
+        servers=changes.servers,
+    )
     return MCPCatalogProvisionStats(
-        added=added,
-        updated=updated,
-        skipped_locked=skipped_locked,
-        deprecated=deprecated,
-        sync_ok=sync_ok,
-        sync_failed=sync_failed,
+        added=changes.added,
+        updated=changes.updated,
+        skipped_locked=changes.skipped_locked,
+        deprecated=changes.deprecated,
+        sync_ok=synced["servers"],
+        sync_failed=synced["failed"],
     )
 
 
@@ -220,32 +189,12 @@ async def resync_catalog_tools_for_company(
     variables_service: VariablesService,
     flow_access_service: FlowAccessService,
 ) -> tuple[int, int]:
-    servers = await MCPServerConfig.list(limit=5000)
-    sync_ok = 0
-    sync_failed = 0
-    for server in servers:
-        if server.source != MCPServerSource.CATALOG:
-            continue
-        if server.override_locked:
-            continue
-        if not server.is_active:
-            continue
-        try:
-            _ = await sync_mcp_server_tools(
-                variables_service=variables_service,
-                flow_access_service=flow_access_service,
-                server_config=server,
-            )
-            sync_ok += 1
-        except Exception as exc:
-            sync_failed += 1
-            logger.warning(
-                "flows.mcp.catalog.resync.failed.server_id",
-                server_id=server.server_id,
-                error=exc,
-                exc_info=True,
-            )
-    return sync_ok, sync_failed
+    servers = await MCPServerConfig.for_sync()
+    synced = await sync_mcp_servers(
+        variables_service=variables_service, flow_access_service=flow_access_service,
+        servers=[s for s in servers if s.source == MCPServerSource.CATALOG and not s.override_locked],
+    )
+    return synced["servers"], synced["failed"]
 
 
 def mark_server_override_locked(

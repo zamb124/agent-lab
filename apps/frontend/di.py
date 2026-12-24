@@ -28,6 +28,7 @@ from core.http.egress_route_preference import EgressRoutePreference
 from core.http.proxy_pool import proxy_pool
 from core.http.router_egress import RouterEgress
 from core.payments import PaymentService
+from core.provider_balances import ProviderBalanceStore
 from core.short_links.service import ShortLinkService
 
 
@@ -46,7 +47,7 @@ def router_control_http(
     if deployment is None:
         return RouterControlHttp(None)
     control = RouterControl(
-        billing_service, RouterEgress(deployment.network, proxy_pool, egress_route_preference),
+        billing_service, RouterEgress(deployment.network, proxy_pool, egress_route_preference, policy=settings.proxy.router),
         max_rate_age=timedelta(hours=settings.billing.cbr_rate_max_age_hours),
     )
     return RouterControlHttp(RouterApplicationAccess(
@@ -55,6 +56,7 @@ def router_control_http(
 
 
 class FrontendDi(PlatformDi, recipes=(desktop_release_config, router_control_http)):
+    provider_balance_store: ProviderBalanceStore
     router_http: RouterControlHttp
     action_reviews: ActionReviews
     platform_operations: PlatformOperations

@@ -27,7 +27,7 @@ enum Format {
 
 impl RequestContext {
     pub(super) fn interrupted(&self) -> axum::body::Bytes {
-        let Json(error) = Failure(StatusCode::BAD_GATEWAY, "outcome_unknown").body(self);
+        let Json(error) = Failure::new(StatusCode::BAD_GATEWAY, "outcome_unknown").body(self);
         let prefix = if matches!(self.format, Format::Messages) {
             "event: error\n"
         } else {
@@ -39,15 +39,27 @@ impl RequestContext {
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        let mut response = self.0.into_response();
+        let mut response = self.status.into_response();
+        if let Some(seconds) = self.retry_after {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, seconds.into());
+        }
         response.extensions_mut().insert(self);
         response
     }
 }
 
 impl Failure {
+    pub(super) const fn new(status: StatusCode, code: &'static str) -> Self {
+        Self {
+            status,
+            code,
+            retry_after: None,
+        }
+    }
     pub(super) fn rejection(status: StatusCode) -> Self {
-        Self(
+        Self::new(
             status,
             match status {
                 StatusCode::PAYLOAD_TOO_LARGE => "payload_too_large",
@@ -75,10 +87,10 @@ impl Failure {
             {
                 match body["error"]["code"].as_str() {
                     Some("credit_balance_exhausted" | "insufficient_quota") => {
-                        return Self(status, "provider_balance");
+                        return Self::new(status, "provider_balance");
                     }
                     Some("organization_spend_limit_exceeded" | "project_spend_limit_exceeded") => {
-                        return Self(status, "provider_spend_limit");
+                        return Self::new(status, "provider_spend_limit");
                     }
                     _ => {}
                 }
@@ -92,20 +104,20 @@ impl Failure {
             401 | 403 => "provider_access_denied",
             402 => "provider_balance",
             404 => "provider_model_not_found",
-            407 => return Self(StatusCode::SERVICE_UNAVAILABLE, "egress_unavailable"),
-            408 | 504 => return Self(StatusCode::BAD_GATEWAY, "upstream_timeout"),
+            407 => return Self::new(StatusCode::SERVICE_UNAVAILABLE, "egress_unavailable"),
+            408 | 504 => return Self::new(StatusCode::BAD_GATEWAY, "upstream_timeout"),
             413 => "payload_too_large",
             415 => "unsupported_media_type",
             429 => "provider_rate_limited",
-            503 | 529 => return Self(StatusCode::SERVICE_UNAVAILABLE, "provider_overloaded"),
+            503 | 529 => return Self::new(StatusCode::SERVICE_UNAVAILABLE, "provider_overloaded"),
             400..=499 => "provider_rejected",
             _ => return super::UNKNOWN,
         };
-        Self(status, code)
+        Self::new(status, code)
     }
 
     fn message(self, ru: bool) -> &'static str {
-        let (en, local) = match self.1 {
+        let (en, local) = match self.code {
             "image_edge_too_short" => (
                 "Check each image’s width and height against image_edit_parameters.image.min_edge. No images were sent.",
                 "Проверьте ширину и высоту каждого исходника. Минимум указан в image_edit_parameters.image.min_edge. Файлы не отправлены.",
@@ -113,6 +125,10 @@ impl Failure {
             "image_pixel_limit_exceeded" => (
                 "Resize each source to fit image_edit_parameters.image.max_pixels. No images were sent.",
                 "Уменьшите размеры исходников. Лимит пикселей на файл указан в image_edit_parameters.image.max_pixels. Файлы не отправлены.",
+            ),
+            "unsupported_route_profile" => (
+                "The message or tool history does not match the route profile. Check /v1/models. No request was sent.",
+                "Формат сообщений или история вызовов функций не подходят для маршрута. Проверьте профиль в /v1/models. Запрос не отправлен.",
             ),
             "unsupported_image_parameter" => (
                 "Check the model’s image count, dimensions, quality, format and optional settings. No image request was sent.",
@@ -149,6 +165,10 @@ impl Failure {
             "project_daily_limit_exceeded" => (
                 "The project has insufficient Managed budget for this request. Check reservations or wait until 00:00 UTC.",
                 "Дневного бюджета проекта Managed не хватает на запрос. Проверьте резервы или дождитесь 00:00 UTC.",
+            ),
+            "free_quota_exceeded" => (
+                "The shared free request limit has been reached. Try again later.",
+                "Общий лимит бесплатных запросов исчерпан. Повторите позже.",
             ),
             "project_byok_quota_exceeded" => (
                 "The project has reached its daily BYOK request limit. Review the project quota or wait until 00:00 UTC.",
@@ -259,13 +279,13 @@ impl Failure {
     }
 
     fn body(self, context: &RequestContext) -> Json<serde_json::Value> {
-        let status = self.0;
+        let status = self.status;
         let kind = match status.as_u16() {
             401 => "authentication_error",
             403 => "permission_error",
             404 => "not_found_error",
             413 => "request_too_large",
-            429 if matches!(self.1, "provider_spend_limit" | "provider_balance") => {
+            429 if matches!(self.code, "provider_spend_limit" | "provider_balance") => {
                 "insufficient_quota"
             }
             429 => "rate_limit_error",
@@ -286,12 +306,12 @@ impl Failure {
             };
             return Json(
                 json!({"error":{"code":status.as_u16(),"message":message,"status":reason,
-                "details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":self.1,
+                "details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":self.code,
                   "domain":"router","metadata":{"request_id":id}}]}}),
             );
         }
         let mut body =
-            json!({"error":{"type":kind,"code":self.1,"message":message},"request_id":id});
+            json!({"error":{"type":kind,"code":self.code,"message":message},"request_id":id});
         if matches!(context.format, Format::Messages) {
             body["type"] = json!("error");
         }
@@ -363,6 +383,7 @@ pub(super) async fn boundary(mut request: Request, next: Next) -> Response {
             .remove::<Failure>()
             .unwrap_or_else(|| Failure::rejection(status));
         let allow = response.headers_mut().remove(header::ALLOW);
+        let retry_after = response.headers_mut().remove(header::RETRY_AFTER);
         let refused = response.extensions().get::<ModelRefused>().is_some();
         response = (status, failure.body(&context)).into_response();
         if refused {
@@ -375,6 +396,9 @@ pub(super) async fn boundary(mut request: Request, next: Next) -> Response {
             header::CONTENT_LANGUAGE,
             header::HeaderValue::from_static(if ru { "ru" } else { "en" }),
         );
+        if let Some(value) = retry_after {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
         if let Some(value) = allow {
             response.headers_mut().insert(header::ALLOW, value);
         }

@@ -25,7 +25,7 @@ APEX = _FRONTEND.apex_origin
 CO = f"http://{ui_e2e_subdomain()}.{UI_HOST}"
 
 PRODUCT_PAGES = {f"products/{product}": f"product-{product}-page" for product in (
-    "networkle", "documents", "geo", "linnex-agent", "shop", "stock", "sync", "wiki", "worktracker",
+    "networkle", "memory", "documents", "geo", "linnex-agent", "shop", "stock", "sync", "wiki", "worktracker",
 )}
 
 VIEWPORTS: dict[str, ViewportSize] = {
@@ -122,7 +122,7 @@ async def capture_page(page: Page, svc: str, url: str, shell: str, tag: str, the
             }"""
         ), url
     if url.endswith("/networkle/notes"):
-        await app.locator(".cards-scroll .cards-grid, .cards-scroll platform-empty-state[icon=book-open]").first.wait_for(
+        await app.locator(".cards-scroll .journal-day, .cards-scroll platform-empty-state[icon=book-open]").first.wait_for(
             state="visible", timeout=20_000,
         )
     if url.endswith("/networkle/graph"):

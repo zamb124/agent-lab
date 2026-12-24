@@ -15,10 +15,9 @@ from core.types import parse_json_object, require_json_object
 from tests.fixtures.auth import Accounts
 from tests.ui.desktop.native_chat import FIND, open_native_chat
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
 )
 from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX
@@ -89,7 +88,7 @@ async def check_native(
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker", "office_service", "native_window_slot")
 async def test_purchase_review(
     flows_ui: AppUI, frontend_ui: AppUI, worktracker_ui: AppUI, ui_page_system: Page, ui_page_system_member: Page,
-    ui_user_system_member: UiTestUser, unique_id: str, auth_token_system: str, tmp_path: Path, unused_tcp_port: int,
+    ui_user_system_member: UiTestUser, unique_id: str, install_flow_bundle: InstallFlowBundle, tmp_path: Path, unused_tcp_port: int,
     accounts: Accounts, frontend_di: FrontendDi, ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
 ) -> None:
     page = ui_page_system
@@ -100,12 +99,7 @@ async def test_purchase_review(
     manager = ui_user_system_member.user_id
     finance = ui_test_user_from_token(UiPersona.SYSTEM_MEMBER, third).user_id
     assert manager and finance and manager != finance
-    flow_id = flows_doc_flow_id("purchase", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "purchase_review", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("purchase_review", "purchase")
     last = page.locator(".task-feed article.task").last
     refresh = last.locator('button[data-action="refresh"]')
 
@@ -155,4 +149,3 @@ async def test_purchase_review(
             assert first not in text and late not in text
     finally:
         _ = await page.screenshot(path=tmp_path / "purchase-state.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

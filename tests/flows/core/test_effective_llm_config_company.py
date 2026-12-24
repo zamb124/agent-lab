@@ -85,15 +85,26 @@ async def test_explicit_free_precedes_paid_company_and_chat_without_changing_aut
     assert not effective.config.has_connection_overrides and effective.billing_resource_name is None
 
 
-@pytest.mark.parametrize("options", [
-    {"extra_request_body": {"model": "charged"}},
-    {"fallback_models": [{"provider": "openrouter", "model": "paid"}]},
-    {"fallback_models": [{"provider": "linnex_llm", "model": "auto"}]},
+@pytest.mark.parametrize("backup", [
+    LLMCallConfig(provider="openrouter", model="paid"),
+    LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model="auto"),
 ])
 @pytest.mark.parametrize("model", ["free", "openrouter:vendor/chat:free"])
-async def test_free_rejects_connection_or_paid_fallback(di: FlowsDi, options: JsonObject, model: str) -> None:
+async def test_free_rejects_invalid_backup_on_save_and_at_execution(di: FlowsDi, backup: LLMCallConfig, model: str) -> None:
     _set_company(_company_with_override_and_custom_provider())
-    cfg = NodeLLMConfig.model_validate({"provider": LINNEX_LLM_PROVIDER, "model": model, **options})
+    with pytest.raises(ValidationError, match="Free"):
+        _ = NodeLLMConfig(provider=LINNEX_LLM_PROVIDER, model=model, fallback_models=[backup])
+    node = _node(NodeLLMConfig(provider=LINNEX_LLM_PROVIDER, model=model))
+    assert node.llm
+    node = node.model_copy(update={"llm": node.llm.model_copy(update={"fallback_models": [backup]})})
+    with pytest.raises(ValueError, match="Free"):
+        _ = await resolve_effective_llm_config_for_node(node, None, llm_models_service=di.llm_models_service)
+
+
+@pytest.mark.parametrize("model", ["free", "openrouter:vendor/chat:free"])
+async def test_free_rejects_connection_override(di: FlowsDi, model: str) -> None:
+    _set_company(_company_with_override_and_custom_provider())
+    cfg = NodeLLMConfig(provider=LINNEX_LLM_PROVIDER, model=model, extra_request_body={"model": "charged"})
     with pytest.raises(ValueError, match="Free"):
         _ = await resolve_effective_llm_config_for_node(_node(cfg), None, llm_models_service=di.llm_models_service)
 
@@ -135,7 +146,7 @@ async def test_inheritance_uses_company_primary_without_implicit_fallbacks(di: F
 
 
 async def test_only_authored_fallback_models_apply_to_a_pinned_node(di: FlowsDi) -> None:
-    _set_company()
+    _set_company(_company_with_override_and_custom_provider())
     node = _node(
         NodeLLMConfig(
             provider="openrouter",
@@ -162,15 +173,19 @@ async def test_partial_pin_is_an_error_even_when_a_company_default_exists(di: Fl
         )
 
 
-def test_linnex_company_override_accepts_configured_fallback_policy() -> None:
-    override = CompanyLLMOverride(
-        provider=LINNEX_LLM_PROVIDER,
-        fallback_models=[LLMCallConfig(provider="openrouter", model="fallback")],
-    )
+def test_linnex_company_override_accepts_only_pinned_free_fallback() -> None:
+    pin = LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model="openrouter:vendor/free-model")
+    override = CompanyLLMOverride(provider=LINNEX_LLM_PROVIDER, fallback_models=[pin])
+    assert override.fallback_models == [pin]
 
-    assert override.fallback_models is not None
-    assert override.fallback_models[0].provider == "openrouter"
-    assert override.fallback_models[0].model == "fallback"
+
+@pytest.mark.parametrize("provider", ["openrouter", "custom:corp"])
+def test_free_company_fallback_cannot_switch_payer_at_save(provider: str) -> None:
+    with pytest.raises(ValidationError, match="pinned free fallback"):
+        _ = CompanyLLMOverride(
+            provider=LINNEX_LLM_PROVIDER, model="free",
+            fallback_models=[LLMCallConfig(provider=provider, model="company/fallback")],
+        )
 
 
 def test_company_fallback_models_require_explicit_provider() -> None:
@@ -188,7 +203,6 @@ def test_company_fallback_models_require_explicit_provider() -> None:
         ("openrouter", "https://openrouter.ai/api/v1", "openrouter"),
         ("custom:corp", None, "openrouter"),
         ("openrouter", None, "custom:corp"),
-        (LINNEX_LLM_PROVIDER, None, "custom:corp"),
     ],
 )
 async def test_company_fallback_cannot_switch_payer(
@@ -201,7 +215,7 @@ async def test_company_fallback_cannot_switch_payer(
                 llm_chat=CompanyLLMOverride(
                     provider=primary,
                     base_url=base_url,
-                    model="free" if primary == LINNEX_LLM_PROVIDER else "company/primary",
+                    model="company/primary",
                     fallback_models=[LLMCallConfig(provider=fallback, model="company/fallback")],
                 ),
             ).to_metadata_dict()
@@ -337,6 +351,33 @@ async def test_custom_pin_resolves_its_own_transport_and_billing(di: FlowsDi) ->
     assert effective.config.model == "corp-chat"
     assert effective.config.base_url == "https://llm.example.test/v1"
     assert effective.billing_resource_name == "llm:byok"
+
+
+async def test_custom_primary_and_backup_bind_the_same_connection_contract(di: FlowsDi) -> None:
+    primary = _corp_custom_provider()
+    backup = primary.model_copy(update={
+        "id": "second", "base_url": "https://second.example.test/v1",
+        "api_key_encrypted": encrypt_secret("second-key"), "model_by_capability": {"llm_chat": "backup"},
+    })
+    node = _node(NodeLLMConfig(
+        provider="custom:corp", model="corp-chat",
+        fallback_models=[LLMCallConfig(
+            provider="custom:second", model="backup", extra_request_body={"metadata": {"step": "writer"}},
+        )],
+    ))
+    _set_company({METADATA_KEY: CompanyAIProviders(custom_providers=[primary, backup]).to_metadata_dict()})
+    result = await resolve_effective_llm_config_for_node(node, None, llm_models_service=di.llm_models_service)
+    assert result.cost_origin == "company" and result.config.connection_id == primary.connection_id
+    fallback, = result.config.fallback_models or []
+    assert fallback.connection_id == backup.connection_id and fallback.base_url == backup.base_url
+    assert fallback.extra_request_body == {"metadata": {"step": "writer"}}
+    assert fallback.provider == result.config.provider and fallback.model == "backup"
+    for index, field in ((0, "extra_request_headers"), (1, "extra_request_headers"), (0, "extra_request_body"), (1, "extra_request_body")):
+        changed = [primary, backup]
+        changed[index] = changed[index].model_copy(update={field: {"X-Tenant": "corp"}})
+        _set_company({METADATA_KEY: CompanyAIProviders(custom_providers=changed).to_metadata_dict()})
+        with pytest.raises(ValueError, match="Router does not accept"):
+            _ = await resolve_effective_llm_config_for_node(node, None, llm_models_service=di.llm_models_service)
 
 
 async def test_unbound_extensions_do_not_follow_a_company_provider(di: FlowsDi) -> None:

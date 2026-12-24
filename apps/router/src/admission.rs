@@ -29,6 +29,8 @@ struct Grant {
     reservation_id: Option<String>,
     #[serde(default)]
     can_replace_proxy: bool,
+    #[serde(default)]
+    direct_backup: bool,
     cache_scope: Option<String>,
 }
 
@@ -43,6 +45,8 @@ pub fn fields(data: &Value) -> Option<Vec<&String>> {
                 | "adapter"
                 | "credential"
                 | "auth_profile"
+                | "route_profile"
+                | "publication_id"
                 | "api_version"
                 | "x-api-key"
                 | "x-goog-api-key"
@@ -60,6 +64,7 @@ pub fn fields(data: &Value) -> Option<Vec<&String>> {
                 | "egress"
                 | "cache_scope"
                 | "can_replace_proxy"
+                | "direct_backup"
                 | "proxy_attempt"
                 | "endpoint"
                 | "reservation_id"
@@ -83,6 +88,7 @@ pub struct Route {
     pub egress: Egress,
     pub needs_usd: bool,
     pub can_replace_proxy: bool,
+    pub direct_backup: bool,
 }
 
 impl Route {
@@ -122,6 +128,7 @@ impl Route {
             egress: grant.egress,
             needs_usd,
             can_replace_proxy: grant.can_replace_proxy,
+            direct_backup: grant.direct_backup,
         })
     }
 }

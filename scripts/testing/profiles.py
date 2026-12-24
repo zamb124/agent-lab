@@ -213,7 +213,6 @@ def needs_live_catalog(paths: tuple[str, ...]) -> bool:
         "tests/core/clients/test_llm_external_provider_live.py",
         "tests/core/clients/test_llm_provider_live_report.py",
         "tests/flows/core/clients/test_llm_providers.py::TestLLMModelsServiceRealAPI",
-        "tests/router/test_flow_auto.py",
         *LIVE_CRAWL,
     ))
 

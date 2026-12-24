@@ -97,6 +97,24 @@ export class PlatformField extends PlatformElement {
                 min-width: 0;
             }
 
+            /* Media surfaces stay dark even when the workspace is light. */
+            :host([on-media]) {
+                color-scheme: dark;
+                --text-primary: var(--media-paper);
+                --text-secondary: color-mix(in srgb, var(--media-paper) 70%, transparent);
+                --text-tertiary: var(--text-secondary);
+                --field-pill-bg: var(--media-control-bg);
+                --field-pill-border: var(--media-control-border);
+                --field-pill-input-color: var(--text-primary);
+                --glass-solid-strong: var(--media-control-bg);
+                --glass-border-medium: var(--media-control-border);
+                --glass-solid-subtle: color-mix(in srgb, var(--media-paper) 10%, transparent);
+                --accent: var(--media-control-accent);
+                --accent-subtle: color-mix(in srgb, var(--accent) 18%, transparent);
+                --border-focus: var(--accent);
+                --field-focus-ring: var(--media-control-focus-ring);
+            }
+
             :host([heading]) {
                 --field-pill-input-size: var(--text-2xl);
                 --field-pill-compact-input-size: var(--text-xl);

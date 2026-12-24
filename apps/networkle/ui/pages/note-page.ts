@@ -52,7 +52,6 @@ function anyRecord(value: unknown): Record<string, unknown> | null {
 }
 
 const ACTIVE_ANALYZE_TASK_STATUSES = new Set(['pending', 'running']);
-const TASK_RELATIONSHIP_TYPE = 'related_to';
 const NOTE_MARKDOWN_FORMAT_UI_TIMEOUT_MS = 180000;
 
 export class NetworkleNotePage extends NetworkleNamespacePage {
@@ -135,11 +134,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
             .note-mobile-header-wrap {
                 display: none;
             }
-            .note-mobile-header-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-            }
             .note-mobile-header-btn {
                 width: 36px;
                 height: 36px;
@@ -170,9 +164,7 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
     ];
 
     private _entities: ResourceController;
-    private _relationships: ResourceController;
     private _cardOp: OpController;
-    private _entityUpdate: OpController;
     private _relTypes: ResourceController;
     private _tasks: ResourceController;
     private _analyzeOp: OpController;
@@ -197,9 +189,7 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
         this._markdownFormatUiTimer = null;
         this._lastRequestedId = '';
         this._entities = this.useResource('networkle/entities');
-        this._relationships = this.useResource('networkle/relationships');
         this._cardOp = this.useOp('networkle/entity_card');
-        this._entityUpdate = this.useOp('networkle/entity_update');
         this._relTypes = this.useResource('networkle/relationship_types', { autoload: true });
         this._tasks = this.useResource('networkle/tasks');
         this._analyzeOp = this.useOp('networkle/note_analyze_start');
@@ -569,98 +559,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
         this.navigate('note', { itemId: created.entity_id });
     }
 
-    _waitForResourceResult(controller: ResourceController, requestedId: string): Promise<Record<string, unknown> | null> {
-        const bus = controller.bus;
-        const successType = controller.resource.events.CREATED;
-        const failedType = controller.resource.events.CREATE_FAILED;
-        return new Promise((resolve, reject) => {
-            let offSuccess: (() => void) | null = null;
-            let offFailed: (() => void) | null = null;
-            const cleanup = () => {
-                if (typeof offSuccess === 'function') offSuccess();
-                if (typeof offFailed === 'function') offFailed();
-            };
-            offSuccess = bus.subscribeType(successType, (event) => {
-                if (!event.meta || event.meta.causation_id !== requestedId) {
-                    return;
-                }
-                cleanup();
-                const pl = anyRecord(event.payload);
-                const item = pl !== null ? anyRecord(pl.item) : null;
-                resolve(item);
-            });
-            offFailed = bus.subscribeType(failedType, (event) => {
-                if (!event.meta || event.meta.causation_id !== requestedId) {
-                    return;
-                }
-                cleanup();
-                const pl = anyRecord(event.payload);
-                const message = pl && typeof pl.message === 'string'
-                    ? pl.message
-                    : 'resource create failed';
-                reject(new Error(message));
-            });
-        });
-    }
-
-    async _createEntity(payload: Record<string, unknown>) {
-        const requested = this._entities.create(payload);
-        if (!requested || typeof requested.id !== 'string') {
-            throw new Error('NetworkleNotePage._createEntity: create dispatch returned no id');
-        }
-        return await this._waitForResourceResult(this._entities, requested.id);
-    }
-
-    async _createRelationship(payload: Record<string, unknown>) {
-        const requested = this._relationships.create(payload);
-        if (!requested || typeof requested.id !== 'string') {
-            throw new Error('NetworkleNotePage._createRelationship: create dispatch returned no id');
-        }
-        return await this._waitForResourceResult(this._relationships, requested.id);
-    }
-
-    async _onTaskAdd(event: CustomEvent<{ text?: unknown }>) {
-        const text = event.detail && typeof event.detail.text === 'string' ? event.detail.text.trim() : '';
-        const note = this._resolveNote();
-        if (text.length === 0 || note === null) {
-            return;
-        }
-        const namespace = typeof note.namespace === 'string' && note.namespace.length > 0
-            ? note.namespace
-            : this._currentNamespace();
-        try {
-            const task = await this._createEntity({
-                entity_type: 'task',
-                namespace,
-                name: text,
-                description: null,
-                attributes: {},
-            });
-            if (!task || typeof task.entity_id !== 'string') {
-                throw new Error('NetworkleNotePage._onTaskAdd: task create returned empty entity');
-            }
-            await this._createRelationship({
-                source_entity_id: this.noteId,
-                target_entity_id: task.entity_id,
-                relationship_type: TASK_RELATIONSHIP_TYPE,
-                namespace,
-            });
-            this._reloadCardOnly();
-        } catch (error) {
-            const message = error instanceof Error ? error.message : this.t('note_edit.err_save');
-            this.toast('networkle:toast.entity.create_failed', { type: 'error', vars: { message } });
-        }
-    }
-
-    _onTaskRemove(event: CustomEvent) {
-        const taskId = event.detail && typeof event.detail.entityId === 'string' ? event.detail.entityId : '';
-        if (taskId.length === 0) {
-            return;
-        }
-        this._entities.remove(taskId);
-        this._reloadCardOnly();
-    }
-
     _noteLabel(note: Record<string, unknown> | null): string {
         if (!note) return '';
         if (typeof note.name === 'string' && note.name.trim().length > 0) return note.name.trim();
@@ -834,8 +732,7 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                     @refresh-summary=${this._onRefreshSummary}
                     @format-markdown-request=${this._onFormatMarkdownRequest}
                     @markdown-format-attachment-queued=${this._onMarkdownFormatAttachmentQueued}
-                    @task-add=${this._onTaskAdd}
-                    @task-remove=${this._onTaskRemove}
+                    @task-links-changed=${this._reloadCardOnly}
                     @overlay-panel-toggle=${this._onOverlayPanelToggle}
                 ></networkle-note-card-view>
             </div>

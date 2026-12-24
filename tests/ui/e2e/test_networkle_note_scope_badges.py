@@ -15,7 +15,11 @@ from playwright.async_api import Page, ViewportSize, expect
 
 from apps.networkle.di import NetworkleDi
 from apps.networkle.models.api import EntityCreate, EntityResponse
-from apps.networkle.realtime.operations import NetworkleEntityIdPayload, op_entities_create, op_entities_item
+from apps.networkle.realtime.operations import (
+    NetworkleEntityIdPayload,
+    op_entities_create,
+    op_entities_item,
+)
 from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User

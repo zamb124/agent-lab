@@ -11,6 +11,7 @@ from tests.ui.e2e.networkle_activity_tasks_helpers import (
     networkle_api_create_activity_task,
     networkle_api_list_activity_tasks,
 )
+from tests.ui.e2e.ui_gallery import OUT
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -231,7 +232,60 @@ async def test_networkle_sidebar_tasks_route_opens_tasks_workspace(
     if await tasks_nav.count() > 0:
         await tasks_nav.first.click()
     else:
-        await ui_page_system.goto(f"{networkle_ui.origin}/networkle/tasks", wait_until="domcontentloaded")
+        await ui_page_system.goto(
+            f"{networkle_ui.origin}/networkle/tasks", wait_until="domcontentloaded"
+        )
 
     await expect(ui_page_system).to_have_url(re.compile(r"/networkle/tasks"), timeout=60_000)
     await expect(ui_page_system.locator("networkle-tasks-page")).to_be_visible(timeout=60_000)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(120, func_only=True)
+async def test_note_unlink_keeps_work_item(
+    networkle_ui: AppUI,
+    ui_page_system: Page,
+    auth_token_system: str,
+    unique_id: str,
+) -> None:
+    page = ui_page_system
+    title = f"Проверить оттиски {unique_id}"
+    await networkle_ui.open(page)
+    await page.goto(f"{networkle_ui.origin}/networkle/notes/new", wait_until="domcontentloaded")
+    card = page.locator("networkle-note-card-view")
+    await card.locator(".title-input").fill(f"Пробный тираж {unique_id}", timeout=30_000)
+    await card.locator("button.pill-btn").click()
+    composer = card.locator(".task-add-input input")
+    await expect(composer).to_be_visible(timeout=30_000)
+    await composer.fill(title)
+    await composer.press("Enter")
+    row = card.locator(".task-row").filter(has_text=title)
+    await expect(row).to_be_visible(timeout=30_000)
+    task_button = row.locator(".task-text")
+    bounds = await task_button.bounding_box()
+    assert bounds and bounds["width"] >= 120 and bounds["height"] < 120, bounds
+    before = await networkle_api_list_activity_tasks(
+        networkle_ui.origin, auth_token_system, namespace="default"
+    )
+    ids = [task.get("work_item_id") for task in before if task.get("title") == title]
+    assert len(ids) == 1 and ids[0]
+    await page.screenshot(path=OUT / "networkle" / "note-linked-task.png", animations="disabled")
+    await task_button.click()
+    detail = page.locator("networkle-linked-task-modal")
+    await expect(detail).to_be_visible(timeout=15_000)
+    await expect(detail.locator(".title-block platform-field")).to_have_js_property(
+        "value", title, timeout=15_000
+    )
+    await page.screenshot(path=OUT / "networkle" / "note-task-detail.png", animations="disabled")
+    await page.keyboard.press("Escape")
+    await expect(detail).to_be_hidden()
+    await row.locator(".task-unlink").click()
+    await expect(row).to_have_count(0, timeout=20_000)
+    await page.reload(wait_until="domcontentloaded")
+    await expect(composer).to_be_visible(timeout=30_000)
+    await expect(row).to_have_count(0)
+    after = await networkle_api_list_activity_tasks(
+        networkle_ui.origin, auth_token_system, namespace="default"
+    )
+    assert [task.get("work_item_id") for task in after if task.get("title") == title] == ids

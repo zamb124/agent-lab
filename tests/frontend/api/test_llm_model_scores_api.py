@@ -11,6 +11,7 @@ from core.clients.llm.candidate_cooldown import CandidateCooldownStore, cooldown
 from core.clients.llm.platform_pool import llm_call_configs_for_provider_model
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
+from core.utils.time import utcnow
 
 
 @pytest.mark.asyncio
@@ -57,6 +58,7 @@ async def test_llm_model_scores_api_upserts_lists_and_deletes_real_shared_row(
             context_length=262144,
             supported_parameters=("tools",),
             is_free=True,
+            last_seen_at=utcnow(),
             free_reason="zero_price_catalog",
             payload={"name": "Unit Test 80B"},
         )
@@ -110,6 +112,13 @@ async def test_llm_model_scores_api_upserts_lists_and_deletes_real_shared_row(
     assert [row["provider"] for row in list_body["providers"]] == list(
         PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
     )
+    for item in list_body["providers"]:
+        diagnostics = item["diagnostics"]
+        assert set(diagnostics) == {"route", "spend", "eligible", "expired", "privacy_blocked", "charge_review", "quota_wait_seconds"}
+        assert diagnostics["route"] in {"not_configured", "blocked", "no_proxy", "direct", "direct_then_proxy", "proxy_then_direct", "proxy"}
+        assert diagnostics["eligible"] >= 0 and diagnostics["quota_wait_seconds"] >= 0
+    route = next(item["diagnostics"] for item in list_body["providers"] if item["provider"] == provider)
+    assert route["route"] == "blocked" and route["eligible"] == 0
     assert any(
         row["provider"] == provider and row["model_id"] == model_id and row["capability"] == "llm_chat"
         for row in list_body["items"]
@@ -229,6 +238,7 @@ async def test_llm_model_scores_list_reads_redis_cooldown(
             context_length=262144,
             supported_parameters=("tools",),
             is_free=True,
+            last_seen_at=utcnow(),
             free_reason="zero_price_catalog",
             payload={"name": "Cooldown Unit"},
         )

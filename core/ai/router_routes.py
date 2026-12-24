@@ -1,13 +1,14 @@
 """Approved application routes. Provider credentials remain with their existing owners."""
 
+import hashlib
 import hmac
 import json
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Literal, Self
+from typing import Literal, Self
 
-from pydantic import Field, PrivateAttr, SecretStr, StrictBool, StringConstraints, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, StrictBool, StrictInt, model_validator
 
 from core.ai.company_settings.crypto import decrypt_secret
 from core.ai.company_settings.schema import (
@@ -15,9 +16,8 @@ from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_SLUG,
     CompanyAIProviders,
     CompanyLLMOverride,
-    validate_provider_ref,
 )
-from core.ai.llm_config import router_connection_id
+from core.ai.llm_config import llm_connection_error, router_connection_id
 from core.ai.providers import (
     LLM_CAPABILITIES,
     LLM_PROVIDER_DEFAULT_BASE_URLS,
@@ -32,18 +32,20 @@ from core.config.llm_openai_compat import (
     llm_provider_block,
     resolve_provider_openai_v1_base_url,
 )
-from core.http.egress_route_preference import normalized_http_origin
-from core.http.router_egress import trusted_router_url
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.models.router_key import (
     ROUTER_METHOD_CAPABILITIES,
     ModelName,
+    RouterChatProfile,
     RouterMethod,
     RouterProjectId,
+    RouterPublication,
 )
 from core.types import JsonObject
+from core.utils.http_origin import trusted_router_url
+from core.utils.time import Instant, utcnow
 
 type RouterAdapter = Literal["openai_compatible", "openrouter", "requesty", "anthropic", "gemini"]
 
@@ -59,8 +61,6 @@ _METHODS: dict[RouterAdapter, set[RouterMethod]] = {
 }
 
 
-type ProviderId = Annotated[Identifier, StringConstraints(strip_whitespace=False)]
-type ProviderEgress = Literal["direct", "proxy", "direct_then_proxy", "blocked"]
 type InternalScope = str | ProxyScope
 
 
@@ -97,12 +97,34 @@ class FlowPoolGrant(RouteOwner):
         return self
 
 
+class ModelBinding(StrictBaseModel):
+    """Operator attestation for this specific version, endpoint and chat profile."""
+
+    version: ModelName
+    profile: RouterChatProfile
+    evidence: Identifier
+    verified_revision: Identifier
+    verified_at: Instant
+    valid_until: Instant
+    priority: StrictInt = Field(ge=1, le=65535)
+
+    @model_validator(mode="after")
+    def check_version(self) -> Self:
+        if self.version.lower() in {"auto", "latest", "default", "free"} or self.valid_until <= self.verified_at:
+            raise ValueError("Invalid model version or verification window")
+        return self
+
+    def covers(self, revision: str) -> bool:
+        return revision == self.verified_revision and self.verified_at <= utcnow() < self.valid_until
+
+
 class RouterTarget(RouteOwner):
     """Trusted deployment grant, never constructed from a public model request."""
 
     model_id: ModelName
     methods: list[RouterMethod] = Field(min_length=1)
     revision: Identifier
+    binding: ModelBinding | None = None
     provider: Identifier
     custom_adapter: RouterAdapter | None = None
     byok_task: AICapability | None = None
@@ -135,6 +157,11 @@ class RouterTarget(RouteOwner):
 
     @model_validator(mode="after")
     def validate_route(self) -> Self:
+        if self.binding is not None and (
+            self.internal_scope is not None or self.methods != ["chat/completions"]
+            or self.adapter != "openai_compatible" or self.byok_task not in (None, AICapability.LLM_CHAT)
+        ):
+            raise ValueError("Model publications require the public OpenAI-compatible chat profile")
         if not trusted_router_url(self.endpoint) or self.endpoint != self.endpoint.strip().rstrip("/"):
             raise ValueError("Invalid Router endpoint")
         if self.byok_task is not None:
@@ -191,6 +218,8 @@ class VerifiedPoolTarget(RouterTarget):
 
 
 type RouteScope = tuple[str, str, str, BillingCostOrigin]
+type FlowIndex = dict[tuple[str, str, InternalScope, BillingCostOrigin, str, str, str], tuple[RouterTarget, ...]]
+type PoolIndex = dict[tuple[str, str, InternalScope], FlowPoolGrant]
 
 
 class RouterDeployment(StrictBaseModel):
@@ -198,24 +227,10 @@ class RouterDeployment(StrictBaseModel):
     network: Identifier
     draining: StrictBool = False
     inference_project: RouterProjectId | None = None
-    provider_egress: dict[ProviderId, ProviderEgress] = Field(default_factory=dict)
-    proxy_origins: list[str] = Field(default_factory=list)
-    _proxy_origins: set[str] = PrivateAttr(default_factory=set)
     routes: list[RouterTarget] = Field(default_factory=list)
     flow_pools: list[FlowPoolGrant] = Field(default_factory=list)
-    _pools: dict[tuple[str, str, InternalScope], FlowPoolGrant] = PrivateAttr(default_factory=dict)
-    _flows: dict[tuple[str, str, InternalScope, BillingCostOrigin, str, str, str], tuple[RouterTarget, ...]] = PrivateAttr(default_factory=dict)
-
-    def egress_for(
-        self, provider: str, endpoint: str, grant: Literal["direct", "proxy"] = "direct",
-    ) -> ProviderEgress:
-        """A deployment restriction applies to every caller, including discovery and Free."""
-        policy = self.provider_egress.get(provider)
-        if policy == "blocked":
-            return "blocked"
-        if grant == "proxy" or normalized_http_origin(endpoint) in self._proxy_origins:
-            return "blocked" if policy == "direct" else "proxy"
-        return policy or grant
+    _pools: PoolIndex = PrivateAttr(default_factory=dict)
+    _flows: FlowIndex = PrivateAttr(default_factory=dict)
 
     def free_pool(self, company: str, user: str, flow: InternalScope) -> FlowPoolGrant | None:
         return self._pools.get((company, user, flow))
@@ -226,6 +241,37 @@ class RouterDeployment(StrictBaseModel):
         return self._flows.get((company, user, flow, payer, provider, model, method), ())
 
     _index: dict[RouteScope, dict[str, list[RouterTarget]]] = PrivateAttr(default_factory=dict)
+    _publications: dict[tuple[RouteScope, str], RouterPublication] = PrivateAttr(default_factory=dict)
+
+    def publication(self, scope: RouteScope, model: str) -> RouterPublication | None:
+        return self._publications.get((scope, model))
+
+    @staticmethod
+    def _publish(members: list[RouterTarget]) -> RouterPublication:
+        # Configuration order is immaterial. A priority belongs to exactly one recipient.
+        contracts: set[tuple[str, RouterChatProfile]] = {
+            (item.binding.version, item.binding.profile) for item in members if item.binding
+        }
+        ranked = {item.binding.priority: item for item in members if item.binding}
+        providers = {item.provider for item in members}
+        if (len(contracts) != 1 or len(ranked) != len(members) or len(providers) != len(members)
+                or len({item.maximum_token_rub for item in members}) != 1):
+            raise ValueError("Conflicting Router model publication")
+        members[:] = [ranked[priority] for priority in sorted(ranked)]
+        # Never include credentials. A technical key rotation preserves the approved set.
+        # Pin the attested revision in binding. A different live revision removes
+        # that member from dispatch without invalidating the other approvals.
+        terms = json.dumps(
+            [item.model_dump(mode="json", exclude={"revision"}) for item in members],
+            sort_keys=True, separators=(",", ":"),
+        )
+        (version, profile), = contracts
+        if profile == "vision_chat_v1" and any(target.cost_origin != "company" for target in members):
+            raise ValueError("Vision publications require BYOK until the image price is covered by admission")
+        return RouterPublication(
+            publication_id=hashlib.sha256(terms.encode()).hexdigest(), version=version,
+            profile=profile, providers=[item.provider for item in members],
+        )
 
     def projects_for(self, company_id: str, user_id: str) -> list[str]:
         return sorted({project for owner, issuer, project, _ in self._index if (owner, issuer) == (company_id, user_id)})
@@ -244,26 +290,16 @@ class RouterDeployment(StrictBaseModel):
         index: dict[RouteScope, dict[str, list[RouterTarget]]] = {}
         if not self.routes and not self.flow_pools and not self.inference_project:
             raise ValueError("Missing Router grants")
-        for provider in self.provider_egress:
-            if validate_provider_ref(provider, allowed_platform=tuple(LLM_PROVIDER_DEFAULT_BASE_URLS)) != provider:
-                raise ValueError("Expected a canonical Router provider")
-        self._proxy_origins = set()
-        for origin in self.proxy_origins:
-            if not trusted_router_url(origin) or origin != normalized_http_origin(origin):
-                raise ValueError("Expected canonical Router origin including port")
-            if origin in self._proxy_origins:
-                raise ValueError("Duplicate Router proxy origin")
-            self._proxy_origins.add(origin)
-        self._flows = {}
-        self._pools = {}
+        flows: FlowIndex = {}
+        pools: PoolIndex = {}
         projects: dict[tuple[str, str, InternalScope], str] = {}
         for pool in self.flow_pools:
             if (scope_id := pool.internal_scope) is None:
                 raise ValueError("Missing Router pool principal")
             owner = (pool.company_id, pool.user_id, scope_id)
-            if owner in self._pools:
+            if owner in pools:
                 raise ValueError("Ambiguous Router pool")
-            self._pools[owner] = pool
+            pools[owner] = pool
             projects[owner] = pool.project_id
         for target in self.routes:
             if isinstance(target, VerifiedPoolTarget):
@@ -277,16 +313,24 @@ class RouterDeployment(StrictBaseModel):
                     raise ValueError("Ambiguous Router workflow grant")
                 for method in target.methods:
                     key = (*owner, target.cost_origin, target.runtime_provider, target.provider_model, method)
-                    group = self._flows.get(key, ())
+                    group = flows.get(key, ())
                     if any(item.provider == target.provider and item.byok_task == target.byok_task for item in group):
                         raise ValueError("Ambiguous Router workflow grant")
-                    self._flows[key] = (*group, target)
+                    flows[key] = (*group, target)
                 continue
             scope = (target.company_id, target.user_id, target.project_id, target.cost_origin)
             siblings = index.setdefault(scope, {}).setdefault(target.model_id, [])
-            if any(not set(target.methods).isdisjoint(other.methods) for other in siblings):
+            if target.binding is None and any(not set(target.methods).isdisjoint(other.methods) for other in siblings):
                 raise ValueError("Ambiguous Router route")
             siblings.append(target)
+        publications = {
+            (scope, model): self._publish(members)
+            for scope, routes in index.items() for model, members in routes.items()
+            if any(item.binding is not None for item in members)
+        }
+        self._flows = flows
+        self._pools = pools
+        self._publications = publications
         self._index = index
         return self
 
@@ -353,7 +397,7 @@ def resolve_connection(
         except KeyError:
             return None
         if (custom.base_url.rstrip("/") != target.endpoint or not custom.api_key_encrypted
-                or custom.extra_request_headers or custom.extra_request_body):
+                or llm_connection_error(custom.extra_request_headers, custom.extra_request_body)):
             return None
         methods: tuple[RouterMethod, ...] = tuple(method for method in target.methods if (
             ROUTER_METHOD_CAPABILITIES[method] in custom.capabilities

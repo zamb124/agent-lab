@@ -26,14 +26,20 @@ In the note body, describe the customer’s request in your own words. Include t
 
 ## Step 4. Check the saved text
 
-The note opens in a separate view. Compare the title and text with the original agreement. If anything is missing, select Edit and save your changes.
+The note opens in a separate view. Compare the title and text with the original agreement. Select the title or body to make a correction directly.
 
 ![Check the saved text](memory-first-note--04-memory-note-saved.png)
 
-## Step 5. Return to All notes
+## Step 5. Add a detail to the note
+
+Click the text and add the deadline. Wait for the Saved indicator.
+
+![Add a detail to the note](memory-first-note--05-memory-inline-saved.png)
+
+## Step 6. Return to All notes
 
 **Result demonstration.** The list shows the title and Ivan’s request. If you cannot see it, check the workspace and date range.
 
 **Summary.** The agreement is in the bank. Search for ‘short reports’ to find it later.
 
-![Return to All notes](memory-first-note--05-memory-in-feed.png)
+![Return to All notes](memory-first-note--06-memory-in-feed.png)

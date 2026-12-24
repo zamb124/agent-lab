@@ -140,6 +140,7 @@ class PytestCounts(BaseModel):
     failed: int
     skipped: int
     unfinished: int
+    not_collected: list[str] = Field(default_factory=list)
     ui_collected: int
     ui_passed: int | None
     subtests: int | None
@@ -149,7 +150,10 @@ class PytestCounts(BaseModel):
         from scripts.testing.progress import fraction
 
         result = fraction(self.passed, self.collected) if self.passed is not None else f"?/{self.collected}"
-        parts = [f"прошли {result}"]
+        if self.not_collected:
+            parts = [f"не собрано {len(self.not_collected)}", f"прошли {self.passed if self.passed is not None else '?'} из {self.collected} собранных"]
+        else:
+            parts = [f"прошли {result}"]
         if self.ui_collected:
             parts.append(f"из них UI {self.ui_passed if self.ui_passed is not None else '?'}/{self.ui_collected}")
         parts.extend((f"ошибки {self.failed}", f"пропущено {self.skipped}", f"не завершено {self.unfinished}"))
@@ -159,7 +163,9 @@ class PytestCounts(BaseModel):
         return " · ".join(parts)
 
 
-def pytest_counts(directory: Path, verified: Receipt | None) -> PytestCounts | None:
+def pytest_counts(
+    directory: Path, verified: Receipt | None, inventory: PytestInventory | None = None,
+) -> PytestCounts | None:
     """Only verify_pytest can issue a verified receipt. Partial counts are diagnostic."""
     from scripts.testing.evidence import failed_nodes
     from scripts.testing.progress import PhaseLog
@@ -197,6 +203,7 @@ def pytest_counts(directory: Path, verified: Receipt | None) -> PytestCounts | N
         passed = done - bad
     return PytestCounts(
         collected=len(ids), passed=None if passed is None else len(passed),
+        not_collected=inventory.missing(collection) if inventory is not None else [],
         failed=len(failed), skipped=len(skipped), unfinished=len(ids - done),
         ui_collected=len(ui), ui_passed=None if passed is None else len(passed & ui),
         subtests=sum(map(len, receipt.subtests.values())) if receipt else None,
@@ -494,11 +501,13 @@ class Suite(BaseModel):
     suites: list[Suite]
 
     def successful_tests(self, parents: tuple[str, ...] = ()) -> Iterator[tuple[str, ...]]:
-        path = (*parents, self.name)
+        path = (*parents, self.name) if self.name else parents
         for test in self.tests:
+            case = (*path, test.name)
             if test.skipped or not test.passed:
-                raise ValueError("Skipped or failed browser test")
-            yield (*path, test.name)
+                status = "SKIPPED" if test.skipped else "FAILED"
+                raise ValueError(f"{status} {' / '.join(case)}")
+            yield case
         for suite in self.suites:
             yield from suite.successful_tests(path)
 
@@ -542,7 +551,7 @@ def verify_web(root: Path, name: str, receipt: Path) -> int:
         for session in TypeAdapter(list[Session]).validate_json(receipt.read_bytes(), strict=True):
             actual[session.browser, session.file] += 1
             source = f"{session.browser}/{session.file}"
-            if not session.passed or session.errors or not session.results:
+            if not session.results:
                 failed.append(source)
                 continue
             try:
@@ -550,7 +559,7 @@ def verify_web(root: Path, name: str, receipt: Path) -> int:
             except ValueError as error:
                 failed.append(f"{source} ({error})")
                 continue
-            if not tests:
+            if not session.passed or session.errors or not tests:
                 failed.append(source)
             count += tests
         if failed:

@@ -1,47 +1,22 @@
-/**
- * DailyNotesPage — главный экран NETWORKLE («ежедневник»).
- *
- * Источники данных (только helpers, никаких прямых импортов resource-объектов):
- *   - useCursorList('networkle/notes_list')   — лента заметок за выбранный диапазон дат
- *   - useOp('networkle/note_latest_range')    — стартовый диапазон по последним 50 заметкам
- *   - useOp('networkle/note_search')          — текстовый/семантический поиск по заметкам
- *   - useOp('networkle/daily_summary')        — AI-сводка одного дня
- *   - useOp('networkle/period_summary')       — AI-сводка диапазона
- *   - useOp('networkle/task_daily_summary_start') / 'networkle/task_period_summary_start' — пересчёт сводки
- *   - <platform-voice-dictation> — STT-only WS (VAD final → создание заметки)
- *   - useOp('networkle/note_analyze_start')   — старт AI-анализа заметки
- *   - useOp('networkle/entity_cards_bulk')    — batch-загрузка карточек связанных entity
- *
- * В реальном времени: push `networkle/note/updated` → merge в `networkle/notes_list`;
- * страница обновляет локальный card/summary/tasks map, без HTTP list reload.
- * `networkle/daily_summary/updated` / `networkle/period_summary/updated` → summary ops
- * extraReducer; `networkle/task/updated` → tasks resource.
- * `networkle/period_summary/updated`, `networkle/task/updated` (прогресс `note_analyze` в slice
- * `networkle/tasks` без поллинга). Backend публикует через `core/events/dispatcher.py`.
- * Изменение namespace приходит как `ui/namespace/changed` (CoreEvents.UI_NAMESPACE_CHANGED) —
- * page перезапрашивает ленту и сводку.
- *
- * Открытие заметки: страница навигирует на роут `note` (`/networkle/notes/:itemId`),
- * редактирование живёт на `note-page`, отдельной модалки нет. Создание новой
- * Создание новой заметки передаёт `itemId='new'`/`itemId='draft-<ts>'`.
- * Диктовка с тулбара пишет текст в `networkle/note_compose.description`, затем
- * тот же `itemId='new'`; `note-page` / `note-card-view` забирает seed.
- *
- * Открытие связанной entity (chip / related): пока entity-page не реализован,
- * страница показывает информационный toast и не пытается открыть несуществующую
- * модалку.
+/** One cursor for the journal and ranked search. Note updates merge in the list resource.
+ * Dictation seeds the same note editor through networkle/note_compose.
  */
-
-import { calendarToday, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { calendarToday, formatPlatformDate, formatPlatformTime, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
 import { isCalendarDay } from '@platform/lib/utils/instant.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
-import { networklePageHeaderStyles, scoreBadge, scoreBar } from '../styles/networkle-shared.styles.js';
+import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.js';
+import '@platform/lib/components/platform-segmented-control.js';
+import { draftId, noteAuthor, readNoteDraft } from '../_helpers/note-draft.js';
+import { selectNetworkleSidebarOrDefaultNamespace } from '../_helpers/networkle-namespace-select.js';
+import { SEARCH_MODES } from '../_helpers/entity-query.js';
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
 import { NETWORKLE_NOTE_UPDATED, NETWORKLE_TASK_UPDATED } from '../events/types.js';
+import { markdownToHtml } from '@platform/lib/utils/markdown.js';
+import { htmlToPlainText } from '@platform/lib/utils/markdown-html.js';
 import { stripOuterMarkdownCodeFence } from '@platform/lib/utils/strip-outer-markdown-fence.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-date-picker.js';
@@ -60,8 +35,8 @@ import { openNetworkleLaraAssistant } from '../_helpers/open-networkle-lara-assi
 import type {
     CSSResultGroup,
     PropertyDeclarations,
-    PropertyValues,
     TemplateResult,
+    PropertyValues,
 } from 'lit';
 import type { CursorListController, OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -72,7 +47,7 @@ const ENTITY_TYPES_RESOURCE = 'networkle/entity_types';
 const SUMMARY_ENTITY_TOKEN_RE = /\[(@?[^\]]+)\]\(entity:([^)]+)\)/gi;
 
 const SUMMARY_CHIP_TONES = ['blue', 'cyan', 'orange', 'rose'];
-const ENTITY_TAG_TONES = ['primary', 'secondary', 'accent'];
+
 const NOTE_SUBTYPE_ICONS = {
     call: 'phone-call',
     meeting: 'calendar',
@@ -98,11 +73,11 @@ function noteSubtypeIcon(sub: string): string {
     }
 }
 
-function noteRows(value: unknown): Record<string, unknown>[] {
+function recordRows(value: unknown, kind = 'note'): Record<string, unknown>[] {
     if (!Array.isArray(value)) return [];
     const rows: Record<string, unknown>[] = [];
     for (const item of value) {
-        if (!isPlainRecord(item)) throw new Error('daily notes: note must be an object');
+        if (!isPlainRecord(item)) throw new Error(`daily notes: ${kind} must be an object`);
         rows.push(item);
     }
     return rows;
@@ -112,16 +87,6 @@ function noteAttributes(note: Record<string, unknown>): Record<string, unknown> 
     return isPlainRecord(note.attributes) ? note.attributes : null;
 }
 
-function relatedEntityRows(value: unknown): Record<string, unknown>[] {
-    if (!Array.isArray(value)) return [];
-    const rows: Record<string, unknown>[] = [];
-    for (const item of value) {
-        if (!isPlainRecord(item)) throw new Error('daily notes: related entity must be an object');
-        rows.push(item);
-    }
-    return rows;
-}
-const SEARCH_MODES = ['text', 'semantic', 'hybrid'];
 const ACTIVE_ANALYZE_TASK_STATUSES = new Set(['pending', 'running']);
 
 export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
@@ -131,28 +96,19 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         _query: { state: true },
         _searchMode: { state: true },
         _isMobile: { state: true },
-        _summaryOpen: { state: true },
         _noteEntitiesByNoteId: { state: true },
         _analyzeTasksByNoteId: { state: true },
-        _searchResults: { state: true },
-        _searchLoading: { state: true },
         _creatingNote: { state: true },
-        _mobileHeaderSearch: { state: true },
     };
     declare _query: string;
     declare _searchMode: string;
     declare _isMobile: boolean;
-    declare _summaryOpen: boolean;
     declare _noteEntitiesByNoteId: Record<string, Record<string, unknown>[]>;
     declare _analyzeTasksByNoteId: Record<string, Record<string, unknown>>;
-    declare _searchResults: Record<string, unknown>[];
-    declare _searchLoading: boolean;
     declare _creatingNote: boolean;
-    declare _mobileHeaderSearch: boolean;
 
     static override styles: CSSResultGroup = [
         NetworkleNamespacePage.styles,
-        networklePageHeaderStyles,
         progressStyles,
         css`
             :host {
@@ -168,136 +124,151 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
 
             .layout {
                 display: grid;
-                grid-template-columns: minmax(0, 1fr) 324px;
-                gap: 24px;
-                width: 100%;
-                max-width: 100%;
-                min-width: 0;
+                grid-template-columns: minmax(0, 1fr) clamp(284px, 28%, 376px);
+                gap: var(--space-6);
                 flex: 1;
                 min-height: 0;
-                overflow: hidden;
-                --networkle-list-card-bg: color-mix(in srgb, var(--text-primary) 5%, transparent);
-                --networkle-list-card-bg-hover: color-mix(in srgb, var(--text-primary) 8%, transparent);
+                min-width: 0;
             }
-
             .main-column {
                 display: flex;
                 flex-direction: column;
                 min-width: 0;
                 min-height: 0;
-                overflow: hidden;
-                position: relative;
             }
-
-            .date-input { min-width: 180px; }
-
-            .toolbar-voice {
-                flex-shrink: 0;
-                display: inline-flex;
+            .toolbar-voice, .journal-actions {
+                display: flex;
                 align-items: center;
+                gap: var(--space-2);
             }
-
+            .journal-filters { margin-block-end: var(--space-3); }
+            .date-input { margin-inline-start: auto; }
             .cards-scroll {
                 container: notes / inline-size;
-                flex: 1;
                 overflow-y: auto;
-                overflow-x: hidden;
                 min-height: 0;
-                min-width: 0;
-                padding-right: var(--space-2);
+                scrollbar-gutter: stable;
+                overscroll-behavior: contain;
             }
-
-            .cards-grid {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: 24px;
-                align-content: start;
-                width: 100%;
-                max-width: 100%;
-                min-width: 0;
-            }
-
-            @container notes (max-width: 544px) {
-                .cards-grid { grid-template-columns: minmax(0, 1fr); }
-            }
-
-            .note-card {
-                border: none;
-                background: var(--networkle-list-card-bg);
-                border-radius: 16px;
-                padding: 20px;
+            .journal-day { margin-block-end: var(--space-6); }
+            .day-heading {
                 display: flex;
-                flex-direction: column;
-                gap: 16px;
-                min-height: 222px;
-                min-width: 0;
-                box-sizing: border-box;
-                overflow: hidden;
-                cursor: pointer;
+                align-items: baseline;
+                gap: var(--space-3);
+                margin: 0;
+                font-size: var(--text-lg);
+                letter-spacing: -0.02em;
+                font-weight: var(--font-semibold);
+                padding: var(--space-3) var(--space-2);
+                color: var(--text-primary);
+                border-bottom: 1px solid var(--glass-border-medium);
+            }
+            .day-count, .published-at, .match-score {
+                color: var(--text-secondary);
+                font: var(--font-medium) var(--text-sm)/1.5 var(--font-sans);
+                font-variant-numeric: tabular-nums;
+            }
+            .day-count {
+                background: var(--glass-tint-subtle);
+                color: var(--text-secondary);
+                border-radius: var(--radius-full);
+                min-width: 1.65rem;
+                text-align: center;
+            }
+            .day-date { margin-inline-start: auto; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--font-medium); }
+            .tag-index { margin-top: var(--space-5); padding-inline: var(--space-4); }
+            .tag-index h3 { color: var(--text-primary); margin: 0 0 var(--space-2); font-size: var(--text-base); }
+            .tag-index .note-tag {
+                width: 100%;
+                justify-content: space-between;
+                border-bottom: 1px solid var(--border-subtle);
+            }
+            .tag-index .note-tag span:first-child::first-letter { color: var(--accent); }
+            .tag-index .note-tag span:last-child { font-variant-numeric: tabular-nums; }
+            .note-card {
+                display: grid;
+                position: relative;
+                grid-template-columns: 5.75rem minmax(0, 1fr) auto;
+                align-items: start;
+                gap: var(--space-2) var(--space-4);
+                padding: var(--space-5) var(--space-2);
                 transition: background var(--motion-duration-micro);
             }
-            .note-card:hover {
-                background: var(--networkle-list-card-bg-hover);
+            .note-card + .note-card { border-top: 1px solid var(--border-subtle); }
+            .note-card:hover, .note-card:focus-within {
+                border-radius: var(--radius-md);
+                background: var(--glass-tint-subtle);
             }
-
-            .note-tags {
+            .published-at {
                 display: flex;
-                flex-wrap: nowrap;
-                gap: 12px;
-                min-height: 24px;
-                overflow-x: auto;
-                overflow-y: hidden;
-                scrollbar-width: none;
-            }
-            .note-tags::-webkit-scrollbar { display: none; }
-
-            .note-type-badge {
-                display: inline-flex;
                 align-items: center;
-                justify-content: center;
-                width: 24px;
-                height: 24px;
-                border-radius: 8px;
-                background: var(--networkle-surface-elevated);
-                color: var(--text-tertiary);
-                flex-shrink: 0;
+                flex-wrap: wrap;
+                gap: var(--space-2);
+                padding-top: var(--space-1);
             }
-
+            .published-at platform-icon, .match-score { color: var(--accent); }
+            .note-copy { min-width: 0; overflow-wrap: anywhere; }
+            .note-title { margin: 0; font-size: var(--text-lg); line-height: 1.4; letter-spacing: -0.02em; }
+            .note-open {
+                appearance: none;
+                padding: 0;
+                border: 0;
+                background: transparent;
+                font: inherit;
+                color: var(--text-primary);
+                text-align: start;
+                cursor: pointer;
+                overflow-wrap: anywhere;
+                letter-spacing: inherit;
+            }
+            .note-open::after { content: ''; position: absolute; inset: 0; }
+            .note-open:focus-visible { outline: none; }
+            .note-open:focus-visible::after {
+                outline: 2px solid var(--accent);
+                outline-offset: -2px;
+                border-radius: var(--radius-md);
+            }
+            .note-text {
+                margin: var(--space-1) 0 0;
+                color: var(--text-secondary);
+                font-size: var(--text-base);
+                line-height: 1.6;
+                display: -webkit-box;
+                -webkit-line-clamp: 3;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
+            }
+            .note-links {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0 var(--space-3);
+                align-items: center;
+                margin-top: var(--space-2);
+            }
+            .note-links > *, .analyze-btn { position: relative; }
             .note-tag {
                 display: inline-flex;
                 align-items: center;
-                gap: 4px;
-                padding: 0 12px;
-                min-height: 24px;
-                font-size: 12px;
-                line-height: 15px;
-                border-radius: 14px;
-                color: var(--text-primary);
-                font-weight: var(--font-medium);
+                gap: var(--space-1);
+                min-height: 48px;
+                max-width: 100%;
+                text-align: start;
+                overflow-wrap: anywhere;
                 border: none;
+                padding: 0;
+                font: var(--font-medium) var(--text-sm)/1.4 var(--font-sans);
+                background: transparent;
+                color: var(--text-secondary);
                 cursor: pointer;
-                transition: filter var(--motion-duration-micro);
-                white-space: nowrap;
-                flex: 0 0 auto;
             }
-            .note-tag.primary { background: var(--accent-subtle); }
-            .note-tag.secondary { background: color-mix(in srgb, var(--accent-quaternary) 20%, transparent); }
-            .note-tag.accent { background: color-mix(in srgb, var(--accent-secondary) 20%, transparent); }
-
-            .note-title {
-                font-size: 20px;
-                line-height: 26px;
-                font-weight: 700;
-                color: var(--text-primary);
-                margin: 0;
-                overflow-wrap: anywhere;
-            }
-            .note-text {
-                margin: 0;
-                color: var(--text-primary);
-                font-size: 16px;
-                line-height: 20px;
-                overflow-wrap: anywhere;
+            .note-tag:hover, .note-tag[aria-pressed="true"], .entity-link { color: var(--accent); }
+            .note-tag:hover { text-decoration: underline; }
+            .match-score { display: block; margin-block-end: var(--space-1); }
+            @container notes (max-width: 580px) {
+                .note-card { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+                .note-copy { grid-area: 2 / 1 / 3 / -1; }
+                .published-at { align-self: center; padding: 0; }
+                .analyze-btn { grid-area: 1 / 2; }
             }
             .note-preview-error {
                 margin: 0;
@@ -341,33 +312,19 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 color: var(--text-tertiary);
                 font-weight: var(--font-medium);
             }
-            .note-footer {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 16px;
-                margin-top: auto;
-            }
-
-            .note-footer-right {
-                display: inline-flex;
-                align-items: center;
-                gap: 8px;
-            }
-            .published-at { color: var(--text-tertiary); font-size: 12px; }
-
             .analyze-btn {
-                border: 1px solid var(--networkle-stroke);
-                background: var(--networkle-surface);
+                border: 1px solid transparent;
+                background: transparent;
                 color: var(--text-secondary);
-                border-radius: 16px;
-                width: 32px;
-                height: 32px;
+                border-radius: var(--radius-full);
+                width: 48px;
+                height: 48px;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 cursor: pointer;
             }
+            .analyze-btn:hover { background: var(--accent-subtle); }
             .analyze-btn.has-draft {
                 border-color: var(--accent-secondary);
                 background: color-mix(in srgb, var(--accent-secondary) 18%, transparent);
@@ -378,31 +335,22 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 background: color-mix(in srgb, var(--success) 12%, transparent);
                 color: var(--success);
             }
-            .analyze-btn.needs-ai {
-                border-color: color-mix(in srgb, var(--accent-tertiary) 50%, transparent);
-                background: color-mix(in srgb, var(--accent-tertiary) 14%, transparent);
-                color: var(--accent-tertiary);
-                animation: ai-pulse 2s ease-in-out infinite;
-            }
             .analyze-btn.analysis-failed {
                 border-color: var(--error-border);
                 background: var(--error-bg);
                 color: var(--error);
                 animation: none;
             }
-            .analyze-btn.analyzing { animation: analyze-busy 1.2s ease-in-out infinite; cursor: wait; }
-            .analyze-btn:disabled { opacity: 0.72; cursor: not-allowed; }
-            @keyframes analyze-busy { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }
-            @keyframes ai-pulse {
-                0%,100% { box-shadow: 0 0 6px color-mix(in srgb, var(--accent-tertiary) 20%, transparent); }
-                50% { box-shadow: 0 0 12px color-mix(in srgb, var(--accent-tertiary) 40%, transparent); }
+            .analyze-btn:disabled { opacity: var(--opacity-disabled); cursor: wait; }
+            .context-rail {
+                min-width: 0;
+                min-height: 0;
+                overflow-y: auto;
             }
-
             .summary-panel {
                 background: var(--networkle-summary-bg);
-                border-radius: 16px;
-                border: none;
-                padding: 20px;
+                border-radius: var(--radius-lg);
+                padding: var(--space-5);
                 display: flex;
                 flex-direction: column;
                 min-height: 0;
@@ -410,6 +358,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 overflow: hidden;
             }
             .summary-header {
+                align-items: center;
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto;
                 gap: var(--space-2);
@@ -439,8 +388,8 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 mask: var(--networkle-summary-spark-mask) center / contain no-repeat;
             }
             .summary-refresh-btn {
-                width: 24px;
-                height: 24px;
+                width: 48px;
+                height: 48px;
                 border-radius: var(--radius-full);
                 border: none;
                 background: transparent;
@@ -475,12 +424,9 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             .summary-text {
                 color: var(--text-primary);
                 font-size: 16px;
-                line-height: 20px;
+                line-height: 1.65;
                 margin: 0;
-                flex: 1;
-                min-height: 0;
-                overflow-y: auto;
-                overflow-x: hidden;
+                overflow-wrap: anywhere;
             }
             .summary-inline-entity {
                 display: inline;
@@ -524,110 +470,52 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             .summary-chip.cyan { background: var(--networkle-summary-chip-cyan-bg); }
             .summary-chip.orange { background: var(--networkle-summary-chip-orange-bg); }
             .summary-chip.rose { background: var(--networkle-summary-chip-rose-bg); }
-            .summary-chip--clickable { cursor: pointer; font-family: inherit; }
+            .summary-chip--clickable { cursor: pointer; font-family: inherit; min-height: 48px; }
             .summary-chip--clickable:hover { filter: brightness(1.12); }
 
             platform-empty-state { min-height: 200px; }
 
-            .summary-overlay { display: none; }
-
-            .networkle-mobile-date-picker-anchor {
-                position: fixed;
-                top: max(var(--space-2), var(--platform-safe-top));
-                right: 100px;
-                width: 1px;
-                height: 1px;
-                min-width: 0 !important;
-                padding: 0;
-                margin: 0;
-                overflow: hidden;
-                clip-path: inset(50%);
-                border: 0;
-                pointer-events: none;
-                opacity: 0;
-                z-index: -1;
-            }
-
-            @media (max-width: 1279px) {
-                .layout { grid-template-columns: 1fr; }
-                .summary-panel { min-height: 240px; }
-            }
-
-            @media (max-width: 767px) {
-                :host { padding: 0; }
-                .layout {
-                    padding-left: var(--platform-mobile-sticky-header-padding-left);
-                    padding-right: var(--platform-mobile-sticky-header-padding-right);
-                    padding-bottom: max(var(--space-2), var(--platform-safe-bottom));
-                    box-sizing: border-box;
-                }
-                .cards-scroll { padding-right: 0; }
-                .cards-grid { grid-template-columns: 1fr; gap: var(--page-card-gap); }
-                .summary-panel { display: none; }
-                .summary-overlay {
-                    position: fixed; inset: 0;
-                    background: color-mix(in srgb, var(--text-primary) 55%, transparent);
-                    backdrop-filter: blur(6px);
-                    z-index: 1300;
-                    display: flex;
-                    align-items: flex-end;
-                    justify-content: center;
-                    padding: var(--space-2);
-                }
-                .summary-overlay .summary-panel {
-                    display: flex;
-                    width: 100%;
-                    max-height: 70vh;
-                    background: var(--networkle-surface);
-                    border: 1px solid var(--networkle-stroke);
-                    border-radius: var(--radius-xl);
-                }
-                .summary-tags {
-                    max-height: 156px;
-                }
-                .summary-chip {
-                    padding: 6px 12px;
-                }
-            }
-
-            .search-mode-toggle {
-                display: flex;
-                gap: 0;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                overflow: hidden;
-                flex-shrink: 0;
-            }
-            .search-mode-btn {
-                padding: 4px 10px;
-                font-size: var(--text-xs);
-                border: none;
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-            }
-            .search-mode-btn:not(:last-child) { border-right: 1px solid var(--glass-border-subtle); }
-            .search-mode-btn.active {
-                background: var(--selection-bg);
-                color: var(--selection-text);
-                font-weight: 500;
-            }
-
-            .card-score {
-                display: flex;
+            .summary-tags[hidden] { display: none; }
+            .active-tag { overflow-wrap: anywhere; }
+            .active-tag platform-button { max-width: 100%; }
+            .summary-meta:last-child { margin-bottom: 0; }
+            .context-rail > summary {
+                display: none;
                 align-items: center;
-                gap: 6px;
-                height: 16px;
-                position: relative;
-                background: var(--glass-bg-subtle);
-                border-radius: 8px;
-                overflow: hidden;
-                margin-bottom: 6px;
-                cursor: help;
+                gap: var(--space-2);
+                min-height: 48px;
+                color: var(--accent);
             }
-            .score-bar { ${scoreBar} }
-            .score-label { position: relative; z-index: 1; font-size: 10px; font-weight: 600; padding-left: 6px; }
-            .match-type-badge { ${scoreBadge} }
+            .load-more { display: flex; justify-content: center; padding: var(--space-4); }
+            @media (max-width: 767px) {
+                .layout {
+                    display: flex;
+                    flex-direction: column;
+                    gap: var(--space-1);
+                    padding-inline: var(--platform-mobile-sticky-header-padding-left) var(--platform-mobile-sticky-header-padding-right);
+                    padding-bottom: max(var(--space-2), var(--platform-safe-bottom));
+                }
+                .main-column { flex: 1; }
+                .cards-scroll { scrollbar-gutter: auto; }
+                .context-rail { order: -1; max-height: 40dvh; flex-shrink: 0; }
+                .summary-title { display: none; }
+                .summary-panel {
+                    display: grid;
+                    grid-template-columns: minmax(0, 1fr) auto;
+                    align-items: center;
+                    padding: var(--space-3);
+                }
+                .summary-meta { grid-area: 1 / 1; margin: 0; }
+                .summary-header { grid-area: 1 / 2; display: flex; margin: 0; }
+                .summary-text, .summary-tags { grid-column: 1 / -1; }
+                .context-rail > summary { display: flex; }
+                .date-input { width: 100%; }
+                .journal-actions { gap: 0; }
+                .journal-filters { margin-bottom: var(--space-1); }
+                .day-heading { padding-inline: 0; }
+                .note-card { padding: var(--space-3) 0; gap: var(--space-1); }
+                .journal-day { margin-block-end: var(--space-3); }
+            }
         `,
     ];
 
@@ -635,7 +523,6 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
     private _noteCompose: ControllerFor<'networkle/note_compose'>;
     private _notes: CursorListController;
     private _latestRange: OpController;
-    private _search: OpController;
     private _dailySummary: OpController;
     private _periodSummary: OpController;
     private _dailySummaryStart: OpController;
@@ -647,8 +534,11 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
     private _routeKeySel: SelectController<string | null>;
     private _debounceTimer: ReturnType<typeof setTimeout> | null;
     private _latestRangeBootstrapped: boolean;
-    private _mediaRecorder: MediaRecorder | null = null;
-    private _lastCardsResult: Record<string, unknown> | null = null;
+    private _feedGeneration = 0;
+    private readonly _draftKey = this.select(state => draftId(noteAuthor(state), selectNetworkleSidebarOrDefaultNamespace(state)));
+    private _checkedDraft = '';
+    private _hasDraft = false;
+    private readonly _previews = new WeakMap<Record<string, unknown>, string>();
 
     constructor() {
         super();
@@ -656,18 +546,13 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         this._noteCompose = this.useSlice('networkle/note_compose');
         this._query = '';
         this._searchMode = 'hybrid';
-        this._summaryOpen = false;
         this._noteEntitiesByNoteId = {};
         this._analyzeTasksByNoteId = {};
-        this._searchResults = [];
-        this._searchLoading = false;
         this._creatingNote = false;
-        this._mobileHeaderSearch = false;
         this._isMobile = typeof window !== 'undefined' && window.innerWidth <= 767;
 
         this._notes = this.useCursorList('networkle/notes_list');
         this._latestRange = this.useOp('networkle/note_latest_range');
-        this._search = this.useOp('networkle/note_search');
         this._dailySummary = this.useOp('networkle/daily_summary');
         this._periodSummary = this.useOp('networkle/period_summary');
         this._dailySummaryStart = this.useOp('networkle/task_daily_summary_start');
@@ -689,17 +574,21 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             const mql = window.matchMedia('(max-width: 767px)');
             this.useDomEvent(mql, 'change', (e: MediaQueryListEvent) => {
                 this._isMobile = e.matches;
-                if (!e.matches) {
-                    this._mobileHeaderSearch = false;
-                }
             });
             this._isMobile = mql.matches;
         }
 
+        this._checkedDraft = '';
+        this.useDomEvent<KeyboardEvent>(document, 'keydown', event => this._journalShortcut(event));
         this.useEvent(CoreEvents.UI_NAMESPACE_CHANGED, () => {
+            this._feedGeneration++;
             this._latestRangeBootstrapped = false;
+            this._query = '';
+            if (this._debounceTimer) clearTimeout(this._debounceTimer);
+            this._noteEntitiesByNoteId = {};
             this._loadEntityTypesCatalog();
             this._bootstrapLatestNotesRange();
+            this._loadAnalyzeTasks();
         });
         this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, () => {
             if (this._routeKeySel.value !== 'notes') {
@@ -709,60 +598,94 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         });
         this.useEvent(NETWORKLE_NOTE_UPDATED, (event: PlatformEvent) => this._onNoteWsUpdate(event.payload));
 
-        this.useEvent('networkle/note_search/succeeded', (event: PlatformEvent) => {
-            const causationId = event.meta && typeof event.meta.causation_id === 'string' ? event.meta.causation_id : null;
-            if (causationId === null || causationId.length === 0) {
-                throw new Error('networkle/note_search/succeeded: causation_id required');
-            }
-            const expectedId = this._search.lastRequestId;
-            if (typeof expectedId !== 'string' || expectedId.length === 0) {
-                throw new Error('networkle/note_search/succeeded: slice lastRequestId missing');
-            }
-            if (causationId !== expectedId) return;
-            const payload = isPlainRecord(event.payload) ? event.payload : null;
-            const result = payload !== null && isPlainRecord(payload.result) ? payload.result : null;
-            const items = noteRows(result === null ? undefined : result.items);
-            this._searchResults = items;
-            this._searchLoading = false;
-            this._loadCardsForVisibleNotes(items);
-        });
-        this.useEvent('networkle/note_search/failed', (event: PlatformEvent) => {
-            const causationId = event.meta && typeof event.meta.causation_id === 'string' ? event.meta.causation_id : null;
-            if (causationId === null || causationId.length === 0) {
-                throw new Error('networkle/note_search/failed: causation_id required');
-            }
-            const expectedId = this._search.lastRequestId;
-            if (typeof expectedId !== 'string' || expectedId.length === 0) {
-                throw new Error('networkle/note_search/failed: slice lastRequestId missing');
-            }
-            if (causationId !== expectedId) return;
-            this._searchLoading = false;
-        });
-
         this.useEvent(this._tasks.resource.events.LIST_LOADED, () => this._rebuildAnalyzeTaskMap());
         this.useEvent(NETWORKLE_TASK_UPDATED, () => this._rebuildAnalyzeTaskMap());
 
-        this.useEvent('networkle/notes_list/loaded', (event: PlatformEvent) => {
-            const payload = isPlainRecord(event.payload) ? event.payload : null;
-            const items = noteRows(payload === null ? undefined : payload.items);
-            if (this._query.trim().length === 0) {
-                this._loadCardsForVisibleNotes(items);
-            }
-        });
+        const loadLinks = (event: PlatformEvent) => {
+            if (event.meta?.causation_id !== this._notes.state.lastRequestId) return;
+            if (isPlainRecord(event.payload)) void this._loadCardsForVisibleNotes(recordRows(event.payload.items));
+        };
+        this.useEvent('networkle/notes_list/loaded', loadLinks);
+        this.useEvent('networkle/notes_list/page_loaded', loadLinks);
         this.useEvent('networkle/note_latest_range/succeeded', (event: PlatformEvent) => this._onLatestRangeLoaded(event));
 
         this._loadEntityTypesCatalog();
-        this._bootstrapLatestNotesRange();
+        if (!this._restoreJournal()) this._bootstrapLatestNotesRange();
         this._loadAnalyzeTasks();
     }
 
+    private _journalScope(): string {
+        return JSON.stringify([this._draftKey.value, this._currentNamespace(), this._noteSubtypeFromLocationSearch()]);
+    }
+
+    private _restoreJournal(): boolean {
+        const position = this._dailyNotesUi.value.position;
+        if (!position) return false;
+        this._dailyNotesUi.setPosition({ reset: true });
+        if (!this._draftKey.value || position.scope !== this._journalScope() || this._notes.error) return false;
+        const { q, search_mode } = this._notes.filters;
+        this._query = typeof q === 'string' ? q : '';
+        this._searchMode = typeof search_mode === 'string' ? search_mode : 'hybrid';
+        this._latestRangeBootstrapped = true;
+        this._reloadSummary();
+        const generation = this._feedGeneration;
+        void this._loadCardsForVisibleNotes(this._loadedNotes());
+        void this.updateComplete.then(() => {
+            if (!this.isConnected || generation !== this._feedGeneration) return;
+            const list = this.renderRoot.querySelector<HTMLElement>('.cards-scroll');
+            if (!list) return;
+            list.scrollTop = position.scrollTop;
+            const item = list.querySelector<HTMLButtonElement>(`.note-open[data-note-id="${CSS.escape(position.noteId)}"]`);
+            if (item) {
+                item.focus({ preventScroll: true });
+                const row = item.getBoundingClientRect();
+                const viewport = list.getBoundingClientRect();
+                if (row.bottom > viewport.bottom || row.top < viewport.top) item.scrollIntoView({ block: 'nearest' });
+            }
+        });
+        return true;
+    }
+
+    private _journalShortcut(event: KeyboardEvent): void {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || event.repeat) return;
+        const path = event.composedPath();
+        if (!path.includes(this) && path[0] !== document.body) return;
+        if (path.some(node => node instanceof HTMLElement && (node.isContentEditable
+            || node.matches('input, textarea, select, [role="textbox"], [role="dialog"], [role="menu"]')))) return;
+        if (event.key === '/' && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault();
+            this.renderRoot.querySelector<HTMLElement>('.search-box')?.focus();
+        } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            this._onCreateNote();
+        }
+    }
+
+    private _moveInJournal(event: KeyboardEvent): void {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+        const field = this.renderRoot.querySelector<HTMLElement>('.search-box');
+        if (event.key === 'Escape' && this._query && event.target === field) {
+            event.preventDefault();
+            event.stopPropagation();
+            this._setSearchQuery('');
+            return;
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const items = [...this.renderRoot.querySelectorAll<HTMLElement>('.note-open')];
+        const from = items.findIndex(item => item === event.target);
+        if (from < 0 && event.target !== field) return;
+        const to = from + (event.key === 'ArrowDown' ? 1 : -1);
+        const next = to === -1 ? field : items[to];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+    }
+
     override disconnectedCallback(): void {
+        this._feedGeneration++;
         if (this._debounceTimer) {
             clearTimeout(this._debounceTimer);
             this._debounceTimer = null;
-        }
-        if (this._mediaRecorder && this._mediaRecorder.state === 'recording') {
-            this._mediaRecorder.stop();
         }
         this._creatingNote = false;
         super.disconnectedCallback();
@@ -822,7 +745,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         if (causationId !== expectedId) return;
         const payloadRecord = isPlainRecord(event.payload) ? event.payload : null;
         const result = payloadRecord !== null && isPlainRecord(payloadRecord.result) ? payloadRecord.result : null;
-        const items = noteRows(result === null ? undefined : result.items);
+        const items = recordRows(result === null ? undefined : result.items);
         const today = calendarToday();
         let from = today.toString();
         for (const item of items) {
@@ -836,20 +759,23 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         this._reloadSummary();
     }
 
-    _reloadNotes() {
-        const filters: Record<string, unknown> = {
-            date_from: this._range().from,
-            date_to: this._range().to,
-        };
+    _reloadNotes(tag = this._activeTag()) {
+        if (this._debounceTimer) clearTimeout(this._debounceTimer);
+        this._debounceTimer = null;
+        const query = this._query.trim();
+        const filters: Record<string, unknown> = query
+            ? { q: query, search_mode: this._searchMode }
+            : { date_from: this._range().from, date_to: this._range().to };
+        if (tag) filters.tags = [tag];
         const ns = this._currentNamespace();
         if (typeof ns === 'string' && ns.length > 0) filters.namespace = ns;
         const sub = this._noteSubtypeFromLocationSearch();
         if (sub.length > 0) {
             filters.entity_subtype = sub;
         }
+        this._feedGeneration++;
         this._noteEntitiesByNoteId = {};
         this._notes.load(filters);
-        this._loadAnalyzeTasks();
     }
 
     _loadAnalyzeTasks() {
@@ -913,13 +839,14 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         if (isPlainRecord(mf) && (mf.phase === 'partial' || mf.phase === 'started')) {
             return;
         }
-        if (payload.note_date < this._range().from || payload.note_date > this._range().to) return;
+        if (!this._query.trim() && (payload.note_date < this._range().from || payload.note_date > this._range().to)) return;
         // Лента notes_list мержится в extraReducer; summary — networkle/daily_summary/updated;
         // analyze map — networkle/task/updated / LIST_LOADED. Здесь только invalidate card cache.
         const next = { ...this._noteEntitiesByNoteId };
         delete next[payload.note_id.trim()];
         this._noteEntitiesByNoteId = next;
-        this.requestUpdate();
+        const changed = this._loadedNotes().find(note => note.entity_id === payload.note_id);
+        if (changed) void this._loadCardsForVisibleNotes([changed]);
     }
 
     _onSearchInput(event: CustomEvent<{ value: string }>) {
@@ -929,34 +856,27 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
     _setSearchQuery(value: string) {
         this._query = value;
         if (this._debounceTimer) clearTimeout(this._debounceTimer);
-        const trimmed = this._query.trim();
-        if (trimmed.length === 0) {
-            this._searchResults = [];
-            this._searchLoading = false;
+        if (!value.trim()) {
+            this._reloadNotes();
             return;
         }
-        const minLen = this._isMobile ? 2 : 1;
-        if (trimmed.length < minLen) {
-            this._searchResults = [];
-            this._searchLoading = false;
-            return;
-        }
-        this._debounceTimer = setTimeout(() => this._runSearch(), 300);
-    }
-
-    _runSearch() {
-        const q = this._query.trim();
-        if (q.length === 0) return;
-        this._searchLoading = true;
-        const ns = this._currentNamespace();
-        const payload: Record<string, unknown> = { query: q, entity_type: 'note', search_mode: this._searchMode, limit: 50 };
-        if (typeof ns === 'string' && ns.length > 0) payload.namespace = ns;
-        this._search.run(payload);
+        this._debounceTimer = setTimeout(() => this._reloadNotes(), 300);
     }
 
     _onSearchModeChange(mode: string): void {
+        if (mode === this._searchMode) return;
         this._searchMode = mode;
-        if (this._query.trim().length > 0) this._runSearch();
+        if (this._query.trim()) this._reloadNotes();
+    }
+
+    _setTag(tag: string) {
+        this._reloadNotes(tag === this._activeTag() ? '' : tag);
+    }
+
+    _activeTag(): string {
+        const { namespace, tags } = this._notes.filters;
+        if (namespace && namespace !== this._currentNamespace()) return '';
+        return Array.isArray(tags) && typeof tags[0] === 'string' ? tags[0] : '';
     }
 
     _onDateRangeChange(event: CustomEvent) {
@@ -968,7 +888,10 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         if (!isPlainRecord(v) || !isCalendarDay(v.start) || !isCalendarDay(v.end)) {
             throw new Error('platform-date-picker returned invalid range value');
         }
+        this._latestRangeBootstrapped = true;
         this._dailyNotesUi.setRange({ from: v.start, to: v.end });
+        const bar = this.renderRoot.querySelector('platform-filter-bar');
+        if (bar instanceof PlatformFilterBar) bar.collapse();
         this._reloadNotes();
         this._reloadSummary();
     }
@@ -998,15 +921,9 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         if (!note || typeof note.entity_id !== 'string') {
             throw new Error('Note entity_id required for analysis');
         }
-        if (this._hasAnalysisDraft(note) || this._hasAnalysisApplied(note)) {
-            this.openModal('networkle.ai_analysis', { noteId: note.entity_id });
-            return;
+        if (!this._hasAnalysisDraft(note) && !this._hasAnalysisApplied(note) && !this._isAnalyzingNote(note)) {
+            this._analyze.run({ note_id: note.entity_id });
         }
-        if (this._isAnalyzingNote(note)) {
-            this.openModal('networkle.ai_analysis', { noteId: note.entity_id });
-            return;
-        }
-        this._analyze.run({ note_id: note.entity_id });
         this.openModal('networkle.ai_analysis', { noteId: note.entity_id });
     }
 
@@ -1014,33 +931,21 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         this._reloadSummary({ force_rebuild: true });
     }
 
-    _loadCardsForVisibleNotes(notes: readonly Record<string, unknown>[]): void {
-        const ids = notes
-            .map((n: Record<string, unknown>) => n && typeof n.entity_id === 'string' ? n.entity_id.trim() : null)
-            .filter((id): id is string => typeof id === 'string' && id.length > 0)
-            .filter((id) => !Object.prototype.hasOwnProperty.call(this._noteEntitiesByNoteId, id));
-        if (ids.length === 0) return;
-        this._cardsBulk.run({ entity_ids: ids });
-    }
-
-    _onCardsBulkLoaded(payload: Record<string, unknown>): void {
+    async _loadCardsForVisibleNotes(notes: readonly Record<string, unknown>[]): Promise<void> {
+        const ids = notes.map(note => note.entity_id)
+            .filter((id): id is string => typeof id === 'string' && id.length > 0 && !Object.hasOwn(this._noteEntitiesByNoteId, id));
+        if (!ids.length) return;
+        // Pages may resolve out of order. Only merge the links of the active query.
+        const generation = this._feedGeneration;
+        const cards = await this._cardsBulk.run({ entity_ids: ids });
+        if (generation !== this._feedGeneration || cards === null) return;
+        if (!isPlainRecord(cards)) throw new Error('daily notes: cards bulk result must be an object');
         const next = { ...this._noteEntitiesByNoteId };
-        for (const [entityId, card] of Object.entries(payload)) {
-            next[entityId] = isPlainRecord(card) ? relatedEntityRows(card.related_entities) : [];
+        for (const id of ids) {
+            const card = cards[id];
+            if (isPlainRecord(card)) next[id] = recordRows(card.related_entities, 'related entity');
         }
         this._noteEntitiesByNoteId = next;
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        const cardsResult = this._cardsBulk.lastResult;
-        if (cardsResult !== null && cardsResult !== undefined && cardsResult !== this._lastCardsResult) {
-            if (!isPlainRecord(cardsResult)) {
-                throw new Error('daily notes: cards bulk result must be an object');
-            }
-            this._lastCardsResult = cardsResult;
-            this._onCardsBulkLoaded(cardsResult);
-        }
     }
 
     _hasAnalysisDraft(note: Record<string, unknown>) {
@@ -1056,14 +961,6 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         return typeof attrs.ai_analysis_applied_at === 'string'
             && attrs.ai_analysis_applied_at.length > 0
             && !this._hasAnalysisDraft(note);
-    }
-
-    _noteNeedsAi(note: Record<string, unknown>) {
-        const attrs = noteAttributes(note);
-        if (attrs === null) return true;
-        if (attrs.ai_analysis_applied_at) return false;
-        if (isPlainRecord(attrs.ai_analysis_draft)) return false;
-        return true;
     }
 
     _isAnalyzingNote(note: Record<string, unknown>) {
@@ -1088,13 +985,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
     }
 
     _loadedNotes(): readonly Record<string, unknown>[] {
-        return noteRows(this._notes.items);
-    }
-
-    _filteredNotes(): readonly Record<string, unknown>[] {
-        const q = this._query.trim();
-        if (q.length === 0 || (this._isMobile && q.length < 2)) return this._loadedNotes();
-        return this._searchResults;
+        return recordRows(this._notes.items);
     }
 
     _summaryResult(): Record<string, unknown> | null {
@@ -1192,12 +1083,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         if (!ctrl || ctrl.items === undefined || !Array.isArray(ctrl.items)) {
             return [];
         }
-        const rows: Record<string, unknown>[] = [];
-        for (const item of ctrl.items) {
-            if (!isPlainRecord(item)) throw new Error('daily notes: entity type must be an object');
-            rows.push(item);
-        }
-        return rows;
+        return recordRows(ctrl.items, 'entity type');
     }
 
     _loadEntityTypesCatalog() {
@@ -1226,29 +1112,25 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             && attrs.ai_analysis_last_error.trim().length > 0;
     }
 
-    _notePreview(note: Record<string, unknown>) {
+    _notePreview(note: Record<string, unknown>): string {
+        const previous = this._previews.get(note);
+        if (previous !== undefined) return previous;
         const attrs = noteAttributes(note);
-        if (attrs !== null && typeof attrs.ai_summary === 'string' && attrs.ai_summary.trim().length > 0) {
-            return this._truncate(attrs.ai_summary, 260);
+        const draft = isPlainRecord(attrs?.ai_analysis_draft) ? attrs.ai_analysis_draft : null;
+        const draftNote = isPlainRecord(draft?.note) ? draft.note : null;
+        for (const raw of [note.description, attrs?.ai_summary, attrs?.ai_summary_snippet, draftNote?.description]) {
+            if (typeof raw !== 'string' || !raw.trim()) continue;
+            const source = stripOuterMarkdownCodeFence(raw).replace(SUMMARY_ENTITY_TOKEN_RE, '$1').trim();
+            // The journal only shows a few lines, even for imported documents.
+            const markup = markdownToHtml(source.slice(0, 1200)).replace(/<br\s*\/?>/gi, ' ');
+            const text = htmlToPlainText(markup).replace(/\s+/g, ' ').trim();
+            if (text && text !== note.name) {
+                const preview = this._truncate(text, 260);
+                this._previews.set(note, preview);
+                return preview;
+            }
         }
-        if (attrs !== null && typeof attrs.ai_summary_snippet === 'string' && attrs.ai_summary_snippet.trim().length > 0) {
-            return this._truncate(attrs.ai_summary_snippet, 260);
-        }
-        const draft = attrs !== null && isPlainRecord(attrs.ai_analysis_draft) ? attrs.ai_analysis_draft : null;
-        const draftNote = draft !== null && isPlainRecord(draft.note) ? draft.note : null;
-        if (draftNote !== null
-            && typeof draftNote.description === 'string'
-            && draftNote.description.trim().length > 0) {
-            return this._truncate(stripOuterMarkdownCodeFence(draftNote.description), 260);
-        }
-        const emptyLabel = this.t('note_content.no_description');
-        const descRaw = typeof note.description === 'string' && note.description.trim().length > 0
-            ? note.description
-            : null;
-        if (descRaw === null) {
-            return emptyLabel;
-        }
-        return this._truncate(stripOuterMarkdownCodeFence(descRaw), 220);
+        return '';
     }
 
     _truncate(text: unknown, maxLength: number): string {
@@ -1258,18 +1140,21 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
     }
 
     _renderNoteCardPreview(note: Record<string, unknown>) {
+        const text = this._notePreview(note);
+        const preview = text ? html`<p class="note-text">${text}</p>` : nothing;
         if (this._noteHasAnalysisError(note)) {
             const attrs = noteAttributes(note);
             const raw = attrs === null ? '' : attrs.ai_analysis_last_error;
             const detail = this._truncate(typeof raw === 'string' ? raw.trim() : '', 220);
             return html`
+                ${preview}
                 <div class="note-preview-error">
                     <span class="note-preview-error-title">${this.t('daily_notes_page.note_preview_analysis_failed_title')}</span>
                     <p class="note-preview-error-detail">${detail}</p>
                 </div>
             `;
         }
-        return html`<p class="note-text">${this._notePreview(note)}</p>`;
+        return preview;
     }
 
     _formatTime(dateString: unknown): string {
@@ -1281,6 +1166,10 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         if (!note || typeof note.entity_id !== 'string' || note.entity_id.length === 0) {
             throw new Error('NetworkleDailyNotesPage._openNote: note.entity_id required');
         }
+        const list = this.renderRoot.querySelector<HTMLElement>('.cards-scroll');
+        if (list) this._dailyNotesUi.setPosition({
+            scope: this._journalScope(), noteId: note.entity_id, scrollTop: list.scrollTop,
+        });
         this.navigate('note', { itemId: note.entity_id });
     }
 
@@ -1335,6 +1224,9 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         const tags = this._summaryEntities();
         const lookup = this._buildEntityLookupMap();
         const summaryText = this._summaryText();
+        const range = this._range();
+        const day = (date: string) => formatPlatformDate(date, this.platformLocale, { day: 'numeric', month: 'short' });
+        const period = this._isPeriod() ? `${day(range.from)} – ${day(range.to)}` : day(range.from);
         const busy = this._summaryBusy();
         return html`
             <div class="summary-header">
@@ -1355,9 +1247,11 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                     ></span>
                 </button>
             </div>
-            <div class="summary-meta">${this._summaryMetaLine()}</div>
-            <p class="summary-text">${this._renderSummaryText(summaryText)}</p>
-            <div class="summary-tags">
+            <div class="summary-meta">
+                ${this._query.trim() || this._activeTag() || this._isMobile ? html`${period} · ` : nothing}${this._summaryMetaLine()}
+            </div>
+            ${summaryText ? html`<p class="summary-text">${this._renderSummaryText(summaryText)}</p>` : nothing}
+            <div class="summary-tags" ?hidden=${tags.length === 0}>
                 ${tags.map((tag, i) => {
                     const tone = SUMMARY_CHIP_TONES[i % SUMMARY_CHIP_TONES.length];
                     const resolved = resolveSummaryChipEntity(tag, lookup);
@@ -1404,17 +1298,8 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             : this.t('daily_notes_page.analysis_stage_fallback');
         const draft = this._hasAnalysisDraft(note);
         const applied = this._hasAnalysisApplied(note);
-        const needsAi = this._noteNeedsAi(note);
         const analysisFailed = !isAnalyzing && this._noteHasAnalysisError(note);
-        const analyzeBtnModifier = analysisFailed
-            ? 'analysis-failed'
-            : draft
-                ? 'has-draft'
-                : applied
-                    ? 'has-applied'
-                    : needsAi
-                        ? 'needs-ai'
-                        : '';
+        const analyzeBtnModifier = analysisFailed ? 'analysis-failed' : draft ? 'has-draft' : applied ? 'has-applied' : '';
         const analyzeTitle = analysisFailed
             ? this.t('daily_notes_page.analysis_tooltip_after_error')
             : draft
@@ -1423,233 +1308,252 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                     ? this.t('daily_notes_page.analysis_view_applied')
                     : this.t('daily_notes_page.analysis_run');
         const authorId = typeof note.user_id === 'string' && note.user_id.length > 0 ? note.user_id : '';
-        const updated = typeof note.updated_at === 'string' && note.updated_at.length > 0 ? note.updated_at : note.created_at;
-        const time = typeof updated === 'string' && updated.length > 0 ? this._formatTime(updated) : '';
+        const time = this._formatTime(note.created_at);
+        const tags = this._noteTags(note);
+        const date = this._query.trim() ? this._dayLabel(this._noteDay(note)) : '';
         return html`
-            <article class="note-card" @click=${() => this._openNote(note)}>
-                <div class="note-tags">
-                    <span class="note-type-badge">
-                        <platform-icon name=${this._getNoteSubtypeIcon(note)} size="14"></platform-icon>
-                    </span>
-                    ${related.map((entity, i) => html`
-                        <button
-                            class="note-tag ${ENTITY_TAG_TONES[i % ENTITY_TAG_TONES.length]}"
-                            type="button"
-                            @click=${(e: Event) => this._openEntity(entity, e)}
-                        >
-                            <platform-icon name=${this._getEntityTagIcon(entity)} size="12"></platform-icon>
-                            ${typeof entity.name === 'string' && entity.name.length > 0 ? entity.name : 'Entity'}
-                        </button>
-                    `)}
+            <article class="note-card">
+                <div class="published-at">
+                    <platform-icon name=${this._getNoteSubtypeIcon(note)} size="16"></platform-icon>
+                    ${date || time}
                 </div>
-                ${typeof note.score === 'number' ? html`
-                    <div class="card-score">
-                        <div class="score-bar" style="width: ${Math.round(note.score * 100)}%"></div>
-                        <span class="score-label">${(note.score * 100).toFixed(0)}%</span>
-                        <span class="match-type-badge">${this._searchMode}</span>
-                    </div>
-                ` : ''}
-                <h3 class="note-title">${note.name}</h3>
-                ${this._renderNoteCardPreview(note)}
-                ${isAnalyzing ? html`
-                    <div class="note-analysis-progress">
-                        <div class="note-analysis-progress-head">
-                            <span class="note-analysis-progress-stage">${progressStage}</span>
-                            <span class="note-analysis-progress-pct">${progressPct}%</span>
+                <div class="note-copy">
+                    ${typeof note.score === 'number' ? html`
+                        <span class="match-score">${this.t(`entities.search_modes.${this._searchMode}`)} · ${Math.round(note.score * 100)}%</span>
+                    ` : nothing}
+                    <h3 class="note-title">
+                        <button class="note-open" data-note-id=${noteId} type="button" @click=${() => this._openNote(note)}>${note.name}</button>
+                    </h3>
+                    ${this._renderNoteCardPreview(note)}
+                    ${isAnalyzing ? html`
+                        <div class="note-analysis-progress">
+                            <div class="note-analysis-progress-head">
+                                <span class="note-analysis-progress-stage">${progressStage}</span>
+                                <span class="note-analysis-progress-pct">${progressPct}%</span>
+                            </div>
+                            ${renderProgress(progressStage, progressPct)}
                         </div>
-                        ${renderProgress(progressStage, progressPct)}
-                    </div>
-                ` : ''}
-                <div class="note-footer">
-                    ${authorId.length > 0
-                        ? html`<platform-user-chip user-id=${authorId} size="sm" @click=${(e: Event) => e.stopPropagation()}></platform-user-chip>`
-                        : html`<span></span>`}
-                    <div class="note-footer-right">
-                        <span class="published-at">${time}</span>
-                        <button
-                            class="analyze-btn ${isAnalyzing ? 'analyzing' : ''} ${analyzeBtnModifier}"
-                            type="button"
-                            ?disabled=${isAnalyzing}
-                            @click=${(e: Event) => { e.stopPropagation(); this._onAnalyzeNote(note); }}
-                            title=${analyzeTitle}
-                        >
-                            <platform-icon name="ai" size="14" ?colored=${!analysisFailed}></platform-icon>
-                        </button>
-                    </div>
+                    ` : nothing}
+                    ${authorId || tags.length || related.length ? html`
+                        <div class="note-links">
+                            ${authorId ? html`<platform-user-chip user-id=${authorId} size="sm"></platform-user-chip>` : nothing}
+                            ${tags.map(tag => html`
+                                <button type="button" class="note-tag" aria-pressed=${String(this._activeTag() === tag)}
+                                    @click=${() => this._setTag(tag)}>#${tag}</button>
+                            `)}
+                            ${related.map(entity => html`
+                                <button class="note-tag entity-link" type="button" @click=${() => this._openEntity(entity)}>
+                                    <platform-icon name=${this._getEntityTagIcon(entity)} size="14"></platform-icon>
+                                    ${entity.name}
+                                </button>
+                            `)}
+                        </div>
+                    ` : nothing}
                 </div>
+                <button class="analyze-btn ${analyzeBtnModifier}" type="button"
+                    ?disabled=${isAnalyzing} @click=${() => this._onAnalyzeNote(note)}
+                    aria-label=${analyzeTitle} title=${analyzeTitle}>
+                    ${isAnalyzing ? html`<platform-spinner size="18"></platform-spinner>`
+                        : html`<platform-icon name="ai" size="18" ?colored=${!analysisFailed}></platform-icon>`}
+                </button>
             </article>
         `;
     }
 
-    _renderSearchBoxInner(includeSearchModeToggle = true) {
+    _noteTags(note: Record<string, unknown>): string[] {
+        return Array.isArray(note.tags)
+            ? [...new Set(note.tags.filter((tag): tag is string => typeof tag === 'string' && tag.length > 0))]
+            : [];
+    }
+
+    _renderTagIndex(notes: readonly Record<string, unknown>[]) {
+        if (this._isMobile || this._activeTag() || notes.length < 2) return nothing;
+        const counts = new Map<string, number>();
+        for (const note of notes) {
+            for (const tag of this._noteTags(note)) {
+                const count = counts.get(tag);
+                counts.set(tag, count === undefined ? 1 : count + 1);
+            }
+        }
+        if (!counts.size) return nothing;
+        const entries = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], this.platformLocale));
         return html`
-            <platform-modal-search-field class="search-box" layout="fill"
-                .placeholder=${this.t('search.placeholder')} .value=${this._query}
-                @change=${this._onSearchInput}
-            >
-            ${includeSearchModeToggle && this._query.trim().length > 0 ? html`
-                <div slot="suffix" class="search-mode-toggle">
-                    ${SEARCH_MODES.map((mode) => html`
-                        <button
-                            type="button"
-                            class="search-mode-btn ${this._searchMode === mode ? 'active' : ''}"
-                            @click=${(e: Event) => { e.preventDefault(); this._onSearchModeChange(mode); }}
-                        >${this.t(`entities.search_modes.${mode}`)}</button>
-                    `)}
-                </div>
-            ` : ''}
-            </platform-modal-search-field>
+            <section class="tag-index">
+                <h3>${this.t('daily_notes_page.visible_tags')}</h3>
+                ${entries.map(([tag, count]) => html`
+                    <button class="note-tag" type="button" @click=${() => this._setTag(tag)}>
+                        <span>#${tag}</span><span>${count}</span>
+                    </button>
+                `)}
+            </section>
         `;
     }
 
-    async _openMobileDateRange() {
-        await this.updateComplete;
-        const el = this.renderRoot.querySelector('platform-date-picker.networkle-mobile-date-picker-anchor');
-        if (!el) {
-            throw new Error('Mobile date picker is not mounted');
-        }
-        const requestOpen = Reflect.get(el, 'requestOpen');
-        if (typeof requestOpen !== 'function') {
-            throw new Error('Mobile date picker cannot open');
-        }
-        requestOpen.call(el);
+    _noteDay(note: Record<string, unknown>): string {
+        if (isCalendarDay(note.note_date)) return note.note_date;
+        if (typeof note.created_at === 'string') return normalizeIsoDateForField(note.created_at);
+        return '';
     }
 
-    _openMobileHeaderSearch() {
-        this._mobileHeaderSearch = true;
+    _dayLabel(day: string): string {
+        if (!day) return this.t('daily_notes_page.undated');
+        const today = calendarToday();
+        if (day === today.toString()) return this.t('daily_notes_page.today');
+        if (day === today.subtract({ days: 1 }).toString()) return this.t('daily_notes_page.yesterday');
+        return formatPlatformDate(day, this.platformLocale, {
+            weekday: 'short', day: 'numeric', month: 'long', year: 'numeric',
+        });
     }
 
-    _closeMobileHeaderSearch() {
-        this._setSearchQuery('');
-        this._mobileHeaderSearch = false;
+    _renderJournal(notes: readonly Record<string, unknown>[]) {
+        // Keep server relevance order across days for text and semantic searches.
+        if (this._query.trim()) return notes.map(note => this._renderNoteCard(note));
+        const days = new Map<string, Record<string, unknown>[]>();
+        for (const note of notes) {
+            const day = this._noteDay(note);
+            const group = days.get(day);
+            if (group) group.push(note);
+            else days.set(day, [note]);
+        }
+        const today = calendarToday();
+        const relative = new Set([today.toString(), today.subtract({ days: 1 }).toString()]);
+        return [...days.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([day, group]) => html`
+            <section class="journal-day">
+                <h2 class="day-heading">
+                    ${this._dayLabel(day)}<span class="day-count">${group.length}</span>
+                    ${relative.has(day) ? html`
+                        <time class="day-date" datetime=${day}>
+                            ${formatPlatformDate(day, this.platformLocale, { day: 'numeric', month: 'long' })}
+                        </time>
+                    ` : nothing}
+                </h2>
+                ${group.map(note => this._renderNoteCard(note))}
+            </section>
+        `);
+    }
+
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (this._checkedDraft === this._draftKey.value) return;
+        this._checkedDraft = this._draftKey.value;
+        const draft = readNoteDraft(this._checkedDraft);
+        this._hasDraft = draft !== null && draft !== 'unavailable';
     }
 
     _renderPageHeader() {
-        const mobile = this._isMobile;
-        const searching = mobile && this._mobileHeaderSearch;
-        const create = this._creatingNote ? this.t('daily_notes_page.add_note_creating') : this.t('daily_notes_page.add_note');
-        const datePicker = html`
-            <platform-date-picker
-                slot=${mobile ? nothing : 'actions'}
-                class=${mobile ? 'networkle-mobile-date-picker-anchor' : 'date-input'}
-                selection="range"
-                .value=${{ start: this._range().from, end: this._range().to }}
-                @change=${this._onDateRangeChange}
-            ></platform-date-picker>
-        `;
+        const create = this._creatingNote ? this.t('daily_notes_page.add_note_creating')
+            : this._hasDraft ? this.t('daily_notes_page.resume') : this.t('daily_notes_page.add_note');
         return html`
-            <page-header full-bleed title=${this.t('daily_notes_page.section_title')}
-                .mobileToolbarMode=${searching ? 'search' : 'title'}>
-                <div slot=${mobile ? 'toolbar-search' : 'tools'} class="header-search">
-                    ${mobile ? html`
-                        <button type="button" class="mobile-header-icon-btn"
-                            @click=${this._closeMobileHeaderSearch} title=${this.t('daily_notes_page.mobile_header_close_search')}>
-                            <platform-icon name="close" size="16"></platform-icon>
-                        </button>
-                    ` : nothing}
-                    ${this._renderSearchBoxInner(!mobile)}
-                </div>
-                ${searching ? nothing : html`
-                    <platform-button slot="actions" class="cta-btn" density="compact" ?icon-only=${mobile}
-                        aria-label=${create} ?loading=${this._creatingNote} @click=${this._onCreateNote}>
-                        ${mobile ? html`<platform-icon name="plus" size="18"></platform-icon>` : create}
-                    </platform-button>
-                    ${mobile ? html`
-                        <button slot="actions" icon-only
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            @click=${this._openMobileHeaderSearch}
-                            title=${this.t('daily_notes_page.mobile_header_search')}
-                        >
-                            <platform-icon name="search" size="18"></platform-icon>
-                        </button>
-                        <button slot="actions" icon-only
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            @click=${this._openMobileDateRange}
-                            title=${this.t('daily_notes_page.mobile_header_date_range')}
-                        >
-                            <platform-icon name="calendar" size="18"></platform-icon>
-                        </button>
-                        <button slot="actions" icon-only
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            @click=${openNetworkleLaraAssistant}
-                            title=${this.t('lara.assistant')}
-                            aria-label=${this.t('lara.assistant')}
-                        >
-                            <platform-icon name="sparkle" size="18"></platform-icon>
-                        </button>
-                        <button slot="actions" icon-only
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            @click=${() => { this._summaryOpen = true; }}
-                            title=${this.t('daily_notes_page.summary_fab_open')}
-                        >
-                            <platform-icon name="refresh" size="18"></platform-icon>
-                        </button>
-                    ` : html`
-                        <div slot="actions" class="toolbar-voice" title=${this.t('daily_notes_page.voice_tooltip')}>
-                            <platform-voice-dictation @transcribed=${this._onVoiceTranscribed}></platform-voice-dictation>
-                        </div>
-                        <platform-button slot="actions" variant="ghost" icon-only density="compact"
-                            aria-label=${this.t('sidebar.nav.settings')} @click=${() => this.navigate('settings')}>
+            <page-header full-bleed title=${this.t('daily_notes_page.section_title')}>
+                <div slot="actions" class="journal-actions">
+                    ${this._isMobile ? nothing : html`
+                        <platform-button variant="ghost" icon-only aria-label=${this.t('sidebar.nav.settings')}
+                            @click=${() => this.navigate('settings')}>
                             <platform-icon name="settings" size="18"></platform-icon>
                         </platform-button>
                     `}
-                `}
-                ${mobile ? nothing : datePicker}
+                    <platform-button variant="ghost" ?icon-only=${this._isMobile}
+                        aria-label=${this.t('lara.assistant')} @click=${openNetworkleLaraAssistant}>
+                        <platform-icon name="sparkle" size="18"></platform-icon>
+                        ${this._isMobile ? nothing : this.t('lara.assistant')}
+                    </platform-button>
+                    <div class="toolbar-voice" title=${this.t('daily_notes_page.voice_tooltip')}>
+                        <platform-voice-dictation @transcribed=${this._onVoiceTranscribed}></platform-voice-dictation>
+                    </div>
+                    <platform-button class="cta-btn" ?icon-only=${this._isMobile}
+                        aria-label=${create} aria-keyshortcuts="Control+Enter Meta+Enter" title=${`${create} · Ctrl / ⌘ + Enter`} ?loading=${this._creatingNote} @click=${this._onCreateNote}>
+                        <platform-icon name=${this._hasDraft ? 'edit' : 'plus'} size="18"></platform-icon>
+                        ${this._isMobile ? nothing : create}
+                    </platform-button>
+                </div>
             </page-header>
-            ${mobile ? datePicker : nothing}
+        `;
+    }
+
+    _renderFilters() {
+        const tag = this._activeTag();
+        const searching = Boolean(this._query.trim());
+        return html`
+            <platform-filter-bar class="journal-filters" .activeCount=${Number(searching && this._searchMode !== 'hybrid')}>
+                <platform-modal-search-field slot="search" class="search-box" layout="fill" aria-keyshortcuts="/"
+                    .placeholder=${this.t('daily_notes_page.search_all')} .value=${this._query}
+                    @change=${this._onSearchInput}
+                ></platform-modal-search-field>
+                ${searching ? html`
+                    <platform-segmented-control density="dense" ?full-width=${this._isMobile}
+                        aria-label=${this.t('entity_filters.search_label')} .value=${this._searchMode}
+                        .items=${SEARCH_MODES.map(value => ({ value, label: this.t(`entities.search_modes.${value}`) }))}
+                        @change=${(event: CustomEvent<{ value: string }>) => this._onSearchModeChange(event.detail.value)}
+                    ></platform-segmented-control>
+                ` : html`
+                    <platform-date-picker class="date-input" selection="range" value-format="iso" compact
+                        aria-label=${this.t('daily_notes_page.mobile_header_date_range')}
+                        .value=${{ start: this._range().from, end: this._range().to }}
+                        @change=${this._onDateRangeChange}
+                    ></platform-date-picker>
+                `}
+            </platform-filter-bar>
+            ${tag ? html`
+                <div class="active-tag">
+                    <platform-button variant="secondary" @click=${() => this._setTag(tag)}
+                        aria-label=${this.t('daily_notes_page.clear_tag', { tag })}>
+                        #${tag}<platform-icon name="close" size="16"></platform-icon>
+                    </platform-button>
+                </div>
+            ` : nothing}
         `;
     }
 
     override render(): TemplateResult {
-        const filteredNotes = this._filteredNotes();
-        const loading = this._notes.loading || this._searchLoading;
+        const notes = this._latestRangeBootstrapped && !this._notes.loading ? this._loadedNotes() : [];
+        const loading = this._latestRangeBootstrapped ? this._notes.loading : this._latestRange.busy;
+        const searching = Boolean(this._query.trim());
+        const error = this._latestRangeBootstrapped ? this._notes.error : this._latestRange.error;
         return html`
             ${this._renderPageHeader()}
             <div class="layout">
-                <section class="main-column">
-                    <div class="cards-scroll">
-                        ${loading && filteredNotes.length === 0 ? html`
+                <section class="main-column" @keydown=${this._moveInJournal}>
+                    ${this._renderFilters()}
+                    <div class="cards-scroll" aria-busy=${String(loading)}>
+                        ${error ? html`
+                            <platform-empty-state icon="warning" title=${this.t('toast.notes_list.failed')} hint=${error}>
+                                <platform-button @click=${() => this._latestRangeBootstrapped
+                                    ? this._reloadNotes() : this._bootstrapLatestNotesRange()}>
+                                    ${this.t('daily_notes_page.retry')}
+                                </platform-button>
+                            </platform-empty-state>
+                        ` : loading ? html`
                             <platform-empty-state loading></platform-empty-state>
-                        ` : filteredNotes.length === 0 ? html`
-                            <platform-empty-state
-                                icon="book-open"
-                                title=${this._query.trim().length > 0
-                                    ? this.t('daily_notes_page.empty_search')
-                                    : this.t('daily_notes_page.empty_period')}
-                                hint=${this._query.trim().length > 0
-                                    ? this.t('daily_notes_page.empty_search_hints')
-                                    : this.t('daily_notes_page.empty_period_hints')}
-                            >
-                                ${this._query.trim() ? nothing : html`
-                                    <platform-button variant="primary" ?loading=${this._creatingNote} @click=${this._onCreateNote}>
+                        ` : !notes.length ? html`
+                            <platform-empty-state icon="book-open"
+                                title=${searching || this._activeTag()
+                                    ? this.t('daily_notes_page.empty_search') : this.t('daily_notes_page.empty_period')}
+                                hint=${searching || this._activeTag()
+                                    ? this.t('daily_notes_page.empty_search_hints') : this.t('daily_notes_page.empty_period_hints')}>
+                                ${searching || this._activeTag() || this._hasDraft ? nothing : html`
+                                    <platform-button ?loading=${this._creatingNote} @click=${this._onCreateNote}>
                                         <platform-icon name="plus" size="16"></platform-icon>
                                         ${this.t('daily_notes_page.add_note')}
                                     </platform-button>
                                 `}
                             </platform-empty-state>
-                        ` : html`
-                            <div class="cards-grid">
-                                ${filteredNotes.map((note) => this._renderNoteCard(note))}
+                        ` : this._renderJournal(notes)}
+                        ${this._notes.hasMore && !error ? html`
+                            <div class="load-more">
+                                <platform-button variant="secondary" ?loading=${this._notes.loadingMore}
+                                    ?disabled=${loading} @click=${() => this._notes.loadMore()}>
+                                    ${this.t('daily_notes_page.more')}
+                                </platform-button>
                             </div>
-                        `}
+                        ` : nothing}
                     </div>
                 </section>
-                <aside class="summary-panel">
-                    ${this._renderSummary()}
-                </aside>
+                <details class="context-rail" ?open=${!this._isMobile}>
+                    <summary><platform-icon name="sparkle" size="18"></platform-icon>${this._summaryPanelTitle()}</summary>
+                    ${this._latestRangeBootstrapped ? html`<aside class="summary-panel">${this._renderSummary()}</aside>` : nothing}
+                    ${error || loading ? nothing : this._renderTagIndex(notes)}
+                </details>
             </div>
-
-            ${this._isMobile && this._summaryOpen ? html`
-                <div class="summary-overlay" @click=${(e: Event) => { if (e.target === e.currentTarget) this._summaryOpen = false; }}>
-                    <aside class="summary-panel">
-                        ${this._renderSummary()}
-                    </aside>
-                </div>
-            ` : ''}
         `;
     }
 }

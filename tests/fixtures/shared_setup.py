@@ -29,12 +29,16 @@ def exclusive_slot(
 class SharedFixture(StrEnum):
     """Fixture name → receipt shared by pytest workers and the controller."""
 
+    initialize_company_flows = "flow-catalog-mcp"
+    system_flows = "system-flows"
+    company_flows = "company-flows"
     flow_tool_authz_context = "flow-tool-authz"
     cross_language_tools = "cross-language-tools"
     editor_templates = "editor-templates"
     usd_rub_rate = "usd-rub"
     sdk_documentation = "sdk-documentation"
     corpus_reader = "corpus-reader"
+    public_http_image_urls_reachable = "file-writer-public-images"
     sdk_manifest = "sdk-manifest"
     discover_live_catalog = "provider-catalog"
     artificial_analysis = "artificial-analysis"
@@ -87,6 +91,7 @@ class SharedFixture(StrEnum):
 
 
 type CatalogStep = Literal[
+    SharedFixture.system_flows, SharedFixture.company_flows,
     SharedFixture.corpus_reader, SharedFixture.mail_personal_health, SharedFixture.synced_live_catalog,
     SharedFixture.cross_language_tools, SharedFixture.artificial_analysis, SharedFixture.discover_live_catalog,
     SharedFixture.editor_templates, SharedFixture.sdk_documentation, SharedFixture.tool_sources, SharedFixture.sdk_manifest,

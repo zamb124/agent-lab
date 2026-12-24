@@ -130,6 +130,7 @@ async def test_catalog_preserves_empty_results_and_http_errors(status: int, groq
 
 
 @pytest.mark.parametrize("status", [200, 500])
+@pytest.mark.catalog_writer
 async def test_failed_catalog_sync_preserves_existing_records(
     di: FlowsDi, unique_id: str, status: int, groq_catalog: BaseSettings,
 ) -> None:
@@ -214,7 +215,7 @@ def test_only_advertised_image_capabilities(
 @pytest.mark.parametrize("price", ["0.0000001", "1e-400", None, {"tier": 1}, True, "unknown"])
 def test_paid_image_output_never_free(price: JsonValue) -> None:
     item: JsonObject = {"pricing": {"prompt": "0", "completion": "0", "image_output": price}}
-    assert BaseModelCatalogAdapter._record_is_free(item, "openrouter", "vendor/model:free") is False
+    assert BaseModelCatalogAdapter._pricing_is_free(item) is False
 
 
 def test_merge_preserves_paid_evidence_and_clears_free_reason() -> None:
@@ -262,7 +263,8 @@ async def test_discovery_only_lists_invocable_models(
     with emulator_server.serve(supplier) as url:
         catalog_router.llm.openrouter = OpenRouterProviderConfig(api_key="sk-test", base_url=url, models_url=f"{url}/models")
         service = _catalog_service(di, catalog_router)
-        assert sorted(await service.fetch_models_by_provider("openrouter")) == ["draw", "edit"]
+        discovered = await service.discover_model_records_by_provider("openrouter")
+        assert sorted(row.model_id for row in discovered) == ["draw", "edit"]
         full = await service.fetch_model_records_by_provider("openrouter")
         assert sorted(row.model_id for row in full) == ["batch", "draw", "edit", "unknown"]
 

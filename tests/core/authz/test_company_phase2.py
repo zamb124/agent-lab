@@ -109,6 +109,7 @@ async def test_set_and_remove_company_membership_dual_write(
     assert user_id not in after_company.members
     after_user = await User.get(user_id)
     assert after_user is not None
+    assert after_user.status == user.status
     assert company_id not in after_user.companies
     assert (
         await authz_service.check(

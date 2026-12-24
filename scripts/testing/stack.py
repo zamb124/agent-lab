@@ -185,7 +185,7 @@ def bootstrap_test_environment() -> None:
     """Probe-токены подписываются в родительском процессе test_stack — env как у дочерних сервисов."""
     from core.config.base import BaseSettings, set_settings
 
-    configure_test_process()
+    configure_test_process(coordinator=True)
     set_settings(BaseSettings())
 
 
@@ -529,18 +529,33 @@ EXTERNAL_READINESS: tuple[ExternalReadiness, ...] = (
 )
 
 
-def _build_process_env(service_env: dict[str, str], *, service: str = "") -> dict[str, str]:
+def build_process_env(service_env: dict[str, str], *, service: str = "") -> dict[str, str]:
     process_env: dict[str, str] = {
         **os.environ,
         **COMMON_TEST_ENV,
         **load_openfga_test_env_overlay(),
         **service_env,
     }
+    live_catalog = process_env.pop("TEST_LIVE_CATALOG", None) == "1" and service == "frontend"
+    # Browser, external crawl jobs and live Router Control read the deployment
+    # pool from settings. Never copy proxy credentials into child environments.
+    if service in {"browser", WORKERS["search"].service} or live_catalog:
+        key = "PROXY__ENABLED"
+        if key not in service_env and key not in os.environ:
+            _ = process_env.pop(key, None)
+        elif key not in service_env:
+            process_env[key] = os.environ[key]
     if process_env.pop("TEST_ROUTER_CONSOLE", "1") == "1" and service == "frontend":
         from scripts.testing.router_console import PROVIDER_ENDPOINT, console_routes
 
+        # Control and the catalog share the same two loopback targets even in a mixed test run.
+        targets = console_routes(os.getpid())
+        for target in targets:
+            if target.endpoint != PROVIDER_ENDPOINT:
+                raise ValueError("Console fixture requires the local provider")
+            process_env[f"PROXY__ROUTER__PROVIDERS__{target.provider.upper()}"] = target.egress
         process_env["ROUTER_CONTROL__ROUTES"] = json.dumps([
-            target.model_dump(mode="json", exclude_none=True) for target in console_routes(os.getpid())
+            target.model_dump(mode="json", exclude_none=True) for target in targets
         ])
         process_env["LLM__OPENAI__BASE_URL"] = PROVIDER_ENDPOINT
         process_env["LLM__OPENAI__API_KEY"] = "provider-key"
@@ -548,7 +563,7 @@ def _build_process_env(service_env: dict[str, str], *, service: str = "") -> dic
         process_env["LLM__OPENAI__MODELS_URL"] = PROVIDER_ENDPOINT + "/models"
     # Router Control runs inside Frontend. For live catalog checks use its normal
     # configuration precedence, without copying provider secrets into test settings.
-    if process_env.pop("TEST_LIVE_CATALOG", None) == "1" and service == "frontend":
+    if live_catalog:
         if process_env.get("TEST_LIVE_SCOPE"):
             process_env["ROUTER_CONTROL__FLOW_POOLS"] = crawl_pool_grants()
         key = "LLM__OPENROUTER__API_KEY"
@@ -795,7 +810,8 @@ class TaskiqTrace:
     """The sampler owns the counters until record_taskiq has joined its thread."""
 
     phase: str = "functional"
-    flows: TaskiqGroup | None = None
+    # Publish one snapshot to the console thread so queue depth and age agree.
+    flows: tuple[TaskiqGroup | None, int] = (None, 0)
     exited: dict[int, str] = field(default_factory=dict)
     functional_loss: bool = False
     peaks: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
@@ -803,15 +819,16 @@ class TaskiqTrace:
     def observe(
         self, phase: str, stream: str, group: TaskiqGroup | None, pending: list[PendingDelivery] | None = None,
     ) -> None:
+        idle_ms = max((item["idle_ms"] for item in pending or ()), default=0)
         if stream == "flows_worker":
-            self.flows = group
+            self.flows = group, idle_ms
         counters = self.peaks.setdefault(phase, {}).setdefault(
             stream, {"samples": 0, "unknown": 0, "max_lag": 0, "max_pending": 0, "backlogged_samples": 0},
         )
         counters["samples"] += 1
         if pending:
+            counters["max_sampled_idle_ms"] = max(counters.get("max_sampled_idle_ms", 0), idle_ms)
             for item in pending:
-                counters["max_sampled_idle_ms"] = max(counters.get("max_sampled_idle_ms", 0), item["idle_ms"])
                 counters["max_sampled_deliveries"] = max(counters.get("max_sampled_deliveries", 0), item["deliveries"])
         if group is not None:
             counters["max_pending"] = max(counters["max_pending"], group.pending)
@@ -936,7 +953,7 @@ def _spawn(
     log_path, err_path = _log_paths(name)
     with log_path.open("wb") as stdout, err_path.open("wb") as stderr:
         process = subprocess.Popen(
-            command, stdout=stdout, stderr=stderr, env=_build_process_env(env, service=name), start_new_session=True,
+            command, stdout=stdout, stderr=stderr, env=build_process_env(env, service=name), start_new_session=True,
         )
     return process, StackProcess(name, kind, process.pid, port, stream_name, str(log_path), str(err_path))
 
@@ -1236,7 +1253,7 @@ def _seed(phase: str, cancel: threading.Event | None = None) -> str | None:
     with stack_stage(f"seed-{phase}"):
         with subprocess.Popen(
             [sys.executable, "-m", "scripts.testing.service_seed", phase],
-            env=_build_process_env({}),
+            env=build_process_env({}),
         ) as child:
             deadline = time.monotonic() + 600
             try:

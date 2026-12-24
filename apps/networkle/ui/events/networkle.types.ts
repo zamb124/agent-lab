@@ -69,8 +69,15 @@ export interface NetworkleDateRange {
     to: string;
 }
 
+export interface JournalPosition {
+    scope: string;
+    noteId: string;
+    scrollTop: number;
+}
+
 export interface NetworkleDailyNotesUiSlice extends Record<string, unknown> {
     range: NetworkleDateRange;
+    position: JournalPosition | null;
 }
 
 

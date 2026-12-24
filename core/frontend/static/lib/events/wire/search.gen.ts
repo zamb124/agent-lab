@@ -9,7 +9,7 @@
  * Настройки провайдера для UI компании: ключ замаскирован, платформенный слой — флагами.
  */
 export interface CompanySearchProviderView {
-    "provider_id": "tinyfish" | "linkup" | "serper" | "tavily";
+    "provider_id": ExternalSearchProvider;
     "enabled": boolean;
     "credential_source": "platform" | "company";
     "configured": boolean;
@@ -30,7 +30,7 @@ export interface CompanySearchProviderView {
  * CompanySearchProvidersResponse
  */
 export interface CompanySearchProvidersResponse {
-    "provider_order": ("tinyfish" | "linkup" | "serper" | "tavily")[];
+    "provider_order": ExternalSearchProvider[];
     "providers": CompanySearchProviderView[];
     [key: string]: unknown;
 }
@@ -470,6 +470,8 @@ export type EmptyPayload = {
     [key: string]: unknown;
 };
 
+export type ExternalSearchProvider = "tinyfish" | "linkup" | "serper" | "tavily";
+
 /**
  * IndexPagePayload
  */
@@ -773,7 +775,7 @@ export interface SearchOkResult {
  * SearchProviderIdPayload
  */
 export interface SearchProviderIdPayload {
-    "provider_id": "tinyfish" | "linkup" | "serper" | "tavily";
+    "provider_id": ExternalSearchProvider;
     [key: string]: unknown;
 }
 
@@ -781,7 +783,7 @@ export interface SearchProviderIdPayload {
  * SearchProviderOrderPayload
  */
 export interface SearchProviderOrderPayload {
-    "provider_order": ("tinyfish" | "linkup" | "serper" | "tavily")[];
+    "provider_order": ExternalSearchProvider[];
     [key: string]: unknown;
 }
 
@@ -798,7 +800,7 @@ export interface SearchProviderUpdatePayload {
     "search_depth"?: string | null | undefined;
     "topic"?: string | null | undefined;
     "include_answer"?: boolean | null | undefined;
-    "provider_id": "tinyfish" | "linkup" | "serper" | "tavily";
+    "provider_id": ExternalSearchProvider;
     [key: string]: unknown;
 }
 

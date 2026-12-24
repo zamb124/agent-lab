@@ -15,13 +15,13 @@ from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
 from core.ai.requirements import AISelection
 from core.ai.resolver import resolve_ai_model
+from core.ai.runtime import require_llm_model
 from core.clients.llm.client import LLMClient
 from core.config import get_settings, set_settings
 from core.config.models import LLMConfig, OpenAIProviderConfig
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
-from core.text_transforms.service import TextTransformService
 from tests.fixtures.llm_runtime import make_test_llm_runtime, production_llm_env
 from tests.fixtures.messages import text_message
 from tests.fixtures.openai_emulator import OpenAIEmulator, sse_text
@@ -54,15 +54,19 @@ def _context():
         },
     )
     user = User(user_id="u1", name="User", active_company_id="c1")
-    set_context(Context(user=user, active_company=company, channel="test"))
+    _ = set_context(Context(user=user, active_company=company, channel="test"))
     try:
         yield
     finally:
         clear_context()
 
 
-def test_resolve_custom_llm_provider_ref_expands_transport(monkeypatch):
-    monkeypatch.setattr("core.ai.company_settings.resolver.decrypt_secret", lambda token: pytest.fail("Unexpected decryption"))
+def _reject_decryption(_token: str) -> str:
+    pytest.fail("Unexpected decryption")
+
+
+def test_resolve_custom_llm_provider_ref_expands_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("core.ai.company_settings.resolver.decrypt_secret", _reject_decryption)
 
     resolved = resolve_ai_model(
         AICapability.LLM_CHAT,
@@ -92,7 +96,7 @@ def test_resolve_linnex_llm_company_override_is_platform_virtual_provider():
         },
     )
     user = User(user_id="u2", name="User 2", active_company_id="c2")
-    set_context(Context(user=user, active_company=company, channel="test"))
+    _ = set_context(Context(user=user, active_company=company, channel="test"))
 
     resolved = resolve_ai_model(AICapability.LLM_CHAT, include_platform_default=False)
 
@@ -105,6 +109,12 @@ def test_resolve_linnex_llm_company_override_is_platform_virtual_provider():
 
 
 def test_resolve_linnex_llms_concrete_free_model_and_fallback_policy():
+    with pytest.raises(ValueError, match="specific verified model"):
+        _ = CompanyLLMOverride(
+            provider=LINNEX_LLM_PROVIDER, model="openrouter:qwen/qwen3-coder:free",
+            fallback_models=[LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL)],
+        )
+    backup = "openrouter:vendor/backup:free"
     company = Company(
         company_id="c2",
         name="Company 2",
@@ -114,14 +124,14 @@ def test_resolve_linnex_llms_concrete_free_model_and_fallback_policy():
                     provider=LINNEX_LLM_PROVIDER,
                     model="openrouter:qwen/qwen3-coder:free",
                     fallback_models=[
-                        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
+                        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=backup),
                     ],
                 )
             ).to_metadata_dict()
         },
     )
     user = User(user_id="u2", name="User 2", active_company_id="c2")
-    set_context(Context(user=user, active_company=company, channel="test"))
+    _ = set_context(Context(user=user, active_company=company, channel="test"))
 
     resolved = resolve_ai_model(AICapability.LLM_CHAT, include_platform_default=False)
 
@@ -129,7 +139,7 @@ def test_resolve_linnex_llms_concrete_free_model_and_fallback_policy():
     assert resolved.provider == LINNEX_LLM_PROVIDER
     assert resolved.model == "openrouter:qwen/qwen3-coder:free"
     assert resolved.fallback_models[0].provider == LINNEX_LLM_PROVIDER
-    assert resolved.fallback_models[0].model == LINNEX_LLM_FREE_MODEL
+    assert resolved.fallback_models[0].model == backup
 
 
 def test_resolve_llm_platform_default_is_linnex_auto():
@@ -155,7 +165,7 @@ def test_linnex_llm_company_override_supports_vision_capability():
         },
     )
     user = User(user_id="u3", name="User 3", active_company_id="c3")
-    set_context(Context(user=user, active_company=company, channel="test"))
+    _ = set_context(Context(user=user, active_company=company, channel="test"))
 
     resolved = resolve_ai_model(AICapability.LLM_VISION, include_platform_default=False)
 
@@ -175,11 +185,10 @@ def test_incomplete_selection_cannot_pick_a_company_model(provider: str) -> None
     assert AISelection.from_fields(None, None) is None
 
 
-def test_text_transform_resolves_explicit_custom_provider(monkeypatch):
-    monkeypatch.setattr("core.ai.company_settings.resolver.decrypt_secret", lambda token: pytest.fail("Unexpected decryption"))
-    service = TextTransformService(make_test_llm_runtime())
+def test_text_transform_resolves_explicit_custom_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("core.ai.company_settings.resolver.decrypt_secret", _reject_decryption)
 
-    resolved = service._resolve_company_llm_args(
+    resolved = require_llm_model(
         AICapability.LLM_SUMMARIZE,
         provider="custom:corp",
         model="summary-model",
@@ -197,9 +206,7 @@ def test_text_transform_resolves_explicit_custom_provider(monkeypatch):
 
 
 def test_text_transform_uses_linnex_default_without_company_override():
-    service = TextTransformService(make_test_llm_runtime())
-
-    resolved = service._resolve_company_llm_args(
+    resolved = require_llm_model(
         AICapability.LLM_SUMMARIZE,
         provider=None,
         model=None,
@@ -223,13 +230,12 @@ def test_explicit_transform_model_with_company_default() -> None:
         ).to_metadata_dict()},
     )
     user = User(user_id="reader", name="Reader", active_company_id="configured")
-    set_context(Context(user=user, active_company=company, channel="test"))
-    service = TextTransformService(make_test_llm_runtime())
-    explicit = service._resolve_company_llm_args(
+    _ = set_context(Context(user=user, active_company=company, channel="test"))
+    explicit = require_llm_model(
         AICapability.LLM_CHAT, provider=None, model="openai:comparison-model"
     )
     assert (explicit.provider, explicit.model) == ("openai", "comparison-model")
-    default = service._resolve_company_llm_args(AICapability.LLM_CHAT, provider=None, model=None)
+    default = require_llm_model(AICapability.LLM_CHAT, provider=None, model=None)
     assert default.provider == LINNEX_LLM_PROVIDER
 
 
@@ -243,15 +249,15 @@ def test_company_llm_requires_key_before_resolving_platform_credentials() -> Non
         base_url="https://customer.example.test/v1",
     )
     with pytest.raises(ValueError, match="payer does not match"):
-        runtime.client_from_ai_model(model)
+        _ = runtime.client_from_ai_model(model)
     with pytest.raises(ValueError, match="payer does not match"):
-        runtime.client_from_call_config(None, cost_origin="company")
+        _ = runtime.client_from_call_config(None, cost_origin="company")
 
 
 def test_company_llm_rejects_fallback_without_its_own_key() -> None:
     runtime = make_test_llm_runtime()
     with pytest.raises(ValueError, match="same payer"):
-        runtime.client_from_call_config(
+        _ = runtime.client_from_call_config(
             LLMCallConfig(provider="openrouter", model="primary").with_connection("a" * 64),
             cost_origin="company",
             fallback_models=[LLMCallConfig(provider="openrouter", model="secondary")],

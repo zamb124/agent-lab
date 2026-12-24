@@ -289,8 +289,14 @@ def all_services(
 
 
 @pytest_asyncio.fixture
-async def native_window_slot() -> AsyncIterator[None]:
+async def native_window_slot(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     """Reserve focus before the scenario deadline, including application restarts."""
+    from tests.scheduling import needs_native_window
+
+    if not needs_native_window(request.node):
+        yield
+        return
+
     from tests.ui.desktop.binaries import desktop_binary
 
     _ = await desktop_binary("linnex-agent-app")

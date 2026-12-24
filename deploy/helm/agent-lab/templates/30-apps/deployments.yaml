@@ -31,6 +31,7 @@ spec:
         app: {{ $app.serviceName }}
         app.kubernetes.io/component: application
       annotations:
+        {{- include "agentlab.confChecksum" $ | nindent 8 }}
         # Granian :9090/metrics — таргет job platform-granian в Prometheus.
         prometheus.io/scrape: "true"
         prometheus.io/port: "9090"
@@ -40,49 +41,6 @@ spec:
       initContainers:
         {{- include "agentlab.dbReadyAndMigrateInitContainers" $ | nindent 8 }}
       containers:
-        {{- if eq $name "browser" }}
-        - name: chromium-cdp
-          image: "{{ $app.chromium.image }}:{{ $app.chromium.tag }}"
-          imagePullPolicy: IfNotPresent
-          # runAsUser=0 + --no-zygote: chromium пишет /proc/<pid>/oom_score_adj.
-          securityContext:
-            runAsUser: 0
-            runAsGroup: 0
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          command:
-            - /headless-shell/headless-shell
-            - --no-zygote
-            - --disable-gpu
-            - --no-sandbox
-            - --disable-dev-shm-usage
-            - --disable-blink-features=AutomationControlled
-            - --exclude-switches=enable-automation
-            - --window-size=1920,1080
-            - --lang=en-US
-            # Снижение фоновой активности и памяти рендереров под нагрузкой.
-            - --disable-extensions
-            - --disable-background-networking
-            - --disable-component-update
-            - --disable-features=site-per-process,Translate,BackForwardCache
-            - --metrics-recording-only
-            - --mute-audio
-            - --js-flags=--max-old-space-size=512
-            # Chrome 136+ запрещает CDP на дефолтном user-data-dir.
-            - --user-data-dir=/tmp/chrome-data
-            # CDP слушает 127.0.0.1; browser-app ходит через shared netns pod'а.
-            - --remote-debugging-port=9222
-          volumeMounts:
-            - name: chromium-dshm
-              mountPath: /dev/shm
-          resources:
-            {{- toYaml $app.chromium.resources | nindent 12 }}
-          # Проб нет: CDP слушает только loopback (Chrome 136+ игнорирует
-          # remote-debugging-address), а kubelet ходит на IP пода; exec-пробе
-          # нечем выполняться — образ без wget/curl/nc. Падение sidecar'а
-          # рестартит kubelet, деградацию видит browser-app (browser.cdp.*).
-        {{- end }}
         - name: {{ $app.serviceName }}
           image: {{ include "agentlab.image" $ }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
@@ -114,11 +72,10 @@ spec:
             - name: SERVER__PORT
               value: {{ $app.port | quote }}
             {{- if eq $name "browser" }}
+            # Chromium accepts IP literals in the CDP Host header. Kubelet
+            # injects the ClusterIP for the dedicated private Service.
             - name: BROWSER__CDP_ENDPOINTS__CHROMIUM
-              value: "http://127.0.0.1:9222"
-            # На 3.14t PYTHONMALLOC=malloc — fatal "unknown allocator":
-            # free-threaded build держит только mimalloc, который сам
-            # отдаёт RSS через purge (глоба glibc-trim не нужна).
+              value: "http://$(CHROMIUM_CDP_SERVICE_HOST):9222"
             {{- end }}
             {{- if eq $name "shop" }}
             # M1 canary: jemalloc перехватывает native malloc() C-extensions
@@ -198,7 +155,7 @@ spec:
               command:
                 - /bin/sh
                 - -c
-                - curl -sf "http://127.0.0.1:9222/json/version" >/dev/null && curl -sf "http://127.0.0.1:${SERVER__PORT}/health" >/dev/null
+                - curl --noproxy "*" -sf "http://127.0.0.1:${SERVER__PORT}/browser/api/v1/health/cdp" >/dev/null
             failureThreshold: 40
             periodSeconds: 5
             timeoutSeconds: 5
@@ -214,12 +171,6 @@ spec:
             {{- toYaml $app.resources | nindent 12 }}
       volumes:
         {{- include "agentlab.confVolume" $ | nindent 8 }}
-        {{- if eq $name "browser" }}
-        - name: chromium-dshm
-          emptyDir:
-            medium: Memory
-            sizeLimit: 1Gi
-        {{- end }}
         {{- if eq $name "sandbox" }}
         - name: operator
           hostPath:

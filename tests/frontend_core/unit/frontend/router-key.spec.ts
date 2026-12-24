@@ -1,5 +1,17 @@
 import { expect, it } from 'vitest';
-import { limitInput, validDailyAmount } from '../../../../apps/frontend/ui/_helpers/router-key.js';
+import { limitInput, readRouterPolicy, validDailyAmount } from '../../../../apps/frontend/ui/_helpers/router-key.js';
+
+it('retains the approved chat publication and rejects grants for other models or methods', () => {
+    const policy: Parameters<typeof readRouterPolicy>[0] = {
+        project_id: 'support', billing_mode: 'byok', expires_at: '2027-01-01T00:00:00Z',
+        grants: { chat: ['chat/completions'], other: ['responses'] },
+    };
+    const id = 'a'.repeat(64);
+    expect(readRouterPolicy({ ...policy, publications: { chat: id } }).publications).toEqual({ chat: id });
+    for (const publications of [{}, { chat: 'unknown' }, { other: id }, { missing: id }, { constructor: id }]) {
+        expect(() => readRouterPolicy({ ...policy, publications })).toThrow(/publication/);
+    }
+});
 
 it.each([
     [20.5, '20.5'],

@@ -18,9 +18,9 @@ from apps.search.realtime.operations import (
 )
 from apps.search.services.company_search_schema import (
     CompanySearchProvidersResponse,
-    SearchProviderId,
 )
 from core.context import require_context
+from core.search.providers import ExternalSearchProvider
 from core.websocket import EmptyPayload
 
 router = APIRouter(prefix="/providers/company", tags=["search-providers"])
@@ -40,7 +40,7 @@ async def put_company_search_provider_order(
 
 @router.put("/{provider_id}", response_model=SearchOkResult)
 async def put_company_search_provider(
-    provider_id: SearchProviderId, body: SearchProviderUpdateRequest, di: Di
+    provider_id: ExternalSearchProvider, body: SearchProviderUpdateRequest, di: Di
 ) -> SearchOkResult:
     return await op_providers_update(
         SearchProviderUpdatePayload.model_validate({**body.model_dump(exclude_unset=True), "provider_id": provider_id}),
@@ -50,7 +50,7 @@ async def put_company_search_provider(
 
 
 @router.delete("/{provider_id}", response_model=SearchOkResult)
-async def delete_company_search_provider(provider_id: SearchProviderId, di: Di) -> SearchOkResult:
+async def delete_company_search_provider(provider_id: ExternalSearchProvider, di: Di) -> SearchOkResult:
     return await op_providers_reset(
         SearchProviderIdPayload(provider_id=provider_id), user=require_context().user, di=di
     )

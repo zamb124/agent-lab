@@ -105,6 +105,13 @@ jq -n \
   --arg grafanaAdminPassword "${GRAFANA_ADMIN_PASSWORD:-}" \
   --arg telegramAlertsBotToken "${TELEGRAM_ALERTS_BOT_TOKEN:-}" \
   --arg telegramAlertsChatId "${TELEGRAM_ALERTS_CHAT_ID:-}" \
+  --arg llmOpenrouterBillingApiKey "${LLM__OPENROUTER__BILLING_API_KEY:-}" \
+  --arg llmDeepinfraBillingApiKey "${LLM__DEEPINFRA__BILLING_API_KEY:-}" \
+  --arg llmRequestyBillingApiKey "${LLM__REQUESTY__BILLING_API_KEY:-}" \
+  --arg llmHuggingfaceBillingApiKey "${LLM__HUGGINGFACE__BILLING_API_KEY:-}" \
+  --arg llmCailaBillingAccountId "${LLM__CAILA__BILLING_ACCOUNT_ID:-}" \
+  --arg llmYandexBillingAccountId "${LLM__YANDEX__BILLING_ACCOUNT_ID:-}" \
+  --arg llmYandexBillingIamToken "${LLM__YANDEX__BILLING_IAM_TOKEN:-}" \
   --arg llmOpenrouterApiKey "${LLM__OPENROUTER__API_KEY:-${LLM_OPENROUTER_API_KEY:-}}" \
   --arg llmOpenrouterApiKeys "${LLM__OPENROUTER__API_KEYS:-}" \
   --arg llmBothubApiKey "${LLM__BOTHUB__API_KEY:-${LLM_BOTHUB_API_KEY:-}}" \
@@ -198,6 +205,13 @@ jq -n \
     grafanaAdminPassword: $grafanaAdminPassword,
     telegramAlertsBotToken: $telegramAlertsBotToken,
     telegramAlertsChatId: $telegramAlertsChatId,
+    llmOpenrouterBillingApiKey: $llmOpenrouterBillingApiKey,
+    llmDeepinfraBillingApiKey: $llmDeepinfraBillingApiKey,
+    llmRequestyBillingApiKey: $llmRequestyBillingApiKey,
+    llmHuggingfaceBillingApiKey: $llmHuggingfaceBillingApiKey,
+    llmCailaBillingAccountId: $llmCailaBillingAccountId,
+    llmYandexBillingAccountId: $llmYandexBillingAccountId,
+    llmYandexBillingIamToken: $llmYandexBillingIamToken,
     llmOpenrouterApiKey: $llmOpenrouterApiKey,
     llmOpenrouterApiKeys: $llmOpenrouterApiKeys,
     llmBothubApiKey: $llmBothubApiKey,

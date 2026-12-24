@@ -1,9 +1,10 @@
 import { html, nothing } from 'lit';
 import type { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { providerSettingsPath } from '@platform/lib/components/llm/model-choice.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
 import {
-    RouterMethodGroups, RouterMethodValues, type Money, type RouterDailyBudget, type RouterDailyLimit, type RouterKeyPolicy,
+    RouterMethodGroups, RouterMethodValues, type Money, type RouterChatProfile, type RouterDailyBudget, type RouterDailyLimit, type RouterKeyPolicy,
     type RouterImageParameter, type RouterMethod, type RouterProjectBudget, type RouterProjectCatalog, type RouterProjectMethod,
 } from '@platform/lib/events/wire/frontend.gen.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -11,20 +12,37 @@ import { requireUtcInstant } from '@platform/lib/utils/instant.js';
 
 export const MAX_ROUTER_MODELS = 256;
 const methods = new Set<string>(RouterMethodValues);
+const profileLabels = {
+    text_chat_v1: 'api_key_modal.fixed_version',
+    function_chat_v1: 'api_key_modal.function_version',
+    vision_chat_v1: 'api_key_modal.vision_version',
+} as const satisfies Record<RouterChatProfile, string>;
+
+function isChatProfile(value: unknown): value is RouterChatProfile {
+    return typeof value === 'string' && Object.hasOwn(profileLabels, value);
+}
 
 export function routerLimitWindow(host: PlatformElement, locale: string, project: RouterProjectBudget) {
     return host.t('router_limits.shared', { reset: formatPlatformDateTime(project.managed.resets_at, locale) });
 }
 
 /** Show the same server quote before and after opening a key draft. */
-export function routerOfferTerms(host: PlatformElement, locale: string, offer: RouterProjectMethod) {
-    const { maximum_token_rub, maximum_usd, project_check } = offer;
+export function routerOfferTerms(host: PlatformElement, locale: string, offer: RouterProjectMethod, linkProviders = false) {
+    const { maximum_token_rub, maximum_usd, project_check, publication } = offer;
     const amount = maximum_token_rub != null
         ? formatPlatformCurrencyRub(Number(maximum_token_rub), locale, { maximumFractionDigits: 12 })
         : maximum_usd != null
             ? formatPlatformNumber(Number(maximum_usd), locale, { maximumFractionDigits: 12 }) + ' USD'
             : null;
     return html`
+        ${publication ? html`
+            <small data-publication>${host.t(profileLabels[publication.profile], { version: publication.version })}</small>
+            <small>${host.t('api_key_modal.provider_priority')}</small>
+            ${publication.providers.map((id, rank) => html`<small data-recipient>
+                <span>${rank + 1}.</span>
+                ${linkProviders ? html`<a href=${providerSettingsPath('llm_chat', id)}>${id}</a>` : id}
+            </small>`)}
+        ` : nothing}
         ${amount ? html`<small data-hold>${host.t('api_key_modal.hold')} ${amount}</small>` : nothing}
         ${project_check !== 'within_limit' ? html`<small class="notice" data-check=${project_check}>
             ${host.t('api_key_modal.' + project_check)}
@@ -106,7 +124,7 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
                     || (!byok && project_check === 'project_byok_quota_exceeded')) {
                     throw new TypeError('Inconsistent Router project check');
                 }
-                const { method, provider, provider_label, image_parameters } = item;
+                const { method, provider, provider_label, image_parameters, publication } = item;
                 if (typeof provider_label !== 'string' || !provider_label.trim() || [...provider_label].length > 255) {
                     throw new TypeError('Invalid Router provider name');
                 }
@@ -119,6 +137,22 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
                     offer_id: item.offer_id, method, provider, byok_task: task ?? null, provider_label,
                     context_length: size ?? null, project_check, maximum_token_rub, maximum_usd,
                 };
+                if (publication != null) {
+                    if (!isPlainRecord(publication) || method !== 'chat/completions' || raw.length !== 1
+                        || typeof publication.publication_id !== 'string' || !/^[0-9a-f]{64}$/.test(publication.publication_id)
+                        || !isChatProfile(publication.profile)
+                        || typeof publication.version !== 'string' || !publication.version.trim()
+                        || !Array.isArray(publication.providers) || publication.providers.length < 2
+                        || publication.providers.length > 16 || publication.providers[0] !== provider
+                        || publication.providers.some((id: unknown) => typeof id !== 'string' || !id.trim())
+                        || new Set(publication.providers).size !== publication.providers.length) {
+                        throw new TypeError('Invalid Router publication');
+                    }
+                    route.publication = {
+                        publication_id: publication.publication_id, profile: publication.profile,
+                        version: publication.version, providers: publication.providers,
+                    };
+                }
                 if (image_parameters == null) return route;
                 if ((method !== 'images/generations' && method !== 'images/edits') || !isPlainRecord(image_parameters)) {
                     throw new TypeError('Invalid Router image settings');
@@ -149,7 +183,15 @@ export function readRouterPolicy(policy: RouterKeyPolicy): RouterKeyPolicy {
         if (!model || !Array.isArray(allowed) || !allowed.length || !allowed.every(isRouterMethod)
             || new Set(allowed).size !== allowed.length) throw new TypeError('Invalid Router grant');
     }
-    return { project_id, billing_mode, grants, daily_limit_rub, expires_at: requireUtcInstant(expires_at) };
+    const { publications } = policy;
+    if (publications != null && (!isPlainRecord(publications) || !Object.keys(publications).length
+        || Object.entries(publications).some(([model, id]) => !Object.hasOwn(grants, model)
+            || grants[model]?.length !== 1 || grants[model]?.[0] !== 'chat/completions'
+            || typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)))) {
+        throw new TypeError('Invalid Router publication grant');
+    }
+    return { project_id, billing_mode, grants, daily_limit_rub, expires_at: requireUtcInstant(expires_at),
+        ...(publications ? { publications } : {}) };
 }
 
 function money(value: unknown): Money {

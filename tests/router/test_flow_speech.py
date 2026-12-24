@@ -27,7 +27,7 @@ from apps.flows.src.services.flow_speech_resolve import attach_flow_speech_layer
 from apps.frontend.di import FrontendDi
 from apps.inference.catalog import build_seed_entries
 from apps.inference.http import execute
-from apps.inference.model_ops import _prepare, renew_ready
+from apps.inference.model_ops import prepare_placement, renew_ready
 from apps.inference.runtime import Runtime
 from apps.inference.scheduler import ExecutionStopped, check_cancelled
 from apps.inference.stt.engines import LocalSTTEngine
@@ -134,7 +134,6 @@ async def test_flow_voice_execution(
     runtime = Runtime(
         InferenceInfraConfig(accelerator="cpu"), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN)
     )
-    worker = asyncio.create_task(runtime.queue.serve())
     calls = []
     rows = []
     wav = minimal_wav_silence(duration_sec=1.0)
@@ -286,7 +285,7 @@ async def test_flow_voice_execution(
             patch.object(LocalSTTEngine, "transcribe_batch", side_effect=recognize),
             patch.object(LocalTTSEngine, "synthesize", side_effect=speak),
         ):
-            async with running_router(router_executable, origin + "/control", replica=origin) as (
+            async with runtime.serving(), running_router(router_executable, origin + "/control", replica=origin) as (
                 url,
                 process,
             ):
@@ -563,8 +562,6 @@ async def test_flow_voice_execution(
                 assert not calls and process.returncode is None
     finally:
         del app.router.routes[start:]
-        runtime.queue.close()
-        await worker
         for row in rows:
             await row.delete()
         reset_context(token)
@@ -762,12 +759,11 @@ async def test_router_speech_snapshots(
 
     app.add_api_route("/v1/{method:path}", dispatch, methods=["POST"])
     app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
-    worker = asyncio.create_task(runtime.queue.serve())
     renewal = asyncio.create_task(renew_ready(runtime))
     token = set_context(Context(user=user, active_company=company, channel="test"))
     rows: list[InferenceModel] = []
     try:
-        async with running_router(router_executable, origin + "/control", replica=origin) as (url, _):
+        async with runtime.serving(), running_router(router_executable, origin + "/control", replica=origin) as (url, _):
             monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
             for kind, entry in build_seed_entries(cfg):
                 row = await InferenceModel.objects.create(instance=InferenceModel(
@@ -776,7 +772,7 @@ async def test_router_speech_snapshots(
                     status="downloading", generation=uuid4().hex,
                 ))
                 rows.append(row)
-                await _prepare(runtime, row)
+                await prepare_placement(runtime, row)
                 ready = await InferenceModel.require(row.model_id)
                 assert ready.routable, (ready.status, ready.error)
                 assert ready.artifact_digest and len(ready.artifact_digest) == 64
@@ -865,9 +861,7 @@ async def test_router_speech_snapshots(
     finally:
         reset_context(token)
         renewal.cancel()
-        runtime.queue.close()
         await asyncio.gather(renewal, return_exceptions=True)
-        await worker
         del app.router.routes[start:]
         for row in rows:
             await row.delete()

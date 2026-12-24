@@ -2,7 +2,7 @@
 """
 CI-gate: деньги проходят только через billing spans.
 
-1. `record_usage(` вызывается только внутри `core/billing/service.py` (settlement job).
+1. `record_usage` и `_record_locked_usage` вызываются только внутри `core/billing/service.py`.
 2. Каждый `traced_operation(...)` с `billing_pending_settlement=True` и литеральным
    `operation_name` покрыт правилом из `core/billing/default_settlement_rules.py`
    (`operation_name_prefix` / `operation_name_equals`); operation_name с f-строкой
@@ -124,8 +124,8 @@ def main() -> int:
                 continue
             callee = node.func
             name = callee.id if isinstance(callee, ast.Name) else callee.attr if isinstance(callee, ast.Attribute) else ""
-            if name == "record_usage" and path != SETTLEMENT_ALLOWED_FILE:
-                errors.append(f"{rel}:{node.lineno}: прямой record_usage — деньги идут только через billing span + settlement")
+            if name in {"record_usage", "_record_locked_usage"} and path != SETTLEMENT_ALLOWED_FILE:
+                errors.append(f"{rel}:{node.lineno}: прямой {name} — расход фиксирует только Billing")
             if name == "require_balance_for_billable_operation" and rel not in REQUIRE_BALANCE_ALLOWLIST:
                 errors.append(
                     f"{rel}:{node.lineno}: require_balance_for_billable_operation вне allowlist "

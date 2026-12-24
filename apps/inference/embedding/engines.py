@@ -8,6 +8,7 @@ from typing import Literal, Protocol
 import torch
 from sentence_transformers import SentenceTransformer
 
+from apps.inference.artifacts import model_snapshot
 from apps.inference.catalog import ModelCatalog
 from apps.inference.openai_server_contracts import (
     build_openai_embeddings_response,
@@ -74,7 +75,7 @@ class LocalEmbeddingEngine:
             and self._device.startswith("cuda")
             and torch.cuda.is_bf16_supported()
         )
-        model_kwargs: dict[str, str | bool] = {"low_cpu_mem_usage": True}
+        model_kwargs: dict[str, str | bool] = {"low_cpu_mem_usage": True, "use_kernels": False}
         if use_bf16:
             model_kwargs["torch_dtype"] = "bfloat16"
         logger.info(
@@ -85,9 +86,9 @@ class LocalEmbeddingEngine:
         )
         started_at = time.monotonic()
         model = SentenceTransformer(
-            hf_model_id,
+            model_snapshot(hf_model_id, revision, offline=True),
             device=self._device,
-            model_kwargs=model_kwargs, revision=revision, trust_remote_code=False,
+            model_kwargs=model_kwargs, local_files_only=True, trust_remote_code=False,
         )
         logger.info("inference.model.loaded.s", hf_model_id=hf_model_id, value_1=time.monotonic() - started_at)
         self._models[key] = model

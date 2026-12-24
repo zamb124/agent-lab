@@ -104,12 +104,12 @@ class MemoryMonth(PlatformModel):
 
     @classmethod
     @asynccontextmanager
-    async def write(cls, bank: Namespace, *, units: int) -> AsyncGenerator[None]:
-        """The record and its allowance commit together. Deletion frees storage immediately."""
+    async def write(cls, bank: Namespace, *, units: int) -> AsyncGenerator[str | None]:
+        """Commit the write and its charge together. Yield the month for compensation."""
         if units < 0:
             raise ValueError("Invalid memory write size")
         if not bank.networkle_settings or not bank.networkle_settings.agent_memory_bank:
-            yield
+            yield None
             return
         company = bank.company_id
         names = await Namespace.memory_bank_names_by_name_asc(company)
@@ -120,10 +120,19 @@ class MemoryMonth(PlatformModel):
             if row.writes + units > WRITE_LIMIT:
                 raise PlatformConflictError("Memory write allowance exhausted", error_code="memory_write_limit")
             before = await NetworkleEntity.memory_storage_bytes(company, names) if not units else 0
-            yield
+            yield row.memory_month_id
             used = await NetworkleEntity.memory_storage_bytes(company, names)
             if used > max(before, STORAGE_LIMIT):
                 raise PlatformConflictError("Memory storage exhausted", error_code="memory_storage_limit")
             if units:
                 row.writes += units
                 _ = await cls.set(row)
+
+    @classmethod
+    async def refund_write(cls, company_id: str, month_id: str, units: int) -> None:
+        """Return the original charge in the transaction removing a failed creation."""
+        row = await cls._locked(company_id, month_id)
+        if units <= 0 or row.writes < units:
+            raise ValueError("Invalid memory write refund")
+        row.writes -= units
+        _ = await cls.set(row)

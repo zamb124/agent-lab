@@ -10,12 +10,16 @@ from typing import Literal, Protocol, overload
 
 import huggingface_hub
 from huggingface_hub.constants import HF_HUB_CACHE, HF_HUB_OFFLINE
+from huggingface_hub.errors import LocalEntryNotFoundError
 from huggingface_hub.file_download import DryRunFileInfo
 
 from core.config.models import InferenceInfraConfig, InferenceVADModelEntry
 from core.imports import module_sdk
+from core.logging import get_logger
 from core.models.inference_model import InferenceModel
 from core.types import JsonObject
+
+logger = get_logger(__name__)
 
 
 class SnapshotHub(Protocol):
@@ -62,6 +66,16 @@ def _planned_revision(plan: list[DryRunFileInfo], free: int, reserve_mib: int) -
     return commits.pop()
 
 
+def _download_snapshot(repo_id: str, revision: str | None, cfg: InferenceInfraConfig) -> tuple[Path, str]:
+    plan = snapshot_hub.snapshot_download(
+        repo_id=repo_id, revision=revision, token=cfg.hf_token, ignore_patterns=SNAPSHOT_EXCLUSIONS, dry_run=True,
+    )
+    cache = Path(HF_HUB_CACHE)
+    cache.mkdir(parents=True, exist_ok=True)
+    commit = _planned_revision(plan, shutil.disk_usage(cache).free, cfg.disk_reserve_mib)
+    return Path(model_snapshot(repo_id, commit, offline=False, token=cfg.hf_token)), commit
+
+
 def install_snapshot(row: InferenceModel, cfg: InferenceInfraConfig) -> tuple[str, str]:
     source = row.to_entry()
     if isinstance(source, InferenceVADModelEntry):
@@ -75,14 +89,20 @@ def install_snapshot(row: InferenceModel, cfg: InferenceInfraConfig) -> tuple[st
             raise ValueError("Silero artifact changed")
         return revision, checksum
     revision = row.artifact_revision or source.revision
-    if not HF_HUB_OFFLINE:
-        plan = snapshot_hub.snapshot_download(
-            repo_id=row.hf_model_id, revision=revision, token=cfg.hf_token, ignore_patterns=SNAPSHOT_EXCLUSIONS, dry_run=True,
-        )
-        cache = Path(HF_HUB_CACHE)
-        cache.mkdir(parents=True, exist_ok=True)
-        revision = _planned_revision(plan, shutil.disk_usage(cache).free, cfg.disk_reserve_mib)
-    path = Path(model_snapshot(row.hf_model_id, revision, offline=HF_HUB_OFFLINE, token=cfg.hf_token))
+    # Verify an existing installation without a metadata request. On a new volume
+    # only the exact pinned revision may be installed, then its digest must match.
+    if HF_HUB_OFFLINE:
+        path = Path(model_snapshot(row.hf_model_id, revision, offline=True))
+    elif row.artifact_revision and row.artifact_digest:
+        try:
+            path = Path(model_snapshot(row.hf_model_id, row.artifact_revision, offline=True))
+        except LocalEntryNotFoundError:
+            logger.info("inference.snapshot.missing", model=row.api_model_id, revision=row.artifact_revision)
+            path, revision = _download_snapshot(row.hf_model_id, row.artifact_revision, cfg)
+    else:
+        path, revision = _download_snapshot(row.hf_model_id, revision, cfg)
+    if row.artifact_revision and revision != row.artifact_revision:
+        raise ValueError("Pinned snapshot revision changed")
     if (row.artifact_revision or not HF_HUB_OFFLINE) and path.name != revision:
         raise ValueError("Snapshot revision changed")
     digest = hashlib.sha256()

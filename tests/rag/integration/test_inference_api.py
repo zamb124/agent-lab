@@ -111,8 +111,7 @@ async def test_backlog_batches_only_compatible_embeddings_and_splits_indices(run
         grant = grant.model_copy(update={"intent": grant.intent.model_copy(update={"company": principal, "units": len(texts)})})
         jobs.append(asyncio.create_task(runtime.submit(grant, entry, {"model": "a", "input": texts}, b"")))
     await asyncio.sleep(0)
-    worker = asyncio.create_task(runtime.queue.serve())
-    try:
+    async with runtime.serving():
         replies = [OpenAIEmbeddingsResponseBody.model_validate_json(bytes(r.body)) for r in await asyncio.gather(*jobs)]
         assert [reply.usage and reply.usage["prompt_tokens"] for reply in replies] == [2, 1, 1]
         first, second, third = [reply.data for reply in replies]
@@ -120,9 +119,7 @@ async def test_backlog_batches_only_compatible_embeddings_and_splits_indices(run
         assert [item.index for item in first] == [0, 1]
         assert second[0].index == third[0].index == 0
         assert first[1].embedding == second[0].embedding != third[0].embedding
-    finally:
-        runtime.queue.close()
-        await worker
+    assert not runtime.profiles and not runtime.residents
 
 
 async def test_too_long_request_is_isolated_in_a_shared_batch(
@@ -153,8 +150,7 @@ async def test_too_long_request_is_isolated_in_a_shared_batch(
         grant = grant.model_copy(update={"intent": grant.intent.model_copy(update={"units": len(texts)})})
         jobs.append(asyncio.create_task(runtime.submit(grant, entry, {"model": "a", "input": texts}, b"")))
     await asyncio.sleep(0)
-    worker = asyncio.create_task(runtime.queue.serve())
-    try:
+    async with runtime.serving():
         first, bad, last = await asyncio.gather(*jobs)
         assert first.status_code == last.status_code == 200
         assert bad.status_code == 422 and not bad.body
@@ -164,6 +160,4 @@ async def test_too_long_request_is_isolated_in_a_shared_batch(
             body = OpenAIEmbeddingsResponseBody.model_validate_json(bytes(response.body))
             assert body.usage == {"prompt_tokens": 1, "total_tokens": 1}
             assert len(body.data) == 1 and body.data[0].index == 0
-    finally:
-        runtime.queue.close()
-        await worker
+    assert not runtime.profiles and not runtime.residents

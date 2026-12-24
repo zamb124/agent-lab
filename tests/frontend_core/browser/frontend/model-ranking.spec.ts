@@ -61,7 +61,12 @@ describe('System model ranking', () => {
                 });
                 if (opts.type === 'search/providers/list_requested') return Promise.resolve({ providers: [] });
                 if (opts.type !== 'frontend/llm_model_scores/list_requested') throw new Error(opts.type);
-                const providers = ['openrouter', 'groq'].map((provider, index) => ({
+                const providers = ['openrouter', 'groq', 'requesty', 'mistral'].map((provider, index) => ({
+                    diagnostics: {
+                        spend: index === 3 ? 'unconfirmed' : 'confirmed',
+                        route: index === 2 ? 'proxy' : 'direct', eligible: index === 3 ? 0 : 4, charge_review: 0,
+                        expired: 0, privacy_blocked: 0, quota_wait_seconds: index === 2 ? 45 : 0,
+                    },
                     provider, configured: true, availability: 'available', model_count: 4, blocked_model_count: 0,
                     cooldown_seconds: null, error_class: null, error_text: null, http_status: null,
                     last_probe: {
@@ -95,6 +100,9 @@ describe('System model ranking', () => {
             expect(qs(status, '[data-tone=success]').textContent).to.include(labels.probe_ok);
             expect(qs(status, '[data-tone=error]').textContent).to.include(labels.error_probe_denied);
             expect(status.textContent).not.to.include(labels.error_auth_rejected);
+            expect(status.textContent).to.include(labels.quota_wait);
+            expect(status.textContent).to.include(labels.spend_unconfirmed);
+            expect(status.textContent).to.include('requesty');
             const editor = qs(root, '.inspector');
             expect(bus.getState().i18n.locale).to.equal(locale);
             expect(qs(board, "h2").textContent).to.include((locale === 'ru' ? ru : en).settings_page.model_scoring.title);
@@ -110,7 +118,8 @@ describe('System model ranking', () => {
             expect(realButton.getBoundingClientRect().height).to.equal(realInput.getBoundingClientRect().height);
             expect(getComputedStyle(realButton).borderRadius).to.equal(getComputedStyle(realInput).borderRadius);
             expect(board.scrollWidth).to.be.at.most(width);
-            const active = qs(root, width < 940 ? '.settings-sections' : '.tab[data-active=true]').getBoundingClientRect();
+            const compact = qs(root, '.settings-sections').getBoundingClientRect().width > 0;
+            const active = qs(root, compact ? '.settings-sections' : '.tab[data-active=true]').getBoundingClientRect();
             expect(active.height).to.be.greaterThan(0);
             expect(active.left).to.be.at.least(0);
             expect(active.right).to.be.at.most(width);
@@ -196,7 +205,7 @@ describe('System model ranking', () => {
             await elementUpdated(page);
             expect(root.querySelectorAll('.rank-row')).to.have.length(1);
             expect(qs(root, '.rank-row').textContent).to.include('nova/lumen-8b');
-            if (width < 940) {
+            if (compact) {
                 const sections = qs(root, '.settings-sections');
                 for (const value of ['security', 'model_scoring']) {
                     sections.dispatchEvent(new CustomEvent('change', { detail: { value } }));

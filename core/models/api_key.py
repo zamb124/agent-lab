@@ -134,6 +134,15 @@ class ApiKeyRecord(PlatformModel):
     async def active_by_hash(cls, key_hash: str) -> Self | None:
         return await cls.objects.filter(key_hash=key_hash, revoked=False, router_policy__isnull=True).get_or_none()
 
+    def accepts_router_generation(self, token: str) -> bool:
+        """Check the presented generation again after waiting for the account lock."""
+        return self._generation_current(hashlib.sha256(token.encode()).hexdigest(), utcnow())
+
+    def _generation_current(self, digest: str, now: datetime) -> bool:
+        return self.key_hash == digest or (
+            self.previous_hash == digest and self.previous_valid_until is not None and now < self.previous_valid_until
+        )
+
     @classmethod
     async def active_router_key(cls, token: str, *, mark_used: bool = False) -> Self | None:
         if not token.startswith(ROUTER_KEY_PREFIX):
@@ -148,12 +157,11 @@ class ApiKeyRecord(PlatformModel):
         if record is None:
             return None
         now = utcnow()
-        if record.key_hash == digest:
-            if mark_used:
-                record.last_used = now
-                _ = await record.save(update_fields=["last_used"])
-        elif record.previous_valid_until is None or now >= record.previous_valid_until:
+        if not record._generation_current(digest, now):
             return None
+        if mark_used and record.key_hash == digest:
+            record.last_used = now
+            _ = await record.save(update_fields=["last_used"])
         elif mark_used:
             record.previous_last_used = now
             _ = await record.save(update_fields=["previous_last_used"])

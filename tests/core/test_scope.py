@@ -86,17 +86,18 @@ def test_live_model_requires_explicit_isolated_scope(monkeypatch: pytest.MonkeyP
 
 
 def test_live_vision_rejects_another_provider_or_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.ai.runtime import resolve_vision_ai_model
+    from core.ai.providers import AICapability
+    from core.ai.runtime import require_llm_model
 
     scope = "test_e2e_live" + "c" * 32
     monkeypatch.setattr(get_settings(), "test_live_routes", {scope: "google:vision-test"})
     try:
         bind_log_context(**{LOG_TEST_SCOPE: scope + ":summary"})
-        assert resolve_vision_ai_model("google:vision-test").provider == "mock"
+        assert require_llm_model(AICapability.LLM_VISION, model="google:vision-test").provider == "mock"
         bind_log_context(**{LOG_TEST_SCOPE: scope})
         for model in ("google:other", "openrouter:vision-test", None):
             with pytest.raises(ValueError, match="isolated test route"):
-                _ = resolve_vision_ai_model(model)
+                _ = require_llm_model(AICapability.LLM_VISION, model=model)
     finally:
         unbind_log_context(LOG_TEST_SCOPE)
 

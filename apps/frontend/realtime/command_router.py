@@ -17,6 +17,7 @@ from apps.frontend.realtime.account_deletion_operations import (
     op_deletion_requests_list,
 )
 from apps.frontend.realtime.ai_providers_operations import (
+    AIProviderNetworkUpdate,
     AIProvidersCapabilityIdPayload,
     AIProvidersCapabilityPayload,
     AIProvidersSnapshotPayload,
@@ -29,6 +30,7 @@ from apps.frontend.realtime.ai_providers_operations import (
     op_ai_providers_custom_update,
     op_ai_providers_llm_context_remove,
     op_ai_providers_llm_context_update,
+    op_ai_providers_network_update,
     op_ai_providers_resolved,
     op_ai_providers_snapshot,
 )
@@ -79,6 +81,7 @@ from apps.frontend.realtime.company_operations import (
     op_company_settings_get,
     op_company_settings_update,
     op_invites_generate,
+    op_provider_balances_list,
     op_router_key_archive,
     op_router_key_history,
     op_router_key_pause,
@@ -211,6 +214,9 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     "frontend/local_models/cancel_requested": Operation(payload_model=LocalModelCancelPayload, fn=op_local_model_cancel),
     "frontend/local_models/retry_requested": Operation(payload_model=LocalModelIdPayload, fn=op_local_model_retry),
     "frontend/dashboard/stats_requested": Operation(payload_model=EmptyPayload, fn=op_dashboard_stats),
+    "frontend/provider_balances/list_requested": Operation(
+        payload_model=EmptyPayload, fn=op_provider_balances_list
+    ),
     "frontend/company_settings/get_requested": Operation(
         payload_model=EmptyPayload, fn=op_company_settings_get
     ),
@@ -402,6 +408,9 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     ),
     "frontend/ai_providers/llm_context_remove_requested": Operation(
         payload_model=EmptyPayload, fn=op_ai_providers_llm_context_remove
+    ),
+    "frontend/ai_providers/network_update_requested": Operation(
+        payload_model=AIProviderNetworkUpdate, fn=op_ai_providers_network_update
     ),
     "frontend/ai_providers/capability_update_requested": Operation(
         payload_model=AIProvidersCapabilityPayload, fn=op_ai_providers_capability_update

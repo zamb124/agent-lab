@@ -15,7 +15,13 @@ from core.ai.inference_contracts import (
     wire_digest,
 )
 from core.ai.platform_config import require_ai_platform
+from core.ai.provider_balances import (
+    BalanceConnection,
+    balance_connection,
+    company_balance_connection,
+)
 from core.ai.providers import (
+    BOTHUB_PRICING_URL,
     EMBEDDING_PROVIDER_SLUGS,
     HUGGINGFACE_HUB_MODELS_URL,
     LLM_PROVIDER_DEFAULT_BASE_URLS,
@@ -27,6 +33,7 @@ from core.ai.providers import (
 )
 from core.ai.resolver import resolve_ai_model
 from core.ai.router_access import InvalidRouterKey, RouterAccessDenied, RouterApplicationAccess
+from core.ai.router_network import network_policy
 from core.billing.router import RouterAdmission
 from core.capabilities.tokens import (
     execution_token_exp,
@@ -45,10 +52,14 @@ from core.config.llm_openai_compat import (
     yandex_provider_http_headers,
 )
 from core.config.models import LLMConfig, YandexLLMProviderConfig
-from core.http.router_egress import NetworkPath, router_proxy_urls, trusted_router_url
+from core.config.router_egress import ProviderEgress
+from core.http.router_egress import NetworkPath
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company
 from core.models.inference_model import InferenceModel
+from core.models.router_operation import RouterOperation
+from core.provider_balances import balance_company
 from core.types import JsonObject
+from core.utils.http_origin import trusted_router_url
 
 
 def _connection_headers(values: JsonObject) -> JsonObject:
@@ -101,23 +112,28 @@ def _attribution(llm: LLMConfig, provider: str, headers: JsonObject) -> None:
             _ = headers.setdefault("x-title", cfg_router.site_name.strip())
 
 
-async def _external_path(access: RouterApplicationAccess, provider: str, target: JsonObject) -> NetworkPath:
+async def _external_path(
+    access: RouterApplicationAccess, provider: str, target: JsonObject, company_id: str,
+) -> tuple[NetworkPath, ProviderEgress]:
     endpoint = target.pop("endpoint")
     if not isinstance(endpoint, str):
         raise RouterAccessDenied
-    network = access.deployment.egress_for(provider, endpoint)
+    routing = await network_policy(access.control.egress.policy, company_id)
+    network = routing.egress_for(provider, endpoint)
     if network == "blocked":
         raise RouterAccessDenied
     approved = access.proxy.proxies if access.proxy.enabled else []
-    path, egress = await access.control.egress.select(endpoint, approved if network == "proxy" else None)
+    path, egress = await access.control.egress.plan(endpoint, network, approved)
     # Never serialize a bare URL that an older, direct-only executor could use.
     target["destination"] = {"endpoint": endpoint, "egress": egress}
-    if network == "direct_then_proxy" and router_proxy_urls(approved):
-        alternate, target["alternate"] = await access.control.egress.select(endpoint, approved)
+    if path.can_replace:
+        alternate, target["alternate"] = await access.control.egress.plan(endpoint, network, approved, previous=path)
         path.alternate_proxy = alternate.proxy
+        if path.alternate_direct:
+            target["direct_backup"] = True
     # The executor already has the only permitted alternate. Do not issue a second admission.
     path.can_replace = False
-    return path
+    return path, network
 
 
 async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -> JsonObject:
@@ -143,6 +159,8 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
         )
         params: dict[str, str] = {}
         match provider, section:
+            case "bothub", "pricing" if models == LLM_PROVIDER_DEFAULT_MODELS_URLS[provider]:
+                url = BOTHUB_PRICING_URL
             case "openrouter", "catalog" | "rerank":
                 url = models
                 params = {"output_modalities": "rerank" if section == "rerank" else "text,image"}
@@ -167,9 +185,14 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
         "endpoint": endpoint, "headers": headers,
         "query": "&".join(filter(None, (configured_query, urlencode(params)))),
     }
-    if provider in ROUTER_CATALOG_METHODS:
+    if section == "pricing":
+        target["catalog_profile"] = "bothub_pricing"
+    elif provider in ROUTER_CATALOG_METHODS:
         target["catalog_profile"] = provider
-    _ = await _external_path(access, provider, target)
+    path, _ = await _external_path(access, provider, target, intent.company)
+    backup = await access.control.egress.catalog_connect_backup(endpoint, access.proxy.proxies, path)
+    if backup is not None:
+        target["connect_backup"] = backup
     return target
 
 
@@ -250,6 +273,37 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         raise InvalidRouterKey from exc
     if call != {"method": intent.method, "digest": intent.digest}:
         raise RouterAccessDenied
+    if intent.method == "balance" or intent.purpose == "balance":
+        if (intent.method != "balance" or intent.purpose != "balance"
+                or intent.units is not None or intent.target_generation is not None
+                or intent.digest != wire_digest("application/json", json_body({"model": intent.model}))):
+            raise RouterAccessDenied
+        if intent.byok:
+            owner = await balance_company(access.authz, intent.company, intent.principal)
+            if owner is None:
+                raise RouterAccessDenied
+            try:
+                connection = company_balance_connection(
+                    CompanyAIProviders.from_metadata(owner.metadata), intent.provider, intent.model,
+                )
+            except ValueError as exc:
+                raise RouterAccessDenied from exc
+            if connection is None:
+                raise RouterAccessDenied
+        else:
+            if intent.company != SYSTEM_COMPANY_ID or intent.principal != intent.purpose:
+                raise RouterAccessDenied
+            connection = balance_connection(access.llm, intent.provider)
+            if not isinstance(connection, BalanceConnection) or intent.model != connection.revision:
+                raise RouterAccessDenied
+        target: JsonObject = {
+            "endpoint": connection.endpoint, "query": "", "headers": {"authorization": _bearer(connection.key)},
+            "catalog_profile": f"balance_{intent.provider}",
+        }
+        if not trusted_router_url(connection.endpoint):
+            raise RouterAccessDenied
+        _ = await _external_path(access, intent.provider, target, intent.company)
+        return {"attempt": intent.attempt, "catalog": target}
     if intent.purpose not in ("execute", "cache") and (
         intent.company != SYSTEM_COMPANY_ID or intent.principal != intent.purpose
     ):
@@ -273,11 +327,13 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
     generation = revision = ""
     path = access.control.egress.inference_path()
     external: JsonObject | None = None
+    endpoint = ""
+    mode: ProviderEgress | None = None
     profile = None
     if intent.provider != PROVIDER_INFERENCE:
         if intent.purpose == "probe":
             probe = _probe_connection(intent)
-            _ = await _external_path(access, intent.provider, probe)
+            _ = await _external_path(access, intent.provider, probe, intent.company)
             return {"attempt": intent.attempt, "external": probe}
         company = await Company.get(intent.company)
         if company is None:
@@ -320,7 +376,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         raise RouterAccessDenied
     grant: JsonObject = {"attempt": intent.attempt}
     if external is not None:
-        path = await _external_path(access, intent.provider, external)
+        path, mode = await _external_path(access, intent.provider, external, intent.company)
         grant["external"] = external
     else:
         grant["permit"] = issue_execution_token(Permit(
@@ -349,6 +405,13 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
                 raise RouterAccessDenied
             return request, None
 
-        operation, _ = await access.control.admit(intent.company, path, bind)
+        async def verify_network(_operation: RouterOperation, _value: None) -> None:
+            current = await network_policy(access.control.egress.policy, intent.company)
+            if current.egress_for(intent.provider, endpoint) != mode:
+                raise RouterAccessDenied
+
+        operation, _ = await access.control.admit(
+            intent.company, path, bind, before_commit=verify_network if external is not None else None,
+        )
         grant["operation_id"] = operation.operation_id
     return grant

@@ -25,14 +25,12 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.browser.api.control import (
-    ContextSignatureBody,
     ControlClickBody,
     ControlFillBody,
     ControlNavigateBody,
     ControlObserveBody,
     ControlPressBody,
     ControlSaveStateBody,
-    ControlSessionCreateBody,
     ControlWaitBody,
     control_click,
     control_fill,
@@ -46,11 +44,6 @@ from apps.browser.api.control import (
     wait_for_agent_control,
 )
 from apps.browser.di import Di
-from apps.browser.models.types import ContextSignature
-from apps.browser.services.interaction_profiles import (
-    InteractionProfileName,
-    get_interaction_profile,
-)
 from core.clients.browser import (
     ToolCloseSessionArgs,
     ToolCreateSessionArgs,
@@ -78,8 +71,6 @@ from core.tracing.operation_span import traced_operation
 from core.types import JsonObject, JsonValue, require_json_object, require_json_value
 
 router = APIRouter(prefix="/mcp", tags=["browser-mcp"])
-
-AntiBotTier = Literal["white", "gray", "black"]
 
 
 class ToolClickArgs(BaseModel):
@@ -278,34 +269,6 @@ def _mcp_tool_trace_attributes(*, tool_name: str, arguments: JsonObject) -> dict
     return out
 
 
-def _parse_interaction_profile(value: JsonValue) -> InteractionProfileName:
-    if value == "off":
-        return "off"
-    if value == "fast":
-        return "fast"
-    if value == "human":
-        return "human"
-    raise ValueError("interaction_profile must be one of: off, fast, human")
-
-
-def _parse_anti_bot_tier(value: JsonValue) -> AntiBotTier:
-    if value == "white":
-        return "white"
-    if value == "gray":
-        return "gray"
-    if value == "black":
-        return "black"
-    raise ValueError("anti_bot_tier must be one of: white, gray, black")
-
-
-def _optional_str(value: JsonValue, *, field: str) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value
-    raise ValueError(f"{field} must be a string or null")
-
-
 async def _tool_call(
     *,
     tool_name: str,
@@ -319,69 +282,7 @@ async def _tool_call(
         sid = args.session_id
         if not sid:
             raise ValueError("Missing browser session ID")
-        run_id = args.run_id if args.run_id else f"run-{sid}"
-        task_id = args.task_id if args.task_id else f"task-{sid}"
-        endpoint_key = (
-            args.endpoint_key if args.endpoint_key else runtime.settings.default_endpoint_key
-        )
-        ctx = dict(args.context or {})
-        page_mode = args.page_mode
-        ctx_page_mode = ctx.get("page_mode", page_mode)
-        if ctx_page_mode != page_mode:
-            raise ValueError("context.page_mode must match page_mode")
-        profile_name = _parse_interaction_profile(
-            ctx.get("interaction_profile", args.interaction_profile)
-        )
-        _ = get_interaction_profile(profile_name)
-        seed_value = ctx.get("interaction_seed", args.interaction_seed)
-        if seed_value is not None and not isinstance(seed_value, int):
-            raise ValueError("interaction_seed must be an integer")
-        shared_storage_key = _optional_str(
-            ctx.get("shared_storage_key", args.shared_storage_key),
-            field="shared_storage_key",
-        )
-        user_agent = _optional_str(ctx.get("user_agent"), field="user_agent")
-        anti_bot_tier = _parse_anti_bot_tier(ctx.get("anti_bot_tier", args.anti_bot_tier))
-        sig = ContextSignature(
-            proxy_policy=str(ctx.get("proxy_policy", args.proxy_policy)),
-            shared_storage_key=shared_storage_key,
-            anti_bot_tier=anti_bot_tier,
-            stealth_init_version=str(ctx.get("stealth_init_version", "v1")),
-            locale=str(ctx.get("locale", "en-US")),
-            timezone_id=str(ctx.get("timezone_id", "UTC")),
-            user_agent=user_agent,
-            page_mode=page_mode,
-            permissions_fingerprint=str(ctx.get("permissions_fingerprint", "default")),
-        )
-        out_model = await create_control_session(
-            body=ControlSessionCreateBody(
-                session_id=sid,
-                run_id=run_id,
-                task_id=task_id,
-                page_mode=page_mode,
-                shared_storage_key=args.shared_storage_key,
-                proxy_policy=args.proxy_policy,
-                anti_bot_tier=args.anti_bot_tier,
-                timeout_ms=args.timeout_ms,
-                endpoint_key=endpoint_key,
-                session_mode=args.session_mode,
-                restore_state_key=args.restore_state_key,
-                context=ContextSignatureBody(
-                    proxy_policy=sig.proxy_policy,
-                    shared_storage_key=sig.shared_storage_key,
-                    anti_bot_tier=anti_bot_tier,
-                    stealth_init_version=sig.stealth_init_version,
-                    locale=sig.locale,
-                    timezone_id=sig.timezone_id,
-                    user_agent=sig.user_agent,
-                    page_mode=sig.page_mode,
-                    permissions_fingerprint=sig.permissions_fingerprint,
-                    interaction_profile=profile_name,
-                    interaction_seed=seed_value,
-                ),
-            ),
-            di=di,
-        )
+        out_model = await create_control_session(body=args, di=di)
         return MCPToolCallResult(
             content=_json_text_content(_model_json_object(out_model)), is_error=False
         )

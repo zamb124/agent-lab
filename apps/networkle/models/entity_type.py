@@ -363,13 +363,18 @@ class EntityType(PlatformModel):
         if existing is not None:
             return existing
         clone = cls.copy_into_namespace(source, target_namespace)
+        return await cls.create_if_missing(clone)
+
+    @classmethod
+    async def create_if_missing(cls, row: Self) -> Self:
+        """При конкурирующей вставке возвращает уже созданный тип без перезаписи."""
         try:
-            return await cls.create(clone)
+            return await cls.create(row)
         except UniqueViolationError:
             raced = await cls._one(
-                company_id=resolved_company_id,
-                namespace=target_namespace,
-                type_id=type_id,
+                company_id=row.company_id,
+                namespace=row.namespace,
+                type_id=row.type_id,
             ).get_or_none()
             if raced is None:
                 raise

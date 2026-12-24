@@ -15,6 +15,7 @@ from core.capabilities import (
     CodeExecutionResponse,
     CodeValidationResponse,
 )
+from core.capabilities.models import function_sandbox_policy
 from core.context.context import require_active_company
 from core.tracing.models import Span
 from core.types import JsonObject
@@ -160,9 +161,11 @@ class ToolVm:
             user, key, (f"tools.{tool}",), tool_call_id=key, session_key=session_key, namespace=namespace,
         )
 
+        policy = function_sandbox_policy(120)
+
         async def publish() -> CodeValidationResponse:
             with guest_phase(self._request, "validate"):
-                return await self.sdk.publish(language, source, actor, seconds=120, timeout=260)
+                return await self.sdk.publish(language, source, actor, policy=policy, timeout=260)
 
         identity = ProgramKey(require_active_company().company_id, language, source)
         with guest_phase(self._request, "resolve"):
@@ -173,7 +176,7 @@ class ToolVm:
         invocation = program.invocation(
             context=context,
             args=arguments,
-            timeout_seconds=120,
+            timeout_seconds=policy.limits.wall_time_limit_seconds,
             state={
                 **(state or {}),
                 "user_id": user,

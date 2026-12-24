@@ -10,7 +10,6 @@ import math
 from typing import ClassVar, final
 
 from httpx2 import HTTPError
-from pydantic import ValidationError
 
 import core.tracing.attributes as trace_attributes
 from core.ai.inference import count_input_tokens, invoke
@@ -20,6 +19,7 @@ from core.ai.retrieval_contracts import EmbeddingResponsePayload
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.service import BALANCE_BLOCK_OPERATION_EMBEDDING, BillingService
 from core.context import get_context
+from core.errors.boundary import PlatformUnavailableError
 from core.logging import get_logger
 from core.models.billing_models import UsageType
 from core.tracing.operation_span import traced_operation
@@ -112,28 +112,35 @@ class AIEmbeddingClient:
                 provider=self.provider, byok=self.cost_origin == "company",
             )
         except (HTTPError, OSError) as exc:
-            raise ValueError(f"Embedding request failed for model {self.model_name!r}: {exc}") from exc
+            raise PlatformUnavailableError(
+                f"Embedding request failed for model {self.model_name!r}",
+                error_code="embedding_unavailable",
+                error_params={"model": self.model_name},
+            ) from exc
 
         if response.status_code == 402 and self.cost_origin == "platform":
             raise BillingBalanceBlockedError("Router declined the platform embedding charge")
         if response.status_code != 200:
-            raise ValueError(
-                f"Embedding model {self.model_name!r} returned status {response.status_code}"
+            raise PlatformUnavailableError(
+                f"Embedding model {self.model_name!r} returned status {response.status_code}",
+                error_code="embedding_request_failed",
+                error_params={"model": self.model_name, "status": response.status_code},
             )
 
         try:
             payload = EmbeddingResponsePayload.model_validate_json(response.text)
-        except ValidationError:
-            raise ValueError(
-                f"Embedding model {self.model_name!r} returned invalid response"
-            ) from None
-
-        embeddings = payload.ordered_vectors(len(texts))
-        dimension = len(embeddings[0])
-        if not self._embedding_lengths_ok(self.model_name, dimension):
-            raise ValueError(f"Embedding model {self.model_name!r} returned vector dimension {dimension}")
-        if self._response_dimension is not None and dimension != self._response_dimension:
-            raise ValueError("Embedding dimension changed between batches")
+            embeddings = payload.ordered_vectors(len(texts))
+            dimension = len(embeddings[0])
+            if not self._embedding_lengths_ok(self.model_name, dimension):
+                raise ValueError(f"Unexpected embedding dimension {dimension}")
+            if self._response_dimension is not None and dimension != self._response_dimension:
+                raise ValueError("Embedding dimension changed between batches")
+        except ValueError as exc:
+            raise PlatformUnavailableError(
+                f"Embedding model {self.model_name!r} returned invalid response",
+                error_code="embedding_invalid_response",
+                error_params={"model": self.model_name},
+            ) from exc
         self._response_dimension = dimension
         return embeddings
 

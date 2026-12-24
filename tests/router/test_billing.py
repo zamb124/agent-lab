@@ -10,6 +10,8 @@ import httpx2
 import pytest
 from openai import ConflictError, InternalServerError
 
+from core.ai.models import AIModelRecord
+from core.ai.providers import AICapability
 from core.ai.router_control import RouterCall, RouterControl
 from core.billing.router import RouterBinding, RouterDecision, RouterReceipt, RouterUsage
 from core.http.proxy_pool import ProxyPool
@@ -145,7 +147,7 @@ async def test_only_first_receipt_updates_connection_ranking(control: RouterCont
         assert grant == {"kind": "proxy", "url": expected}
         assert operation.network_path and ".test" not in str(operation.network_path)
         receipt = RouterReceipt(operation_id=call.operation_id, outcome="rejected", usage=None, proxy_connect_us=micros)
-        other = RouterControl(control.billing, RouterEgress("second-node", ProxyPool(), control.egress.preference),
+        other = RouterControl(control.billing, RouterEgress("second-node", ProxyPool(), control.egress.preference, policy=control.egress.policy),
                               max_rate_age=control.max_rate_age)
         with pytest.raises(ValueError, match="network mismatch"):
             _ = await other.finish(receipt)
@@ -156,7 +158,7 @@ async def test_only_first_receipt_updates_connection_ranking(control: RouterCont
     assert (await control.egress.select(endpoint, routes))[1]["url"] == first
     assert (await control.egress.select(endpoint, [second]))[1]["url"] == second
     assert (await control.egress.select(endpoint, None))[1] == {"kind": "direct"}
-    for denied in ([], ["http://unapproved.test"], ["https://user:pass@example.test"], ["https://example.test/path"]):
+    for denied in ([], ["http://unapproved.test"], ["https://user@example.test"], ["https://example.test/path"]):
         with pytest.raises(ValueError, match="No permitted"):
             _ = await control.egress.select(endpoint, denied)
 
@@ -292,3 +294,37 @@ async def test_explicit_model_chain_one_charge(
     assert len(page.items) == 3 and all(item.request_id == str(root) and item.held_rub == 0 for item in page.items)
     assert sum(item.state == "settled" for item in page.items) == 1
     assert sum(item.charged_rub is not None for item in page.items) == 1
+
+@pytest.mark.parametrize("cost", [None, 0.0, 0.001])
+async def test_free_spend_evidence_and_quarantine(
+    control: RouterControl, system_user_id: str, unique_id: str, cost: float | None,
+) -> None:
+    binding = await admission(system_user_id, balance=0)
+    binding = binding.model_copy(update={"free_provider": "requesty", "maximum_usd": None, "model_id": unique_id})
+    model = AIModelRecord(provider="requesty", model_id=unique_id, is_free=True, capabilities=(AICapability.LLM_CHAT,))
+    try:
+        _ = await AIModelRecord.publish_catalog("requesty", [model], authoritative=False)
+        path, _ = await control.egress.select("https://example.test/v1", None)
+        operation, _ = await control.admit(binding.company_id, path, lambda _: (binding, None))
+        receipt = RouterReceipt(
+            operation_id=UUID(operation.operation_id), outcome="completed",
+            usage=RouterUsage(prompt_tokens=5, completion_tokens=1, total_tokens=6, cost=cost),
+        )
+        result = await control.finish(receipt)
+        assert result.receipt is not None
+        saved = RouterReceipt.model_validate(result.receipt)
+        assert saved.usage is not None and saved.usage.cost == cost
+        assert (await control.finish(receipt)).state == result.state
+        _ = await AIModelRecord.publish_catalog("requesty", [model], authoritative=False)
+        current = await AIModelRecord.get(model.ai_model_id)
+        assert current is not None
+        if cost != 0:
+            assert current.free_policy == ("charge_review" if cost else None)
+            assert result.state == "reconciliation" and result.usage_id is None and result.charged_rub is None
+        else:
+            assert current.free_policy is None
+            assert result.state == "settled" and result.charged_rub == 0
+        company = await Company.get(binding.company_id)
+        assert company is not None and company.balance == 0
+    finally:
+        _ = await AIModelRecord.delete_by_id(model.ai_model_id)

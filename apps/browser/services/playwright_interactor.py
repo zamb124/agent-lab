@@ -4,6 +4,7 @@ Playwright-реализация BrowserInteractor (§17).
 
 from __future__ import annotations
 
+import asyncio
 from typing import Literal
 
 from apps.browser.models.types import (
@@ -15,8 +16,8 @@ from apps.browser.models.types import (
     BrowserFetchResult,
     BrowserPage,
     BrowserRuntimeSettingsView,
-    BrowserStorageState,
     ContextSignature,
+    SessionStateBlob,
 )
 from apps.browser.services.cdp_pool import CDPConnectionPool
 from apps.browser.services.page_html_capture import capture_settled_value
@@ -83,64 +84,39 @@ class PlaywrightBrowserInteractor:
             raise ValueError(f"Empty CDP URL for endpoint_key={endpoint_key}")
         return url
 
-    @staticmethod
-    def _proxy_id(proxy_policy: str) -> str | None:
-        if (
-            proxy_policy.startswith("http://")
-            or proxy_policy.startswith("https://")
-            or proxy_policy.startswith("socks5://")
-        ):
-            return proxy_policy
-        return None
-
     async def acquire(self, req: BrowserAcquireRequest) -> BrowserAcquireResult:
-        await self._leases.sweep_expired(warm_idle_sec=self._settings.warm_idle_sec)
         cdp_url = self._cdp_url(req.endpoint_key)
         browser = await self._pool.acquire_browser(req.endpoint_key, cdp_url)
-        storage_state: BrowserStorageState | None = None
+        blob: SessionStateBlob | None = None
         if req.restore_state_key is not None:
             blob = await self._store.get(req.restore_state_key)
-            if blob.proxy_policy != req.context_signature.proxy_policy:
-                raise ValueError("restore_state_key is incompatible: proxy_policy differs")
-            if blob.anti_bot_tier != req.context_signature.anti_bot_tier:
-                raise ValueError("restore_state_key is incompatible: anti_bot_tier differs")
-            if blob.locale != req.context_signature.locale:
-                raise ValueError("restore_state_key is incompatible: locale differs")
-            if blob.timezone_id != req.context_signature.timezone_id:
-                raise ValueError("restore_state_key is incompatible: timezone_id differs")
-            if blob.user_agent != req.context_signature.user_agent:
-                raise ValueError("restore_state_key is incompatible: user_agent differs")
-            if blob.page_mode != req.context_signature.page_mode:
-                raise ValueError("restore_state_key is incompatible: page_mode differs")
-            if blob.permissions_fingerprint != req.context_signature.permissions_fingerprint:
-                raise ValueError("restore_state_key is incompatible: permissions_fingerprint differs")
-            storage_state = await self._store.storage_state_for_new_context(req.restore_state_key)
+            _ = origin_from_url(blob.current_url)
         _context, page, cold_start = await self._leases.lease_page(
             browser,
             req.endpoint_key,
             req.context_signature,
             req.session_id,
-            storage_state=storage_state,
+            storage_state=blob.storage_state if blob is not None else None,
+            restore_signature_hash=blob.context_signature_hash if blob is not None else None,
+            initial_url=req.initial_url if blob is None else None,
             session_mode=req.session_mode,
             page_ttl_sec=self._settings.default_page_ttl_sec,
             warm_idle_sec=self._settings.warm_idle_sec,
         )
-        if req.restore_state_key is not None:
-            url = await self._store.current_url(req.restore_state_key)
-            _ = await page.goto(
-                url,
-                wait_until="domcontentloaded",
-                timeout=req.timeout_ms,
-            )
-            await self._apply_session_storage(page, req.restore_state_key)
+        if blob is not None:
+            try:
+                _ = await page.goto(blob.current_url, wait_until="domcontentloaded", timeout=req.timeout_ms)
+                await self._apply_session_storage(page, blob)
+            except (Exception, asyncio.CancelledError):
+                await self._leases.release_page(page, warm_idle_sec=0, session_mode_override="restore")
+                raise
         return BrowserAcquireResult(
             page=page,
             context=page.context,
             browser_id=req.endpoint_key,
-            proxy_id=self._proxy_id(req.proxy_policy),
             cold_start=cold_start,
             endpoint_key=req.endpoint_key,
-            context_signature_hash=req.context_signature.stable_hash(),
+            context_signature_hash=(await self._leases.context_signature_for_context(_context)).stable_hash(),
         )
 
     async def fetch(self, page: BrowserPage, req: BrowserFetchRequest) -> BrowserFetchResult:
@@ -260,39 +236,22 @@ class PlaywrightBrowserInteractor:
             page,
             shared_storage_key=shared_storage_key,
             context_signature=signature,
-            last_snapshot_ref=None,
         )
 
-    async def restore_state(self, context: BrowserContextHandle, state_key: str) -> None:
-        for p in context.pages:
-            url = p.url
-            if url.startswith("about:"):
-                continue
-            origin = origin_from_url(url)
-            entries = await self._store.session_storage_for_origin(state_key, origin)
-            if len(entries) == 0:
-                continue
-            await p.evaluate(
-                """(entries) => {
-                    for (const [k, v] of Object.entries(entries)) {
-                        sessionStorage.setItem(k, v);
-                    }
-                }""",
-                entries,
-            )
-
-    async def _apply_session_storage(self, page: BrowserPage, state_key: str) -> None:
+    @staticmethod
+    async def _apply_session_storage(page: BrowserPage, blob: SessionStateBlob) -> None:
         origin = origin_from_url(page.url)
-        entries = await self._store.session_storage_for_origin(state_key, origin)
-        if len(entries) == 0:
+        entries = blob.session_storage_by_origin.get(origin)
+        if not entries:
             return
         await page.evaluate(
-            """(entries) => {
+            """({origin, entries}) => {
+                if (window.location.origin !== origin) return;
                 for (const [k, v] of Object.entries(entries)) {
                     sessionStorage.setItem(k, v);
                 }
             }""",
-            entries,
+            {"origin": origin, "entries": entries},
         )
 
     async def release(self, page: BrowserPage) -> None:

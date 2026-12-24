@@ -10,12 +10,9 @@ from a2a.types import Message, Part, Role
 
 from core.a2a.codec import mapping_from_struct
 from core.ai.llm_config import ReasoningEffort
-from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
-from core.ai.requirements import AISelection
-from core.ai.resolver import resolve_ai_model
 from core.ai.router_flow import ProxyTurn
-from core.ai.runtime import LLMRuntime, resolve_vision_ai_model
+from core.ai.runtime import LLMRuntime, require_llm_model
 from core.clients.llm.client import LLMClient
 from core.clients.llm.messages import build_a2a_message
 from core.config import get_settings
@@ -76,10 +73,10 @@ class TextTransformService:
         tools: list[JsonObject] | None = None, extra_body: JsonObject | None = None,
     ) -> Message:
         # An interrupted response may already have incurred a charge. Never replay a generation here.
+        resolved = require_llm_model(capability, provider=provider, model=model)
         if capability == AICapability.LLM_VISION:
-            llm = self.llm_runtime.vision_client(resolve_vision_ai_model(model, provider=provider))
+            llm = self.llm_runtime.vision_client(resolved)
         else:
-            resolved = self._resolve_company_llm_args(capability, provider=provider, model=model)
             llm = self.llm_runtime.client_from_ai_model(
                 resolved, max_tokens=max_output_tokens,
             )
@@ -299,11 +296,7 @@ class TextTransformService:
         if not stripped:
             raise ValueError('format_markdown: text is empty')
 
-        resolved = self._resolve_company_llm_args(
-            AICapability.LLM_FORMAT_MARKDOWN,
-            provider=None,
-            model=None,
-        )
+        resolved = require_llm_model(AICapability.LLM_FORMAT_MARKDOWN)
         settings = get_settings()
         text_transform_cfg = settings.text_transforms
         chunk_lim = int(text_transform_cfg.markdown_max_chunk_chars)
@@ -334,19 +327,6 @@ class TextTransformService:
         if not result:
             raise ValueError('format_markdown: empty LLM-path result')
         return result
-
-    def _resolve_company_llm_args(
-        self,
-        capability: AICapability,
-        *,
-        provider: str | None,
-        model: str | None,
-    ) -> ResolvedAIModel:
-        selection = AISelection.from_fields(provider, model)
-        resolved = resolve_ai_model(capability, selection=selection)
-        if resolved is None:
-            raise ValueError(f"No model configured for {capability.value}")
-        return resolved
 
 
 def _submit_page_summary_arguments(message: Message) -> JsonObject:

@@ -21,13 +21,16 @@ from core.ai.providers import (
     LLM_PROVIDER_DEFAULT_BASE_URLS,
     LLM_PROVIDER_DEFAULT_MODELS_URLS,
     LLM_PROVIDER_SMOKE_MODELS,
+    PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     PROVIDER_INFERENCE,
     AICapability,
     validate_platform_provider_for_capability,
 )
+from core.config.router_egress import RouterEgressPolicy
 from core.models.billing_models import DEFAULT_TARIFF_PRICES
 from core.rag_indexing_schema import IndexProfileConfig
 from core.types import JsonObject, JsonValue, SpeechProvider, VadProvider
+from core.utils.time import Instant
 from core.utils.tts_input_steps import TTS_INPUT_STEP_IDS
 
 __all__ = [
@@ -774,6 +777,8 @@ class ImageGenConfig(BaseModel):
 class ProxyConfig(BaseModel):
     """Допустимые прокси и параметры соединения. Рейтинг принадлежит core.http."""
 
+    router: RouterEgressPolicy = Field(default_factory=RouterEgressPolicy)
+    browser: Literal["direct", "proxy", "blocked"] = "direct"
     enabled: bool = False
     proxies: list[str] = Field(
         default_factory=list,
@@ -1844,6 +1849,7 @@ class OpenRouterProviderConfig(BaseModel):
 
     api_key: str | None = Field(default=None)
     api_keys: list[str] | None = Field(default=None)
+    billing_api_key: str | None = Field(default=None, repr=False)
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["openrouter"])
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["openrouter"])
     site_url: str = Field(default="https://platform.local")
@@ -1899,6 +1905,7 @@ class HuggingFaceProviderConfig(BaseModel):
 
     api_key: str | None = Field(default=None)
     api_keys: list[str] | None = Field(default=None)
+    billing_api_key: str | None = Field(default=None, repr=False)
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["huggingface"])
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["huggingface"])
     smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["huggingface"])
@@ -1949,6 +1956,7 @@ class DeepInfraProviderConfig(BaseModel):
 
     api_key: str | None = Field(default=None)
     api_keys: list[str] | None = Field(default=None)
+    billing_api_key: str | None = Field(default=None, repr=False)
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["deepinfra"])
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["deepinfra"])
     smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["deepinfra"])
@@ -1965,11 +1973,13 @@ class CatalogProviderConfig(BaseModel):
 
 
 class RequestyProviderConfig(CatalogProviderConfig):
+    billing_api_key: str | None = Field(default=None, repr=False)
     base_url: str = LLM_PROVIDER_DEFAULT_BASE_URLS["requesty"]
     models_url: str = LLM_PROVIDER_DEFAULT_MODELS_URLS["requesty"]
 
 
 class CailaProviderConfig(CatalogProviderConfig):
+    billing_account_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["caila"])
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["caila"])
     smoke_model: str | None = Field(default=LLM_PROVIDER_SMOKE_MODELS["caila"])
@@ -1992,6 +2002,8 @@ class YandexLLMProviderConfig(BaseModel):
 
     api_key: str | None = Field(default=None)
     api_keys: list[str] | None = Field(default=None)
+    billing_account_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    billing_iam_token: str | None = Field(default=None, repr=False)
     folder_id: str | None = Field(
         default=None,
         description="Идентификатор каталога Yandex Cloud (заголовок x-folder-id)",
@@ -2009,12 +2021,44 @@ class ModelConfig(BaseModel):
     context_length: int | None = Field(default=None, gt=0)
 
 
+class ZeroSpendApproval(BaseModel):
+    """Operator confirmation of a hard provider-side spending block for this account."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    valid_until: Instant
+
+
+class FreeProviderQuota(BaseModel):
+    """One account across all its API keys. Windows slide on Redis time."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", strict=True)
+    requests_per_minute: int = Field(ge=1)
+    requests_per_day: int = Field(ge=1)
+    project_requests_per_minute: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def check_limits(self) -> Self:
+        if not self.project_requests_per_minute <= self.requests_per_minute <= self.requests_per_day:
+            raise ValueError("Expected project RPM <= provider RPM <= provider daily limit")
+        return self
+
+
 class PlatformFreePoolConfig(BaseModel):
     """Platform default-route via provider-neutral verified free model catalog."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
+    zero_spend: dict[str, ZeroSpendApproval] = Field(default_factory=dict)
+    quotas: dict[str, FreeProviderQuota] = Field(default_factory=dict)
+
     enabled: bool = Field(default=True)
+    allow_training: bool = Field(
+        default=True, strict=True, description="При запрете нужны подтверждённые сведения об отсутствии обучения.",
+    )
+    max_retention_days: int | None = Field(
+        default=None, strict=True, ge=0, description="Предельный срок хранения данных. Ноль запрещает хранение.",
+    )
     cache_ttl_seconds: int = Field(
         default=3540,
         ge=60,
@@ -2041,6 +2085,8 @@ class PlatformFreePoolConfig(BaseModel):
 
     @model_validator(mode="after")
     def _ttl_covers_refresh_interval(self) -> Self:
+        if (self.quotas.keys() | self.zero_spend.keys()) - PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
+            raise ValueError("Unknown Free provider")
         if self.cache_ttl_seconds <= self.refresh_interval_seconds:
             raise ValueError(
                 "llm.platform_free_pool.cache_ttl_seconds must be greater than refresh_interval_seconds"

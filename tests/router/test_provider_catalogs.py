@@ -7,7 +7,9 @@ from core.ai.adapters import create_model_catalog_adapter_registry
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings
 from core.types import JsonObject
+from core.utils.time import utcnow
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.llm_runtime import confirm_emulated_free
 
 
 async def test_public_discovery_does_not_send_credentials_or_probe_models(
@@ -79,6 +81,8 @@ async def test_public_discovery_does_not_send_credentials_or_probe_models(
         assert calls == ["cloud", "cloud", "tunnel"]
 
 
+@pytest.mark.usefixtures("free_catalog")
+@pytest.mark.catalog_writer
 async def test_requesty_key_scoped_free_pool(
     catalog_router: BaseSettings, emulator_server: EmulatorServer,
     platform_redis_client: RedisClient, platform_free_cache_key: str, unique_id: str,
@@ -103,6 +107,7 @@ async def test_requesty_key_scoped_free_pool(
         "supports_tool_calling": True, "supports_output_json_schema": True, "supports_vision": True,
         "supports_reasoning": True, "reasoning": {"supported_efforts": ["none", "low"]},
         "pricing": [{"prompt_tokens_threshold": 0, **zero}], "data_used_for_training": False,
+        "data_retention": True, "data_retention_days": 30,
     }
     conflicts: list[JsonObject] = [
         {"input_price": 1e-9}, {"output_price": 1}, {"output_price": False}, {"input_price": "0"},
@@ -142,6 +147,11 @@ async def test_requesty_key_scoped_free_pool(
             assert candidate.supports_json_schema and candidate.supports_tools
             assert candidate.payload["provider_metadata"] == free
             assert candidate.payload["reasoning"] == free["reasoning"]
+            assert (await cache.refresh())["providers"] == []
+            blocked = await cache.scored_catalog({})
+            assert ("requesty", free_id) in blocked.catalog
+            assert (await cache.diagnostics(blocked))["requesty"].spend == "unconfirmed"
+            confirm_emulated_free(llm, "requesty")
             assert (await cache.refresh())["providers"] == ["requesty"]
             [selected] = await cache.read_records(llm)
             assert selected.id == free_id and selected.free_reason == "verified_zero_price"
@@ -149,9 +159,22 @@ async def test_requesty_key_scoped_free_pool(
             assert "image" in selected.input_modalities and "tools" in selected.supported_parameters
             assert [item["value"] for item in await cache.read_linnex_llms_model_options()] == [ids[0]]
             assert await platform_redis_client.get(platform_free_cache_key)
+            llm.platform_free_pool.allow_training = False
+            llm.platform_free_pool.max_retention_days = 29
+            assert await cache.read_records(llm) == []
+            llm.platform_free_pool.max_retention_days = 30
+            assert await cache.read_records(llm) == [selected]
+            llm.requesty.api_key = "test-rotated"
+            assert await cache.read_records(llm) == []
+            assert (await cache.diagnostics(blocked))["requesty"].spend == "changed"
             llm.requesty.api_key = None
             assert await cache.read_records(llm) == []
             llm.requesty.api_key = "test-requesty"
+            llm.platform_free_pool.zero_spend["requesty"].valid_until = utcnow()
+            assert await cache.read_records(llm) == []
+            assert (await cache.diagnostics(blocked))["requesty"].spend == "expired"
+            confirm_emulated_free(llm, "requesty")
+            assert await cache.read_records(llm) == [selected]
             rows[:] = [free, {**free, "output_price": 1}]
             with pytest.raises(AIProviderAdapterError):
                 _ = await service.sync_models_by_provider("requesty")

@@ -15,11 +15,6 @@ nodes:
       import io
       import re
       from decimal import Decimal
-      from pptx import Presentation
-      from pptx.chart.data import CategoryChartData
-      from pptx.dml.color import RGBColor
-      from pptx.enum.chart import XL_CHART_TYPE
-      from pptx.util import Inches, Pt
 
       GUIDE = (
           "Вставьте заголовок и от двух до пяти строк. В каждой укажите категорию, значение и источник. "
@@ -53,21 +48,26 @@ nodes:
           return {"title": lines[0], "items": items}
 
 
-      def label(slide, value, x, y, w, h, size, color, bold=False):
-          box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
-          frame = box.text_frame
-          frame.word_wrap = True
-          frame.auto_size = None
-          frame.text = value
-          for paragraph in frame.paragraphs:
-              font = paragraph.font
-              font.name = "Arial"
-              font.size = Pt(size)
-              font.bold = bold
-              font.color.rgb = RGBColor.from_string(color)
-
-
       def render(plan, bars):
+          from pptx import Presentation
+          from pptx.chart.data import CategoryChartData
+          from pptx.dml.color import RGBColor
+          from pptx.enum.chart import XL_CHART_TYPE
+          from pptx.util import Inches, Pt
+
+          def label(slide, value, x, y, w, h, size, color, bold=False):
+              box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+              frame = box.text_frame
+              frame.word_wrap = True
+              frame.auto_size = None
+              frame.text = value
+              for paragraph in frame.paragraphs:
+                  font = paragraph.font
+                  font.name = "Arial"
+                  font.size = Pt(size)
+                  font.bold = bold
+                  font.color.rgb = RGBColor.from_string(color)
+
           doc = Presentation()
           doc.slide_width = Inches(13.333)
           doc.slide_height = Inches(7.5)

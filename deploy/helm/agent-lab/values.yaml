@@ -619,9 +619,7 @@ applications:
     port: 8009
     replicas: 1
     serviceName: browser
-    # Sidecar Chromium (CDP). headless-shell — purpose-built CDP-образ
-    # (zenika/alpine-chrome замёрз на 124, а DSD getHTML требует >=125).
-    # Тег запинен по версии для детерминизма.
+    # Dedicated Chromium workload. Only Browser can open CDP.
     chromium:
       image: chromedp/headless-shell
       tag: "158.0.8127.18"
@@ -1141,6 +1139,13 @@ platformSecrets:
   grafanaAdminPassword: ""
   telegramAlertsBotToken: ""
   telegramAlertsChatId: ""
+  llmOpenrouterBillingApiKey: ""
+  llmDeepinfraBillingApiKey: ""
+  llmRequestyBillingApiKey: ""
+  llmHuggingfaceBillingApiKey: ""
+  llmCailaBillingAccountId: ""
+  llmYandexBillingAccountId: ""
+  llmYandexBillingIamToken: ""
   llmOpenrouterApiKey: ""
   llmOpenrouterApiKeys: ""
   llmBothubApiKey: ""

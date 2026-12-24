@@ -16,9 +16,8 @@ from collections.abc import Sequence
 from a2a.types import Part
 
 from core.ai.providers import AICapability
-from core.ai.requirements import AISelection
-from core.ai.resolver import resolve_ai_model
 from core.ai.router_flow import ProxyTurn
+from core.ai.runtime import require_llm_model
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import CompressionMode, NestedContent, UniversalPage
 from core.files.reader.nested import nested_bytes
@@ -47,12 +46,9 @@ _SEGMENT_INSTRUCTION: str = (
 
 
 def _resolve_context_chars(model_override: str) -> int:
-    selection = AISelection.from_fields(None, model_override or None)
-    resolved = resolve_ai_model(
-        AICapability.LLM_SUMMARIZE, selection=selection, include_platform_default=True
-    )
+    resolved = require_llm_model(AICapability.LLM_SUMMARIZE, model=model_override or None)
     context_tokens = _DEFAULT_SUMMARY_CONTEXT_TOKENS
-    if resolved is not None and resolved.model_record is not None:
+    if resolved.model_record is not None:
         record_ctx = resolved.model_record.context_length
         if record_ctx is not None and record_ctx > 0:
             context_tokens = record_ctx

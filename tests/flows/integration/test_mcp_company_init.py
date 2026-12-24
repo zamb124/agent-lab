@@ -11,8 +11,9 @@ from apps.flows.src.tasks.company_init_tasks import init_company_resources
 from core.internal_context_headers import build_internal_context_headers
 from core.utils.tokens import get_token_service
 
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("initialize_company_flows")]
 
-@pytest.mark.asyncio
+
 async def test_internal_company_init_accepts_signed_headers(
     app,
     auth_token_company2: str,
@@ -42,7 +43,6 @@ async def test_internal_company_init_accepts_signed_headers(
     assert body["status"] == "scheduled"
 
 
-@pytest.mark.asyncio
 async def test_init_company_resources_reraises_mcp_errors(di) -> None:
     """MCP ошибки при init не проглатываются — TaskIQ может retry."""
     with patch(

@@ -5,11 +5,14 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
+from datetime import timedelta
 
 import httpx2
 
-from core.ai.free_pool import PlatformFreeModelsCache
+from core.ai.free_pool import PlatformFreeModelsCache, free_connection_revision
 from core.ai.llm_models_service import LLMModelsService
+from core.ai.models import AIModelRecord
+from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
 from core.ai.router_flow import CapabilityJob, ProxyScope, ProxyTurn
 from core.ai.runtime import LLMRuntime
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
@@ -22,9 +25,13 @@ from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
-from core.config import get_settings
+from core.config import ProxyConfig, get_settings
 from core.config.llm_openai_compat import llm_provider_block
+from core.config.models import FreeProviderQuota, LLMConfig, ZeroSpendApproval
+from core.config.router_egress import RouterEgressPolicy
+from core.utils.time import utcnow
 
+type LiveCatalog = Callable[[str], Awaitable[list[AIModelRecord]]]
 type SeedMockLLM = Callable[[Sequence[MockLLMQueuedResponse]], Awaitable[None]]
 
 
@@ -65,8 +72,27 @@ def make_test_cooldowns() -> CandidateCooldownStore:
     return CandidateCooldownStore(_test_redis_client())
 
 
+def confirm_emulated_free(llm: LLMConfig, provider: str) -> None:
+    """Bind the simulated provider's spending block only to this test configuration."""
+    pool = llm.platform_free_pool.model_copy(deep=True)
+    pool.zero_spend[provider] = ZeroSpendApproval(
+        revision=free_connection_revision(llm, provider), valid_until=utcnow() + timedelta(hours=1),
+    )
+    pool.quotas[provider] = FreeProviderQuota(
+        requests_per_minute=1000, requests_per_day=10000, project_requests_per_minute=100,
+    )
+    llm.platform_free_pool = pool
+
+
+def emulated_model_policy() -> RouterEgressPolicy:
+    return RouterEgressPolicy(providers={
+        name: "direct" for name in (*LLM_PROVIDER_DEFAULT_BASE_URLS, "custom:lab", "custom:media", "custom:messages", "custom:busy")
+    })
+
+
 def make_test_free_models() -> PlatformFreeModelsCache:
-    return PlatformFreeModelsCache(_test_redis_client(), get_settings())
+    settings = get_settings().model_copy(update={"proxy": ProxyConfig(router=emulated_model_policy())})
+    return PlatformFreeModelsCache(_test_redis_client(), settings)
 
 
 def make_test_llm_client_factory() -> LLMClientFactory:

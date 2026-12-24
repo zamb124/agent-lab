@@ -10,11 +10,14 @@ from typing import TYPE_CHECKING, Protocol, final
 
 from pydantic import TypeAdapter
 
+from scripts.testing.evidence import SUCCESS
 from scripts.testing.paths import read_collection
 from scripts.testing.processes import is_live
 from scripts.testing.resources import startup_status
+from scripts.testing.terminal import Terminal
 
 if TYPE_CHECKING:
+    from scripts.testing.inventory import PytestInventory
     from tests.timing.recorder import HeartbeatFile
 
 _EVENT = TypeAdapter(dict[str, object])
@@ -84,10 +87,14 @@ class StressProgress:
 
     def read(self) -> str:
         for line in self.journal.lines(self.path):
-            if active := re.match(rb"running \([^)]+\), (\d+/\d+) VUs", line):
-                self.users = f" · активных VU {active[1].decode()}"
-            if scenario := re.match(rb"a2a_async .*?\[\s*(\d+)%\s*\]", line):
-                self.duration = f"время профиля {scenario[1].decode()}%"
+            if active := re.match(rb"running \([^)]+\), (\d+/\d+) VUs, (\d+) complete and (\d+) interrupted", line):
+                self.users = f" · активных VU {active[1].decode()} · итераций завершено {int(active[2])}"
+                if interrupted := int(active[3]):
+                    self.users += f" · прервано {interrupted}"
+            if scenario := re.match(rb"a2a_async (.*?)\[\s*(\d+)%\s*\]", line):
+                self.duration = f"время профиля {scenario[2].decode()}%"
+                if scenario[1].strip() == "↓".encode():
+                    self.duration += " · завершаются активные итерации"
         return self.duration + self.users
 
 
@@ -97,29 +104,50 @@ class PhaseLog:
         self.seen: set[str] = set()
         self.finished: set[str] = set()
         self.failed: set[str] = set()
+        self.setup_failed: set[str] = set()
         self.skipped: set[str] = set()
         self.damaged: int = 0
+        self._steps: dict[str, int] = {}
 
     def update(self, directory: Path, *, final: bool = False) -> None:
         for log in directory.glob("platform_test_timing_*/*.jsonl"):
-            if log.name.endswith(".waits.jsonl"):
+            if not log.name.endswith(".waits.jsonl"):
+                self._consume(log, final=final, phases=True)
+        # Subtests have no timings. The controller journals their failures and skips.
+        failures = directory / "failures.jsonl"
+        if failures.is_file():
+            self._consume(failures, final=final, phases=False)
+
+    def _consume(self, path: Path, *, final: bool, phases: bool) -> None:
+        for line in self.journal.lines(path, final=final):
+            try:
+                row = _EVENT.validate_json(line, strict=True)
+            except ValueError:
+                self.damaged += 1
                 continue
-            for line in self.journal.lines(log, final=final):
-                try:
-                    row = _EVENT.validate_json(line, strict=True)
-                except ValueError:
-                    self.damaged += 1
-                    continue
-                node = row.get("nodeid")
-                if row.get("kind") != "phase" or not isinstance(node, str):
-                    continue
-                self.seen.add(node)
-                if row.get("phase") == "teardown":
-                    self.finished.add(node)
-                if row.get("outcome") == "failed":
-                    self.failed.add(node)
-                elif row.get("outcome") == "skipped":
-                    self.skipped.add(node)
+            node = row.get("nodeid")
+            if not isinstance(node, str) or (phases and row.get("kind") != "phase"):
+                continue
+            outcome = row.get("outcome")
+            if outcome == "failed":
+                self.failed.add(node)
+                if row.get("phase") == "setup":
+                    self.setup_failed.add(node)
+            elif outcome == "skipped":
+                self.skipped.add(node)
+            if not phases:
+                continue
+            self.seen.add(node)
+            phase = row.get("phase")
+            if phase == "teardown":
+                self.finished.add(node)
+            # A duplicate, missing or failed phase cannot produce a green counter.
+            step = self._steps.get(node, 0)
+            valid = 0 <= step < len(SUCCESS) and (phase, outcome) == SUCCESS[step]
+            self._steps[node] = step + 1 if valid else -1
+
+    def passed(self, ids: set[str]) -> int:
+        return sum(self._steps.get(node) == len(SUCCESS) for node in ids - self.failed - self.skipped)
 
     def active(self, directory: Path) -> Iterator[HeartbeatFile]:
         from core.types import parse_json_object
@@ -144,9 +172,14 @@ def describe_phase(pulse: HeartbeatFile) -> str:
 
 @final
 class PytestProgress(PhaseLog):
-    def __init__(self, directory: Path) -> None:
+    def __init__(
+        self, directory: Path, terminal: Terminal | None = None, inventory: PytestInventory | None = None,
+    ) -> None:
         super().__init__()
         self.directory = directory
+        self.terminal = terminal or Terminal()
+        self.inventory = inventory
+        self.not_collected: list[str] = []
         self.ids: set[str] = set()
         self.ui: set[str] = set()
 
@@ -157,26 +190,42 @@ class PytestProgress(PhaseLog):
             collection = read_collection(self.directory)
             if collection is None:
                 return "сбор тестов"
+            if self.inventory is not None:
+                self.not_collected = self.inventory.missing(collection)
             self.ids = set(collection)
             self.ui = {node for node in self.ids if node.startswith("tests/ui/")}
         self.update(self.directory)
-        detail = fraction(len(self.finished & self.ids), len(self.ids))
+        done, total = len(self.finished & self.ids), len(self.ids)
+        if self.not_collected:
+            detail = self.terminal.status("FAILED", label=f"не собрано {len(self.not_collected)}")
+            detail += f" · завершено {done} из {total} собранных · {self.not_collected[0]}"
+        else:
+            detail = self.terminal.bar(done, total) + fraction(done, total)
         if self.ui and self.ui != self.ids:
             detail += f" · из них UI {fraction(len(self.finished & self.ui), len(self.ui))}"
-        if failed := self.failed & self.ids:
-            detail += f" · упало {len(failed)}"
-        if skipped := (self.skipped - self.failed) & self.ids:
-            detail += f" · пропущено {len(skipped)}"
-        oldest = min(
-            (p for p in self.active(self.directory) if p["nodeid"] in self.ids and is_live(p["pid"])),
-            key=lambda p: p["phase_started_wall"],
-            default=None,
+        passed = self.passed(self.finished & self.ids)
+        failed = len(self.failed & self.ids)
+        skipped = len((self.skipped - self.failed) & self.ids)
+        detail += self.terminal.counters(passed, failed, skipped)
+        if setup := len(self.setup_failed & self.ids):
+            detail += self.terminal.continuation + self.terminal.status(
+                "FAILED", label=f"Ошибки до вызова теста (setup) · {setup} из {failed}",
+            )
+        now = time()
+        slow = sorted(
+            (pulse for pulse in self.active(self.directory)
+             if pulse["nodeid"] in self.ids and now - pulse["phase_started_wall"] >= 10 and is_live(pulse["pid"])),
+            key=lambda pulse: pulse["phase_started_wall"],
         )
-        if oldest and (age := time() - oldest["phase_started_wall"]) >= 10:
-            detail += f" · {describe_phase(oldest)} {age:.0f}с {oldest['nodeid'].partition('[')[0].split('::')[-1]}"
+        for pulse in slow[:3]:
+            age = now - pulse["phase_started_wall"]
+            name = pulse["nodeid"].partition("[")[0].split("::")[-1]
+            detail += f"{self.terminal.continuation}{describe_phase(pulse)} {age:.0f}с {name}"
+        if len(slow) > 3:
+            detail += f" · ещё {len(slow) - 3}"
         for directory in self.directory.glob("platform_test_timing_*"):
             for _, wait in active_waits(directory, compact=True):
-                detail += f" · {wait}"
+                detail += f"{self.terminal.continuation}{wait}"
         return detail
 
 

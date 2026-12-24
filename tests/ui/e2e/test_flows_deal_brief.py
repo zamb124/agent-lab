@@ -11,13 +11,15 @@ from playwright.async_api import Page, expect
 
 from core.types import parse_json_object
 from tests.ui.desktop.native_chat import FIND, open_native_chat
-from tests.ui.e2e.networkle_activity_tasks_helpers import NETWORKLE_API_PREFIX, networkle_api_ensure_namespace
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
+)
+from tests.ui.e2e.networkle_activity_tasks_helpers import (
+    NETWORKLE_API_PREFIX,
+    networkle_api_ensure_namespace,
 )
 from tests.ui.harness import AppUI
 
@@ -68,10 +70,9 @@ async def refresh_deal(page: Page, origin: str, flow_id: str, tmp_path: Path, po
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker", "office_service", "native_window_slot")
 async def test_deal_brief(
     flows_ui: AppUI, frontend_ui: AppUI, networkle_ui: AppUI, ui_page_system: Page, unique_id: str,
-    auth_token_system: str, tmp_path: Path, unused_tcp_port: int,
+    auth_token_system: str, install_flow_bundle: InstallFlowBundle, tmp_path: Path, unused_tcp_port: int,
 ) -> None:
     page = ui_page_system
-    flow_id = flows_doc_flow_id("brief", unique_id)
     space = f"sales_{unique_id}"
     await networkle_api_ensure_namespace(networkle_ui.origin, auth_token_system, namespace=space)
     entities = networkle_ui.origin + NETWORKLE_API_PREFIX + "/entities"
@@ -95,11 +96,7 @@ async def test_deal_brief(
     first = await create("Обещали смету.\nВозражение — сроки запуска.")
     other = await create("Уточнить доставку на склад.")
     assert first != other
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "deal_brief", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("deal_brief", "brief")
     last = page.locator(".task-feed article.task").last
 
     async def prepare(deal: str, when: str, fact: str) -> str:
@@ -132,6 +129,5 @@ async def test_deal_brief(
         assert before == await document(b)
     finally:
         _ = await page.screenshot(path=tmp_path / "deal-web.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
         for eid in (first, other):
             _ = await page.request.delete(f"{entities}/{eid}")

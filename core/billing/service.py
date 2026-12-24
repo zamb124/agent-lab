@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
 from math import isfinite
@@ -18,6 +18,7 @@ from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
 import core.tracing.attributes as trace_attr
+from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import PROVIDER_INFERENCE
 from core.billing.cbr_rate_provider import require_usd_to_rub_rate
 from core.billing.default_settlement_rules import (
@@ -34,6 +35,7 @@ from core.billing.router import (
     RouterDailyBudget,
     RouterDecision,
     RouterImageUsage,
+    RouterModelSelection,
     RouterProjectActivity,
     RouterProjectBudget,
     RouterProjectLimits,
@@ -365,6 +367,8 @@ class BillingService:
             items.append(RouterActivityItem(
                 operation_id=operation.operation_id, created_at=operation.created_at,
                 model_id=operation.model_id, endpoint=operation.endpoint,
+                model_selection=RouterModelSelection.model_validate(operation.model_selection)
+                if operation.model_selection is not None else None,
                 billing_mode="byok" if operation.cost_origin == COST_ORIGIN_COMPANY else "managed",
                 state=operation.state, charged_rub=operation.charged_rub, held_rub=operation.held_rub,
                 prompt_tokens=usage.prompt_tokens if usage else None,
@@ -390,15 +394,18 @@ class BillingService:
 
     @staticmethod
     async def router_project_budgets(
-        company_id: str, projects: list[str], *, at: datetime, limited_only: bool = False,
+        company_id: str, projects: list[str], *, at: datetime,
     ) -> dict[str, RouterProjectBudget]:
         """Read all requested projects in two queries, including usage before the first limit."""
-        midnight, reset = RouterDailyBudget.window(at)
         ids = list(dict.fromkeys(projects))
         policies = await RouterProjectLimit.for_projects(company_id, ids)
-        if limited_only:
-            ids = [project for project, row in policies.items()
-                   if row.byok_daily_requests is not None or row.managed_daily_limit_rub is not None]
+        return await BillingService._project_budgets(company_id, ids, policies, at)
+
+    @staticmethod
+    async def _project_budgets(
+        company_id: str, ids: list[str], policies: dict[str, RouterProjectLimit], at: datetime,
+    ) -> dict[str, RouterProjectBudget]:
+        midnight, reset = RouterDailyBudget.window(at)
         totals = await RouterOperation.daily_totals(company_id, "project_id", ids, midnight, reset)
         budgets: dict[str, RouterProjectBudget] = {}
         for project in ids:
@@ -428,16 +435,22 @@ class BillingService:
             budgets = await self.router_project_budgets(company_id, [change.project_id], at=utcnow())
             return budgets[change.project_id]
 
-    async def _check_router_project_limit(self, operation: RouterOperation) -> None:
-        budgets = await self.router_project_budgets(
-            operation.company_id, [operation.project_id], at=operation.created_at, limited_only=True,
-        )
-        project = budgets.get(operation.project_id)
-        if project is None:
-            return
+    async def _check_router_project_limit(
+        self, operation: RouterOperation, policy: RouterProjectLimit | None,
+    ) -> None:
         origin = operation.cost_origin
         if origin not in ("company", "platform"):
             raise ValueError("Invalid Router cost origin")
+        if policy is None:
+            return
+        if (policy.company_id, policy.project_id) != (operation.company_id, operation.project_id):
+            raise ValueError("Router project policy mismatch")
+        if (policy.byok_daily_requests if origin == "company" else policy.managed_daily_limit_rub) is None:
+            return
+        budgets = await self._project_budgets(
+            operation.company_id, [policy.project_id], {policy.project_id: policy}, operation.created_at,
+        )
+        project = budgets[policy.project_id]
         check = project.check(origin, operation.held_rub)
         if check == "project_byok_quota_exceeded":
             raise RouterProjectQuotaExceeded
@@ -447,133 +460,151 @@ class BillingService:
     async def admit_router_operation[T](
         self, company_id: str, authorize: Callable[[Company], tuple[RouterAdmission, T]], *,
         max_age: timedelta, network_path: JsonObject | None = None, replacing: JsonObject | None = None,
+        lock_principal: Callable[[], Awaitable[None]] | None = None,
+        before_commit: Callable[[RouterOperation, T], Awaitable[None]] | None = None,
     ) -> tuple[RouterOperation, T]:
-        """Resolve the route and reserve against the same locked company. Never persist the route object."""
-        async with atomic(using="shared"):
-            company = await Company.for_billing(company_id)
+        """Resolve, reserve and bind one grant under the same principal and account locks."""
+        async with RouterOperation.lock_admission(company_id, lock_principal) as company:
             request, route = authorize(company)
-            if request.company_id != company.company_id:
-                raise ValueError("Router admission company mismatch")
-            scope = request.scope_digest()
-            held = None
-            if replacing is not None:
-                prior = await RouterOperation.for_settlement(company_id, str(request.operation_id))
-                if prior is None or not network_path:
-                    raise ValueError("Missing original Router admission")
-            elif request.cost_origin == COST_ORIGIN_PLATFORM and not request.free_pool:
-                held, prior = await RouterOperation.admission_snapshot(company.company_id, scope)
-            else:
-                prior = await RouterOperation.by_scope_digest(company.company_id, scope)
-            if prior is not None:
-                changed = (
-                    prior.scope_digest != scope
-                    or prior.selection_digest != request.selection_digest
-                    or prior.request_digest != request.request_digest
-                    or prior.user_id != request.user_id
-                    or prior.cost_origin != request.cost_origin
-                    or prior.connection_revision != request.connection_revision
-                    or prior.model_id != request.model_id
-                    or prior.endpoint != request.endpoint
-                )
-                if (not changed and replacing is not None and network_path and prior.network_path == replacing
-                        and prior.allows_reconnect()):
-                    await prior.replace_network_path(network_path)
-                    return prior, route
-                raise RouterConflictError(prior.operation_id, changed=changed)
-            if bool(request.model_attempt) != bool(request.parent_id) or (request.parent_id and not request.previous_scope):
-                raise ValueError("Incomplete Router model attempt")
-            previous = None
-            if request.previous_scope is not None:
-                previous = await RouterOperation.by_scope_digest(company.company_id, request.previous_scope)
-                if (previous is None or previous.state != "rejected" or previous.user_id != request.user_id
-                        or previous.cost_origin != request.cost_origin):
-                    raise ValueError("Router requires a confirmed rejection before the next candidate")
-                if previous.selection_digest != request.selection_digest or (
-                    request.free_pool != (previous.tariff == {"source": "platform_free"})
-                ):
-                    raise RouterConflictError(previous.operation_id, changed=True)
-                if request.parent_id is not None and (
-                    request.selection_digest is None or previous.model_attempt != request.model_attempt - 1
-                    or (previous.parent_id or previous.operation_id) != str(request.parent_id)
-                    or previous.request_digest != request.request_digest or previous.endpoint != request.endpoint
-                    or previous.principal_id != request.principal_id or previous.project_id != request.project_id
-                    or previous.model_id == request.model_id
-                ):
-                    raise ValueError("Invalid Router model attempt")
-            operation = RouterOperation(
-                parent_id=str(request.parent_id) if request.parent_id else None,
-                selection_digest=request.selection_digest,
-                model_attempt=request.model_attempt if request.selection_digest else None,
-                operation_id=str(request.operation_id), company_id=company.company_id,
-                user_id=request.user_id, project_id=request.project_id, principal_id=request.principal_id,
-                endpoint=request.endpoint, model_id=request.model_id, connection_revision=request.connection_revision,
-                request_digest=request.request_digest, scope_digest=scope, cost_origin=request.cost_origin,
-                network_path=network_path,
+            operation = await self._reserve_router_operation(
+                company, request, max_age=max_age, network_path=network_path, replacing=replacing,
             )
-            if request.free_pool:
-                # Platform credentials with an explicit zero price. No FX or credit prerequisite.
-                operation.tariff = {"source": "platform_free"}
-                operation.reservation_id = str(uuid.uuid4())
-            elif request.cost_origin == COST_ORIGIN_PLATFORM:
-                # A new hold checks live funds against the original price. A
-                # rejection never authorizes a different currency or tariff.
-                tariff = None
-                frozen = None
-                if previous is not None:
-                    if not previous.tariff:
-                        raise RouterConflictError(previous.operation_id, changed=True)
-                    frozen = captured_tariff(previous.tariff)
-                    if isinstance(frozen, ModelTariff) != (request.maximum_usd is not None):
-                        raise RouterConflictError(previous.operation_id, changed=True)
-                if request.inference_units is not None:
-                    if previous is not None or replacing is not None:
-                        raise ValueError("Inference cannot replace an existing attempt")
-                    resource, unit = await self._inference_price(company, request)
-                    maximum = unit * request.inference_units
-                    operation.tariff = {
-                        "source": PROVIDER_INFERENCE, "resource": resource, "unit_rub": str(unit),
-                        "units": request.inference_units,
-                    }
-                elif request.maximum_usd is not None:
-                    tariff = frozen if isinstance(frozen, ModelTariff) else await self.capture_model_tariff(
-                        company.tariff_plan, max_age=max_age,
-                    )
-                    maximum = tariff.charge(request.maximum_usd)
-                    operation.tariff = snapshot(tariff)
-                elif request.maximum_token_rub is not None and request.endpoint in {
-                    "chat/completions", "messages", "responses", "generateContent", "streamGenerateContent"
-                }:
-                    maximum = request.maximum_token_rub
-                else:
-                    raise ValueError("Missing applicable Managed tariff")
-                if held is None:
-                    raise ValueError("Missing Managed admission snapshot")
-                if maximum + held > Decimal(str(company.balance)):
-                    raise BillingBalanceBlockedError("insufficient_balance")
-                spent = Decimal(str(company.current_month_spent))
-                if company.monthly_budget > 0 and spent + held + maximum > Decimal(str(company.monthly_budget)):
-                    raise BillingBalanceBlockedError("company_budget_exceeded")
-                operation.held_rub = maximum
-                await self._check_router_project_limit(operation)
-                if request.daily_limit_rub is not None:
-                    budgets = await self.router_key_budgets(
-                        company.company_id, {request.principal_id: request.daily_limit_rub}, at=operation.created_at,
-                    )
-                    remaining = budgets[request.principal_id].remaining_rub
-                    if remaining is None or maximum > remaining:
-                        raise BillingBalanceBlockedError("key_daily_limit_exceeded")
-                if request.maximum_token_rub is not None:
-                    operation.tariff = snapshot(frozen if frozen is not None else await self._token_tariff(company))
-                operation.reservation_id = str(uuid.uuid4())
-            else:
-                await self._check_router_project_limit(operation)
-                if request.inference_units is not None:
-                    operation.tariff = {
-                        "source": PROVIDER_INFERENCE, "resource": f"{request.unit_provider}:byok",
-                        "units": request.inference_units, "unit_rub": "0",
-                    }
-            await operation.insert_admission()
+            if before_commit is not None:
+                await before_commit(operation, route)
             return operation, route
+
+    async def _reserve_router_operation(
+        self, company: Company, request: RouterAdmission, *,
+        max_age: timedelta, network_path: JsonObject | None, replacing: JsonObject | None,
+    ) -> RouterOperation:
+        selection = request.model_selection.model_dump(mode="json") if request.model_selection else None
+        if request.company_id != company.company_id:
+            raise ValueError("Router admission company mismatch")
+        scope = request.scope_digest()
+        held = None
+        project_limit = None
+        if replacing is not None:
+            prior = await RouterOperation.for_settlement(company.company_id, str(request.operation_id))
+            if prior is None or not network_path:
+                raise ValueError("Missing original Router admission")
+        elif request.free_pool:
+            prior = await RouterOperation.by_scope_digest(company.company_id, scope)
+        else:
+            held, prior, project_limit = await RouterOperation.admission_snapshot(
+                company.company_id, scope, project_id=request.project_id, managed=request.cost_origin == COST_ORIGIN_PLATFORM,
+            )
+        if prior is not None:
+            changed = (
+                prior.scope_digest != scope
+                or prior.selection_digest != request.selection_digest
+                or prior.model_selection != selection
+                or prior.request_digest != request.request_digest
+                or prior.user_id != request.user_id
+                or prior.cost_origin != request.cost_origin
+                or prior.connection_revision != request.connection_revision
+                or prior.model_id != request.model_id
+                or prior.endpoint != request.endpoint
+            )
+            if (not changed and replacing is not None and network_path and prior.network_path == replacing
+                    and prior.allows_reconnect()):
+                await prior.replace_network_path(network_path)
+                return prior
+            raise RouterConflictError(prior.operation_id, changed=changed)
+        if bool(request.model_attempt) != bool(request.parent_id) or (request.parent_id and not request.previous_scope):
+            raise ValueError("Incomplete Router model attempt")
+        previous = None
+        if request.previous_scope is not None:
+            previous = await RouterOperation.by_scope_digest(company.company_id, request.previous_scope)
+            if (previous is None or previous.state != "rejected" or previous.user_id != request.user_id
+                    or previous.cost_origin != request.cost_origin):
+                raise ValueError("Router requires a confirmed rejection before the next candidate")
+            if previous.selection_digest != request.selection_digest or (
+                request.free_pool != (previous.tariff is not None and previous.tariff.get("source") == "platform_free")
+            ):
+                raise RouterConflictError(previous.operation_id, changed=True)
+            if request.parent_id is not None and (
+                request.selection_digest is None or previous.model_attempt != request.model_attempt - 1
+                or (previous.parent_id or previous.operation_id) != str(request.parent_id)
+                or previous.request_digest != request.request_digest or previous.endpoint != request.endpoint
+                or previous.principal_id != request.principal_id or previous.project_id != request.project_id
+                or previous.model_id == request.model_id
+            ):
+                raise ValueError("Invalid Router model attempt")
+        operation = RouterOperation(
+            parent_id=str(request.parent_id) if request.parent_id else None,
+            selection_digest=request.selection_digest,
+            model_selection=selection,
+            model_attempt=request.model_attempt if request.selection_digest else None,
+            operation_id=str(request.operation_id), company_id=company.company_id,
+            user_id=request.user_id, project_id=request.project_id, principal_id=request.principal_id,
+            endpoint=request.endpoint, model_id=request.model_id, connection_revision=request.connection_revision,
+            request_digest=request.request_digest, scope_digest=scope, cost_origin=request.cost_origin,
+            network_path=network_path,
+        )
+        if request.free_pool:
+            # Platform credentials with an explicit zero price. No FX or credit prerequisite.
+            operation.tariff = {"source": "platform_free", "provider": request.free_provider}
+            operation.reservation_id = str(uuid.uuid4())
+        elif request.cost_origin == COST_ORIGIN_PLATFORM:
+            # A new hold checks live funds against the original price. A
+            # rejection never authorizes a different currency or tariff.
+            tariff = None
+            frozen = None
+            if previous is not None:
+                if not previous.tariff:
+                    raise RouterConflictError(previous.operation_id, changed=True)
+                frozen = captured_tariff(previous.tariff)
+                if isinstance(frozen, ModelTariff) != (request.maximum_usd is not None):
+                    raise RouterConflictError(previous.operation_id, changed=True)
+            if request.inference_units is not None:
+                if previous is not None or replacing is not None:
+                    raise ValueError("Inference cannot replace an existing attempt")
+                resource, unit = await self._inference_price(company, request)
+                maximum = unit * request.inference_units
+                operation.tariff = {
+                    "source": PROVIDER_INFERENCE, "resource": resource, "unit_rub": str(unit),
+                    "units": request.inference_units,
+                }
+            elif request.maximum_usd is not None:
+                tariff = frozen if isinstance(frozen, ModelTariff) else await self.capture_model_tariff(
+                    company.tariff_plan, max_age=max_age,
+                )
+                maximum = tariff.charge(request.maximum_usd)
+                operation.tariff = snapshot(tariff)
+            elif request.maximum_token_rub is not None and request.endpoint in {
+                "chat/completions", "messages", "responses", "generateContent", "streamGenerateContent"
+            }:
+                maximum = request.maximum_token_rub
+            else:
+                raise ValueError("Missing applicable Managed tariff")
+            if held is None:
+                raise ValueError("Missing Managed admission snapshot")
+            if maximum + held > Decimal(str(company.balance)):
+                raise BillingBalanceBlockedError("insufficient_balance")
+            spent = Decimal(str(company.current_month_spent))
+            if company.monthly_budget > 0 and spent + held + maximum > Decimal(str(company.monthly_budget)):
+                raise BillingBalanceBlockedError("company_budget_exceeded")
+            operation.held_rub = maximum
+            await self._check_router_project_limit(operation, project_limit)
+            if request.daily_limit_rub is not None:
+                budgets = await self.router_key_budgets(
+                    company.company_id, {request.principal_id: request.daily_limit_rub}, at=operation.created_at,
+                )
+                remaining = budgets[request.principal_id].remaining_rub
+                if remaining is None or maximum > remaining:
+                    raise BillingBalanceBlockedError("key_daily_limit_exceeded")
+            if request.maximum_token_rub is not None:
+                operation.tariff = snapshot(frozen if frozen is not None else await self._token_tariff(company))
+            operation.reservation_id = str(uuid.uuid4())
+        else:
+            await self._check_router_project_limit(operation, project_limit)
+            if request.inference_units is not None:
+                operation.tariff = {
+                    "source": PROVIDER_INFERENCE, "resource": f"{request.unit_provider}:byok",
+                    "units": request.inference_units, "unit_rub": "0",
+                }
+        await operation.insert_admission()
+        return operation
 
     async def settle_router_operation(
         self, company_id: str, receipt: RouterReceipt, *, expected_path: JsonObject | None = None,
@@ -661,7 +692,20 @@ class BillingService:
         if operation.cost_origin == COST_ORIGIN_COMPANY:
             await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_COMPANY, decision)
         elif operation.cost_origin == COST_ORIGIN_PLATFORM and operation.tariff is not None:
-            if operation.tariff == {"source": "platform_free"}:
+            if operation.tariff.get("source") == "platform_free":
+                # Preserve actual provider evidence even when the platform owes
+                # no customer charge. Unknown spend must never be reported as zero.
+                provider = operation.tariff.get("provider")
+                cost = receipt.usage.cost
+                if cost is None or not isinstance(provider, str):
+                    return
+                if cost > 0:
+                    await AIModelRecord.quarantine_charged_model(provider, operation.model_id)
+                    logger.error(
+                        "router.free_unexpected_charge", provider=provider, operation_id=operation.operation_id,
+                        model=operation.model_id, cost_usd=cost,
+                    )
+                    return
                 await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_PLATFORM, decision)
                 return
             charge = captured_charge(operation.tariff, receipt.usage)
@@ -716,7 +760,9 @@ class BillingService:
             quantity = units
             if operation.endpoint.startswith("audio/"):
                 usage_type = UsageType.TOOL_CALL
-        operation.usage_id = await self.record_usage(
+        # The locked operation already guards replay. A conflicting usage row must
+        # abort settlement instead of accepting a charge from another operation.
+        operation.usage_id = await self._record_locked_usage(
             user=user, company=company, resource_name=resource, usage_type=usage_type, quantity=quantity,
             cost=float(charge), cost_origin=origin, span_id=operation.operation_id, rule_id="router:inference",
             metadata={
@@ -868,13 +914,40 @@ class BillingService:
           в metadata записи, чтобы аналитика видела факт использования и провайдера.
         """
 
-        context = get_context()
-        session_id = context.session_id if context else None
-
         if span_id is not None and rule_id is not None:
             settled = await UsageRecord.by_span_and_rule(span_id, rule_id)
             if settled is not None:
                 return settled.usage_id
+
+        try:
+            async with atomic(using="shared"):
+                current = await Company.for_billing(company.company_id)
+                usage_id = await self._record_locked_usage(
+                    user=user, company=current, resource_name=resource_name, cost=cost,
+                    usage_type=usage_type, quantity=quantity, metadata=metadata,
+                    cost_origin=cost_origin, span_id=span_id, rule_id=rule_id,
+                )
+        except UniqueViolationError:
+            if span_id is None or rule_id is None:
+                raise
+            settled = await UsageRecord.by_span_and_rule(span_id, rule_id)
+            if settled is None:
+                raise
+            return settled.usage_id
+
+        company.balance = current.balance
+        company.current_month_spent = current.current_month_spent
+        return usage_id
+
+    @staticmethod
+    async def _record_locked_usage(
+        *, user: User, company: Company, resource_name: str, cost: float, usage_type: UsageType,
+        quantity: int, metadata: JsonObject | None, cost_origin: BillingCostOrigin,
+        span_id: str | None, rule_id: str | None,
+    ) -> str:
+        """Write once in the caller's shared transaction with the company already locked."""
+        context = get_context()
+        session_id = context.session_id if context else None
 
         is_company = cost_origin == COST_ORIGIN_COMPANY
         effective_cost = 0.0 if is_company else cost
@@ -896,21 +969,11 @@ class BillingService:
             rule_id=rule_id,
         )
 
-        try:
-            async with atomic(using="shared"):
-                current = await Company.for_billing(company.company_id)
-                _ = await UsageRecord.set(usage_record)
-                if not is_company:
-                    current.balance -= effective_cost
-                    current.current_month_spent += effective_cost
-                    _ = await current.save(update_fields=["balance", "current_month_spent"])
-        except UniqueViolationError:
-            if span_id is None or rule_id is None:
-                raise
-            settled = await UsageRecord.by_span_and_rule(span_id, rule_id)
-            if settled is None:
-                raise
-            return settled.usage_id
+        _ = await UsageRecord.set(usage_record)
+        if not is_company:
+            company.balance -= effective_cost
+            company.current_month_spent += effective_cost
+            _ = await company.save(update_fields=["balance", "current_month_spent"])
 
         logger.info(
             "billing.usage_id.cost_origin",
@@ -920,8 +983,6 @@ class BillingService:
             cost_origin=cost_origin,
         )
 
-        company.balance = current.balance
-        company.current_month_spent = current.current_month_spent
         return usage_record.usage_id
 
     async def settle_span_rule_charge(

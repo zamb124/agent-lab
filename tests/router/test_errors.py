@@ -243,3 +243,26 @@ async def test_chain_stops_at_last_authorized_model(router_url: Router, status: 
     assert response.status_code == status
     assert response.headers["x-request-id"] == receipts[0]["operation_id"]
     assert "x-linnex-model-refused" not in response.headers
+
+
+@pytest.mark.parametrize(("delay", "code", "expected"), [
+    ("120", "rate_limit", "120"),
+    ("Wed, 21 Oct 2037 07:28:00 GMT", "veto", "Wed, 21 Oct 2037 07:28:00 GMT"),
+    ("25", "insufficient_quota", None),
+    ("invalid-private-details", "rate_limit", None),
+    ("-3", "rate_limit", None),
+])
+async def test_rate_limit_preserves_only_valid_retry_after(
+    router_url: Router, delay: str, code: str, expected: str | None,
+) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        response = await client.post("chat/completions", headers={"authorization": "Bearer byok"}, json={
+            "model": "test/chat", "messages": [{"role": "user", "content": "hello"}],
+            "fixture_status": 429, "fixture_delay": delay, "fixture_code": code,
+        })
+    assert response.status_code == 429
+    assert response.headers.get("retry-after") == expected
+    assert response.headers.get("x-should-retry") == "false"
+    assert "private" not in response.text
+    assert len(sends) == len(receipts) == 1

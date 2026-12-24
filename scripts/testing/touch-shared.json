@@ -1,4 +1,5 @@
 [
+  "tests/frontend_core/browser/frontend/provider-balances.spec.ts",
   "tests/frontend_core/browser/flows/llm-config-editor.spec.ts",
   "tests/ui/design-system/components/platform-field-array/contract.spec.ts",
   "tests/frontend_core/browser/office/document-editor-stage.spec.ts",

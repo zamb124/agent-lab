@@ -2,6 +2,7 @@ use crate::{
     build::Plan,
     meter::Meter,
     node::{Warmups, Worker},
+    publications::Publications,
     registry::{Program, identity},
     sdk::Validation,
     store::{Files, Store},
@@ -17,10 +18,7 @@ use std::{
     path::PathBuf,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{
-    sync::{Mutex, Semaphore},
-    time::timeout,
-};
+use tokio::{sync::Mutex, time::timeout};
 use tokio_postgres::{Client, NoTls, types::Type};
 
 pub struct Settings {
@@ -41,7 +39,7 @@ pub struct Settings {
 pub struct Engine {
     pub(crate) settings: Settings,
     key: VerifyingKey,
-    builds: Semaphore,
+    builds: Publications<Program>,
     pub(crate) registry: crate::dependencies::Registry,
     warmups: Warmups,
     reader: Mutex<Option<std::sync::Arc<Client>>>,
@@ -218,7 +216,7 @@ impl Engine {
                 .as_slice()
                 .try_into()?,
         )?;
-        let builds = Semaphore::new(settings.concurrency);
+        let builds = Publications::new(settings.concurrency);
         Ok(Self {
             key,
             settings,
@@ -335,22 +333,18 @@ impl Engine {
             .to_owned();
         let seconds = self.settings.build_seconds;
         timeout(Duration::from_secs(seconds.into()), async {
-            let _permit = self.builds.acquire().await?;
+            let permit = self.builds.reserve().await?;
             let worker = self.worker(&company, seconds)?;
             let root = self.settings.environments.clone();
             let plan = tokio::task::spawn_blocking(move || {
                 Plan::new(root, company, &lang, files()?, function)
             })
             .await??;
-            self.publish_once(
-                plan,
-                &worker,
-                &Meter {
-                    engine: self,
-                    actor,
-                },
-            )
-            .await
+            let id = plan.record.program_id.clone();
+            let meter = Meter { engine: self, actor };
+            self.builds
+                .publish(permit, &id, self.publish_once(plan, &worker, &meter))
+                .await
         })
         .await
         .with_context(|| format!("Публикация программы не завершилась за {seconds} с. Повторите сборку или уменьшите объём зависимостей."))?

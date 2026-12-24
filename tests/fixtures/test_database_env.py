@@ -78,6 +78,7 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",
     "SERVER__SYNC_SERVICE_URL": "http://localhost:9005",
     "SERVER__BROWSER_SERVICE_URL": "http://localhost:9009",
+    "BROWSER__CRAWL_PROBE_URL": "https://example.com/",
     "BROWSER__WARM_IDLE_SEC": "0",
     "BROWSER__CDP_URL": "http://127.0.0.1:19222",
     "SERVER__OFFICE_SERVICE_URL": "http://localhost:9008",
@@ -201,11 +202,23 @@ TEST_DATABASE_ENV: dict[str, str] = {
 }
 
 
-def configure_test_process() -> None:
+def configure_test_process(*, coordinator: bool = False) -> None:
     """Install test endpoints before constructing DI, preserving local proxy exceptions."""
     ensure_local_no_proxy()
     os.environ["TESTING"] = "true"
+    # Keep only the original switch for live network fixtures and BrowserDi.
+    # Ordinary tests still run with HTTP proxying disabled.
+    if not coordinator:
+        pool = "TEST_DEPLOYMENT_PROXY_ENABLED"
+        if pool not in os.environ:
+            from core.config.base import BaseSettings
+
+            os.environ[pool] = str(BaseSettings().proxy.enabled).lower()
+        _ = os.environ.setdefault("BROWSER__CRAWL_POOL_ENABLED", os.environ[pool])
     for key, value in TEST_DATABASE_ENV.items():
+        if coordinator and key == "PROXY__ENABLED":
+            # The stack scopes this default per service in build_process_env.
+            continue
         if key.startswith("OPENFGA__") or (key.startswith("SERVER__") and key.endswith("_SERVICE_URL")):
             os.environ[key] = value
         else:

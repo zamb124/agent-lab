@@ -28,7 +28,6 @@ from apps.browser.services.ax_snapshot import dom_accessibility_tree_dict_from_p
 from apps.browser.services.human_interaction import HumanInteraction, InteractionRng
 from apps.browser.services.interaction_profiles import (
     InteractionProfile,
-    InteractionProfileName,
     get_interaction_profile,
 )
 from apps.browser.services.page_evaluate import evaluate_json_value
@@ -50,6 +49,7 @@ from core.clients.browser.control_types import (
     ControlPointerTextBody,
     ControlSessionStatusResponse,
 )
+from core.clients.browser.mcp_contracts import ControlSessionCreateBody
 from core.context import get_context
 from core.logging import get_logger
 from core.types import JsonObject, require_json_object
@@ -152,71 +152,6 @@ def _log_control_event(
         logger.error("browser.control.event_failed", **fields)
         return
     logger.info("browser.control.event", **fields)
-
-
-class ContextSignatureBody(BaseModel):
-    """
-    HTTP-модель сигнатуры контекста для create-session.
-
-    Связи:
-    - Преобразуется в runtime `ContextSignature`.
-
-    Инварианты:
-    - Принимает только явно объявленные поля (`extra="forbid"`).
-    - `page_mode` ограничен поддержанными режимами.
-
-    Мотивация:
-    - Отделить пользовательский JSON от внутреннего runtime `ContextSignature`.
-
-    Переиспользование:
-    - Стоит: как входной DTO для любых API-методов, где нужна сигнатура контекста.
-    """
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    proxy_policy: str = ""
-    shared_storage_key: str | None = None
-    anti_bot_tier: Literal["white", "gray", "black"] = "white"
-    stealth_init_version: str = "v1"
-    locale: str = "en-US"
-    timezone_id: str = "UTC"
-    user_agent: str | None = None
-    page_mode: Literal["interactive", "crawl", "lite"] = "interactive"
-    permissions_fingerprint: str = "default"
-    interaction_profile: InteractionProfileName = "human"
-    interaction_seed: int | None = None
-
-
-class ControlSessionCreateBody(BaseModel):
-    """
-    HTTP-модель входа для `POST /control/sessions`.
-
-    Связи:
-    - Маппится в `BrowserAcquireRequest`.
-
-    Инварианты:
-    - `timeout_ms` валидируется pydantic-ограничением.
-    - `session_mode` ограничен `warm|restore`.
-
-    Мотивация:
-    - Собрать все параметры запуска сессии в один валидационный контракт.
-
-    Переиспользование:
-    - Стоит: как единая модель create-session для API и тестов.
-    """
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    session_id: str | None = None
-    run_id: str | None = None
-    task_id: str | None = None
-    page_mode: Literal["interactive", "crawl", "lite"] = "interactive"
-    shared_storage_key: str | None = None
-    proxy_policy: str = ""
-    anti_bot_tier: str = "white"
-    timeout_ms: int = Field(default=60_000, ge=1000)
-    endpoint_key: str | None = None
-    session_mode: Literal["warm", "restore"] = "warm"
-    restore_state_key: str | None = None
-    context: ContextSignatureBody = Field(default_factory=ContextSignatureBody)
 
 
 class ControlSessionCreateResponse(BaseModel):
@@ -359,18 +294,17 @@ async def create_control_session(
     task_id = body.task_id if body.task_id else f"task-{sid}"
     endpoint_key = body.endpoint_key if body.endpoint_key else settings.default_endpoint_key
     ctx = body.context
-    if ctx.page_mode != body.page_mode:
+    if "page_mode" in ctx.model_fields_set and ctx.page_mode != body.page_mode:
         raise WsCommandError("unprocessable", "context.page_mode must match page_mode", error_code="ws_invalid_payload")
     _ = get_interaction_profile(ctx.interaction_profile)
     sig = ContextSignature(
-        proxy_policy=ctx.proxy_policy,
         shared_storage_key=ctx.shared_storage_key,
         anti_bot_tier=ctx.anti_bot_tier,
         stealth_init_version=ctx.stealth_init_version,
         locale=ctx.locale,
         timezone_id=ctx.timezone_id,
         user_agent=ctx.user_agent,
-        page_mode=ctx.page_mode,
+        page_mode=body.page_mode,
         permissions_fingerprint=ctx.permissions_fingerprint,
     )
     req = BrowserAcquireRequest(
@@ -378,9 +312,8 @@ async def create_control_session(
         task_id=task_id,
         session_id=sid,
         page_mode=body.page_mode,
-        shared_storage_key=body.shared_storage_key,
-        proxy_policy=body.proxy_policy,
-        anti_bot_tier=body.anti_bot_tier,
+        shared_storage_key=ctx.shared_storage_key,
+        anti_bot_tier=ctx.anti_bot_tier,
         timeout_ms=body.timeout_ms,
         endpoint_key=endpoint_key,
         session_mode=body.session_mode,
@@ -388,7 +321,7 @@ async def create_control_session(
         context_signature=sig,
     )
     try:
-        res = await runtime.control_adapter.start(req)
+        res = await _lease_result(runtime.control_adapter.start(req))
     except BrowserCapabilityError as exc:
         _log_control_event(
             op="control.create_session",
@@ -982,10 +915,7 @@ async def delete_control_session(
 ) -> ControlDeleteResponse:
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
-    await runtime.lease_manager.kill_session(
-        session_id,
-        warm_idle_sec=runtime.settings.warm_idle_sec,
-    )
+    await _lease_result(runtime.lease_manager.kill_session(session_id))
     runtime.observe_store.forget(session_id)
     out: ControlDeleteResponse = {"status": "closed"}
     _log_control_event(

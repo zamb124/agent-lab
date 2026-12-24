@@ -8,6 +8,7 @@ from playwright.async_api import Page
 
 from tests.fixtures.emulators import EmulatorServer
 from tests.ui.e2e.embed_host import EmbedSite
+from tests.ui.e2e.flows_e2e_helpers import install_flow_bundle as install_flow_bundle
 from tests.ui.e2e.storefront import feedback_storefront as feedback_storefront
 from tests.ui.e2e.storefront import zoned_storefront as zoned_storefront
 from tests.ui.harness import AppUI

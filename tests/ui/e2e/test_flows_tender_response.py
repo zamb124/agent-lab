@@ -13,10 +13,9 @@ from playwright.async_api import Page, expect
 from core.types import parse_json_object, require_json_array, require_json_object
 from tests.ui.desktop.native_chat import FIND, open_native_chat
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
 )
 from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX
@@ -152,17 +151,12 @@ async def ask_expert(page: Page, tracker: AppUI, member: Page, user: str, tmp_pa
 
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker", "office_service", "native_window_slot")
 async def test_tender_response(
-    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page, unique_id: str,
-    auth_token_system: str, tmp_path: Path, unused_tcp_port: int,
+    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page,
+    install_flow_bundle: InstallFlowBundle, tmp_path: Path, unused_tcp_port: int,
     worktracker_ui: AppUI, ui_page_system_member: Page, ui_user_system_member: UiTestUser,
 ) -> None:
     page = ui_page_system
-    flow_id = flows_doc_flow_id("tender", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "tender_response", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("tender_response", "tender")
     try:
         await flows_open_chat_page(page, flows_ui, flow_id)
         await flows_chat_wait_ready(page)
@@ -202,4 +196,3 @@ async def test_tender_response(
         await ask_expert(page, worktracker_ui, ui_page_system_member, ui_user_system_member.user_id, tmp_path)
     finally:
         _ = await page.screenshot(path=tmp_path / "tender-web.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

@@ -1,10 +1,11 @@
 //! Admission chooses the provider adapter. The public method determines the wire protocol.
 //! Never infer a credential type from a URL, model name or display label.
 mod anthropic;
+mod balance;
 pub(crate) mod catalog;
 mod gemini;
-pub(crate) use openai_compatible::cache;
 pub use openai_compatible::media;
+pub(crate) use openai_compatible::{ChatProfile, cache};
 mod openai_compatible;
 pub(crate) mod openrouter;
 

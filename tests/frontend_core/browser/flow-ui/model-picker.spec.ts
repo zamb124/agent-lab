@@ -150,7 +150,9 @@ describe('flow-ui-model-picker', () => {
         trigger.click();
         await elementUpdated(el);
         const issue = qs<HTMLElement>(shadow(el), '.selection-issue');
-        expect(issue.textContent).to.contain('нет доступных бесплатных моделей');
+        expect(qs(issue, '.reason').textContent).to.equal(
+            'Бесплатные модели сейчас недоступны. Повторите позже или выберите другую модель вручную.',
+        );
         expect(options(el)).to.have.length(1);
         issue.click();
         press(input(el), 'Enter');

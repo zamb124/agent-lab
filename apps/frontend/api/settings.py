@@ -1,6 +1,6 @@
 """REST-зеркало команд `frontend/company_settings/*`."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from apps.frontend.di import Di
 from apps.frontend.models import (
@@ -11,11 +11,19 @@ from apps.frontend.models import (
 from apps.frontend.realtime.company_operations import (
     op_company_settings_get,
     op_company_settings_update,
+    op_provider_balances_list,
 )
 from core.context import require_context
+from core.provider_balances import ProviderBalances
 from core.websocket import EmptyPayload
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+@router.get("/provider-balances", response_model=ProviderBalances)
+async def list_provider_balances(response: Response, di: Di) -> ProviderBalances:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_provider_balances_list(EmptyPayload(), user=require_context().user, di=di)
 
 
 @router.get("/company", response_model=CompanySettingsResponse)

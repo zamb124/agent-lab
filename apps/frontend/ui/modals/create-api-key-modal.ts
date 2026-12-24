@@ -52,8 +52,12 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             .key-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
             .key-terms > * { min-width: 0; margin-block: 0; }
             .access { display: grid; gap: var(--space-2); min-width: 0; }
-            .access header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-            .access header { justify-content: space-between; color: var(--text-secondary); font-size: var(--text-sm); }
+            .access header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+                justify-content: space-between; color: var(--text-secondary); font-size: var(--text-sm); }
+            @container (max-width: 22rem) {
+                .access header strong { flex-basis: 100%; }
+                .access header { row-gap: 0; }
+            }
             .access strong { color: var(--text-primary); font-weight: var(--font-medium); }
             .offers { display: grid; grid-auto-rows: max-content; container-type: inline-size; max-height: 15rem; overflow: auto; border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-md); }
@@ -69,6 +73,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                 .grant .method { grid-column: 2; justify-self: start; }
             }
             .grant small { display: block; color: var(--text-secondary); font-weight: normal; }
+            .grant [data-recipient] { display: flex; gap: var(--space-1); font-variant-numeric: tabular-nums; color: var(--text-primary); }
+            .grant [data-recipient] span { color: var(--text-secondary); }
             .grant .notice { font-weight: var(--font-medium); color: var(--text-primary); }
             .grant .method { color: var(--text-secondary); font-size: var(--text-xs); }
             .grant .mark { display: grid; place-items: center; width: 1.25rem; height: 1.25rem;
@@ -228,9 +234,15 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         if (this._mode === 'platform') {
             if (await this._keys.createAndWait({ name, scopes: Array.from(this._scopes) }) === null) return;
         } else {
+            const offers = this._available();
+            const publications = this._selection.flatMap(({ model, offer_id }) => {
+                const selected = offers[model]?.find(item => item.offer_id === offer_id);
+                return selected?.publication ? [[model, selected.publication.publication_id] as const] : [];
+            });
             const policy: RouterKeyPolicy = {
                 billing_mode: this._mode, project_id: this._project,
                 grants: this._grants,
+                ...(publications.length ? { publications: Object.fromEntries(publications) } : {}),
                 expires_at: this._expiresAt ??= utcFromMilliseconds(Date.now() + Number(this._days) * 86_400_000),
                 ...(this._mode === 'managed' && this._limit ? { daily_limit_rub: this._limit.replace(',', '.') } : {}),
             };
@@ -262,7 +274,10 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         const available: RouterProjectCatalog['byok'] = Object.create(null);
         for (const [model, grants] of Object.entries(this.copyFrom.grants)) {
             if (!Object.hasOwn(catalog, model)) continue;
-            const offers = catalog[model]?.filter(item => grants.includes(item.method));
+            const { publications } = this.copyFrom;
+            const approved = publications && Object.hasOwn(publications, model) ? publications[model] : undefined;
+            const offers = catalog[model]?.filter(item => grants.includes(item.method)
+                && item.publication?.publication_id === approved);
             if (offers?.length) available[model] = offers;
         }
         return available;
@@ -302,7 +317,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         const outdated = this._outdated();
         const rows = offers.flatMap(([model, methods]) => methods
             .filter(item => !this._selectedOnly || selected.has(item.offer_id))
-            .filter(item => matches(model, item.method, item.provider_label, item.provider))
+            .filter(item => matches(model, item.method, item.provider_label, item.provider,
+                item.publication?.version ?? '', ...item.publication?.providers ?? []))
             .map(item => ({ model, ...item })));
         const count = this._selection.length;
         return html`<section class="access">
@@ -346,7 +362,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                         <span class="mark" aria-hidden="true">${chosen ? html`<platform-icon name="check" size="16"></platform-icon>` : nothing}</span>
                         <span class="identity">
                             <strong>${model}</strong>
-                            <small>${provider_label}</small>
+                            ${offer.publication ? nothing : html`<small>${provider_label}</small>`}
                             ${routerOfferTerms(this, this.platformLocale, offer)}
                         </span>
                         <span class="method">${method}</span>

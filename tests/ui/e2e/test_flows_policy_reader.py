@@ -14,10 +14,9 @@ from tests.office.access_helpers import create_private_catalog, patch_access_mem
 from tests.office.helpers import upload_office_file_bytes
 from tests.ui.desktop.native_chat import FIND, open_native_chat, send_native_message
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
     flows_upload_policy,
 )
@@ -76,16 +75,11 @@ async def open_original(
 
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker", "office_service", "native_window_slot")
 async def test_policy_reader(
-    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page, unique_id: str,
-    auth_token_system: str, tmp_path: Path, unused_tcp_port: int,
+    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page,
+    install_flow_bundle: InstallFlowBundle, tmp_path: Path, unused_tcp_port: int,
 ) -> None:
     page = ui_page_system
-    flow_id = flows_doc_flow_id("policy", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "policy_reader", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("policy_reader", "policy")
     try:
         await flows_open_chat_page(page, flows_ui, flow_id)
         await flows_chat_wait_ready(page)
@@ -118,20 +112,14 @@ async def test_policy_reader(
         await expect(editor.locator("#id_viewer")).to_be_visible(timeout=45_000)
     finally:
         _ = await page.screenshot(path=tmp_path / "policy-source.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 
 
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker")
 async def test_policy_pdf(
-    flows_ui: AppUI, ui_page_system: Page, unique_id: str, auth_token_system: str, tmp_path: Path,
+    flows_ui: AppUI, ui_page_system: Page, install_flow_bundle: InstallFlowBundle, tmp_path: Path,
 ) -> None:
     page = ui_page_system
-    flow_id = flows_doc_flow_id("manual", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "policy_reader", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("policy_reader", "manual")
     try:
         await flows_open_chat_page(page, flows_ui, flow_id)
         await flows_chat_wait_ready(page)
@@ -146,23 +134,17 @@ async def test_policy_pdf(
         await expect(page.locator(".cards a.fu-file")).to_contain_text("Pricing.pdf")
     finally:
         _ = await page.screenshot(path=tmp_path / "policy-pdf.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 
 
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker", "office_service")
 async def test_policy_access_revoked(
     flows_ui: AppUI, office_ui: AppUI, ui_page_system: Page, ui_page_system_member: Page,
-    ui_user_system_member: UiTestUser, unique_id: str, auth_token_system: str, tmp_path: Path,
+    ui_user_system_member: UiTestUser, unique_id: str, auth_token_system: str, install_flow_bundle: InstallFlowBundle, tmp_path: Path,
 ) -> None:
     reader = ui_page_system_member
     user = ui_user_system_member.user_id
     assert user
-    flow_id = flows_doc_flow_id("terms", unique_id)
-    installed = await ui_page_system.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "policy_reader", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("policy_reader", "terms")
     try:
         async with httpx2.AsyncClient(
             base_url=office_ui.origin, cookies={"auth_token": auth_token_system}, timeout=60,
@@ -207,4 +189,3 @@ async def test_policy_access_revoked(
             await expect(quotes).to_have_count(1)
     finally:
         _ = await reader.screenshot(path=tmp_path / "policy-access.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

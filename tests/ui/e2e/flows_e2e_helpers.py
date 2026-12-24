@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -12,11 +14,13 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
 import httpx2
+import pytest_asyncio
 from docx import Document
 from playwright.async_api import Locator, Page, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from core.models.flow_ui_share import FlowUIShareGrant
+from core.types import parse_json_object
 from core.utils.time import utcnow
 from tests.flows.fixtures.nodes import free_node_llm
 from tests.ui.e2e.ui_e2e_pwa import ui_e2e_dismiss_pwa_install_banner
@@ -59,6 +63,29 @@ async def flows_api_delete_flow(origin: str, auth_token: str, flow_id: str) -> N
         response = await client.delete(f"/flows/api/v1/flows/{flow_id}")
     if response.status_code not in (200, 403, 404):
         response.raise_for_status()
+
+
+type InstallFlowBundle = Callable[[str, str], Awaitable[str]]
+
+
+@pytest_asyncio.fixture
+async def install_flow_bundle(
+    flows_ui: AppUI, ui_page_system: Page, unique_id: str, auth_token_system: str,
+) -> AsyncIterator[InstallFlowBundle]:
+    """Install a real bundle in the page tenant and retire it even when setup fails."""
+    async with AsyncExitStack() as cleanup:
+        async def install(bundle_id: str, prefix: str) -> str:
+            flow_id = flows_doc_flow_id(prefix, unique_id)
+            installed = await ui_page_system.request.post(
+                f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
+                data={"bundle_id": bundle_id, "name": flow_id},
+            )
+            assert installed.ok, installed.status
+            _ = cleanup.push_async_callback(flows_api_delete_flow, flows_ui.origin, auth_token_system, flow_id)
+            assert parse_json_object(await installed.body())["flow_id"] == flow_id
+            return flow_id
+
+        yield install
 
 
 async def flows_api_create_flow(

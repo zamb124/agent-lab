@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Выбор поставщика · Linnex AI Router · Макет</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f4f6fa;--card:white;--ink:#172038;--sub:#505c72;--line:#dce1ea;
+  --accent:#4235b7;--good:#00624d;--tint:#e2f6ef;--warn:#923e05;--warm:#fff0dd;
+  font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#101217;--card:#1b1e26;--ink:#f4f5ff;--sub:#b1bacd;--line:#363c49;
+    --accent:#b9b5ff;--good:#81e7c8;--tint:#163832;--warn:#ffd295;--warm:#432e1f
+  }
+}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(1140px,93%);padding:24px 0 42px;overflow-wrap:anywhere}
+header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding-bottom:18px}
+header strong{letter-spacing:-.4px;font-size:18px}
+header strong:before{content:"";display:inline-block;width:10px;height:10px;background:var(--accent);border-radius:3px;transform:rotate(45deg);margin:0 12px 1px 3px}
+h1,h2,h3,p,fieldset{margin:0}
+h1{font-size:clamp(27px,4.2vw,40px);margin:28px 0 6px;letter-spacing:-.045em;line-height:1.2}
+h2{font-size:21px;letter-spacing:-.025em}
+p,small,footer,dt{color:var(--sub)}
+small,footer,dt{font-size:14px}
+main{margin:26px 0;display:grid;grid-template-columns: minmax(330px, .85fr) minmax(0,1.35fr);gap:20px;align-items:start}
+form,section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(16px,2.4vw,28px);min-width:0}
+fieldset{border:0;padding:0;min-width:0}
+fieldset+fieldset,.availability{margin-top:22px}
+legend,.label{padding:0 0 8px;font-weight:650;font-size:15px}
+.group{display:grid;gap:4px;padding:4px;border-radius:14px;background:var(--bg);grid-template-columns:repeat(2,minmax(0,1fr))}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+label,button,summary{cursor:pointer;min-height:48px}
+button,input{font:inherit;accent-color:var(--accent)}
+label,button{display:flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;font-size:14px;font-weight:570;line-height:1.25}
+.group label{padding:6px;text-align:center;position:relative;color:var(--sub);border:1px solid transparent}
+.group input{margin:0;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.group label:has(:checked){background:var(--card);color:var(--accent);border-color:var(--accent);font-weight:700}
+.group label:hover,button:hover{color:var(--accent);border-color:var(--accent)}
+label:has(:focus-visible),:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#scope{display:block;margin-top:8px}
+.availability{padding-top:8px}
+.mobile{display:none}
+.switches{display:flex;gap:8px}
+.switches label{flex:1;background:var(--bg)}
+.switches span{width:64px;font-size:14px;color:var(--sub);align-self:center}
+.switches input{width:18px;height:18px;margin:0}
+#decision{background:var(--tint);padding:18px;border-radius:14px;color:var(--good);margin:16px 0 20px}
+#decision.stop{background:var(--warm);color:var(--warn)}
+#decision p{color:inherit;font-size:15px;margin-top:6px}
+#headline{font-size:23px;letter-spacing:-.025em}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 14px}
+dd{font-size:22px;font-weight:680;letter-spacing:-.03em;margin:0}
+#payment{font-size:14px;padding-bottom:22px}
+article{border-top:1px solid var(--line);padding:16px 0}
+article p{font-size:14px;margin-top:5px;font-variant-numeric:tabular-nums}
+.status{color:var(--sub);font-size:14px;font-weight:600}
+.best{color:var(--good)}
+details{border-block:1px solid var(--line)}
+summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:620;font-size:15px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"";height:8px;width:8px;flex:none;border:solid var(--sub);border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 5px 4px}
+details[open] summary:after{transform:rotate(225deg);margin-top:8px}
+details p{font-size:14px;padding:0 0 14px}
+button{color:var(--ink);background:var(--card);border:1px solid var(--line);padding:10px 18px}
+@media(max-width:820px){
+  main{grid-template-columns:1fr;gap:14px;margin-top:12px}
+  body{padding-top:15px}
+  .mobile{display:flex;position:sticky;top:0;z-index:1;align-items:center;justify-content:space-between;
+    padding:12px 6px;min-height:50px;gap:8px;background:var(--bg);border-bottom:1px solid var(--line);
+    color:var(--accent);font-size:14px;text-decoration:none}
+  .mobile span:last-child{white-space:nowrap}
+  section,label,summary,button{scroll-margin-top:78px}
+}
+@media(max-width:420px){dd{font-size:19px}.group label{font-size:13px}#headline{font-size:20px}}
+</style>
+<header><strong>Linnex AI Router</strong><small>Макет · Условные данные · Без отправки</small></header>
+<h1>Кто выполнит запрос?</h1>
+<p>Пример для чата поддержки. Измените условия или отключите поставщика, чтобы увидеть причину выбора.</p>
+<a class="mobile" href="#preview" aria-label="Перейти к объяснению выбора"><strong id="current"></strong><span id="ceiling"></span></a>
+<main>
+<form id="settings" autocomplete="off">
+  <fieldset><legend>Модель</legend>
+    <div class="group three">
+      <label><input type="radio" name="model" value="V3" checked>V3</label>
+      <label><input type="radio" name="model" value="V4">V4</label>
+      <label><input type="radio" name="model" value="auto">Авто</label>
+    </div>
+    <small id="scope"></small>
+  </fieldset>
+  <fieldset><legend>Чем оплачивать</legend>
+    <div class="group">
+      <label><input type="radio" name="source" value="byok" checked>Только BYOK</label>
+      <label><input type="radio" name="source" value="managed">Только Linnex</label>
+      <label style="grid-column:1/-1"><input type="radio" name="source" value="priority">Сначала BYOK, затем Linnex</label>
+    </div>
+    <small id="terms"></small>
+  </fieldset>
+  <fieldset><legend>Что важнее</legend>
+    <div class="group">
+      <label><input type="radio" name="goal" value="cost">Экономия</label>
+      <label><input type="radio" name="goal" value="speed" checked>Скорость</label>
+      <label><input type="radio" name="goal" value="quality">Качество</label>
+      <label><input type="radio" name="goal" value="balance">Баланс</label>
+    </div>
+  </fieldset>
+  <fieldset><legend>Лимит на запрос</legend>
+    <div class="group">
+      <label><input type="radio" name="limit" value="100">1,00 ₽</label>
+      <label><input type="radio" name="limit" value="120" checked>1,20 ₽</label>
+    </div>
+  </fieldset>
+  <fieldset class="availability"><legend>Доступная мощность</legend>
+    <div class="switches"><span>BYOK</span>
+      <label><input type="checkbox" name="a" aria-label="BYOK A" checked>A</label>
+      <label><input type="checkbox" name="b" aria-label="BYOK B" checked>B</label>
+    </div>
+    <div class="switches" style="margin-top:8px"><span>Linnex</span>
+      <label><input type="checkbox" name="A" aria-label="Linnex A" checked>A</label>
+      <label><input type="checkbox" name="B" aria-label="Linnex B" checked>B</label>
+      <label><input type="checkbox" name="C" aria-label="Linnex C" checked>C</label>
+    </div>
+  </fieldset>
+</form>
+<section id="preview" tabindex="-1" aria-label="Предпросмотр">
+  <div class="line"><h2>Выбор сейчас</h2><small id="count"></small></div>
+  <div aria-live="polite" aria-atomic="true">
+    <div id="decision"><h3 id="headline"></h3><p id="reason"></p></div>
+    <dl><div><dt>Прогноз</dt><dd id="estimate"></dd></div><div><dt>Максимум</dt><dd id="max"></dd></div></dl>
+    <p id="payment"></p>
+  </div>
+  <div id="offers"></div>
+  <details><summary>Как читать показатели</summary>
+    <p>p90 — в 90% наблюдений первый фрагмент ответа появился за указанное время или быстрее. Качество — балл за задачи поддержки из 100. Надёжность — доля успешных запросов.</p>
+    <p>В примере нужны минимум 90 баллов качества, 98% успешных ответов и p90 до 1,50 с. Лимит проверяется по максимальной стоимости. Баланс учитывает цену и качество по 30%, время и надёжность по 20%.</p>
+    <p>Порядок взят из контрольного примера §5.3. Мощность подключений в этом примере независима. Повторов после отправки в примере нет.</p>
+  </details>
+</section>
+</main>
+<footer><span>Попробуйте V4 с ключами компании или приоритет BYOK без мощности на обоих ключах.</span><button type="reset" form="settings">Вернуть исходные условия</button></footer>
+<script>
+const el = id => document.getElementById(id);
+const form = el('settings');
+const money = cents => (cents / 100).toFixed(2).replace('.', ',') + ' ₽';
+// Fixed examples from §5.3. Lowercase keys are the company's connections.
+const samples = {
+  a: [40, 80, '1,10', '99,0', 93], b: [68, 110, '0,45', '99,5', 96],
+  A: [48, 90, '0,95', '99,0', 93], B: [72, 115, '0,40', '99,5', 96],
+  C: [32, 70, '0,60', '99,6', 98]
+};
+const order = {cost:'abCAB', speed:'baBCA', quality:'baCBA', balance:'baCBA'};
+const reasons = {
+  cost:'Самый низкий прогноз полной стоимости.',
+  speed:'Минимальное время до начала ответа по p90.',
+  quality:'Лучший результат на задачах поддержки.',
+  balance:'Лучшее сочетание цены, времени, надёжности и качества по профилю поддержки.'
+};
+const version = k => k === 'C' ? 'V4' : 'V3';
+const own = k => 'ab'.includes(k);
+const label = k => version(k) + ' · ' + k.toUpperCase() + ' · ' + (own(k) ? 'BYOK' : 'Linnex');
+function render(){
+  const data = new FormData(form);
+  const {model, source, goal, limit} = Object.fromEntries(data);
+  const priority = source === 'priority';
+  const switchAllowed = priority && model !== 'V4' && !data.has('a') && !data.has('b');
+  const useCompany = source === 'byok' || (priority && !switchAllowed);
+  el('scope').textContent = model === 'auto' ? 'Можно выбирать между V3 и V4.' : 'Только ' + model + '. Смена версии запрещена.';
+  el('terms').textContent = priority
+    ? 'В примере компания заранее разрешила Linnex при отсутствии мощности на обоих ключах до отправки.'
+    : useCompany ? 'Только ключи компании. Прокси Linnex — 0 ₽.' : 'Оплата с баланса компании в Linnex.';
+  function exclusion(k){
+    if(model !== 'auto' && model !== version(k)) return 'Другая версия';
+    if(own(k) !== useCompany) {
+      if(!priority) return 'Другой источник оплаты';
+      if(own(k)) return 'Нет мощности';
+      if(model === 'V4') return 'Для V4 нет ключа BYOK';
+      return 'Нет разрешения на переход';
+    }
+    if(!data.has(k)) return 'Нет мощности';
+    if(samples[k][1] > Number(limit)) return 'Выше лимита';
+    return '';
+  }
+  const keys = [...order[goal]];
+  const eligible = keys.filter(k => !exclusion(k));
+  const winner = eligible[0];
+  const switchText = switchAllowed ? 'На обоих ключах нет мощности. Компания разрешила оплату через Linnex. ' : '';
+  el('count').textContent = 'Подходит ' + eligible.length + ' из ' + keys.length;
+  el('decision').classList.toggle('stop', !winner);
+  el('headline').textContent = winner ? label(winner) : 'Запрос остановится';
+  el('reason').textContent = switchText + (winner
+    ? eligible.length > 1 ? reasons[goal] : 'Единственное подключение, которое подходит по всем условиям.'
+    : model === 'V4' && useCompany ? 'У компании нет ключа для V4. Подключите поставщика V4 или явно выберите другой источник оплаты.'
+    : 'Подходящих подключений нет. Проверьте доступную мощность и лимит ниже.');
+  el('estimate').textContent = winner ? money(samples[winner][0]) : '—';
+  el('max').textContent = winner ? money(samples[winner][1]) : '—';
+  el('current').textContent = el('headline').textContent;
+  el('ceiling').textContent = winner ? 'до ' + money(samples[winner][1]) + ' ↓' : 'Почему ↓';
+  el('payment').textContent = !winner ? 'Отправки и списания не будет.'
+    : useCompany ? 'Оценка счёта поставщика. За прокси Linnex — 0 ₽.' : 'Списание с баланса Linnex по фактическому расходу.';
+  const rows = [...eligible, ...keys.filter(k => exclusion(k))];
+  el('offers').replaceChildren(...rows.map(k => {
+    const [price, max, time, reliability, quality] = samples[k];
+    const row = document.createElement('article');
+    const line = document.createElement('div');
+    line.className = 'line';
+    const title = document.createElement('strong');
+    title.textContent = label(k);
+    const status = document.createElement('span');
+    status.className = k === winner ? 'status best' : 'status';
+    status.textContent = k === winner ? '✓ Выбор сейчас' : exclusion(k) || 'Подходит';
+    line.append(title, status);
+    const meta = document.createElement('p');
+    meta.textContent = money(price) + ' · до ' + money(max) + ' · p90 ' + time + ' с · ' + reliability + '% · ' + quality + '/100';
+    row.append(line, meta);
+    return row;
+  }));
+}
+form.addEventListener('change', render);
+form.addEventListener('reset', () => requestAnimationFrame(render));
+render();
+</script>
+</html>

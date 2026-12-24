@@ -9,15 +9,10 @@ const ALLOWED_TAGS = new Set([
     'UL', 'OL', 'LI', 'BLOCKQUOTE', 'A', 'DIV', 'SPAN', 'H1', 'H2', 'H3', 'H4',
 ]);
 
-/**
- * @param {string} rawHtml
- * @returns {string}
- */
-export function sanitizeMarkdownEditorHtml(rawHtml: string): string {
-    if (typeof rawHtml !== 'string' || rawHtml.length === 0) {
-        return '';
-    }
+/** Keep parsing inert until every allowed descendant has been sanitized. */
+export function sanitizedMarkdownTemplate(rawHtml: string): HTMLTemplateElement {
     const template = document.createElement('template');
+    if (typeof rawHtml !== 'string' || !rawHtml) return template;
     template.innerHTML = rawHtml;
     const walk = (node: ParentNode): void => {
         const children = Array.from(node.childNodes);
@@ -36,6 +31,7 @@ export function sanitizeMarkdownEditorHtml(rawHtml: string): string {
                     el.remove();
                     continue;
                 }
+                walk(el);
                 while (el.firstChild) {
                     parent.insertBefore(el.firstChild, el);
                 }
@@ -62,7 +58,11 @@ export function sanitizeMarkdownEditorHtml(rawHtml: string): string {
         }
     };
     walk(template.content);
-    return template.innerHTML;
+    return template;
+}
+
+export function sanitizeMarkdownEditorHtml(rawHtml: string): string {
+    return sanitizedMarkdownTemplate(rawHtml).innerHTML;
 }
 
 /**
@@ -140,12 +140,7 @@ function _nodeToMarkdown(node: Node): string {
  * @returns {string}
  */
 export function htmlToMarkdown(rawHtml: string): string {
-    const sanitized = sanitizeMarkdownEditorHtml(typeof rawHtml === 'string' ? rawHtml : '');
-    if (sanitized.length === 0) {
-        return '';
-    }
-    const template = document.createElement('template');
-    template.innerHTML = sanitized;
+    const template = sanitizedMarkdownTemplate(rawHtml);
     const md = Array.from(template.content.childNodes).map((node) => _nodeToMarkdown(node)).join('');
     return md.replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -156,11 +151,7 @@ export function htmlToMarkdown(rawHtml: string): string {
  * @returns {string}
  */
 export function htmlToPlainText(rawHtml: string): string {
-    const sanitized = sanitizeMarkdownEditorHtml(typeof rawHtml === 'string' ? rawHtml : '');
-    if (sanitized.length === 0) {
-        return '';
-    }
     const textHost = document.createElement('div');
-    textHost.innerHTML = sanitized;
+    textHost.replaceChildren(sanitizedMarkdownTemplate(rawHtml).content);
     return textHost.innerText;
 }

@@ -32,6 +32,13 @@ describe('markdown-html helpers', () => {
             expect(out).to.equal('<p>Hi <strong>bold</strong></p>');
         });
 
+        it('retains the editor format when unwrapping nested pasted text', () => {
+            const source = '<section><article><p><strong class="pasted">Draft</strong></p></article></section>';
+            expect(sanitizeMarkdownEditorHtml(source)).to.equal('<p><strong>Draft</strong></p>');
+            expect(htmlToMarkdown(source)).to.equal('**Draft**');
+            expect(htmlToPlainText(source)).to.equal('Draft');
+        });
+
         it('unwraps disallowed tags and removes script/style content nodes as elements', () => {
             const out = sanitizeMarkdownEditorHtml(
                 '<div>safe<script>evil()</script><b>bold</b><iframe src="x"></iframe></div>',

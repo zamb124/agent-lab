@@ -10,7 +10,7 @@ from core.ai.free_pool import (
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
 )
-from core.ai.llm_config import LLMCallConfig, router_connection_id
+from core.ai.llm_config import LLMCallConfig, router_connection_id, validate_free_fallbacks
 from core.ai.providers import (
     LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
@@ -95,11 +95,11 @@ def _find_platform_free_record(
 
 
 def _authoring_overrides(config: LLMCallConfig) -> dict[str, object]:
-    if config.connection_id or config.folder_id or config.base_url:
+    if config.has_connection_overrides:
         raise ValueError("Free routing does not accept connection overrides")
     return config.model_dump(exclude_none=True, include={
         "temperature", "max_tokens", "top_p", "top_k", "frequency_penalty", "presence_penalty",
-        "seed", "reasoning_effort", "extra_request_body",
+        "seed", "reasoning_effort",
     })
 
 
@@ -118,13 +118,10 @@ def _pool_pin(config: LLMCallConfig) -> tuple[str, str] | None:
 
 
 def bootstrap_linnex_llms_config(
-    config: LLMCallConfig, fallback_models: Sequence[LLMCallConfig] | None, *, settings: LlmDeployment,
+    config: LLMCallConfig, *, settings: LlmDeployment,
 ) -> LLMCallConfig:
     pin = _pool_pin(config)
     if not _platform_default_pool_is_configured(settings):
-        for fallback in fallback_models or ():
-            if fallback.provider != LINNEX_LLM_PROVIDER:
-                return _resolve_llm_call_config(fallback, settings=settings, source="fallback")
         raise ValueError(
             "linnex_llm is unavailable: enable llm.platform_free_pool and configure a free-pool provider"
         )
@@ -199,10 +196,12 @@ def _make_linnex_llms_candidate_chain_resolver(
     free_models: PlatformFreeModelsCache,
     settings: LlmDeployment,
 ) -> Callable[[], Awaitable[list[LLMCallConfig]]]:
+    validate_free_fallbacks(primary_config.provider, fallback_models)
+    configs = (primary_config, *(fallback_models or ()))
+
     async def _resolve() -> list[LLMCallConfig]:
-        records = await free_models.read_records(settings.llm)
+        records = await free_models.available_records(settings.llm)
         candidates: list[LLMCallConfig] = []
-        configs = [primary_config, *(fallback_models or ())]
         for slot, config in enumerate(configs):
             if config.provider == LINNEX_LLM_PROVIDER:
                 candidates.extend(_expand_linnex_llms_config(

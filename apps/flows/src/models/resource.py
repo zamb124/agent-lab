@@ -10,7 +10,7 @@ from enum import Enum
 from typing import ClassVar, Literal, Self, TypeAlias, assert_never, override
 
 from oxyde import Field as DbField
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from apps.flows.src.models.rag_resource_bind import RagResourceBindParams
 from core.ai.llm_config import (
@@ -46,13 +46,10 @@ class LLMResourcePatch(LLMCallConfig):
         description="Явный упорядоченный список резервных моделей с параметрами генерации.",
     )
 
-    @field_validator("fallback_models")
-    @classmethod
-    def _fallback_models_require_model(
-        cls,
-        v: list[LLMCallConfig] | None,
-    ) -> list[LLMCallConfig] | None:
-        return validate_fallback_model_configs(v)
+    @model_validator(mode="after")
+    def _validate_routes(self) -> Self:
+        _ = validate_fallback_model_configs(self.fallback_models, primary=(self.provider, self.model))
+        return self
 
 
 class LLMResourceConfig(LLMResourcePatch):

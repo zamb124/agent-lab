@@ -10,16 +10,13 @@ from core.ai.company_settings.resolver import (
     CompanyResolvedRerank,
     CompanyResolvedVoice,
     CostOrigin,
-    resolve_company_custom_llm_provider_ref,
     resolve_company_embedding,
     resolve_company_llm,
     resolve_company_rerank,
     resolve_company_voice,
+    resolve_llm_pin,
 )
-from core.ai.company_settings.schema import (
-    CUSTOM_PROVIDER_REF_PREFIX,
-    CompanyAIProviders,
-)
+from core.ai.company_settings.schema import CompanyAIProviders
 from core.ai.models import AICostOrigin, ResolvedAIModel
 from core.ai.platform_config import require_ai_platform
 from core.ai.providers import (
@@ -48,7 +45,7 @@ def _from_resolved_llm(capability: AICapability, resolved: CompanyResolvedLLM) -
         cost_origin=_cost_origin(resolved.cost_origin),
         connection_id=resolved.connection_id,
         fallback_models=resolved.fallback_models or (),
-        metadata={"custom_provider_id": resolved.custom_provider_id},
+        metadata={"custom_provider_id": resolved.custom_provider_id} if resolved.custom_provider_id else {},
     )
 
 
@@ -153,29 +150,6 @@ def _validate_resolved_requirements(
         )
 
 
-def _resolve_explicit_llm_selection(
-    capability: AICapability,
-    selection: AISelection,
-    providers: CompanyAIProviders | None,
-) -> ResolvedAIModel:
-    if selection.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
-        return _from_resolved_llm(
-            capability,
-            resolve_company_custom_llm_provider_ref(
-                selection.provider,
-                capability=capability,
-                model=selection.model,
-                providers=providers,
-            ),
-        )
-    return ResolvedAIModel(
-        capability=capability,
-        provider=selection.provider,
-        model=selection.model,
-        cost_origin="platform",
-    )
-
-
 def resolve_ai_model(
     capability: AICapability,
     requirements: AIRequestRequirements | None = None,
@@ -189,7 +163,8 @@ def resolve_ai_model(
     req = requirements or AIRequestRequirements()
     if capability in LLM_CAPABILITIES:
         if selection is not None:
-            explicit = _resolve_explicit_llm_selection(capability, selection, providers)
+            pin = resolve_llm_pin(selection.provider, model=selection.model, capability=capability, providers=providers)
+            explicit = _from_resolved_llm(capability, pin)
             _validate_resolved_requirements(explicit, req)
             return explicit
         resolved_llm = resolve_company_llm(

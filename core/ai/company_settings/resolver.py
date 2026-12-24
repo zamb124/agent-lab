@@ -40,7 +40,7 @@ from core.ai.company_settings.schema import (
     CompanyVoiceOverride,
     override_cost_origin,
 )
-from core.ai.llm_config import LLMCallConfig, router_connection_id
+from core.ai.llm_config import LLMCallConfig, llm_connection_error
 from core.ai.providers import LLM_CAPABILITIES
 from core.context import get_context
 from core.logging import get_logger
@@ -146,10 +146,6 @@ def load_company_ai_providers() -> CompanyAIProviders:
     return CompanyAIProviders.from_metadata(metadata)
 
 
-def _custom_connection(custom: CompanyCustomOpenAICompatibleProvider) -> str:
-    return router_connection_id(f"{CUSTOM_PROVIDER_REF_PREFIX}{custom.id}", custom.api_key_encrypted)
-
-
 def _resolve_custom_provider(
     aip: CompanyAIProviders, ref: str
 ) -> CompanyCustomOpenAICompatibleProvider:
@@ -185,35 +181,24 @@ def resolve_llm_fallback_models(
             raise ValueError(f"capability {capability.value}: fallback_models[{idx}].provider is required")
         if not fallback.model:
             raise ValueError(f"capability {capability.value}: fallback_models[{idx}].model is required")
-        is_custom = fallback.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX)
         if fallback.base_url or fallback.folder_id or fallback.connection_id:
             raise ValueError(f"fallback_models[{idx}]: use the credentials of the selected connection")
-        if is_custom != (primary_origin == COST_ORIGIN_COMPANY):
+        try:
+            route = resolve_llm_pin(fallback.provider, capability=capability, model=fallback.model, providers=aip)
+        except KeyError as exc:
+            raise ValueError(f"fallback_models[{idx}]: provider {fallback.provider!r} not found") from exc
+        if route.cost_origin != primary_origin:
             raise ValueError(
                 f"capability {capability.value}: fallback_models[{idx}] mixes company-cost and platform-cost. "
                 + "All fallbacks must use the same payer as the primary."
             )
-        if is_custom:
-            custom = _resolve_custom_provider(aip, fallback.provider)
-            if capability.value not in custom.capabilities:
-                raise ValueError(
-                    f"capability={capability.value}: custom_provider {custom.id!r} "
-                    + f"does not support it (capabilities={custom.capabilities})"
-                )
-            fallback_body: JsonObject = dict(custom.extra_request_body or {})
-            fallback_body.update(fallback.extra_request_body or {})
-            resolved_items.append(
-                fallback.model_copy(
-                    update={
-                        "provider": CUSTOM_PROVIDER_SLUG,
-                        "model": fallback.model,
-                        "extra_request_body": fallback_body or None,
-                    }
-                ).with_connection(_custom_connection(custom), base_url=custom.base_url)
-            )
+        if error := llm_connection_error(route.extra_request_headers, route.extra_request_body):
+            raise ValueError(f"fallback_models[{idx}]: {error}")
+        if route.connection_id is None:
+            resolved_items.append(fallback)
             continue
-
-        resolved_items.append(fallback)
+        bound = fallback.model_copy(update={"provider": route.provider})
+        resolved_items.append(bound.with_connection(route.connection_id, base_url=route.base_url, folder_id=route.folder_id))
 
     return tuple(resolved_items)
 
@@ -312,16 +297,7 @@ def resolve_company_llm(
                 f"capability {capability.value}: for custom_provider {custom.id!r} is not set "
                 + f"model (model_by_capability[{capability.value}] or override.model)"
             )
-        resolved = CompanyResolvedLLM(
-            provider=CUSTOM_PROVIDER_SLUG,
-            model=str(model).strip(),
-            connection_id=_custom_connection(custom),
-            base_url=custom.base_url,
-            extra_request_headers=dict(custom.extra_request_headers or {}) or None,
-            extra_request_body=dict(custom.extra_request_body or {}) or None,
-            cost_origin=override_cost_origin(override),
-            custom_provider_id=custom.id,
-        )
+        resolved = _custom_llm(custom, capability, str(model).strip())
         return _with_company_fallbacks(
             aip,
             capability,
@@ -354,25 +330,21 @@ def resolve_company_llm(
     )
 
 
-def resolve_company_custom_llm_provider_ref(
-    provider_ref: str,
-    *,
-    capability: AICapability = AICapability.LLM_CHAT,
-    model: str,
-    providers: CompanyAIProviders | None = None,
+def resolve_llm_pin(
+    provider: str, *, capability: AICapability, model: str, providers: CompanyAIProviders | None,
 ) -> CompanyResolvedLLM:
-    """
-    Разворачивает прямой ``custom:<id>`` ref в параметры LLM route.
-
-    Используется там, где пользователь явно выбрал custom provider в конфиге ноды,
-    LLM-ресурса или sandbox capability. Это отличается от
-    ``resolve_company_llm(...)``: здесь не требуется capability override, нужна
-    только запись в ``custom_providers`` и поддержка указанной capability.
-    """
+    """Resolve an exact primary or reserve without inheriting task credentials or other reserves."""
     if capability not in LLM_CAPABILITIES:
-        raise ValueError(f"resolve_company_custom_llm_provider_ref: capability {capability} is not an LLM capability")
+        raise ValueError(f"Cannot bind an LLM to {capability.value}")
+    if not provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
+        return CompanyResolvedLLM(provider=provider, model=model, cost_origin=COST_ORIGIN_PLATFORM)
     aip = providers if providers is not None else load_company_ai_providers()
-    custom = _resolve_custom_provider(aip, provider_ref)
+    return _custom_llm(_resolve_custom_provider(aip, provider), capability, model)
+
+
+def _custom_llm(
+    custom: CompanyCustomOpenAICompatibleProvider, capability: AICapability, model: str,
+) -> CompanyResolvedLLM:
     if capability.value not in custom.capabilities:
         raise ValueError(
             f"capability={capability.value}: custom_provider {custom.id!r} does not support it "
@@ -381,7 +353,7 @@ def resolve_company_custom_llm_provider_ref(
     return CompanyResolvedLLM(
         provider=CUSTOM_PROVIDER_SLUG,
         model=model,
-        connection_id=_custom_connection(custom),
+        connection_id=custom.connection_id,
         base_url=custom.base_url,
         extra_request_headers=dict(custom.extra_request_headers or {}) or None,
         extra_request_body=dict(custom.extra_request_body or {}) or None,
@@ -549,7 +521,7 @@ __all__ = [
     "CompanyResolvedVoice",
     "load_company_ai_providers",
     "resolve_company_embedding",
-    "resolve_company_custom_llm_provider_ref",
+    "resolve_llm_pin",
     "resolve_company_llm",
     "resolve_company_rerank",
     "resolve_company_voice",

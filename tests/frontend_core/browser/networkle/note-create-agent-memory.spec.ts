@@ -10,17 +10,19 @@
  *     в самом первом действии пользователя;
  *   - форма — тот же редактор карточки, которым правятся клиенты и сделки.
  */
+import { shot } from '../helpers/screenshot.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
-import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
+import type { PlatformMarkdownEditor } from '@platform/lib/components/platform-markdown-editor.js';
+import { executeServerCommand, sendKeys, sendMouse, setViewport } from '@web/test-runner-commands';
+import { notebookViewports, seedNetworkle } from './notebook-fixture.js';
 import {
     entitiesResource,
+    entityCardOp,
     entityUpdateOp,
     entitySearchOp,
 } from '../../../../apps/networkle/ui/events/resources/entities.resource.js';
@@ -33,30 +35,18 @@ import {
 import { graphViewSlice } from '../../../../apps/networkle/ui/events/resources/graph-view.resource.js';
 import { noteComposeSlice } from '../../../../apps/networkle/ui/events/resources/note-compose.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
-import '../../../../apps/networkle/ui/components/note-card-view.js';
+import { tasksResource } from '../../../../apps/networkle/ui/events/resources/tasks.resource.js';
+import { relationshipTypesResource } from '../../../../apps/networkle/ui/events/resources/relationship-types.resource.js';
+import { relationshipsResource } from '../../../../apps/networkle/ui/events/resources/relationships.resource.js';
+import { noteAnalyzeStartOp, noteMarkdownFormatOp } from '../../../../apps/networkle/ui/events/resources/notes.resource.js';
+import '../../../../apps/networkle/ui/pages/note-page.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/networkle/ui/modals/entity-delete-modal.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/networkle-note-create-memory.png';
 const realRequest = platformWs.request;
 const createPayloads: Array<Record<string, unknown>> = [];
-
-function seedNetworkle(): void {
-    const bus = getPlatformBus();
-    const state = bus.getState() as { i18n?: { bundle?: Record<string, unknown> } };
-    const previous = state.i18n?.bundle ?? {};
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, networkle: networkleEn, platform: platformEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
 
 describe('networkle note create — memory capture zero step', function () {
     this.timeout(20_000);
@@ -91,9 +81,10 @@ describe('networkle note create — memory capture zero step', function () {
                 if (q.toLowerCase().includes('ivan')) {
                     return Promise.resolve({
                         items: [
+                            { entity_id: 'person-ivan-s', name: 'Ivan Sokolov', entity_type: 'person', namespace: 'agent-brain' },
                             { entity_id: 'person-ivan', name: 'Ivan Petrov', entity_type: 'person', namespace: 'agent-brain' },
                         ],
-                        total: 1,
+                        total: 2,
                         limit: 10,
                         offset: 0,
                     });
@@ -105,6 +96,12 @@ describe('networkle note create — memory capture zero step', function () {
         bootstrapTestBus({
             factories: [
                 entitiesResource,
+                entityCardOp,
+                relationshipsResource,
+                relationshipTypesResource,
+                tasksResource,
+                noteAnalyzeStartOp,
+                noteMarkdownFormatOp,
                 entityTypesResource,
                 namespacesResource,
                 entityUpdateOp,
@@ -125,6 +122,7 @@ describe('networkle note create — memory capture zero step', function () {
     });
 
     afterEach(() => {
+        delete document.documentElement.dataset.theme;
         platformWs.request = realRequest;
         fixtureCleanup();
         // Модали порталятся в document.body ВНЕ дерева fixture — переживают
@@ -136,10 +134,331 @@ describe('networkle note create — memory capture zero step', function () {
         }
     });
 
+    const existing = {
+        entity_id: 'note-edit', entity_type: 'note', namespace: 'agent-brain',
+        name: 'Пробный тираж', description: 'Печать в пятницу.\n\n**Фотоальбом** уже в мастерской.',
+        note_date: '2026-12-24', tags: ['печать'], attachment_ids: [],
+    };
+
+    async function openNote() {
+        seedNetworkle('ru');
+        const view = await fixture<HTMLElement>(html`
+            <networkle-note-card-view mode="view" .note=${existing}
+                style="display:block;height:100dvh;padding:var(--space-3);box-sizing:border-box;background:var(--bg-primary)"
+            ></networkle-note-card-view>
+        `);
+        seedNetworkle('ru');
+        await elementUpdated(view);
+        return shadow(view);
+    }
+
+    for (const { width, height, theme } of [...notebookViewports, { width: 320, height: 640, theme: 'light' }]) {
+        it(`places the caret in visible prose and autosaves just the text at ${width} in ${theme}`, async () => {
+            await setViewport({ width, height });
+            document.documentElement.dataset.theme = theme;
+            const writes: unknown[] = [];
+            const original = platformWs.request;
+            platformWs.request = async opts => {
+                if (opts.type === 'networkle/entities/item_requested') return existing;
+                if (opts.type === 'networkle/entities/card_requested') {
+                    return { entity: existing, relationships: [], related_entities: [], linked_tasks: [] };
+                }
+                if (opts.type !== 'networkle/entities/update_requested') return original(opts);
+                writes.push(opts.payload);
+                return { ...existing, description: existing.description.replace('Фотоальбом', 'Фотокаталог и альбом') };
+            };
+            seedNetworkle('ru');
+            const page = await fixture<HTMLElement>(html`
+                <networkle-note-page .noteId=${existing.entity_id}
+                    style="display:block;height:100dvh;padding:var(--space-3);box-sizing:border-box;background:var(--bg-primary)"
+                ></networkle-note-page>
+            `);
+            seedNetworkle('ru');
+            await waitUntil(() => Boolean(shadow(page).querySelector('networkle-note-card-view')));
+            const root = shadow(qs(shadow(page), 'networkle-note-card-view'));
+            const text = qs(root, '.markdown strong').firstChild;
+            if (!(text instanceof Text)) throw new Error('rendered bold text required');
+            await document.fonts.ready;
+            const range = document.createRange();
+            range.setStart(text, 4);
+            range.collapse(true);
+            const { x, y, height: line } = range.getBoundingClientRect();
+            await sendMouse({ type: 'click', position: [Math.round(x), Math.round(y + line / 2)] });
+            await waitUntil(
+                () => Boolean(root.querySelector('platform-markdown-editor')?.shadowRoot?.querySelector('.cm-focused')),
+                'CodeMirror takes focus after the first click and lazy import', { timeout: 5000 },
+            );
+            const editor = qs<PlatformMarkdownEditor>(root, 'platform-markdown-editor');
+            editor.insertTextAtCursor('каталог и ');
+            await waitUntil(() => writes.length > 0, 'debounced write', { timeout: 3000 });
+            expect(writes).to.deep.equal([{
+                entity_id: existing.entity_id, description: existing.description.replace('Фотоальбом', 'Фотокаталог и альбом'),
+            }]);
+            await waitUntil(() => root.querySelector('[role=status]')?.textContent?.trim() === 'Сохранено');
+            const done = qs<HTMLButtonElement>(root, 'button.pill-btn');
+            expect(done.getBoundingClientRect().right).to.be.at.most(width);
+            expect(done.getBoundingClientRect().height).to.be.at.least(40);
+            expect(document.documentElement.scrollWidth).to.be.at.most(width);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/networkle-inline-${width}-${theme}.png`, x: 0, y: 0, width, height,
+            });
+            done.click();
+            await waitUntil(() => Boolean(root.querySelector('.markdown')?.textContent?.includes('Фотокаталог и альбом')));
+            expect(writes.length).to.equal(1);
+        });
+    }
+
+    it('restores a tab draft only in its workspace and drops it after confirmed creation', async () => {
+        await setViewport({ width: 390, height: 844 });
+        seedNetworkle('ru');
+        const openComposer = async (ns: string) => {
+            const card = await fixture<HTMLElement>(html`
+                <networkle-note-card-view mode="edit" .defaultNamespace=${ns}
+                    style="display:block;height:100dvh;padding:var(--space-3);box-sizing:border-box;background:var(--bg-primary)"
+                ></networkle-note-card-view>
+            `);
+            const root = shadow(card);
+            await waitUntil(() => Boolean(root.querySelector('platform-markdown-editor')?.shadowRoot?.querySelector('.cm-content')));
+            return root;
+        };
+        const root = await openComposer('draft-proof');
+        const title = qs<HTMLTextAreaElement>(root, '.title-input');
+        title.value = 'Пробный тираж';
+        title.dispatchEvent(new Event('input'));
+        qs<PlatformMarkdownEditor>(root, 'platform-markdown-editor').insertTextAtCursor('Разложить образцы по оттенкам.');
+        await waitUntil(() => root.querySelector('.editor-footer')?.textContent?.includes('Черновик сохранён') === true);
+        root.host.remove();
+        const unrelated = await openComposer('other');
+        expect(qs<HTMLTextAreaElement>(unrelated, '.title-input').value).to.equal('');
+        unrelated.host.remove();
+        seedCompanyNamespaceSelection('c-test', 'draft-proof', 'reader');
+        const other = await openComposer('draft-proof');
+        expect(qs<HTMLTextAreaElement>(other, '.title-input').value).to.equal('');
+        other.host.remove();
+        seedCompanyNamespaceSelection('c-test', 'draft-proof');
+        const restored = await openComposer('draft-proof');
+        expect(qs<HTMLTextAreaElement>(restored, '.title-input').value).to.equal('Пробный тираж');
+        expect(qs<PlatformMarkdownEditor>(restored, 'platform-markdown-editor').value).to.equal('Разложить образцы по оттенкам.');
+        expect(createPayloads).to.have.length(0);
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-draft-restored-390.png', x: 0, y: 0, width: 390, height: 844,
+        });
+        let published = false;
+        restored.host.addEventListener('created', () => { published = true; });
+        qs<HTMLButtonElement>(restored, '.pill-btn').click();
+        await waitUntil(() => published);
+        restored.host.remove();
+        const fresh = await openComposer('draft-proof');
+        expect(qs<HTMLTextAreaElement>(fresh, '.title-input').value).to.equal('');
+        expect(createPayloads).to.have.length(1);
+    });
+
+    it('retries just the relationship after a link failure, then unlinks without deleting the WorkItem', async () => {
+        await setViewport({ width: 390, height: 844 });
+        const original = platformWs.request;
+        const links: unknown[] = [];
+        const removals: unknown[] = [];
+        let release = () => {};
+        const slow = new Promise<void>(resolve => { release = resolve; });
+        const edge = {
+            relationship_id: 'edge-1', source_entity_id: existing.entity_id,
+            target_entity_id: 'task-1', relationship_type: 'related_to', namespace: existing.namespace,
+        };
+        const task = {
+            entity_id: 'task-1', work_item_id: 'work-item-1', entity_type: 'task', namespace: existing.namespace,
+            name: 'Проверить оттиски перед печатью тиража',
+        };
+        let creations = 0;
+        platformWs.request = async opts => {
+            if (opts.type === 'networkle/entities/create_requested') {
+                creations++;
+                await slow;
+                return task;
+            }
+            if (opts.type === 'networkle/relationships/create_requested') {
+                links.push(opts.payload);
+                if (links.length === 1) throw new WsTransportError('Сеть недоступна', 'unavailable');
+                return edge;
+            }
+            if (opts.type.endsWith('/remove_requested')) {
+                removals.push([opts.type, opts.payload]);
+                return {};
+            }
+            return original(opts);
+        };
+        const root = await openNote();
+        const field = qs<HTMLInputElement>(root, '.task-add-input input');
+        field.value = task.name;
+        field.dispatchEvent(new Event('input'));
+        const enter = () => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        enter();
+        enter();
+        await waitUntil(() => creations === 1 && field.readOnly);
+        release();
+        await waitUntil(() => Boolean(root.querySelector('.task-retry')));
+        expect(field.value).to.equal(task.name);
+        field.scrollIntoView({ block: 'center' });
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-task-retry-390.png', x: 0, y: 0, width: 390, height: 844,
+        });
+        qs<HTMLElement>(root, '.task-submit').click();
+        await waitUntil(() => links.length === 2 && !field.value);
+        expect(links[0]).to.deep.equal(links[1]);
+        expect(creations).to.equal(1);
+        Object.assign(root.host, { card: { entity: existing, related_entities: [task], relationships: [edge] } });
+        await elementUpdated(root.host);
+        await setViewport({ width: 320, height: 680 });
+        const title = qs<HTMLElement>(root, '.task-text');
+        title.scrollIntoView({ block: 'center' });
+        expect(title.clientWidth).to.be.at.least(120);
+        expect(title.clientHeight).to.be.lessThan(120);
+        expect(qs(root, '.task-row').textContent?.trim()).to.equal(task.name);
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-task-linked-320.png', x: 0, y: 0, width: 320, height: 680,
+        });
+        const unlink = qs<HTMLElement>(root, '.task-unlink');
+        expect(unlink.getAttribute('aria-label')).to.include(task.name);
+        unlink.click();
+        await waitUntil(() => removals.length > 0);
+        expect(removals).to.deep.equal([['networkle/relationships/remove_requested', { relationship_id: 'edge-1' }]]);
+    });
+
+    it('serializes subsequent title changes and keeps the editor across entity refreshes', async () => {
+        const original = platformWs.request;
+        const writes: unknown[] = [];
+        let release = () => {};
+        const slow = new Promise<void>(resolve => { release = resolve; });
+        platformWs.request = async opts => {
+            if (opts.type !== 'networkle/entities/update_requested') return original(opts);
+            writes.push(opts.payload);
+            if (writes.length === 1) await slow;
+            return existing;
+        };
+        const root = await openNote();
+        qs<HTMLElement>(root, '.title').click();
+        await elementUpdated(root.host);
+        const title = qs<HTMLTextAreaElement>(root, '.title-input');
+        expect(root.activeElement === title).to.equal(true);
+        title.value = 'Тираж';
+        title.dispatchEvent(new Event('input'));
+        await waitUntil(() => writes.length === 1, 'debounced title write', { timeout: 3000 });
+        title.value = 'Тираж согласован';
+        title.dispatchEvent(new Event('input'));
+        Object.assign(root.host, { note: { ...existing, name: 'Тираж' } });
+        await elementUpdated(root.host);
+        expect(title.value).to.equal('Тираж согласован');
+        expect(writes.length).to.equal(1);
+        release();
+        await waitUntil(() => writes.length === 2);
+        expect(writes).to.deep.equal(['Тираж', 'Тираж согласован'].map(name => ({ entity_id: existing.entity_id, name })));
+        title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+        await waitUntil(() => root.querySelector('.title-input') === null);
+    });
+
+    it('flushes on navigation and restores rejected edits for explicit retry', async () => {
+        await setViewport({ width: 390, height: 844 });
+        let attempts = 0;
+        let release = () => {};
+        const slow = new Promise<void>(resolve => { release = resolve; });
+        const original = platformWs.request;
+        platformWs.request = async opts => {
+            if (opts.type !== 'networkle/entities/update_requested') return original(opts);
+            attempts++;
+            if (attempts === 1) {
+                await slow;
+                throw new WsTransportError('Сервис временно недоступен', 'unavailable');
+            }
+            return { ...existing, name: 'Первый тираж' };
+        };
+        const root = await openNote();
+        qs<HTMLElement>(root, '.title').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        await elementUpdated(root.host);
+        const input = qs<HTMLTextAreaElement>(root, '.title-input');
+        input.value = 'Первый тираж';
+        input.dispatchEvent(new Event('input'));
+        await elementUpdated(root.host);
+        expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).to.equal(false);
+        root.host.remove();
+        await waitUntil(() => attempts === 1);
+        const again = await openNote();
+        expect(qs<HTMLTextAreaElement>(again, '.title-input').value).to.equal('Первый тираж');
+        expect(qs(again, '[role=status]').textContent?.trim()).to.equal('Сохранение…');
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-inline-pending-390.png', x: 0, y: 0, width: 390, height: 844,
+        });
+        expect(attempts).to.equal(1);
+        release();
+        await waitUntil(() => Boolean(again.querySelector('.retry-write')));
+        expect(qs<HTMLTextAreaElement>(again, '.title-input').value).to.equal('Первый тираж');
+        expect(qs(again, '[role=alert]').textContent).to.contain('Сервис временно недоступен');
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-inline-failed-390.png', x: 0, y: 0, width: 390, height: 844,
+        });
+        qs<HTMLButtonElement>(again, '.retry-write').click();
+        await waitUntil(() => attempts === 2 && again.querySelector('[role=status]')?.textContent?.trim() === 'Сохранено');
+        expect(again.querySelector('.retry-write')).to.equal(null);
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/networkle-inline-recovered-390.png', x: 0, y: 0, width: 390, height: 844,
+        });
+        expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).to.equal(true);
+    });
+
+    for (const { width, height, theme } of notebookViewports) {
+        it(`writes and saves a note with the keyboard at ${width} px in ${theme}`, async () => {
+            await setViewport({ width, height });
+            document.documentElement.dataset.theme = theme;
+            seedNetworkle('ru');
+            const stage = await fixture<HTMLElement>(html`
+                <div style="height:100dvh;box-sizing:border-box;padding:var(--space-3);background:var(--bg-primary);">
+                    <networkle-note-page .noteId=${'new'} style="height:100%;"></networkle-note-page>
+                </div>
+            `);
+            seedNetworkle('ru');
+            seedCompanyNamespaceSelection('c-test', 'agent-brain');
+            const page = shadow(qs(stage, 'networkle-note-page'));
+            const root = shadow(qs(page, 'networkle-note-card-view'));
+            await waitUntil(() => Boolean(root.querySelector('platform-markdown-editor')?.shadowRoot?.querySelector('.cm-content')),
+                'writing surface', { timeout: 10000 });
+            const title = qs<HTMLTextAreaElement>(root, 'textarea.title-input');
+            const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
+            title.value = 'Встреча в мастерской Ивана\nКак выбрать бумагу для первого тиража';
+            title.dispatchEvent(new Event('input', { bubbles: true }));
+            await elementUpdated(title);
+            expect(title.value).to.equal('Встреча в мастерской Ивана Как выбрать бумагу для первого тиража');
+            expect(title.scrollWidth).to.be.at.most(title.clientWidth);
+            if (width === 390) expect(title.clientHeight).to.be.greaterThan(2 * lineHeight);
+            title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+            const editor = qs(root, 'platform-markdown-editor');
+            const body = qs(shadow(editor), '.cm-content');
+            expect(shadow(editor).activeElement).to.equal(body);
+            expect(shadow(editor).querySelector('.cm-lineNumbers')).to.equal(null);
+            const text = 'Договорились напечатать небольшой тираж. Иван пришлёт образцы бумаги в пятницу.';
+            editor.insertTextAtCursor(text);
+            await elementUpdated(editor);
+            await document.fonts.ready;
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/networkle-compose-${width}-${theme}.png`, x: 0, y: 0, width, height,
+            });
+            expect(qs<HTMLDetailsElement>(root, '.note-properties').open).to.equal(width > 767);
+            const submit = qs<HTMLButtonElement>(width > 767 ? root : page, '.pill-btn');
+            expect(submit.getBoundingClientRect().right).to.be.at.most(width);
+            expect(submit.clientWidth).to.be.at.least(48);
+            expect(submit.scrollWidth).to.be.at.most(submit.clientWidth);
+            expect(submit.scrollHeight).to.be.at.most(submit.clientHeight);
+            expect(stage.scrollWidth).to.be.at.most(width);
+            body.dispatchEvent(new KeyboardEvent('keydown', {
+                key: 'Enter', ctrlKey: width > 767, metaKey: width < 768, bubbles: true, composed: true, cancelable: true,
+            }));
+            await waitUntil(() => createPayloads.length > 0, 'save by keyboard');
+            expect(createPayloads).to.have.length(1);
+            expect(createPayloads[0]?.description).to.equal(text);
+        });
+    }
+
     it('пользователь пишет заметку о встрече — рождение уходит обычным созданием сущности графа', async function () {
         this.timeout(15_000);
         const stage = await fixture<TestEl>(html`
-            <div style="height:100%;padding:var(--space-4);">
+            <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);">
                 <networkle-note-card-view
                     style="display:block;height:100%;"
                     mode="edit"
@@ -147,7 +466,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        void stage;
         seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
@@ -157,22 +475,15 @@ describe('networkle note create — memory capture zero step', function () {
         // Форма новой заметки открылась: поле заголовка ждёт слов пользователя
         await waitUntil(() => {
             seedNetworkle();
-            return view.shadowRoot!.querySelector('input.title-input') instanceof HTMLInputElement;
+            return view.shadowRoot!.querySelector('textarea.title-input') instanceof HTMLTextAreaElement;
         }, 'create form title input rendered', { timeout: 8000 });
 
         // Кадр пустой формы до ввода — человек видит чистый лист новой заметки
-        const boxEmpty = view.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: '/tmp/networkle-note-create-empty.png',
-            x: Math.max(0, boxEmpty.x),
-            y: Math.max(0, boxEmpty.y),
-            width: Math.min(boxEmpty.width, 1200),
-            height: Math.min(boxEmpty.height, 900),
-        });
+        await shot(stage, '/tmp/networkle-note-create-empty.png');
 
         // Пользователь пишет заголовок заметки словами встречи
-        const titleInput = view.shadowRoot!.querySelector('input.title-input');
-        if (!(titleInput instanceof HTMLInputElement)) throw new Error('title input required');
+        const titleInput = view.shadowRoot!.querySelector('textarea.title-input');
+        if (!(titleInput instanceof HTMLTextAreaElement)) throw new Error('title input required');
         titleInput.value = 'Met Ivan Petrov: quarterly target pressure is growing';
         titleInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 
@@ -188,14 +499,7 @@ describe('networkle note create — memory capture zero step', function () {
         await new Promise((resolve) => setTimeout(resolve, 300));
 
         // Кадр заполненной формы перед сохранением
-        const box = view.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: SHOT,
-            x: Math.max(0, box.x),
-            y: Math.max(0, box.y),
-            width: Math.min(box.x + box.width, 1400) - Math.max(0, box.x),
-            height: Math.min(box.height, 900),
-        });
+        await shot(stage, SHOT);
 
         // Пользователь сохраняет заметку — кнопка с иконкой save в шапке
         const saveButton = [...view.shadowRoot!.querySelectorAll('button.pill-btn')]
@@ -223,7 +527,7 @@ describe('networkle note create — memory capture zero step', function () {
         // и tags, что у любой сущности NetWorkle — временная ось и категоризация
         // бесплатны от единства.
         const stage = await fixture<TestEl>(html`
-            <div style="height:100%;padding:var(--space-4);">
+            <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);">
                 <networkle-note-card-view
                     style="display:block;height:100%;"
                     mode="edit"
@@ -231,7 +535,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        void stage;
         seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
@@ -241,10 +544,10 @@ describe('networkle note create — memory capture zero step', function () {
         // Пользователь пишет заголовок — как в основном тесте рождения
         await waitUntil(() => {
             seedNetworkle();
-            return view.shadowRoot!.querySelector('input.title-input') instanceof HTMLInputElement;
+            return view.shadowRoot!.querySelector('textarea.title-input') instanceof HTMLTextAreaElement;
         }, 'create form rendered', { timeout: 8000 });
-        const titleInput = view.shadowRoot!.querySelector('input.title-input');
-        if (!(titleInput instanceof HTMLInputElement)) throw new Error('title input required');
+        const titleInput = view.shadowRoot!.querySelector('textarea.title-input');
+        if (!(titleInput instanceof HTMLTextAreaElement)) throw new Error('title input required');
         titleInput.value = 'Follow-up: quarterly target confirmed';
         titleInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 
@@ -309,14 +612,7 @@ describe('networkle note create — memory capture zero step', function () {
         await new Promise((resolve) => setTimeout(resolve, 300));
 
         // Кадр формы с датой и меткой перед сохранением
-        const box = view.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: '/tmp/networkle-note-date-tags.png',
-            x: Math.max(0, box.x),
-            y: Math.max(0, box.y),
-            width: Math.min(box.width, 1200),
-            height: Math.min(box.height, 900),
-        });
+        await shot(stage, '/tmp/networkle-note-date-tags.png');
 
         // Сохранение — обычная команда создания сущности графа
         const saveButton = [...view.shadowRoot!.querySelectorAll('button.pill-btn')]
@@ -337,15 +633,8 @@ describe('networkle note create — memory capture zero step', function () {
 
     it('пользователь связывает память с человеком через @mention — ребро графа рождается в момент написания', async function () {
         this.timeout(15_000);
-        // Глазами обычного пользователя: пишешь «Met @Ivan…» — и память сама
-        // предлагает Ивана Петрова из графа. Выбранный человек вшивается в
-        // заметку связью: воспоминание рождается уже прикреплённым к тому,
-        // о ком оно. Это то, чего нет у плоской памяти: граф растёт рёбрами
-        // прямо в момент захвата. mention-поиск — обычный query графа,
-        // событие mention-query — публичный контракт редактора; вся цепочка
-        // после него — честный путь пользователя кликами.
         const stage = await fixture<TestEl>(html`
-            <div style="height:100%;padding:var(--space-4);">
+            <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);">
                 <networkle-note-card-view
                     style="display:block;height:100%;"
                     mode="edit"
@@ -353,7 +642,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        void stage;
         seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
@@ -365,15 +653,10 @@ describe('networkle note create — memory capture zero step', function () {
             return view.shadowRoot!.querySelector('platform-markdown-editor') instanceof HTMLElement;
         }, 'editor rendered', { timeout: 8000 });
 
-        // Пользователь напечатал «Met @ivan» — редактор поднял mention-query
-        // (его детект — механика редактора, покрытая на уровне компонента)
-        const editor = view.shadowRoot!.querySelector('platform-markdown-editor');
-        if (!(editor instanceof HTMLElement)) throw new Error('markdown editor required');
-        editor.dispatchEvent(new CustomEvent('mention-query', {
-            detail: { query: 'ivan', from: 4, to: 9, rect: null },
-            bubbles: true,
-            composed: true,
-        }));
+        const editor = qs<PlatformMarkdownEditor>(shadow(view), 'platform-markdown-editor');
+        await waitUntil(() => Boolean(shadow(editor).querySelector('.cm-content')), 'note editor ready', { timeout: 5000 });
+        editor.focusAt(0);
+        editor.insertTextAtCursor('Met @ivan');
 
         // Popover открылся и показал Ивана Петрова человеческим именем —
         // дебаунс 200ms + ответ обычного query графа
@@ -383,25 +666,24 @@ describe('networkle note create — memory capture zero step', function () {
             return rows.length > 0 && (view.shadowRoot!.textContent ?? '').includes('Ivan Petrov');
         }, 'mention popover with Ivan rendered', { timeout: 6000 });
 
-        // Кадр: память предлагает связать заметку с человеком из графа
-        const boxPop = view.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: '/tmp/networkle-note-mention-popover.png',
-            x: Math.max(0, boxPop.x),
-            y: Math.max(0, boxPop.y),
-            width: Math.min(boxPop.width, 1200),
-            height: Math.min(boxPop.height, 900),
-        });
-
-        // Пользователь выбирает Ивана — mention вшивается в текст связью
-        const row = view.shadowRoot!.querySelector('.mention-row');
-        if (!(row instanceof HTMLButtonElement)) throw new Error('mention row required');
-        row.click();
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        const row = qs<HTMLButtonElement>(shadow(view), '.mention-row');
+        await waitUntil(() => {
+            const result = row.getBoundingClientRect();
+            const line = qs(shadow(editor), '.cm-line').getBoundingClientRect();
+            return result.height > 0 && Math.abs(result.top - line.bottom) < 40;
+        }, 'suggestions appear next to the typed name');
+        expect(row.getAttribute('aria-selected')).to.equal('true');
+        await sendKeys({ press: 'ArrowDown' });
+        await waitUntil(() => shadow(view).querySelector('.mention-row[aria-selected=true]')?.textContent?.includes('Ivan Petrov'));
+        await shot(stage, '/tmp/networkle-note-mention-popover.png');
+        await sendKeys({ press: 'Enter' });
+        await waitUntil(() => editor.getValue() === 'Met @[Ivan Petrov](person-ivan) ');
+        expect(shadow(editor).querySelector('.cm-focused') !== null).to.equal(true);
+        editor.insertTextAtCursor('today.');
 
         // Заголовок — чтобы форма валидно сохранилась
-        const titleInput = view.shadowRoot!.querySelector('input.title-input');
-        if (!(titleInput instanceof HTMLInputElement)) throw new Error('title input required');
+        const titleInput = view.shadowRoot!.querySelector('textarea.title-input');
+        if (!(titleInput instanceof HTMLTextAreaElement)) throw new Error('title input required');
         titleInput.value = 'Met Ivan: target confirmed';
         titleInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 
@@ -418,7 +700,7 @@ describe('networkle note create — memory capture zero step', function () {
         if (payload === undefined) throw new Error('create payload required');
         expect(payload.entity_type).to.equal('note');
         expect(payload.mentioned_entity_ids).to.deep.equal(['person-ivan']);
-        expect(String(payload.description)).to.include('@[Ivan Petrov](person-ivan)');
+        expect(payload.description).to.equal('Met @[Ivan Petrov](person-ivan) today.');
     });
 
     it('чтение памяти связанно: mention в тексте заметки — живой чип, ведущий к человеку графа', async function () {
@@ -438,7 +720,7 @@ describe('networkle note create — memory capture zero step', function () {
             tags: [],
         };
         const stage = await fixture<TestEl>(html`
-            <div style="height:100%;padding:var(--space-4);max-width:860px;">
+            <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);max-width:860px;">
                 <networkle-note-card-view
                     style="display:block;height:100%;"
                     mode="view"
@@ -446,7 +728,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        void stage;
         seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
@@ -461,14 +742,7 @@ describe('networkle note create — memory capture zero step', function () {
         }, 'mention chip rendered in view', { timeout: 8000 });
 
         // Кадр чтения: связанная память — чип человека внутри текста заметки
-        const box = view.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: '/tmp/networkle-note-view-mention.png',
-            x: Math.max(0, box.x),
-            y: Math.max(0, box.y),
-            width: Math.min(box.width, 1200),
-            height: Math.min(box.height, 900),
-        });
+        await shot(stage, '/tmp/networkle-note-view-mention.png');
 
         // Пользователь жмёт чип — уходит событие открытия сущности графа:
         // из воспоминания прямо в карточку человека
@@ -509,7 +783,7 @@ describe('networkle note create — memory capture zero step', function () {
             },
         };
         const stage = await fixture<TestEl>(html`
-            <div style="height:100%;padding:var(--space-4);max-width:860px;">
+            <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);max-width:860px;">
                 <networkle-note-card-view
                     style="display:block;height:100%;"
                     mode="view"
@@ -517,7 +791,6 @@ describe('networkle note create — memory capture zero step', function () {
                 ></networkle-note-card-view>
             </div>
         `);
-        void stage;
         seedNetworkle();
         seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
@@ -548,14 +821,7 @@ describe('networkle note create — memory capture zero step', function () {
         expect(refreshEvents.length).to.equal(1);
 
         // Кадр рефлексии: память рассказывает себя
-        const box = view.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: '/tmp/networkle-note-ai-summary.png',
-            x: Math.max(0, box.x),
-            y: Math.max(0, box.y),
-            width: Math.min(box.width, 1200),
-            height: Math.min(box.height, 900),
-        });
+        await shot(stage, '/tmp/networkle-note-ai-summary.png');
     });
 
     it('забывание: пользователь стирает память — обычным удалением сущности графа, с человеческим подтверждением', async function () {
@@ -664,7 +930,7 @@ describe('networkle note create — memory capture zero step', function () {
                 tags: [],
             };
             const stage = await fixture<TestEl>(html`
-                <div style="height:100%;padding:var(--space-4);max-width:860px;">
+                <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);max-width:860px;">
                     <networkle-note-card-view
                         style="display:block;height:100%;"
                         mode="edit"
@@ -672,7 +938,6 @@ describe('networkle note create — memory capture zero step', function () {
                     ></networkle-note-card-view>
                 </div>
             `);
-            void stage;
             seedNetworkle();
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
 
@@ -693,14 +958,7 @@ describe('networkle note create — memory capture zero step', function () {
             await new Promise((resolve) => setTimeout(resolve, 300));
 
             // Кадр правки: память в момент исправления
-            const box = view.getBoundingClientRect();
-            await executeServerCommand('review-screenshot', {
-                path: '/tmp/networkle-note-edit-correction.png',
-                x: Math.max(0, box.x),
-                y: Math.max(0, box.y),
-                width: Math.min(box.width, 1200),
-                height: Math.min(box.height, 900),
-            });
+            await shot(stage, '/tmp/networkle-note-edit-correction.png');
 
             // Сохраняем — той же кнопкой save
             const saveButton = [...view.shadowRoot!.querySelectorAll('button.pill-btn')]
@@ -740,8 +998,8 @@ describe('networkle note create — memory capture zero step', function () {
             return baseRequest(opts as never);
         }) as typeof platformWs.request;
         try {
-            await fixture<TestEl>(html`
-                <div style="height:100%;padding:var(--space-4);max-width:860px;">
+            const stage = await fixture<TestEl>(html`
+                <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);max-width:860px;">
                     <networkle-note-card-view style="display:block;height:100%;" mode="edit"
                         .note=${null} defaultNamespace="agent-brain"></networkle-note-card-view>
                 </div>`);
@@ -749,10 +1007,10 @@ describe('networkle note create — memory capture zero step', function () {
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
             const view = document.querySelector('networkle-note-card-view');
             if (!(view instanceof HTMLElement) || !view.shadowRoot) throw new Error('view required');
-            await waitUntil(() => view.shadowRoot!.querySelector('input.title-input') instanceof HTMLInputElement,
+            await waitUntil(() => view.shadowRoot!.querySelector('textarea.title-input') instanceof HTMLTextAreaElement,
                 'title ready', { timeout: 6000 });
-            const titleInput = view.shadowRoot!.querySelector('input.title-input');
-            if (!(titleInput instanceof HTMLInputElement)) throw new Error('title required');
+            const titleInput = view.shadowRoot!.querySelector('textarea.title-input');
+            if (!(titleInput instanceof HTMLTextAreaElement)) throw new Error('title required');
             titleInput.value = 'Met Ivan: fragile but important';
             titleInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
             const saveButton = [...view.shadowRoot!.querySelectorAll('button.pill-btn')]
@@ -764,12 +1022,7 @@ describe('networkle note create — memory capture zero step', function () {
                 return (view.shadowRoot!.textContent ?? '').includes('Could not save the note');
             }, 'honest failure message', { timeout: 9000 });
             expect(titleInput.value).to.equal('Met Ivan: fragile but important');
-            const box = view.getBoundingClientRect();
-            await executeServerCommand('review-screenshot', {
-                path: '/tmp/networkle-note-save-failure.png',
-                x: Math.max(0, box.x), y: Math.max(0, box.y),
-                width: Math.min(box.width, 1200), height: Math.min(box.height, 900),
-            });
+            await shot(stage, '/tmp/networkle-note-save-failure.png');
         } finally {
             platformWs.request = realReq;
         }
@@ -804,8 +1057,8 @@ describe('networkle note create — memory capture zero step', function () {
             return baseRequest(opts as never);
         }) as typeof platformWs.request;
         try {
-            await fixture<TestEl>(html`
-                <div style="height:100%;padding:var(--space-4);max-width:860px;">
+            const stage = await fixture<TestEl>(html`
+                <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);max-width:860px;">
                     <networkle-note-card-view style="display:block;height:100%;" mode="edit"
                         .note=${null} defaultNamespace="agent-brain"></networkle-note-card-view>
                 </div>`);
@@ -813,10 +1066,10 @@ describe('networkle note create — memory capture zero step', function () {
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
             const view = document.querySelector('networkle-note-card-view');
             if (!(view instanceof HTMLElement) || !view.shadowRoot) throw new Error('view required');
-            await waitUntil(() => view.shadowRoot!.querySelector('input.title-input') instanceof HTMLInputElement,
+            await waitUntil(() => view.shadowRoot!.querySelector('textarea.title-input') instanceof HTMLTextAreaElement,
                 'title ready', { timeout: 6000 });
-            const titleInput = view.shadowRoot!.querySelector('input.title-input');
-            if (!(titleInput instanceof HTMLInputElement)) throw new Error('title required');
+            const titleInput = view.shadowRoot!.querySelector('textarea.title-input');
+            if (!(titleInput instanceof HTMLTextAreaElement)) throw new Error('title required');
             titleInput.value = 'Met Ivan: fragile but important';
             titleInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
             const saveButton = () => [...view.shadowRoot!.querySelectorAll('button.pill-btn')]
@@ -845,12 +1098,7 @@ describe('networkle note create — memory capture zero step', function () {
             expect(retryPayload.namespace).to.equal('agent-brain');
 
             // Кадр восстановления: память спасена вторым кликом
-            const box = view.getBoundingClientRect();
-            await executeServerCommand('review-screenshot', {
-                path: '/tmp/networkle-note-retry-success.png',
-                x: Math.max(0, box.x), y: Math.max(0, box.y),
-                width: Math.min(box.width, 1200), height: Math.min(box.height, 900),
-            });
+            await shot(stage, '/tmp/networkle-note-retry-success.png');
         } finally {
             platformWs.request = realReq;
         }

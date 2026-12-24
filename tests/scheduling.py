@@ -22,11 +22,13 @@ from scripts.testing.sandbox_kata import guest_slots
 from tests.fixtures.shared_setup import SharedFixture
 
 GUEST_BUDGET = pytest.StashKey[int | None]()
+_NO_SLOW_CALLS: frozenset[int] = frozenset()
 
 
 class _DispatchPlan(BaseModel):
     capacities: list[int]
     windows: frozenset[int]
+    slow: frozenset[int]
     preparations: dict[str, frozenset[int]]
     builds: list[frozenset[int]]
 
@@ -59,10 +61,15 @@ _PREBUILT = {
     "native_window_slot": "desktop-binary",
 }
 _SANDBOX_ACCESS = frozenset({"sandbox_client", "sandbox_service", "sandbox_services"})
+_SHARED_CDP = frozenset({"browser_client_http", "browser_runtime"})
 
 
-def _window(item: pytest.Item) -> bool:
-    return isinstance(item, pytest.Function) and "native_window_slot" in item.fixturenames
+def needs_native_window(item: pytest.Item) -> bool:
+    return (
+        isinstance(item, pytest.Function)
+        and "native_window_slot" in item.fixturenames
+        and item.get_closest_marker("web_only") is None
+    )
 
 
 def _resource(item: pytest.Item) -> str:
@@ -73,6 +80,8 @@ def _resource(item: pytest.Item) -> str:
         return "geo_import"
     if "geo_directory_ready" in fixtures:
         return "geo_read"
+    if item.get_closest_marker("catalog_writer"):
+        return "catalog_writer"
     if "telegram_poll" in fixtures:
         return "telegram"
     if item.get_closest_marker("livekit_egress"):
@@ -106,8 +115,10 @@ def _resource(item: pytest.Item) -> str:
         return "sandbox"
     if "require_sandbox" in fixtures:
         return "flows"
-    if _window(item):
+    if needs_native_window(item):
         return "window"
+    if not _SHARED_CDP.isdisjoint(fixtures):
+        return "browser_cdp"
     if item.nodeid.startswith("tests/ui/"):
         return "ui"
     return "other"
@@ -164,10 +175,15 @@ def _limits(guest_budget: int | None = None) -> dict[str, int]:
         slots = guest_slots(guest_budget)
     except ValueError as exc:
         raise pytest.UsageError(str(exc)) from exc
-    single = ("sandbox_exclusive", "telegram", "egress", "geo_import")
+    single = ("sandbox_exclusive", "telegram", "egress", "geo_import", "catalog_writer")
     # The live Geo suite shares one browser GPU process. A burst of six
     # MapLibre pages can exhaust all six call deadlines at once.
-    return {"sandbox": slots, **dict.fromkeys(single, 1), "geo_read": 3, "sandbox_pair": slots // 2}
+    # Browser service and direct runtime adapters drive the same CDP server.
+    # Local Playwright contexts for UI use a separate browser.
+    return {
+        "sandbox": slots, **dict.fromkeys(single, 1), "geo_read": 3,
+        "sandbox_pair": slots // 2, "browser_cdp": 2,
+    }
 
 
 def _codes(limits: dict[str, int]) -> dict[str, int]:
@@ -191,8 +207,8 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     resources = {item: _resource(item) for item in session.items}
     if not limits["sandbox_pair"] and "sandbox_pair" in resources.values():
         raise pytest.UsageError("Paired Sandbox calls require at least two Kata slots")
+    _, history = call_times()
     if count > 1:
-        _, history = call_times()
         session.items[:] = interleave(
             # One queue per resource. Per-file queues put every Flows module
             # at rank zero and starve other services during the cold start.
@@ -215,15 +231,22 @@ def pytest_collection_finish(session: pytest.Session) -> None:
                     raise pytest.UsageError(f"Invalid Sandbox build for {item.nodeid}")
                 builds[family, language].add(index)
             for name in item.fixturenames:
+                if name == "native_window_slot" and not needs_native_window(item):
+                    continue
                 if step := SharedFixture.__members__.get(name):
                     if receipt := step.scheduled_receipt(params):
                         groups[receipt].add(index)
                 elif artifact := _PREBUILT.get(name):
                     groups[artifact].add(index)
+    # Full sync takes the same PostgreSQL locks as individual writers. Only
+    # the first consumer publishes. After its receipt, all readers are free.
+    if readers := groups.get(SharedFixture.synced_live_catalog.value):
+        readers.update(i for i, item in enumerate(session.items) if resources[item] == "catalog_writer")
     plan = _DispatchPlan(
+        slow=frozenset(i for i, item in enumerate(session.items) if item.nodeid in history),
         capacities=[codes.get(resources[item], 0) for item in session.items],
         # The window mutex applies independently of VM, Geo or other quotas.
-        windows=frozenset(i for i, item in enumerate(session.items) if _window(item)),
+        windows=frozenset(i for i, item in enumerate(session.items) if needs_native_window(item)),
         builds=[frozenset(group) for group in builds.values() if len(group) > 1],
         preparations={step: frozenset(indices) for step, indices in groups.items()},
     )
@@ -254,8 +277,14 @@ def dispatch(
     publication: tuple[int, int] | None = None,
     cold: Sequence[frozenset[int]] = (),
     preparing: Sequence[frozenset[int]] = (),
+    slow: frozenset[int] = _NO_SLOW_CALLS,
 ) -> list[int]:
     """The two xdist lookahead positions of a worker share one resource reservation."""
+    # Interleaving long/short tests alone puts one long call at the head of
+    # every two-item xdist queue. Keep one worker making progress on short
+    # calls while all peers have a long call reserved. This is a preference:
+    # dispatch still fills every slot when only slow or constrained work remains.
+    prefer_short = bool(slow and others) and all(not slow.isdisjoint(queue) for queue in others)
     available = list(limits)
     total = limits[guests.single] if guests else 0
     free = total
@@ -296,15 +325,19 @@ def dispatch(
     def select(*, ordinary: bool = False) -> int | None:
         # A controller-owned build may finish while other tests run. Keep a
         # fallback for a suite consisting solely of consumers of that build.
-        fallback = None
+        waiting = long_call = None
         for i, index in enumerate(pending):
             if (ordinary and resources[index]) or not eligible(index):
                 continue
-            if not any(index in group for group in preparing):
+            if any(index in group for group in preparing):
+                if not ordinary and waiting is None:
+                    waiting = i
+            elif prefer_short and index in slow:
+                if not ordinary and long_call is None:
+                    long_call = i
+            else:
                 return i
-            if not ordinary and fallback is None:
-                fallback = i
-        return fallback
+        return long_call if long_call is not None else waiting
 
     batch: list[int] = []
     if not assigned:
@@ -329,7 +362,8 @@ def dispatch(
     if active and active != reader and available[active] > 0:
         matches = (
             i for i, index in enumerate(pending)
-            if resources[index] == active and eligible(index) and not any(index in group for group in preparing)
+            if resources[index] == active and eligible(index)
+            and not (prefer_short and index in slow) and not any(index in group for group in preparing)
         )
         same = list(islice(matches, available[active]))
         if len(same) == available[active]:
@@ -490,6 +524,7 @@ class CapacityScheduling(LoadScheduling):
             publication=self.publication,
             cold=cold,
             preparing=preparing,
+            slow=self.plan.slow if self.plan else _NO_SLOW_CALLS,
         )
         assigned.extend(batch)
         if batch:

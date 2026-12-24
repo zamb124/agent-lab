@@ -53,7 +53,7 @@ fi
 # При отключении компонента через Helm (*.enabled: false) уберите имя отсюда (см. deploy/README.md
 # «Состав приложений: Helm и cluster-health»).
 EXPECTED_DEPLOYMENTS=(
-  flows frontend networkle rag sync worktracker office wiki sandbox realtime scheduler-api voice browser search secrets shop geo
+  flows frontend networkle rag sync worktracker office wiki sandbox realtime scheduler-api voice browser chromium-cdp search secrets shop geo
   flows-worker scheduler rag-worker sync-worker networkle-worker networkle-summary-worker idle-worker search-worker shop-worker geo-worker
   livekit livekit-egress onlyoffice grafana router openfga centrifugo
   prometheus kube-state-metrics
@@ -330,6 +330,9 @@ else
     check_step_with_output \
       "inference process health" \
       "$K exec -n $PLATFORM_NS $INFERENCE_POD -- curl -fsS --max-time 15 http://127.0.0.1:8014/health >/dev/null"
+    check_step_with_output \
+      "inference enabled models and capabilities published by Router" \
+      "$K exec -i -n $PLATFORM_NS $INFERENCE_POD -- python - < '$SCRIPT_DIR/check_inference_models.py'"
   done
 fi
 
@@ -343,23 +346,25 @@ if [ "$CHECK_PUBLIC" = "1" ]; then
   done
 fi
 
-# 18. Browser runtime (in-cluster: CDP sidecar + app readiness + рестарты)
+# 18. Browser and isolated Chromium
 log_section "18) Browser runtime (CDP + рестарты)"
+if ! CHROMIUM_PODS=$(running_pods chromium-cdp); then
+  log_error "Нет доступных подов chromium-cdp"
+else
+  for CHROMIUM_POD in $CHROMIUM_PODS; do
+    check_container "$CHROMIUM_POD" chromium-cdp 5
+  done
+fi
+check_step "chromium-cdp network isolation" "$K get networkpolicy chromium-cdp -n $PLATFORM_NS >/dev/null"
 if ! BROWSER_PODS=$(running_pods browser); then
   log_error "Нет доступных подов browser"
 else
   for BROWSER_POD in $BROWSER_PODS; do
-    # Та же проверка, что в Helm startupProbe. Оба контейнера используют общий loopback пода.
-    check_step_with_output \
-      "chromium-cdp GET /json/version (in-cluster)" \
-      "$K exec -n $PLATFORM_NS $BROWSER_POD -c browser -- \
-        curl -fsS --max-time 15 http://127.0.0.1:9222/json/version >/dev/null"
     check_step_with_output \
       "browser app GET /browser/api/v1/health/cdp (in-cluster)" \
       "$K exec -n $PLATFORM_NS $BROWSER_POD -c browser -- \
         curl -fsS --max-time 15 http://127.0.0.1:8009/browser/api/v1/health/cdp >/dev/null"
     check_container "$BROWSER_POD" browser 5
-    check_container "$BROWSER_POD" chromium-cdp 5
   done
 fi
 

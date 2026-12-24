@@ -47,7 +47,6 @@ async def _warm(row: InferenceModel) -> None:
         case "vad":
             audio = bytes(32000)
             payload["sample_rate"] = 16000
-    await wait_for_router()
     response = await invoke(method, payload, audio=audio, timeout=300, purpose="warmup", target_generation=row.generation)
     _ = response.raise_for_status()
     _check_probe(row, response)
@@ -83,7 +82,7 @@ async def _drop(runtime: Runtime, row: InferenceModel) -> None:
     await runtime.queue.drain(lambda: runtime.drop(row.api_model_id, generation))
 
 
-async def _prepare(runtime: Runtime, row: InferenceModel, active: InferenceModel | None = None) -> None:
+async def prepare_placement(runtime: Runtime, row: InferenceModel, active: InferenceModel | None = None) -> None:
     async def advance(before: InferenceModelStatus, after: InferenceModelStatus, error: str | None = None) -> bool:
         if active:
             return await active.advance_replacement(before, after, target=row, error=error)
@@ -99,6 +98,20 @@ async def _prepare(runtime: Runtime, row: InferenceModel, active: InferenceModel
             row.artifact_revision, row.artifact_digest = await asyncio.to_thread(install_snapshot, row, runtime.cfg)
         if await advance("downloading", "warming"):
             stage = "warming"
+            # No probe has been sent yet. Return the pinned snapshot to the queue
+            # so a slow control plane cannot permanently disable every model.
+            try:
+                await wait_for_router()
+            except TimeoutError:
+                if await advance("warming", "pending", error="router_unavailable"):
+                    logger.warning("inference.router.waiting", model=row.api_model_id, generation=row.generation)
+                else:
+                    await release_snapshots(row.profile())
+                return
+            current = await InferenceModel.get(row.model_id)
+            if current is None or current.for_warmup(row.generation) is None:
+                await release_snapshots(row.profile())
+                return
             await _warm(row)
             await asyncio.to_thread(runtime.check_reserve, runtime.devices[row.kind])
     except Exception as exc:
@@ -108,7 +121,11 @@ async def _prepare(runtime: Runtime, row: InferenceModel, active: InferenceModel
             reason = "memory_exhausted"
         else:
             reason = "download_failed" if stage == "downloading" else "warmup_failed"
-        logger.warning("inference.prepare.failed", model=row.api_model_id, stage=stage, reason=type(exc).__name__)
+        logger.warning(
+            "inference.prepare.failed", model=row.api_model_id, generation=row.generation,
+            stage=stage, reason=type(exc).__name__,
+            status_code=exc.response.status_code if isinstance(exc, httpx2.HTTPStatusError) else None,
+        )
         try:
             _ = await advance(stage, "failed", error=reason)
         finally:
@@ -164,10 +181,10 @@ async def run_model_ops_loop(runtime: Runtime) -> None:
                 await _delete(runtime, row)
                 continue
             if row := await InferenceModel.claim_next_pending_download_by_created_at_asc():
-                await _prepare(runtime, row)
+                await prepare_placement(runtime, row)
                 continue
             if active := await InferenceModel.claim_replacement_by_updated_at_asc():
-                await _prepare(runtime, active.candidate_view(), active)
+                await prepare_placement(runtime, active.candidate_view(), active)
                 continue
         except Exception as exc:
             logger.warning("inference.operation.failed", reason=type(exc).__name__)
@@ -186,13 +203,11 @@ async def renew_ready(runtime: Runtime) -> None:
 async def execution(runtime: Runtime) -> AsyncIterator[None]:
     _ = await sync_seed_entries(runtime.cfg)
     _ = await InferenceModel.recover_placements()
-    worker = run_with_log_context(runtime.queue.serve(), name="inference.scheduler", background_kind="startup")
-    ops = run_with_log_context(run_model_ops_loop(runtime), name="inference.placements", background_kind="polling")
-    heartbeat = run_with_log_context(renew_ready(runtime), name="inference.readiness", background_kind="polling")
-    try:
-        yield
-    finally:
-        await finish_background_task(heartbeat)
-        await finish_background_task(ops)
-        runtime.queue.close()
-        await worker
+    async with runtime.serving():
+        ops = run_with_log_context(run_model_ops_loop(runtime), name="inference.placements", background_kind="polling")
+        heartbeat = run_with_log_context(renew_ready(runtime), name="inference.readiness", background_kind="polling")
+        try:
+            yield
+        finally:
+            await finish_background_task(heartbeat)
+            await finish_background_task(ops)

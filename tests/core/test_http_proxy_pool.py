@@ -92,6 +92,66 @@ def configure(monkeypatch: pytest.MonkeyPatch, urls: list[str]) -> None:
         monkeypatch.setattr(proxy, "proxies", urls)
 
 
+async def test_standalone_client_reuses_session_and_starts_direct(monkeypatch: pytest.MonkeyPatch) -> None:
+    hits: list[str] = []
+    attempts: list[str] = []
+
+    async def direct(request: httpx2.Request) -> httpx2.Response:
+        attempts.append(request.url.path)
+        if request.url.path == "/offline":
+            raise httpx2.ConnectError("unreachable", request=request)
+        if request.url.path == "/lost":
+            assert request.headers["cookie"] == "session=direct"
+            raise httpx2.ReadError("lost response", request=request)
+        return httpx2.Response(403, headers={"set-cookie": "session=direct; Path=/"})
+
+    async with proxy_server(200, hits) as proxy:
+        configure(monkeypatch, [proxy])
+        async with get_httpx_client(
+            base_url="http://sender.example", transport=httpx2.MockTransport(direct),
+            keepalive=True, remember_route=False,
+        ) as client:
+            assert (await client.post("/offline")).status_code == 200
+            assert (await client.post("/denied")).status_code == 403
+            with pytest.raises(httpx2.ReadError, match="lost response"):
+                _ = await client.post("/lost")
+    assert attempts == ["/offline", "/denied", "/lost"]
+    assert hits == ["POST http://sender.example/offline HTTP/1.1"]
+
+
+@pytest.mark.parametrize("stream", [True, False])
+async def test_smart_read_timeout_rotates_only_bodyless_reads(monkeypatch: pytest.MonkeyPatch, stream: bool) -> None:
+    hits: list[str] = []
+    direct: list[str] = []
+
+    async def stalled(request: httpx2.Request) -> httpx2.Response:
+        direct.append(request.method)
+        raise httpx2.ReadTimeout("no response", request=request)
+
+    async def first_proxy_stalled(response: httpx2.Response) -> None:
+        if len(hits) == 1:
+            raise httpx2.ReadTimeout("proxy stalled", request=response.request)
+
+    async with proxy_server(200, hits) as first, proxy_server(200, hits) as second:
+        configure(monkeypatch, [first, second])
+        async with get_httpx_client(
+            strategy=ProxyStrategy.SMART, remember_route=False, transport=httpx2.MockTransport(stalled),
+            event_hooks={"response": [first_proxy_stalled]},
+        ) as client:
+            url = "http://images.example/file"
+            for method in ("POST", "GET"):
+                with pytest.raises(httpx2.ReadTimeout, match="no response"):
+                    _ = await client.request(method, url, content=b"never replay")
+            assert not hits
+            if stream:
+                async with client.stream("GET", url) as response:
+                    assert await response.aread() == b"ok"
+            else:
+                assert (await client.get(url)).content == b"ok"
+    assert direct == ["POST", "GET", "GET"]
+    assert hits == ["GET http://images.example/file HTTP/1.1"] * 2
+
+
 @pytest.mark.parametrize("stream", [True, False])
 async def test_real_proxy_order_and_trace(monkeypatch: pytest.MonkeyPatch, stream: bool) -> None:
     a: list[str] = []

@@ -8,8 +8,9 @@
 Пулы — ресурс процесса: ``oxyde_databases`` держит их, пока жив хотя бы один владелец.
 """
 
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from types import ModuleType
 
 import oxyde.db.registry as oxyde_registry
@@ -28,6 +29,16 @@ logger = get_logger(__name__)
 
 _holders = 0
 _held_shared_url: str | None = None
+_scope: ContextVar[dict[str, AsyncDatabase]] = ContextVar("oxyde_scope", default={})
+
+
+@contextmanager
+def database_scope(alias: str, pool: AsyncDatabase) -> Generator[None]:
+    """Share a pool with child tasks without sharing a transaction or replacing the process registry."""
+    if not pool.connected:
+        raise RuntimeError(f"Database scope requires an open pool for {alias}")
+    with _scope.set({**_scope.get(), alias: pool}):
+        yield
 
 
 def _bind_connection_opener(
@@ -49,6 +60,8 @@ def _install_alias_opener() -> None:
         *,
         ensure_connected: bool = True,
     ) -> AsyncDatabase:
+        if scoped := _scope.get().get(name):
+            return scoped
         if name != "default":
             await ensure_oxyde_alias(name)
         return await get_connection(name, ensure_connected=ensure_connected)

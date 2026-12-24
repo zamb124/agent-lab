@@ -209,16 +209,14 @@ def test_non_text_output_gets_modality_penalty() -> None:
     assert total < 20.0
 
 
-def test_record_is_free_requires_explicit_tariff_or_recognized_variant() -> None:
-    check = BaseModelCatalogAdapter._record_is_free
-    assert check({"pricing": {"prompt": "0", "completion": "0"}}, "openrouter", "vendor/model") is True
-    assert check({}, "openrouter", "vendor/model:free") is True
-    assert check({"pricing": None}, "bothub", "vendor/model:free") is True
-    assert check({"pricing": {"prompt": "1", "completion": "0"}}, "openrouter", "vendor/model:free") is False
-    assert check({"pricing": {}}, "openrouter", "vendor/model:free") is False
-    assert check({}, "openai", "vendor/model:free") is None
-    assert check({}, "openrouter", "vendor/model:FREE") is None
-    assert check({}, "openrouter", "vendor/model") is None
+def test_free_chat_requires_both_rates_even_for_named_free_variants() -> None:
+    check = BaseModelCatalogAdapter._pricing_is_free
+    assert check({"pricing": {"prompt": "0", "completion": "0"}}) is True
+    assert check({"pricing": {"input": 0, "output": 0}}) is True
+    assert check({"id": "vendor/model:free"}) is None
+    assert check({"id": "vendor/model:free", "pricing": None}) is None
+    for pricing in ({}, {"prompt": "0"}, {"output": 0}, {"request": 0}, {"prompt": 1, "completion": 0}):
+        assert check({"id": "vendor/model:free", "pricing": pricing}) is False
 
 
 def test_attach_aa_exact_slug_and_unique_last_segment() -> None:

@@ -15,7 +15,7 @@ from core.models.embedding_space import EmbeddingSpace
 from core.models.identity_models.contracts import AI_PROVIDERS_METADATA_KEY, SYSTEM_COMPANY_ID
 from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import utcnow
 
 
@@ -210,6 +210,24 @@ class Company(PlatformModel):
         if subdomain == "":
             raise ValueError("subdomain is required")
         return await cls.objects.filter(subdomain=subdomain).get_or_none()
+
+    @classmethod
+    async def router_overrides(cls, company_id: str) -> dict[str, JsonObject]:
+        """Only network rules, never the companies' other metadata or provider credentials."""
+        rows = await execute_raw(
+            """SELECT company_id, (metadata -> $3::text -> 'egress')::text AS routes
+               FROM companies WHERE company_id IN ($1, $2)""",
+            [company_id, SYSTEM_COMPANY_ID, AI_PROVIDERS_METADATA_KEY], using="shared",
+        )
+        result: dict[str, JsonObject] = {}
+        for raw in rows:
+            row = require_json_object(raw)
+            owner, routes = row["company_id"], row["routes"]
+            if routes is not None:
+                if not isinstance(owner, str) or not isinstance(routes, str):
+                    raise ValueError("Invalid Router policy")
+                result[owner] = parse_json_object(routes)
+        return result
 
     async def replace_ai_providers(self, updated: JsonObject) -> None:
         """Write only the AI profile. Reject stale edits and preserve concurrent billing and metadata."""

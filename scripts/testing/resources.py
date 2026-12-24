@@ -171,7 +171,7 @@ async def _start(name: str, lifetime: AsyncExitStack) -> str:
     return endpoint.decode().strip()
 
 
-async def _close_profiles(profiles: list[AsyncExitStack]) -> None:
+async def close_profiles(profiles: list[AsyncExitStack]) -> None:
     results = await asyncio.gather(*(profile.aclose() for profile in profiles), return_exceptions=True)
     errors = [error for error in results if isinstance(error, BaseException)]
     if errors:
@@ -222,7 +222,7 @@ async def _serve(directory: Path, listener: socket.socket, stop: socket.socket, 
         for start in starts.values():
             _ = start.cancel()
         _ = await asyncio.gather(*starts.values(), return_exceptions=True)
-        await _close_profiles(profiles)
+        await close_profiles(profiles)
 
 
 @dataclass(frozen=True, slots=True)

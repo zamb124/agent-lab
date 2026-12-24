@@ -5,7 +5,6 @@ from apps.browser.models.types import BrowserAcquireRequest, BrowserFetchRequest
 
 def crawl_signature() -> ContextSignature:
     return ContextSignature(
-        proxy_policy="",
         shared_storage_key=None,
         anti_bot_tier="white",
         stealth_init_version="v1",
@@ -17,20 +16,22 @@ def crawl_signature() -> ContextSignature:
     )
 
 
-def acquire_request(endpoint_key: str, session_id: str, *, restore_key: str | None = None) -> BrowserAcquireRequest:
+def acquire_request(
+    endpoint_key: str, session_id: str, *, restore_key: str | None = None, initial_url: str | None = None,
+) -> BrowserAcquireRequest:
     return BrowserAcquireRequest(
         run_id=f"run-{session_id}",
         task_id=f"task-{session_id}",
         session_id=session_id,
         page_mode="crawl",
         shared_storage_key=None,
-        proxy_policy="",
         anti_bot_tier="white",
         timeout_ms=60_000,
         endpoint_key=endpoint_key,
         session_mode="restore" if restore_key else "warm",
         restore_state_key=restore_key,
         context_signature=crawl_signature(),
+        initial_url=initial_url,
     )
 
 

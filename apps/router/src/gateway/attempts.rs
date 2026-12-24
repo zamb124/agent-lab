@@ -5,10 +5,10 @@ use super::{
 use crate::{
     admission::Route,
     providers::{Adapter, media::Upload, openrouter},
-    transport::{Egress, connect_failed_before_send, send_upstream, trusted_url},
+    transport::{Egress, connect_failed_before_send, send_upstream},
 };
-use axum::http::{HeaderMap, StatusCode};
-use reqwest::{RequestBuilder, Response, Url};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use reqwest::{RequestBuilder, Response};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::{Instant, timeout_at};
@@ -21,19 +21,10 @@ struct Replacement {
 }
 
 impl Replacement {
-    fn bind(value: Value, original: &Egress, call: &Value) -> Option<Egress> {
+    fn bind(value: Value, original: &Egress, call: &Value, direct_backup: bool) -> Option<Egress> {
         let next: Self = serde_json::from_value(value).ok()?;
-        let Egress::Proxy { url } = &next.egress else {
-            return None;
-        };
         if next.operation_id != call["operation_id"].as_str()?
-            || !trusted_url(url)
-            || match original {
-                Egress::Direct => false,
-                Egress::Proxy { url: prior } => {
-                    Url::parse(prior).ok()?.origin() == Url::parse(url).ok()?.origin()
-                }
-            }
+            || !next.egress.can_replace(original, direct_backup)
         {
             return None;
         }
@@ -44,7 +35,25 @@ impl Replacement {
 /// Only a provider refusal followed by a committed rejection permits another model.
 pub(super) enum DeliveryFailure {
     Final(Failure),
-    Refused(Failure),
+    Rejected {
+        failure: Failure,
+        allow_next: bool,
+        retry_after: Option<HeaderValue>,
+    },
+}
+
+// Forward only a validated delay or a canonical HTTP date. Never reflect provider text.
+fn retry_after(headers: &HeaderMap) -> Option<HeaderValue> {
+    let mut values = headers.get_all(header::RETRY_AFTER).iter();
+    let value = values.next()?.to_str().ok()?.trim();
+    if values.next().is_some() {
+        return None;
+    }
+    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(value.parse::<u32>().ok()?.into());
+    }
+    let date = httpdate::parse_http_date(value).ok()?;
+    httpdate::fmt_http_date(date).parse().ok()
 }
 
 impl From<Failure> for DeliveryFailure {
@@ -62,7 +71,10 @@ pub(super) struct Delivery<'a> {
 
 impl Delivery<'_> {
     fn request(&self, g: &Gateway, egress: Egress) -> Result<RequestBuilder, Failure> {
-        let client = g.transport.for_route(egress).ok_or(NO_ROUTE)?;
+        let client = g
+            .transport
+            .for_route(egress, &self.route.url)
+            .ok_or(NO_ROUTE)?;
         let request = client
             .post(&self.route.url)
             .headers(self.route.headers.clone());
@@ -113,7 +125,8 @@ impl Delivery<'_> {
                 .await
                 .unwrap_or(Err(NO_ROUTE))
                 .and_then(|value| {
-                    Replacement::bind(value, &self.route.egress, call).ok_or(UNAVAILABLE)
+                    Replacement::bind(value, &self.route.egress, call, self.route.direct_backup)
+                        .ok_or(UNAVAILABLE)
                 });
             match decision {
                 Ok(next) => {
@@ -141,19 +154,15 @@ impl Delivery<'_> {
                     .get_all("x-should-retry")
                     .iter()
                     .all(|v| v == "true");
+                let delay = retry_after(result.headers());
                 let failure = Failure::rejected(result).await;
-                return Err(
-                    if permitted
-                        && matches!(
-                            failure.1,
-                            "provider_rate_limited" | "provider_model_not_found"
-                        )
-                    {
-                        DeliveryFailure::Refused(failure)
-                    } else {
-                        DeliveryFailure::Final(failure)
-                    },
-                );
+                let limited = failure.code == "provider_rate_limited";
+                return Err(DeliveryFailure::Rejected {
+                    failure,
+                    allow_next: permitted
+                        && (limited || failure.code == "provider_model_not_found"),
+                    retry_after: if limited { delay } else { None },
+                });
             }
             other => {
                 receipt.finish(Outcome::Unknown).await?;
@@ -176,17 +185,30 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn reconnect_changes_only_the_proxy_for_the_current_operation() {
+    fn reconnect_changes_only_the_granted_path_for_the_current_operation() {
         let original = Egress::Proxy {
             url: "https://first.test".into(),
+            auth: None,
+            connect_only: false,
         };
         let call = json!({"operation_id":"id"});
         let grant =
             json!({"operation_id":"id","egress":{"kind":"proxy","url":"https://next.test"}});
-        assert!(Replacement::bind(grant.clone(), &original, &call).is_some());
-        assert!(Replacement::bind(grant.clone(), &Egress::Direct, &call).is_some());
+        let direct = json!({"operation_id":"id","egress":{"kind":"direct"}});
+        assert!(Replacement::bind(direct.clone(), &original, &call, true).is_some());
+        assert!(Replacement::bind(direct.clone(), &original, &call, false).is_none());
+        assert!(Replacement::bind(direct, &Egress::Direct, &call, true).is_none());
+        assert!(Replacement::bind(grant.clone(), &original, &call, true).is_none());
+        assert!(Replacement::bind(grant.clone(), &original, &call, false).is_some());
+        assert!(Replacement::bind(grant.clone(), &Egress::Direct, &call, false).is_some());
         assert!(
-            Replacement::bind(grant.clone(), &original, &json!({"operation_id":"other"})).is_none()
+            Replacement::bind(
+                grant.clone(),
+                &original,
+                &json!({"operation_id":"other"}),
+                false
+            )
+            .is_none()
         );
         for url in [
             "https://FIRST.TEST:443/a",
@@ -196,18 +218,10 @@ mod tests {
         ] {
             let mut invalid = grant.clone();
             invalid["egress"]["url"] = json!(url);
-            assert!(Replacement::bind(invalid, &original, &call).is_none());
+            assert!(Replacement::bind(invalid, &original, &call, false).is_none());
         }
         let mut extra = grant.clone();
         extra["credential"] = json!("secret");
-        assert!(Replacement::bind(extra, &original, &call).is_none());
-        assert!(
-            Replacement::bind(
-                json!({"operation_id":"id","egress":{"kind":"direct"}}),
-                &original,
-                &call
-            )
-            .is_none()
-        );
+        assert!(Replacement::bind(extra, &original, &call, false).is_none());
     }
 }

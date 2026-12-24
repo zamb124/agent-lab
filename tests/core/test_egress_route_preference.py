@@ -16,10 +16,10 @@ from core.http.egress_route_preference import (
     egress_prefer_proxy_get,
     egress_prefer_proxy_set,
     install_egress_route_preference,
-    normalized_http_origin,
     redis_key_for_origin,
     reset_egress_route_preference,
 )
+from core.utils.http_origin import normalized_http_origin
 
 
 class _SetFails(RedisClient):

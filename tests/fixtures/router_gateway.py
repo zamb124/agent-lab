@@ -22,6 +22,7 @@ from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import RouterEgress
 from scripts.dev.run import ROUTER_EXECUTABLE
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.llm_runtime import emulated_model_policy
 from tests.fixtures.router_billing import AGE, service
 from tests.fixtures.services import LiveStack
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
@@ -37,7 +38,8 @@ def router_executable(live_stack: LiveStack) -> Path:
 @pytest.fixture
 def control(platform_redis_client: RedisClient) -> RouterControl:
     preference = EgressRoutePreference(platform_redis_client, ProxyConfig())
-    return RouterControl(service(), RouterEgress(uuid4().hex, ProxyPool(), preference), max_rate_age=AGE)
+    policy = emulated_model_policy()
+    return RouterControl(service(), RouterEgress(uuid4().hex, ProxyPool(), preference, policy=policy), max_rate_age=AGE)
 
 
 @pytest.fixture
@@ -47,7 +49,7 @@ async def catalog_router(
 ) -> AsyncIterator[BaseSettings]:
     """No replica, no external credentials. Tests supply provider configuration to control."""
     settings = get_settings()
-    isolated = settings.model_copy(update={"llm": LLMConfig()})
+    isolated = settings.model_copy(update={"llm": LLMConfig(), "proxy": ProxyConfig(router=control.egress.policy)})
     deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference")
     access = RouterApplicationAccess(authz_service, control, deployment, isolated.llm, ProxyConfig(enabled=False))
     async with serve_router_control(router_executable, emulator_server, access) as url:

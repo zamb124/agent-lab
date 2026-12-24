@@ -25,7 +25,9 @@ from apps.frontend.models import (
     TeamMemberRoleUpdateResponse,
     TeamMemberUpdate,
 )
+from apps.search.tasks.task_names import TASK_REFRESH_COMPANY_SEARCH_BALANCES
 from core.ai.router_access import RouterProjectCatalog
+from core.ai.task_names import TASK_REFRESH_COMPANY_AI_BALANCES
 from core.billing.router import (
     RouterDailyBudget,
     RouterProjectActivity,
@@ -41,12 +43,13 @@ from core.identity.company_membership import (
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord, KeyStateConflict
-from core.models.identity_models import Company, User
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.models.router_key import ROUTER_SCOPE, RouterKeyId, RouterKeyPolicy, RouterProjectId
 from core.models.router_key_change import RouterKeyAction, RouterKeyChange
 from core.models.router_project_limit import RouterProjectLimit
 from core.pagination import OffsetPage, decode_cursor
-from core.request_scope import require_company, require_company_admin
+from core.provider_balances import ProviderBalances
+from core.request_scope import require_company, require_company_admin, require_system_viewer
 from core.utils.invite_tokens import INVITE_EXPIRES_SECONDS, get_invite_token_service
 from core.utils.time import Instant, format_instant, utcnow
 from core.websocket import EmptyPayload, raise_invalid
@@ -140,8 +143,9 @@ class ApiKeyRevoked(StrictBaseModel):
     message: str = "API ключ отозван"
 
 
-def _company_settings(company: Company) -> CompanySettingsResponse:
+def _company_settings(company: Company, *, can_view_provider_balances: bool) -> CompanySettingsResponse:
     return CompanySettingsResponse(
+        can_view_provider_balances=can_view_provider_balances,
         company_id=company.company_id,
         name=company.name,
         subdomain=company.subdomain,
@@ -154,12 +158,31 @@ def _company_settings(company: Company) -> CompanySettingsResponse:
     )
 
 
+async def op_provider_balances_list(
+    payload: EmptyPayload, *, user: User, di: Di
+) -> ProviderBalances:
+    _ = payload, user
+    if require_company().company_id == SYSTEM_COMPANY_ID:
+        _ = await require_system_viewer(di.authz_service)
+        return await di.provider_balance_store.snapshot()
+    scope = await require_company_admin(di.authz_service)
+    company = await Company.get(scope.company_id)
+    if company is None or company.status != "active":
+        raise PlatformNotFoundError("Company not found", error_code="not_found")
+    return await di.provider_balance_store.company_snapshot(
+        company, scope.user_id, {"ai": TASK_REFRESH_COMPANY_AI_BALANCES, "search": TASK_REFRESH_COMPANY_SEARCH_BALANCES},
+    )
+
+
 async def op_company_settings_get(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> CompanySettingsResponse:
-    _ = payload, user, di
-    _ = require_company()
-    return _company_settings(require_active_company())
+    _ = payload, user
+    scope = require_company()
+    allowed = scope.company_id == SYSTEM_COMPANY_ID or await di.authz_service.check_company_admin(
+        company_id=scope.company_id, user_id=scope.user_id,
+    )
+    return _company_settings(require_active_company(), can_view_provider_balances=allowed)
 
 
 async def op_company_settings_update(

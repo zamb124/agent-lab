@@ -72,6 +72,6 @@ async def test_close_page_raises_when_page_close_fails(monkeypatch: pytest.Monke
     browser = _FakeBrowser()
     sig = crawl_signature()
     with pytest.raises(RuntimeError, match="close failed"):
-        ctx = await factory.create_context(browser, "chromium", sig, None)  # pyright: ignore[reportArgumentType]
+        ctx = await factory.create_context(browser, None, sig, None)  # pyright: ignore[reportArgumentType]
         page = await factory.create_page(ctx)
         await factory.close_page(page)

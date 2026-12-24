@@ -68,6 +68,8 @@ export class LlmProviderStatusStrip extends PlatformElement {
                 align-items: center;
                 gap: var(--space-1);
                 padding: var(--space-1) var(--space-2);
+                max-width: 100%;
+                flex-wrap: wrap;
                 border-radius: var(--radius-full);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-subtle);
@@ -94,6 +96,19 @@ export class LlmProviderStatusStrip extends PlatformElement {
         `,
     ];
 
+    private _restriction(provider: LLMProviderRuntimeStatus) {
+        const d = provider.diagnostics;
+        if (!d) throw new Error('Missing Free diagnostics');
+        const label = (key: string) => this.t('settings_page.model_scoring.' + key);
+        if (d.charge_review) return label('charge_review');
+        if (d.route === 'no_proxy' || d.route === 'blocked') return label('route_' + d.route);
+        if (d.spend !== 'confirmed') return label('spend_' + d.spend);
+        if (d.quota_wait_seconds) return label('quota_wait') + ' · ' + formatDurationSeconds(d.quota_wait_seconds);
+        if (!d.eligible && d.privacy_blocked) return label('privacy_blocked');
+        if (!d.eligible && d.expired) return label('price_expired');
+        return !d.eligible ? label('no_eligible') : '';
+    }
+
     _tone(provider: LLMProviderRuntimeStatus) {
         if (provider.availability === 'not_configured') {
             return 'tertiary';
@@ -104,6 +119,8 @@ export class LlmProviderStatusStrip extends PlatformElement {
         ) {
             return 'error';
         }
+        if (provider.diagnostics?.charge_review) return 'error';
+        if (this._restriction(provider)) return 'warning';
         if (provider.availability === 'cooldown') {
             return 'warning';
         }
@@ -117,6 +134,8 @@ export class LlmProviderStatusStrip extends PlatformElement {
         if (provider.availability === 'not_configured') {
             return this.t('settings_page.model_scoring.meta_no_key');
         }
+        const restriction = this._restriction(provider);
+        if (restriction) return restriction;
         if (provider.last_probe?.error_class === 'probe_denied') {
             return this.t('settings_page.model_scoring.error_probe_denied');
         }
@@ -142,6 +161,15 @@ export class LlmProviderStatusStrip extends PlatformElement {
     _hintText(provider: LLMProviderRuntimeStatus) {
         const parts: string[] = [];
         const translate = (key: string) => this.t(key);
+        const d = provider.diagnostics;
+        if (d && provider.configured) {
+            const label = (key: string) => this.t('settings_page.model_scoring.' + key);
+            parts.push(label('route_' + d.route), label('spend_' + d.spend), label('eligible') + ' · ' + d.eligible);
+            if (d.expired) parts.push(label('price_expired') + ' · ' + d.expired);
+            if (d.privacy_blocked) parts.push(label('privacy_blocked') + ' · ' + d.privacy_blocked);
+            if (d.charge_review) parts.push(label('charge_review') + ' · ' + d.charge_review);
+            if (d.quota_wait_seconds) parts.push(label('quota_wait') + ' · ' + formatDurationSeconds(d.quota_wait_seconds));
+        }
         if (provider.error_class != null) {
             parts.push(llmProviderErrorClassLabel(translate, provider.error_class));
         }

@@ -91,7 +91,8 @@ async def test_networkle_memory_first_note(
     # Шаг 3. Пишем память словами разговора
     note_title = "Как Ивану отправлять отчёты"
     await note_page.locator(".title-input").fill(note_title)
-    await editor.locator("[contenteditable], textarea, .pm-editor").first.click()
+    await note_page.locator(".title-input").press("Enter")
+    await expect(editor.locator(".cm-content")).to_be_focused()
     await page.keyboard.type(note_text)
     await expect(note_page.locator(".title-input")).to_have_value(note_title)
     await scenario.step(
@@ -103,6 +104,12 @@ async def test_networkle_memory_first_note(
         details="В поле «Текст заметки» запишите просьбу клиента своими словами. Укажите конкретные детали. Иван просит короткие отчёты, в которых есть только цифры и сроки. Нажмите «Создать заметку».",
         details_en="In the note body, describe the customer’s request in your own words. Include the details that matter. Ivan wants short reports with figures and deadlines only. Select Create note.",
     )
+
+    # Перезагрузка не должна публиковать или терять незавершённую заметку.
+    await expect(note_page.locator(".editor-footer")).to_contain_text("Черновик сохранён")
+    await page.reload(wait_until="domcontentloaded")
+    await expect(note_page.locator(".title-input")).to_have_value(note_title, timeout=30_000)
+    await expect(editor.locator(".cm-content")).to_contain_text(note_text, timeout=20_000)
 
     # Шаг 4. Сохраняем — память родилась
     save_btn = note_page.locator("button.pill-btn").last
@@ -122,14 +129,35 @@ async def test_networkle_memory_first_note(
         screenshot_name="memory-note-saved",
         focus=note_page.locator("networkle-note-card-view h1.title"),
         label_en="Check the saved text",
-        details="Откроется карточка заметки. Сверьте заголовок и текст с договорённостью. Если обнаружили ошибку, нажмите «Редактировать» и сохраните исправления.",
-        details_en="The note opens in a separate view. Compare the title and text with the original agreement. If anything is missing, select Edit and save your changes.",
+        details="Откроется карточка заметки. Сверьте заголовок и текст с договорённостью. Нажмите на заголовок или текст, чтобы сразу внести правку.",
+        details_en="The note opens in a separate view. Compare the title and text with the original agreement. Select the title or body to make a correction directly.",
     )
 
-    # Шаг 5. Память в ленте банка
+    # Правка на месте и проверка сохранённых данных после полной перезагрузки.
+    await note_page.locator("article.markdown").click()
+    await expect(editor.locator(".cm-content")).to_be_focused()
+    await page.keyboard.press("Control+End")
+    addition = " Отправить в пятницу."
+    await page.keyboard.insert_text(addition)
+    await expect(editor.locator(".cm-content")).to_contain_text(addition.strip())
+    await expect(note_page.get_by_role("status").filter(has_text="Сохранено")).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Дополните заметку",
+        page,
+        screenshot_name="memory-inline-saved",
+        focus=editor,
+        label_en="Add a detail to the note",
+        details="Нажмите на текст и допишите срок отправки. Дождитесь отметки «Сохранено».",
+        details_en="Click the text and add the deadline. Wait for the Saved indicator.",
+    )
+    await page.reload(wait_until="domcontentloaded")
+    await expect(note_page.locator("article.markdown")).to_contain_text(note_text + addition, timeout=30_000)
+
+    # Шаг 6. Память в ленте банка
     await page.goto(f"{networkle_ui.origin}/networkle/notes", wait_until="domcontentloaded")
     await expect(notes_page).to_be_visible(timeout=60_000)
     await expect(notes_page.get_by_text(note_text, exact=False)).to_be_visible(timeout=30_000)
+    await expect(notes_page.get_by_text(addition.strip(), exact=False)).to_be_visible(timeout=30_000)
     await scenario.step(
         "Вернитесь в «Все заметки»",
         page,

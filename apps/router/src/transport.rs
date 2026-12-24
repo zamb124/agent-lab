@@ -5,6 +5,10 @@ use serde::Deserialize;
 use std::{cell::Cell, collections::VecDeque, sync::Mutex, time::Duration};
 
 pub(crate) fn trusted_url(raw: &str) -> bool {
+    permitted_url(raw, false)
+}
+
+fn permitted_url(raw: &str, connect_only: bool) -> bool {
     if raw
         .bytes()
         .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'\\')
@@ -19,15 +23,69 @@ pub(crate) fn trusted_url(raw: &str) -> bool {
             && u.query().is_none()
             && u.fragment().is_none()
             && (u.scheme() == "https"
-                || (u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "[::1]"))))
+                || (u.scheme() == "http"
+                    && (connect_only || matches!(u.host_str(), Some("127.0.0.1" | "[::1]")))))
     })
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProxyAuth {
+    username: String,
+    password: String,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Egress {
     Direct,
-    Proxy { url: String },
+    Proxy {
+        url: String,
+        auth: Option<ProxyAuth>,
+        #[serde(default)]
+        connect_only: bool,
+    },
+}
+
+impl Egress {
+    pub fn can_replace(&self, primary: &Egress, direct_backup: bool) -> bool {
+        if direct_backup {
+            return matches!(self, Self::Direct) && primary.proxy_url().is_some();
+        }
+        let Some(next) = self.proxy_url() else {
+            return false;
+        };
+        matches!(primary, Self::Direct)
+            || primary
+                .proxy_url()
+                .is_some_and(|prior| prior.origin() != next.origin())
+    }
+
+    fn proxy_url(&self) -> Option<Url> {
+        let Self::Proxy {
+            url,
+            auth,
+            connect_only,
+        } = self
+        else {
+            return None;
+        };
+        if !permitted_url(url, *connect_only)
+            || auth.as_ref().is_some_and(|a| {
+                a.username.is_empty()
+                    || a.password.is_empty()
+                    || a.username.contains(':')
+                    || a.username
+                        .chars()
+                        .chain(a.password.chars())
+                        .any(char::is_control)
+            })
+        {
+            return None;
+        }
+        let address = Url::parse(url).ok()?;
+        (address.path() == "/").then_some(address)
+    }
 }
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
@@ -36,7 +94,7 @@ pub struct Transport {
     direct: Client,
     proxy_connect: Histogram,
     // Keep connection reuse when successive grants name different approved proxies.
-    proxies: Mutex<VecDeque<(String, Client)>>,
+    proxies: Mutex<VecDeque<(Egress, Client)>>,
 }
 
 #[derive(Clone, Copy)]
@@ -131,25 +189,38 @@ impl Transport {
         &self.direct
     }
 
-    pub fn for_route(&self, route: Egress) -> Option<Client> {
-        let Egress::Proxy { url } = route else {
+    pub fn for_route(&self, route: Egress, destination: &str) -> Option<Client> {
+        let Egress::Proxy {
+            auth, connect_only, ..
+        } = &route
+        else {
             return Some(self.direct.clone());
         };
-        if !trusted_url(&url) {
+        let address = route.proxy_url()?;
+        if (*connect_only || auth.is_some()) && Url::parse(destination).ok()?.scheme() != "https" {
             return None;
         }
         const POOL_LIMIT: usize = 16;
         let mut pool = self.proxies.lock().ok()?;
-        let client = if let Some(index) = pool.iter().position(|(name, _)| name == &url) {
+        let client = if let Some(index) = pool.iter().position(|(cached, _)| cached == &route) {
             pool.remove(index)?.1
         } else {
-            let client = build(Some((Proxy::all(&url).ok()?, self.proxy_connect.clone()))).ok()?;
+            let mut proxy = Proxy::all(address).ok()?;
+            if let Some(auth) = auth {
+                proxy = proxy.basic_auth(&auth.username, &auth.password);
+            }
+            let client = build(Some((proxy, self.proxy_connect.clone()))).ok()?;
+            // A rotated credential must never reuse the previous tunnel or stay cached.
+            pool.retain(|(cached, _)| {
+                !matches!((cached, &route),
+                (Egress::Proxy { url: old, .. }, Egress::Proxy { url: next, .. }) if old == next)
+            });
             if pool.len() == POOL_LIMIT {
                 pool.pop_back();
             }
             client
         };
-        pool.push_front((url, client.clone()));
+        pool.push_front((route, client.clone()));
         Some(client)
     }
 }
@@ -182,7 +253,24 @@ mod tests {
     };
 
     #[test]
-    fn origin_policy_is_shared_by_control_provider_and_proxy() {
+    fn backup_must_be_a_different_proxy_origin() {
+        let proxy = |url: &str| Egress::Proxy {
+            url: url.into(),
+            auth: None,
+            connect_only: false,
+        };
+        let first = proxy("https://proxy.test");
+        assert!(first.can_replace(&Egress::Direct, false));
+        assert!(proxy("https://other.test").can_replace(&first, false));
+        assert!(!proxy("https://PROXY.test:443/").can_replace(&first, false));
+        assert!(!Egress::Direct.can_replace(&first, false));
+        assert!(Egress::Direct.can_replace(&first, true));
+        assert!(!Egress::Direct.can_replace(&Egress::Direct, true));
+        assert!(!proxy("http://proxy.test").can_replace(&first, false));
+    }
+
+    #[test]
+    fn provider_and_control_urls_never_accept_external_http_or_credentials() {
         for url in [
             "https://service.test/api",
             "http://[::1]:8000",
@@ -202,6 +290,83 @@ mod tests {
         ] {
             assert!(!trusted_url(url));
         }
+    }
+
+    #[tokio::test]
+    async fn connect_auth_belongs_only_to_the_proxy_and_rotates_with_the_pool() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let proxy = tokio::spawn(async move {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            for password in ["v1", "v2"] {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut headers = Vec::new();
+                loop {
+                    let mut line = String::new();
+                    assert!(reader.read_line(&mut line).await.unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    headers.push(line.trim_end().to_owned());
+                }
+                assert_eq!(headers[0], "CONNECT provider.test:443 HTTP/1.1");
+                assert!(headers.iter().all(|h| !h.contains("provider-fixture")));
+                let auth = STANDARD.encode(format!("user:{password}"));
+                assert!(headers.iter().any(|h| {
+                    h.split_once(": ").is_some_and(|(k, v)| {
+                        k.eq_ignore_ascii_case("proxy-authorization")
+                            && v == format!("Basic {auth}")
+                    })
+                }));
+                reader
+                    .get_mut()
+                    .write_all(
+                        b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n",
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+        let transport = Transport::new(
+            Histogram::with_opts(prometheus::HistogramOpts::new(
+                "test_tunnel_connect",
+                "test",
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let target = "https://provider.test/v1";
+        for password in ["v1", "v2"] {
+            let route = Egress::Proxy {
+                url: url.clone(),
+                connect_only: true,
+                auth: Some(ProxyAuth {
+                    username: "user".into(),
+                    password: password.into(),
+                }),
+            };
+            assert!(
+                transport
+                    .for_route(route.clone(), "http://127.0.0.1:1234")
+                    .is_none()
+            );
+            let client = transport.for_route(route, target).unwrap();
+            assert!(
+                client
+                    .get(target)
+                    .bearer_auth("provider-fixture")
+                    .timeout(Duration::from_secs(3))
+                    .send()
+                    .await
+                    .is_err()
+            );
+            assert_eq!(transport.proxies.lock().unwrap().len(), 1);
+        }
+        tokio::time::timeout(Duration::from_secs(5), proxy)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]
@@ -232,7 +397,14 @@ mod tests {
         let transport = Transport::new(metric.clone()).unwrap();
         for index in 0..2 {
             let client = transport
-                .for_route(Egress::Proxy { url: url.clone() })
+                .for_route(
+                    Egress::Proxy {
+                        url: url.clone(),
+                        auth: None,
+                        connect_only: false,
+                    },
+                    "http://provider.example/v1",
+                )
                 .unwrap();
             let (result, sample) = send_upstream(
                 client
@@ -244,9 +416,14 @@ mod tests {
             assert_eq!(sample.is_some(), index == 0);
             // Rotating to another allowed route must not discard this live pool.
             let _other = transport
-                .for_route(Egress::Proxy {
-                    url: "http://127.0.0.1:1".into(),
-                })
+                .for_route(
+                    Egress::Proxy {
+                        url: "http://127.0.0.1:1".into(),
+                        auth: None,
+                        connect_only: false,
+                    },
+                    "http://provider.example/v1",
+                )
                 .unwrap();
             assert_eq!(read_body(result).await.unwrap(), b"ok");
         }

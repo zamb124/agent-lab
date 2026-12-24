@@ -705,6 +705,10 @@ imagePullSecrets:
 {{- end }}
 {{- end }}
 
+{{- define "agentlab.confChecksum" -}}
+checksum/app-conf: {{ .Files.Get "files/app-conf.json" | sha256sum | quote }}
+{{- end -}}
+
 {{/*
 Стандартный volumeMount для conf.json (ConfigMap → /app/conf.json).
 */}}
@@ -815,16 +819,26 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- end }}
 {{- end -}}
 
-{{/* Idle refreshes the authenticated Free catalog. Public discovery needs no credentials. */}}
+{{/* Account reads run on Idle with the same connection revision as Router control. */}}
 {{- define "agentlab.routerModelEnv" -}}
 {{- $root := index . 0 -}}
 {{- $service := index . 1 -}}
 {{- $providers := list -}}
 {{- if eq $service "idle-worker" -}}
-{{- $providers = list "requesty" -}}
+{{- $providers = list "requesty" "aitunnel" -}}
 {{- else if has $service (list "frontend" "flows" "flows-worker") -}}
 {{- $providers = list "requesty" "aitunnel" "cloud_ru" -}}
 {{- end -}}
+{{- if has $service (list "frontend" "idle-worker") }}
+{{- range $field := list "OPENROUTER__BILLING_API_KEY" "DEEPINFRA__BILLING_API_KEY" "REQUESTY__BILLING_API_KEY" "HUGGINGFACE__BILLING_API_KEY" "CAILA__BILLING_ACCOUNT_ID" "YANDEX__BILLING_ACCOUNT_ID" "YANDEX__BILLING_IAM_TOKEN" }}
+- name: LLM__{{ $field }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ $root.Values.platformSecretName }}
+      key: llm-{{ $field | lower | replace "__" "-" | replace "_" "-" }}
+      optional: true
+{{- end }}
+{{- end }}
 {{- range $provider := $providers -}}
 {{- range $field := list "api_key" "api_keys" }}
 - name: LLM__{{ upper $provider }}__{{ upper $field }}

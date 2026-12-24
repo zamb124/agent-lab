@@ -25,6 +25,7 @@ from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
     AICapability,
 )
+from core.clients.llm.errors import LLMSelectionUnavailableError
 from core.clients.llm.openai_api_codec import build_chat_completion_chunk, sse_data_line
 from core.office.ai_settings import PLATFORM_AUTO_MODEL_ID
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
@@ -120,17 +121,19 @@ def test_other_endpoints_never_resolve_as_chat_models(requested: str, error_code
     assert failure.value.error_code == error_code
 
 
-def test_is_rate_limit_error_detects_429_and_cooldown() -> None:
+def test_only_provider_rate_limit_reports_429() -> None:
     request = httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
     response = httpx2.Response(429, request=request)
     assert is_rate_limit_error(
         httpx2.HTTPStatusError("429", request=request, response=response),
         provider="openrouter",
     )
-    assert is_rate_limit_error(
-        RuntimeError("LLM stream: нет доступных model candidates"),
-        provider="openrouter",
-    )
+    empty = LLMSelectionUnavailableError("free-pool: no models in cooldown")
+    assert not is_rate_limit_error(empty, provider="openrouter")
+    assert not is_rate_limit_error(RuntimeError("нет доступных model candidates"), provider="openrouter")
+    issue = call_error(empty, "auto", provider="openrouter")
+    assert issue.error_code == "llm_proxy_model_unavailable"
+    assert "Сейчас нет подходящей модели" in issue.detail
     assert not is_rate_limit_error(ValueError("weird"), provider="openrouter")
     ok_response = httpx2.Response(500, request=request)
     assert not is_rate_limit_error(

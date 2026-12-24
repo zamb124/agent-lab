@@ -82,6 +82,57 @@ async def test_authorization_cannot_move_a_hold_to_another_company(system_user_i
     assert await RouterOperation.get(str(request.operation_id)) is None
 
 
+async def test_cancelled_grant_releases_the_hold_and_replay_slot(
+    system_user_id: str, usd_rub_rate: ExchangeRate,
+) -> None:
+    request = await admission(system_user_id)
+    billing = service()
+    locked = asyncio.Event()
+
+    async def lock_principal() -> None:
+        locked.set()
+
+    def authorize(company: Company) -> tuple[RouterAdmission, str]:
+        assert locked.is_set() and company.company_id == request.company_id
+        return request, "bound"
+
+    async def cancel(operation: RouterOperation, route: str) -> None:
+        assert route == "bound" and operation.tariff and operation.tariff["rate_id"] == usd_rub_rate.rate_id
+        assert await RouterOperation.held_for_company(request.company_id) == operation.held_rub == 10
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        _ = await billing.admit_router_operation(
+            request.company_id, authorize, max_age=AGE, lock_principal=lock_principal, before_commit=cancel,
+        )
+    assert await RouterOperation.get(str(request.operation_id)) is None
+    assert await RouterOperation.held_for_company(request.company_id) == 0
+    retry = await admit(billing, request, max_age=AGE)
+    assert retry.held_rub == 10
+
+
+async def test_byok_snapshot_keeps_project_precision_and_skips_unrelated_holds(
+    system_user_id: str, usd_rub_rate: ExchangeRate,
+) -> None:
+    from core.billing.router import RouterProjectLimits
+
+    request = await admission(system_user_id)
+    operation = await admit(service(), request, max_age=AGE)
+    assert operation.tariff and operation.tariff["rate_id"] == usd_rub_rate.rate_id
+    limit = Decimal("1234567890.12345678")
+    change = RouterProjectLimits(
+        project_id=request.project_id, revision=0, managed_daily_limit_rub=limit, byok_daily_requests=1,
+    )
+    _ = await service().update_router_project_limits(request.company_id, system_user_id, change)
+    for managed in (False, True):
+        held, prior, policy = await RouterOperation.admission_snapshot(
+            request.company_id, request.scope_digest(), project_id=request.project_id, managed=managed,
+        )
+        assert policy and policy.managed_daily_limit_rub == limit and policy.byok_daily_requests == 1
+        assert prior and prior.operation_id == operation.operation_id
+        assert held == (operation.held_rub if managed else 0)
+
+
 async def test_byok_zero_without_rate_or_reservation(system_user_id: str) -> None:
     request = await admission(system_user_id, balance=0, origin="company")
     op = await admit(service(), request, max_age=timedelta(0))
@@ -122,6 +173,43 @@ async def test_activity_cursor_survives_ties_and_concurrent_insert(system_user_i
     assert exact == last
 
 
+@pytest.mark.parametrize("byok", [True, False])
+async def test_usage_balance_and_receipt_roll_back_together(
+    system_user_id: str, usd_rub_rate: ExchangeRate, byok: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = await admission(system_user_id, origin="company" if byok else "platform")
+    billing = service()
+    initial = await admit(billing, request, max_age=AGE)
+    if byok:
+        assert initial.tariff is None and initial.held_rub == 0
+    else:
+        assert initial.tariff and initial.tariff["rate_id"] == usd_rub_rate.rate_id
+        assert initial.held_rub == 10
+    receipt = completed(request, 0.00125)
+
+    async def cancel_after_usage(operation: RouterOperation) -> None:
+        assert operation.usage_id and operation.state == "settled"
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(RouterOperation, "save_outcome", cancel_after_usage)
+        with pytest.raises(asyncio.CancelledError):
+            _ = await billing.settle_router_operation(request.company_id, receipt)
+    pending = await RouterOperation.get(initial.operation_id)
+    assert pending and pending.state == "admitted" and pending.held_rub == initial.held_rub
+    assert pending.receipt is None and pending.usage_id is None
+    assert await UsageRecord.by_span_and_rule(initial.operation_id, "router:inference") is None
+    account = await Company.get(request.company_id)
+    assert account and account.balance == 10 and account.current_month_spent == 0
+
+    settled, fresh = await billing.settle_router_operation(request.company_id, receipt)
+    replay, again = await billing.settle_router_operation(request.company_id, receipt)
+    assert fresh and not again and settled.usage_id and settled.usage_id == replay.usage_id
+    account = await Company.get(request.company_id)
+    charged = 0 if byok else 0.125
+    assert account and account.balance == 10 - charged and account.current_month_spent == charged
+
+
 async def test_racing_reservations_and_ack_loss(system_user_id: str, usd_rub_rate: ExchangeRate) -> None:
     request = await admission(system_user_id)
     other = request.model_copy(update={"operation_id": uuid4(), "idempotency_digest": "b" * 64})
@@ -136,7 +224,9 @@ async def test_racing_reservations_and_ack_loss(system_user_id: str, usd_rub_rat
     if str(request.operation_id) != winner.operation_id:
         request = other
     # A duplicate must be identified even when the original hold exhausted the balance.
-    assert await RouterOperation.admission_snapshot("other", request.scope_digest()) == (Decimal(0), None)
+    assert await RouterOperation.admission_snapshot(
+        "other", request.scope_digest(), project_id=request.project_id, managed=True,
+    ) == (Decimal(0), None, None)
     for changed in (False, True):
         replay = request.model_copy(update={"model_id": "another/model"}) if changed else request
         with pytest.raises(RouterConflictError) as conflict:

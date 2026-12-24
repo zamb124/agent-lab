@@ -1,6 +1,7 @@
 """Real Router connections to loopback only. HTTP refusals are terminal for network selection."""
 
 import asyncio
+from base64 import b64encode
 from pathlib import Path
 
 import pytest
@@ -8,15 +9,49 @@ from fastapi import FastAPI, Response
 from pydantic import SecretStr
 
 from core.ai.inference import invoke
+from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS, LLM_PROVIDER_DEFAULT_MODELS_URLS
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
+from core.ai.router_network import network_policy
 from core.ai.router_routes import RouterDeployment
 from core.authz import AuthzService
 from core.config import ProxyConfig, get_settings
+from core.config.loader import get_project_root, load_json_config
 from core.config.models import LLMConfig, OpenRouterProviderConfig
+from core.config.router_egress import RouterEgressPolicy
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company
+from core.types import require_json_object
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_gateway import serve_router_control
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
+
+
+async def test_system_and_company_routes_only_narrow_permissions(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployment = RouterEgressPolicy(
+        providers={"aitunnel": "direct", "openai": "proxy", "custom:lab": "direct_then_proxy", "yandex": "blocked"},
+        flexible_providers=["aitunnel", "yandex"], proxy_origins=["https://restricted.test:443"],
+    )
+    rules = {
+        SYSTEM_COMPANY_ID: {"aitunnel": "proxy", "custom:lab": "blocked"},
+        "team": {"aitunnel": "direct", "openai": "proxy_then_direct", "custom:lab": "proxy_then_direct"},
+    }
+
+    async def overrides(company_id: str) -> dict[str, dict[str, str]]:
+        assert company_id in rules
+        return rules
+
+    monkeypatch.setattr(Company, "router_overrides", staticmethod(overrides))
+    assert await network_policy(deployment, SYSTEM_COMPANY_ID, inherited=True) is deployment
+    inherited = await network_policy(deployment, "team", inherited=True)
+    assert inherited.choices("aitunnel") == ("proxy", "blocked")
+    assert inherited.choices("yandex") == ("blocked",)
+    assert inherited.mode_for("custom:lab") == "direct_then_proxy"
+    effective = await network_policy(deployment, "team")
+    assert effective.mode_for("aitunnel") == effective.mode_for("openai") == "blocked"
+    assert effective.mode_for("custom:lab") == "proxy_then_direct"
+    assert effective.egress_for("custom:lab", "https://restricted.test/v1") == "proxy"
+    assert effective.egress_for("custom:lab", "https://other.test/v1", "proxy") == "proxy"
+    assert deployment.mode_for("aitunnel") == "direct"
 
 
 async def test_catalog_uses_only_permitted_paths(
@@ -25,8 +60,8 @@ async def test_catalog_uses_only_permitted_paths(
 ) -> None:
     deployment = RouterDeployment(
         service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="metadata",
-        provider_egress={"openrouter": "direct_then_proxy"},
     )
+    control.egress.policy.providers["openrouter"] = "direct_then_proxy"
     access = RouterApplicationAccess(authz_service, control, deployment, LLMConfig(), ProxyConfig())
     calls: list[str] = []
     supplier = FastAPI()
@@ -66,18 +101,114 @@ async def test_catalog_uses_only_permitted_paths(
                 assert await discover() == status
                 assert calls == ["direct"]
             calls.clear()
-            deployment.provider_egress["openrouter"] = "blocked"
-            assert await discover() == 403
-            assert not calls
-            deployment.provider_egress["openrouter"] = "proxy"
+            control.egress.policy.providers["openrouter"] = "proxy_then_direct"
+            active = access.proxy.proxies
+            access.proxy.proxies = [f"http://127.0.0.1:{unused_tcp_port}"]
+            status = 200
+            assert await discover() == 200
+            assert calls == ["direct"]
+            calls.clear()
+            access.proxy.proxies = active
             assert await discover() == 200
             assert calls == ["proxy"]
             calls.clear()
+            control.egress.policy.providers["openrouter"] = "blocked"
+            assert await discover() == 403
+            assert not calls
+            control.egress.policy.providers["openrouter"] = "proxy"
+            assert await discover() == 200
+            assert calls == ["proxy"]
+            calls.clear()
+            access.proxy.proxies.insert(0, f"http://127.0.0.1:{unused_tcp_port}")
+            assert await discover() == 200
+            assert calls == ["proxy"]
+            calls.clear()
+            _ = access.proxy.proxies.pop(0)
             access.proxy.enabled = False
             assert await discover() == 503
             assert not calls
             access.proxy.enabled = True
-            deployment.provider_egress["openrouter"] = "direct_then_proxy"
+            control.egress.policy.providers["openrouter"] = "direct_then_proxy"
             access.llm.openrouter.models_url = f"http://127.0.0.1:{unused_tcp_port}/models"
             assert await discover() == 200
             assert calls == ["proxy"]
+            # Direct is down. Neither a dead first tunnel nor a warm pool
+            # may cause a duplicate GET to the catalog.
+            access.proxy.proxies.insert(0, f"http://127.0.0.1:{unused_tcp_port}")
+            for _ in range(2):
+                calls.clear()
+                assert await discover() == 200
+                assert calls == ["proxy"]
+
+
+def test_deployment_covers_every_builtin_and_protects_catalog_origins() -> None:
+    config = load_json_config(get_project_root() / "conf.json", silent=True)
+    proxy = require_json_object(config["proxy"], "proxy")
+    policy = RouterEgressPolicy.model_validate(proxy["router"])
+    assert not policy.allow_http_connect
+    assert policy.providers.keys() == LLM_PROVIDER_DEFAULT_BASE_URLS.keys()
+    assert policy.providers.keys() == LLM_PROVIDER_DEFAULT_MODELS_URLS.keys()
+    russian = {"bothub", "caila", "cloud_ru", "aitunnel", "yandex"}
+    assert set(policy.flexible_providers) == russian
+    assert {name for name, mode in policy.providers.items() if mode == "direct"} == russian
+    for name in policy.providers.keys() - russian:
+        assert policy.providers[name] in {"blocked", "proxy"}
+    policy.providers["custom:approved"] = "direct"
+    for name, mode in policy.providers.items():
+        if name.startswith("custom:"):
+            continue
+        for url in (LLM_PROVIDER_DEFAULT_BASE_URLS[name], LLM_PROVIDER_DEFAULT_MODELS_URLS[name]):
+            assert policy.egress_for(name, url) == mode
+            assert policy.egress_for("custom:approved", url) == "blocked"
+    assert policy.egress_for("custom:approved", "https://huggingface.co/api/models") == "blocked"
+    assert policy.egress_for("custom:undeclared", "https://new.test") == "blocked"
+
+
+async def test_common_pool_auth_is_confined_to_https_tunnels(
+    router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
+    authz_service: AuthzService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = "https://provider.test/models"
+    pool = ["http://user:p%40ss@proxy.test:3128", "http://user:other@PROXY.test:3128/"]
+    assert not control.egress.candidates(endpoint, pool)
+    assert not control.egress.candidates(endpoint, ["https://user:bad%0Avalue@proxy.test"])
+    control.egress.policy.allow_http_connect = True
+    assert not control.egress.candidates("http://127.0.0.1:8000", pool)
+    assert not control.egress.candidates(endpoint, ["socks5://proxy.test", "http://proxy.test/other"])
+    path, grant = await control.egress.select(endpoint, pool)
+    assert not path.can_replace
+    assert grant == {"kind": "proxy", "url": "http://proxy.test:3128", "connect_only": True,
+                     "auth": {"username": "user", "password": "p@ss"}}
+    assert all(v not in path.model_dump_json() for v in ("user", "p@ss", "proxy.test"))
+    observed: list[bytes] = []
+
+    async def proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            observed.append(await reader.readuntil(b"\r\n\r\n"))
+            writer.write(b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n")
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    deployment = RouterDeployment(
+        service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="metadata",
+    )
+    llm = LLMConfig(openrouter=OpenRouterProviderConfig(api_key="provider-fixture", models_url=endpoint))
+    control.egress.policy.providers["openrouter"] = "proxy"
+    access = RouterApplicationAccess(authz_service, control, deployment, llm, ProxyConfig(enabled=True))
+    async with serve_router_control(router_executable, emulator_server, access) as url, (
+        await asyncio.start_server(proxy, "127.0.0.1", 0)
+    ) as server:
+        monkeypatch.setattr(get_settings().server, "router_service_url", url.removesuffix("/v1"))
+        for password in ("first", "second"):
+            observed.clear()
+            access.proxy.proxies = [f"http://user:{password}@127.0.0.1:{server.sockets[0].getsockname()[1]}"]
+            reply = await invoke("models", {"model": "catalog"}, provider="openrouter", purpose="discovery", timeout=10)
+            assert reply.status_code >= 400
+            assert observed
+            for connect in observed:
+                assert connect.startswith(b"CONNECT provider.test:443 ")
+                assert b"proxy-authorization: basic " + b64encode(f"user:{password}".encode()).lower() in connect.lower()
+                assert b"provider-fixture" not in connect
+            assert password not in reply.text

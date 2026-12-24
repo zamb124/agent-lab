@@ -6,12 +6,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
 
 import pytest
 import pytest_asyncio
 
+from core.ai.free_pool import PlatformFreeModelRecord
+from core.ai.models import AIModelRecord
 from core.ai.platform_config import ai_platform_config, install_ai_platform, reset_ai_platform
+from core.ai.providers import AICapability
 from core.clients.redis_client import RedisClient
 from core.clients.voice_resolver import (
     VoiceResolver,
@@ -19,6 +24,7 @@ from core.clients.voice_resolver import (
     reset_voice_resolver,
 )
 from core.config import get_settings
+from core.db.advisory_lock import session_advisory_lock
 from core.events.redis_client import (
     PlatformEventsRedis,
     install_platform_events_redis,
@@ -56,7 +62,51 @@ from core.utils.invite_tokens import (
     install_invite_token_service,
     reset_invite_token_service,
 )
+from core.utils.time import utcnow
 from core.utils.tokens import TokenService, install_token_service, reset_token_service
+
+
+class FreeCatalog:
+    """Seed authoritative rows behind an isolated Free snapshot and restore them after the test."""
+
+    def __init__(self, lifetime: AsyncExitStack) -> None:
+        self._lifetime: AsyncExitStack = lifetime
+        self._writes: asyncio.Lock = asyncio.Lock()
+        self._owned: set[str] = set()
+
+    async def put(self, row: AIModelRecord) -> None:
+        async with self._writes:
+            if row.ai_model_id not in self._owned:
+                await self._claim(row.ai_model_id)
+            _ = await AIModelRecord.set(row.model_copy(update={"last_seen_at": utcnow()}))
+
+    async def _claim(self, key: str) -> None:
+        # Independent providers and models never wait for an unrelated live request.
+        # Restore the row before releasing its lock, including on test cancellation.
+        await self._lifetime.enter_async_context(
+            session_advisory_lock(get_settings().database.shared_url, "tests:free_catalog", key, wait_timeout=60)
+        )
+        original = await AIModelRecord.get(key)
+        if original is None:
+            _ = self._lifetime.push_async_callback(AIModelRecord.delete_by_id, key)
+        else:
+            _ = self._lifetime.push_async_callback(AIModelRecord.set, original)
+        self._owned.add(key)
+
+    async def seed(self, *records: PlatformFreeModelRecord) -> None:
+        for record in sorted(records, key=lambda model: (model.provider, model.id)):
+            await self.put(AIModelRecord(
+                provider=record.provider, model_id=record.id, capabilities=(AICapability.LLM_CHAT,),
+                input_modalities=record.input_modalities, output_modalities=record.output_modalities,
+                supported_parameters=record.supported_parameters, context_length=record.context_length,
+                is_free=True if record.free_reason == "verified_zero_price" else None,
+            ))
+
+
+@pytest_asyncio.fixture
+async def free_catalog() -> AsyncIterator[FreeCatalog]:
+    async with AsyncExitStack() as lifetime:
+        yield FreeCatalog(lifetime)
 
 
 @pytest_asyncio.fixture

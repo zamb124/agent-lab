@@ -1,6 +1,7 @@
 import '@platform/lib/components/layout/page-header.js';
 import { css, html, nothing, type PropertyValues } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { providerNetwork, type NetworkEdit, type NetworkFeedback } from './provider-network.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { isPlainRecord, recordField } from '@platform/lib/events/payload.js';
 import { displayText, arrayField, missingAsNull } from '../_helpers/settings-values.js';
@@ -128,11 +129,16 @@ export class CompanyAiProviders extends PlatformElement {
         _llmContextDraft: { state: true },
         routerPage: { type: Boolean, attribute: 'router-page' },
         _ready: { state: true },
+        _network: { state: true },
+        _feedback: { state: true },
     };
     declare _capabilityDrafts: Record<string, Record<string, unknown>>;
-    declare _llmContextDraft: Record<string, unknown>;
+    declare _llmContextDraft: Record<string, unknown> | null;
     declare routerPage: boolean;
     declare _ready: boolean;
+    declare _network: ReturnType<typeof providerNetwork>;
+    declare _feedback: NetworkFeedback | null;
+    private readonly _networkPut = this.useOp('frontend/ai_provider_network_put');
     private readonly _aiLoad = this.useOp('frontend/ai_providers_load');
     private readonly _capPut = this.useOp('frontend/ai_provider_capability_put');
     private readonly _capDelete = this.useOp('frontend/ai_provider_capability_delete');
@@ -152,7 +158,7 @@ export class CompanyAiProviders extends PlatformElement {
     constructor() {
         super();
         this._capabilityDrafts = {};
-        this._llmContextDraft = {};
+        this._llmContextDraft = null;
         this._ready = false;
     }
 
@@ -163,15 +169,18 @@ export class CompanyAiProviders extends PlatformElement {
             this._loadedCompany = company;
             this._ready = false;
             this._capabilityDrafts = {};
-            this._llmContextDraft = {};
+            this._llmContextDraft = null;
             this._lastSeededAiRef = null;
+            this._network = null;
+            this._feedback = null;
             if (company) void this._reload();
             return;
         }
         const ai = this._aiLoad.lastResult;
         if (this._ready && isPlainRecord(ai) && ai !== this._lastSeededAiRef) {
             this._lastSeededAiRef = ai;
-            this._seedAiDraft(ai);
+            this._network = providerNetwork(ai.network);
+            this._feedback = null;
         }
     }
 
@@ -192,15 +201,6 @@ export class CompanyAiProviders extends PlatformElement {
         }) && company === this._loadedCompany && !this._customDelete.busy) {
             await this._customDelete.run({ provider_id });
         }
-    }
-
-    _seedAiDraft(data: Record<string, unknown>) {
-        const context = data.llm_context;
-        if (!isPlainRecord(context) || !isPlainRecord(context.config)) {
-            this._llmContextDraft = {};
-            return;
-        }
-        this._llmContextDraft = { ...context.config };
     }
 
     private _draftKey(task: string) {
@@ -292,56 +292,45 @@ export class CompanyAiProviders extends PlatformElement {
         this._capabilityDrafts = next;
     }
 
-    _saveLlmContext() {
-        const draft = this._llmContextDraft && typeof this._llmContextDraft === 'object'
-            ? this._llmContextDraft
-            : {};
-        if (Object.keys(draft).length === 0) {
-            this._contextDelete.run();
-            return;
-        }
-        this._contextPut.run(draft);
-    }
-
-    _clearLlmContext() {
-        this._llmContextDraft = {};
-        this._contextDelete.run();
+    private async _saveLlmContext(config: Record<string, unknown>) {
+        if (this._contextDelete.busy || this._contextPut.busy) return;
+        const draft = this._llmContextDraft;
+        const result = await (Object.keys(config).length ? this._contextPut.run(config) : this._contextDelete.run());
+        if (result !== null && this._llmContextDraft === draft) this._llmContextDraft = null;
     }
 
     _renderLlmContextCard(data: Record<string, unknown>) {
         const info = isPlainRecord(data.llm_context) ? data.llm_context : {};
         const configured = info.configured === true;
+        const config = this._llmContextDraft ?? (isPlainRecord(info.config) ? info.config : {});
+        const busy = this._contextDelete.busy || this._contextPut.busy;
         return html`
             <section>
                 <h3>${this.t('settings_page.ai_providers.section_context')}</h3>
                 <div class="section-help">${this.t('settings_page.ai_providers.section_context_help')}</div>
                 <div class="context-card">
                     <platform-llm-context-editor
-                        .config=${this._llmContextDraft}
+                        .config=${config}
                         .resolved=${isPlainRecord(info.resolved) ? info.resolved : {}}
                         .profiles=${Array.isArray(info.profiles) ? info.profiles : []}
                         .budgets=${Array.isArray(info.budgets) ? info.budgets : []}
-                        .clearable=${configured || Object.keys(this._llmContextDraft).length > 0}
                         @change=${(e: CustomEvent) => {
-                            if (!isPlainRecord(e.detail) || !isPlainRecord(e.detail.config)) {
-                                this._llmContextDraft = {};
-                                return;
+                            if (isPlainRecord(e.detail) && isPlainRecord(e.detail.config)) {
+                                this._llmContextDraft = { ...e.detail.config };
                             }
-                            this._llmContextDraft = { ...e.detail.config };
                         }}
-                        @clear=${() => this._clearLlmContext()}
                     ></platform-llm-context-editor>
                     <div class="context-actions">
                         <platform-button
                             variant="ghost"
-                            ?disabled=${this._contextDelete.busy}
-                            @click=${() => this._clearLlmContext()}
+                            ?disabled=${busy || (!configured && !Object.keys(config).length)}
+                            @click=${() => this._saveLlmContext({})}
                         >
                             ${this.t('settings_page.ai_providers.clear_context')}
                         </platform-button>
                         <platform-button
-                            ?disabled=${this._contextPut.busy}
-                            @click=${() => this._saveLlmContext()}
+                            ?disabled=${busy}
+                            @click=${() => this._saveLlmContext(config)}
                         >
                             ${this.t('settings_page.ai_providers.save_context')}
                         </platform-button>
@@ -445,8 +434,6 @@ export class CompanyAiProviders extends PlatformElement {
                     ? html`<a href=${PROVIDER_SETTINGS_PATH}>← ${this.t('router_console.connections')}</a>`
                     : html`<a href="/ai-router">← ${this.t('router_console.back')}</a>`}
                 <page-header title=${this.t('settings_page.tab_ai_providers')}></page-header>
-                ${!this._connection.value.focused && this._admin.value
-                    ? html`<p class="section-help">${this.t('router_console.activation')}</p>` : nothing}
             ` : nothing}
             ${this._content()}
         `;
@@ -466,6 +453,29 @@ export class CompanyAiProviders extends PlatformElement {
         return html`<platform-button icon="copy" variant="ghost" aria-label=${label} @click=${this._copySettingsLink}>
             ${label}
         </platform-button>`;
+    }
+
+    private async _changeNetwork({ row, mode }: NetworkEdit) {
+        const network = this._network;
+        if (!network?.providers.includes(row) || this._networkPut.busy || this._feedback?.phase === 'saving') return;
+        this._feedback = { row, mode, phase: 'saving' };
+        const updated = await this._networkPut.run({ provider: row.provider, expected: row.override, mode });
+        // The editor can move between list and detail while the request is in flight.
+        if (this._network !== network || !this.isConnected) return;
+        if (!updated || updated.provider !== row.provider || updated.override !== mode) {
+            this._feedback = { row, mode, phase: 'error' };
+            return;
+        }
+        this._network = { ...network, providers: network.providers.map(item => item === row ? updated : item) };
+        this._feedback = { row: updated, mode, phase: 'saved' };
+    }
+
+    private _routes(provider: string | null) {
+        if (!this._network) return nothing;
+        return html`<provider-network .network=${this._network} .provider=${provider} .feedback=${this._feedback}
+            @network-reload=${() => this._reload()}
+            @network-change=${(event: CustomEvent<NetworkEdit>) => this._changeNetwork(event.detail)}>
+        </provider-network>`;
     }
 
     private _content() {
@@ -508,6 +518,7 @@ export class CompanyAiProviders extends PlatformElement {
                     <h3>${this.t('router_console.connection')}</h3>
                     ${provider ? this._settingsLinkButton() : nothing}
                 </div>
+                ${provider ? this._routes('custom:' + selected) : nothing}
                 ${provider ? this._providerCard(provider, customCapabilities)
                     : html`<p role="status">${this.t('router_console.connection_missing')}</p>`}
             </section>`;
@@ -525,11 +536,13 @@ export class CompanyAiProviders extends PlatformElement {
                         : customCapabilities.includes(task) ? addProvider : nothing}
                     ${this._settingsLinkButton()}
                 </div>` : nothing}
+                ${cap && builtin ? this._routes(builtin) : nothing}
                 ${isPlainRecord(cap) ? this._renderCapabilityCard(cap, catalog)
                     : html`<p role="status">${this.t('router_console.task_missing')}</p>`}
             </section>`;
         }
         return html`
+            ${this._routes(null)}
             <section>
                 <div class="header">
                     <h3>${this.t('settings_page.ai_providers.section_custom_providers')}</h3>

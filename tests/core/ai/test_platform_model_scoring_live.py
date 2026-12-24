@@ -26,7 +26,6 @@ from tests.core.ai.scoring_fixture_support import (
 from tests.core.clients.live_llm_provider_helpers import (
     EXPECTED_CHAT_MARKER,
     SMOKE_MAX_TOKENS,
-    LiveCatalog,
     LiveRouterChat,
     build_scored_free_pool,
     classify_http_status_error,
@@ -37,6 +36,8 @@ from tests.core.clients.live_llm_provider_helpers import (
     skip_provider_rate_limit,
     skip_provider_transient_unavailable,
 )
+from tests.fixtures.live_catalog import catalog_provider
+from tests.fixtures.llm_runtime import LiveCatalog
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(180), pytest.mark.usefixtures("setup_database_before_tests")]
@@ -165,10 +166,11 @@ async def test_live_openrouter_anchor_models_ranking(
     ]
 
 
+@catalog_provider("bothub")
 async def test_live_bothub_free_suffix_in_pool(
-    discover_live_catalog: LiveCatalog,
+    discover_live_catalog: LiveCatalog, provider: str,
 ) -> None:
-    records = await discover_live_catalog("bothub")
+    records = await discover_live_catalog(provider)
     suffix_free = [record for record in records if record.model_id.endswith(":free")]
     zero_price = [record for record in records if record.is_free is True]
     if not suffix_free and not zero_price:

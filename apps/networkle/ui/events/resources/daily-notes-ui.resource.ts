@@ -21,15 +21,27 @@ export const dailyNotesUiSlice = createSlice({
     name: 'networkle/daily_notes_ui',
     extraInitial: {
         range: defaultRange(),
+        position: null,
     },
     extraEvents: {
+        POSITION_SET: 'position_set',
         RANGE_UPDATED: 'range_updated',
     },
     actions: {
+        setPosition: 'position_set',
         setRange: 'range_updated',
     },
     extraReducer: (state: NetworkleDailyNotesUiSlice, event) => {
         switch (event.type) {
+            case 'networkle/daily_notes_ui/position_set': {
+                const p = event.payload;
+                if (!isPlainRecord(p) || p.reset === true) return { ...state, position: null };
+                const { scope, noteId, scrollTop } = p;
+                if (typeof scope !== 'string' || typeof noteId !== 'string' || typeof scrollTop !== 'number') {
+                    throw new Error('daily notes: invalid return position');
+                }
+                return { ...state, position: { scope, noteId, scrollTop } };
+            }
             case 'networkle/daily_notes_ui/range_updated': {
                 const p = event.payload;
                 if (!isPlainRecord(p) || !isCalendarDay(p.from) || !isCalendarDay(p.to)) {

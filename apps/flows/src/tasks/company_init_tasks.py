@@ -11,10 +11,10 @@ from apps.flows.src.services.hitl_demo_queue import (
     hitl_demo_operator_user_ids,
 )
 from apps.flows.src.services.mcp_catalog_crawler import upsert_allowlist_seed_entries_only
-from apps.flows.src.services.mcp_catalog_provisioner import provision_mcp_catalog_for_company
+from apps.flows.src.services.mcp_catalog_provisioner import reconcile_mcp_catalog_for_company
 from apps.flows.src.services.mcp_sync import (
     ensure_default_mcp_servers_for_company,
-    sync_auto_mcp_servers_for_company,
+    sync_mcp_servers,
 )
 from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
 from apps.flows.src.tasks.task_names import TASK_INIT_COMPANY_RESOURCES
@@ -110,11 +110,9 @@ async def init_company_resources(
                 verify_failed=seed_stats.verify_failed,
             )
             _ = await ensure_default_mcp_servers_for_company()
-            catalog_stats = await provision_mcp_catalog_for_company(
-                variables_service=di.variables_service,
-                flow_access_service=di.flow_access_service,
-            )
-            synced = await sync_auto_mcp_servers_for_company(
+            # Initialization refreshes all active servers, including newly provisioned ones.
+            catalog_stats = await reconcile_mcp_catalog_for_company()
+            synced = await sync_mcp_servers(
                 variables_service=di.variables_service,
                 flow_access_service=di.flow_access_service,
             )

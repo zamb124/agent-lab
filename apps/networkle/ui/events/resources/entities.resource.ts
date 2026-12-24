@@ -29,6 +29,7 @@ import {
     opSucceededResult,
     rerunLastRequest,
 } from '@platform/lib/events/index.js';
+import { buildEntityQuery } from '../../_helpers/entity-query.js';
 import { namespaceNamePattern } from '../../_helpers/namespace-name.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { EntityResponse } from '@platform/lib/events/wire/networkle.gen.js';
@@ -54,14 +55,15 @@ export const entitiesResource = createResourceCollection({
         remove_error: 'networkle:toast.entity.remove_failed',
     },
     extraReducer: (state, event) => {
-        if (event.type !== 'networkle/note/updated') {
+        const updated = opSucceededResult(event, entityUpdateOp);
+        if (!updated && event.type !== 'networkle/note/updated') {
             return state;
         }
         const payload = payloadRecord(event.payload);
         if (payload === null) {
             return state;
         }
-        const noteId = payload.note_id;
+        const noteId = updated?.entity_id ?? payload.note_id;
         if (typeof noteId !== 'string' || noteId.length === 0) {
             return state;
         }
@@ -76,7 +78,7 @@ export const entitiesResource = createResourceCollection({
                 : state.items;
             return { ...state, byId, items };
         }
-        const note = payload.note;
+        const note = updated ?? payload.note;
         if (!isPlainRecord(note) || typeof note.entity_id !== 'string') {
             return state;
         }
@@ -138,59 +140,13 @@ export const entityUpdateOp = createAsyncOp({
     },
 });
 
-function _buildEntityQueryFilters(filters: Record<string, unknown>, dateField: string): Record<string, unknown> | null {
-    const leaves: Record<string, unknown>[] = [];
-    if (typeof filters.status === 'string' && filters.status.length > 0) {
-        leaves.push({ field: 'status', op: '$eq', value: filters.status });
-    }
-    if (Array.isArray(filters.tags) && filters.tags.length > 0) {
-        for (const tag of filters.tags) {
-            if (typeof tag === 'string' && tag.length > 0) {
-                leaves.push({ field: 'tags', op: '$contains', value: tag });
-            }
-        }
-    }
-    if (typeof filters.date_from === 'string' && filters.date_from.length > 0) {
-        leaves.push({ field: dateField, op: '$gte', value: filters.date_from });
-    }
-    if (typeof filters.date_to === 'string' && filters.date_to.length > 0) {
-        leaves.push({ field: dateField, op: '$lte', value: filters.date_to });
-    }
-    const [first, ...rest] = leaves;
-    if (first === undefined) return null;
-    return rest.length === 0 ? first : { $and: leaves };
-}
-
 export const entitiesListResource = createCursorList<EntityResponse>({
     name: 'networkle/entities_list',
     baseUrl: '/networkle/api/v1/entities/query',
     pageSize: 50,
     httpMethod: 'POST',
     restMirror: { method: 'POST', path: '/networkle/api/v1/entities/query' },
-    buildQuery: (filters) => {
-        if (!filters || typeof filters !== 'object') {
-            throw new Error('entitiesListResource.buildQuery: filters required');
-        }
-        const body: Record<string, unknown> = {};
-        if (typeof filters.namespace === 'string' && filters.namespace.length > 0) {
-            body.namespace = filters.namespace;
-        }
-        if (typeof filters.entity_type === 'string' && filters.entity_type.length > 0) {
-            body.entity_type = filters.entity_type;
-        }
-        if (typeof filters.entity_subtype === 'string' && filters.entity_subtype.length > 0) {
-            body.entity_subtype = filters.entity_subtype;
-        }
-        if (typeof filters.q === 'string' && filters.q.length > 0) {
-            body.query = filters.q;
-        }
-        if (typeof filters.search_mode === 'string' && filters.search_mode.length > 0) {
-            body.search_mode = filters.search_mode;
-        }
-        const dsl = _buildEntityQueryFilters(filters, 'created_at');
-        if (dsl !== null) body.filters = dsl;
-        return body;
-    },
+    buildQuery: (filters) => buildEntityQuery(filters, 'created_at'),
     statusMap: {
         403: 'forbidden',
     },

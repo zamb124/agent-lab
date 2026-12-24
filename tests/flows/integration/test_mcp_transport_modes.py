@@ -371,6 +371,7 @@ async def test_mcp_secret_var_resolved_in_headers(client: AsyncClient, mcp_modes
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("di")
+@pytest.mark.usefixtures("isolated_mcp_catalog")
 async def test_mcp_catalog_crawl_maps_sse_remote_to_sse_transport(
     local_mcp_registry_stub: tuple[str, MCPRegistryStubState],
     mcp_modes_stub: MCPStubFactory,
@@ -425,6 +426,7 @@ async def test_mcp_catalog_crawl_maps_sse_remote_to_sse_transport(
         pytest.param("sse", MCPCatalogVerifyStatus.VERIFIED, id="sse"),
     ],
 )
+@pytest.mark.usefixtures("isolated_mcp_catalog")
 async def test_mcp_catalog_provisions_selected_server(
     client: AsyncClient,
     mcp_modes_stub: MCPStubFactory,

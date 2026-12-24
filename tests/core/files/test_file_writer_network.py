@@ -15,17 +15,28 @@
 
 from __future__ import annotations
 
+import os
 import re
 import zipfile
 from io import BytesIO
 
-import httpx2
 import pytest
 from openpyxl import load_workbook
 
+from core.config import get_settings
 from core.files.writer import FileWriter
+from core.files.writer.image_fetch import fetch_image_bytes
 from core.files.writer.models import WriteOptions
+from core.utils.chunked_async import run_bounded_map
 from tests.core.files.file_writer_artifacts import overwrite_artifact
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.network,
+    pytest.mark.timeout(180, func_only=True),
+    pytest.mark.usefixtures("public_http_image_urls_reachable"),
+]
 
 # Стабильные публичные JPEG по фиксированным id (редирект → финальный URL, follow_redirects).
 IMG_HTTP_JPEG_1 = "https://picsum.photos/id/237/200/300"
@@ -59,18 +70,24 @@ def _count_data_uri_images(html: str) -> int:
     return len(re.findall(r"data:image/[^;]+;base64,", html, flags=re.IGNORECASE))
 
 
-@pytest.fixture(scope="module")
-def public_http_image_urls_reachable() -> None:
-    """Проверка доступности обоих URL до тяжёлых конвертаций."""
-    with httpx2.Client(timeout=90.0, follow_redirects=True) as client:
-        for url in (IMG_HTTP_JPEG_1, IMG_HTTP_JPEG_2):
-            response = client.get(url)
-            response.raise_for_status()
-            body = response.content
-            assert len(body) > 200, f"{url}: слишком короткий ответ"
-            assert _looks_like_image_body(body), (
-                f"{url}: ответ не похож на изображение, начало {body[:24]!r}"
-            )
+@pytest.fixture
+async def public_http_image_urls_reachable(shared_setup: SharedSetup, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Одна проверка источников на прогон. Каждый конвертер загружает изображения сам."""
+    monkeypatch.setattr(get_settings().proxy, "enabled", os.environ["TEST_DEPLOYMENT_PROXY_ENABLED"] == "true")
+
+    async def check(url: str) -> None:
+        body, _ = await fetch_image_bytes(
+            url, max_bytes=_NETWORK_OPTS.max_image_bytes, timeout_seconds=_NETWORK_OPTS.http_timeout_seconds,
+        )
+        assert len(body) > 200, f"{url}: слишком короткий ответ"
+        assert _looks_like_image_body(body), (
+            f"{url}: ответ не похож на изображение, начало {body[:24]!r}"
+        )
+
+    async def probe() -> None:
+        _ = await run_bounded_map((IMG_HTTP_JPEG_1, IMG_HTTP_JPEG_2), check, max_concurrent=2)
+
+    await shared_setup.once(SharedFixture.public_http_image_urls_reachable, probe)
 
 
 @pytest.fixture
@@ -78,21 +95,12 @@ def network_writer() -> FileWriter:
     return FileWriter(options=_NETWORK_OPTS)
 
 
-@pytest.mark.integration
-@pytest.mark.network
-@pytest.mark.timeout(180, func_only=True)
-def test_probe_public_http_image_urls(public_http_image_urls_reachable) -> None:
+def test_probe_public_http_image_urls(public_http_image_urls_reachable: None) -> None:
     """Явный тест: оба URL отдают изображение по HTTP."""
     assert public_http_image_urls_reachable is None
 
 
-@pytest.mark.integration
-@pytest.mark.network
-@pytest.mark.timeout(180, func_only=True)
-def test_html_embeds_both_http_images_as_data_uri(
-    public_http_image_urls_reachable,
-    network_writer: FileWriter,
-) -> None:
+def test_html_embeds_both_http_images_as_data_uri(network_writer: FileWriter) -> None:
     md = (
         "# Отчёт\n\n"
         f"Первое фото:\n\n![]({IMG_HTTP_JPEG_1})\n\n"
@@ -100,7 +108,7 @@ def test_html_embeds_both_http_images_as_data_uri(
         "Конец."
     )
     result = network_writer.build_bytes(md, "report.html", content_mode="markdown")
-    overwrite_artifact("network_report.html", result.data)
+    _ = overwrite_artifact("network_report.html", result.data)
     assert result.content_type.startswith("text/html")
     html = result.data.decode("utf-8")
     assert "Отчёт" in html and "Конец." in html
@@ -108,13 +116,7 @@ def test_html_embeds_both_http_images_as_data_uri(
     assert n >= 2, f"ожидались минимум 2 data:image в HTML, найдено {n}"
 
 
-@pytest.mark.integration
-@pytest.mark.network
-@pytest.mark.timeout(180, func_only=True)
-def test_docx_contains_both_images_in_word_media(
-    public_http_image_urls_reachable,
-    network_writer: FileWriter,
-) -> None:
+def test_docx_contains_both_images_in_word_media(network_writer: FileWriter) -> None:
     md = (
         "Введение\n\n"
         f"![]({IMG_HTTP_JPEG_1})\n\n"
@@ -123,7 +125,7 @@ def test_docx_contains_both_images_in_word_media(
         "Заключение."
     )
     result = network_writer.build_bytes(md, "doc.docx", content_mode="markdown")
-    overwrite_artifact("network_doc.docx", result.data)
+    _ = overwrite_artifact("network_doc.docx", result.data)
     assert "wordprocessingml" in result.content_type
     zf = zipfile.ZipFile(BytesIO(result.data))
     media = [n for n in zf.namelist() if n.startswith("word/media/")]
@@ -132,13 +134,7 @@ def test_docx_contains_both_images_in_word_media(
     assert "Введение" in doc_xml and "Заключение" in doc_xml
 
 
-@pytest.mark.integration
-@pytest.mark.network
-@pytest.mark.timeout(180, func_only=True)
-def test_xlsx_table_text_and_both_http_images(
-    public_http_image_urls_reachable,
-    network_writer: FileWriter,
-) -> None:
+def test_xlsx_table_text_and_both_http_images(network_writer: FileWriter) -> None:
     md = (
         "Заголовок отчёта\n\n"
         "| Колонка | Значение |\n"
@@ -150,7 +146,7 @@ def test_xlsx_table_text_and_both_http_images(
         "Итог: ок."
     )
     result = network_writer.build_bytes(md, "book.xlsx", content_mode="markdown")
-    overwrite_artifact("network_book.xlsx", result.data)
+    _ = overwrite_artifact("network_book.xlsx", result.data)
     assert "spreadsheetml" in result.content_type
     zf = zipfile.ZipFile(BytesIO(result.data))
     media = [n for n in zf.namelist() if n.startswith("xl/media/")]
@@ -168,13 +164,7 @@ def test_xlsx_table_text_and_both_http_images(
     assert "alpha" in flat and "Заголовок отчёта" in flat
 
 
-@pytest.mark.integration
-@pytest.mark.network
-@pytest.mark.timeout(180, func_only=True)
-def test_pdf_larger_with_http_image_than_text_only(
-    public_http_image_urls_reachable,
-    network_writer: FileWriter,
-) -> None:
+def test_pdf_larger_with_http_image_than_text_only(network_writer: FileWriter) -> None:
     plain = network_writer.build_bytes(
         "# Только текст\n\nАбзац один. Абзац два.",
         "plain.pdf",
@@ -185,8 +175,8 @@ def test_pdf_larger_with_http_image_than_text_only(
         "with_img.pdf",
         content_mode="markdown",
     )
-    overwrite_artifact("network_plain.pdf", plain.data)
-    overwrite_artifact("network_with_image.pdf", with_img.data)
+    _ = overwrite_artifact("network_plain.pdf", plain.data)
+    _ = overwrite_artifact("network_with_image.pdf", with_img.data)
     assert plain.data[:5] == b"%PDF-"
     assert with_img.data[:5] == b"%PDF-"
     assert len(with_img.data) > len(plain.data) + 800, (
@@ -194,47 +184,29 @@ def test_pdf_larger_with_http_image_than_text_only(
     )
 
 
-@pytest.mark.integration
-@pytest.mark.network
-@pytest.mark.timeout(180, func_only=True)
-def test_md_file_preserves_markdown_and_both_image_urls(
-    public_http_image_urls_reachable,
-    network_writer: FileWriter,
-) -> None:
+def test_md_file_preserves_markdown_and_both_image_urls(network_writer: FileWriter) -> None:
     """Для .md конвертация не тянет байты по URL — в файле остаются исходные ссылки."""
     md = (
         f"# Заметка\n\n![]({IMG_HTTP_JPEG_1})\n\nещё\n\n![]({IMG_HTTP_JPEG_2})\n"
     )
     result = network_writer.build_bytes(md, "notes.md", content_mode="markdown")
-    overwrite_artifact("network_notes.md", result.data)
+    _ = overwrite_artifact("network_notes.md", result.data)
     text = result.data.decode("utf-8")
     assert IMG_HTTP_JPEG_1 in text and IMG_HTTP_JPEG_2 in text
     assert "![](https://picsum.photos" in text
 
 
-@pytest.mark.integration
-@pytest.mark.network
-@pytest.mark.timeout(180, func_only=True)
-def test_txt_file_preserves_markdown_and_both_image_urls(
-    public_http_image_urls_reachable,
-    network_writer: FileWriter,
-) -> None:
+def test_txt_file_preserves_markdown_and_both_image_urls(network_writer: FileWriter) -> None:
     md = (
         f"Заголовок\n\n![]({IMG_HTTP_JPEG_1})\n\nТекст\n\n![]({IMG_HTTP_JPEG_2})\n"
     )
     result = network_writer.build_bytes(md, "export.txt", content_mode="markdown")
-    overwrite_artifact("network_export.txt", result.data)
+    _ = overwrite_artifact("network_export.txt", result.data)
     text = result.data.decode("utf-8")
     assert IMG_HTTP_JPEG_1 in text and IMG_HTTP_JPEG_2 in text
 
 
-@pytest.mark.integration
-@pytest.mark.network
-@pytest.mark.timeout(180, func_only=True)
-def test_pdf_contains_both_http_images(
-    public_http_image_urls_reachable,
-    network_writer: FileWriter,
-) -> None:
+def test_pdf_contains_both_http_images(network_writer: FileWriter) -> None:
     """PDF с двумя внешними картинками — размер и валидный заголовок."""
     md = (
         f"![]({IMG_HTTP_JPEG_1})\n\n"
@@ -246,7 +218,7 @@ def test_pdf_contains_both_http_images(
         content_mode="markdown",
     )
     two = network_writer.build_bytes(md, "two.pdf", content_mode="markdown")
-    overwrite_artifact("network_one_image.pdf", one.data)
-    overwrite_artifact("network_two_images.pdf", two.data)
+    _ = overwrite_artifact("network_one_image.pdf", one.data)
+    _ = overwrite_artifact("network_two_images.pdf", two.data)
     assert two.data[:5] == b"%PDF-"
     assert len(two.data) > len(one.data) + 400, "две картинки дают больший PDF чем одна"

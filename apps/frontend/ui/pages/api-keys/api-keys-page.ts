@@ -128,6 +128,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             .methods { min-width: 0; align-items: flex-end; }
             .method { display: grid; gap: var(--space-1); min-width: 0; max-width: 18rem; }
             .method small { font-variant-numeric: tabular-nums; }
+            .method [data-recipient] { display: flex; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
             .image-options { flex-basis: 100%; min-width: 0; font-size: var(--text-sm); }
             .image-options summary { color: var(--accent); cursor: pointer; padding-block: var(--space-3); }
             .image-options dl {
@@ -952,11 +953,12 @@ export class FrontendApiKeysPage extends PlatformPage {
         if (minimum) contexts.add(minimum);
         const matches = models.flatMap(({ project, preset, model, provider, label, connection, methods }) => {
             if (this._catalogMode && preset !== this._catalogMode) return [];
-            const available = methods.filter(({ method, context_length }) => {
+            const available = methods.filter(({ method, context_length, publication }) => {
                 if (context_length) contexts.add(context_length);
                 if (minimum && (!context_length || context_length < minimum)) return false;
                 if (this._catalogTask && RouterMethodGroups[method] !== this._catalogTask) return false;
-                return search(project, preset, model, provider, label, method, task(method));
+                return search(project, preset, model, provider, label, method, task(method),
+                    publication?.version ?? '', ...publication?.providers ?? []);
             });
             return available.length ? [{ project, preset, model, provider, label, connection, methods: available }] : [];
         });
@@ -1040,7 +1042,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                                     <span>${project}</span>
                                 </small>
                                 <strong>${model}</strong>
-                                ${preset === 'byok'
+                                ${methods[0]?.publication ? html`<small>${this.t('api_key_modal.provider_choice')}</small>` : preset === 'byok'
                                     ? html`<a href=${connection} title=${provider}>${this.t('router_console.connection')} · ${label}</a>`
                                     : html`<small title=${provider}>${label}</small>`}
                                 <span class="task">${[...new Set(methods.map(({ method }) => task(method)))].join(' · ')}</span>
@@ -1049,7 +1051,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                                 ${methods.map(offer => {
                                     const { method, context_length, offer_id } = offer;
                                     return html`<div class="method">
-                                        ${routerOfferTerms(this, this.platformLocale, offer)}
+                                        ${routerOfferTerms(this, this.platformLocale, offer, preset === 'byok')}
                                         ${context_length ? html`<small data-context=${context_length}>${this.t('router_console.context')} · ${context_length.toLocaleString(this.platformLocale)}</small>` : nothing}
                                         <platform-button variant="secondary" block data-method=${method}
                                             aria-label=${[this.t('router_console.create_' + preset), project, model, task(method), method].join(' · ')}
@@ -1127,6 +1129,12 @@ export class FrontendApiKeysPage extends PlatformPage {
                             <small><span class="receipt-state" data-state=${row.state}>${this.t('router_console.state_' + row.state)}</span>
                                 · ${formatPlatformDateTime(row.created_at, this.platformLocale)}</small>
                             <small>${row.endpoint} · ${this.t('router_console.' + row.billing_mode)}</small>
+                            ${row.model_selection ? html`<small data-model-selection>
+                                ${this.t('router_console.model_selection', {
+                                    version: row.model_selection.version, provider: row.model_selection.provider,
+                                    position: String(row.model_selection.position),
+                                })}
+                            </small>` : nothing}
                             ${Number(row.held_rub) > 0 ? html`<small>${this.t('api_keys_page.held')} · ${this._amount(row.held_rub)}</small>` : nothing}
                             ${row.reconciled ? html`<small class="reconciled">${this.t('router_console.reconciled')}</small>` : nothing}
                             <div class="receipt-id">

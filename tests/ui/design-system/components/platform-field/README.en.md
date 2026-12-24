@@ -27,6 +27,7 @@ The component provides the shared platform interface for field. The implementati
 
 - `default` edits a string with a persistent label.
 - `compact` offers a fixed list of statuses using `config.values`.
+- Add `on-media` to `platform-field` on a dark video call panel. The field and its dropdown keep a dark background and light text in both themes.
 - `dense` displays zero as an integer.
 - `error` shows an invalid email address with a message.
 - `disabled` prevents editing. `view` displays the saved boolean value.

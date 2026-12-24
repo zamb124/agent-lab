@@ -13,6 +13,23 @@ afterEach(() => {
 });
 
 describe('networkle/notes_list push merge', () => {
+    it('preserves search ranking on push and removes notes that lost the selected tag', () => {
+        const note = { entity_id: 'n1', namespace: 'default', tags: ['ideas'], name: 'Research' };
+        const state = {
+            ...notesListResource.slice.initial,
+            filters: { namespace: 'default', q: 'paper', tags: ['ideas'] },
+            items: [note],
+        };
+        const next = notesListResource.reducer(state, testEvent('networkle/note/updated', {
+            note_id: 'n2', action: 'updated', note: { ...note, entity_id: 'n2' },
+        }));
+        expect(next.items).toEqual([note]);
+        const removed = notesListResource.reducer(next, testEvent('networkle/note/updated', {
+            note_id: 'n1', action: 'updated', note: { ...note, tags: ['work'] },
+        }));
+        expect(removed.items).toEqual([]);
+    });
+
     it('merges note snapshot into items on networkle/note/updated', () => {
         const state = {
             ...notesListResource.slice.initial,

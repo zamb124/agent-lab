@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from apps.search.services.company_search_schema import (
-    COMPANY_SEARCH_METADATA_KEY,
-    CompanySearchProviders,
-)
+from apps.search.services.company_search_schema import CompanySearchProviders
 from core.ai.company_settings import decrypt_secret
 from core.models.identity_models import Company
+from core.search.providers import COMPANY_SEARCH_METADATA_KEY
 from core.utils.tokens import get_token_service
 from tests.fixtures.clients import asgi_client
 

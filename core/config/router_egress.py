@@ -1,0 +1,92 @@
+"""One network policy for Router admission and visibility of the free catalog."""
+
+from typing import ClassVar, Literal, Self
+
+from pydantic import ConfigDict, Field, PrivateAttr, StrictBool, model_validator
+
+from core.ai.providers.specs import (
+    BALANCE_ENDPOINTS,
+    HUGGINGFACE_HUB_MODELS_URL,
+    LLM_PROVIDER_DEFAULT_BASE_URLS,
+    LLM_PROVIDER_DEFAULT_MODELS_URLS,
+    validate_provider_ref,
+)
+from core.models.base import StrictBaseModel
+from core.utils.http_origin import normalized_http_origin, trusted_router_url
+
+type ProviderEgress = Literal["direct", "proxy", "direct_then_proxy", "proxy_then_direct", "blocked"]
+ROUTES: tuple[ProviderEgress, ...] = ("direct", "proxy", "direct_then_proxy", "proxy_then_direct", "blocked")
+
+_PROVIDER_ORIGINS = {
+    normalized_http_origin(url): provider
+    for urls in (BALANCE_ENDPOINTS, LLM_PROVIDER_DEFAULT_BASE_URLS, LLM_PROVIDER_DEFAULT_MODELS_URLS,
+                 {"huggingface": HUGGINGFACE_HUB_MODELS_URL})
+    for provider, url in urls.items()
+}
+
+
+class RouterEgressPolicy(StrictBaseModel):
+    """Network rules are independent of grants and credentials supplied by the deployment."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
+
+    allow_http_connect: StrictBool = False
+    providers: dict[str, ProviderEgress] = Field(default_factory=dict)
+    flexible_providers: list[str] = Field(default_factory=list)
+    proxy_origins: list[str] = Field(default_factory=list)
+    _proxy_origins: set[str] = PrivateAttr(default_factory=set)
+
+    def mode_for(self, provider: str) -> ProviderEgress:
+        return self.providers.get(provider, "blocked")
+
+    def choices(self, provider: str) -> tuple[ProviderEgress, ...]:
+        """Only deployment-approved destinations allow choosing both transports."""
+        mode = self.mode_for(provider)
+        if mode == "blocked":
+            return ("blocked",)
+        if provider in self.flexible_providers or mode in ("direct_then_proxy", "proxy_then_direct"):
+            return ROUTES
+        return mode, "blocked"
+
+    def scoped(self, overrides: dict[str, ProviderEgress]) -> Self:
+        if not overrides:
+            return self
+        modes = self.providers.copy()
+        flexible = set(self.flexible_providers)
+        for provider, requested in overrides.items():
+            modes[provider] = requested if requested in self.choices(provider) else "blocked"
+            if requested in ("direct", "proxy", "blocked"):
+                flexible.discard(provider)
+        return self.model_copy(update={"providers": modes, "flexible_providers": sorted(flexible)})
+
+    def egress_for(
+        self, provider: str, endpoint: str, grant: Literal["direct", "proxy"] = "direct",
+    ) -> ProviderEgress:
+        """A deployment restriction applies to every caller, including discovery and Free."""
+        policy = self.mode_for(provider)
+        if policy == "blocked":
+            return "blocked"
+        origin = normalized_http_origin(endpoint)
+        owner = _PROVIDER_ORIGINS.get(origin)
+        if owner is not None and owner != provider:
+            return "blocked"
+        if grant == "proxy" or origin in self._proxy_origins:
+            return "blocked" if policy == "direct" else "proxy"
+        return policy
+
+    @model_validator(mode="after")
+    def validate_policy(self) -> Self:
+        for provider in self.providers:
+            if validate_provider_ref(provider, allowed_platform=tuple(LLM_PROVIDER_DEFAULT_BASE_URLS)) != provider:
+                raise ValueError("Expected a canonical Router provider")
+        if (len(set(self.flexible_providers)) != len(self.flexible_providers)
+                or any(key not in self.providers for key in self.flexible_providers)):
+            raise ValueError("Flexible Router providers must be unique configured destinations")
+        self._proxy_origins = set()
+        for origin in self.proxy_origins:
+            if not trusted_router_url(origin) or origin != normalized_http_origin(origin):
+                raise ValueError("Expected canonical Router origin including port")
+            if origin in self._proxy_origins:
+                raise ValueError("Duplicate Router proxy origin")
+            self._proxy_origins.add(origin)
+        return self

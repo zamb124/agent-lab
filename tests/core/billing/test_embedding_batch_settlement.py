@@ -8,11 +8,12 @@ from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
 from core.ai.runtime import create_embedding_client_from_ai_model
 from core.context import reset_context, set_context
+from core.errors.boundary import PlatformUnavailableError
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.tracing import attributes as attr
 from core.tracing.models import Span
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_object, require_json_array
 from tests.fixtures.billing import make_test_billing_service
 from tests.fixtures.emulators import EmulatorServer
 
@@ -26,8 +27,12 @@ async def test_partial_batch_only_settles_confirmed_inputs(
 
     @app.post("/embeddings")
     async def embeddings(request: Request) -> JsonObject:
-        payload = await request.json()
-        requests.append(payload["input"])
+        items = require_json_array(parse_json_object(await request.body())["input"])
+        batch: list[str] = []
+        for item in items:
+            assert isinstance(item, str)
+            batch.append(item)
+        requests.append(batch)
         if len(requests) > 1:
             return {"data": []}
         return {"data": [{"index": i, "embedding": [1, 2]} for i in range(len(requests[0]))]}
@@ -52,8 +57,11 @@ async def test_partial_batch_only_settles_confirmed_inputs(
                 ),
                 billing_service=make_test_billing_service(balance_enforcement_enabled=True),
             )
-            with pytest.raises(ValueError, match="invalid response"):
+            with pytest.raises(PlatformUnavailableError) as rejected:
                 _ = await client.generate_embeddings(texts)
+            assert rejected.value.error_code == "embedding_invalid_response"
+            assert rejected.value.error_params == {"model": "test"}
+            assert isinstance(rejected.value.__cause__, ValueError)
     finally:
         reset_context(token)
     assert requests == [texts[:batch_size], texts[batch_size:-1]]

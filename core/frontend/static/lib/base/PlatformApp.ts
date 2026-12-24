@@ -269,7 +269,7 @@ export class PlatformApp extends PlatformElement {
             .sidebar {
                 height: var(--app-vh, 100vh);
                 flex-shrink: 0;
-                background: var(--bg-secondary);
+                background: var(--workspace-bg);
             }
             .sidebar[slot="side"] {
                 --service-sidebar-width: 100%;

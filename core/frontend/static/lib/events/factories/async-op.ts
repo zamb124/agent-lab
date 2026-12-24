@@ -458,10 +458,18 @@ async function _runEffect(event: PlatformEvent, ctx: EffectCtx, opts: _OpCtx): P
     let result;
     try {
         if (opts.transport === 'ws' && !opts.request) {
+            // Presentation flags belong to this operation, never to the WS command contract.
+            let body = payload;
+            if (isPlainRecord(payload) && ('suppressSuccessToast' in payload || 'suppressErrorToast' in payload)) {
+                const fields = { ...payload };
+                delete fields.suppressSuccessToast;
+                delete fields.suppressErrorToast;
+                body = fields;
+            }
             result = await transportRequest({
                 transport: 'ws',
                 commandType: opts.wsCommandType,
-                payload,
+                payload: body,
                 wsTimeoutMs: opts.wsTimeoutMs,
                 causationEventId: event.id,
                 expectedSucceeded: opts.wsExpectedSucceeded,

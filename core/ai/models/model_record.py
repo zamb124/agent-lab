@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime
-from itertools import batched
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
+from oxyde import atomic
 from pydantic import BaseModel, Field, model_validator
 
 from core.ai.llm_config import LLMCallConfig
@@ -20,6 +19,7 @@ from core.ai.models.contracts import (
 from core.ai.providers import AICapability
 from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import Instant, utcnow
 
 _BLOCKED_STATUSES: tuple[AIAvailabilityStatus, ...] = ("disabled", "unavailable")
 
@@ -34,12 +34,16 @@ class CatalogEntry(BaseModel):
     provider: str
     model_id: str
     capabilities: tuple[AICapability, ...]
+    supports_tools: bool = False
+    input_modalities: tuple[str, ...] = ()
     context_length: int | None = None
     storage_dimension: int | None = None
     native_dimension: int | None = None
     mrl_output_dimension: int | None = None
     metadata_status: AIModelMetadataStatus = "discovered"
     is_free: bool | None = None
+    free_policy: str | None = None
+    last_seen_at: Instant | None = None
 
     payload: JsonObject = Field(default_factory=dict, exclude=True)
 
@@ -122,13 +126,16 @@ class AIModelRecord(PlatformModel):
 
     @classmethod
     async def catalog_entries_by_id_unordered(
-        cls, ids: set[str], *, image_parameters: bool = False,
+        cls, ids: set[str], *, include_payload: bool = False,
     ) -> dict[str, CatalogEntry]:
         """Project only routing metadata for the requested deployment entries."""
         if not ids:
             return {}
-        fields = ["provider", "model_id", "capabilities", "availability_status", "is_free", "context_length"]
-        if image_parameters:
+        fields = [
+            "provider", "model_id", "capabilities", "availability_status", "is_free", "free_policy",
+            "context_length", "last_seen_at", "supports_tools", "input_modalities",
+        ]
+        if include_payload:
             fields.append("payload")
         rows = await cls.objects.filter(ai_model_id__in=list(ids)).values(*fields).all()
         return {f"{entry.provider}:{entry.model_id}": entry for entry in map(CatalogEntry.model_validate, rows)}
@@ -174,16 +181,37 @@ class AIModelRecord(PlatformModel):
         return [row for row in rows if capability in row.capabilities]
 
     @classmethod
-    async def withdraw_missing(cls, provider: str, current_ids: set[str]) -> None:
-        """Invalidate cached pins while preserving independent score and health decisions."""
-        missing = [
-            row.model_id for row in await cls.catalog_entries_asc([provider])
-            if row.model_id not in current_ids and row.capabilities
-        ]
-        if missing:
-            _ = await cls.objects.filter(provider=provider, model_id__in=missing).update(
-                capabilities=[], is_free=False, free_reason=None,
-            )
+    async def quarantine_charged_model(cls, provider: str, model_id: str) -> None:
+        """Keep a verified charge blocked across refreshes until operator review."""
+        _ = await cls.objects.filter(provider=provider, model_id=model_id).update(
+            free_policy="charge_review",
+        )
+
+    @classmethod
+    async def publish_catalog(cls, provider: str, records: list[Self], *, authoritative: bool) -> int:
+        """Publish a validated provider response in one transaction, including withdrawals."""
+        if not records and not authoritative:
+            raise RuntimeError(f"provider {provider} did not return models")
+        if any(row.provider != provider for row in records):
+            raise ValueError("Catalog contains another provider")
+        ids = {row.model_id for row in records}
+        if len(ids) != len(records):
+            raise ValueError("Duplicate model ID in provider catalog")
+        async with atomic(using="shared"):
+            if authoritative:
+                missing = [
+                    row.model_id for row in await cls.catalog_entries_asc([provider])
+                    if row.model_id not in ids and row.capabilities
+                ]
+                if missing:
+                    _ = await cls.objects.filter(provider=provider, model_id__in=missing).update(
+                        capabilities=[], is_free=False, free_reason=None,
+                    )
+            if not records:
+                return 0
+            count = await cls.sync_catalog(records)
+            _ = await cls.objects.filter(provider=provider, model_id__in=list(ids)).update(last_seen_at=utcnow())
+            return count
 
     @classmethod
     async def sync_catalog(cls, records: list[Self]) -> int:
@@ -204,24 +232,26 @@ class AIModelRecord(PlatformModel):
                 row = row.model_copy(update={"availability_status": previous.availability_status})
             incoming[key] = row
 
-        # Providers already sync concurrently. Bound writes per provider and keep
-        # PlatformModel.set's insert race handling for overlapping syncs.
-        changes = (row for key, row in incoming.items() if row != stored.get(key))
-        for batch in batched(changes, 4):
-            async with asyncio.TaskGroup() as group:
-                for row in batch:
-                    existing = stored.get(row.ai_model_id)
-                    if existing is None:
-                        _ = group.create_task(cls.set(row))
-                        continue
-                    # Don't overwrite an independent status or score update
-                    # committed between the projection and this metadata write.
-                    fields = set(cls.model_fields) - {"ai_model_id", "provider", "model_id"}
-                    if existing.availability_status == row.availability_status:
-                        fields.discard("availability_status")
-                    if existing.artificial_analysis == row.artificial_analysis:
-                        fields.discard("artificial_analysis")
-                    _ = group.create_task(row.save(update_fields=fields))
+        # A transaction uses one connection. Batch inserts and only update changed metadata.
+        # Oxyde omits null columns on insert, so a batch must share a column set.
+        additions: dict[frozenset[str], list[Self]] = {}
+        for key, row in incoming.items():
+            existing = stored.get(key)
+            if existing is None:
+                columns = frozenset(row.model_dump(exclude_none=True))
+                additions.setdefault(columns, []).append(row)
+                continue
+            row = row.model_copy(update={"last_seen_at": existing.last_seen_at, "free_policy": existing.free_policy})
+            if row == existing:
+                continue
+            fields = set(cls.model_fields) - {"ai_model_id", "provider", "model_id", "last_seen_at", "free_policy"}
+            if existing.availability_status == row.availability_status:
+                fields.discard("availability_status")
+            if existing.artificial_analysis == row.artificial_analysis:
+                fields.discard("artificial_analysis")
+            _ = await row.save(update_fields=fields)
+        for batch in additions.values():
+            _ = await cls.objects.bulk_create(batch, batch_size=100)
         return len(incoming)
 
     @classmethod

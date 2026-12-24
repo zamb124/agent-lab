@@ -62,6 +62,12 @@ async def check_project_receipt(
     assert history.status_code == 200
     entry, = RouterProjectActivity.model_validate_json(history.content).items
     assert entry.request_id == request_id and entry.model_id == target.model_id and entry.state == "settled"
+    if target.binding is not None:
+        assert entry.model_selection
+        assert entry.model_selection.version == target.binding.version
+        assert entry.model_selection.provider == target.provider and entry.model_selection.position == 2
+    else:
+        assert entry.model_selection is None
     own = target.cost_origin == "company"
     assert entry.billing_mode == ("byok" if own else "managed")
     # Emulator reports 100 input (including cache) + 5 output. Count each token once.

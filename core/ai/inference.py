@@ -19,6 +19,7 @@ from core.files.audio_probe import probe_audio_duration_ms_from_bytes
 from core.http import ProxyStrategy, get_httpx_client
 from core.imports import lazy_module
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.request_scope import CompanyScope
 from core.types import JsonObject
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ async def wait_for_router() -> None:
                     response = await client.get(url)
                     if response.status_code == 200:
                         return
-                    if response.status_code != 503:
+                    if response.status_code not in (502, 503, 504):
                         _ = response.raise_for_status()
                     last_error = None
                 except httpx2.TransportError as exc:
@@ -80,7 +81,7 @@ async def invoke(
     method: Method, payload: JsonObject, *, timeout: float, audio: bytes | None = None,
     purpose: Purpose = "execute", provider: str = PROVIDER_INFERENCE, byok: bool = False,
     file_name: str = "audio", content_type: str = "application/octet-stream",
-    target_generation: str | None = None,
+    target_generation: str | None = None, balance_scope: CompanyScope | None = None,
 ) -> httpx2.Response:
     model = payload.get("model")
     if not isinstance(model, str) or not model.strip():
@@ -117,7 +118,7 @@ async def invoke(
             units = 1
         else:
             raise ValueError("Missing operation input")
-    intent = _intent(method, model, purpose, content_type, body, target_generation, units, provider, byok)
+    intent = _intent(method, model, purpose, content_type, body, target_generation, units, provider, byok, balance_scope)
     headers = {"Content-Type": content_type, "Authorization": f"Bearer {issue_execution_token(intent)}"}
     async with get_httpx_client(timeout=timeout, strategy=ProxyStrategy.DIRECT_ONLY) as client:
         return await client.post(url, content=body, headers=headers)
@@ -125,8 +126,12 @@ async def invoke(
 
 def _intent(method: Method, model: str, purpose: Purpose,
             content_type: str, body: bytes, target_generation: str | None = None, units: int | None = None,
-            provider: str = PROVIDER_INFERENCE, byok: bool = False) -> Intent:
-    if purpose in ("execute", "cache"):
+            provider: str = PROVIDER_INFERENCE, byok: bool = False, balance_scope: CompanyScope | None = None) -> Intent:
+    if balance_scope is not None:
+        if not byok or method != "balance" or purpose != "balance":
+            raise ValueError("Expected BYOK balance operation")
+        company, principal = balance_scope.company_id, balance_scope.user_id
+    elif purpose in ("execute", "cache"):
         context = get_context()
         if context is None or context.active_company is None or not context.user.user_id:
             raise ValueError("Missing inference principal")

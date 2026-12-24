@@ -11,6 +11,33 @@ import pytest
 from core.types import parse_json_object, require_json_array, require_json_object
 
 
+@pytest.mark.parametrize("change", ["create", "replace", "delete", "rewrite"])
+async def test_stack_config_must_stay_consistent(tmp_path: Path, change: str) -> None:
+    from scripts.testing.run import guard_config
+
+    path = tmp_path / "conf.local.json"
+    original = '{"field":"never-print-this"}'
+    if change != "create":
+        _ = path.write_text(original)
+
+    async def run() -> None:
+        if change == "delete":
+            path.unlink()
+        else:
+            _ = path.write_text(original if change == "rewrite" else "{}")
+        if change != "rewrite":
+            await asyncio.Event().wait()
+
+    async with asyncio.TaskGroup() as jobs:
+        job = jobs.create_task(run())
+        reason = await asyncio.wait_for(guard_config(job, [path]), timeout=5)
+    if change == "rewrite":
+        assert reason is None and not job.cancelled()
+    else:
+        assert job.cancelled()
+        assert reason and path.name in reason and "never-print-this" not in reason
+
+
 def test_stack_port_overrides() -> None:
     _ = subprocess.run(
         [

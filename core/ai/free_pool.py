@@ -6,12 +6,19 @@ import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
+from hashlib import sha256
 from typing import Literal
 
+from pydantic import BaseModel
+
+from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
+from core.ai.free_quota import FreeQuotaExceeded, free_quota_wait
+from core.ai.llm_config import router_connection_id
 from core.ai.models import AIModelRecord, ArtificialAnalysisIndices, LLMModelScore
-from core.ai.models.model_record import model_is_blocked
+from core.ai.models.model_record import CatalogEntry, model_is_blocked
 from core.ai.providers import (
     ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
     FREE_POOL_CAPABILITIES,
@@ -23,6 +30,8 @@ from core.ai.providers import (
     linnex_llms_model_ref,
     provider_display_name,
 )
+from core.ai.providers.specs import PROVIDER_OPENROUTER
+from core.ai.router_network import has_permitted_proxy, network_policy
 from core.ai.scoring import (
     PlatformModelScoreOverlay,
     attach_artificial_analysis,
@@ -33,10 +42,18 @@ from core.ai.scoring import (
 from core.clients.redis_client import RedisClient
 from core.config.base import BaseSettings
 from core.config.llm_openai_compat import (
+    llm_provider_block,
+    resolve_provider_api_keys,
+    resolve_provider_openai_v1_base_url,
+)
+from core.config.llm_openai_compat import (
     provider_is_configured_for_free_pool as llm_provider_is_configured_for_free_pool,
 )
-from core.config.models import LLMConfig
+from core.config.models import LLMConfig, PlatformFreePoolConfig, ProxyConfig
+from core.config.router_egress import ProviderEgress
+from core.context import get_context
 from core.logging import get_logger
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.types import (
     JsonArray,
     JsonObject,
@@ -45,7 +62,7 @@ from core.types import (
     require_json_array,
     require_json_object,
 )
-from core.utils.time import utcnow_iso
+from core.utils.time import utcnow, utcnow_iso
 
 logger = get_logger(__name__)
 
@@ -134,8 +151,88 @@ def _catalog_record_map(
     }
 
 
-def provider_is_configured_for_free_pool(settings: BaseSettings, provider: str) -> bool:
-    return llm_provider_is_configured_for_free_pool(settings.llm, provider)
+type FreeRoute = ProviderEgress | Literal["not_configured", "no_proxy"]
+
+
+type SpendStatus = Literal["unconfirmed", "expired", "changed", "quota_missing", "confirmed"]
+
+
+def free_connection_revision(llm: LLMConfig, provider: str) -> str:
+    """Bind the attestation to both origins and the complete set of Router connections."""
+    block = llm_provider_block(llm, provider)
+    if block is None:
+        raise ValueError("Missing Free provider")
+    identity = [
+        provider, resolve_provider_openai_v1_base_url(llm, provider),
+        block.model_dump(include={"models_url"}).get("models_url"),
+        sorted(router_connection_id(provider, key) for key in resolve_provider_api_keys(llm, provider)),
+    ]
+    return sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
+
+
+def _spend_status(llm: LLMConfig, provider: str) -> SpendStatus:
+    pool = llm.platform_free_pool
+    approval = pool.zero_spend.get(provider)
+    if approval is None or not llm_provider_is_configured_for_free_pool(llm, provider):
+        return "unconfirmed"
+    if approval.valid_until <= utcnow():
+        return "expired"
+    if approval.revision != free_connection_revision(llm, provider):
+        return "changed"
+    if provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS and provider not in pool.quotas:
+        return "quota_missing"
+    return "confirmed"
+
+
+class FreeProviderDiagnostics(BaseModel):
+    spend: SpendStatus
+    route: FreeRoute
+    eligible: int
+    charge_review: int
+    expired: int
+    privacy_blocked: int
+    quota_wait_seconds: int
+
+
+async def _pool_network(proxy: ProxyConfig, company_id: str = SYSTEM_COMPANY_ID) -> ProxyConfig:
+    policy = await network_policy(proxy.router, company_id)
+    return proxy.model_copy(update={"router": policy})
+
+
+def _pool_route(llm: LLMConfig, proxy: ProxyConfig, provider: str) -> FreeRoute:
+    if not llm_provider_is_configured_for_free_pool(llm, provider):
+        return "not_configured"
+    endpoint = resolve_provider_openai_v1_base_url(llm, provider)
+    mode = proxy.router.egress_for(provider, endpoint)
+    if mode in ("proxy", "direct_then_proxy", "proxy_then_direct"):
+        if not has_permitted_proxy(proxy, proxy.router, secure_destination=endpoint.startswith("https:")):
+            return "direct" if mode == "direct_then_proxy" else "no_proxy"
+    return mode
+
+
+def eligible_for_free_pool(llm: LLMConfig, proxy: ProxyConfig, provider: str) -> bool:
+    return (
+        _pool_route(llm, proxy, provider) in ("direct", "direct_then_proxy", "proxy_then_direct", "proxy")
+        and _spend_status(llm, provider) == "confirmed"
+    )
+
+
+def _permits_data_use(pool: PlatformFreePoolConfig, payload: JsonObject) -> bool:
+    limit = pool.max_retention_days
+    if pool.allow_training and limit is None:
+        return True
+    metadata = payload.get("provider_metadata")
+    if not isinstance(metadata, dict):
+        return False
+    if not pool.allow_training and metadata.get("data_used_for_training") is not False:
+        return False
+    if limit is None:
+        return True
+    retained = metadata.get("data_retention")
+    days = metadata.get("data_retention_days")
+    if retained is False:
+        return days is None or (type(days) is int and days == 0)
+    return retained is True and type(days) is int and 0 < days <= limit
 
 
 def compute_platform_free_record_scores(
@@ -244,6 +341,23 @@ def _pool_reason(provider: str) -> str | None:
     return "account_free_tier" if provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS else "verified_zero_price"
 
 
+def _price_expired(record: AIModelRecord | CatalogEntry, now: datetime, pool: PlatformFreePoolConfig) -> bool:
+    if record.provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS:
+        return False
+    return record.last_seen_at is None or not 0 <= (now - record.last_seen_at).total_seconds() < pool.cache_ttl_seconds
+
+
+def _current_price(
+    record: AIModelRecord | CatalogEntry, *, now: datetime, pool: PlatformFreePoolConfig,
+) -> bool:
+    if record.free_policy == "charge_review" or (record.provider == "requesty" and record.model_id.startswith("policy/")):
+        return False
+    # A quota does not turn an explicitly priced or conflicting tariff into a free one.
+    if record.provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS:
+        return record.is_free is not False
+    return record.is_free is True and not _price_expired(record, now, pool)
+
+
 def _free_reason_for_catalog_record(
     record: AIModelRecord,
     *,
@@ -252,8 +366,12 @@ def _free_reason_for_catalog_record(
     reason = _pool_reason(record.provider)
     if reason is None or model_is_blocked(record.availability_status) or not _text_chat_record(record):
         return None
+    if not _permits_data_use(settings.llm.platform_free_pool, record.payload):
+        return None
     if reason == "account_free_tier":
-        return reason if provider_is_configured_for_free_pool(settings, record.provider) else None
+        if record.is_free is False or not llm_provider_is_configured_for_free_pool(settings.llm, record.provider):
+            return None
+        return reason
     if record.is_free is True and record.free_reason in (None, "zero_price_catalog", reason):
         return reason
     return None
@@ -278,15 +396,22 @@ def platform_free_records_from_model_records(
 async def fetch_artificial_analysis_indices(
     settings: BaseSettings,
 ) -> dict[str, ArtificialAnalysisIndices]:
+    if (await _pool_network(settings.proxy)).router.mode_for(PROVIDER_OPENROUTER) == "blocked":
+        return {}
     registry = create_model_catalog_adapter_registry(settings)
-    if not registry.has("openrouter"):
+    if not registry.has(PROVIDER_OPENROUTER):
         raise ValueError('openrouter adapter is missing from the registry')
-    adapter = registry.get("openrouter")
+    adapter = registry.get(PROVIDER_OPENROUTER)
     if not adapter.is_configured():
         return {}
     if not isinstance(adapter, OpenRouterModelCatalogAdapter):
         raise TypeError("openrouter registry entry must be OpenRouterModelCatalogAdapter")
-    return await adapter.list_artificial_analysis()
+    try:
+        return await adapter.list_artificial_analysis()
+    except (AIProviderAdapterError, TimeoutError, ValueError) as error:
+        # Ratings are optional. A failed benchmark never validates a tariff or clears stored scores.
+        logger.warning("platform_free_models.benchmarks_unavailable", error_type=type(error).__name__)
+        return {}
 
 
 async def persist_catalog_artificial_analysis(
@@ -310,19 +435,25 @@ async def fetch_platform_free_pool(
     overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay] | None = None,
     artificial_analysis: Mapping[str, ArtificialAnalysisIndices] | None = None,
     persist_artificial_analysis: bool = False,
+    include_inactive_catalog: bool = False,
 ) -> FreePoolSnapshot:
     """Build the pool and its catalog from the same reads, even during a refresh."""
     catalog: dict[tuple[str, str], AIModelRecord] = {}
     pool_config = settings.llm.platform_free_pool
     all_records: list[PlatformFreeModelRecord] = []
+    proxy = await _pool_network(settings.proxy)
     for provider_slug in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
-        if not provider_is_configured_for_free_pool(settings, provider_slug):
-            logger.info("platform_free_models.provider_unconfigured", provider=provider_slug)
+        active = eligible_for_free_pool(settings.llm, proxy, provider_slug)
+        if not active and not include_inactive_catalog:
+            logger.info("platform_free_models.provider_excluded", provider=provider_slug)
             continue
         catalog_records = await AIModelRecord.list_unordered_by_provider_and_capability(
             provider_slug,
             AICapability.LLM_CHAT,
         )
+        if not active:
+            catalog.update(_catalog_record_map(catalog_records))
+            continue
         if artificial_analysis:
             enriched = attach_artificial_analysis(catalog_records, artificial_analysis)
             if persist_artificial_analysis:
@@ -332,8 +463,10 @@ async def fetch_platform_free_pool(
                 ])
             catalog_records = enriched
         catalog.update(_catalog_record_map(catalog_records))
+        # Stale leaders must not crowd fresh models out of the per-provider limit.
+        now = utcnow()
         provider_records = platform_free_records_from_model_records(
-            catalog_records,
+            (row for row in catalog_records if _current_price(row, now=now, pool=pool_config)),
             settings=settings,
         )
         provider_records = compute_platform_free_record_scores(
@@ -521,6 +654,10 @@ def _cache_result_payload(
     }
 
 
+class _SnapshotChanged(RuntimeError):
+    """Конкурент уже опубликовал более свежий снимок."""
+
+
 class PlatformFreeModelsCache:
     """Кэш кандидатов free-pool платформы в Redis процесса."""
 
@@ -528,13 +665,57 @@ class PlatformFreeModelsCache:
         self._redis: RedisClient = redis_client
         self._settings: BaseSettings = settings
 
-    async def read_records(self, llm: LLMConfig) -> list[PlatformFreeModelRecord]:
+    async def reserve_quota(
+        self, llm: LLMConfig, provider: str, company_id: str, project_id: str, operation_id: str,
+    ) -> None:
+        quota = llm.platform_free_pool.quotas.get(provider)
+        if quota is not None:
+            wait = await free_quota_wait(
+                self._redis, provider, quota, project=(company_id, project_id), operation_id=operation_id,
+            )
+            if wait:
+                raise FreeQuotaExceeded(wait)
+
+    async def diagnostics(self, snapshot: FreePoolSnapshot) -> dict[str, FreeProviderDiagnostics]:
+        """System-only summary of the actual selection. No network probes or credentials."""
+        llm = self._settings.llm
+        pool = llm.platform_free_pool
+        now = utcnow()
+        result: dict[str, FreeProviderDiagnostics] = {}
+        proxy = await _pool_network(self._settings.proxy)
+        for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
+            route = _pool_route(llm, proxy, provider)
+            quota = pool.quotas.get(provider)
+            wait = await free_quota_wait(self._redis, provider, quota) if quota and route != "not_configured" else 0
+            records = [row for (name, _), row in snapshot.catalog.items() if name == provider]
+            result[provider] = FreeProviderDiagnostics(
+                route=route, quota_wait_seconds=wait, spend=_spend_status(llm, provider),
+                eligible=sum(row.provider == provider for row in snapshot.records) if pool.enabled else 0,
+                charge_review=sum(row.free_policy == "charge_review" for row in records),
+                expired=sum(
+                    row.is_free is True and row.free_policy != "charge_review" and _price_expired(row, now, pool)
+                    for row in records
+                ),
+                privacy_blocked=sum(
+                    _current_price(row, now=now, pool=pool) and not _permits_data_use(pool, row.payload)
+                    for row in records
+                ),
+            )
+        return result
+
+    async def read_records(
+        self, llm: LLMConfig, *, proxy: ProxyConfig | None = None,
+    ) -> list[PlatformFreeModelRecord]:
         """Apply the consuming process's current policy even to an older Redis snapshot."""
         if not llm.platform_free_pool.enabled:
             return []
+        if proxy is None:
+            context = get_context()
+            company_id = context.active_company.company_id if context and context.active_company else SYSTEM_COMPANY_ID
+            proxy = await _pool_network(self._settings.proxy, company_id)
         active = {
             provider for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
-            if llm_provider_is_configured_for_free_pool(llm, provider)
+            if eligible_for_free_pool(llm, proxy, provider)
         }
         if not active:
             return []
@@ -545,43 +726,54 @@ class PlatformFreeModelsCache:
         ]
         # A policy change must take effect before the next snapshot refresh,
         # including when a caller pins a specific free model.
-        catalog = await AIModelRecord.catalog_entries_by_id_unordered({
-            linnex_llms_model_ref(record.provider, record.id) for record in candidates
-        })
+        pool = llm.platform_free_pool
+        catalog = await AIModelRecord.catalog_entries_by_id_unordered(
+            {linnex_llms_model_ref(record.provider, record.id) for record in candidates},
+            include_payload=not pool.allow_training or pool.max_retention_days is not None,
+        )
         allowed: list[PlatformFreeModelRecord] = []
+        now = utcnow()
         for candidate in candidates:
             entry = catalog.get(linnex_llms_model_ref(candidate.provider, candidate.id))
-            if entry is not None and (
-                not entry.usable_for(AICapability.LLM_CHAT)
-                or (candidate.free_reason == "verified_zero_price" and entry.is_free is not True)
-            ):
+            if entry is None or not entry.usable_for(AICapability.LLM_CHAT):
+                continue
+            if not _permits_data_use(pool, entry.payload):
+                continue
+            if not _current_price(entry, now=now, pool=pool):
                 continue
             allowed.append(candidate)
         return sort_platform_free_records(allowed, max_candidates=0)
 
+    async def available_records(self, llm: LLMConfig) -> list[PlatformFreeModelRecord]:
+        """Skip exhausted accounts during selection. Router reserves atomically at admission."""
+        records = await self.read_records(llm)
+        exhausted: set[str] = set()
+        for provider in {row.provider for row in records}:
+            quota = llm.platform_free_pool.quotas.get(provider)
+            if quota and await free_quota_wait(self._redis, provider, quota):
+                exhausted.add(provider)
+        return [row for row in records if row.provider not in exhausted]
+
     async def read_linnex_llms_model_options(self) -> list[JsonObject]:
-        return linnex_llms_model_options_from_records(await self.read_records(self._settings.llm))
+        return linnex_llms_model_options_from_records(await self.available_records(self._settings.llm))
 
     async def scored_catalog(
         self, overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay],
     ) -> FreePoolSnapshot:
-        return await fetch_platform_free_pool(self._settings, overlays=overlays)
+        return await fetch_platform_free_pool(self._settings, overlays=overlays, include_inactive_catalog=True)
 
-    async def _write(self, records: Sequence[PlatformFreeModelRecord]) -> None:
-        if not records:
-            raise RuntimeError(
-                'platform free-models: empty records — Redis cache is not overwritten'
-            )
-        redis_ok = await self._redis.set(
-            PLATFORM_FREE_MODELS_CACHE_KEY,
-            serialize_platform_free_models(records),
+    async def _write(self, records: Sequence[PlatformFreeModelRecord], *, expected: str | None) -> None:
+        # Empty is an authoritative withdrawal. Exceptions during assembly never reach publication.
+        published = await self._redis.compare_and_set(
+            PLATFORM_FREE_MODELS_CACHE_KEY, expected, serialize_platform_free_models(records),
             ttl=self._settings.llm.platform_free_pool.cache_ttl_seconds,
         )
-        if not redis_ok:
-            raise RuntimeError('failed to write platform free-models cache to Redis')
+        if not published:
+            raise _SnapshotChanged("Free model snapshot changed during publication")
 
     async def refresh(self) -> JsonObject:
         settings = self._settings
+        expected = await self._redis.get(PLATFORM_FREE_MODELS_CACHE_KEY)
         overlays = platform_model_score_overlays(
             await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
         )
@@ -594,7 +786,7 @@ class PlatformFreeModelsCache:
         )
         overlay_count = len(overlays)
         records = snapshot.records
-        await self._write(records)
+        await self._write(records, expected=expected)
         logger.info(
             "platform_free_models.cache_refreshed",
             count=len(records),
@@ -609,19 +801,26 @@ class PlatformFreeModelsCache:
         *,
         overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay] | None = None,
     ) -> JsonObject:
-        resolved_overlays = (
-            overlays
-            if overlays is not None
-            else platform_model_score_overlays(
-                await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
+        # A concurrent editor can win the publication race. Discard the old
+        # calculation and reload BOTH the snapshot version and the SQL overlays.
+        retries = 2
+        while True:
+            expected = await self._redis.get(PLATFORM_FREE_MODELS_CACHE_KEY)
+            resolved_overlays = (
+                overlays if overlays is not None else platform_model_score_overlays(
+                    await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
+                )
             )
-        )
-        snapshot = await fetch_platform_free_pool(
-            self._settings,
-            overlays=resolved_overlays,
-        )
-        records = snapshot.records
-        await self._write(records)
+            snapshot = await fetch_platform_free_pool(self._settings, overlays=resolved_overlays)
+            records = snapshot.records
+            try:
+                await self._write(records, expected=expected)
+            except _SnapshotChanged:
+                if overlays is not None or retries == 0:
+                    raise
+                retries -= 1
+            else:
+                break
         logger.info(
             "platform_free_models.cache_rescored",
             count=len(records),
@@ -637,6 +836,9 @@ __all__ = [
     "PlatformFreeModelRecord",
     "PlatformFreeModelsCache",
     "FreePoolSnapshot",
+    "FreeProviderDiagnostics",
+    "free_connection_revision",
+    "eligible_for_free_pool",
     "compute_platform_free_record_scores",
     "fetch_artificial_analysis_indices",
     "fetch_platform_free_pool",

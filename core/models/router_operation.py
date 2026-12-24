@@ -1,14 +1,18 @@
 """One durable admission and its settlement in the shared Billing transaction."""
 
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import ClassVar, Literal, Self
 from uuid import UUID
 
 from oxyde import Field as DbField
-from oxyde import Index, execute_raw
+from oxyde import Index, atomic, execute_raw
 
+from core.models.identity_models.company import Company
 from core.models.platform_model import PlatformModel, instant_field, numeric_field
+from core.models.router_project_limit import RouterProjectLimit
 from core.types import JsonObject, SqlParameterValue, require_json_object
 from core.utils.time import utcnow
 
@@ -30,6 +34,7 @@ class RouterOperation(PlatformModel):
     scope_digest: str = DbField(db_unique=True)
     endpoint: str = DbField()
     model_id: str = DbField()
+    model_selection: JsonObject | None = DbField(default=None, db_type="JSONB")
     cost_origin: str = DbField()
     network_path: JsonObject | None = DbField(default=None, db_type="JSONB")
     state: str = DbField(default="admitted")
@@ -51,6 +56,17 @@ class RouterOperation(PlatformModel):
             Index(["parent_id"], where="parent_id IS NOT NULL"),
             Index(["company_id", "state"], where="held_rub > 0"),
         ]
+
+    @classmethod
+    @asynccontextmanager
+    async def lock_admission(
+        cls, company_id: str, lock_principal: Callable[[], Awaitable[None]] | None,
+    ) -> AsyncGenerator[Company]:
+        """One transaction, always principal before company. Roll back both on any failure."""
+        async with atomic(using="shared"):
+            if lock_principal is not None:
+                await lock_principal()
+            yield await Company.for_billing(company_id)
 
     async def insert_admission(self) -> None:
         _ = await type(self).objects.create(instance=self)
@@ -86,25 +102,38 @@ class RouterOperation(PlatformModel):
 
     @classmethod
     async def held_for_company(cls, company_id: str) -> Decimal:
-        held, _ = await cls.admission_snapshot(company_id, None)
+        held, _, _ = await cls.admission_snapshot(company_id, None, project_id=None, managed=True)
         return held
 
     @classmethod
-    async def admission_snapshot(cls, company_id: str, scope: str | None) -> tuple[Decimal, Self | None]:
-        """Read outstanding holds and a possible replay together, after acquiring the company lock."""
+    async def admission_snapshot(
+        cls, company_id: str, scope: str | None, *, project_id: str | None, managed: bool,
+    ) -> tuple[Decimal, Self | None, RouterProjectLimit | None]:
+        """One indexed read after the company lock. BYOK never scans financial holds."""
         rows = await execute_raw(
-            "SELECT COALESCE(SUM(held_rub),0)::text AS held, "
-            + "(SELECT row_to_json(r)::text FROM router_operations r "
-            + "WHERE r.company_id=$1 AND r.scope_digest=$2::text) AS prior "
-            + "FROM router_operations WHERE company_id=$1 AND held_rub > 0",
-            [company_id, scope],
+            """
+            SELECT CASE WHEN $4::boolean THEN
+                (SELECT COALESCE(SUM(held_rub), 0)::text FROM router_operations
+                 WHERE company_id=$1 AND held_rub > 0) ELSE '0' END AS held,
+                (SELECT row_to_json(r)::text FROM router_operations r
+                 WHERE r.company_id=$1 AND r.scope_digest=$2::text) AS prior,
+                (SELECT (to_jsonb(p) || jsonb_build_object(
+                    'managed_daily_limit_rub', p.managed_daily_limit_rub::text))::text
+                 FROM router_project_limits p WHERE p.company_id=$1 AND p.project_id=$3::text) AS policy
+            """,
+            [company_id, scope, project_id, managed],
             using="shared",
         )
         row = require_json_object(rows[0], "router admission")
-        held, prior = row["held"], row["prior"]
-        if not isinstance(held, str) or (prior is not None and not isinstance(prior, str)):
+        held, prior, policy = row["held"], row["prior"], row["policy"]
+        if (not isinstance(held, str) or (prior is not None and not isinstance(prior, str))
+                or (policy is not None and not isinstance(policy, str))):
             raise TypeError("Invalid Router admission snapshot")
-        return Decimal(held), cls.model_validate_json(prior) if prior is not None else None
+        return (
+            Decimal(held),
+            cls.model_validate_json(prior) if prior is not None else None,
+            RouterProjectLimit.model_validate_json(policy) if policy is not None else None,
+        )
 
     @classmethod
     async def daily_totals(

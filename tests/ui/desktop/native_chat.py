@@ -3,11 +3,14 @@
 import asyncio
 from pathlib import Path
 
+import pytest
 from playwright.async_api import Page
 
 from core.types import JsonObject
 from tests.ui.desktop.harness import CoreDriver, browser_login_approver
 from tests.ui.desktop.native import NativeApp, start_native_app
+
+CHAT_CLIENTS = (pytest.param("web", marks=pytest.mark.web_only), "desktop")
 
 FIND = """
     function find(root, selector) {

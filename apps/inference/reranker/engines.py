@@ -7,6 +7,7 @@ from typing import Literal, Protocol, final
 import torch
 from transformers import AutoTokenizer, Qwen3Config, Qwen3ForCausalLM
 
+from apps.inference.artifacts import model_snapshot
 from apps.inference.catalog import ModelCatalog
 from apps.inference.openai_server_contracts import (
     placeholder_rerank_scores,
@@ -128,7 +129,7 @@ class _Tokenizer(Protocol):
 
 class _TokenizerLoader(Protocol):
     def from_pretrained(
-        self, source: str, *, revision: str, padding_side: str, trust_remote_code: bool,
+        self, source: str, *, local_files_only: bool, padding_side: str, trust_remote_code: bool,
     ) -> _Tokenizer: ...
 
 
@@ -146,7 +147,8 @@ class _Classifier(Protocol):
 
 class _ClassifierLoader(Protocol):
     def from_pretrained(
-        self, source: str, *, revision: str, dtype: torch.dtype, device_map: str, use_safetensors: bool,
+        self, source: str, *, local_files_only: bool, dtype: torch.dtype, device_map: str,
+        use_safetensors: bool, use_kernels: bool,
     ) -> _Classifier: ...
 
 
@@ -155,8 +157,9 @@ class QwenReranker:
     """Qwen3 relevance token posterior with bounded batches and one output position."""
 
     def __init__(self, source: str, revision: str, device: str, cfg: InferenceInfraConfig) -> None:
+        directory = model_snapshot(source, revision, offline=True)
         self.tokenizer = typed_view(AutoTokenizer, type, _TokenizerLoader).from_pretrained(
-            source, revision=revision, padding_side="left", trust_remote_code=False,
+            directory, local_files_only=True, padding_side="left", trust_remote_code=False,
         )
         dtype = torch.float32
         if device.startswith("cuda"):
@@ -165,7 +168,7 @@ class QwenReranker:
             elif cfg.use_fp16:
                 dtype = torch.float16
         self.model = typed_view(Qwen3ForCausalLM, type, _ClassifierLoader).from_pretrained(
-            source, revision=revision, dtype=dtype, device_map=device, use_safetensors=True,
+            directory, local_files_only=True, dtype=dtype, device_map=device, use_safetensors=True, use_kernels=False,
         ).eval()
         if self.model.config.model_type != "qwen3":
             raise ValueError("Expected a Qwen3 reranker")

@@ -1,12 +1,13 @@
 """BotHub families describe groups. Only a leaf declares its own modalities and limits."""
 
+import asyncio
 from typing import override
 
 from core.ai.adapters.openai_compatible import OpenAICompatibleModelCatalogAdapter
 from core.ai.models import AIModelRecord
 from core.ai.platform_config import AiPlatformConfig
-from core.ai.providers import AICapability
-from core.types import JsonObject, JsonValue, require_json_object
+from core.ai.providers import LLM_PROVIDER_DEFAULT_MODELS_URLS, AICapability
+from core.types import JsonObject, JsonValue, require_json_array, require_json_object
 
 
 def _disabled(item: JsonObject) -> bool:
@@ -20,6 +21,33 @@ def _disabled(item: JsonObject) -> bool:
 class BotHubModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
     def __init__(self, settings: AiPlatformConfig) -> None:
         super().__init__("bothub", settings)
+
+    @override
+    async def _discover_records(self) -> list[AIModelRecord]:
+        cfg = self._configured_llm_provider()
+        if cfg is None or cfg.models_url != LLM_PROVIDER_DEFAULT_MODELS_URLS[self.provider]:
+            return await super()._discover_records()
+        records, tariff = await asyncio.gather(
+            super()._discover_records(),
+            self._fetch_provider_catalog_payload(section="pricing", response_label="bothub.pricing"),
+        )
+        self._apply_chat_tariff(records, tariff)
+        return records
+
+    @staticmethod
+    def _apply_chat_tariff(records: list[AIModelRecord], payload: JsonValue) -> None:
+        """Only an exact match in the account tariff can authorize a chat variant."""
+        tariff = require_json_object(payload, "bothub.pricing")
+        offers = require_json_array(tariff.get("data"), "bothub.pricing.data")
+        free_ids = {
+            model_id for offer in offers
+            if (row := require_json_object(offer, "bothub.offer")).get("free_chat") is True
+            and isinstance(model_id := row.get("id"), str)
+        }
+        for record in records:
+            if AICapability.LLM_CHAT in record.capabilities:
+                record.is_free = record.model_id in free_ids and record.is_free is not False
+                record.free_reason = "zero_price_catalog" if record.is_free else None
 
     @override
     def _extract_provider_model_records(self, payload: JsonValue) -> list[AIModelRecord]:

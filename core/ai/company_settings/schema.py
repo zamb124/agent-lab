@@ -21,7 +21,11 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from core.ai.llm_config import LLMCallConfig, router_connection_id, validate_fallback_model_configs
+from core.ai.llm_config import (
+    LLMCallConfig,
+    router_connection_id,
+    validate_fallback_model_configs,
+)
 from core.ai.providers import (
     LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
@@ -31,7 +35,9 @@ from core.ai.providers import (
     split_linnex_llms_model_ref,
     validate_platform_provider_for_capability,
 )
+from core.ai.providers.specs import CUSTOM_PROVIDER_REF_PREFIX, validate_provider_ref
 from core.clients.speech_provider_catalog import validate_synthesis_output
+from core.config.router_egress import ProviderEgress
 from core.llm_context.models import LLMContextPatch
 from core.models.billing_models import BillingCostOrigin
 from core.models.identity_models.contracts import AI_PROVIDERS_METADATA_KEY as METADATA_KEY
@@ -43,7 +49,6 @@ CUSTOM_PROVIDER_SLUG = "custom_openai_compatible"
 PLATFORM_LLM_PROVIDERS: tuple[str, ...] = PLATFORM_LLM_PROVIDER_ORDER
 """Дублирование запрещено: меняйте только ``PLATFORM_LLM_PROVIDER_ORDER``."""
 
-CUSTOM_PROVIDER_REF_PREFIX = "custom:"
 
 _CAPABILITY_VALUES = tuple(c.value for c in AICapability)
 CapabilityLiteral = Literal[
@@ -72,27 +77,8 @@ def _custom_ref_id(value: str) -> str:
     return value[len(CUSTOM_PROVIDER_REF_PREFIX) :].strip()
 
 
-def validate_provider_ref(
-    value: str,
-    *,
-    allow_custom: bool = True,
-    allowed_platform: tuple[str, ...] = PLATFORM_LLM_PROVIDERS,
-) -> str:
-    v = value.strip()
-    if not v:
-        raise ValueError('provider cannot be empty')
-    if _is_custom_ref(v):
-        if not allow_custom:
-            raise ValueError(f"custom provider is not allowed for this capability: {v!r}")
-        slug = v[len(CUSTOM_PROVIDER_REF_PREFIX) :]
-        if not slug or not all(c.isalnum() or c in ("-", "_") for c in slug) or len(slug) > 32:
-            raise ValueError(f"custom provider id is invalid: {slug!r} (a-z 0-9 _ -, length 1..32)")
-        return v
-    if v not in allowed_platform:
-        raise ValueError(
-            f"provider {v!r} is not in whitelist {sorted(allowed_platform)} and is not custom:<id>"
-        )
-    return v
+def task_connection_id(task: AICapability, provider: str, encrypted: str) -> str:
+    return router_connection_id(f"{task.value}/{provider}", encrypted)
 
 
 class CompanyLLMOverride(BaseModel):
@@ -126,7 +112,7 @@ class CompanyLLMOverride(BaseModel):
         """A company key belongs to one configured task, even when models coincide."""
         if not self.api_key_encrypted:
             return None
-        return router_connection_id(f"{task.value}/{self.provider}", self.api_key_encrypted)
+        return task_connection_id(task, self.provider, self.api_key_encrypted)
 
     @field_validator("provider")
     @classmethod
@@ -178,18 +164,10 @@ class CompanyLLMOverride(BaseModel):
                     "provider=linnex_llm supports model='free' or "
                     + "provider-prefixed free-pool model '<provider>:<model_id>'"
                 )
-        self.fallback_models = validate_fallback_model_configs(self.fallback_models)
+        _ = validate_fallback_model_configs(self.fallback_models, primary=(self.provider, self.model))
         for idx, fallback in enumerate(self.fallback_models or []):
             if fallback.provider is None:
                 raise ValueError(f"fallback_models[{idx}].provider is required")
-            if fallback.provider == LINNEX_LLM_PROVIDER and (
-                fallback.model != LINNEX_LLM_FREE_MODEL
-                and split_linnex_llms_model_ref(fallback.model) is None
-            ):
-                raise ValueError(
-                    f"fallback_models[{idx}]: provider=linnex_llm supports "
-                    + "model='free' or a provider-prefixed free-pool model '<provider>:<model_id>'"
-                )
             _ = validate_provider_ref(fallback.provider, allow_custom=True)
             secret_fields = {
                 "connection_id": fallback.connection_id,
@@ -419,6 +397,10 @@ class CompanyCustomOpenAICompatibleProvider(BaseModel):
             raise ValueError('rerank_path must start with /')
         return s
 
+    @property
+    def connection_id(self) -> str:
+        return router_connection_id(f"{CUSTOM_PROVIDER_REF_PREFIX}{self.id}", self.api_key_encrypted)
+
     def validate_connection(self) -> None:
         """Проверки нового подключения и правок без блокировки чтения метаданных компании."""
         if not self.capabilities or not set(self.capabilities).issubset(self.supported_capabilities):
@@ -445,6 +427,7 @@ class CompanyAIProviders(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
+    egress: dict[str, ProviderEgress] | None = None
     custom_providers: list[CompanyCustomOpenAICompatibleProvider] = Field(default_factory=list)
 
     llm_chat: CompanyLLMOverride | None = None

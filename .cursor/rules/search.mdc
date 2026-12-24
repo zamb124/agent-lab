@@ -49,6 +49,8 @@ alwaysApply: false
 - Клик SERP: `frontend/public_search_serp_click` → `POST /frontend/api/public/search/serp/click` → `POST /search/api/v1/search/serp/click` (`SerpClickEvent`).
 - Quality loop: `conf/search_eval/runet_golden.json` + `scripts/tools/eval_search_quality.py` (NDCG@10, MRR@10, Recall@50) до и после изменения ранжирования. Оценка берёт результаты `serp/refine` и догружает до 50 позиций по обновлённому ключу через `serp/more`. Каждый критерий домена и пути даёт баллы один раз.
 
+- Счета поиска опрашивает Search Worker. В системном расписании используй только платформенные настройки. По запросу администратора другой компании проверяй только её подключения с credential_source=company на стандартных адресах. Остатки тарифа, кредиты и валюты показываются раздельно. Общий снимок → ai_models.mdc § Балансы провайдеров. [без гейта]
+
 ## Запреты
 
 1. Импорт моделей search и crawl, crawl API и доступ к `platform_search` из flows.

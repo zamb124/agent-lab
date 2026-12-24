@@ -11,12 +11,11 @@ import pytest
 from playwright.async_api import Page, expect
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
-from tests.ui.desktop.native_chat import FIND, open_native_chat, send_native_message
+from tests.ui.desktop.native_chat import CHAT_CLIENTS, FIND, open_native_chat, send_native_message
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
 )
 from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX
@@ -71,16 +70,16 @@ async def native_assignment(
 
 
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker", "office_service", "native_window_slot")
-@pytest.mark.parametrize("client", ["web", "desktop"])
+@pytest.mark.parametrize("client", CHAT_CLIENTS)
 async def test_meeting_actions(
     flows_ui: AppUI, worktracker_ui: AppUI, ui_page_system: Page, ui_page_system_member: Page,
-    ui_user_system_member: UiTestUser, unique_id: str, auth_token_system: str, tmp_path: Path,
+    ui_user_system_member: UiTestUser, install_flow_bundle: InstallFlowBundle, tmp_path: Path,
     client: str, frontend_ui: AppUI, unused_tcp_port: int,
 ) -> None:
     page = ui_page_system
     user = ui_user_system_member.user_id
     assert user
-    flow_id = flows_doc_flow_id("meeting", unique_id)
+    flow_id = await install_flow_bundle("meeting_actions", "meeting")
     meeting = "https://example.org/meeting/" + flow_id
     quote = "Ира пришлёт смету в пятницу."
     notes = f"2026-12-14 {meeting}\n{quote}\nИра проверит договор завтра.\nКогда запуск?"
@@ -92,11 +91,6 @@ async def test_meeting_actions(
         items = require_json_array(parse_json_object(await response.body())["items"])
         return [require_json_object(item) for item in items if isinstance(item, dict) and meeting in str(item["description"])]
 
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "meeting_actions", "name": flow_id},
-    )
-    assert installed.ok, installed.status
     try:
         if client == "desktop":
             assert await inbox() == []
@@ -152,4 +146,3 @@ async def test_meeting_actions(
     finally:
         if client == "web":
             _ = await page.screenshot(path=tmp_path / "meeting-result.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

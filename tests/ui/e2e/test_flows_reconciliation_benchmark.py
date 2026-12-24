@@ -11,10 +11,9 @@ from playwright.async_api import Page, expect
 
 from tests.ui.desktop.native_chat import FIND, open_native_chat
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
 )
 from tests.ui.harness import AppUI
@@ -66,16 +65,11 @@ async def repeat_benchmark(page: Page, origin: str, flow_id: str, tmp_path: Path
 
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker", "office_service", "native_window_slot")
 async def test_reconciliation_benchmark(
-    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page, unique_id: str,
-    auth_token_system: str, tmp_path: Path, unused_tcp_port: int,
+    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page,
+    install_flow_bundle: InstallFlowBundle, tmp_path: Path, unused_tcp_port: int,
 ) -> None:
     page = ui_page_system
-    flow_id = flows_doc_flow_id("measure", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "reconciliation_benchmark", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("reconciliation_benchmark", "measure")
 
     async def check_series(fid: str) -> str:
         result = await page.request.get(f"{flows_ui.origin}/flows/api/v1/files/download/{fid}")
@@ -111,4 +105,3 @@ async def test_reconciliation_benchmark(
         assert await check_series(second) == digest
     finally:
         _ = await page.screenshot(path=tmp_path / "benchmark-web.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

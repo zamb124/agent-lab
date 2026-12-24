@@ -41,6 +41,7 @@ configure_test_process()
 pytest_plugins = [
     "tests.hang_guard",
     "tests.fixtures.shared_setup",
+    "tests.fixtures.flow_catalog",
     "tests.scheduling",
     "tests.fixtures.services",
     "tests.fixtures.workers",
@@ -224,6 +225,21 @@ def pytest_configure(config: pytest.Config) -> None:
         TEST_DATABASE_ENV.update(overlay)
         os.environ.update(overlay)
 
+        # Check the in-process frontend before xdist caches a broken session
+        # fixture on every worker. The external service has its own overrides.
+        from pydantic import ValidationError
+
+        from apps.frontend.config import get_frontend_settings
+
+        try:
+            _ = get_frontend_settings()
+        except ValidationError as error:
+            fields = ", ".join(
+                f"{'.'.join(map(str, issue['loc']))} ({issue['type']})"
+                for issue in error.errors(include_input=False, include_context=False, include_url=False)
+            )
+            raise pytest.UsageError(f"FrontendSettings: {fields}") from None
+
     # create_service_app фиксирует настройки DI при импорте. Замена глобального
     # settings после этого не меняет уже созданное приложение Flows.
     import apps.flows.main  # noqa: F401
@@ -400,8 +416,7 @@ def platform_test_scope(request: pytest.FixtureRequest) -> Generator[str, None, 
     платформенным рельсам: X-Test-Scope в HTTP/WS, label ``test_scope`` в
     TaskIQ (см. core/test_scope.py).
     """
-    from core.logging import bind_log_context, unbind_log_context
-    from core.test_scope import LOG_TEST_SCOPE
+    from tests.fixtures.scope import bind_attempt
 
     if request.node.get_closest_marker("live_file_worker"):
         scope = os.environ["TEST_FILES_SCOPE"]
@@ -409,9 +424,8 @@ def platform_test_scope(request: pytest.FixtureRequest) -> Generator[str, None, 
         scope = os.environ["TEST_LIVE_SCOPE"]
     else:
         scope = f"test_{uuid.uuid4().hex[:12]}"
-    bind_log_context(**{LOG_TEST_SCOPE: scope})
-    yield scope
-    unbind_log_context(LOG_TEST_SCOPE)
+    with bind_attempt(scope):
+        yield scope
 
 
 @pytest.fixture(autouse=True)
@@ -453,29 +467,14 @@ def _inject_test_scope_header(
 
     import httpx2
 
-    from core.test_scope import TEST_SCOPE_HEADER
+    from tests.fixtures.scope import scoped_request
 
     monkeypatch = request.getfixturevalue("monkeypatch")
     if not isinstance(monkeypatch, pytest.MonkeyPatch):
         raise TypeError("monkeypatch fixture must be pytest.MonkeyPatch")
 
-    original_async_build_request = httpx2.AsyncClient.build_request
-    original_sync_build_request = httpx2.Client.build_request
-
-    def async_build_request_with_scope(self, *args: Any, **kwargs: Any) -> httpx2.Request:
-        http_request = original_async_build_request(self, *args, **kwargs)
-        if TEST_SCOPE_HEADER not in http_request.headers:
-            http_request.headers[TEST_SCOPE_HEADER] = platform_test_scope
-        return http_request
-
-    def sync_build_request_with_scope(self, *args: Any, **kwargs: Any) -> httpx2.Request:
-        http_request = original_sync_build_request(self, *args, **kwargs)
-        if TEST_SCOPE_HEADER not in http_request.headers:
-            http_request.headers[TEST_SCOPE_HEADER] = platform_test_scope
-        return http_request
-
-    monkeypatch.setattr(httpx2.AsyncClient, "build_request", async_build_request_with_scope)
-    monkeypatch.setattr(httpx2.Client, "build_request", sync_build_request_with_scope)
+    monkeypatch.setattr(httpx2.AsyncClient, "build_request", scoped_request(httpx2.AsyncClient.build_request))
+    monkeypatch.setattr(httpx2.Client, "build_request", scoped_request(httpx2.Client.build_request))
 
 
 @pytest.fixture

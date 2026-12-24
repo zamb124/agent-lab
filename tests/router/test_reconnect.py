@@ -17,11 +17,13 @@ from starlette.responses import Response
 from starlette.types import Message, Receive, Scope, Send
 
 from apps.frontend.di import FrontendDi
+from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
 from core.ai.router_access import AdmissionTiming, RouterApplicationAccess
 from core.ai.router_control import RouterCall, RouterControl
-from core.ai.router_routes import ProviderEgress, RouterTarget
+from core.ai.router_routes import RouterTarget
 from core.billing.router import RouterReceipt
 from core.config.models import ProxyConfig
+from core.config.router_egress import ProviderEgress
 from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import NoRouterProxy, RouterEgress
 from core.models.billing_resource_price import BillingResourcePrice
@@ -45,7 +47,7 @@ from tests.router.media import WAV
 
 async def setup_proxy(
     client: AsyncClient, auth: dict[str, str], di: FrontendDi, control: RouterControl, mode: str, proxies: list[str],
-    *, daily_limit: str = "1", provider_policy: ProviderEgress | None = None,
+    *, endpoint: str = "http://127.0.0.1:1/v1", daily_limit: str = "1", provider_policy: ProviderEgress | None = None,
 ) -> tuple[RouterApplicationAccess, str]:
     managed = mode == "managed"
     grant = policy("byok" if mode == "audio" else mode)
@@ -58,7 +60,7 @@ async def setup_proxy(
         company_id=record.company_id, project_id="support", user_id=record.created_by, model_id="test/chat",
         methods=["audio/transcriptions"] if mode == "audio" else ["chat/completions"],
         revision="rev-1", provider="openai" if managed else "custom:lab", provider_model="upstream",
-        endpoint="http://127.0.0.1:1/v1", egress="direct" if provider_policy else "proxy",
+        endpoint=endpoint, egress="direct" if provider_policy else "proxy",
         maximum_token_rub=Decimal(1) if managed else None,
     )
     if managed:
@@ -67,8 +69,7 @@ async def setup_proxy(
     else:
         await attach_chat_provider(client, auth, target, capability="voice_stt" if mode == "audio" else "llm_chat")
     access = application_access(target, di, control)
-    if provider_policy:
-        access.deployment.provider_egress = {target.provider: provider_policy}
+    control.egress.policy.providers[target.provider] = provider_policy or "proxy"
     access.proxy = ProxyConfig(enabled=True, proxies=proxies)
     return access, secret
 
@@ -100,6 +101,86 @@ class ProxyPeer:
             await writer.wait_closed()
 
 
+@pytest.mark.parametrize("mode", ["managed", "byok"])
+async def test_admin_changes_network_order_without_changing_key(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    application_url: str, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+    refused_proxy: str, mode: str,
+) -> None:
+    origin = ProxyPeer(status=200)
+    async with await asyncio.start_server(origin.serve, "127.0.0.1", 0) as server:
+        endpoint = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1"
+        access, secret = await setup_proxy(
+            frontend_client, auth_headers, frontend_di, control, mode, [refused_proxy],
+            endpoint=endpoint, provider_policy="direct_then_proxy", daily_limit="3",
+        )
+        monkeypatch.setattr(frontend_di.router_http, "access", access)
+        settings = "/frontend/api/settings/ai-providers/network"
+        provider = "openai" if mode == "managed" else "custom:lab"
+
+        async def change(expected: str | None, route: str | None, status: int = 200) -> JsonObject:
+            response = await frontend_client.put(settings, headers=auth_headers, json={
+                "provider": provider, "mode": route, "expected": expected,
+            })
+            assert response.status_code == status, response.text
+            return parse_json_object(response.content)
+
+        body = {"model": "test/chat", "messages": [{"role": "user", "content": "ok"}]}
+        async with AsyncClient(base_url=application_url, headers={"authorization": f"Bearer {secret}"},
+                               trust_env=False, timeout=20) as client:
+            assert (await change(None, "proxy_then_direct"))["active"] == "proxy_then_direct"
+            _ = await change(None, "direct", 400)
+            response = await client.post("chat/completions", json=body)
+            assert response.status_code == 200, response.text
+            row = await RouterOperation.get(response.headers["x-request-id"])
+            assert row and row.state == "settled" and row.network_path and row.receipt
+            assert row.network_path["failed_proxy"] and row.network_path["proxy"] is None
+            assert row.receipt["proxy_attempt"] == "replacement" and len(origin.requests) == 1
+            _ = await change("proxy_then_direct", "blocked")
+            assert (await client.get("models")).json()["data"] == []
+            assert (await client.post("chat/completions", json=body)).status_code == 403
+            assert len(origin.requests) == 1
+            assert (await change("blocked", None))["active"] == "direct_then_proxy"
+            assert (await client.get("models")).json()["data"]
+            control.egress.policy.providers[provider] = "proxy"
+            _ = await change(None, "direct", 400)
+            _ = await change(None, "proxy_then_direct", 400)
+            denied = await client.post("chat/completions", json=body)
+            assert denied.status_code == 503, denied.text
+            assert len(origin.requests) == 1
+
+
+async def test_network_admin_scope(
+    frontend_client: AsyncClient, auth_headers_system_user2: dict[str, str], auth_headers: dict[str, str],
+    auth_headers_system: dict[str, str],
+) -> None:
+    settings = "/frontend/api/settings/ai-providers"
+    for headers, system in ((auth_headers, False), (auth_headers_system, True)):
+        snapshot = await frontend_client.get(settings, headers=headers)
+        assert snapshot.status_code == 200
+        network = require_json_object(parse_json_object(snapshot.content)["network"])
+        assert network["system"] is system and isinstance(network["proxy_configured"], bool)
+        rows = network["providers"]
+        assert isinstance(rows, list)
+        names: set[str] = set()
+        for row in rows:
+            entry = require_json_object(row)
+            assert set(entry) == {"provider", "label", "inherited", "override", "active", "choices"}
+            name = entry["provider"]
+            assert isinstance(name, str) and name not in names
+            names.add(name)
+        assert set(LLM_PROVIDER_DEFAULT_BASE_URLS) <= names
+    url = f"{settings}/network"
+    body = {"provider": "openai", "expected": None, "mode": "blocked"}
+    assert (await frontend_client.put(url, headers=auth_headers_system_user2, json=body)).status_code == 403
+    for extra in ({"company_id": "system"}, {"mode": "automatic"}, {"expected": "proxy_first"}):
+        response = await frontend_client.put(url, headers=auth_headers, json={**body, **extra})
+        assert response.status_code == 422
+    for provider in ("custom:missing", "unknown", "OpenAI"):
+        response = await frontend_client.put(url, headers=auth_headers, json={**body, "provider": provider})
+        assert response.status_code == 400
+
+
 async def test_provider_restrictions_apply_to_catalog_and_send(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     application_url: str, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
@@ -116,12 +197,12 @@ async def test_provider_restrictions_apply_to_catalog_and_send(
         async with AsyncClient(base_url=application_url, trust_env=False, headers=headers, timeout=20) as client:
             assert (await client.get("models")).json()["data"] == []
             assert (await client.post("chat/completions", json=body)).status_code == 403
-            access.deployment.provider_egress = {"custom:lab": "proxy"}
+            control.egress.policy.providers["custom:lab"] = "proxy"
             access.proxy.enabled = False
             assert (await client.get("models")).json()["data"] == []
             assert (await client.post("chat/completions", json=body)).status_code == 403
             access.proxy.enabled = True
-            access.deployment.provider_egress = {"custom:lab": "direct"}
+            control.egress.policy.providers["custom:lab"] = "direct"
             assert (await client.get("models")).json()["data"]
             assert (await client.post("chat/completions", json=body)).status_code == 503
         assert not peer.requests
@@ -130,6 +211,7 @@ async def test_provider_restrictions_apply_to_catalog_and_send(
 @pytest.mark.parametrize(("mode", "status", "provider_policy"), [
     ("managed", 200, None), ("byok", 200, None), ("audio", 200, None),
     ("managed", 429, None), ("managed", 502, None),
+    ("managed", 429, "proxy_then_direct"), ("managed", 502, "proxy_then_direct"),
     ("managed", 200, "direct_then_proxy"), ("byok", 200, "direct_then_proxy"),
     ("audio", 200, "direct_then_proxy"), ("managed", 200, "proxy"),
 ])
@@ -200,7 +282,8 @@ async def test_replacement_authority(
 
     def node() -> RouterApplicationAccess:
         replica = RouterControl(
-            control.billing, RouterEgress(network, ProxyPool(), control.egress.preference), max_rate_age=control.max_rate_age,
+            control.billing, RouterEgress(network, ProxyPool(), control.egress.preference, policy=control.egress.policy),
+            max_rate_age=control.max_rate_age,
         )
         return RouterApplicationAccess(access.authz, replica, access.deployment, access.llm, access.proxy.model_copy(deep=True))
 

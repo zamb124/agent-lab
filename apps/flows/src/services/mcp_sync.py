@@ -18,6 +18,7 @@ from core.context import require_active_company
 from core.integrations.mcp import mcp_tool_reference_id
 from core.logging import get_logger
 from core.types import JsonObject
+from core.utils.chunked_async import run_bounded_map
 from core.utils.time import utcnow
 from core.variables import VarResolver
 from core.variables.service import VariablesService
@@ -110,38 +111,35 @@ async def ensure_default_mcp_servers_for_company() -> list[MCPServerConfig]:
     return servers
 
 
-async def sync_auto_mcp_servers_for_company(
+async def sync_mcp_servers(
     *,
     variables_service: VariablesService,
     flow_access_service: FlowAccessService,
+    servers: list[MCPServerConfig] | None = None,
 ) -> dict[str, int]:
-    """
-    Синхронизирует tools для всех активных MCP серверов компании.
-    """
-    servers = [
-        server
-        for server in await MCPServerConfig.list(limit=1000)
-        if server.is_active
-    ]
-    synced = 0
-    tools_total = 0
-    failed = 0
-    for srv in servers:
+    """Refresh active servers once. An empty selection never means the entire company."""
+    if servers is None:
+        servers = await MCPServerConfig.for_sync()
+    active = {server.server_id: server for server in servers if server.is_active}
+
+    async def sync(server: MCPServerConfig) -> int | None:
         try:
             tool_ids, _ = await sync_mcp_server_tools(
                 variables_service=variables_service,
                 flow_access_service=flow_access_service,
-                server_config=srv,
+                server_config=server,
             )
         except Exception as exc:
-            failed += 1
             logger.warning(
-                "flows.mcp.server.auto.sync.skipped",
-                server_id=srv.server_id,
-                error=exc,
-                exc_info=True,
+                "flows.mcp.server.auto.sync.skipped", server_id=server.server_id, error=exc, exc_info=True,
             )
-            continue
-        synced += 1
-        tools_total += len(tool_ids)
-    return {"servers": synced, "tools": tools_total, "failed": failed}
+            return None
+        return len(tool_ids)
+
+    counts = await run_bounded_map(list(active.values()), sync, max_concurrent=4)
+    failed = counts.count(None)
+    return {
+        "servers": len(counts) - failed,
+        "tools": sum(count for count in counts if count is not None),
+        "failed": failed,
+    }

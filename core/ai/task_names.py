@@ -12,4 +12,13 @@ TASK_REFRESH_PLATFORM_FREE_MODELS = declare_task(
     "refresh_platform_free_models_task", queue="idle", scheduled=True
 )
 
-__all__ = ["TASK_REFRESH_PLATFORM_FREE_MODELS", "TASK_SYNC_LLM_MODELS"]
+TASK_REFRESH_AI_BALANCES = declare_task("refresh_ai_balances", queue="idle", scheduled=True)
+
+TASK_REFRESH_COMPANY_AI_BALANCES = declare_task("refresh_company_ai_balances", queue="idle")
+
+__all__ = [
+    "TASK_REFRESH_AI_BALANCES",
+    "TASK_REFRESH_COMPANY_AI_BALANCES",
+    "TASK_REFRESH_PLATFORM_FREE_MODELS",
+    "TASK_SYNC_LLM_MODELS",
+]

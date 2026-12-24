@@ -19,6 +19,7 @@ from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from typing import ClassVar, Literal, NotRequired, TypedDict
 
+from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -1342,17 +1343,20 @@ class EntityService:
             entity.description = merged_desc
 
         units = write_units(entity.description or entity.name)
-        async with MemoryMonth.write(destination, units=units):
+        async with MemoryMonth.write(destination, units=units) as month_id:
             entity = await NetworkleEntity.create(entity)
-        await index_networkle_entity(self._rag, entity, replace=False)
-        logger.info("networkle.entity.created", entity_id=entity.entity_id, entity_type=entity.full_type)
         try:
+            await index_networkle_entity(self._rag, entity, replace=False)
             await self._entity_access.sync_entity_created(entity)
-        except Exception:
-            removed = await NetworkleEntity.delete_returning(entity.entity_id)
+        except (Exception, asyncio.CancelledError):
+            async with atomic(using="networkle"):
+                removed = await NetworkleEntity.delete_returning(entity.entity_id)
+                if removed is not None and month_id is not None:
+                    await MemoryMonth.refund_write(entity.company_id, month_id, units)
             if removed is not None:
                 _ = await self._rag.delete_document(entity_namespace(removed), removed.entity_id)
             raise
+        logger.info("networkle.entity.created", entity_id=entity.entity_id, entity_type=entity.full_type)
 
         if entity.entity_type == "task":
             create_seed_fields: dict[str, object] = {}

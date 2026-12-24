@@ -4,7 +4,8 @@
     "route_denied": "Route unavailable. Ask an administrator to check model access for this document or workflow.",
     "budget": "Check the company balance, open holds and project limit.",
     "unknown": "The outcome is unknown. Check the operation history before retrying.",
-    "rate_limited": "Rate limit reached for {model}. Try again later or select auto.",
+    "selection_unavailable": "No matching model is available. Check the request requirements or try again later.",
+    "rate_limited": "Rate limit reached for {model}. Try again later.",
     "upstream": "The model is temporarily unavailable. Try again or choose a different model.",
     "empty": "The model returned no text or tool calls. Check the output token limit or choose another model.",
     "invalid_tools": "The model returned an invalid tool call. Check the function schema and whether the model supports tools."

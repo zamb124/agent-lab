@@ -7,6 +7,7 @@ initializing LLM transports.
 
 from __future__ import annotations
 
+CUSTOM_PROVIDER_REF_PREFIX = "custom:"
 PROVIDER_OPENROUTER = "openrouter"
 LINNEX_LLM_PROVIDER = "linnex_llm"
 LINNEX_LLM_FREE_MODEL = "free"
@@ -93,6 +94,20 @@ LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     "cloud_ru": "https://foundation-models.api.cloud.ru/v1",
 }
 
+BALANCE_ENDPOINTS = {
+    "openrouter": f"{LLM_PROVIDER_DEFAULT_BASE_URLS['openrouter']}/credits",
+    "aitunnel": f"{LLM_PROVIDER_DEFAULT_BASE_URLS['aitunnel']}/aitunnel/balance",
+    "requesty": "https://api-v2.requesty.ai/v1/manage/org",
+    "bothub": "https://bothub.chat/api/v2/auth/me",
+    "huggingface": "https://huggingface.co/api/settings/billing/credits",
+    "mistral": f"{LLM_PROVIDER_DEFAULT_BASE_URLS['mistral']}/billing/budget",
+    "zai": "https://api.z.ai/api/biz/account/query-customer-account-report",
+    "caila": "https://caila.io/api/mlpbilling/account",
+    "deepinfra": "https://api.deepinfra.com/payment/checklist",
+    "yandex": "https://billing.api.cloud.yandex.net/billing/v1/billingAccounts",
+}
+
+BOTHUB_PRICING_URL = "https://bothub.chat/api/v2/pricing/models"
 HUGGINGFACE_HUB_MODELS_URL = "https://huggingface.co/api/models"
 
 LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
@@ -172,13 +187,39 @@ def split_linnex_llms_model_ref(model: str | None) -> tuple[str, str] | None:
     return _registered_pair(provider, model_id, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS)
 
 
+def validate_provider_ref(
+    value: str,
+    *,
+    allow_custom: bool = True,
+    allowed_platform: tuple[str, ...] = PLATFORM_LLM_PROVIDER_ORDER,
+) -> str:
+    v = value.strip()
+    if not v:
+        raise ValueError('provider cannot be empty')
+    if v.startswith(CUSTOM_PROVIDER_REF_PREFIX):
+        if not allow_custom:
+            raise ValueError(f"custom provider is not allowed for this capability: {v!r}")
+        slug = v[len(CUSTOM_PROVIDER_REF_PREFIX) :]
+        if not slug or not all(c.isalnum() or c in ("-", "_") for c in slug) or len(slug) > 32:
+            raise ValueError(f"custom provider id is invalid: {slug!r} (a-z 0-9 _ -, length 1..32)")
+        return v
+    if v not in allowed_platform:
+        raise ValueError(
+            f"provider {v!r} is not in whitelist {sorted(allowed_platform)} and is not custom:<id>"
+        )
+    return v
+
+
 __all__ = [
     "ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS",
+    "CUSTOM_PROVIDER_REF_PREFIX",
+    "PROVIDER_OPENROUTER",
     "LINNEX_LLM_FREE_MODEL",
     "LINNEX_LLM_PROVIDER",
     "LINNEX_LLMS_DISPLAY_LABEL",
     "LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER",
     "LLM_PROVIDER_DEFAULT_BASE_URLS",
+    "BOTHUB_PRICING_URL",
     "HUGGINGFACE_HUB_MODELS_URL",
     "LLM_PROVIDER_DEFAULT_MODELS_URLS",
     "LLM_PROVIDER_SMOKE_MODELS",
@@ -195,4 +236,5 @@ __all__ = [
     "linnex_llms_model_ref",
     "split_linnex_llms_model_ref",
     "split_provider_prefixed_model",
+    "validate_provider_ref",
 ]

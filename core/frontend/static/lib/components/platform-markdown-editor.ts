@@ -17,6 +17,7 @@ import './platform-voice-dictation.js';
 import { formatFileSize } from '../utils/format-file-size.js';
 import {
     sanitizeMarkdownEditorHtml,
+    sanitizedMarkdownTemplate,
     htmlToMarkdown,
     htmlToPlainText,
     MARKDOWN_EDITOR_MAX_ATTACHMENT_BYTES,
@@ -88,6 +89,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
     declare primaryLabel: string;
     declare readonly: boolean;
     declare variant: string;
+    declare prose: boolean;
     declare viewMode: string;
     declare showHeader: boolean;
     declare showPreview: boolean;
@@ -113,11 +115,13 @@ export class PlatformMarkdownEditor extends PlatformElement {
     declare attachments: unknown[];
     declare _formatOpen: boolean;
     _editorView: CmEditorViewLike | null = null;
+    private _pendingCaret: number | null = null;
     _editorEl: HTMLElement | null = null;
     _skipNextHtmlSync = false;
     private readonly _fullscreen = new EditorFullscreenController(this);
     private readonly _editorTheme = new EditorThemeController(this, () => this._editorView);
     _cmModules: CmModule | null = null;
+    private _presentation: CmCompartmentLike | null = null;
     _readonlyCompartment: CmCompartmentLike | null = null;
     _fileDropCleanup: (() => void) | null = null;
     _variablesFingerprint = '';
@@ -313,6 +317,27 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 font-family: var(--font-mono);
             }
             
+            :host([prose]) #codemirror-container .cm-scroller {
+                background: transparent;
+                font-size: var(--text-base);
+                line-height: 1.75;
+            }
+            :host([prose]) #codemirror-container .cm-content {
+                font-family: var(--font-sans);
+            }
+            :host([prose]) #codemirror-container .cm-placeholder {
+                color: var(--text-secondary);
+            }
+            :host([prose]) .tool-btn {
+                min-width: 48px;
+                min-height: 48px;
+                font-size: var(--text-sm);
+            }
+            :host([prose]) .format-toolbar:focus-within,
+            :host([prose]) .editor-wrapper:focus-within .format-toolbar {
+                border-bottom-color: var(--accent);
+            }
+
             .preview-container {
                 flex: 1 1 auto;
                 min-height: var(--editor-min-height, 150px);
@@ -800,6 +825,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
         primaryLabel: { type: String, attribute: 'primary-label' },
         readonly: { type: Boolean, reflect: true },
         variant: { type: String, reflect: true },
+        prose: { type: Boolean, reflect: true },
         viewMode: { type: String, attribute: 'view-mode', reflect: true },
         showHeader: { type: Boolean, attribute: 'show-header' },
         showPreview: { type: Boolean, attribute: 'show-preview' },
@@ -848,6 +874,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
         this.primaryLabel = '';
         this.readonly = false;
         this.variant = 'default';
+        this.prose = false;
         this.viewMode = 'source';
         this.showHeader = true;
         this.showPreview = true;
@@ -891,9 +918,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
     _changeDetailFromMarkdown(markdown: unknown): { value: string; htmlValue: string; textValue: string } {
         const value = typeof markdown === 'string' ? markdown : '';
         const htmlValue = markdownToHtml(value);
-        const textHost = document.createElement('div');
-        textHost.innerHTML = sanitizeMarkdownEditorHtml(htmlValue);
-        const textValue = textHost.innerText;
+        const textValue = htmlToPlainText(htmlValue);
         return { value, htmlValue, textValue };
     }
 
@@ -962,6 +987,13 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
         }
         
+        if ((changed.has('prose') || (this.prose && (changed.has('placeholder') || changed.has('label'))))
+            && this._editorView && this._presentation && this._cmModules) {
+            this._editorView.dispatch({
+                effects: this._presentation.reconfigure(this._presentationExtensions(this._cmModules)),
+            });
+        }
+
         if (changed.has('readonly') && this._editorView && this._readonlyCompartment && this._cmModules) {
             this._editorView.dispatch({
                 effects: this._readonlyCompartment.reconfigure(
@@ -1020,6 +1052,14 @@ export class PlatformMarkdownEditor extends PlatformElement {
         this._createEditor();
     }
 
+    private _presentationExtensions(cm: CmModule): unknown[] {
+        if (!this.prose) return [cm.lineNumbers(), cm.highlightActiveLine(), cm.highlightActiveLineGutter()];
+        const extensions: unknown[] = [];
+        if (this.placeholder) extensions.push(cm.placeholder(this.placeholder));
+        if (this.label) extensions.push(cm.EditorView.contentAttributes.of({ 'aria-label': this.label }));
+        return extensions;
+    }
+
     _createEditor(): void {
         const container = this.renderRoot.querySelector('#codemirror-container');
         if (!container) return;
@@ -1028,6 +1068,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
         if (!cm) return;
         
         this._readonlyCompartment = new cm.Compartment();
+        this._presentation = new cm.Compartment();
         
         const variableExtensions = this.enableVariables
             ? createVariableExtensions(cm, {
@@ -1046,9 +1087,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
 
         const extensions = [
             cm.history(),
-            cm.lineNumbers(),
-            cm.highlightActiveLine(),
-            cm.highlightActiveLineGutter(),
+            this._presentation.of(this._presentationExtensions(cm)),
             cm.EditorView.lineWrapping,
             this._readonlyCompartment.of(cm.EditorState.readOnly.of(this.readonly)),
             cm.keymap.of([
@@ -1086,6 +1125,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
         });
         this._variablesFingerprint = `${this._variablesFingerprintValue(this.variables)}|${JSON.stringify(this.variableCatalog)}|${JSON.stringify(this.statePreview)}|${JSON.stringify(this.statePaths)}`;
         this._syncFileDropListeners();
+        if (this._pendingCaret !== null) this.focusAt(this._pendingCaret);
     }
 
     _teardownFileDropListeners(): void {
@@ -1350,9 +1390,9 @@ export class PlatformMarkdownEditor extends PlatformElement {
         if (html.length === 0 && typeof this.value === 'string' && this.value.length > 0) {
             html = markdownToHtml(this.value);
         }
-        const next = sanitizeMarkdownEditorHtml(html);
-        if (this._editorEl.innerHTML !== next) {
-            this._editorEl.innerHTML = next;
+        const next = sanitizedMarkdownTemplate(html);
+        if (this._editorEl.innerHTML !== next.innerHTML) {
+            this._editorEl.replaceChildren(next.content);
         }
     }
 
@@ -1585,6 +1625,23 @@ export class PlatformMarkdownEditor extends PlatformElement {
         }
     }
 
+    /** Place the caret in Markdown source, even during lazy editor startup. */
+    focusAt(offset: number): void {
+        if (this._isComposeSurface()) {
+            this.focus();
+            return;
+        }
+        const view = this._editorView;
+        if (!view) {
+            this._pendingCaret = offset;
+            return;
+        }
+        this._pendingCaret = null;
+        const pos = Math.max(0, Math.min(offset, view.state.doc.length));
+        view.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true });
+        view.focus();
+    }
+
     override focus(): void {
         if (this._editorView) {
             this._editorView.focus();
@@ -1592,6 +1649,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
+        this._pendingCaret = null;
         super.disconnectedCallback();
         this._teardownFileDropListeners();
         if (this._editorView) {

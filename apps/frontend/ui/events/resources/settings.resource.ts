@@ -6,10 +6,42 @@
  * Мутации перезапрашивают снимок: overlay хранится в `Company.metadata`, push-события у него нет.
  */
 
-import { createAsyncOp } from '@platform/lib/events/index.js';
+import { CoreEvents, createAsyncOp } from '@platform/lib/events/index.js';
 import type { EffectCtx } from '@platform/lib/events/contract.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { PROVIDER_BALANCES_UPDATED } from '../types.js';
 
 const WS_TIMEOUT_MS = 8_000;
+
+function requestLatestBalances(ctx: EffectCtx): void {
+    const state = ctx.getState();
+    if (!isPlainRecord(state) || !providerBalancesLoadOp.selectors.slice(state).lastRequestId) return;
+    ctx.dispatch(providerBalancesLoadOp.events.REQUESTED, null, { source: 'local' });
+}
+
+export const providerBalancesLoadOp = createAsyncOp({
+    name: 'frontend/provider_balances_load',
+    silent: true,
+    latestResultOnly: true,
+    transport: 'ws',
+    wsTimeoutMs: WS_TIMEOUT_MS,
+    commandType: 'frontend/provider_balances/list_requested',
+    restMirror: { method: 'GET', path: '/frontend/api/settings/provider-balances' },
+    actions: { close: 'close' },
+    extraEffect: (event, ctx) => {
+        // The company event deliberately contains no amounts. Revalidate access on each read.
+        if (event.type === PROVIDER_BALANCES_UPDATED) requestLatestBalances(ctx);
+    },
+    extraReducer: (state, event, events) => {
+        if (event.type === events.CLOSE || event.type === CoreEvents.AUTH_COMPANY_SWITCHED
+            || event.type === CoreEvents.AUTH_LOGGED_OUT || event.type === CoreEvents.AUTH_UNAUTHORIZED
+            || event.type === CoreEvents.AUTH_ASSUMED_ANONYMOUS
+            || (!state.lastRequestId && (event.type === events.SUCCEEDED || event.type === events.FAILED))) {
+            return { ...state, busy: false, lastRequest: null, lastRequestId: null, lastResult: null, error: null };
+        }
+        return state;
+    },
+});
 
 export const settingsLoadOp = createAsyncOp({
     name: 'frontend/settings_load',
@@ -50,6 +82,15 @@ export const aiProvidersLoadOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'frontend/ai_providers/snapshot_requested',
     restMirror: { method: 'GET', path: '/frontend/api/settings/ai-providers' },
+});
+
+export const aiProviderNetworkPutOp = createAsyncOp({
+    name: 'frontend/ai_provider_network_put',
+    silent: true,
+    transport: 'ws',
+    wsTimeoutMs: WS_TIMEOUT_MS,
+    commandType: 'frontend/ai_providers/network_update_requested',
+    restMirror: { method: 'PUT', path: '/frontend/api/settings/ai-providers/network' },
 });
 
 export const aiProviderCapabilityPutOp = createAsyncOp({
@@ -131,9 +172,11 @@ export const aiCustomProviderDeleteOp = createAsyncOp({
 
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
+        'frontend/provider_balances_load': typeof providerBalancesLoadOp;
         'frontend/settings_load': typeof settingsLoadOp;
         'frontend/settings_update': typeof settingsUpdateOp;
         'frontend/ai_providers_load': typeof aiProvidersLoadOp;
+        'frontend/ai_provider_network_put': typeof aiProviderNetworkPutOp;
         'frontend/ai_provider_capability_put': typeof aiProviderCapabilityPutOp;
         'frontend/ai_provider_capability_delete': typeof aiProviderCapabilityDeleteOp;
         'frontend/ai_provider_llm_context_put': typeof aiProviderLlmContextPutOp;

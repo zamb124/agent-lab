@@ -15,7 +15,8 @@ import {
 } from '@platform/lib/events/effects/ws.effect.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { installDomShim } from '../../helpers/dom-shim.js';
-import { buildCtx, type DispatchedRecord } from '../../helpers/bus-fixtures.js';
+import { resetPlatformBusForTests, setPlatformBus } from '@platform/lib/events/bus-singleton.js';
+import { buildCtx, buildPlatformBus, type DispatchedRecord } from '../../helpers/bus-fixtures.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { prop } from '../../helpers/prop.js';
 
@@ -110,6 +111,7 @@ beforeEach(() => {
     Reflect.apply(_setCentrifugeForTests, null, [MockCentrifuge, MockUnauthorizedError]);
 });
 afterEach(() => {
+    resetPlatformBusForTests();
     _resetPlatformWsForTests();
     vi.useRealTimers();
     MockCentrifuge.reset();
@@ -348,6 +350,35 @@ describe('platformWs.request: round-trip', () => {
             meta: { causation_id: prop(sent, 'event_id') },
         });
         await expect(promise).rejects.toMatchObject({ name: 'WsTransportError', code: 'invalid', message: 'invalid' });
+    });
+
+    it.each(['ru', 'en'])('показывает модель и статус отказа в %s без сырого ответа', async (locale) => {
+        const bus = buildPlatformBus();
+        setPlatformBus(bus);
+        const platform: unknown = JSON.parse(readFileSync(`core/i18n/translations/${locale}/platform.json`, 'utf8'));
+        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { platform } });
+        bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale });
+        await _connect();
+        const promise = platformWs.request({
+            type: 'networkle/entities/create_requested', payload: {}, timeoutMs: 1000,
+            expectedSucceeded: 'networkle/entities/create_succeeded', expectedFailed: 'networkle/entities/create_failed',
+        });
+        const client = MockCentrifuge.latest();
+        client.emitPublication({
+            type: 'networkle/entities/create_failed',
+            payload: {
+                error_code: 'embedding_request_failed',
+                error_params: { model: 'qwen/qwen3-embedding-0.6b', status: 403 },
+                error_detail: 'private upstream detail',
+            },
+            meta: { causation_id: client.rpcCalls[0]?.data.event_id },
+        });
+        await expect(promise).rejects.toMatchObject({
+            code: 'embedding_request_failed',
+            message: expect.stringContaining('qwen/qwen3-embedding-0.6b'),
+        });
+        await expect(promise).rejects.toThrow('HTTP 403');
+        await expect(promise).rejects.not.toThrow('private upstream detail');
     });
 
     it('таймаут без terminal → опрос до серверного дедлайна, затем ws_timeout', async () => {

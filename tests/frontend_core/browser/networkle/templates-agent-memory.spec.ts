@@ -15,7 +15,8 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { shot } from '../helpers/screenshot.js';
+import { setViewport } from '@web/test-runner-commands';
 import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
 import {
     templatesResource,
@@ -146,7 +147,7 @@ describe('networkle templates — agent memory template card', function () {
 
     it('шаблон «Agent memory» лежит в общем каталоге рядом с рабочими шаблонами человеческими именами', async () => {
         const stage = await fixture<TestEl>(html`
-            <div style="padding:var(--space-4);">
+            <div style="height:100dvh;box-sizing:border-box;padding:var(--space-4);">
                 <networkle-templates-page style="display:block;height:100%;"></networkle-templates-page>
             </div>
         `);
@@ -179,14 +180,6 @@ describe('networkle templates — agent memory template card', function () {
 
         const box = memoryCard!.getBoundingClientRect();
         expect(box.height).to.be.greaterThan(40);
-        const pageBox = page.getBoundingClientRect();
-        await executeServerCommand('review-screenshot', {
-            path: SHOT,
-            x: Math.max(0, pageBox.x),
-            y: Math.max(0, pageBox.y),
-            width: Math.min(pageBox.width, 900),
-            height: Math.min(pageBox.height, 1350),
-        });
-        void stage;
+        await shot(stage, SHOT);
     });
 });

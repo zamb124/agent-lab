@@ -9,10 +9,9 @@ from playwright.async_api import Page, expect
 
 from tests.ui.desktop.native_chat import FIND, open_native_chat
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
 )
 from tests.ui.harness import AppUI
@@ -69,15 +68,10 @@ async def approve_price(page: Page, origin: str, flow_id: str, tmp_path: Path, p
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker", "office_service", "native_window_slot")
 async def test_price_watch(
     flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page, unique_id: str,
-    auth_token_system: str, tmp_path: Path, unused_tcp_port: int,
+    install_flow_bundle: InstallFlowBundle, tmp_path: Path, unused_tcp_port: int,
 ) -> None:
     page = ui_page_system
-    flow_id = flows_doc_flow_id("tariff", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "price_watch", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("price_watch", "tariff")
     last = page.locator(".task-feed article.task").last
 
     async def upload(tariff: str, heading: bool) -> None:
@@ -114,20 +108,14 @@ async def test_price_watch(
         await expect(last).to_contain_text("Цена не изменилась", timeout=25_000)
     finally:
         _ = await page.screenshot(path=tmp_path / "tariff-web.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 
 
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker")
 async def test_price_watch_public(
-    flows_ui: AppUI, ui_page_system: Page, unique_id: str, auth_token_system: str, tmp_path: Path,
+    flows_ui: AppUI, ui_page_system: Page, install_flow_bundle: InstallFlowBundle, tmp_path: Path,
 ) -> None:
     page = ui_page_system
-    flow_id = flows_doc_flow_id("publicrates", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "price_watch", "name": flow_id},
-    )
-    assert installed.ok, installed.status
+    flow_id = await install_flow_bundle("price_watch", "publicrates")
     last = page.locator(".task-feed article.task").last
     try:
         await flows_open_chat_page(page, flows_ui, flow_id)
@@ -141,4 +129,3 @@ async def test_price_watch_public(
         await expect(last).to_contain_text("Цена не изменилась", timeout=25_000)
     finally:
         _ = await page.screenshot(path=tmp_path / "tariff-status.png")
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

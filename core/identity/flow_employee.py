@@ -199,14 +199,12 @@ async def deactivate_flow_employee(
     if user is not None and company is not None and (
         clean_company_id in user.companies or user_id in company.members
     ):
-        if user.status != UserStatus.INACTIVE:
-            user.status = UserStatus.INACTIVE
-            user.updated_at = now
         await remove_company_membership(
             authz=authz,
             company=company,
             user=user,
             allow_empty_companies=True,
+            deactivate_user=True,
         )
         return
 

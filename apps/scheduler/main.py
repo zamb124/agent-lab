@@ -44,6 +44,7 @@ from apps.scheduler.config import SchedulerSettings, get_scheduler_settings
 from apps.scheduler.crawl_schedule_bootstrap import ensure_search_crawl_schedules
 from apps.scheduler.di import SchedulerDi
 from apps.scheduler.realtime.command_router import SCHEDULER_OPERATIONS
+from apps.search.tasks.task_names import TASK_REFRESH_SEARCH_BALANCES
 from apps.stock.tasks.task_names import (
     STOCK_CLAIMS_GC_TICK,
     STOCK_CYCLE_COUNT_TICK,
@@ -52,7 +53,11 @@ from apps.stock.tasks.task_names import (
     STOCK_RECONCILE_TICK,
     STOCK_REORDER_TICK,
 )
-from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS, TASK_SYNC_LLM_MODELS
+from core.ai.task_names import (
+    TASK_REFRESH_AI_BALANCES,
+    TASK_REFRESH_PLATFORM_FREE_MODELS,
+    TASK_SYNC_LLM_MODELS,
+)
 from core.app import create_service_app
 from core.config.testing import is_testing
 from core.customers.task_names import CUSTOMER_AUTH_TG_POLL
@@ -497,6 +502,16 @@ async def ensure_platform_schedules(
         cron=billing_cfg.cron,
         log_label="Span billing settlement",
     )
+    for spec, service in ((TASK_REFRESH_AI_BALANCES, "flows"), (TASK_REFRESH_SEARCH_BALANCES, "search")):
+        await ensure_cron_schedule(
+            scheduler_service=scheduler_service,
+            target_service=service,
+            config_enabled=not is_testing(),
+            task_name=spec.name,
+            cron="*/15 * * * *",
+            log_label=spec.name,
+            run_now_on_start=True,
+        )
     payment_cfg = settings.payment_providers
     await ensure_cron_schedule(
         scheduler_service=scheduler_service,

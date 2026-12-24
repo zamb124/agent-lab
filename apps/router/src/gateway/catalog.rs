@@ -110,6 +110,19 @@ async fn catalog(g: &Gateway, headers: &HeaderMap) -> Result<Vec<Value>, Failure
                 model[field] = image_parameters(raw).ok_or(UNAVAILABLE)?;
             }
         }
+        if let Some(profile) = item.get("route_profile") {
+            let contract: crate::providers::ChatProfile =
+                serde_json::from_value(profile.clone()).map_err(|_| UNAVAILABLE)?;
+            if model["allowed_methods"] != json!(["chat/completions"]) {
+                return Err(UNAVAILABLE);
+            }
+            model["route_profile"] = profile.clone();
+            model["input_modalities"] = json!(contract.inputs());
+            model["output_modalities"] = json!(["text"]);
+            model["supports_tools"] = json!(contract.supports_tools());
+            model["supports_structured_output"] = json!(false);
+            model["supported_parameters"] = json!(contract.parameters());
+        }
         public.push(model);
     }
     Ok(public)
@@ -136,7 +149,7 @@ pub(super) async fn model(
         .await?
         .into_iter()
         .find(|item| item["id"] == id)
-        .ok_or(Failure(StatusCode::NOT_FOUND, "model_not_found"))?;
+        .ok_or(Failure::new(StatusCode::NOT_FOUND, "model_not_found"))?;
     Ok(catalog_response(found))
 }
 

@@ -9,8 +9,7 @@ FcmPushService: успешная доставка, истекший токен, 
 from __future__ import annotations
 
 import asyncio
-import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -18,11 +17,14 @@ import httpx2
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from pydantic import TypeAdapter
 
-from core.push.fcm_service import FcmPushService
+from core.push.fcm_service import FcmPushService, FcmSendRequest
 from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
+from core.types import parse_json_object
 
+_SEND = TypeAdapter(FcmSendRequest)
 MESSAGE = PushMessage("evt-2", "Привет", "Сообщение", "/sync/c/abc", "high", "sync", "sync_new_message")
 
 
@@ -60,21 +62,40 @@ class FcmExchange:
         assert request.headers["authorization"] == "Bearer ya29.fake"
         self.deliveries.append(request)
         if self.simultaneous is not None:
-            await self.simultaneous.wait()
+            _ = await self.simultaneous.wait()
         return httpx2.Response(self.response.status_code, content=self.response.content)
 
 
 @asynccontextmanager
-async def _service(rsa_pem: str, exchange: FcmExchange) -> AsyncIterator[FcmPushService]:
+async def _service(rsa_pem: str, exchange: FcmExchange) -> AsyncGenerator[FcmPushService]:
     service = FcmPushService(
         project_id="linnex-app",
         client_email="firebase-adminsdk-x@linnex-app.iam.gserviceaccount.com",
         private_key_pem=rsa_pem,
         token_uri="https://oauth2.googleapis.com/token",
-        client_factory=lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(exchange.request)),
+        transport=httpx2.MockTransport(exchange.request),
     )
     async with aclosing(service):
         yield service
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [200, 401, 403, 429])
+async def test_check_authorization_validates_once_without_delivery(rsa_pem: str, status: int) -> None:
+    exchange = FcmExchange(httpx2.Response(status))
+    async with _service(rsa_pem, exchange) as service:
+        if status == 200:
+            await service.check_authorization()
+        else:
+            with pytest.raises(PermissionError, match=f"^FCM validation status={status}$"):
+                await service.check_authorization()
+    assert exchange.authorizations == 1
+    request, = exchange.deliveries
+    assert request.method == "POST"
+    assert request.url.path == "/v1/projects/linnex-app/messages:send"
+    assert parse_json_object(request.content) == {
+        "validate_only": True, "message": {"topic": "linnex-config-check", "data": {"check": "1"}},
+    }
 
 
 @pytest.mark.asyncio
@@ -89,12 +110,12 @@ async def test_send_alert_delivers_via_fcm(rsa_pem: str, count: int) -> None:
         results = await asyncio.gather(*(service.send(_subscription(token), MESSAGE) for token in tokens))
     assert results == [PushOutcome.ACCEPTED] * count
     assert exchange.authorizations == 1
-    messages = [json.loads(request.content)["message"] for request in exchange.deliveries]
+    messages = [_SEND.validate_json(request.content, strict=True)["message"] for request in exchange.deliveries]
     assert sorted(message["token"] for message in messages) == tokens
     for message in messages:
-        assert message["notification"]["title"] == "Привет"
+        assert message.get("notification") == {"title": "Привет", "body": "Сообщение"}
         assert message["data"] == MESSAGE.metadata()
-        assert message["android"]["notification"] == {"tag": "evt-2", "sound": "default"}
+        assert message["android"].get("notification") == {"tag": "evt-2", "sound": "default"}
 
 
 @pytest.mark.asyncio

@@ -22,6 +22,65 @@ Combine search terms. For example, `support BYOK chat` finds chat methods with `
 
 Select a saved connection name to open its own page. Share that link with a teammate who administers the same company. Keep the provider key private.
 
+### Route requests through a proxy
+
+Open [AI providers](/ai-router/providers) → **Request routing**.
+
+1. Find a provider by name or ID. On desktop, the list shows each current route. Use the arrow keys and Enter to select a provider. On mobile, tap **Provider** and start typing the name.
+2. Select a route. The checkmark stays on the current route while the change is pending.
+3. Wait for **Saved**. The rule applies to new BYOK and Managed requests for your company. Keep your existing keys.
+
+| Route | How Router connects |
+|---|---|
+| Direct only | Connect directly without a proxy |
+| Direct → proxy | Try a direct connection first, then an approved proxy if the connection fails |
+| Proxy → direct | Try an approved proxy first, then a direct connection if the connection fails |
+| Proxy only | Use the shared proxy pool without a direct connection |
+
+**When can Router switch paths?** For generation, Router must establish that it has not sent the request. Authentication failures, refusals and rate limits do not trigger a switch. An empty proxy pool stops requests that require a proxy first.
+
+**Why is an option locked?** System or deployment policy disallows this path. Project and destination restrictions can narrow your options further. Click **Restore** to inherit the default again. To pause requests to a provider, click **Block requests** and confirm.
+
+**Default** follows the parent policy. **Custom** pins your choice even when it matches the current default. If a parent policy later disallows the route, Router stops sending requests until you select a permitted route or restore the default.
+
+In SYSTEM, built-in provider settings apply to all companies. Custom connections belong only to the company that created them. The Router deployment must permit a route for each new connection.
+
+### One version with several providers
+
+When a model shows a **version and a numbered list**, use a single model ID in your application. The route administrator sets the order. Router chooses the first available provider before sending your message. Search by version or any listed provider. In the BYOK catalog, each provider links to its connection settings.
+
+| Situation | What happens |
+|---|---|
+| The first connection is disabled before your call | An existing key can use the second connection for the same version and payment mode |
+| One provider's route revision changes or its verification expires | Router skips that provider. If no eligible connection remains, the model disappears from the key's list and the request fails before dispatch |
+| The first provider returns 429 | Router will not send your message to the second provider on this list. Switching models requires an [explicit fallback](#set-a-fallback-model) |
+| The list or order changes | Existing keys gain no new permissions. Review the terms, issue a new key and replace it in your app |
+| You need function calls | Choose a version with the `function_chat_v1` profile |
+| You want to analyze a photo | Choose a BYOK version with the `vision_chat_v1` profile |
+| You need uploaded files or structured JSON | Use an individual connection with the required support |
+
+Check `GET /v1/models` without generating output. For `route_profile: "text_chat_v1"`, send `messages` with a `role` (`system`, `user`, `assistant`) and a `content` string. See `supported_parameters` for optional settings. A `400 unsupported_route_profile` error means no message was sent to a provider.
+
+**How to call a function**
+
+1. Check for `route_profile: "function_chat_v1"` and `supports_tools: true` in `GET /v1/models`. Each fallback model must have the same profile.
+2. Send 1 to 128 uniquely named functions in `tools`, for example `[{"type":"function","function":{"name":"lookup"}}]`. Set `tool_choice` to `auto`, `required`, `none` or a declared function such as `{"type":"function","function":{"name":"lookup"}}`. To disable parallel calls, set `parallel_tool_calls: false`.
+3. The model requests a function via `tool_calls`. When streaming, assemble fragments by call index first. Your application validates the arguments and runs the function. Router checks the message structure and matches results to calls. Your application handles validation against your JSON Schema.
+4. Include the `assistant` message with its calls in the next request. Append one `tool` message per call with a `content` string and matching `tool_call_id`. Results can arrive in any order and must precede the next turn. Omit provider-specific metadata.
+
+**How to attach an image**
+
+For `vision_chat_v1`, send text or an array of parts in the `user` message’s `content`. Embed the image directly. Router does not fetch files from links. Replace `BASE64` with the Base64-encoded PNG data.
+
+```json
+[
+  {"type": "text", "text": "What labels are visible on the chart?"},
+  {"type": "image_url", "image_url": {"url": "data:image/png;base64,BASE64", "detail": "low"}}
+]
+```
+
+Use parts for requests with images. Send up to four PNG, JPEG or WebP images totaling at most 4 MiB before encoding, with up to 16,777,216 pixels per image. The `detail` options are `auto`, `low` and `high`. The output is text. This profile does not combine images with function calls. All fallback models for an image request need the same profile.
+
 ## 2. Issue an application key
 
 Starting from [application keys](/ai-router/keys)? Choose a billing mode and project. Under **Model access**, search for a model or provider and select each method you need. For example, select `chat/completions` for one model and `embeddings` for another. The key gets exactly those two permissions.
@@ -192,6 +251,8 @@ Under **Projects**, BYOK counts admitted requests even if a provider fails. Mana
 
 Use the copy button next to `X-Request-ID`. Even on a fallback attempt, it copies the ID of the whole request so you can find all its attempts in the project.
 
+For versions with several providers, history shows the selected provider and its position at admission. Position 2 means the first connection was unavailable before dispatch. The position does not count attempts. Check the operation status and charge to confirm the outcome.
+
 For internal Router calls, speech, embedding and reranking quantities appear once confirmed. With BYOK, the provider applies its own billing rules.
 
 <div class="docs-api-strip">
@@ -263,6 +324,8 @@ Check the label under the model before saving. If your team already uses its own
 | Custom server · BYOK | The request uses this connection. You pay the provider directly. The Linnex proxy is free. |
 | Built-in provider · Managed | Charges go to the project balance. |
 | Linnex LLMs · Free | Only verified free models are eligible for this step. |
+
+**Two custom connections.** Pin the primary server and add the second as a fallback. Choose a Chat model on each connection. Router rejects connections that require additional HTTP headers or request body defaults. Set generation parameters on each call. The fallback does not inherit provider-specific fields from the primary server.
 
 Set the API key, server URL and folder on the connection. To switch models on failure, add an explicit fallback with the same payer. If a lock appears beside a fallback, change or remove it. With no fallback, an error ends the step.
 

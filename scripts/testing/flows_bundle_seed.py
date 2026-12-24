@@ -14,7 +14,7 @@ from apps.flows.src.services.hitl_demo_queue import (
 )
 from apps.flows.src.services.mcp_sync import (
     ensure_default_mcp_servers_for_company,
-    sync_auto_mcp_servers_for_company,
+    sync_mcp_servers,
 )
 from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
 from core.authz.service import AuthzService
@@ -71,7 +71,7 @@ async def seed_testing_bundle(
         _ = await _prepare("flows-mcp-defaults", ensure_default_mcp_servers_for_company())
         result = await _prepare(
             "flows-mcp-sync",
-            sync_auto_mcp_servers_for_company(
+            sync_mcp_servers(
                 variables_service=variables_service,
                 flow_access_service=flow_access_service,
             ),

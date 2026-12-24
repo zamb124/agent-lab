@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from core.ai.embedding_client import AIEmbeddingClient
-from core.ai.llm_config import LLMCallConfig, ReasoningEffort
+from core.ai.llm_config import LLMCallConfig, ReasoningEffort, llm_connection_error
 from core.ai.models import AICostOrigin, ResolvedAIModel
 from core.ai.providers import (
     LLM_CAPABILITIES,
@@ -91,20 +91,24 @@ def _testing_vision_ai_model() -> ResolvedAIModel:
     )
 
 
-def resolve_vision_ai_model(model_name: str | None = None, *, provider: str | None = None) -> ResolvedAIModel:
-    """Vision uses the same explicit reference contract as text and file summaries."""
-    selection = AISelection.from_fields(provider, model_name)
-    if is_testing():
+def require_llm_model(
+    capability: AICapability, *, provider: str | None = None, model: str | None = None,
+) -> ResolvedAIModel:
+    """Resolve the same explicit choice for file planning, vision and text execution."""
+    if capability not in LLM_CAPABILITIES:
+        raise ValueError(f"{capability.value} is not an LLM capability")
+    selection = AISelection.from_fields(provider, model)
+    if capability == AICapability.LLM_VISION and is_testing():
         live = live_test_model()
         if live is None:
             return _testing_vision_ai_model()
         if selection is None or (selection.provider, selection.model) != live:
             raise ValueError("Vision model differs from the isolated test route")
     resolved = resolve_ai_model(
-        AICapability.LLM_VISION, selection=selection, include_platform_default=selection is None,
+        capability, selection=selection, include_platform_default=selection is None,
     )
     if resolved is None:
-        raise ValueError("No model configured for llm_vision")
+        raise ValueError(f"No model configured for {capability.value}")
     return resolved
 
 
@@ -134,8 +138,9 @@ class LLMRuntime:
             raise ValueError(f"capability {resolved.capability.value}: resolved LLM model is empty")
         if resolved.provider is None or not resolved.provider.strip():
             raise ValueError(f"capability {resolved.capability.value}: resolved LLM provider is empty")
-        if resolved.headers or resolved.api_key:
-            raise ValueError("Router does not accept inline API keys or custom HTTP headers for LLM requests")
+        defaults = resolved.body if resolved.metadata.get("custom_provider_id") else None
+        if error := llm_connection_error(resolved.headers, defaults, resolved.api_key):
+            raise ValueError(error)
         _validate_llm_payer(resolved.cost_origin, resolved.connection_id, resolved.fallback_models)
         return _with_llm_billing(
             self._client_factory.create(
@@ -420,7 +425,7 @@ __all__ = [
     "invalidate_voice_company_pronunciation_cache",
     "invalidate_voice_platform_pronunciation_cache",
     "rerank_scores",
-    "resolve_vision_ai_model",
+    "require_llm_model",
     "resolve_voice_tts_ws_voice",
     "reset_voice_runtime_for_tests",
     "synthesize_speech_audio",

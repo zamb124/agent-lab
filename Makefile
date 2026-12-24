@@ -257,6 +257,7 @@ require-image-tag:
 k8s-lint: render-helm-app-conf
 	helm lint $(HELM_CHART) --set image.tag=lint
 	uv run python -m scripts.gates.repo.router_chart $(HELM_CHART)
+	uv run python -m scripts.gates.repo.browser_chart $(HELM_CHART)
 
 # Рендер чарта без apply (для проверки итоговых манифестов).
 k8s-template: render-helm-app-conf require-image-tag
@@ -489,7 +490,7 @@ help:
 	@echo "Kubernetes / Helm деплой (см. deploy/README.md и deploy/cluster-setup.md):"
 	@echo "============================================================================"
 	@echo "  make render-helm-app-conf - conf.json + overlay -> files/app-conf.json"
-	@echo "  make k8s-lint            - проверка Helm и границ Router"
+	@echo "  make k8s-lint            - проверка Helm и границ Router и Browser"
 	@echo "  make k8s-template        - Рендер всех манифестов в stdout (без apply)"
 	@echo "  make prod                - выкатить коммит и обновить подключённые каталоги агентов"
 	@echo "  make agent-stores        - проверить и собрать пакеты агентов без публикации"

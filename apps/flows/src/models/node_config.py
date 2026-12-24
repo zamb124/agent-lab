@@ -30,7 +30,6 @@ from apps.flows.src.models.execution_limits import (
 )
 from apps.flows.src.models.urn import extract_resource_id
 from apps.flows.src.reflection import CriticPolicy
-from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
 from core.capabilities.models import ProgramSource
 from core.context.context import get_context
 from core.datasources.models import DatasourceOperation
@@ -164,18 +163,6 @@ class ReactConfig(StrictBaseModel):
     )
 
 
-type FlowModelChoice = Literal["inherit", "free", "fixed", "incomplete"]
-
-
-def flow_model_choice(provider: str | None, model: str | None) -> FlowModelChoice:
-    """An omitted selection is the sole representation of inheritance."""
-    if provider is None and model is None:
-        return "inherit"
-    if (provider, model) == (LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL):
-        return "free"
-    return "fixed" if provider and model else "incomplete"
-
-
 class NodeLLMConfig(LLMResourcePatch):
     """LLM настройки конкретной ноды."""
 
@@ -186,10 +173,6 @@ class NodeLLMConfig(LLMResourcePatch):
         default=None,
         description="Ключ LLM-ресурса в flow/skill/node resources; база конфига, поля override не-None перекрывают",
     )
-
-    @property
-    def model_choice(self) -> FlowModelChoice:
-        return flow_model_choice(self.provider, self.model)
 
     def require_reflection_model(self) -> None:
         if not self.model:

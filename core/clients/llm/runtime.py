@@ -12,7 +12,12 @@ from core.ai.free_pool import (
     PLATFORM_FREE_MODEL_SOURCE,
     PlatformFreeModelsCache,
 )
-from core.ai.llm_config import LLMCallConfig, ReasoningEffort, validate_fallback_model_configs
+from core.ai.llm_config import (
+    LLMCallConfig,
+    ReasoningEffort,
+    model_choice,
+    validate_fallback_model_configs,
+)
 from core.ai.providers import (
     LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
@@ -102,7 +107,7 @@ class LLMClientFactory:
             logger.info("llm.test_live", provider=provider, model=model_name)
             testing = False
 
-        if (provider is None) != (model_name is None):
+        if model_choice(provider, model_name) == "incomplete":
             raise ValueError("LLM provider and model must be specified together")
         if provider is None and any(value is not None for value in (connection_id, base_url, folder_id)):
             raise ValueError("LLM connection requires an explicit provider and model")
@@ -154,7 +159,7 @@ class LLMClientFactory:
         ).with_connection(connection_id, base_url=base_url, folder_id=folder_id)
         if candidate_chain_uses_linnex_llms(primary_config, fallback_models):
             if free_primary:
-                primary_candidate = bootstrap_linnex_llms_config(primary_config, fallback_models, settings=settings)
+                primary_candidate = bootstrap_linnex_llms_config(primary_config, settings=settings)
             else:
                 primary_candidate = _resolve_llm_call_config(primary_config, settings=settings, source=primary_config.source)
             candidates = [primary_candidate] if primary_candidate.connection_id else []

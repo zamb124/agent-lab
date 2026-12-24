@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import signal
@@ -16,6 +17,7 @@ from typing import final
 from uuid import uuid4
 from xml.etree.ElementTree import ParseError
 
+from core.config.loader import get_config_paths
 from core.python_runtime import require_free_threading
 from scripts.build.desktop_sidecar import DESKTOP, macos_deployment_target
 from scripts.dev.process_env import child_environment
@@ -71,7 +73,8 @@ from scripts.testing.stack import (
     required_stack_stages,
     resolve_pytest_workers,
 )
-from scripts.testing.stack_lock import STACK_LOCK_FD, stack_lease
+from scripts.testing.stack_lock import STACK_LOCK_FD, StackBusy, stack_lease
+from scripts.testing.terminal import Terminal
 from tests.timing.measure import append_jsonl
 
 FUNCTIONAL_BUDGET_SECONDS = 300
@@ -81,10 +84,35 @@ _STACK = (*_PYTHON, "scripts.testing.stack")
 _JS = (*_PYTHON, "scripts.dev.ui_dependencies")
 
 
+def _config_digest(path: Path) -> bytes | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).digest()
+    except FileNotFoundError:
+        return None
+
+
+async def guard_config(job: asyncio.Task[None], paths: list[Path]) -> str | None:
+    """Prevent lazy service imports from reading a different config than the running stack."""
+    try:
+        initial = {path: _config_digest(path) for path in paths}
+        while True:
+            _ = await asyncio.wait((job,), timeout=1)
+            for path, digest in initial.items():
+                if _config_digest(path) != digest:
+                    _ = job.cancel()
+                    return f"Изменён {path.name} во время прогона. Повторите запуск."
+            if job.done():
+                return None
+    except OSError as error:
+        _ = job.cancel()
+        return f"Ошибка чтения конфигурации ({type(error).__name__})"
+
+
 @final
 class Run:
     def __init__(self, only: str, *, reports: Path = ROOT / "reports" / "tests") -> None:
         self.started = monotonic()
+        self.terminal = Terminal.stdout()
         self.functional: set[str] = functional_steps() if not only else set()
         self.functional_seconds: float | None = None
         self.functional_overrun: dict[str, object] | None = None
@@ -191,13 +219,18 @@ class Run:
                 VOICE__TTS__INFERENCE__ENABLED="true",
             )
 
+    @property
+    def wait_for_stack(self) -> bool:
+        # A full run promises every suite. Focused runs can opt into the queue.
+        return self.env.get("WAIT_FOR_STACK", "0" if self.only else "1") == "1"
+
     async def progress_line(self, now: float) -> str:
         parts: list[str] = []
         if self.status.get("stack-wait", "").startswith("BLOCKED"):
             parts.append("стенд занят · pytest не запустится · для ожидания WAIT_FOR_STACK=1")
         elif "stack-wait" in self.starts:
             owner = f" · PID {self.stack_owners[-1]}" if self.stack_owners else ""
-            parts.append(f"ждём стенд{owner}")
+            parts.append(f"ждём стенд{owner} · {now - self.starts['stack-wait']:.0f}с")
         elif self.status.get("stack", "").startswith("FAILED"):
             parts.append("стенд не поднялся · см. stack.log")
         if self.gate_names:
@@ -216,7 +249,9 @@ class Run:
             except (OSError, ValueError):
                 detail = "ожидание данных"
             if name in self.starts:
-                title = f"{name} завершено" if isinstance(progress, PytestProgress) and progress.ids else name
+                title = name
+                if isinstance(progress, PytestProgress) and progress.ids and not progress.not_collected and not self.terminal.color:
+                    title += " завершено"
                 parts.append(f"{title} {detail}")
         if other:
             parts.append(other[0] + (f" и ещё {len(other) - 1}" if len(other) > 1 else ""))
@@ -224,20 +259,22 @@ class Run:
             owners = ", ".join(sorted(self.native_owners))
             waiting = ", ".join(f"{job} {now - start:.0f}с" for job, start in self.native_waiting.items())
             parts.append(f"слот занят {owners} · ждут {waiting}")
-        flows = self.taskiq.flows
+        flows, idle_ms = self.taskiq.flows
         if flows is not None and (not flows.idle or self.taskiq.phase.startswith("k6-")):
             lag = flows.lag if flows.lag is not None else "?"
-            parts.append(f"Flows · выдано без подтверждения {flows.pending} · в очереди {lag} · потребителей {flows.consumers}")
-        return " | ".join(parts)
+            age = f" · без подтверждения до {idle_ms // 1000}с в выборке" if idle_ms >= 10_000 else ""
+            parts.append(f"Flows · выдано без подтверждения {flows.pending} · в очереди {lag} · потребителей {flows.consumers}{age}")
+        separator = self.terminal.continuation if self.terminal.color else " | "
+        return separator.join(parts)
 
     async def show_progress(self) -> None:
         while True:
             await asyncio.sleep(5)
             now = monotonic()
             if line := await self.progress_line(now):
-                print(f"{now - self.started:8.1f}s  {line}", flush=True)
+                print(f"{self.terminal.elapsed(now - self.started)}  {line}", flush=True)
 
-    def result(self, name: str, status: str) -> None:
+    def result(self, name: str, status: str, *, checked: int | None = None) -> None:
         self.status[name] = status
         now = monotonic()
         if status == "RUNNING":
@@ -246,7 +283,7 @@ class Run:
             self.durations[name] = round(now - self.starts.pop(name), 2)
         elapsed = round(now - self.started, 2)
         if name not in self.gate_names or status not in {"RUNNING", "OK"}:
-            print(f"{elapsed:8.2f}s  {name:25} {status}", flush=True)
+            print(self.terminal.step(elapsed, name, status, checked), flush=True)
         if name == "stack" and status == "OK":
             self.ready_at = now
         if name == "cleanup" and status == "RUNNING":
@@ -391,8 +428,7 @@ class Run:
         except (OSError, SyntaxError, ValueError, ParseError) as exc:
             self.result("node-evidence", f"FAILED {str(exc)[:500]}")
         else:
-            self.result("node-evidence", "OK")
-            print(f"node  {count} проверок")
+            self.result("node-evidence", "OK", checked=count)
 
     async def web_tests(self, name: str, script: str, *options: str) -> None:
         receipt = self.root / f"{name}.json"
@@ -415,8 +451,7 @@ class Run:
         except (OSError, ValueError) as exc:
             self.result(f"{name}-evidence", f"FAILED {str(exc)[:500]}")
         else:
-            self.result(f"{name}-evidence", "OK")
-            print(f"{name}  {count} проверок")
+            self.result(f"{name}-evidence", "OK", checked=count)
 
     async def gates(self) -> None:
         # Unittest discovery of MobileDiscoveryTest is already part of the full pytest inventory.
@@ -544,8 +579,7 @@ class Run:
         except (OSError, ValueError) as exc:
             self.result(f"{name}-evidence", f"FAILED {str(exc)[:500]}")
         else:
-            self.result(f"{name}-evidence", "OK")
-            print(f"{name}  {count} проверок")
+            self.result(f"{name}-evidence", "OK", checked=count)
 
     async def pytest_suite(
         self, name: str, directory: Path, paths: tuple[str, ...], *command: str, fd: int,
@@ -561,7 +595,7 @@ class Run:
         if name == "pytest" and not await self.stack_stage_available("readiness", starting=not self.profile):
             self.result(name, "BLOCKED stack")
             return
-        self.progress[name] = PytestProgress(directory)
+        self.progress[name] = PytestProgress(directory, self.terminal, inventory)
         try:
             _ = await self.step(name, *command, fd=fd, extra=extra, timeout=timeout)
         finally:
@@ -573,14 +607,14 @@ class Run:
             except (OSError, SyntaxError, ValueError, ParseError) as exc:
                 status = f"FAILED {str(exc)[:500]}"
             try:
-                counts = await asyncio.to_thread(pytest_counts, directory, summary)
+                counts = await asyncio.to_thread(pytest_counts, directory, summary, inventory)
             except (OSError, ValueError) as exc:
                 counts = None
                 if summary is not None:
                     status = f"FAILED {str(exc)[:500]}"
             if counts is not None:
                 self.pytest_suites[name] = counts
-                print(f"{name} · {counts.describe()}", flush=True)
+                print(f"{name} · {self.terminal.pytest_summary(counts)}", flush=True)
             self.result(evidence, status)
 
     async def python(self, fd: int) -> None:
@@ -764,8 +798,7 @@ class Run:
             except (OSError, ValueError) as exc:
                 self.result(f"{name}-evidence", f"FAILED {str(exc)[:500]}")
             else:
-                self.result(f"{name}-evidence", "OK")
-                print(f"{name}  {count} проверок")
+                self.result(f"{name}-evidence", "OK", checked=count)
 
     async def sandbox_load(self, fd: int) -> None:
         # Each capacity measurement owns the same VM pool for its entire sample.
@@ -795,7 +828,7 @@ class Run:
     async def platform(self) -> None:
         self.result("stack-wait", "RUNNING")
         try:
-            async with stack_lease(wait=self.env.get("WAIT_FOR_STACK") == "1", observe=self.observe_stack_owner) as lease:
+            async with stack_lease(wait=self.wait_for_stack, observe=self.observe_stack_owner) as lease:
                 self.result("stack-wait", "OK")
                 if self.only == "desktop-rust":
                     if await self.step("desktop-prepare", *_MAKE, "desktop-prepare"):
@@ -815,7 +848,9 @@ class Run:
                         # The owner still joins the sampler and performs cleanup.
                         with ExitStack() as monitors:
                             async with asyncio.TaskGroup() as dependent:
-                                _ = dependent.create_task(self.on_stack(fd, monitors))
+                                job = dependent.create_task(self.on_stack(fd, monitors))
+                                if reason := await guard_config(job, get_config_paths()):
+                                    self.result("stack-config", f"FAILED {reason}")
                     finally:
                         if self.taskiq.exited:
                             self.result("stack-health", "FAILED " + ", ".join(self.taskiq.exited.values()))
@@ -828,9 +863,11 @@ class Run:
                             required=stages | warm | ({"pytest-dispatch"} if self.paths else set[str]()),
                         )
                         self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
+        except StackBusy as error:
+            self.result("stack-wait", f"BLOCKED {error}")
         except RuntimeError as error:
             step = "stack-wait" if "stack-wait" in self.starts else "platform"
-            self.result(step, f"BLOCKED {error}")
+            self.result(step, f"FAILED {error}")
         finally:
             if "stack-wait" in self.starts:
                 self.result("stack-wait", "INTERRUPTED")
@@ -926,7 +963,10 @@ class Run:
                 _ = preparation.create_task(self.step("web-prepare", *_MAKE, "_test-browsers"))
         before = fingerprint.result() if fingerprint is not None else ""
         await self.jobs()
-        if self.coverage:
+        if self.coverage and "pytest" not in self.codes:
+            self.result("coverage", "BLOCKED pytest не запускался")
+            self.result("files-matrix", "BLOCKED pytest не запускался")
+        elif self.coverage:
             _ = await self.step(
                 "coverage",
                 *_PYTHON,
@@ -942,7 +982,7 @@ class Run:
                     self.junit,
                     before=before,
                     after=after,
-                    exit_code=self.codes.get("pytest", 1),
+                    exit_code=self.codes["pytest"],
                 )
             except (OSError, ValueError, ParseError) as error:
                 self.result("files-matrix", f"FAILED {error}")
@@ -1002,9 +1042,12 @@ class Run:
         )
         self.result("overall", "OK" if passed else "FAILED")
         if "pytest" in self.pytest_suites:
-            print(f"Итог pytest · {self.pytest_suites['pytest'].describe()}")
+            print(f"Итог pytest · {self.terminal.pytest_summary(self.pytest_suites['pytest'])}")
         if not self.only:
-            print("Полный прогон · " + ("ВСЕ ПРОВЕРКИ ПРОШЛИ" if passed else "НЕ ПРОЙДЕН"))
+            verdict = self.terminal.status(
+                "PASSED" if passed else "FAILED", label="ВСЕ ПРОВЕРКИ ПРОШЛИ" if passed else "НЕ ПРОЙДЕН",
+            )
+            print(f"Полный прогон · {verdict}")
         if not self.only and self.completed_at is not None and self.ready_at is not None:
             print(f"С нагрузкой после готовности стека {self.completed_at - self.ready_at:.2f} с")
         if self.status.get("stack-wait", "").startswith("BLOCKED"):

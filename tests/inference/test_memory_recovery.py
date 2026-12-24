@@ -72,41 +72,42 @@ async def test_oom_stops_only_failed_generation_and_survives_cancel(
 
     tasks = [asyncio.create_task(submit(row, text)) for text in (["one", "two"] if batch else ["one"])]
     await asyncio.sleep(0)
-    worker = asyncio.create_task(runtime.queue.serve())
     try:
-        assert await asyncio.to_thread(started.wait, 3)
-        if not batch:
-            tasks[0].cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await tasks[0]
-        release.set()
-        if batch:
-            for task in tasks:
+        async with runtime.serving():
+            try:
+                assert await asyncio.to_thread(started.wait, 3)
+                if not batch:
+                    tasks[0].cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await tasks[0]
+                release.set()
+                if batch:
+                    for task in tasks:
+                        with pytest.raises(Overloaded):
+                            await task
+                assert (await submit(other, "healthy")).status_code == 200
+                assert binding not in runtime.profiles and binding in runtime.memory_failures
+                assert len(runtime.residents) == len(runtime.profiles) == 1
                 with pytest.raises(Overloaded):
-                    await task
-        assert (await submit(other, "healthy")).status_code == 200
-        assert binding not in runtime.profiles and binding in runtime.memory_failures
-        assert len(runtime.residents) == len(runtime.profiles) == 1
-        with pytest.raises(Overloaded):
-            await submit(row, "late")
-        assert calls == [["one", "two"] if batch else ["one"]]
+                    await submit(row, "late")
+                assert calls == [["one", "two"] if batch else ["one"]]
 
-        if batch:
-            row.generation = uuid4().hex
-            await InferenceModel.set(row)
-        await report_memory_failures(runtime)
-        assert not runtime.memory_failures
-        await InferenceModel.renew([binding[1]])
-        current = await InferenceModel.require(row.model_id)
-        if batch:
-            assert current.routable and current.generation == row.generation
-        else:
-            assert current.status == "failed" and current.ready_until is None
-            assert current.error == "memory_exhausted"
-            assert not await InferenceModel.fail_out_of_memory(*binding)
-            assert (await current.request_status("pending")).status == "pending"
+                if batch:
+                    row.generation = uuid4().hex
+                    await InferenceModel.set(row)
+                await report_memory_failures(runtime)
+                assert not runtime.memory_failures
+                await InferenceModel.renew([binding[1]])
+                current = await InferenceModel.require(row.model_id)
+                if batch:
+                    assert current.routable and current.generation == row.generation
+                else:
+                    assert current.status == "failed" and current.ready_until is None
+                    assert current.error == "memory_exhausted"
+                    assert not await InferenceModel.fail_out_of_memory(*binding)
+                    assert (await current.request_status("pending")).status == "pending"
+            finally:
+                release.set()
+        assert not runtime.residents and not runtime.profiles
     finally:
-        release.set()
-        runtime.queue.close()
-        await worker
         await row.delete()

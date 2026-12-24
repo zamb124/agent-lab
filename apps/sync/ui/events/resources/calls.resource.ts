@@ -236,8 +236,8 @@ export const callLinkCreateOp = createAsyncOp({
     name: 'sync/call_link_create',
     transport: 'ws',
     wsTimeoutMs: 5_000,
-    successToastKey: 'sync:calls.toast_link_created',
-    errorToastKey: 'sync:calls.err_link_create',
+    // The overlay reports creation failures. Clipboard completion owns the success toast.
+    silent: true,
     commandType: 'sync/calls/links_create_requested',
     restMirror: { method: 'POST', path: '/sync/api/v1/calls/links' },
 });

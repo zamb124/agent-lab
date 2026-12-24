@@ -18,6 +18,7 @@ export {
     hoverTooltip,
     keymap,
     lineNumbers,
+    placeholder,
     tooltips,
 } from '@codemirror/view';
 export {

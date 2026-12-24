@@ -135,16 +135,8 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                     return False
             except InvalidOperation:
                 return False
-        return any(key in pricing for key in ("prompt", "completion", "input", "output", "request", "image"))
-
-    @classmethod
-    def _record_is_free(cls, item: JsonObject, provider: str, model_id: str) -> bool | None:
-        pricing = cls._pricing_is_free(item)
-        if pricing is not None:
-            return pricing
-        if provider in {"openrouter", "bothub"} and model_id.endswith(":free"):
-            return True
-        return None
+        # A model name or one side of a chat tariff cannot prove a zero total.
+        return {"prompt", "completion"} <= pricing.keys() or {"input", "output"} <= pricing.keys()
 
     @classmethod
     def _dimension_from_item(cls, item: JsonObject) -> int | None:
@@ -299,7 +291,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             or "json_schema" in supported_parameters
         )
         public = provider in PUBLIC_MODEL_CATALOGS
-        is_free = None if public else self._record_is_free(item, provider, model_id)
+        is_free = None if public else self._pricing_is_free(item)
         raw = require_json_object(item, f"{provider}.model.{model_id}")
         pricing: JsonObject | None = None
         if public:
@@ -428,7 +420,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         return list(merged.values())
 
     async def _fetch_provider_catalog_payload(
-        self, *, section: Literal["catalog", "images", "embeddings", "rerank", "benchmarks", "feature-extraction"] = "catalog",
+        self, *, section: Literal["catalog", "pricing", "images", "embeddings", "rerank", "benchmarks", "feature-extraction"] = "catalog",
         response_label: str,
     ) -> JsonValue:
         try:

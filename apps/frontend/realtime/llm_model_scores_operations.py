@@ -9,7 +9,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.frontend.di import Di
-from core.ai.free_pool import PlatformFreeModelsCache
+from core.ai.free_pool import FreeProviderDiagnostics, PlatformFreeModelsCache
 from core.ai.models import EDITORIAL_PRIOR_CAP, AIModelRecord, LLMModelScore
 from core.ai.providers import AICapability
 from core.ai.scoring import (
@@ -141,7 +141,9 @@ def _item_from_catalog(
     )
 
 
-async def _build_score_catalog_rows(cache: PlatformFreeModelsCache) -> list[_ScoreCatalogRow]:
+async def _build_score_catalog_rows(
+    cache: PlatformFreeModelsCache,
+) -> tuple[list[_ScoreCatalogRow], dict[str, FreeProviderDiagnostics]]:
     capability = AICapability.LLM_CHAT
     score_rows = await LLMModelScore.list_unordered_for_capability(capability)
     overlays = platform_model_score_overlays(score_rows)
@@ -177,7 +179,7 @@ async def _build_score_catalog_rows(cache: PlatformFreeModelsCache) -> list[_Sco
                 overlay_row=row,
             )
         )
-    return rows
+    return rows, await cache.diagnostics(snapshot)
 
 
 def _overlay_enabled(overlay: PlatformModelScoreOverlay | None) -> bool:
@@ -187,8 +189,9 @@ def _overlay_enabled(overlay: PlatformModelScoreOverlay | None) -> bool:
 
 
 async def _score_list_response(
-    status_service: LLMRuntimeStatusService, rows: list[_ScoreCatalogRow]
+    status_service: LLMRuntimeStatusService, cache: PlatformFreeModelsCache,
 ) -> LLMModelScoreListResponse:
+    rows, diagnostics = await _build_score_catalog_rows(cache)
     status_by_key, providers = await status_service.collect_free_pool_runtime_status(
         [
             (
@@ -214,6 +217,8 @@ async def _score_list_response(
                 runtime=status,
             )
         )
+    for provider in providers:
+        provider.diagnostics = diagnostics[provider.provider]
     return LLMModelScoreListResponse(items=items, providers=providers)
 
 
@@ -224,7 +229,7 @@ async def op_llm_model_scores_list(
     _ = await require_system_admin(di.authz_service)
     return await _score_list_response(
         di.llm_runtime_status_service,
-        await _build_score_catalog_rows(di.platform_free_models_cache),
+        di.platform_free_models_cache,
     )
 
 
@@ -317,5 +322,5 @@ async def op_llm_model_scores_probe_providers(
     logger.info("frontend.llm_model_score_providers_probed", actor_user_id=user.user_id, count=len(snapshots))
     return await _score_list_response(
         di.llm_runtime_status_service,
-        await _build_score_catalog_rows(di.platform_free_models_cache),
+        di.platform_free_models_cache,
     )

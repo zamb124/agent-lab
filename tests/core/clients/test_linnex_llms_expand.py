@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from a2a.helpers.proto_helpers import get_message_text
 
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
@@ -29,12 +28,14 @@ from core.config.models import (
     PlatformFreePoolConfig,
 )
 from tests.fixtures.llm_runtime import (
+    confirm_emulated_free,
     make_test_free_models,
     make_test_llm_client_factory,
     production_llm_env,
 )
 from tests.fixtures.messages import text_message
 from tests.fixtures.openai_emulator import OpenAIEmulator, sse_text
+from tests.fixtures.platform_redis_stores import FreeCatalog
 
 
 def _groq_record(*, unique_id: str) -> PlatformFreeModelRecord:
@@ -59,7 +60,7 @@ def _expand_settings(
     live = get_settings()
     if live.llm.groq is None:
         raise ValueError("llm.groq обязателен для expand-тестов")
-    return live.model_copy(
+    settings = live.model_copy(
         update={
             "llm": live.llm.model_copy(
                 update={
@@ -84,6 +85,11 @@ def _expand_settings(
             )
         }
     )
+    if groq_key or groq_api_keys:
+        confirm_emulated_free(settings.llm, "groq")
+    if openrouter_key:
+        confirm_emulated_free(settings.llm, "openrouter")
+    return settings
 
 
 @pytest.mark.asyncio
@@ -104,50 +110,24 @@ async def test_auto_empty_redis_without_fallbacks_raises(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("primary", [LINNEX_LLM_FREE_MODEL, "groq:missing-id"])
 @pytest.mark.parametrize("configured", [False, True])
 @pytest.mark.parametrize("empty_snapshot", [False, True])
-async def test_auto_empty_redis_uses_authored_fallback(
-    platform_free_cache_key: str, platform_redis_client: RedisClient, configured: bool, empty_snapshot: bool,
+async def test_free_rejects_paid_fallback_before_reading_catalog(
+    platform_free_cache_key: str, platform_redis_client: RedisClient, configured: bool, empty_snapshot: bool, primary: str,
 ) -> None:
     if empty_snapshot:
         assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([]), ttl=120)
-    settings = _expand_settings(openrouter_key=configured)
-    resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
-        [
-            LLMCallConfig(
-                provider="openai",
-                model="gpt-4o-mini",
-            )
-        ],
-        free_models=make_test_free_models(),
-        settings=settings,
-    )
-    candidates = await resolver()
-    assert [(row.provider, row.model) for row in candidates] == [("openai", "gpt-4o-mini")]
-    assert candidates[0].source == "fallback"
-
-
-@pytest.mark.asyncio
-async def test_empty_linnex_fallback_skips_to_openai(
-    platform_free_cache_key: str,
-) -> None:
-    _ = platform_free_cache_key
-    settings = _expand_settings(openrouter_key=False)
-    resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
-        [
-            LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
-            LLMCallConfig(
-                provider="openai",
-                model="gpt-4o-mini",
-            ),
-        ],
-        free_models=make_test_free_models(),
-        settings=settings,
-    )
-    candidates = await resolver()
-    assert [(row.provider, row.model) for row in candidates] == [("openai", "gpt-4o-mini")]
+    with pytest.raises(ValueError, match="pinned free fallback"):
+        _ = _make_linnex_llms_candidate_chain_resolver(
+            LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=primary),
+            [
+                LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model="groq:backup"),
+                LLMCallConfig(provider="openai", model="gpt-4o-mini"),
+            ],
+            free_models=make_test_free_models(),
+            settings=_expand_settings(openrouter_key=configured),
+        )
 
 
 @pytest.mark.asyncio
@@ -164,28 +144,6 @@ async def test_pinned_missing_without_fallback_raises(
     )
     with pytest.raises(RuntimeError, match="не найден в verified free-pool cache"):
         _ = await resolver()
-
-
-@pytest.mark.asyncio
-async def test_pinned_missing_uses_authored_fallback(
-    platform_free_cache_key: str,
-) -> None:
-    _ = platform_free_cache_key
-    settings = _expand_settings(openrouter_key=False)
-    resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model="groq:missing-id"),
-        [
-            LLMCallConfig(
-                provider="openai",
-                model="gpt-4o-mini",
-            )
-        ],
-        free_models=make_test_free_models(),
-        settings=settings,
-    )
-    candidates = await resolver()
-    assert candidates[0].provider == "openai"
-    assert candidates[0].model == "gpt-4o-mini"
 
 
 @pytest.mark.asyncio
@@ -214,6 +172,7 @@ async def test_records_without_api_key_are_skipped(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("current_is_free", [False, None])
 async def test_free_snapshot_drops_changed_image_tariff(
+    free_catalog: FreeCatalog,
     platform_free_cache_key: str, platform_redis_client: RedisClient, unique_id: str, current_is_free: bool | None,
 ) -> None:
     model = AIModelRecord(
@@ -225,10 +184,10 @@ async def test_free_snapshot_drops_changed_image_tariff(
     cache = make_test_free_models()
     llm = _expand_settings(openrouter_key=True).llm
     try:
-        _ = await AIModelRecord.set(model)
+        await free_catalog.put(model)
         assert [row.id for row in await cache.read_records(llm)] == [unique_id]
         model.is_free = current_is_free
-        _ = await AIModelRecord.set(model)
+        await free_catalog.put(model)
         assert await cache.read_records(llm) == []
     finally:
         _ = await AIModelRecord.delete_by_id(model.ai_model_id)
@@ -237,6 +196,7 @@ async def test_free_snapshot_drops_changed_image_tariff(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("disabled", [False, True])
 async def test_auto_rechecks_availability_without_refreshing_redis(
+    free_catalog: FreeCatalog,
     platform_free_cache_key: str, platform_redis_client: RedisClient, unique_id: str, disabled: bool,
 ) -> None:
     item = _groq_record(unique_id=unique_id)
@@ -246,6 +206,7 @@ async def test_auto_rechecks_availability_without_refreshing_redis(
         None, free_models=make_test_free_models(),
         settings=_expand_settings(openrouter_key=True, groq_key="sk-main"),
     )
+    await free_catalog.seed(item)
     assert [row.model for row in await resolve()] == [item.id]
     record = AIModelRecord(
         provider=item.provider, model_id=item.id, availability_status="disabled" if disabled else "unavailable",
@@ -256,11 +217,12 @@ async def test_auto_rechecks_availability_without_refreshing_redis(
             _ = await resolve()
     finally:
         _ = await AIModelRecord.delete_by_id(record.ai_model_id)
-    assert [row.model for row in await resolve()] == [item.id]
+    with pytest.raises(RuntimeError, match="linnex_llm free: нет кандидатов"):
+        _ = await resolve()
 
 
 @pytest.mark.asyncio
-async def test_empty_redis_authored_fallback_http_only_openai(
+async def test_empty_redis_never_sends_to_paid_fallback(
     openai_api: OpenAIEmulator,
     platform_free_cache_key: str,
     unique_id: str,
@@ -285,7 +247,7 @@ async def test_empty_redis_authored_fallback_http_only_openai(
     )
     try:
         set_settings(settings)
-        with production_llm_env():
+        with production_llm_env(), pytest.raises(ValueError, match="linnex_llm is unavailable|pinned free fallback"):
             client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name=LINNEX_LLM_FREE_MODEL,
@@ -296,9 +258,8 @@ async def test_empty_redis_authored_fallback_http_only_openai(
                     )
                 ],
             )
-            message = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
-        assert get_message_text(message) == "openai-ok"
-        assert [request.model for request in openai_api.requests] == [fallback_model]
+            _ = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
+        assert not openai_api.requests
     finally:
         set_settings(original_settings)
 
@@ -310,13 +271,13 @@ async def test_corrupt_cache_raises_and_does_not_use_fallback(
     redis_client = RedisClient(get_settings().database.redis_url)
     wrote = await redis_client.set(platform_free_cache_key, "{bad-json", ttl=120)
     assert wrote is True
-    settings = _expand_settings(openrouter_key=False)
+    settings = _expand_settings(openrouter_key=False, groq_key="sk-main")
     resolver = _make_linnex_llms_candidate_chain_resolver(
         LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
         [
             LLMCallConfig(
-                provider="openai",
-                model="gpt-4o-mini",
+                provider=LINNEX_LLM_PROVIDER,
+                model="groq:backup",
             )
         ],
         free_models=make_test_free_models(),
@@ -369,7 +330,7 @@ def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
         set_settings(original_settings)
 
 
-def test_constructor_without_pool_uses_authored_fallback() -> None:
+def test_constructor_without_pool_rejects_paid_fallback() -> None:
     original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
@@ -385,8 +346,8 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
     )
     try:
         set_settings(settings)
-        with production_llm_env():
-            client = make_test_llm_client_factory().create(
+        with production_llm_env(), pytest.raises(ValueError, match="linnex_llm is unavailable|pinned free fallback"):
+            _ = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name=LINNEX_LLM_FREE_MODEL,
                 fallback_models=[
@@ -398,15 +359,12 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
             )
     finally:
         set_settings(original_settings)
-    assert isinstance(client, LLMClient)
-    assert client.model == "gpt-4o-mini"
-    assert client.llm_provider == "openai"
-    assert client.candidate_resolver is not None
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("disable_reasoning", [True, False])
 async def test_auto_skips_mandatory_reasoning_only_when_disabled(
+    free_catalog: FreeCatalog,
     platform_free_cache_key: str,
     unique_id: str,
     disable_reasoning: bool,
@@ -421,6 +379,7 @@ async def test_auto_skips_mandatory_reasoning_only_when_disabled(
     mandatory = replace(mandatory, score=40.0)
     optional = _groq_record(unique_id=unique_id)
     redis_client = RedisClient(get_settings().database.redis_url)
+    await free_catalog.seed(mandatory, optional)
     assert await redis_client.set(
         platform_free_cache_key,
         serialize_platform_free_models([mandatory, optional]),
@@ -445,11 +404,13 @@ async def test_auto_skips_mandatory_reasoning_only_when_disabled(
 
 @pytest.mark.asyncio
 async def test_auto_expands_one_model_per_connection(
+    free_catalog: FreeCatalog,
     platform_free_cache_key: str,
     unique_id: str,
 ) -> None:
     redis_client = RedisClient(get_settings().database.redis_url)
     record = _groq_record(unique_id=unique_id)
+    await free_catalog.seed(record)
     wrote = await redis_client.set(
         platform_free_cache_key,
         serialize_platform_free_models([record]),

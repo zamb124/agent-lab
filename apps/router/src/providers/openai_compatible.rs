@@ -2,6 +2,8 @@
 pub(crate) mod cache;
 mod embeddings;
 pub mod media;
+mod profiles;
+pub(crate) use profiles::ChatProfile;
 mod stream;
 use super::Adapter;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -276,6 +278,23 @@ impl RequestShape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_chat_classifies_the_actual_payload_before_admission() {
+        let mut data =
+            json!({"model":"v3","messages":[{"role":"user","content":"ok"}],"stream":true});
+        RequestShape::Chat.prepare(&mut data, true).unwrap();
+        assert_eq!(ChatProfile::classify(&data), Some(ChatProfile::TextChatV1));
+        for field in ["tools", "reasoning", "response_format", "route_profile"] {
+            data[field] = json!({});
+            assert_eq!(ChatProfile::classify(&data), None);
+            data.as_object_mut().unwrap().remove(field);
+        }
+        data["messages"][0]["tool_calls"] = json!([]);
+        assert_eq!(ChatProfile::classify(&data), None);
+        data["messages"][0] = json!({"role":"user","content":[{"type":"image_url"}]});
+        assert_eq!(ChatProfile::classify(&data), None);
+    }
 
     #[test]
     fn rerank_must_score_every_input() {

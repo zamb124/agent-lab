@@ -1,5 +1,6 @@
 //! Rebuild uploads from accepted fields. Filenames and media bytes never enter admission.
 use axum::{body::Bytes, extract::Multipart};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::multipart::{Form, Part};
 use serde_json::{Value, json};
 
@@ -189,12 +190,8 @@ impl Upload {
         let mut shortest = usize::MAX;
         let mut largest = 0;
         for (_, bytes) in self.images() {
-            let size = imagesize::blob_size(bytes).ok()?;
-            let area = size.width.checked_mul(size.height)?;
-            if area == 0 {
-                return None;
-            }
-            shortest = shortest.min(size.width.min(size.height));
+            let (edge, area) = image_bounds(bytes)?;
+            shortest = shortest.min(edge);
             largest = largest.max(area);
         }
         (largest > 0).then_some((shortest, largest))
@@ -227,6 +224,40 @@ impl Upload {
     }
 }
 
+fn image_bounds(bytes: &[u8]) -> Option<(usize, usize)> {
+    let size = imagesize::blob_size(bytes).ok()?;
+    let area = size.width.checked_mul(size.height)?;
+    (area > 0).then_some((size.width.min(size.height), area))
+}
+
+// Match the container, declared type and extension independently of the transport.
+fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Bound base64 work before allocating. Never fetch a user-supplied URL.
+pub(super) fn portable_image(url: &str, remaining: usize) -> Option<usize> {
+    let (mime, payload) = url.strip_prefix("data:")?.split_once(";base64,")?;
+    if !matches!(mime, "image/png" | "image/jpeg" | "image/webp")
+        || payload.len() > remaining.div_ceil(3) * 4
+    {
+        return None;
+    }
+    let bytes = STANDARD.decode(payload).ok()?;
+    if image_mime(&bytes)? != mime || image_bounds(&bytes)?.1 > 16_777_216 {
+        return None;
+    }
+    remaining.checked_sub(bytes.len())
+}
+
 // Validate container signatures without decoding user media in the gateway.
 fn file_part(
     field: &str,
@@ -237,9 +268,9 @@ fn file_part(
     let extension = filename.rsplit_once('.')?.1.to_ascii_lowercase();
     let riff = bytes.starts_with(b"RIFF");
     let mime = match (field, extension.as_str()) {
-        ("image" | "mask", "png") if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => "image/png",
-        ("image", "jpg" | "jpeg") if bytes.starts_with(b"\xff\xd8\xff") => "image/jpeg",
-        ("image", "webp") if riff && bytes.get(8..12) == Some(b"WEBP") => "image/webp",
+        ("image" | "mask", "png") => image_mime(&bytes).filter(|m| *m == "image/png")?,
+        ("image", "jpg" | "jpeg") => image_mime(&bytes).filter(|m| *m == "image/jpeg")?,
+        ("image", "webp") => image_mime(&bytes).filter(|m| *m == "image/webp")?,
         ("file", "wav") if riff && bytes.get(8..12) == Some(b"WAVE") => "audio/wav",
         ("file", "webm") if bytes.starts_with(b"\x1a\x45\xdf\xa3") => "audio/webm",
         ("file", "mp3" | "mpeg" | "mpga")

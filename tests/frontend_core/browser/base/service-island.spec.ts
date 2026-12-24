@@ -4,6 +4,7 @@ import '@platform/lib/components/layout/platform-service-sidebar.js';
 import '@platform/lib/components/layout/page-header.js';
 import { elementUpdated, expect, fixture, fixtureCleanup, html } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, shadow } from '../helpers/dom.js';
+import { shot } from '../helpers/screenshot.js';
 import { mockApiFetch } from '../helpers/fake-fetch.js';
 import { resetPlatformState } from '../helpers/reset.js';
 
@@ -46,6 +47,7 @@ describe('PlatformApp service island', () => {
         const app = await fixture<IslandApp>(html`<test-island-app></test-island-app>`);
         const root = shadow(app);
         const island = qs(root, 'platform-island');
+        const sidebar = qs(root, '.sidebar');
         const surface = qs(shadow(island), '.island-surface');
         const content = qs(shadow(island), '.island-content');
         const frame = qs(shadow(island), '.island');
@@ -65,7 +67,12 @@ describe('PlatformApp service island', () => {
             expect(edge.boxShadow).to.contain('inset');
             expect(Number(edge.zIndex)).to.be.greaterThan(Number(getComputedStyle(content).zIndex));
             expect(edge.pointerEvents).to.equal('none');
-            expect(getComputedStyle(app).backgroundColor).not.to.equal(color);
+            const workspace = getComputedStyle(app);
+            expect(workspace.backgroundImage).to.equal('none');
+            expect(workspace.backgroundColor).to.equal(getComputedStyle(sidebar).backgroundColor);
+            expect(workspace.backgroundColor).not.to.equal(color);
+            expect(getComputedStyle(frame).boxShadow).not.to.equal('none');
+            if (!palette.has(color)) await shot(app, `/tmp/service-island-${theme}.png`);
             palette.add(color);
             expect(color).to.equal(theme === 'dark' ? 'rgb(35, 37, 43)' : 'rgb(255, 255, 255)');
             expect(title.getBoundingClientRect().left - island.getBoundingClientRect().left).to.equal(24);

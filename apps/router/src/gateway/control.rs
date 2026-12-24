@@ -74,11 +74,20 @@ impl Gateway {
                 if matches!(method, "admit" | "inference")
                     || (method == "reconnect" && status == StatusCode::SERVICE_UNAVAILABLE) =>
             {
+                let retry_after = result
+                    .headers()
+                    .get(header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.parse::<u32>().ok())
+                    .filter(|seconds| (1..=86400).contains(seconds));
                 let diagnostic = crate::transport::read_bounded(result, 1024)
                     .await
                     .and_then(|body| serde_json::from_slice::<Value>(&body).ok());
                 let code = diagnostic.as_ref().and_then(|body| body["code"].as_str());
                 let public = match (status, code) {
+                    (StatusCode::BAD_REQUEST, Some("unsupported_route_profile")) => {
+                        "unsupported_route_profile"
+                    }
                     (StatusCode::BAD_REQUEST, Some("unsupported_image_parameter")) => {
                         "unsupported_image_parameter"
                     }
@@ -100,17 +109,24 @@ impl Gateway {
                     (StatusCode::TOO_MANY_REQUESTS, Some("project_byok_quota_exceeded")) => {
                         "project_byok_quota_exceeded"
                     }
+                    (StatusCode::TOO_MANY_REQUESTS, Some("free_quota_exceeded")) => {
+                        "free_quota_exceeded"
+                    }
                     (StatusCode::TOO_MANY_REQUESTS, _) => "rate_limited",
                     (_, Some("project_daily_limit_exceeded")) => "project_daily_limit_exceeded",
                     (_, Some("company_budget_exceeded")) => "company_budget_exceeded",
                     (_, Some("key_daily_limit_exceeded")) => "key_daily_limit_exceeded",
                     _ => "insufficient_balance",
                 };
-                Err(Failure(status, public))
+                let mut failure = Failure::new(status, public);
+                if public == "free_quota_exceeded" {
+                    failure.retry_after = retry_after;
+                }
+                Err(failure)
             }
-            StatusCode::FORBIDDEN => Err(Failure(StatusCode::FORBIDDEN, "access_denied")),
+            StatusCode::FORBIDDEN => Err(Failure::new(StatusCode::FORBIDDEN, "access_denied")),
             StatusCode::TOO_MANY_REQUESTS => {
-                Err(Failure(StatusCode::TOO_MANY_REQUESTS, "rate_limited"))
+                Err(Failure::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited"))
             }
             // A missing internal endpoint is a deployment failure. Catalog lookup owns model 404s.
             _ => Err(UNAVAILABLE),

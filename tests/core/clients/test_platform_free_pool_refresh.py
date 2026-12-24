@@ -1,26 +1,31 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
+from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI, Request
 
-from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
     compute_platform_free_record_scores,
+    fetch_artificial_analysis_indices,
     fetch_platform_free_pool,
     parse_platform_free_models,
     serialize_platform_free_models,
 )
+from core.ai.free_quota import free_quota_wait
 from core.ai.models import AIModelRecord
 from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER, AICapability
 from core.ai.scoring import PlatformModelScoreOverlay
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, get_settings
-from core.config.models import GroqProviderConfig, OpenRouterProviderConfig
+from core.config.models import FreeProviderQuota, GroqProviderConfig, OpenRouterProviderConfig
+from core.utils.time import utcnow
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.llm_runtime import confirm_emulated_free, emulated_model_policy
 
 
 def _free_record(*, unique_id: str) -> PlatformFreeModelRecord:
@@ -70,19 +75,52 @@ async def seeded_pool(
 
 
 @pytest.mark.asyncio
-async def test_refresh_empty_records_keeps_existing_redis(
-    seeded_pool: SeededPool,
-    unique_id: str,
-) -> None:
-    with pytest.raises(RuntimeError, match="empty records"):
-        _ = await PlatformFreeModelsCache(seeded_pool.client, _settings_without_free_pool_keys()).refresh()
+async def test_blocked_providers_drop_out_before_refresh(seeded_pool: SeededPool, catalog_router: BaseSettings) -> None:
+    catalog_router.llm.groq = GroqProviderConfig(api_key="sk-test", smoke_model="test")
+    confirm_emulated_free(catalog_router.llm, "groq")
+    catalog_router.llm.platform_free_pool.enabled = True
+    cache = PlatformFreeModelsCache(seeded_pool.client, catalog_router)
+    item, = parse_platform_free_models(seeded_pool.snapshot)
+    assert await cache.read_records(catalog_router.llm) == []
+    record = AIModelRecord(provider=item.provider, model_id=item.id, capabilities=(AICapability.LLM_CHAT,))
+    try:
+        _ = await AIModelRecord.set(record)
+        assert await cache.read_records(catalog_router.llm) == [item]
+        catalog_router.llm.platform_free_pool.allow_training = False
+        assert await cache.read_records(catalog_router.llm) == []
+        catalog_router.llm.platform_free_pool.allow_training = True
+        catalog_router.proxy.router.providers["groq"] = "proxy"
+        catalog_router.proxy.enabled = False
+        assert await cache.read_records(catalog_router.llm) == []
+        catalog_router.proxy.enabled = True
+        catalog_router.proxy.proxies = ["https://proxy.test"]
+        assert await cache.read_records(catalog_router.llm) == [item]
+        record.is_free = False
+        _ = await AIModelRecord.set(record)
+        assert await cache.read_records(catalog_router.llm) == []
+        record.is_free = None
+        _ = await AIModelRecord.set(record)
+        assert await cache.read_records(catalog_router.llm) == [item]
+        catalog_router.proxy.router.providers["groq"] = "blocked"
+        assert await cache.read_records(catalog_router.llm) == []
+    finally:
+        _ = await AIModelRecord.delete_by_id(record.ai_model_id)
+    catalog_router.llm.openrouter = OpenRouterProviderConfig(api_key="sk-test", base_url="http://127.0.0.1:1")
+    catalog_router.proxy.router.providers["openrouter"] = "blocked"
+    assert await fetch_artificial_analysis_indices(catalog_router) == {}
     await seeded_pool.assert_unchanged()
-    parsed = parse_platform_free_models(seeded_pool.snapshot)
-    assert parsed[0].id == f"keep-{unique_id}"
 
 
 @pytest.mark.asyncio
-async def test_refresh_aa_http_500_does_not_change_redis(
+async def test_refresh_publishes_authoritative_empty_pool(seeded_pool: SeededPool) -> None:
+    result = await PlatformFreeModelsCache(seeded_pool.client, _settings_without_free_pool_keys()).refresh()
+    assert result["count"] == 0
+    payload = await seeded_pool.client.get(seeded_pool.key)
+    assert payload and parse_platform_free_models(payload) == []
+
+
+@pytest.mark.asyncio
+async def test_refresh_aa_http_500_still_publishes_healthy_provider(
     seeded_pool: SeededPool,
     emulator_server: EmulatorServer,
     catalog_router: BaseSettings,
@@ -101,10 +139,59 @@ async def test_refresh_aa_http_500_does_not_change_redis(
         catalog_router.llm.openrouter = OpenRouterProviderConfig(
             api_key="sk-test", base_url=url, site_url="https://platform.example", site_name="Platform Test",
         )
-        with pytest.raises(AIProviderAdapterError, match="HTTP 500"):
-            _ = await PlatformFreeModelsCache(seeded_pool.client, catalog_router).refresh()
-        assert queries == ["artificial-analysis"]
-        await seeded_pool.assert_unchanged()
+        catalog_router.llm.groq = GroqProviderConfig(api_key="sk-test", smoke_model="test")
+        confirm_emulated_free(catalog_router.llm, "groq")
+        item, = parse_platform_free_models(seeded_pool.snapshot)
+        record = AIModelRecord(
+            provider="groq", model_id=f"new-{item.id}", capabilities=(AICapability.LLM_CHAT,),
+            input_modalities=("text",), output_modalities=("text",),
+        )
+        try:
+            _ = await AIModelRecord.set(record)
+            result = await PlatformFreeModelsCache(seeded_pool.client, catalog_router).refresh()
+            assert queries == ["artificial-analysis"]
+            assert result["redis_ok"] is True
+            records = parse_platform_free_models(await seeded_pool.client.get(seeded_pool.key))
+            assert record.model_id in {row.id for row in records}
+            assert item.id not in {row.id for row in records}
+        finally:
+            _ = await AIModelRecord.delete_by_id(record.ai_model_id)
+
+
+async def test_slow_refresh_cannot_overwrite_a_newer_publication(seeded_pool: SeededPool) -> None:
+    cache = PlatformFreeModelsCache(seeded_pool.client, _settings_without_free_pool_keys())
+    _ = await cache.refresh()
+    records = parse_platform_free_models(seeded_pool.snapshot)
+    with pytest.raises(RuntimeError, match="changed during publication"):
+        await cache._write(records, expected=seeded_pool.snapshot)
+    current = await seeded_pool.client.get(seeded_pool.key)
+    assert current and parse_platform_free_models(current) == []
+
+
+async def test_refresh_cannot_renew_expired_prices(
+    seeded_pool: SeededPool, unique_id: str, catalog_router: BaseSettings,
+) -> None:
+    catalog_router.llm.openrouter = OpenRouterProviderConfig(api_key="sk-test")
+    llm = catalog_router.llm
+    confirm_emulated_free(llm, "openrouter")
+    llm.platform_free_pool.enabled = True
+    cache = PlatformFreeModelsCache(seeded_pool.client, catalog_router)
+    model = AIModelRecord(
+        provider="openrouter", model_id=unique_id, is_free=True, capabilities=(AICapability.LLM_CHAT,),
+        input_modalities=("text",), output_modalities=("text",),
+    )
+    try:
+        _ = await AIModelRecord.publish_catalog("openrouter", [model], authoritative=False)
+        _ = await cache.rescore()
+        assert unique_id in {row.id for row in await cache.read_records(llm)}
+        model.last_seen_at = utcnow() - timedelta(seconds=llm.platform_free_pool.cache_ttl_seconds + 1)
+        _ = await AIModelRecord.set(model)
+        _ = await cache.rescore()
+        assert unique_id not in {row.id for row in await cache.read_records(llm)}
+        snapshot = parse_platform_free_models(await seeded_pool.client.get(seeded_pool.key))
+        assert unique_id not in {row.id for row in snapshot}
+    finally:
+        _ = await AIModelRecord.delete_by_id(model.ai_model_id)
 
 
 def test_rescore_pool_record_without_catalog_raises() -> None:
@@ -127,7 +214,7 @@ def test_rescore_pool_record_without_catalog_raises() -> None:
 
 
 @pytest.mark.asyncio
-async def test_rescore_empty_records_does_not_write_redis(
+async def test_rescore_removes_last_disabled_candidate(
     seeded_pool: SeededPool,
     unique_id: str,
 ) -> None:
@@ -143,6 +230,7 @@ async def test_rescore_empty_records_does_not_write_redis(
     live = get_settings()
     settings = live.model_copy(
         update={
+            "proxy": live.proxy.model_copy(update={"router": emulated_model_policy()}),
             "llm": live.llm.model_copy(
                 update=_llm_update_without_free_pool_keys(
                     groq=GroqProviderConfig(
@@ -153,6 +241,7 @@ async def test_rescore_empty_records_does_not_write_redis(
             )
         }
     )
+    confirm_emulated_free(settings.llm, "groq")
     overlays = {
         (row.provider, row.model_id): PlatformModelScoreOverlay(
             enabled=False,
@@ -162,9 +251,10 @@ async def test_rescore_empty_records_does_not_write_redis(
         for row in existing
     }
     try:
-        with pytest.raises(RuntimeError, match="empty records"):
-            _ = await PlatformFreeModelsCache(seeded_pool.client, settings).rescore(overlays=overlays)
-        await seeded_pool.assert_unchanged()
+        result = await PlatformFreeModelsCache(seeded_pool.client, settings).rescore(overlays=overlays)
+        assert result["count"] == 0
+        payload = await seeded_pool.client.get(seeded_pool.key)
+        assert payload and parse_platform_free_models(payload) == []
     finally:
         stored_row = await AIModelRecord.by_provider_and_model_id("groq", groq_model.model_id)
         if stored_row is not None:
@@ -196,6 +286,7 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
     live = get_settings()
     settings = live.model_copy(
         update={
+            "proxy": live.proxy.model_copy(update={"router": emulated_model_policy()}),
             "llm": live.llm.model_copy(
                 update=_llm_update_without_free_pool_keys(
                     groq=GroqProviderConfig(
@@ -206,6 +297,7 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
             )
         }
     )
+    confirm_emulated_free(settings.llm, "groq")
     try:
         snapshot = await fetch_platform_free_pool(settings)
         ids = [(row.provider, row.id) for row in snapshot.records]
@@ -221,3 +313,23 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
             stored_row = await AIModelRecord.by_provider_and_model_id(provider, model_id)
             if stored_row is not None:
                 _ = await stored_row.delete()
+
+async def test_atomic_free_admission_across_projects_and_replicas(unique_id: str, platform_redis_client: RedisClient) -> None:
+    limit = FreeProviderQuota(requests_per_minute=3, requests_per_day=3, project_requests_per_minute=2)
+    replica = RedisClient(get_settings().database.redis_url)
+
+    async def submit(i: int, company: str) -> int:
+        return await free_quota_wait(
+            replica if i % 2 else platform_redis_client, unique_id, limit,
+            project=(company, "project"), operation_id=f"{unique_id}-{i}",
+        )
+
+    try:
+        waits = await asyncio.gather(*(submit(i, "first") for i in range(10)))
+        assert waits.count(0) == 2 and all(0 <= wait <= 60 for wait in waits)
+        assert await free_quota_wait(replica, unique_id, limit) == 0
+        assert await submit(10, "second") == 0
+        assert 60 < await submit(11, "third") <= 86400
+        assert 60 < await free_quota_wait(platform_redis_client, unique_id, limit) <= 86400
+    finally:
+        await replica.close()

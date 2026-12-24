@@ -1,0 +1,177 @@
+{{- $app := .Values.applications.browser -}}
+{{- if $app.enabled -}}
+{{- $config := .Files.Get "files/app-conf.json" | fromJson -}}
+{{- $mode := required "Render proxy.browser before installing Chromium" $config.proxy.browser -}}
+{{- if not (has $mode (list "direct" "proxy" "blocked")) -}}
+{{- fail "Unsupported browser network policy" -}}
+{{- end -}}
+{{- $destinations := dict -}}
+{{- if eq $mode "proxy" -}}
+{{- if ne (toString .Values.platformSecrets.proxyEnabled | lower) "true" -}}
+{{- fail "Browser requires an enabled proxy pool" -}}
+{{- end -}}
+{{- range $raw := .Values.platformSecrets.proxyProxies | fromJsonArray -}}
+{{- if hasPrefix "https://" $raw -}}
+{{- $address := regexReplaceAll "^https://([^/]*@)?" (trimSuffix "/" $raw) "" -}}
+{{- if not (regexMatch "^([0-9]{1,3}\\.){3}[0-9]{1,3}(:[0-9]{1,5})?$" $address) -}}
+{{- fail "Chromium requires HTTPS proxies pinned to IPv4 addresses" -}}
+{{- end -}}
+{{- $pair := splitList ":" $address -}}
+{{- range $octet := splitList "." (first $pair) -}}
+{{- if or (gt (int $octet) 255) (ne (toString (int $octet)) $octet) }}{{ fail "Invalid Chromium proxy IPv4" }}{{ end -}}
+{{- end -}}
+{{- $port := 443 -}}
+{{- if eq (len $pair) 2 }}{{ $port = int (last $pair) }}{{ end -}}
+{{- if or (lt $port 1) (gt $port 65535) }}{{ fail "Invalid Chromium proxy port" }}{{ end -}}
+{{- $_ := set $destinations $address (dict "host" (first $pair) "port" $port) -}}
+{{- end -}}
+{{- end -}}
+{{- if not $destinations }}{{ fail "No eligible Chromium proxy" }}{{ end -}}
+{{- end -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: chromium-cdp
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector:
+    matchLabels: {app: chromium-cdp}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: {{ $app.serviceName }}}
+      ports: [{protocol: TCP, port: 9222}]
+  {{- if eq $mode "direct" }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 192.88.99.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+      ports: [{protocol: TCP, port: 80}, {protocol: TCP, port: 443}]
+  {{- else if eq $mode "proxy" }}
+  egress:
+    {{- range $dest := $destinations }}
+    - to:
+        - ipBlock: {cidr: {{ $dest.host }}/32}
+      ports: [{protocol: TCP, port: {{ $dest.port }}}]
+    {{- end }}
+  {{- else }}
+  egress: []
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chromium-cdp
+  namespace: {{ .Values.namespace }}
+spec:
+  type: ClusterIP
+  selector: {app: chromium-cdp}
+  ports:
+    - {name: cdp, protocol: TCP, port: 9222, targetPort: 9222}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chromium-cdp
+  namespace: {{ .Values.namespace }}
+  labels: {app: chromium-cdp, app.kubernetes.io/part-of: agent-lab}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: chromium-cdp}
+  template:
+    metadata:
+      labels: {app: chromium-cdp}
+      annotations:
+        linnex.io/egress: {{ $mode | quote }}
+        linnex.io/destinations: {{ $destinations | toJson | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+{{- include "agentlab.podImagePullSecrets" . | nindent 6 }}
+{{- include "agentlab.nodeSchedule" (list . $app.nodeName) | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: chromium-cdp
+          image: "{{ $app.chromium.image }}:{{ $app.chromium.tag }}"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: HOME, value: /tmp}
+          # This Chromium build listens only on loopback. Preserve quoted
+          # resolver rules when forwarding arguments to headless-shell.
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              socat TCP4-LISTEN:9222,fork TCP4:127.0.0.1:9223 &
+              exec /headless-shell/headless-shell --no-sandbox --use-gl=angle --use-angle=swiftshader \
+                --remote-debugging-address=127.0.0.1 --remote-debugging-port=9223 "$@"
+            - chromium
+            - --disable-breakpad
+            - --no-zygote
+            - --disable-gpu
+            - --window-size=1920,1080
+            - --lang=en-US
+            - --disable-extensions
+            - --disable-background-networking
+            - --disable-component-update
+            - --disable-quic
+            - --disable-features=Translate,BackForwardCache
+            - --force-webrtc-ip-handling-policy=disable_non_proxied_udp
+            - --metrics-recording-only
+            - --mute-audio
+            - --js-flags=--max-old-space-size=512
+            - --user-data-dir=/tmp/chrome-data
+            {{- if ne $mode "direct" }}
+            - "--host-resolver-rules=MAP * ~NOTFOUND"
+            - "--proxy-bypass-list=<-loopback>"
+            {{- end }}
+          readinessProbe:
+            tcpSocket: {port: 9222}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: 9222}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          volumeMounts:
+            - {name: shm, mountPath: /dev/shm}
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            {{- toYaml $app.chromium.resources | nindent 12 }}
+      volumes:
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 1Gi}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+{{- end }}

@@ -2,7 +2,8 @@
 
 import gc
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from core.models.inference_model import (
     InferenceModelKind,
 )
 from core.types import JsonObject
+from core.utils.background import run_with_log_context
 
 type Key = tuple[InferenceModelKind, str, str, str, str]
 type Engine = LocalEmbeddingEngine | LocalRerankerEngine | LocalSTTEngine | LocalTTSEngine | LocalVADEngine
@@ -75,6 +77,25 @@ class Runtime:
         # The worker adds failed bindings even after a caller disconnects. Only
         # the placement loop removes them, after the database acknowledges.
         self.memory_failures: dict[tuple[str, str], None] = {}
+
+    @asynccontextmanager
+    async def serving(self) -> AsyncGenerator[None]:
+        """Drain in-flight work before releasing resident models, even on failure."""
+        worker = run_with_log_context(self.queue.serve(), name="inference.scheduler", background_kind="startup")
+        try:
+            yield
+        finally:
+            self.queue.close()
+            try:
+                await worker
+            finally:
+                self.profiles.clear()
+                if self.residents:
+                    cuda = any(key[-1].startswith("cuda") for key in self.residents)
+                    self.residents.clear()
+                    _ = gc.collect()
+                    if cuda:
+                        torch.cuda.empty_cache()
 
     def consume(self, permit: Permit) -> None:
         now = int(time.time())

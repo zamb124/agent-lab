@@ -14,6 +14,7 @@ pub mod meter;
 pub mod node;
 pub mod oci;
 pub mod projects;
+mod publications;
 pub mod registry;
 pub mod release;
 pub mod sdk;

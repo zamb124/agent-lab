@@ -6,13 +6,12 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Protocol, final
+from typing import final
 from uuid import uuid4
 
 import httpx2
 import pytest
 from a2a.helpers.proto_helpers import get_message_text
-from pydantic import TypeAdapter
 
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
@@ -56,6 +55,7 @@ from core.config.llm_openai_compat import (
 )
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from tests.fixtures.llm_runtime import (
+    LiveCatalog,
     is_live_api_key,
     make_test_llm_client_factory,
     make_test_llm_models_service,
@@ -63,7 +63,7 @@ from tests.fixtures.llm_runtime import (
     provider_probe_model,
 )
 from tests.fixtures.messages import text_message
-from tests.fixtures.shared_setup import SharedSetup
+from tests.fixtures.platform_redis_stores import FreeCatalog
 
 EXPECTED_CHAT_MARKER = "PONG42"
 SMOKE_MAX_TOKENS = 32
@@ -143,7 +143,10 @@ def live_chat_smoke_prompt(marker: str) -> str:
 
 
 def provider_api_key_configured(provider: str) -> bool:
-    llm = get_settings().llm
+    settings = get_settings()
+    if settings.proxy.router.mode_for(provider) == "blocked":
+        return False
+    llm = settings.llm
     if provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
         if not provider_is_configured_for_free_pool(llm, provider):
             return False
@@ -156,7 +159,7 @@ def provider_api_key_configured(provider: str) -> bool:
 
 def configured_provider(provider: str) -> object:
     if not provider_api_key_configured(provider):
-        pytest.skip(f"{provider}: api_key не настроен или placeholder")
+        pytest.skip(f"{provider}: нет рабочего ключа или доступ запрещён политикой Router")
     cfg = llm_provider_block(get_settings().llm, provider)
     if cfg is None:
         pytest.skip(f"{provider}: provider config missing")
@@ -181,39 +184,6 @@ async def live_catalog[T](provider: str, load: Callable[[str], Awaitable[T]]) ->
     except AIProviderAdapterError as exc:
         skip_catalog_http_error(provider, exc)
         raise
-
-
-type LiveCatalog = Callable[[str], Awaitable[list[AIModelRecord]]]
-
-
-class CatalogReader(Protocol):
-    async def __call__(
-        self, provider: str, *, setup: SharedSetup = ..., load: LiveCatalog = ...,
-    ) -> list[AIModelRecord]: ...
-
-
-@dataclass(frozen=True, slots=True)
-class _CatalogSkip:
-    reason: str
-
-
-_CATALOG = TypeAdapter(list[AIModelRecord] | _CatalogSkip)
-
-
-async def catalog_snapshot(provider: str, load: LiveCatalog) -> str:
-    """Publish explicit provider skips. Other failures must fail startup."""
-    try:
-        records = await live_catalog(provider, load)
-    except pytest.skip.Exception as exc:
-        return _CATALOG.dump_json(_CatalogSkip(str(exc))).decode()
-    return _CATALOG.dump_json(records).decode()
-
-
-def read_catalog_snapshot(snapshot: str) -> list[AIModelRecord]:
-    outcome = _CATALOG.validate_json(snapshot, strict=True)
-    if isinstance(outcome, _CatalogSkip):
-        pytest.skip(outcome.reason)
-    return outcome
 
 
 def configured_smoke_model(provider: str) -> str | None:
@@ -438,7 +408,10 @@ def live_scope(provider: str) -> ProxyScope:
 
 @final
 class LiveRouterChat:
-    def __init__(self, user_id: str, url: str, redis: RedisClient, cache_key: str) -> None:
+    def __init__(
+        self, user_id: str, url: str, redis: RedisClient, cache_key: str, free_catalog: FreeCatalog,
+    ) -> None:
+        self.free_catalog = free_catalog
         self.user_id = user_id
         self.url = url
         self.redis = redis
@@ -471,6 +444,9 @@ class LiveRouterChat:
                     max_tokens = max(max_tokens, _REASONING_SMOKE_MAX_TOKENS)
             # A report probes providers concurrently. Publish a single, isolated snapshot.
             async with self._publish:
+                await self.free_catalog.put(next(
+                    row for row in records if row.provider == provider and row.model_id == model
+                ))
                 self._records[provider, model] = verified[0]
                 assert await self.redis.set(
                     self.cache_key, serialize_platform_free_models(list(self._records.values())), ttl=600,

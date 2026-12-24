@@ -60,7 +60,7 @@ class CDPLifecycleManagerImpl:
             self._lease_manager.set_endpoint_drain(endpoint_key, False)
 
     async def kill_session(self, session_id: str) -> None:
-        await self._lease_manager.kill_session(session_id, warm_idle_sec=0)
+        await self._lease_manager.kill_session(session_id)
 
     async def disconnect(self, endpoint_key: str) -> None:
         await self._lease_manager.kill_endpoint(endpoint_key)

@@ -20,8 +20,8 @@ async def test_native_flow_and_cleanup_keep_tenant_and_cookie(unique_id: str) ->
 
     app = web.Application()
     path = f"/flows/api/v1/flows/{unique_id}"
-    app.router.add_get(path, record)
-    app.router.add_delete(path, record)
+    _ = app.router.add_get(path, record)
+    _ = app.router.add_delete(path, record)
     async with ephemeral_web_server(app) as base:
         host = f"ui-{unique_id}.lvh.me:{urlsplit(base).port}"
         origin = f"http://{host}"
@@ -36,3 +36,36 @@ async def test_native_flow_and_cleanup_keep_tenant_and_cookie(unique_id: str) ->
 def test_loopback_is_limited_to_local_http_origins() -> None:
     for origin in ("https://tenant.lvh.me:9001", "http://notlvh.me:9001", "http://lvh.me.invalid:9001"):
         assert flows_loopback(origin) == (origin, {})
+
+
+async def test_concurrent_requests_keep_their_own_attempt(platform_test_scope: str) -> None:
+    import asyncio
+    from contextvars import Context
+
+    import httpx2
+
+    from core.test_scope import TEST_SCOPE_HEADER, resolve_test_scope
+    from tests.ui.e2e_worker import ui_e2e_test_scope
+
+    release = asyncio.Event()
+    url = "http://localhost/"
+    async with httpx2.AsyncClient() as client, asyncio.TaskGroup() as jobs:
+        async def send() -> str:
+            _ = await release.wait()
+            assert resolve_test_scope() == ui_e2e_test_scope()
+            return client.build_request("GET", url).headers[TEST_SCOPE_HEADER]
+
+        with bind_ui_scope(network=False) as first:
+            background = jobs.create_task(send())
+        with bind_ui_scope(network=False) as second:
+            assert first != second
+            foreground = jobs.create_task(send())
+            release.set()
+            assert await background == first
+            assert await foreground == second
+            with httpx2.Client() as sync:
+                assert sync.build_request("GET", url).headers[TEST_SCOPE_HEADER] == second
+                explicit = sync.build_request("GET", url, headers={TEST_SCOPE_HEADER: first})
+                assert explicit.headers[TEST_SCOPE_HEADER] == first
+        assert resolve_test_scope() == ui_e2e_test_scope() == platform_test_scope
+        assert TEST_SCOPE_HEADER not in Context().run(client.build_request, "GET", url).headers

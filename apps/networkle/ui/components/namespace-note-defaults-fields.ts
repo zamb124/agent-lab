@@ -37,22 +37,6 @@ export class NetworkleNamespaceNoteDefaultsFields extends PlatformElement {
                 flex-direction: column;
                 gap: var(--space-2);
             }
-            .nf-label {
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
-                font-weight: var(--font-medium);
-                letter-spacing: 0.04em;
-                text-transform: uppercase;
-            }
-            .nf-label-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-            }
-            .nf-label-row .nf-label {
-                margin: 0;
-            }
             .nf-switch-row {
                 display: flex;
                 align-items: center;
@@ -62,10 +46,6 @@ export class NetworkleNamespaceNoteDefaultsFields extends PlatformElement {
             .nf-switch-row platform-switch {
                 flex: 1;
                 min-width: 0;
-            }
-            .nf-hint {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
             }
         `,
     ];
@@ -116,16 +96,6 @@ export class NetworkleNamespaceNoteDefaultsFields extends PlatformElement {
                 : 'self';
         return html`
             <div class="nf-field">
-                <div class="nf-label-row">
-                    <span class="nf-label">${this.t('namespace_note_defaults.section_title')}</span>
-                    <platform-help-hint
-                        .text=${this.t('namespace_note_defaults.section_title_hint')}
-                        label=${this.t('templates_page.field_hint_button_aria')}
-                    ></platform-help-hint>
-                </div>
-                <p class="nf-hint">${this.t('namespace_note_defaults.section_hint')}</p>
-            </div>
-            <div class="nf-field">
                 <platform-field
                     type="enum"
                     mode="edit"
@@ -136,7 +106,6 @@ export class NetworkleNamespaceNoteDefaultsFields extends PlatformElement {
                     ?disabled=${dis}
                     @change=${this._onModeFieldChange}
                 ></platform-field>
-                <p class="nf-hint">${this.t('namespace_note_defaults.voice_mode_hint')}</p>
             </div>
             <div class="nf-field">
                 <div class="nf-switch-row">

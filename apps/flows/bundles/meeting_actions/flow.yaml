@@ -149,7 +149,7 @@ nodes:
               return {"response": "Срок раньше встречи. Укажите другую дату."}
           item = await worktracker.create_manual_task(
               title=title, description=f"Встреча · {meeting['date']}\n{meeting['link']}\n\n{quote}",
-              due_date=due.isoformat() + "T18:00:00+03:00",
+              due_date=due.isoformat() + "T15:00:00Z",  # 18:00 МСК в контракте UTC Worktracker
               assignment={"assignee_kind": "users", "user_ids": [person]})
           item_id = item["work_item_id"]
           await ui.render(slot_id="conversation", blocks=[receipt(item_id)])

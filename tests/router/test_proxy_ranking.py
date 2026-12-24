@@ -21,7 +21,8 @@ ROUTES = [SLOW, FAST]
 
 
 def replica(network: str, redis: RedisClient) -> RouterEgress:
-    return RouterEgress(network, ProxyPool(), EgressRoutePreference(redis, ProxyConfig()))
+    cfg = ProxyConfig()
+    return RouterEgress(network, ProxyPool(), EgressRoutePreference(redis, cfg), policy=cfg.router)
 
 
 def select_and_report_failure(network: str, redis_url: str) -> None:

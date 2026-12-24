@@ -124,6 +124,8 @@ class CompanySettingsUpdate(BaseModel):
 class CompanySettingsResponse(BaseModel):
     """Текущие базовые настройки активной компании."""
 
+    can_view_provider_balances: bool
+
     company_id: str
     name: str
     subdomain: str | None

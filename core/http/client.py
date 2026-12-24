@@ -7,8 +7,8 @@ HTTP клиент с поддержкой прокси и автоматичес
 """
 
 import asyncio
-from collections.abc import Callable, Mapping
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncGenerator, Callable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from enum import Enum
 from ssl import SSLContext
 from types import TracebackType
@@ -34,12 +34,12 @@ from core.http.egress_route_preference import (
     egress_prefer_proxy_delete,
     egress_prefer_proxy_get,
     egress_prefer_proxy_set,
-    normalized_http_origin,
 )
 from core.http.proxy_pool import ConnectionTrace, configured_routes, proxy_pool
 from core.logging import get_logger
 from core.types import JsonValue, require_json_value
 from core.utils.domain import local_base_domain
+from core.utils.http_origin import normalized_http_origin
 
 logger = get_logger(__name__)
 
@@ -316,12 +316,16 @@ class SmartProxyClient:
         strategy: ProxyStrategy = ProxyStrategy.DIRECT_FIRST,
         proxy_attempts: int = 3,
         direct_attempts: int = 1,
+        keepalive: bool = False,
+        remember_route: bool = True,
         **kwargs: Unpack[HttpClientKwargs],
     ) -> None:
         self.timeout: float = timeout
         self.kwargs: HttpClientKwargs = kwargs
         self._streams: set[_StreamContextManager] = set()
         self._settings: BaseSettings | None = None
+        self._remember_route: bool = remember_route
+        self._clients: dict[str | None, httpx2.AsyncClient] | None = {} if keepalive else None
         self._strategy: ProxyStrategy = strategy
         if direct_attempts < 1:
             raise ValueError("direct_attempts must be positive")
@@ -344,6 +348,10 @@ class SmartProxyClient:
     async def aclose(self) -> None:
         for stream in tuple(self._streams):
             await stream.close_response()
+        if self._clients:
+            clients = tuple(self._clients.values())
+            self._clients.clear()
+            _ = await asyncio.gather(*(client.aclose() for client in clients))
 
     def _get_settings(self) -> BaseSettings:
         if self._settings is None:
@@ -366,6 +374,21 @@ class SmartProxyClient:
             **kwargs,
         )
 
+    def _buffered_client(self, proxy: str | None) -> AbstractAsyncContextManager[httpx2.AsyncClient]:
+        if self._clients is None:
+            return self._create_client(proxy)
+        # One session per route. Buffered callers share it until the owner closes it.
+        if proxy not in self._clients:
+            self._clients[proxy] = self._create_client(proxy)
+        return nullcontext(self._clients[proxy])
+
+    def _route_errors(self, method: str, kwargs: HttpRequestKwargs) -> tuple[type[httpx2.TransportError], ...]:
+        # A read timeout can occur after transmission. Only a safe, bodyless
+        # SMART request may switch routes before a response reaches its caller.
+        if self._strategy == ProxyStrategy.SMART and _replayable(method, kwargs):
+            return (*_CONNECT_RETRY_EXCEPTIONS, httpx2.ReadTimeout)
+        return _CONNECT_RETRY_EXCEPTIONS
+
     def absolute_request_url(self, url: str) -> str:
         if url.startswith("http://") or url.startswith("https://"):
             return url
@@ -385,14 +408,13 @@ class SmartProxyClient:
         stream: "_StreamContextManager | None",
         proxy: str | None = None,
     ) -> httpx2.Response:
-        client = self._create_client(proxy)
         trace = ConnectionTrace(kwargs.get("extensions"))
         options: HttpRequestKwargs = {**kwargs, "extensions": {**(kwargs.get("extensions") or {}), "trace": trace}}
         try:
             if stream is not None:
-                response = await stream.open_response(client, options)
+                response = await stream.open_response(self._create_client(proxy), options)
             else:
-                async with client:
+                async with self._buffered_client(proxy) as client:
                     response = await _send_request(client, method, url, options)
         except (httpx2.ConnectTimeout, httpx2.ConnectError, httpx2.ProxyError) as exc:
             if trace.sent:
@@ -419,9 +441,9 @@ class SmartProxyClient:
         for index, proxy in enumerate(routes):
             try:
                 response = await self._attempt(method, url, kwargs, stream, proxy)
-            except (httpx2.ConnectTimeout, httpx2.ConnectError, httpx2.ProxyError) as exc:
+            except (*self._route_errors(method, kwargs), httpx2.ProxyError) as exc:
                 proxy_pool.record(origin, proxy, None)
-                logger.warning("http.proxy.connect_failed", attempt=index + 1, exception_type=type(exc).__name__)
+                logger.warning("http.proxy.route_failed", attempt=index + 1, exception_type=type(exc).__name__)
                 if index + 1 == len(routes):
                     if isinstance(exc, httpx2.ProxyError):
                         raise httpx2.ConnectError("Proxy tunnel unavailable") from exc
@@ -476,10 +498,10 @@ class SmartProxyClient:
 
         if not _platform_proxy_active():
             return await direct()
-        if await egress_prefer_proxy_get(origin):
+        if self._remember_route and await egress_prefer_proxy_get(origin):
             try:
                 response = await via_proxy()
-            except _CONNECT_RETRY_EXCEPTIONS:
+            except self._route_errors(method, kwargs):
                 await egress_prefer_proxy_delete(origin)
                 return await direct()
             if response.is_success:
@@ -493,13 +515,14 @@ class SmartProxyClient:
 
         try:
             response = await direct()
-        except _CONNECT_RETRY_EXCEPTIONS:
+        except self._route_errors(method, kwargs):
             try:
                 response = await via_proxy()
             except _CONNECT_RETRY_EXCEPTIONS:
                 if strategy != ProxyStrategy.DIRECT_FIRST:
                     raise
-                await egress_prefer_proxy_delete(origin)
+                if self._remember_route:
+                    await egress_prefer_proxy_delete(origin)
                 return await direct()
         else:
             if (
@@ -510,7 +533,7 @@ class SmartProxyClient:
                 return response
             await _discard_response(response, stream)
             response = await via_proxy()
-        if response.is_success:
+        if self._remember_route and response.is_success:
             await egress_prefer_proxy_set(origin)
         return response
 
@@ -613,11 +636,25 @@ async def _discard_response(response: httpx2.Response, stream: _StreamContextMan
         await response.aclose()
 
 
+@asynccontextmanager
+async def public_download_client(timeout_seconds: float) -> AsyncGenerator[SmartProxyClient]:
+    """Try direct access first. Redirects and proxy attempts share the download deadline."""
+    idle = min(timeout_seconds, get_settings().proxy.connect_timeout) if _platform_proxy_active() else timeout_seconds
+    async with (
+        asyncio.timeout(timeout_seconds),
+        get_httpx_client(timeout=idle, strategy=ProxyStrategy.SMART, follow_redirects=True, remember_route=False) as client,
+    ):
+        yield client
+
+
 def get_httpx_client(
     timeout: float = 30.0,
     strategy: ProxyStrategy | str = ProxyStrategy.DIRECT_FIRST,
     proxy_attempts: int = 3,
     direct_attempts: int = 1,
+    *,
+    keepalive: bool = False,
+    remember_route: bool = True,
     **kwargs: Unpack[HttpClientKwargs],
 ) -> SmartProxyClient:
     """
@@ -628,6 +665,8 @@ def get_httpx_client(
         strategy: Стратегия (direct_first, proxy_first, direct_only, proxy_only, smart)
         proxy_attempts: Количество попыток через прокси (для proxy_first)
         direct_attempts: Количество попыток прямого подключения (для direct_first)
+        keepalive: Переиспользовать соединения и cookies внутри одного владельца до aclose.
+        remember_route: Читать и записывать предпочтение маршрута в Redis.
         **kwargs: Дополнительные параметры для httpx2.AsyncClient
 
     Возвращает:
@@ -645,5 +684,7 @@ def get_httpx_client(
         strategy=strategy,
         proxy_attempts=proxy_attempts,
         direct_attempts=direct_attempts,
+        keepalive=keepalive,
+        remember_route=remember_route,
         **kwargs,
     )

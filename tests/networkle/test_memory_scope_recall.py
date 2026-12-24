@@ -15,7 +15,8 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.networkle.di import NetworkleDi
-from apps.networkle.models.api import MemoryRecallRequest
+from apps.networkle.models.api import EntityCreate, MemoryRecallRequest
+from apps.networkle.models.entity_type import EntityType
 from apps.networkle.models.memory_month import (
     SEARCH_LIMIT,
     STORAGE_LIMIT,
@@ -24,9 +25,10 @@ from apps.networkle.models.memory_month import (
     write_units,
 )
 from apps.networkle.models.networkle_entity import NetworkleEntity
+from apps.networkle.realtime.operations import op_entities_create
 from core.clients.networkle_models import NetworkleMemoryReflectArgs
 from core.context import clear_context, get_context, set_context
-from core.errors.boundary import PlatformConflictError
+from core.errors.boundary import PlatformConflictError, PlatformUnavailableError
 from core.identity.company_membership import set_company_member_roles
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -82,13 +84,13 @@ async def _recall_names(
     return [item.name for item in response.items]
 
 
-async def _setup_company_with_bank(
+async def _setup_company(
     di: FlowsDi,
     networkle_di: NetworkleDi,
     company_id: str,
     owner_id: str,
     member_ids: list[str],
-    bank: str,
+    bank: str | None,
     unique_id: str,
 ) -> None:
     company = Company(
@@ -109,9 +111,38 @@ async def _setup_company_with_bank(
     _ = set_context(_user_context(company_id, owner_id, f"init_{unique_id}"))
     try:
         _ = await networkle_di.company_init_service.initialize_company(company_id)
-        _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
-            bank, None, "agent_memory"
+        if bank is not None:
+            _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
+                bank, None, "agent_memory"
+            )
+    finally:
+        clear_context()
+
+
+async def test_personal_memory_before_first_bank(
+    di: FlowsDi, networkle_di: NetworkleDi, unique_id: str,
+) -> None:
+    from core.namespace.membership import ensure_personal_namespace_for_user
+
+    company = f"fresh-{unique_id}"
+    owner = f"owner-{unique_id}"
+    await _setup_company(di, networkle_di, company, owner, [], None, unique_id)
+    _ = set_context(_user_context(company, owner, f"fresh_{unique_id}"))
+    try:
+        await ensure_personal_namespace_for_user(
+            networkle_di.namespace_service, User(user_id=owner, name=f"User {owner}")
         )
+        personal = f"user-{owner}"
+        required = {"fact", "observation", "mental_model"}
+        before = await EntityType.catalog_by_is_system_desc_and_type_id_asc()
+        assert not any(row.type_id in required for row in before)
+        ensure = networkle_di.namespace_template_service.ensure_memory_types_in_namespace
+        _ = await asyncio.gather(ensure(personal), ensure(personal))
+        await ensure(personal)
+        after = await EntityType.catalog_by_is_system_desc_and_type_id_asc()
+        rows = [row for row in after if row.type_id in required]
+        assert sorted(row.type_id for row in rows) == sorted(required)
+        assert all(row.company_id == company and row.namespace == personal for row in rows)
     finally:
         clear_context()
 
@@ -143,7 +174,7 @@ async def test_session_scope_facts_visible_only_inside_own_session(
     session_a = f"flow-1:ctx-a-{unique_id}"
     session_b = f"flow-1:ctx-b-{unique_id}"
 
-    await _setup_company_with_bank(di, networkle_di, company, owner, [], bank, unique_id)
+    await _setup_company(di, networkle_di, company, owner, [], bank, unique_id)
 
     _ = set_context(_user_context(company, owner, f"seed_{unique_id}"))
     try:
@@ -216,7 +247,7 @@ async def test_user_scope_personal_namespace_fanout(
     user_2 = f"uscope2-{unique_id}"
     bank = f"uscope-bank-{unique_id}"
 
-    await _setup_company_with_bank(di, networkle_di, company, user_1, [user_2], bank, unique_id)
+    await _setup_company(di, networkle_di, company, user_1, [user_2], bank, unique_id)
 
     # user-scope факт о user1 живёт в ЕГО personal namespace — placement есть скоуп
     _ = set_context(_user_context(company, user_1, f"seedu_{unique_id}"))
@@ -306,7 +337,7 @@ async def test_personal_namespace_owner_only_enforcement(
     agent = f"flow_employee_enf-{unique_id}"
     bank = f"enf-bank-{unique_id}"
 
-    await _setup_company_with_bank(di, networkle_di, company, user_1, [user_2], bank, unique_id)
+    await _setup_company(di, networkle_di, company, user_1, [user_2], bank, unique_id)
 
     personal_ns = f"user-{user_1}"
     _ = set_context(_user_context(company, user_1, f"eseed_{unique_id}"))
@@ -444,7 +475,7 @@ async def test_reflect_session_scope_filters_evidence_like_recall(
     session_a = f"flow-1:ctx-a-{unique_id}"
     session_b = f"flow-1:ctx-b-{unique_id}"
 
-    await _setup_company_with_bank(di, networkle_di, company, owner, [], bank, unique_id)
+    await _setup_company(di, networkle_di, company, owner, [], bank, unique_id)
 
     _ = set_context(_user_context(company, owner, f"rfseed_{unique_id}"))
     try:
@@ -519,7 +550,7 @@ async def test_reflect_subject_fanout_includes_personal_layer(
     user_2 = f"rfsubj2-{unique_id}"
     bank = f"rfsubj-bank-{unique_id}"
 
-    await _setup_company_with_bank(di, networkle_di, company, user_1, [user_2], bank, unique_id)
+    await _setup_company(di, networkle_di, company, user_1, [user_2], bank, unique_id)
 
     _ = set_context(_user_context(company, user_1, f"rfsubjseed_{unique_id}"))
     try:
@@ -591,7 +622,7 @@ async def test_entity_move_between_namespaces_rewrites_fga_access(
     user_2 = f"move-u2-{unique_id}"
     bank = f"move-bank-{unique_id}"
 
-    await _setup_company_with_bank(di, networkle_di, company, user_1, [user_2], bank, unique_id)
+    await _setup_company(di, networkle_di, company, user_1, [user_2], bank, unique_id)
 
     _ = set_context(_user_context(company, user_1, f"mvseed_{unique_id}"))
     try:
@@ -671,7 +702,7 @@ async def test_backfill_legacy_drop_idempotent_and_enforces(
     user_2 = f"bfl-u2-{unique_id}"
     bank = f"bfl-bank-{unique_id}"
 
-    await _setup_company_with_bank(di, networkle_di, company, user_1, [user_2], bank, unique_id)
+    await _setup_company(di, networkle_di, company, user_1, [user_2], bank, unique_id)
 
     personal_ns = f"user-{user_1}"
     _ = set_context(_user_context(company, user_1, f"bseed_{unique_id}"))
@@ -748,11 +779,41 @@ async def test_backfill_legacy_drop_idempotent_and_enforces(
     )
     assert owner_sees, "drop снёс owner-доступ — критическая регрессия идемпотентности"
 
+async def test_note_embedding_denial_does_not_consume_write_or_leave_duplicate(
+    di: FlowsDi, networkle_di: NetworkleDi, unique_id: str,
+) -> None:
+    company, owner, bank = f"embed-{unique_id}", f"owner-{unique_id}", f"bank-{unique_id}"
+    await _setup_company(di, networkle_di, company, owner, [], bank, unique_id)
+    payload = EntityCreate(entity_type="note", name="Draft", description="Test note", namespace=bank)
+    denied = _user_context(company, f"unknown-{unique_id}", unique_id)
+    _ = set_context(denied)
+    try:
+        before = await MemoryMonth.allowance(company)
+        with pytest.raises(PlatformUnavailableError) as failure:
+            _ = await op_entities_create(payload, user=denied.user, di=networkle_di)
+        assert failure.value.error_code == "embedding_request_failed"
+        assert failure.value.error_params["status"] == 403
+        assert (await MemoryMonth.allowance(company)).writes_used == before.writes_used
+        assert not await NetworkleEntity.list_by_namespace_and_entity_type(
+            company_id=company, namespace=bank, entity_type="note",
+        )
+        allowed = _user_context(company, owner, unique_id)
+        _ = set_context(allowed)
+        created = await op_entities_create(payload, user=allowed.user, di=networkle_di)
+        notes = await NetworkleEntity.list_by_namespace_and_entity_type(
+            company_id=company, namespace=bank, entity_type="note",
+        )
+        assert [note.entity_id for note in notes] == [created.entity_id]
+        assert (await MemoryMonth.allowance(company)).writes_used == before.writes_used + 1
+    finally:
+        clear_context()
+
+
 async def test_company_memory_allowance(di: FlowsDi, networkle_di: NetworkleDi, unique_id: str) -> None:
     company = f"quota-{unique_id}"
     owner = f"owner-{unique_id}"
     bank = f"bank-{unique_id}"
-    await _setup_company_with_bank(di, networkle_di, company, owner, [], bank, unique_id)
+    await _setup_company(di, networkle_di, company, owner, [], bank, unique_id)
     _ = set_context(_user_context(company, owner, f"quota_{unique_id}"))
     try:
         assert write_units("я" * 4096) == 1
@@ -792,7 +853,7 @@ async def test_full_bank_rolls_back_write_and_reclaims_space(
     company = f"storage-{unique_id}"
     owner = f"owner-{unique_id}"
     bank = f"bank-{unique_id}"
-    await _setup_company_with_bank(di, networkle_di, company, owner, [], bank, unique_id)
+    await _setup_company(di, networkle_di, company, owner, [], bank, unique_id)
     _ = set_context(_user_context(company, owner, f"storage_{unique_id}"))
     try:
         # Fill only the space left after company initialization, including the name and JSON in each chunk.

@@ -53,6 +53,7 @@ from core.clients.llm.context_layer import (
     merge_provider_cache_hints,
     prepare_messages_for_context_layer,
 )
+from core.clients.llm.errors import LLMSelectionUnavailableError
 from core.clients.llm.messages import (
     MessageInput,
     StreamEvent,
@@ -326,13 +327,13 @@ class LLMClient:
         if filtered_candidates:
             return filtered_candidates
         if self.platform_default_free_pool and candidates:
-            raise RuntimeError(
+            raise LLMSelectionUnavailableError(
                 "LLM default free-pool: no available models compatible with request parameters "
                 + "(tools/response_format/files/image output) and not in cooldown"
             )
         if self.platform_default_free_pool:
-            raise RuntimeError("LLM default free-pool: no available free models")
-        raise RuntimeError(
+            raise LLMSelectionUnavailableError("LLM default free-pool: no available free models")
+        raise LLMSelectionUnavailableError(
             "LLM: no eligible model. Check the requested features, model cooldowns and billing permissions."
         )
 
@@ -588,13 +589,15 @@ class LLMClient:
                             "provider_rate_limited", "provider_overloaded", "upstream_timeout",
                         }):
                     await self._cooldowns.ranking.observe(candidate, exc.response.headers["x-request-id"], failed=True)
-                if (not yielded_any and candidate.source == PLATFORM_FREE_MODEL_SOURCE
-                        and router_error_code(exc) == "provider_balance"):
-                    # A confirmed account refusal pauses this key but never authorizes another model.
+                refused = _confirmed_router_refusal(exc)
+                if not yielded_any and (refused or (
+                    candidate.source == PLATFORM_FREE_MODEL_SOURCE
+                    and router_error_code(exc) in {"provider_balance", "provider_rate_limited"}
+                )):
+                    # Cooling a connection does not authorize another attempt.
                     await self._cooldown_candidate(candidate, exc)
-                if yielded_any or not _confirmed_router_refusal(exc):
+                if yielded_any or not refused:
                     raise
-                await self._cooldown_candidate(candidate, exc)
                 with suppress(Exception):
                     await agen.aclose()
                 logger.warning(

@@ -17,6 +17,8 @@ alwaysApply: false
 
 БД — штатные модели и пулы сервиса. Запрещено создавать отдельный SQLAlchemy engine для чтения или подготовки данных. Уведомления проверяй по сохранённому событию и точному списку адресатов. Для браузера используй `browsers` и отдельный контекст на тест.
 
+`make test` и `make tests` ждут общий стенд автоматически. Для очереди с `ONLY` задай `WAIT_FOR_STACK=1`. При занятом стенде не перезапускай его и не сбрасывай базы.
+
 Полный успех — только `full_passed: true` в `summary.json` текущего `make test`. В `pytest_suites.pytest` требуй `verified: true` и `passed == collected`. UI входит в это число. Сбор, 100% прогресса и отдельные срезы успех не подтверждают. Пропуск, повтор или потеря воркера проваливают прогон.
 
 Бюджет функциональных тестов с UI — 300 с от готовности стека (`within_300s_functional`). Все три профиля k6 обязательны. Для диагностики используй `make test ONLY=k6`. На одной очереди Flows следующий профиль стартует только при `pending == lag == 0` и наличии потребителей.
@@ -65,7 +67,7 @@ alwaysApply: false
 | `runtime_node`, `configured_node` | Класс ноды определяет тип. Для готового `NodeConfig` используй `configured_node`. Прямой `di.node_constructor.build` разрешён только в `tests/flows/fixtures/nodes.py` |
 | `skill_execution`, `lara_skill_session` | Навыки запускай от участника компании через `tests/flows/agent_skills_harness.py`. Не конструируй `user_id` по шаблону |
 | `share_flow`, `share_session` | Сценарий Flows для выдачи ссылки до первого хода или после него. Sandbox учитывает планировщик (`tests/flows/conftest.py`, `tests/scheduling.py`). |
-| `discover_live_catalog(provider)` | один снимок Router на провайдера за прогон, отдельные объекты на чтение |
+| `discover_live_catalog(provider)` | Один снимок Router на провайдера, своя копия каждому читателю. Передавай `provider` через параметризацию для планировщика. Запись каталога мимо `synced_live_catalog` помечай `catalog_writer`. |
 | `CodeFlow`, `runtime_code_node`, `make_llm_runner` | граф и узел кода (`tests/flows/fixtures/code_flow.py`) и раннер LLM (`tests/flows/fixtures/llm_runner.py`) |
 | `echo_flow`, `share_flow`, `share_session` | Изолированный граф A2A, контекст, активная сессия. Для отправки на исполнение через первые две фикстуры ставь `sandbox_vm`. |
 | `editor_templates`, `editor_examples.run`, `editor_code.run` | Каталог Flows, запуск примера по имени и запуск исходника (`tests/flows/fixtures/editor.py`). Каждый пример исполняется на всех языках. |
@@ -93,6 +95,8 @@ alwaysApply: false
 | `page`, `ui_page_*`, `ui_authenticated_page_factory` | `ui_page_system` для компании воркера, `ui_page_system_admin` для системных маршрутов. Диалог открывай на странице, которая его регистрирует. Для другой сессии используй фабрику по токену. |
 | `browsers.local_page`, `no_media_browser`, `ui_gateway` | Локальный HTML, звонок без разрешений, адрес WebSocket. Хост выбирает `AppUI`. Для защищённого контекста укажи `secure_context=True` в `ServiceUiSpec`. Менять хост через окружение теста запрещено. |
 | `frontend_shell`, `frontend_ui`, `flows_shell`, `flows_ui` | Вход, рабочее пространство, собственный граф, каталог Flows соответственно. Не подключай каталог к базовым фикстурам. `flows_open_editor` открывает нужный режим. Переключай его только при проверке смены режима. |
+| `install_flow_bundle` | Для копии бандла Flows в UI используй [фабрику](../../tests/fixtures/README.md#install-flow-bundle). Не повторяй установку и удаление в сценарии. |
+| `native_window_slot` | Только для реального окна. В смешанных сценариях бери `CHAT_CLIENTS` из `tests/ui/desktop/native_chat.py` или помечай каждый веб-параметр `pytest.mark.web_only`. Маркер на весь смешанный тест запрещён. |
 | `desktop_shell`, `desktop` | окно до входа или с данными компании (`tests/ui/desktop/conftest.py`) |
 | `native_sender` | Один отправитель на сессию native UI. Для повтора используй тот же клиент с проверкой текущей установки. |
 | `minimal_wav_silence` | единственный тестовый WAV (`tests/fixtures/audio_bytes.py`) |
@@ -104,11 +108,15 @@ alwaysApply: false
 - Листенер шины читает стрим с последней записи на момент открытия (пустой стрим — с `0-0`): `XREAD $` теряет publish на пустом стриме и запрещён. `[без гейта]`
 - Хук `pytest_collection_modifyitems` в `conftest.py` пакета фильтрует `item.nodeid` префиксом пакета: хук получает весь suite. `[без гейта]`
 
+### Inference
+
+- Клиентские сценарии используют Inference стенда. Для проверки самой очереди или размещения моделей открывай `async with runtime.serving()`. Ручной запуск `queue.serve()` в тестах запрещён. После выхода проверь освобождение весов и профилей. [без гейта]
+
 ### MockLLM и задачи
 
 - Для локального маршрута проверяй несовпадение поколения, истечение готовности, перегрузку и отмену внутри пакета. При выключенном Router число новых вызовов исполнителя равно нулю. Для живого потока проверь прерывание без продолжения на другой модели и единственное завершение учёта → `inference.mdc` § Инварианты. [без гейта]
 
-- Не переопределяй `platform_test_scope` и фикстуры MockLLM в домене. У каждого сценария своя очередь. Защита в `test_fixture_bodies_have_one_owner`.
+- Не переопределяй `platform_test_scope` и фикстуры MockLLM в домене. У каждого сценария своя очередь. HTTP-запрос наследует scope создавшей его задачи через `bind_attempt`. Не сохраняй scope в общем клиенте. Проверки в `test_fixture_bodies_have_one_owner` и `test_concurrent_requests_keep_their_own_attempt`.
 
 - В сквозной приёмке Router браузер и SDK используют одну публикацию Frontend, один выданный через консоль ключ и фактический допуск Billing. Имитируется внешний поставщик с учётом отправок. Запись ключа напрямую в БД не подтверждает выпуск. Проверяются оба режима, изоляция компаний, отзыв, обрыв, отмена, повтор, сверка и отказ без обхода шлюза → `billing.mdc` § Канон. [без гейта]
 

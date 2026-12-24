@@ -1,13 +1,14 @@
 """Parallel readers must observe completed setup or a failure, never partial data."""
 
 import asyncio
-import json
 from pathlib import Path
 
 import pytest
+from pydantic import TypeAdapter
 
 from apps.shop.di import ShopDi
 from core.di import require_di
+from core.types import parse_json_array, parse_json_object
 from tests.fixtures.service_processes import ServiceProcesses
 from tests.fixtures.shared_setup import CatalogStep, SharedFixture, SharedSetup
 
@@ -172,11 +173,9 @@ async def test_coordinator_releases_only_its_own_lease(
     from scripts.testing import stack_lock
 
     monkeypatch.setattr(stack_lock, "_LOCK_PATH", str(tmp_path / "stack.lock"))
-    ready = asyncio.Event()
-    child: asyncio.subprocess.Process | None = None
+    ready = asyncio.Future[asyncio.subprocess.Process]()
 
     async def run() -> None:
-        nonlocal child
         async with stack_lock.stack_lease(wait=False) as owner:
             monkeypatch.setenv(stack_lock.STACK_LOCK_FD, str(os.dup(owner.fileno())))
             async with stack_lock.stack_lease(wait=False):
@@ -187,24 +186,24 @@ async def test_coordinator_releases_only_its_own_lease(
                 sys.executable, "-I", "-S", "-c", "import sys; sys.stdin.read()",
                 stdin=asyncio.subprocess.PIPE, pass_fds=(owner.fileno(),),
             )
-            ready.set()
+            ready.set_result(child)
             if cancel:
-                await asyncio.Event().wait()
+                _ = await asyncio.Event().wait()
 
     try:
         async with asyncio.timeout(10), asyncio.TaskGroup() as jobs:
             task = jobs.create_task(run())
-            _ = await ready.wait()
+            child = await asyncio.shield(ready)
             if cancel:
                 _ = task.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await task
-        assert child is not None and child.returncode is None
+        assert child.returncode is None
         with stack_lock.acquire_stack():
             pass
     finally:
-        if child is not None:
-            _ = await child.communicate()
+        if ready.done():
+            _ = await ready.result().communicate()
 
 
 async def test_queue_observes_a_new_owner_without_losing_its_turn(
@@ -218,11 +217,12 @@ async def test_queue_observes_a_new_owner_without_losing_its_turn(
     monkeypatch.setattr(stack_lock, "_LOCK_PATH", str(tmp_path / "queue.lock"))
     monkeypatch.setattr(stack_lock, "_WAIT_REPORT_SECONDS", 0.01)
     admitted = asyncio.Event()
-    run = Run("tests/scripts", reports=tmp_path)
+    monkeypatch.delenv("WAIT_FOR_STACK", raising=False)
+    run = Run("", reports=tmp_path)
     run.result("stack-wait", "RUNNING")
 
     async def queue() -> None:
-        async with stack_lock.stack_lease(wait=True, observe=run.observe_stack_owner):
+        async with stack_lock.stack_lease(wait=run.wait_for_stack, observe=run.observe_stack_owner):
             admitted.set()
 
     async with asyncio.timeout(5), asyncio.TaskGroup() as jobs:
@@ -233,7 +233,7 @@ async def test_queue_observes_a_new_owner_without_losing_its_turn(
             while f"owner_pid={os.getpid() + 1} " not in capsys.readouterr().err:
                 await asyncio.sleep(0.01)
             assert not admitted.is_set()
-            report = json.loads((run.root / "summary.json").read_text())
+            report = parse_json_object((run.root / "summary.json").read_bytes())
             assert report["controller_pid"] == os.getpid()
             assert report["stack_wait_owner_pids"] == [os.getpid(), os.getpid() + 1]
             assert report["steps"] == {"stack-wait": "RUNNING"}
@@ -437,7 +437,7 @@ def test_missing_stack_stage_cannot_pass_as_ready(tmp_path: Path) -> None:
 async def test_browser_profiles_close_concurrently_even_on_error() -> None:
     from contextlib import AsyncExitStack
 
-    from scripts.testing.resources import _close_profiles
+    from scripts.testing.resources import close_profiles
 
     profiles = [AsyncExitStack(), AsyncExitStack()]
     barrier = asyncio.Barrier(len(profiles))
@@ -453,7 +453,7 @@ async def test_browser_profiles_close_concurrently_even_on_error() -> None:
         _ = profile.push_async_callback(close, index)
     async with asyncio.timeout(3):
         with pytest.raises(RuntimeError, match="browser failed"):
-            await _close_profiles(profiles)
+            await close_profiles(profiles)
     assert sorted(closed) == [0, 1]
 
 
@@ -580,13 +580,14 @@ async def test_catalog_published_once_per_key(tmp_path: Path, step: CatalogStep,
 
 
 def test_crawl_worker_knows_each_live_index(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.testing.stack import _build_process_env, build_taskiq_worker_services
+    from core.ai.router_routes import FlowPoolGrant
+    from scripts.testing.stack import build_process_env, build_taskiq_worker_services
     from tests.fixtures.crawl_indexes import CrawlIndex
 
     monkeypatch.setenv("TEST_RUN_DIR", "reports/tests/001122334455")
     workers = build_taskiq_worker_services(2)
     (search,) = [worker for worker in workers if worker.stream_name == "search"]
-    files = json.loads(search.env["CRAWL__TAXONOMY_FILES"])
+    files = TypeAdapter(dict[str, str]).validate_json(search.env["CRAWL__TAXONOMY_FILES"])
     indexes = {case.slug for case in CrawlIndex}
     assert len(indexes) == len(CrawlIndex)
     assert set(files) == {"runet", *indexes}
@@ -596,12 +597,13 @@ def test_crawl_worker_knows_each_live_index(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("TEST_LIVE_CATALOG", "1")
     monkeypatch.delenv("TEST_LIVE_SCOPE", raising=False)
-    assert key not in _build_process_env({}, service="frontend")
+    assert key not in build_process_env({}, service="frontend")
     monkeypatch.setenv("TEST_LIVE_SCOPE", "test_e2e_live" + "a" * 32)
-    assert key not in _build_process_env({}, service="search_worker")
-    grants = json.loads(_build_process_env({}, service="frontend")[key])
-    assert {g["proxy_scope"]["resource_id"] for g in grants} == indexes
-    assert all(g["proxy_scope"]["kind"] == "crawl_enrichment" and g["company_id"] == "system" for g in grants)
+    assert key not in build_process_env({}, service="search_worker")
+    grants = TypeAdapter(list[FlowPoolGrant]).validate_json(build_process_env({}, service="frontend")[key])
+    assert len(grants) == len(indexes)
+    assert all(g.company_id == "system" and g.proxy_scope and g.proxy_scope.kind == "crawl_enrichment" for g in grants)
+    assert {g.proxy_scope.resource_id for g in grants if g.proxy_scope} == indexes
     monkeypatch.setenv("TEST_RUN_DIR", "reports/tests/112233445566")
     assert indexes.isdisjoint(case.slug for case in CrawlIndex)
 
@@ -611,46 +613,67 @@ def test_console_publication_only_changes_frontend(monkeypatch: pytest.MonkeyPat
     import os
 
     from scripts.testing.router_console import PROVIDER_ENDPOINT, console_routes
-    from scripts.testing.stack import _build_process_env
+    from scripts.testing.stack import build_process_env
 
     monkeypatch.setenv("TEST_LIVE_CATALOG", live)
     monkeypatch.setenv("TEST_ROUTER_CONSOLE", "1")
     key = "ROUTER_CONTROL__ROUTES"
     monkeypatch.delenv(key, raising=False)
-    frontend = _build_process_env({}, service="frontend")
+    frontend = build_process_env({}, service="frontend")
     expected = console_routes(os.getpid())
-    assert json.loads(frontend[key]) == [route.model_dump(mode="json", exclude_none=True) for route in expected]
+    assert parse_json_array(frontend[key]) == [route.model_dump(mode="json", exclude_none=True) for route in expected]
+    for target in expected:
+        assert frontend[f"PROXY__ROUTER__PROVIDERS__{target.provider.upper()}"] == target.egress
     assert frontend["LLM__OPENAI__BASE_URL"] == PROVIDER_ENDPOINT
     assert frontend["LLM__OPENAI__API_KEYS"] == "[]"
     for name in ("flows", "router"):
-        child = _build_process_env({}, service=name)
+        child = build_process_env({}, service=name)
         assert key not in child and "TEST_ROUTER_CONSOLE" not in child
     monkeypatch.setenv("TEST_ROUTER_CONSOLE", "0")
-    assert key not in _build_process_env({}, service="frontend")
+    assert key not in build_process_env({}, service="frontend")
+
+
+def test_proxy_scope_preserves_deployment_and_explicit_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing.stack import build_process_env
+
+    key = "PROXY__ENABLED"
+    monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("TEST_LIVE_CATALOG", "0")
+    for service in ("browser", "search_worker"):
+        assert key not in build_process_env({}, service=service)
+    assert build_process_env({}, service="search")[key] == "false"
+    assert build_process_env({}, service="frontend")[key] == "false"
+    monkeypatch.setenv("TEST_LIVE_CATALOG", "1")
+    assert key not in build_process_env({}, service="frontend")
+    monkeypatch.setenv(key, "true")
+    for service in ("browser", "search_worker", "frontend"):
+        assert build_process_env({}, service=service)[key] == "true"
+        assert build_process_env({key: "false"}, service=service)[key] == "false"
+    assert build_process_env({}, service="flows")[key] == "false"
 
 
 def test_live_catalog_configuration_is_scoped_to_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.testing.profiles import needs_live_catalog, selection
-    from scripts.testing.stack import _build_process_env
+    from scripts.testing.stack import build_process_env
     from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
     assert needs_live_catalog(selection(""))
-    assert needs_live_catalog(selection("router"))
+    assert not needs_live_catalog(selection("router"))
     assert needs_live_catalog(selection("crawl"))
     assert not needs_live_catalog(selection("ui"))
     flag = "TEST_LIVE_CATALOG"
     key = "LLM__OPENROUTER__API_KEY"
     monkeypatch.setenv(flag, "1")
     monkeypatch.setenv(key, TEST_DATABASE_ENV[key])
-    assert key not in _build_process_env({}, service="frontend")
+    assert key not in build_process_env({}, service="frontend")
     monkeypatch.setenv(key, "explicit")
-    frontend = _build_process_env({}, service="frontend")
+    frontend = build_process_env({}, service="frontend")
     assert frontend[key] == "explicit"
     assert flag not in frontend
-    assert _build_process_env({key: "override"}, service="frontend")[key] == "override"
-    assert _build_process_env({}, service="flows")[key] == TEST_DATABASE_ENV[key]
+    assert build_process_env({key: "override"}, service="frontend")[key] == "override"
+    assert build_process_env({}, service="flows")[key] == TEST_DATABASE_ENV[key]
     monkeypatch.setenv(flag, "0")
-    assert _build_process_env({}, service="frontend")[key] == TEST_DATABASE_ENV[key]
+    assert build_process_env({}, service="frontend")[key] == TEST_DATABASE_ENV[key]
 
 
 @pytest.mark.parametrize("failure", [None, "seed-networkle", "http/sandbox", "sandbox-guest"])

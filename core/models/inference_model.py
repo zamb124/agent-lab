@@ -206,9 +206,11 @@ class InferenceModel(PlatformModel):
     async def advance_replacement(
         self, expected: str, status: str, *, target: Self | None = None, error: str | None = None,
     ) -> bool:
+        if status == "pending" and error != "router_unavailable":
+            return False
         if not self.candidate_id or (expected, status) not in {
             ("pending", "downloading"), ("downloading", "warming"), ("downloading", "failed"),
-            ("warming", "failed"), ("warming", "ready"),
+            ("warming", "failed"), ("warming", "ready"), ("warming", "pending"),
         }:
             return False
         query = type(self).objects.filter(
@@ -334,9 +336,11 @@ class InferenceModel(PlatformModel):
     async def transition(
         self, expected: InferenceModelStatus, status: InferenceModelStatus, *, error: str | None = None,
     ) -> bool:
+        if status == "pending" and error != "router_unavailable":
+            return False
         if (expected, status) not in {
             ("downloading", "warming"), ("downloading", "failed"), ("warming", "ready"),
-            ("warming", "failed"), ("deleting", "deleted"),
+            ("warming", "failed"), ("warming", "pending"), ("deleting", "deleted"),
         } or (status in {"warming", "ready"} and not (self.artifact_revision and self.generation)):
             return False
         changed = await type(self).objects.filter(

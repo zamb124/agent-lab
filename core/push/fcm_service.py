@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
 from typing import Literal, NotRequired, Required, TypedDict
 
 import httpx2
 import jwt
 from jwt import PyJWTError
 
+from core.http.client import SmartProxyClient, get_httpx_client
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.push.message import PushMessage, PushOutcome
@@ -77,7 +77,8 @@ class FcmPushService:
         client_email: str,
         private_key_pem: str,
         token_uri: str,
-        client_factory: Callable[[], httpx2.AsyncClient],
+        *,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         if not project_id or not client_email or not private_key_pem or not token_uri:
             raise ValueError(
@@ -88,39 +89,26 @@ class FcmPushService:
         self._private_key_pem: str = private_key_pem
         self._token_uri: str = token_uri
         self._send_url: str = f"{FCM_HOST}/v1/projects/{project_id}/messages:send"
-        self._client_factory: Callable[[], httpx2.AsyncClient] = client_factory
         self._token_lock: asyncio.Lock = asyncio.Lock()
         self._access_token: str | None = None
         self._access_token_expires_at: float = 0.0
-        # Переиспользуемый async HTTP-клиент: FCM поддерживает keepalive,
-        # и для push-нагрузки это критично — иначе на каждый алерт идёт
-        # полный TLS-handshake к fcm.googleapis.com.
-        self._http_client: httpx2.AsyncClient | None = None
+        # The standalone Google check runs before Redis. Always start direct,
+        # sharing connections across concurrent deliveries for this provider.
+        self._http_client: SmartProxyClient = get_httpx_client(keepalive=True, remember_route=False, transport=transport)
 
     @property
     def project_id(self) -> str:
         return self._project_id
 
-    def _get_http_client(self) -> httpx2.AsyncClient:
-        client = self._http_client
-        if client is None:
-            client = self._client_factory()
-            self._http_client = client
-        return client
-
     async def aclose(self) -> None:
-        """Закрывает удерживаемый HTTP-клиент."""
-        client = self._http_client
-        if client is not None:
-            await client.aclose()
-            self._http_client = None
+        await self._http_client.aclose()
 
     async def check_authorization(self) -> None:
         """Проверить обмен с Google без отправки сообщения или возврата токена."""
         if self._token_uri != "https://oauth2.googleapis.com/token":
             raise ValueError("Unexpected Google token endpoint")
         token = await self._ensure_access_token()
-        response = await self._get_http_client().post(
+        response = await self._http_client.post(
             self._send_url,
             headers={"Authorization": "Bearer " + token},
             json={"validate_only": True, "message": {
@@ -157,7 +145,7 @@ class FcmPushService:
         except PyJWTError as e:
             raise ValueError(f"FCM: failed to sign JWT: {e}") from e
 
-        response = await self._get_http_client().post(
+        response = await self._http_client.post(
             self._token_uri,
             data={
                 "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -202,13 +190,13 @@ class FcmPushService:
         if preview := await inline_preview(payload["data"]):
             payload["data"]["preview_jpeg"] = preview
         access_token = await self._ensure_access_token()
-        response = await self._get_http_client().post(
+        response = await self._http_client.post(
             self._send_url,
             headers={
                 "authorization": f"Bearer {access_token}",
                 "content-type": "application/json",
             },
-            json=FcmSendRequest(message=payload),
+            json=require_json_object(FcmSendRequest(message=payload), "FCM send"),
         )
         if response.status_code == 200:
             return PushOutcome.ACCEPTED

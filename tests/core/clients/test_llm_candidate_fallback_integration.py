@@ -948,7 +948,7 @@ def test_explicit_platform_provider_accepts_linnex_llms_fallback() -> None:
                 fallback_models=[
                     LLMCallConfig(
                         provider=LINNEX_LLM_PROVIDER,
-                        model=LINNEX_LLM_FREE_MODEL,
+                        model="groq:llama-3.1-8b-instant",
                     )
                 ],
             )

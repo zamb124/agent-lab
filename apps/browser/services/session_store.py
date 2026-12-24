@@ -2,7 +2,7 @@
 Хранилище снимков состояния сессии (cookies, storage_state, sessionStorage) в Redis.
 
 Состояние сессии переживает рестарт пода и доступно между процессами: оно лежит в
-Redis с TTL по ключу `browser:session_state:<state_key>`. Это позволяет warm/restore
+Redis с TTL по ключу `browser:session_state:v2:<owner>:<state_key>`. Это позволяет warm/restore
 сценариям (повторное открытие контекста с теми же cookies/storage) работать durable,
 а не теряться вместе с памятью процесса.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import asdict
+from hashlib import sha256
 from urllib.parse import urlparse
 
 from pydantic import TypeAdapter, ValidationError
@@ -21,16 +22,25 @@ from apps.browser.models.types import (
     BrowserPage,
     BrowserStorageState,
     ContextSignature,
-    PageMode,
     SessionStateBlob,
 )
 from apps.browser.services.page_evaluate import evaluate_json_value
 from core.clients.redis_client import RedisClient, RedisOperationError
+from core.context import get_context
+from core.context.scope import current_active_company_id
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 
 _STORAGE_STATE_ADAPTER: TypeAdapter[BrowserStorageState] = TypeAdapter(BrowserStorageState)
 
-_KEY_PREFIX = "browser:session_state:"
+_KEY_PREFIX = "browser:session_state:v2:"
+
+
+def browser_owner_id() -> str:
+    """Derive the browser namespace solely from the server execution context."""
+    context = get_context()
+    user_id = context.user.user_id if context is not None else None
+    scope = json.dumps([current_active_company_id(), user_id])
+    return sha256(scope.encode()).hexdigest()
 
 
 class SessionStateStore:
@@ -38,7 +48,7 @@ class SessionStateStore:
     Redis-хранилище `SessionStateBlob` по ключу.
 
     Связи:
-    - Используется interactor-ом в `save_state/restore_state` и при acquire с restore.
+    - Используется interactor-ом при сохранении и восстановлении контекста.
     - Сериализует/десериализует `SessionStateBlob` в JSON.
 
     Инварианты:
@@ -61,7 +71,7 @@ class SessionStateStore:
     def _redis_key(state_key: str) -> str:
         if not state_key:
             raise ValueError("state_key is required")
-        return f"{_KEY_PREFIX}{state_key}"
+        return f"{_KEY_PREFIX}{browser_owner_id()}:{state_key}"
 
     @staticmethod
     def _serialize(blob: SessionStateBlob) -> str:
@@ -75,29 +85,20 @@ class SessionStateStore:
             storage_state=_storage_state(data["storage_state"]),
             session_storage_by_origin=_session_storage_by_origin(data["session_storage_by_origin"]),
             current_url=_require_str(data, "current_url"),
-            proxy_policy=_require_str(data, "proxy_policy"),
-            anti_bot_tier=_require_str(data, "anti_bot_tier"),
-            locale=_require_str(data, "locale"),
-            timezone_id=_require_str(data, "timezone_id"),
-            user_agent=_optional_str(data, "user_agent"),
-            page_mode=_page_mode(data["page_mode"]),
-            permissions_fingerprint=_require_str(data, "permissions_fingerprint"),
-            last_snapshot_ref=_optional_str(data, "last_snapshot_ref"),
-            pause_ttl_soft_sec=_optional_int(data, "pause_ttl_soft_sec"),
-            pause_ttl_hard_sec=_optional_int(data, "pause_ttl_hard_sec"),
+            context_signature_hash=_require_str(data, "context_signature_hash"),
         )
 
     async def put(self, blob: SessionStateBlob) -> str:
         key = self._generate_key()
         ok = await self._redis.set(self._redis_key(key), self._serialize(blob), ttl=self._ttl_sec)
         if not ok:
-            raise RedisOperationError(f"put({key}): Redis is unavailable, session state was not saved")
+            raise RedisOperationError("Redis is unavailable, session state was not saved")
         return key
 
     async def get(self, state_key: str) -> SessionStateBlob:
         raw = await self._redis.get(self._redis_key(state_key))
         if raw is None:
-            raise KeyError(f"Unknown state_key: {state_key}")
+            raise KeyError("Unknown state_key")
         return self._deserialize(raw)
 
     async def delete(self, state_key: str) -> None:
@@ -110,14 +111,12 @@ class SessionStateStore:
         *,
         shared_storage_key: str,
         context_signature: ContextSignature,
-        last_snapshot_ref: str | None,
     ) -> str:
         current_url = page.url
         if current_url.startswith("about:"):
             raise ValueError("Cannot save state: current_url must be a real URL, not about:*")
-        _ = origin_from_url(current_url)
-        storage_state = await context.storage_state()
         origin = origin_from_url(current_url)
+        storage_state = await context.storage_state()
         dumped = require_json_object(
             await evaluate_json_value(
                 page,
@@ -147,33 +146,9 @@ class SessionStateStore:
             storage_state=storage_state,
             session_storage_by_origin=by_origin,
             current_url=current_url,
-            proxy_policy=context_signature.proxy_policy,
-            anti_bot_tier=context_signature.anti_bot_tier,
-            locale=context_signature.locale,
-            timezone_id=context_signature.timezone_id,
-            user_agent=context_signature.user_agent,
-            page_mode=context_signature.page_mode,
-            permissions_fingerprint=context_signature.permissions_fingerprint,
-            last_snapshot_ref=last_snapshot_ref,
+            context_signature_hash=context_signature.stable_hash(),
         )
         return await self.put(blob)
-
-    async def storage_state_for_new_context(self, state_key: str) -> BrowserStorageState:
-        blob = await self.get(state_key)
-        return blob.storage_state
-
-    async def session_storage_for_origin(self, state_key: str, origin: str) -> dict[str, str]:
-        blob = await self.get(state_key)
-        entries = blob.session_storage_by_origin.get(origin)
-        if entries is None:
-            return {}
-        return dict(entries)
-
-    async def current_url(self, state_key: str) -> str:
-        blob = await self.get(state_key)
-        if not blob.current_url:
-            raise RuntimeError("SessionStateBlob.current_url must be a non-empty string")
-        return blob.current_url
 
 
 def _require_str(data: JsonObject, field_name: str) -> str:
@@ -181,34 +156,6 @@ def _require_str(data: JsonObject, field_name: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{field_name} must be a string")
     return value
-
-
-def _optional_str(data: JsonObject, field_name: str) -> str | None:
-    value = data[field_name]
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"{field_name} must be a string or null")
-    return value
-
-
-def _optional_int(data: JsonObject, field_name: str) -> int | None:
-    value = data[field_name]
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{field_name} must be an int or null")
-    return value
-
-
-def _page_mode(value: JsonValue) -> PageMode:
-    if value == "interactive":
-        return "interactive"
-    if value == "crawl":
-        return "crawl"
-    if value == "lite":
-        return "lite"
-    raise ValueError(f"page_mode is invalid: {value!r}")
 
 
 def _storage_state(value: JsonValue) -> BrowserStorageState:

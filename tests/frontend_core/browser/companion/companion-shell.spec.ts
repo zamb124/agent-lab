@@ -6,7 +6,7 @@
 
 import type { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
-import { searchControl } from '../helpers/dom.js';
+import { qs, searchControl, shadow } from '../helpers/dom.js';
 import { elementUpdated, expect, fixture, html, waitUntil } from '../helpers/render.js';
 import '../../../../apps/frontend/ui/companion/companion-shell.js';
 import type { CompanionShell } from '../../../../apps/frontend/ui/companion/companion-shell.js';
@@ -33,13 +33,27 @@ const folderInfo = {
     default_shell: 'zsh', workspace_has_agents_md: false,
 };
 
-function enterChat(mock: TauriIpcMock): void {
-    mock.respond('get_session', credentialsFixture());
+function enterChat(mock: TauriIpcMock, credentials = credentialsFixture()): void {
+    mock.respond('get_session', credentials);
     mock.respond('get_workspace', null);
     mock.respond('list_agents', [
         agentFixture('lara', 'Lara', 'Ассистент'),
         agentFixture('workspace-agent', 'Workspace'),
     ]);
+}
+
+async function openAccount(shell: CompanionShell) {
+    await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+    const workspace = qs(shell.renderRoot, 'flow-ui-workspace');
+    await elementUpdated(workspace);
+    const toggle = qs(shadow(workspace), '.toggle');
+    if (toggle.getAttribute('aria-expanded') === 'false') {
+        toggle.click();
+        await elementUpdated(workspace);
+    }
+    const account = qs(shell.renderRoot, '.account[slot="account"]');
+    expect(account.assignedSlot).to.equal(qs(shadow(workspace), 'aside slot[name="account"]'));
+    return account;
 }
 
 describe('companion-shell', () => {
@@ -328,9 +342,8 @@ describe('companion-shell', () => {
         const { shell, mock } = await renderShell();
         enterChat(mock);
         mock.respond('logout', null);
-        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
-        const logoutButton = [...shell.renderRoot.querySelectorAll('.bar .chip')].at(-1) as HTMLElement;
-        logoutButton.click();
+        const account = await openAccount(shell);
+        qs(account, 'button.logout').click();
         await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not return');
         expect(q(shell.renderRoot, 'platform-flow-ui')).to.equal(null);
         expect(mock.callsTo('logout').length).to.equal(1);
@@ -555,8 +568,33 @@ describe('companion-shell', () => {
         window.localStorage.setItem('platform:frontend:companion.theme', 'dark');
         const { shell, mock } = await renderShell();
         enterChat(mock);
-        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
+        const account = await openAccount(shell);
         expect(document.documentElement.dataset.theme).to.equal('dark');
-        expect(q(shell.renderRoot, '.bar .chip.theme') !== null).to.equal(true);
+        qs(account, 'button.theme').click();
+        await elementUpdated(shell);
+        expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal(null);
     });
+
+    for (const width of [420, 960]) {
+        it(`тема и выход помещаются рядом с длинным именем в панели профиля (${width}px)`, async () => {
+            const { shell, mock } = await renderShell();
+            shell.style.width = `${width}px`;
+            const credentials = credentialsFixture();
+            credentials.account.user_name = 'Пользователь'.repeat(12);
+            credentials.account.company_name = 'Компания'.repeat(12);
+            enterChat(mock, credentials);
+            const account = await openAccount(shell);
+            const { left, right } = account.getBoundingClientRect();
+            let edge = left;
+            for (const selector of [':scope > img', 'div', 'button.theme', 'button.logout']) {
+                const box = qs(account, selector).getBoundingClientRect();
+                expect(box.width).to.be.greaterThan(0);
+                expect(box.left).to.be.at.least(edge);
+                edge = box.right;
+            }
+            expect(edge).to.be.at.most(right);
+            expect(shell.renderRoot.querySelectorAll('button.theme, button.logout')).to.have.length(2);
+            expect(q(shell.renderRoot, '.bar .agent-switch')).to.not.equal(null);
+        });
+    }
 });

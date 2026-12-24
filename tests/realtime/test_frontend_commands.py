@@ -745,6 +745,9 @@ _CASES: dict[str, OpCase] = {
     "frontend/dashboard/stats_requested": OpCase(
         RestMirror("GET", f"{_API}/dashboard/stats", "none"), empty_payload, True, "succeeded_only"
     ),
+    "frontend/provider_balances/list_requested": OpCase(
+        RestMirror("GET", f"{_API}/settings/provider-balances", "none"), empty_payload, True, "succeeded_only"
+    ),
     "frontend/company_settings/get_requested": OpCase(
         RestMirror("GET", f"{_API}/settings/company", "none"), empty_payload, True, principal="throwaway"
     ),
@@ -1067,6 +1070,10 @@ _CASES: dict[str, OpCase] = {
         _setup_llm_context_remove,
         False,
         principal="throwaway",
+    ),
+    "frontend/ai_providers/network_update_requested": OpCase(
+        RestMirror("PUT", f"{_API}/settings/ai-providers/network", "body"),
+        _payload(provider="aitunnel", expected=None, mode=None), True, principal="throwaway",
     ),
     "frontend/ai_providers/capability_update_requested": OpCase(
         RestMirror("PUT", f"{_API}/settings/ai-providers/{{capability}}", "body_minus_path"),

@@ -19,6 +19,7 @@ import '@platform/lib/components/platform-button.js';
 import { modelRankingStyles } from './model-ranking.styles.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '../../components/company-storage-settings.js';
+import '../../components/provider-balances.js';
 import '../../components/company-ai-providers.js';
 import { displayText } from '../../_helpers/settings-values.js';
 const SEARCH_PROVIDER_CATALOG = Object.freeze({
@@ -39,6 +40,10 @@ import { isPlainRecord, recordField } from '@platform/lib/events/payload.js';
 function companyIdOf(company: unknown): string | null {
     if (!isPlainRecord(company) || typeof company.company_id !== 'string') return null;
     return company.company_id;
+}
+
+function canViewBalances(company: unknown): boolean {
+    return isPlainRecord(company) && company.can_view_provider_balances === true;
 }
 
 function searchProviderMeta(providerId: unknown): { label: string; logo: string; tone: string; docs_url: string } {
@@ -146,7 +151,7 @@ export class FrontendSettingsPage extends PlatformPage {
             :host { display: block; container-type: inline-size; }
 
             .settings-sections { display: none; }
-            @container (max-width: 940px) {
+            @container (max-width: 1100px) {
                 platform-field.settings-sections { display: block; margin-bottom: var(--space-3); }
                 .tabs[role=group] { display: none; }
             }
@@ -559,17 +564,18 @@ export class FrontendSettingsPage extends PlatformPage {
             this._loaded = true;
             this._load.run();
         }
-        if (!this._searchLoaded) {
+        if (this._activeTab === 'search_providers' && !this._searchLoaded) {
             this._searchLoaded = true;
             this._searchLoad.run();
         }
         const company = this._load.lastResult;
         const companyId = companyIdOf(company);
-        if (companyId === 'system' && !this._scoresLoaded) {
+        if (companyId === 'system' && this._activeTab === 'model_scoring' && !this._scoresLoaded) {
             this._scoresLoaded = true;
             this._scoreLoad.run();
         }
-        if (companyId !== null && companyId !== 'system' && this._activeTab === 'model_scoring') {
+        if (companyId !== null && ((companyId !== 'system' && this._activeTab === 'model_scoring')
+            || (!canViewBalances(company) && this._activeTab === 'provider_balances'))) {
             this._activeTab = 'company';
         }
         if (isPlainRecord(company) && company !== this._lastSeededCompanyRef) {
@@ -649,6 +655,9 @@ export class FrontendSettingsPage extends PlatformPage {
             { id: 'company', label: this.t('settings_page.tab_company') },
             { id: 'ai_providers', label: this.t('settings_page.tab_ai_providers') },
             { id: 'search_providers', label: this.t('settings_page.tab_search_providers') },
+            ...(canViewBalances(this._load.lastResult) ? [
+                { id: 'provider_balances', label: this.t('settings_page.balances.title') },
+            ] : []),
             ...(isSystem ? [{ id: 'model_scoring', label: this.t('settings_page.tab_model_scoring') }] : []),
             { id: 'security', label: this.t('settings_page.tab_security') },
             { id: 'integrations', label: this.t('settings_page.tab_integrations') },
@@ -657,7 +666,7 @@ export class FrontendSettingsPage extends PlatformPage {
         return html`
             <platform-field type="enum" mode="edit" class="settings-sections"
                 aria-label=${this.t('settings_page.title')} .value=${this._activeTab}
-                .config=${{ values: tabs.map(({id, label}) => ({ value: id, label })) }}
+                .config=${{ allowBlank: false, values: tabs.map(({id, label}) => ({ value: id, label })) }}
                 @change=${(event: CustomEvent<{value: string}>) => {
                     const section = tabs.find(tab => tab.id === event.detail.value);
                     if (section) this._setTab(section.id);
@@ -1416,6 +1425,8 @@ export class FrontendSettingsPage extends PlatformPage {
             ${this._activeTab === 'company' ? this._renderCompanyTab(company) : ''}
             ${this._activeTab === 'ai_providers' ? html`<company-ai-providers></company-ai-providers>` : ''}
             ${this._activeTab === 'search_providers' ? this._renderSearchProvidersTab() : ''}
+            ${this._activeTab === 'provider_balances' && canViewBalances(company)
+                ? html`<provider-balances></provider-balances>` : nothing}
             ${this._activeTab === 'model_scoring' ? this._renderModelScoringTab() : ''}
             ${this._activeTab === 'security' ? this._renderSecurityTab() : ''}
             ${this._activeTab === 'integrations' ? this._renderIntegrationsTab() : ''}

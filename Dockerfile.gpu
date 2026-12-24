@@ -5,6 +5,8 @@ FROM ${BASE_GPU_IMAGE} AS base-with-core
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
+# Warmup uses the installed runtime and verified weights only.
+ENV USE_HUB_KERNELS=0
 WORKDIR /app
 
 COPY core/ ./core/

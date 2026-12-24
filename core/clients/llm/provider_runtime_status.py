@@ -11,6 +11,7 @@ from typing import Literal
 from a2a.helpers.proto_helpers import new_text_message
 from a2a.types import Role
 
+from core.ai.free_pool import FreeProviderDiagnostics
 from core.ai.llm_config import LLMCallConfig
 from core.ai.provider_error import (
     AI_PROVIDER_IO_ERRORS,
@@ -82,6 +83,7 @@ class LLMProviderHealthDocument(StrictBaseModel):
 
 
 class LLMProviderRuntimeStatus(StrictBaseModel):
+    diagnostics: FreeProviderDiagnostics | None = None
     provider: str
     configured: bool
     availability: LLMModelAvailability

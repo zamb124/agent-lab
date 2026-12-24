@@ -180,8 +180,20 @@ async def launch_load(frontend: AppUI, traffic: CompanyTraffic) -> AsyncGenerato
 
 @dataclass(frozen=True)
 class ModelCatalog:
-    pairs: list[list[str]]
-    first_available: list[str] | None
+    rows: list[tuple[list[str], bool]]
+
+    @property
+    def pairs(self) -> list[list[str]]:
+        return [pair for pair, _ in self.rows]
+
+    @property
+    def first_available(self) -> list[str] | None:
+        return next((pair for pair, enabled in self.rows if enabled), None)
+
+    @property
+    def free_enabled(self) -> bool:
+        available, = (enabled for pair, enabled in self.rows if pair == [LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL])
+        return available
 
 
 async def model_choices(client: ClientSession) -> ModelCatalog:
@@ -204,14 +216,12 @@ async def model_choices(client: ClientSession) -> ModelCatalog:
         return [
             ([provider, model], enabled and available)
             for model, available in await values("models", provider=provider)
-            if (provider, model) != (LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL)
         ]
 
     providers = await values("providers")
     assert providers
     groups = await run_bounded_map(providers, models, max_concurrent=4)
-    rows = [row for group in groups for row in group]
-    return ModelCatalog([pair for pair, _ in rows], next((pair for pair, enabled in rows if enabled), None))
+    return ModelCatalog([row for group in groups for row in group])
 
 
 async def select_first_model(device: Device, view: PageView, catalog: ModelCatalog, out: Path) -> None:
@@ -228,6 +238,13 @@ async def select_first_model(device: Device, view: PageView, catalog: ModelCatal
         assert await view.evaluate("(()=>{" + FIND + f"{picker}.querySelector('button.trigger').click();return true;" + "})()")
     await wait_for(view, f"{picker}?.querySelectorAll('button.option').length > 1")
     await wait_for(view, f"{picker}?.querySelector('.menu')?.getAnimations().length === 0")
+    free = json.dumps([LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL])
+    assert await view.evaluate("(()=>{" + FIND + "const [provider, model]=" + free + """;
+        const root = find(document,'flow-ui-model-picker').shadowRoot;
+        return [...root.querySelectorAll('button.option')].filter(row =>
+            row.dataset.provider === provider && row.dataset.model === model
+        ).map(row => [!row.disabled, row.getAttribute('aria-disabled')]);
+    })()""") == [[catalog.free_enabled, None if catalog.free_enabled else "true"]]
     if isinstance(device, IOSDevice):
         assert await view.evaluate("(()=>{" + FIND + """
             const root = find(document,'flow-ui-model-picker').shadowRoot;
@@ -637,8 +654,10 @@ async def verify_restored_chat(
         const host = find(document,'platform-flow-ui');
         const pick = host.llmSelection;
         return [host.client.canSelectChatModel, !!find(document,'flow-ui-model-picker'), pick && [pick.provider, pick.model],
-            host.modelOptions.filter(({selection}) => selection).map(({selection}) => [selection.provider, selection.model])];
-    })()""") == [True, bool(expected_models.pairs), expected_models.first_available, expected_models.pairs]
+            host.modelOptions.filter(({selection}) => selection).map(({selection, unavailableReason}) =>
+                [[selection.provider, selection.model], !unavailableReason])];
+    })()""") == [True, bool(expected_models.rows), expected_models.first_available,
+                 [[pair, enabled] for pair, enabled in expected_models.rows]]
     traffic.checkpoints["model_options"] = len(expected_models.pairs)
     traffic.checkpoints["launch_reads"] = traffic.launch_reads
     assert await chat(view) == second
@@ -719,7 +738,8 @@ async def exercise(
         expected_models = await check_access(traffic, origin, first, file_id, owner)
         observed = [(provider, model) for provider, model in expected_models.pairs]
         if traffic.catalog is not None:
-            assert sorted(observed) == traffic.catalog
+            # Captures contain provider model IDs. The platform adds its own virtual Free row.
+            assert sorted(observed) == sorted([*traffic.catalog, (LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL)])
         traffic.catalog_digest = fingerprint(observed)
         await select_first_model(device, view, expected_models, out)
         second_text = "B-" + str(second["contextId"])

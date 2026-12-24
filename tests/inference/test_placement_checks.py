@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from huggingface_hub import constants
 from huggingface_hub.file_download import DryRunFileInfo
 
 from apps.inference import artifacts
@@ -60,6 +61,30 @@ def test_probe_checks_published_dimension_even_for_a_normalized_vector() -> None
         _check_probe(row, response)
     row.params = {"dimension": 2}
     _check_probe(row, response)
+
+
+def test_pinned_snapshot_restarts_locally_and_rejects_changed_weights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    revision = "a" * 40
+    path = tmp_path / "models--fixture--rank" / "snapshots" / revision
+    path.mkdir(parents=True)
+    weights = path / "weights"
+    _ = weights.write_bytes(b"pinned")
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setattr(artifacts, "HF_HUB_OFFLINE", True)
+    row = InferenceModel(
+        api_model_id="rank", hf_model_id="fixture/rank", kind="rerank", artifact_revision=revision,
+    )
+    cfg = InferenceInfraConfig()
+    installed = install_snapshot(row, cfg)
+    assert installed[0] == revision
+    row.artifact_digest = installed[1]
+    monkeypatch.setattr(artifacts, "HF_HUB_OFFLINE", False)
+    assert install_snapshot(row, cfg) == installed
+    _ = weights.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="Artifact changed"):
+        _ = install_snapshot(row, cfg)
 
 
 def test_silero_validates_artifact_bytes_on_restore() -> None:

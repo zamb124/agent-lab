@@ -11,10 +11,9 @@ from playwright.async_api import Page, expect
 from core.types import parse_json_object, require_json_array, require_json_object
 from tests.ui.desktop.native_chat import FIND, open_native_chat, send_native_message
 from tests.ui.e2e.flows_e2e_helpers import (
-    flows_api_delete_flow,
+    InstallFlowBundle,
     flows_chat_send_message,
     flows_chat_wait_ready,
-    flows_doc_flow_id,
     flows_open_chat_page,
 )
 from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX
@@ -53,7 +52,14 @@ BANK = """сумма;счёт;платёж;валюта
 
 
 @pytest.mark.usefixtures("native_window_slot")
-@pytest.mark.parametrize("mode", ["paste", "csv", "desktop", "mapping", "handoff", "resume"])
+@pytest.mark.parametrize("mode", [
+    pytest.param("paste", marks=pytest.mark.web_only),
+    pytest.param("csv", marks=pytest.mark.web_only),
+    "desktop",
+    pytest.param("mapping", marks=pytest.mark.web_only),
+    pytest.param("handoff", marks=pytest.mark.web_only),
+    "resume",
+])
 async def test_invoice_reconciliation(
     flows_ui: AppUI,
     frontend_ui: AppUI,
@@ -61,8 +67,7 @@ async def test_invoice_reconciliation(
     worktracker_ui: AppUI,
     ui_page_system_member: Page,
     ui_user_system_member: UiTestUser,
-    unique_id: str,
-    auth_token_system: str,
+    install_flow_bundle: InstallFlowBundle,
     mode: str,
     tmp_path: Path,
     unused_tcp_port: int,
@@ -72,30 +77,22 @@ async def test_invoice_reconciliation(
 ) -> None:
     _ = office_service, sandbox_services, taskiq_worker
     page = ui_page_system
-    flow_id = flows_doc_flow_id("ledger", unique_id)
-    installed = await page.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "invoice_reconciliation", "name": flow_id},
-    )
-    assert installed.ok, installed.status
-    try:
-        if mode == "resume":
-            await verify_native_adjustment(page, frontend_ui, flows_ui, flow_id, tmp_path, unused_tcp_port)
-        elif mode == "handoff":
-            assert ui_user_system_member.user_id
-            await verify_handoff(
-                page, ui_page_system_member, ui_user_system_member.user_id, worktracker_ui, flows_ui, flow_id, tmp_path,
-            )
-        elif mode == "mapping":
-            await verify_mapping(page, flows_ui, flow_id, tmp_path)
-        elif mode == "desktop":
-            await verify_native_reconciliation(
-                page, frontend_ui, flows_ui, flow_id, tmp_path, unused_tcp_port,
-            )
-        else:
-            await verify_reconciliation(page, flows_ui, flow_id, mode == "csv", tmp_path)
-    finally:
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+    flow_id = await install_flow_bundle("invoice_reconciliation", "ledger")
+    if mode == "resume":
+        await verify_native_adjustment(page, frontend_ui, flows_ui, flow_id, tmp_path, unused_tcp_port)
+    elif mode == "handoff":
+        assert ui_user_system_member.user_id
+        await verify_handoff(
+            page, ui_page_system_member, ui_user_system_member.user_id, worktracker_ui, flows_ui, flow_id, tmp_path,
+        )
+    elif mode == "mapping":
+        await verify_mapping(page, flows_ui, flow_id, tmp_path)
+    elif mode == "desktop":
+        await verify_native_reconciliation(
+            page, frontend_ui, flows_ui, flow_id, tmp_path, unused_tcp_port,
+        )
+    else:
+        await verify_reconciliation(page, flows_ui, flow_id, mode == "csv", tmp_path)
 
 
 async def verify_reconciliation(

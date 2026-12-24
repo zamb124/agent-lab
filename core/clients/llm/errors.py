@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 
+class LLMSelectionUnavailableError(RuntimeError):
+    """No eligible candidate before dispatch. This does not imply a provider rate limit."""
+
+
 class LLMStreamUserCancelledError(Exception):
     """Отмена flow обнаружена при чтении LLM stream."""
 
@@ -32,6 +36,7 @@ INTER_CHUNK_WARN_SECONDS: float = 5.0
 
 __all__ = [
     "INTER_CHUNK_WARN_SECONDS",
+    "LLMSelectionUnavailableError",
     "LLMStreamIdleTimeoutError",
     "LLMStreamIncompleteError",
     "LLMStreamUserCancelledError",

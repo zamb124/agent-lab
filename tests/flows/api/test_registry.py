@@ -47,6 +47,8 @@ from core.types import (
     require_json_array,
     require_json_object,
 )
+from tests.fixtures.llm_runtime import confirm_emulated_free, emulated_model_policy
+from tests.fixtures.platform_redis_stores import FreeCatalog
 
 
 @pytest.mark.asyncio
@@ -115,6 +117,7 @@ def test_registry_platform_provider_options_labels_linnex_llm():
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("di")
 async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
+    free_catalog: FreeCatalog,
     platform_free_cache_key: str, platform_redis_client: RedisClient, unique_id: str,
 ) -> None:
     model_id = f"qwen/{unique_id}:free"
@@ -132,7 +135,11 @@ async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
         ]
     )
     llm = LLMConfig(openrouter=OpenRouterProviderConfig(api_key="test-key"))
+    confirm_emulated_free(llm, "openrouter")
     service = _models_service(llm, redis=platform_redis_client)
+    await free_catalog.put(AIModelRecord(
+        provider="openrouter", model_id=model_id, capabilities=(AICapability.LLM_CHAT,), is_free=True,
+    ))
     assert await platform_redis_client.set(platform_free_cache_key, payload, ttl=120)
     chat = await service.company_model_groups(AICapability.LLM_CHAT, [LINNEX_LLM_PROVIDER])
     assert chat[LINNEX_LLM_PROVIDER] == [
@@ -173,7 +180,7 @@ async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
 
 def _models_service(llm: LLMConfig, *, redis: RedisClient | None = None) -> LLMModelsService:
     live = get_settings()
-    settings = live.model_copy(update={"llm": llm})
+    settings = live.model_copy(update={"llm": llm, "proxy": live.proxy.model_copy(update={"router": emulated_model_policy()})})
     return LLMModelsService(
         SchedulerClient(ServiceClient()),
         PlatformFreeModelsCache(redis or RedisClient(live.database.redis_url), settings),

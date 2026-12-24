@@ -11,6 +11,8 @@ from apps.frontend.models import (
     CustomProviderUpdate,
 )
 from apps.frontend.realtime.ai_providers_operations import (
+    AIProviderNetwork,
+    AIProviderNetworkUpdate,
     AIProvidersCapabilityIdPayload,
     AIProvidersCapabilityPayload,
     AIProvidersMutationResult,
@@ -25,6 +27,7 @@ from apps.frontend.realtime.ai_providers_operations import (
     op_ai_providers_custom_update,
     op_ai_providers_llm_context_remove,
     op_ai_providers_llm_context_update,
+    op_ai_providers_network_update,
     op_ai_providers_resolved,
     op_ai_providers_snapshot,
 )
@@ -43,6 +46,11 @@ async def get_ai_providers(request: Request, di: Di) -> JsonObject:
         user=require_context().user,
         di=di,
     )
+
+
+@router.put("/network", response_model=AIProviderNetwork)
+async def put_network(payload: AIProviderNetworkUpdate, di: Di) -> AIProviderNetwork:
+    return await op_ai_providers_network_update(payload, user=require_context().user, di=di)
 
 
 @router.put("/llm-context", response_model=AIProvidersMutationResult)

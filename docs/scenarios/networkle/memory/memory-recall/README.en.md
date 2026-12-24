@@ -6,11 +6,11 @@
 
 **Result:** You will find Ivan’s request and return to the full list of notes.
 
-## Step 1. Open search in Notes
+## Step 1. Find the search field
 
-In NetWorkle, open the company bank and go to Notes. Tap the magnifying glass next to the Daily notes heading. This is useful when the agreement is in an older entry.
+In NetWorkle, open your company bank and go to Notes. The search field is above the daily feed.
 
-![Open search in Notes](memory-recall--01-memory-in-bank.png)
+![Find the search field](memory-recall--01-memory-in-bank.png)
 
 ## Step 2. Enter a few words from the note
 
@@ -32,8 +32,8 @@ A search for ‘Martian negotiations’ returns no records. A typo can also lead
 
 ## Step 5. Return to your notes
 
-**Result demonstration.** Tap the cross to the left of the search field. Ivan’s preferences appear in the feed again.
+**Result demonstration.** Clear the search field. Ivan’s preferences appear in the feed again.
 
-**Summary.** You found the record and closed the search. The notes remain unchanged.
+**Summary.** You found the record and cleared the search field. The notes remain unchanged.
 
 ![Return to your notes](memory-recall--05-memory-feed-restored.png)

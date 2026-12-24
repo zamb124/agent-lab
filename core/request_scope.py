@@ -130,8 +130,7 @@ def optional_customer() -> CustomerScope | None:
     return require_customer()
 
 
-async def require_system_admin(authz_service: AuthzService) -> CompanyScope:
-    """Платформенный админ: активная компания `system` и FGA `company#admin` в ней."""
+def _require_system_company() -> None:
     scope = require_company()
     if scope.company_id != SYSTEM_COMPANY_ID:
         raise WsCommandError(
@@ -139,6 +138,15 @@ async def require_system_admin(authz_service: AuthzService) -> CompanyScope:
             "system_company_only",
             error_code="system_company_only",
         )
+
+
+async def require_system_viewer(authz_service: AuthzService) -> CompanyScope:
+    _require_system_company()
+    return await require_company_viewer(authz_service)
+
+
+async def require_system_admin(authz_service: AuthzService) -> CompanyScope:
+    _require_system_company()
     return await require_company_admin(authz_service)
 
 

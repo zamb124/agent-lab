@@ -40,18 +40,21 @@
 
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
-import { attachmentAction, attachmentCount, attachmentMenu, attachmentMeta, attachmentName, attachmentRow } from '../styles/attachments.styles.js';
+import { noteActionStyles } from '../styles/note-actions.styles.js';
 import { html, css, nothing, render } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { selectNetworkleSidebarOrDefaultNamespace } from '../_helpers/networkle-namespace-select.js';
 import '@platform/lib/components/platform-icon.js';
-import { renderLinkedTask } from '../modals/linked-task-modal.js';
+import { openLinkedTask } from '../modals/linked-task-modal.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/fields/platform-field-shell.js';
 import '@platform/lib/components/platform-popover.js';
 import '@platform/lib/components/glass-card.js';
 import '@platform/lib/components/platform-spinner.js';
+import { draftId, noteAuthor, readNoteDraft, writeNoteDraft } from '../_helpers/note-draft.js';
+import '@platform/lib/components/platform-button.js';
+import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
+import { NoteWritingSession, writingOffset } from './note-writing-session.js';
 import { PlatformMarkdownEditor } from '@platform/lib/components/platform-markdown-editor.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { markdownToHtml } from '@platform/lib/utils/markdown.js';
@@ -143,11 +146,11 @@ function renderMarkdownToHtml(text: unknown): string {
 }
 
 function formatBytes(value: unknown): string {
-    return formatFileSize(value as number);
+    return formatFileSize(value);
 }
 
 function _resolveAttachmentIconName(filename: unknown, contentType: unknown): string {
-    return resolveFileIconKey(filename as string | undefined, contentType as string | undefined);
+    return resolveFileIconKey(typeof filename === 'string' ? filename : '', typeof contentType === 'string' ? contentType : '');
 }
 
 
@@ -170,11 +173,12 @@ export class NetworkleNoteCardView extends PlatformElement {
         markdownFormatProgress: { attribute: false },
         /** Узел в slot actions у page-header на мобилке; тулбар портится через lit render(). */
         mobileHeaderActionsHost: { attribute: false },
-        mobileToolbarPorted: { type: Boolean, reflect: true, attribute: 'mobile-toolbar-ported' },
         _editName: { state: true },
         _editDescription: { state: true },
         _editDate: { state: true },
         _editTags: { state: true },
+        _taskText: { state: true },
+        _unlinkedTask: { state: true },
         _editAttachmentIds: { state: true },
         _formError: { state: true },
         _mentionOpen: { state: true },
@@ -215,11 +219,12 @@ export class NetworkleNoteCardView extends PlatformElement {
     declare markdownFormatting: boolean;
     declare markdownFormatProgress: Record<string, unknown> | null;
     declare mobileHeaderActionsHost: HTMLElement | null;
-    declare mobileToolbarPorted: boolean;
     declare _editName: string;
     declare _editDescription: string;
     declare _editDate: string;
     declare _editTags: string[];
+    declare _taskText: string;
+    declare _unlinkedTask: { id: string; text: string } | null;
     declare _editAttachmentIds: string[];
     declare _formError: string;
     declare _mentionOpen: boolean;
@@ -249,6 +254,7 @@ export class NetworkleNoteCardView extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         relatedEntityCardSharedStyles,
+        noteActionStyles,
         progressStyles,
         css`
             :host {
@@ -264,15 +270,12 @@ export class NetworkleNoteCardView extends PlatformElement {
             /* ================== layout ================== */
             .layout {
                 display: grid;
-                grid-template-columns: minmax(0, 788fr) minmax(320px, 440fr);
+                grid-template-columns: minmax(0, 1fr) clamp(300px, 28%, 376px);
                 gap: var(--space-6);
                 width: 100%;
                 height: 100%;
                 min-height: 0;
                 overflow: hidden;
-            }
-            .layout.edit-mode {
-                grid-template-columns: minmax(0, 1fr);
             }
             @container note (max-width: 960px) {
                 .layout {
@@ -291,7 +294,10 @@ export class NetworkleNoteCardView extends PlatformElement {
                 min-height: 0;
                 gap: var(--space-5);
                 overflow-y: auto;
-                padding-right: var(--space-2);
+                box-sizing: border-box;
+                width: min(100%, 56rem);
+                justify-self: center;
+                padding: var(--space-3) var(--space-4);
             }
             .sidebar {
                 display: flex;
@@ -305,7 +311,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                 .main,
                 .sidebar {
                     overflow: visible;
-                    padding-right: 0;
+                    padding-inline: 0;
                 }
             }
 
@@ -318,6 +324,18 @@ export class NetworkleNoteCardView extends PlatformElement {
                 gap: var(--space-4);
                 position: relative;
             }
+            .edit-mode .title-block {
+                flex-basis: 100%;
+                order: 2;
+            }
+            .edit-date {
+                display: inline-flex;
+                align-items: center;
+                min-height: 48px;
+                gap: var(--space-2);
+                font-size: var(--text-sm);
+                color: var(--text-secondary);
+            }
             .title-block {
                 display: flex;
                 flex-direction: column;
@@ -325,34 +343,64 @@ export class NetworkleNoteCardView extends PlatformElement {
                 min-width: 0;
                 flex: 1 1 min(100%, 16rem);
             }
-            .title {
+            .title, .title-input {
                 margin: 0;
-                font-size: 28px;
-                line-height: 34px;
-                font-weight: 700;
+                font: 700 clamp(1.5rem, 3cqi, 2.25rem)/1.22 var(--font-sans);
+                letter-spacing: -0.035em;
                 color: var(--text-primary);
-                word-break: break-word;
-                font-family: var(--font-sans);
+                overflow-wrap: anywhere;
             }
+            .title, .markdown, button.empty-text { cursor: text; }
+            .markdown, button.empty-text { min-height: 7rem; }
+            button.empty-text { display: flex; width: 100%; align-items: flex-start; }
+            .title:focus-visible, .markdown:focus-visible { outline: 2px solid var(--accent); }
+            button.empty-text, .retry-write {
+                background: transparent;
+                border: 0;
+                padding: 0;
+                font: inherit;
+                color: var(--text-secondary);
+                text-align: start;
+            }
+            .form-error:has(.retry-write) {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: var(--space-2);
+                padding-block: var(--space-1);
+                overflow-wrap: anywhere;
+            }
+            .retry-write {
+                flex: none;
+                min-height: 44px;
+                color: inherit;
+                font-weight: var(--font-medium);
+                text-decoration: underline;
+                cursor: pointer;
+            }
+            .note-primary-pane .description-edit-wrap { height: clamp(280px, 52dvh, 60rem); }
             .title-input {
-                margin: 0;
+                field-sizing: content;
+                resize: none;
+                max-height: 5lh;
                 width: 100%;
-                font-size: 28px;
-                line-height: 34px;
-                font-weight: 700;
-                color: var(--text-primary);
+                min-width: 0;
+                min-height: 48px;
+                box-sizing: border-box;
                 background: transparent;
                 border: none;
-                border-bottom: 1px dashed var(--networkle-stroke);
-                padding: 2px 0;
-                outline: none;
-                font-family: var(--font-sans);
+                border-bottom: 2px solid transparent;
+                padding: 0;
             }
-            .title-input:focus { border-bottom-color: var(--accent); }
+            @supports not (field-sizing: content) {
+                .title-input { height: 2.5lh; }
+            }
+            .title-input::placeholder { color: var(--text-secondary); }
+            .title-input:focus { outline: none; border-color: var(--accent); }
             .note-date {
-                font-size: 16px;
-                line-height: 20px;
-                color: var(--networkle-note-text-muted);
+                font-size: var(--text-sm);
+                line-height: 1.5;
+                color: var(--text-secondary);
                 font-weight: 400;
             }
 
@@ -379,93 +427,6 @@ export class NetworkleNoteCardView extends PlatformElement {
             .mobile-header-panels {
                 display: none;
             }
-            .attachments-menu {
-                position: relative;
-            }
-            .attachments-badge { ${attachmentCount} }
-            .attachments-popover { ${attachmentMenu} }
-            .attachments-popover-row { ${attachmentRow} }
-            .attachments-popover-row:hover {
-                background: var(--networkle-note-action-bg);
-            }
-            .attachments-popover-row:focus-visible {
-                outline: var(--focus-outline);
-            }
-            .attachments-popover-info {
-                min-width: 0;
-            }
-            .attachments-popover-name { ${attachmentName} }
-            .attachments-popover-meta { ${attachmentMeta} }
-            .attachments-popover-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-            }
-            .attachment-action-btn { ${attachmentAction} }
-            .attachment-action-btn:hover {
-                background: var(--networkle-note-action-bg-hover);
-                color: var(--text-primary);
-            }
-            .attachments-popover-empty {
-                padding: 10px 12px;
-                color: var(--networkle-note-text-muted);
-                font-size: 13px;
-                line-height: 16px;
-            }
-            /* Круглые кнопки (44×44) */
-            .round-btn {
-                width: 44px;
-                height: 44px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--networkle-note-action-bg);
-                border: none;
-                border-radius: var(--radius-full);
-                color: var(--text-primary);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro);
-            }
-            .round-btn:hover:not(:disabled) {
-                background: var(--networkle-note-action-bg-hover);
-            }
-            .round-btn.danger {
-                background: var(--networkle-note-action-orange-bg);
-                color: var(--networkle-note-action-orange-color);
-            }
-            .round-btn.danger:hover:not(:disabled) {
-                background: var(--networkle-note-action-orange-bg);
-                filter: brightness(1.1);
-            }
-            .round-btn:disabled {
-                opacity: var(--opacity-disabled);
-                cursor: not-allowed;
-            }
-
-            /* Основная pill-кнопка (Редактировать / Сохранить) */
-            .pill-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 8px;
-                padding: 8px 24px;
-                height: 44px;
-                background: var(--accent);
-                color: var(--text-on-accent);
-                border: none;
-                border-radius: var(--radius-full);
-                font-size: 16px;
-                line-height: 20px;
-                font-weight: 400;
-                cursor: pointer;
-                transition: filter var(--motion-duration-micro), background var(--motion-duration-micro);
-            }
-            .pill-btn:hover:not(:disabled) { filter: brightness(1.05); }
-            .pill-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
-            .pill-btn.ghost {
-                background: var(--networkle-note-action-bg);
-                color: var(--text-primary);
-            }
-
             /* ================== note content (markdown) ================== */
             .note-primary-pane {
                 flex: 1 1 auto;
@@ -484,15 +445,16 @@ export class NetworkleNoteCardView extends PlatformElement {
             }
             .note-text-body-wrap {
                 position: relative;
-                min-height: 0;
+                min-height: 48px;
+                padding-inline-end: 48px;
             }
             .note-markdown-format-btn {
                 position: absolute;
-                top: var(--space-2);
-                right: var(--space-2);
+                top: 0;
+                right: 0;
                 z-index: 2;
-                width: 36px;
-                height: 36px;
+                width: 48px;
+                height: 48px;
                 padding: 0;
                 border: none;
                 border-radius: var(--radius-full);
@@ -554,15 +516,12 @@ export class NetworkleNoteCardView extends PlatformElement {
                 opacity: 0.55;
                 transition: opacity var(--motion-duration-micro);
             }
-            .note-text-scroll .markdown {
-                min-height: 0;
-            }
             .markdown {
                 box-sizing: border-box;
-                min-height: 220px;
+                max-width: 74ch;
                 color: var(--text-primary);
-                font-size: 16px;
-                line-height: 20px;
+                font-size: var(--text-base);
+                line-height: 1.75;
                 font-weight: 400;
                 word-break: break-word;
             }
@@ -822,64 +781,33 @@ export class NetworkleNoteCardView extends PlatformElement {
             .task-row {
                 display: flex;
                 align-items: center;
-                gap: var(--space-3);
-                min-height: 32px;
-            }
-            .task-check {
-                width: 24px;
-                height: 24px;
-                border-radius: 4px;
-                border: 2px solid var(--networkle-note-checkbox-pending-border);
-                background: transparent;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
-                transition: background var(--motion-duration-micro), border-color var(--motion-duration-micro);
-                padding: 0;
-            }
-            .task-check.checked {
-                background: var(--networkle-note-checkbox-checked-bg);
-                border-color: var(--networkle-note-checkbox-checked-bg);
-                color: var(--networkle-note-checkbox-checked-mark);
+                gap: var(--space-1);
             }
             .task-text {
                 flex: 1;
+                min-block-size: 48px;
                 min-width: 0;
-                font-size: 16px;
-                line-height: 20px;
+                font: inherit;
                 color: var(--text-primary);
-                word-break: break-word;
-            }
-            .task-text.done {
-                color: var(--networkle-note-text-strikethrough);
-                text-decoration: line-through;
-            }
-            .task-remove {
-                width: 24px;
-                height: 24px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                color: var(--networkle-note-text-strikethrough);
+                overflow-wrap: anywhere;
+                text-align: start;
                 background: transparent;
                 border: none;
-                border-radius: var(--radius-full);
+                padding: 0;
                 cursor: pointer;
-                flex-shrink: 0;
             }
-            .task-remove:hover { color: var(--text-primary); }
+            .task-text:hover { text-decoration: underline; }
             .task-add-input {
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
-                padding: 10px 20px;
+                padding-inline-start: var(--space-4);
                 background: var(--networkle-note-input-bg);
                 border-radius: var(--radius-full);
-                height: 44px;
-                box-sizing: border-box;
+                min-height: 48px;
             }
+            .task-add-input:focus-within { outline: 2px solid var(--accent); }
+            .task-retry { font-size: var(--text-sm); color: var(--text-secondary); }
             .task-add-input input {
                 flex: 1;
                 min-width: 0;
@@ -894,9 +822,6 @@ export class NetworkleNoteCardView extends PlatformElement {
             .task-add-input input::placeholder { color: var(--networkle-note-text-muted); }
 
             @media (max-width: 767px) {
-                :host([mobile-toolbar-ported]) .header .header-actions {
-                    display: none;
-                }
                 .sidebar > .summary-card,
                 .sidebar > .neighbors-section {
                     display: none;
@@ -906,15 +831,8 @@ export class NetworkleNoteCardView extends PlatformElement {
                     align-items: stretch;
                     gap: var(--space-3);
                 }
-                .title-block { flex: none; }
-                .title {
-                    font-size: 24px;
-                    line-height: 30px;
-                }
-                .title-input {
-                    font-size: 24px;
-                    line-height: 30px;
-                }
+                .title-block, .edit-mode .title-block { flex: none; }
+                .edit-date { display: none; }
                 .header-actions {
                     width: 100%;
                     gap: var(--space-2);
@@ -960,28 +878,9 @@ export class NetworkleNoteCardView extends PlatformElement {
                     border-radius: var(--radius-md);
                     background: var(--networkle-surface-elevated);
                 }
-                .round-btn {
-                    width: 40px;
-                    height: 40px;
-                    flex: 0 0 40px;
-                }
-                .pill-btn {
-                    width: 40px;
-                    flex: 0 0 40px;
-                    justify-content: center;
-                    height: 40px;
-                    padding: 0;
-                    gap: 0;
-                    font-size: 0;
-                    line-height: 0;
-                }
-                .attachments-popover {
-                    position: fixed;
-                    left: var(--space-3);
-                    right: var(--space-3);
-                    top: auto;
-                    width: auto;
-                    max-height: min(360px, calc(100vh - 160px));
+                .header-actions .pill-btn {
+                    margin-inline-start: auto;
+                    padding-inline: var(--space-4);
                 }
                 .card {
                     padding: var(--space-4);
@@ -997,9 +896,6 @@ export class NetworkleNoteCardView extends PlatformElement {
                     white-space: normal;
                     text-align: left;
                 }
-                .task-add-input {
-                    padding: 10px 14px;
-                }
             }
 
             .panel-empty {
@@ -1009,28 +905,47 @@ export class NetworkleNoteCardView extends PlatformElement {
             }
 
             /* ================== EDIT inputs ================== */
-            .note-semantics-edit {
-                display: flex;
-                flex-direction: column;
+            .note-properties {
+                min-width: 0;
+                overflow-y: auto;
+                align-self: start;
+                max-height: 100%;
+                box-sizing: border-box;
+                padding: var(--space-4) var(--space-5);
+                background: var(--glass-tint-subtle);
+                border: 1px solid var(--border-subtle);
+                border-radius: var(--radius-lg);
+            }
+            .note-properties summary {
+                min-height: 48px;
+                font-weight: var(--font-semibold);
+            }
+            .note-properties summary platform-icon { color: var(--accent); }
+            .note-properties[open] summary { margin-bottom: var(--space-3); }
+            .note-semantics-edit, .edit-row {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
                 gap: var(--space-4);
-                margin-bottom: var(--space-2);
             }
-            .note-semantics-edit.semantics-toolbar {
-                flex-direction: column;
+            .note-semantics-edit { margin-top: var(--space-4); }
+            .note-properties platform-field { min-width: 0; }
+            .editor-footer {
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+                display: flex;
+                justify-content: space-between;
+                gap: var(--space-2);
+                flex-wrap: wrap;
+                line-height: 1.5;
             }
-            @media (min-width: 901px) {
-                .note-semantics-edit.semantics-toolbar {
-                    display: grid;
-                    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-                    gap: var(--space-3);
-                    align-items: start;
+            @container note (max-width: 960px) {
+                .note-properties {
+                    max-height: none;
+                    overflow: visible;
+                    padding: var(--space-2) var(--space-4);
                 }
-                .note-semantics-edit.semantics-toolbar .semantics-field {
-                    min-width: 0;
-                }
-                .note-semantics-edit.semantics-toolbar platform-field {
-                    min-width: 0;
-                }
+                .edit-mode .description-edit-wrap { height: clamp(240px, 46dvh, 480px); }
+                .editor-footer kbd { display: none; }
             }
             .semantics-hint {
                 margin: 0;
@@ -1097,37 +1012,15 @@ export class NetworkleNoteCardView extends PlatformElement {
             .meta-pill.context-pill {
                 border-color: var(--glass-border-medium);
             }
-            .note-description-pill {
-                flex: 1 1 auto;
-                min-height: 280px;
-            }
             .description-edit-wrap {
                 position: relative;
                 display: flex;
+                flex: 1 1 auto;
                 flex-direction: column;
-                flex: 1 1 auto;
-                min-height: 220px;
-                gap: 0;
-            }
-            .note-description-pill .description-md-editor {
-                flex: 1 1 auto;
-                min-height: 220px;
-                width: 100%;
-            }
-
-            .edit-row {
-                display: grid;
-                grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
-                gap: var(--space-4);
-                align-items: start;
-            }
-            @media (max-width: 700px) {
-                .edit-row { grid-template-columns: 1fr; }
-            }
-            .edit-row platform-field {
+                min-height: 280px;
                 min-width: 0;
             }
-
+            .description-md-editor { width: 100%; }
             .form-error {
                 padding: 10px 16px;
                 background: var(--networkle-danger-bg);
@@ -1179,6 +1072,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                 border-bottom: none;
             }
 
+            .mention-row[aria-selected="true"],
             .mention-row:hover,
             .mention-row:focus-visible {
                 background: var(--networkle-note-action-bg);
@@ -1234,6 +1128,7 @@ export class NetworkleNoteCardView extends PlatformElement {
     ];
 
     private _entities: ResourceController;
+    private _relationships: ResourceController;
     private _entityTypes: ResourceController;
     private _namespacesRes: ResourceController;
     private _updateOp: OpController;
@@ -1245,10 +1140,12 @@ export class NetworkleNoteCardView extends PlatformElement {
     private _noteCompose: ControllerFor<'networkle/note_compose'>;
     private _networkleSidebarDefaultNsSel: SelectController<string>;
     private _localeSel: SelectController<string>;
+    private _writingScope: SelectController<string>;
     private _lastMobileToolbarPortHost: HTMLElement | null;
-    private _onMobileToolbarPortResize: () => void;
+    private readonly _mobile = window.matchMedia('(max-width: 767px)');
     private _editAttachmentsMeta: Record<string, unknown>;
     private _mentionedEntityIds: Set<string>;
+    private _mentionIndex = 0;
     private _mentionTriggerIndex: number;
     private _mentionToIndex: number;
     private _mentionDebounce: ReturnType<typeof setTimeout> | null;
@@ -1262,7 +1159,11 @@ export class NetworkleNoteCardView extends PlatformElement {
     private _attachmentInputId: string;
     private _voiceSearchDeb: ReturnType<typeof setTimeout> | null;
     private _contextSearchDeb: ReturnType<typeof setTimeout> | null;
-    private _draftEditHydrated: boolean;
+    private _writing: NoteWritingSession | undefined;
+    private _draftId: string | undefined;
+    private _draftTimer?: ReturnType<typeof setTimeout>;
+    private _draftStatus: 'restored' | 'saved' | 'failed' | '' = '';
+    private _draftFinished = false;
     private _uploadTargetMode: string;
 
     constructor() {
@@ -1281,9 +1182,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         this.markdownFormatting = false;
         this.markdownFormatProgress = null;
         this.mobileHeaderActionsHost = null;
-        this.mobileToolbarPorted = false;
         this._lastMobileToolbarPortHost = null;
-        this._onMobileToolbarPortResize = () => this._syncMobileToolbarPort();
 
         this._editName = '';
         this._editDescription = '';
@@ -1335,19 +1234,24 @@ export class NetworkleNoteCardView extends PlatformElement {
         this._contextSearchDeb = null;
 
         this._entities = this.useResource(ENTITIES_NAME);
+        this._relationships = this.useResource('networkle/relationships', { autoload: false });
+        this._taskText = '';
+        this._unlinkedTask = null;
         this._entityTypes = this.useResource(ENTITY_TYPES_NAME, { autoload: false });
         this._namespacesRes = this.useResource(NAMESPACES_NAME, { autoload: true });
         this._updateOp = this.useOp(ENTITY_UPDATE_OP);
+        this.protectPendingChanges(() => Boolean(this._writing?.dirty || this._writing?.busy
+            || (this._draftStatus === 'failed' && this._hasDraft())));
         this._fileUpload = this.useOp(FILE_UPLOAD_OP);
         this._attachmentUpload = this.useOp(ATTACHMENT_UPLOAD_OP);
         this._attachmentDelete = this.useOp(ATTACHMENT_DELETE_OP);
         this._entitySearch = this.useOp(ENTITY_SEARCH_OP);
         this._graphView = this.useSlice('networkle/graph_view');
         this._noteCompose = this.useSlice('networkle/note_compose');
-        this._draftEditHydrated = false;
         this._uploadTargetMode = 'edit';
 
         this._networkleSidebarDefaultNsSel = this.select(selectNetworkleSidebarOrDefaultNamespace);
+        this._writingScope = this.select(noteAuthor);
         this._localeSel = this.select((state) => {
             const loc = state.i18n.locale.trim();
             if (loc.length === 0) {
@@ -1361,37 +1265,11 @@ export class NetworkleNoteCardView extends PlatformElement {
         super.connectedCallback();
 
         this._hydrateEditFromNote();
+        this._syncWriting();
 
-        this.useEvent(this._entities.resource.events.CREATED, (event) => {
-            const payload = event.payload;
-            if (!isPlainRecord(payload) || !isPlainRecord(payload.item)) return;
-            const created = payload.item;
-            if (created.entity_type !== NOTE_ROOT_ENTITY_TYPE_ID) return;
-            if (this.note !== null) return;
-            this.emit('created', { entity: created });
-        });
-
-        this.useEvent(this._updateOp.op.events.SUCCEEDED, (event) => {
-            const payload = event.payload;
-            if (!isPlainRecord(payload) || !isPlainRecord(payload.result)) return;
-            const result = payload.result;
-            if (this.note === null || result.entity_id !== this.note.entity_id) return;
-            this.emit('saved', { entity: result });
-        });
-
-        this.useEvent(this._entities.resource.events.CREATE_FAILED, (event) => {
-            const payload = event.payload;
-            const message = isPlainRecord(payload) && typeof payload.message === 'string'
-                ? payload.message
-                : this.t('note_edit.err_save');
-            this._formError = message;
-        });
-        this.useEvent(this._updateOp.op.events.FAILED, (event) => {
-            const payload = event.payload;
-            const message = isPlainRecord(payload) && typeof payload.message === 'string'
-                ? payload.message
-                : this.t('note_edit.err_save');
-            this._formError = message;
+        this.useDomEvent(window, 'pagehide', () => this._flushDraft());
+        this.useDomEvent(document, 'visibilitychange', () => {
+            if (document.hidden) this._flushDraft();
         });
 
         this.useEvent(this._fileUpload.op.events.SUCCEEDED, (event) => {
@@ -1499,10 +1377,21 @@ export class NetworkleNoteCardView extends PlatformElement {
             }
         });
 
-        this.useDomEvent(window, 'resize', this._onMobileToolbarPortResize);
+        this.useDomEvent(this._mobile, 'change', () => this.requestUpdate());
+        this.useDomEvent<KeyboardEvent>(this.renderRoot, 'keydown', event => {
+            if (this._writing && event.key === 'Escape' && !this._mentionOpen && !event.isComposing) {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._finishWriting();
+                return;
+            }
+            if (this.mode === 'edit' || this._writing) this._onEditorKeydown(event);
+        }, { capture: true });
     }
 
     override disconnectedCallback(): void {
+        this._flushDraft();
+        this._leaveWriting();
         if (this._mentionDebounce !== null) {
             clearTimeout(this._mentionDebounce);
             this._mentionDebounce = null;
@@ -1529,6 +1418,12 @@ export class NetworkleNoteCardView extends PlatformElement {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
+        if (changed.has('note') && this.note?.entity_id !== changed.get('note')?.entity_id) {
+            this._taskText = '';
+            this._unlinkedTask = null;
+        }
+        if (changed.has('note') || changed.has('mode')) this._syncWriting();
+        if (this.note === null && this._draftId !== this._composeDocumentId()) this._hydrateEditFromNote();
         if (
             changed.has('note')
             || changed.has('card')
@@ -1537,7 +1432,12 @@ export class NetworkleNoteCardView extends PlatformElement {
         ) {
             this._reloadNoteEntityTypesList();
             if (this.mode === 'edit') {
-                this._hydrateEditFromNote();
+                if (changed.has('mode') || (changed.has('note')
+                    && changed.get('note')?.entity_id !== this.note?.entity_id)) {
+                    this._hydrateEditFromNote();
+                } else if (changed.has('card') && !changed.get('card')) {
+                    this._hydrateGraphEditorsFromCard();
+                }
             }
         }
         if (this.note === null && this.mode !== 'edit') {
@@ -1813,24 +1713,50 @@ export class NetworkleNoteCardView extends PlatformElement {
         return seed;
     }
 
+    private _composeDocumentId(): string {
+        return draftId(this._writingScope.value, this.defaultNamespace);
+    }
+
+    private _hasDraft(): boolean {
+        return Boolean(this._editName.trim() || this._editDescription.trim() || this._editTags.length
+            || this._editAttachmentIds.length || this._editSubtype || this._editVoiceEntityId || this._editContextEntityId);
+    }
+
+    private _flushDraft(): void {
+        clearTimeout(this._draftTimer);
+        if (!this._draftId || this._draftFinished) return;
+        const data = this._hasDraft() ? {
+            title: this._editName, text: this._editDescription, date: this._editDate,
+            tags: this._editTags, files: this._editAttachmentIds, subtype: this._editSubtype,
+            voice: this._editVoiceEntityId, context: this._editContextEntityId,
+        } : null;
+        this._draftStatus = !writeNoteDraft(this._draftId, data) ? 'failed' : data ? 'saved' : '';
+        this.requestUpdate();
+    }
+
     _hydrateEditFromNote() {
         const note = this.note;
         if (note === null) {
-            if (this._draftEditHydrated) {
-                return;
-            }
-            this._draftEditHydrated = true;
-            this._editName = '';
-            this._editDescription = this._takeComposeDescription();
-            this._editDate = '';
-            this._editTags = [];
-            this._editAttachmentIds = [];
+            const id = this._composeDocumentId();
+            if (this._draftId === id) return;
+            this._flushDraft();
+            this._draftId = id;
+            this._draftFinished = false;
+            const saved = readNoteDraft(id);
+            const draft = saved === 'unavailable' ? null : saved;
+            this._draftStatus = saved === 'unavailable' ? 'failed' : draft ? 'restored' : '';
+            const seed = this._takeComposeDescription();
+            this._editName = draft ? draft.title : '';
+            this._editDescription = draft ? [draft.text, seed].filter(Boolean).join('\n\n') : seed;
+            this._editDate = draft ? draft.date : calendarToday().toString();
+            this._editTags = draft ? draft.tags : [];
+            this._editAttachmentIds = draft ? draft.files : [];
             this._editAttachmentsMeta = {};
-            this._mentionedEntityIds = new Set();
+            this._mentionedEntityIds = this._extractMentionedIds(this._editDescription);
             this._formError = '';
-            this._editSubtype = '';
-            this._editVoiceEntityId = '';
-            this._editContextEntityId = '';
+            this._editSubtype = draft ? draft.subtype : '';
+            this._editVoiceEntityId = draft ? draft.voice : '';
+            this._editContextEntityId = draft ? draft.context : '';
             this._voiceSearchQuery = '';
             this._contextSearchQuery = '';
             this._voiceSearchOpen = false;
@@ -1843,7 +1769,9 @@ export class NetworkleNoteCardView extends PlatformElement {
             this._contextSearchFilteredNoMatch = false;
             return;
         }
-        this._draftEditHydrated = false;
+        this._flushDraft();
+        this._draftId = undefined;
+        this._draftStatus = '';
         this._editName = typeof note.name === 'string' ? note.name : '';
         this._editDescription = typeof note.description === 'string' ? note.description : '';
         const dateAttr = isPlainRecord(note.attributes) ? note.attributes.note_date : null;
@@ -2122,7 +2050,10 @@ export class NetworkleNoteCardView extends PlatformElement {
             }
         }
         const chip = targetElement.closest('.mention-chip');
-        if (chip === null) return;
+        if (chip === null) {
+            if (!targetElement.closest('a, button, input, summary')) void this._beginWriting(event, false);
+            return;
+        }
         const entityId = chip.getAttribute('data-entity-id');
         if (typeof entityId !== 'string' || entityId.length === 0) return;
         event.preventDefault();
@@ -2130,17 +2061,116 @@ export class NetworkleNoteCardView extends PlatformElement {
         this._emitEntityOpen(entityId);
     }
 
+    private _writingKey(): string {
+        return JSON.stringify([this._writingScope.value, this.note?.namespace, this.note?.entity_id]);
+    }
+
+    private _syncWriting(): void {
+        const key = this._writingKey();
+        if (this._writing && (this._writing.key !== key || this.mode !== 'view')) this._leaveWriting();
+        if (!this.note || this.mode !== 'view' || this._writing) return;
+        const draft = NoteWritingSession.resume(this.bus, key);
+        if (draft) this._attachWriting(draft);
+    }
+
+    private _attachWriting(draft: NoteWritingSession): void {
+        this._writing = draft;
+        draft.changed = () => this.requestUpdate();
+        this._editName = draft.current.name;
+        this._editDescription = draft.current.description;
+        this._mentionedEntityIds = this._extractMentionedIds(this._editDescription);
+        this.requestUpdate();
+    }
+
+    private _onWritingKey(event: KeyboardEvent, title: boolean): void {
+        if (event.key !== 'Enter' || event.target !== event.currentTarget || event.isComposing) return;
+        event.preventDefault();
+        void this._beginWriting(event, title);
+    }
+
+    private async _beginWriting(event: Event, title: boolean): Promise<void> {
+        if (this._writing || this.mode !== 'view' || this.markdownFormatting
+            || this.mobileHeaderPanel === 'graph' || typeof this.note?.entity_id !== 'string') return;
+        if (event instanceof MouseEvent && (event.defaultPrevented || event.ctrlKey || event.metaKey
+            || event.shiftKey || event.altKey || window.getSelection()?.isCollapsed === false)) return;
+        this._closeMentionPreviewNow();
+        this._hydrateEditFromNote();
+        const draft = new NoteWritingSession(this.bus, this._writingKey(),
+            { name: this._editName, description: this._editDescription }, this.note.entity_id);
+        const source = title ? this._editName : this._editDescription;
+        const position = event instanceof MouseEvent && this.shadowRoot
+            ? writingOffset(event, this.shadowRoot, source) : source.length;
+        this._attachWriting(draft);
+        await this.updateComplete;
+        if (!this.isConnected || this._writing !== draft) return;
+        if (title) {
+            const field = this.renderRoot.querySelector<HTMLTextAreaElement>('.title-input');
+            field?.focus();
+            field?.setSelectionRange(position, position);
+        } else {
+            this.renderRoot.querySelector<PlatformMarkdownEditor>('.description-md-editor')?.focusAt(position);
+        }
+    }
+
+    private _writer(draft: NoteWritingSession) {
+        const hasAttachments = this._editAttachmentIds.length > 0;
+        return async (patch: Partial<typeof draft.current>): Promise<string | null> => {
+            if (!draft.current.name.trim() && !draft.current.description.trim() && !hasAttachments) {
+                return this.t('note_edit.err_name_or_description_required');
+            }
+            const result = await this._updateOp.run({
+                entity_id: draft.entityId, ...patch, suppressSuccessToast: true,
+            });
+            return result === null ? this._updateOp.error || this.t('note_edit.err_save') : null;
+        };
+    }
+
+    private _queueWriting(): void {
+        const draft = this._writing;
+        if (draft) draft.edit({ name: this._editName, description: this._editDescription }, this._writer(draft));
+    }
+
+    private async _saveWriting(): Promise<void> {
+        const draft = this._writing;
+        if (draft) await draft.flush(this._writer(draft));
+    }
+
+    private _leaveWriting(): void {
+        const draft = this._writing;
+        if (!draft) return;
+        draft.changed = undefined;
+        if (!draft.error) void this._saveWriting();
+        this._writing = undefined;
+        this._closeMention();
+    }
+
+    private async _finishWriting(): Promise<void> {
+        const draft = this._writing;
+        if (!draft) return;
+        await this._saveWriting();
+        if (this._writing !== draft || draft.dirty || draft.error) return;
+        this._leaveWriting();
+        this.requestUpdate();
+        await this.updateComplete;
+        this.renderRoot.querySelector<HTMLElement>('.markdown, .empty-text')?.focus({ preventScroll: true });
+    }
+
     _onNameInput(e: Event): void {
         const target = e.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('note-card: name input required');
+        if (!(target instanceof HTMLTextAreaElement)) {
+            throw new Error('note-card: title required');
         }
-        this._editName = target.value;
+        // Pasted line breaks wrap visually but the graph stores a single-line name.
+        this._editName = target.value.replace(/[\r\n]+/g, ' ');
+        this._queueWriting();
     }
     _onDescriptionChange(e: CustomEvent) {
         const detail = e && e.detail;
         const value = detail && typeof detail.value === 'string' ? detail.value : '';
+        // A fresh mention-query follows change only while the token is still active.
+        if (this._mentionOpen) this._closeMention();
         this._editDescription = value;
+        this._queueWriting();
         this._mentionedEntityIds = this._extractMentionedIds(this._editDescription);
     }
     _onDescriptionMentionQuery(e: CustomEvent) {
@@ -2156,7 +2186,11 @@ export class NetworkleNoteCardView extends PlatformElement {
         this._mentionTriggerIndex = detail.from;
         this._mentionQuery = detail.query;
         this._mentionToIndex = detail.to;
-        this._mentionAnchorRect = detail.rect ?? null;
+        const rect = detail.rect;
+        this._mentionAnchorRect = rect && [rect.left, rect.top, rect.width, rect.height].every(Number.isFinite)
+            ? rect : null;
+        this._mentionIndex = 0;
+        this._mentionRequestId = null;
         this._mentionOpen = true;
         if (this._mentionDebounce !== null) {
             clearTimeout(this._mentionDebounce);
@@ -2178,13 +2212,31 @@ export class NetworkleNoteCardView extends PlatformElement {
             this._mentionRequestId = this._dispatchEntitySearchRequested(payload);
         }, 200);
     }
-    _onDescriptionKeydown(e: KeyboardEvent): void {
-        if (!this._mentionOpen) return;
-        if (e.key === 'Escape') {
-            e.preventDefault();
+    private _onMentionKeydown(event: KeyboardEvent): void {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        const count = this._mentionResults.length;
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Tab'].includes(event.key)) {
             this._closeMention();
+            return;
         }
+        if (event.key === 'Escape') {
+            this._closeMention();
+        } else if (this._mentionLoading || !count) {
+            return;
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            this._mentionIndex = (this._mentionIndex + (event.key === 'ArrowDown' ? 1 : -1) + count) % count;
+            this.requestUpdate();
+            this.renderRoot.querySelectorAll('.mention-row')[this._mentionIndex]?.scrollIntoView({ block: 'nearest' });
+        } else if (event.key === 'Enter') {
+            const item = this._mentionResults[this._mentionIndex];
+            if (item) this._onMentionPick(item);
+        } else {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
     }
+
     _extractMentionedIds(text: string): Set<string> {
         const ids = new Set<string>();
         if (typeof text !== 'string' || text.length === 0) return ids;
@@ -2201,6 +2253,7 @@ export class NetworkleNoteCardView extends PlatformElement {
     }
 
     _closeMention() {
+        this._mentionRequestId = null;
         this._mentionOpen = false;
         this._mentionAnchorRect = null;
         this._mentionQuery = '';
@@ -2441,7 +2494,7 @@ export class NetworkleNoteCardView extends PlatformElement {
             return html``;
         }
         return html`
-            <div class="note-semantics-edit semantics-toolbar">
+            <div class="note-semantics-edit">
                 ${subtypes.length > 0
                     ? html`
                         <div class="semantics-field">
@@ -2620,10 +2673,11 @@ export class NetworkleNoteCardView extends PlatformElement {
         } else if (this._mentionResults.length === 0) {
             body = html`<div class="mention-empty">${this.t('note_edit.mention_no_results')}</div>`;
         } else {
-            body = this._mentionResults.map((item) => html`
+            body = this._mentionResults.map((item, index) => html`
                 <button
                     type="button"
-                    class="mention-row"
+                    class="mention-row" role="option"
+                    aria-selected=${String(this._mentionIndex === index)}
                     @click=${() => this._onMentionPick(item)}
                 >
                     <span class="mention-row-lead">
@@ -2667,6 +2721,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         const insert = `@[${name}](${entityId}) `;
         const next = `${before}${insert}${after}`;
         this._editDescription = next;
+        this._queueWriting();
         this._mentionedEntityIds = new Set(this._mentionedEntityIds);
         this._mentionedEntityIds.add(entityId);
         this._closeMention();
@@ -2675,6 +2730,7 @@ export class NetworkleNoteCardView extends PlatformElement {
             throw new Error('note-card: markdown editor required');
         }
         editor.setValue(next);
+        editor.focusAt(before.length + insert.length);
     }
 
     _onTagsChange(e: CustomEvent) {
@@ -2685,7 +2741,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         this._editTags = next;
     }
 
-    _onUploadClick(mode = 'edit' as string): void {
+    _onUploadClick(mode: string = 'edit'): void {
         if (mode !== 'view' && mode !== 'edit') {
             throw new Error('NetworkleNoteCardView._onUploadClick: mode must be "view" or "edit"');
         }
@@ -2920,7 +2976,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                     @click=${handleClick}
                 >
                     <platform-icon name="paperclip" size="20"></platform-icon>
-                    <span class="attachments-badge">${count}</span>
+                    ${count > 0 ? html`<span class="attachments-badge">${count}</span>` : nothing}
                 </button>
                 ${isOpen ? this._renderAttachmentsPopover(mode) : nothing}
             </div>
@@ -3054,7 +3110,34 @@ export class NetworkleNoteCardView extends PlatformElement {
         return body;
     }
 
-    _onSaveEdit() {
+    _savePending(): boolean {
+        return this.note === null ? this._entities.createInFlight : this._updateOp.busy;
+    }
+
+    _onEditorKeydown(event: KeyboardEvent): void {
+        if (event.defaultPrevented || event.isComposing) return;
+        if (this._mentionOpen && event.target instanceof PlatformMarkdownEditor) {
+            this._onMentionKeydown(event);
+            return;
+        }
+        if (event.key !== 'Enter') return;
+        if (event.ctrlKey || event.metaKey) {
+            if (!(event.target instanceof HTMLElement)
+                || !event.target.matches('.title-input, .description-md-editor')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) {
+                if (this._writing) void this._finishWriting();
+                else this._onSaveEdit();
+            }
+        } else if (event.target instanceof HTMLTextAreaElement && event.target.classList.contains('title-input')) {
+            event.preventDefault();
+            this.renderRoot.querySelector<PlatformMarkdownEditor>('.description-md-editor')?.focusAt(0);
+        }
+    }
+
+    async _onSaveEdit() {
+        if (this._savePending() || this._fileUpload.busy) return;
         const error = this._validateEdit();
         if (typeof error === 'string') {
             this._formError = error;
@@ -3067,22 +3150,56 @@ export class NetworkleNoteCardView extends PlatformElement {
                 this._formError = this.t('note_edit.err_namespace_required');
                 return;
             }
-            const body = this._buildEditBody(true);
-            this._entities.create({
+            const id = this._draftId;
+            this._flushDraft();
+            const createdId = await this._entities.createAndWait({
                 entity_type: NOTE_ROOT_ENTITY_TYPE_ID,
                 namespace,
-                ...body,
+                ...this._buildEditBody(true),
             });
+            if (createdId === null) {
+                if (this._draftId === id) {
+                    const error = this._entities.lastError.create;
+                    this._formError = error ? error : this.t('note_edit.err_save');
+                }
+                return;
+            }
+            if (id) this._clearDraft(id);
+            if (!this.isConnected || this._draftId !== id || this.note !== null) return;
+            this.emit('created', { entity: this._entities.byId[createdId] });
             return;
         }
-        const body = this._buildEditBody(false);
-        this._updateOp.run({
-            entity_id: this.note.entity_id,
-            ...body,
-        });
+        const noteId = this.note.entity_id;
+        const result = await this._updateOp.run({ entity_id: noteId, ...this._buildEditBody(false) });
+        if (!this.isConnected || this.note?.entity_id !== noteId || this.mode !== 'edit') return;
+        if (result === null) {
+            this._formError = this._updateOp.error ? this._updateOp.error : this.t('note_edit.err_save');
+            return;
+        }
+        this.emit('saved', { entity: result });
     }
 
-    _onCancelEdit() {
+    private _clearDraft(id: string): void {
+        if (this._draftId === id) {
+            clearTimeout(this._draftTimer);
+            this._draftFinished = true;
+            this._draftStatus = '';
+        }
+        if (!writeNoteDraft(id, null)) {
+            this.toast('note_edit.draft_unavailable', { type: 'warning' });
+        }
+    }
+
+    async _onCancelEdit() {
+        if (this.note === null && this._hasDraft()) {
+            const id = this._draftId;
+            const agreed = await platformConfirm(this.t('note_edit.discard_hint'), {
+                title: this.t('note_edit.discard_title'), variant: 'danger', confirmVariant: 'danger',
+                confirmText: this.t('note_edit.discard'), cancelText: this.t('cancel', {}, 'common'),
+            });
+            if (!agreed || !this.isConnected || this._draftId !== id || this._savePending()) return;
+        }
+        if (this._draftId) this._clearDraft(this._draftId);
         this.emit('cancel');
     }
 
@@ -3181,26 +3298,43 @@ export class NetworkleNoteCardView extends PlatformElement {
         return cardRelated.filter((e) => e && entityKind(e) === 'task');
     }
 
-    _onTaskRemove(taskId: unknown): void {
-        if (typeof taskId !== 'string' || taskId.length === 0) return;
-        this.emit('task-remove', { entityId: taskId });
+    private async _unlinkTask(relationshipId: string): Promise<void> {
+        const noteId = this.note?.entity_id;
+        if (!noteId || this._relationships.isBusy(relationshipId)) return;
+        const removed = await this._relationships.removeAndWait(relationshipId);
+        if (removed && this.note?.entity_id === noteId) this.emit('task-links-changed');
     }
 
-    _onTaskAddKeydown(event: KeyboardEvent): void {
-        if (event.key !== 'Enter' || event.shiftKey) return;
-        const input = event.target;
-        if (!(input instanceof HTMLInputElement)) return;
-        const value = input.value.trim();
-        if (value.length === 0) return;
-        event.preventDefault();
-        input.value = '';
-        this.emit('task-add', { text: value });
+    private async _addTask(): Promise<void> {
+        const noteId = this.note?.entity_id;
+        const namespace = this.note?.namespace;
+        const text = this._taskText.trim();
+        if (!text || typeof noteId !== 'string' || typeof namespace !== 'string'
+            || this._entities.createInFlight || this._relationships.createInFlight) return;
+        const previous = this._unlinkedTask;
+        const id = previous?.text === text ? previous.id : await this._entities.createAndWait({
+            entity_type: 'task', namespace, name: text, description: null, attributes: {},
+        });
+        if (typeof id !== 'string') return;
+        const linked = await this._relationships.createAndWait({
+            source_entity_id: noteId, target_entity_id: id, relationship_type: 'related_to', namespace,
+        });
+        if (this.note?.entity_id !== noteId) return;
+        if (linked === null) {
+            this._unlinkedTask = { id, text };
+            return;
+        }
+        this._unlinkedTask = null;
+        this._taskText = '';
+        this.emit('task-links-changed');
     }
 
     _renderEditHeaderActionsContent() {
         const isCreate = this.note === null;
-        const busy = isCreate ? this._entities.createInFlight : this._updateOp.busy;
+        const busy = this._savePending();
         const uploading = this._fileUpload.busy;
+        const label = busy ? this.t('note_edit.action_saving')
+            : isCreate ? this.t('note_edit.action_create') : this.t('note_edit.action_save');
         return html`
             ${this._renderAttachmentsHeaderButton('edit')}
             <button
@@ -3215,17 +3349,15 @@ export class NetworkleNoteCardView extends PlatformElement {
             <button
                 type="button"
                 class="pill-btn"
+                aria-label=${label}
+                aria-keyshortcuts="Control+Enter Meta+Enter"
                 ?disabled=${busy || uploading}
                 @click=${() => this._onSaveEdit()}
             >
                 ${busy
                     ? html`<platform-spinner size="16"></platform-spinner>`
                     : html`<platform-icon name="save" size="16"></platform-icon>`}
-                ${busy
-                    ? this.t('note_edit.action_saving')
-                    : isCreate
-                        ? this.t('note_edit.action_create')
-                        : this.t('note_edit.action_save')}
+                <span>${label}</span>
             </button>
         `;
     }
@@ -3235,6 +3367,17 @@ export class NetworkleNoteCardView extends PlatformElement {
      */
     _renderViewHeaderActionsContent(includeDesktopGraphToggle: boolean): unknown {
         const panelGraph = this.mobileHeaderPanel === 'graph';
+        if (this._writing) {
+            const status = this._writing.error ? 'note_view.unsaved'
+                : this._writing.busy || this._writing.dirty ? 'note_view.saving' : 'note_view.saved';
+            return html`
+                <span class="note-date" role="status">${this.t(status)}</span>
+                <button type="button" class="pill-btn" @click=${() => this._finishWriting()}>
+                    <platform-icon name="check" size="16"></platform-icon>
+                    ${this.t('note_view.done')}
+                </button>
+            `;
+        }
         return html`
             ${this._renderAttachmentsHeaderButton('view')}
             ${includeDesktopGraphToggle
@@ -3258,29 +3401,12 @@ export class NetworkleNoteCardView extends PlatformElement {
             >
                 <platform-icon name="trash" size="20"></platform-icon>
             </button>
-            ${includeDesktopGraphToggle
-                ? html`
-                    <button
-                        type="button"
-                        class="pill-btn"
-                        title=${this.t('note_view.action_edit')}
-                        @click=${() => this.emit('edit-note')}
-                    >
-                        <platform-icon name="edit" size="16"></platform-icon>
-                        ${this.t('note_view.action_edit')}
-                    </button>
-                `
-                : html`
-                    <button
-                        type="button"
-                        class="round-btn"
-                        title=${this.t('note_view.action_edit')}
-                        aria-label=${this.t('note_view.action_edit')}
-                        @click=${() => this.emit('edit-note')}
-                    >
-                        <platform-icon name="edit" size="20"></platform-icon>
-                    </button>
-                `}
+            <button type="button" class=${includeDesktopGraphToggle ? 'pill-btn' : 'round-btn'}
+                title=${this.t('note_edit.details')} aria-label=${this.t('note_edit.details')}
+                @click=${() => this.emit('edit-note')}>
+                <platform-icon name="settings" size="18"></platform-icon>
+                ${includeDesktopGraphToggle ? this.t('note_view.properties') : nothing}
+            </button>
         `;
     }
 
@@ -3291,54 +3417,22 @@ export class NetworkleNoteCardView extends PlatformElement {
         }
     }
 
+    _renderActions(ported: boolean) {
+        // Keep save status and Done visible when page-header collapses its actions.
+        const mobileHost = !this._writing && this._mobile.matches && this.mobileHeaderActionsHost !== null;
+        if (mobileHost !== ported || (this.mode !== 'edit' && !this.note)) return nothing;
+        return html`
+            <div class="header-actions">
+                ${this.mode === 'edit' ? this._renderEditHeaderActionsContent() : this._renderViewHeaderActionsContent(!ported)}
+            </div>
+        `;
+    }
+
     _syncMobileToolbarPort() {
-        const host = this.mobileHeaderActionsHost;
-        const mobile = typeof window !== 'undefined'
-            && window.matchMedia('(max-width: 767px)').matches;
-        const shouldPort = Boolean(host && mobile);
-        if (this.mobileToolbarPorted !== shouldPort) {
-            this.mobileToolbarPorted = shouldPort;
-        }
-
-        if (this._lastMobileToolbarPortHost !== null && this._lastMobileToolbarPortHost !== host) {
-            render(nothing, this._lastMobileToolbarPortHost);
-            this._lastMobileToolbarPortHost = null;
-        }
-
-        if (!host) {
-            return;
-        }
-
-        if (!mobile) {
-            render(nothing, host);
-            if (this._lastMobileToolbarPortHost === host) {
-                this._lastMobileToolbarPortHost = null;
-            }
-            return;
-        }
-
-        let tpl;
-        if (this.mode === 'edit') {
-            tpl = html`
-                <div class="header-actions">
-                    ${this._renderEditHeaderActionsContent()}
-                </div>
-            `;
-        } else {
-            if (!this.note || typeof this.note !== 'object') {
-                render(nothing, host);
-                if (this._lastMobileToolbarPortHost === host) {
-                    this._lastMobileToolbarPortHost = null;
-                }
-                return;
-            }
-            tpl = html`
-                <div class="header-actions">
-                    ${this._renderViewHeaderActionsContent(false)}
-                </div>
-            `;
-        }
-        render(tpl, host);
+        const host = this._mobile.matches ? this.mobileHeaderActionsHost : null;
+        if (this._lastMobileToolbarPortHost !== host) this._teardownMobileToolbarPortRendering();
+        if (host === null) return;
+        render(this._renderActions(true), host);
         this._lastMobileToolbarPortHost = host;
     }
 
@@ -3369,7 +3463,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                         }</span>
                         ${progress !== null ? html`<span class="note-markdown-format-banner-pct">${progress.pct}%</span>` : ''}
                     </div>
-                    ${renderProgress(this.t('note_view.markdown_formatting'), progress?.pct ?? null)}
+                    ${renderProgress(this.t('note_view.markdown_formatting'), progress === null ? null : progress.pct)}
                 </div>
             </div>
         `;
@@ -3378,6 +3472,14 @@ export class NetworkleNoteCardView extends PlatformElement {
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
         this._syncMobileToolbarPort();
+        if (this._draftId && !this._draftFinished && [...changed.keys()].some(field => String(field).startsWith('_edit'))) {
+            clearTimeout(this._draftTimer);
+            this._draftTimer = setTimeout(() => this._flushDraft(), 350);
+        }
+        if (changed.has('mode') && this.mode === 'edit' && this.note === null
+            && !this._editDescription && window.matchMedia('(pointer: fine)').matches) {
+            this.renderRoot.querySelector<HTMLTextAreaElement>('.title-input')?.focus({ preventScroll: true });
+        }
     }
 
     override render(): TemplateResult {
@@ -3415,15 +3517,18 @@ export class NetworkleNoteCardView extends PlatformElement {
                 <section class="main">
                     <header class="header">
                         <div class="title-block">
-                            <h1 class="title">${title}</h1>
+                            ${this._writing ? this._renderTitleInput() : html`
+                                <h1 class="title" tabindex="0"
+                                    @click=${(e: MouseEvent) => this._beginWriting(e, true)}
+                                    @keydown=${(e: KeyboardEvent) => this._onWritingKey(e, true)}
+                                >${title}</h1>
+                            `}
                             ${dateText
                                 ? html`<span class="note-date">${this.t('note_view.date_prefix', { date: dateText })}</span>`
                                 : ''}
                             ${this._renderViewNoteMetaRibbon()}
                         </div>
-                        <div class="header-actions">
-                            ${this._renderViewHeaderActionsContent(true)}
-                        </div>
+                        ${this._renderActions(false)}
                         ${mobileFloatingPanel
                             ? html`
                                 <div class="mobile-header-panels">
@@ -3432,17 +3537,26 @@ export class NetworkleNoteCardView extends PlatformElement {
                             `
                             : nothing}
                     </header>
+                    ${this._writing?.error ? html`
+                        <div class="form-error" role="alert">
+                            ${this._writing.error}
+                            <button type="button" class="retry-write" @click=${() => this._saveWriting()}>
+                                ${this.t('note_view.retry')}
+                            </button>
+                        </div>` : nothing}
                     ${panelGraph ? nothing : this._renderMarkdownFormatStatusBanner()}
                     <div class="note-primary-pane">
                         ${panelGraph
                             ? this._renderNoteGraphInlineSection()
+                            : this._writing ? this._renderWritingSurface()
                             : html`
                                 <div class=${`note-text-scroll${this.markdownFormatting ? ' markdown-format-status-active' : ''}`}>
                                     <div class="note-text-body-wrap">
                                         ${description.length > 0
                                             ? html`
                                                 <article
-                                                    class="markdown"
+                                                    class="markdown" tabindex="0"
+                                                    @keydown=${(e: KeyboardEvent) => this._onWritingKey(e, false)}
                                                     @click=${this._onMarkdownClick}
                                                     @mousemove=${this._onMarkdownMouseMove}
                                                     @mouseleave=${this._onMarkdownMouseLeave}
@@ -3475,7 +3589,9 @@ export class NetworkleNoteCardView extends PlatformElement {
                                                     </svg>
                                                 </button>
                                             `
-                                            : html`<p class="empty-text">${this.t('note_view.no_description')}</p>`}
+                                            : html`<button type="button" class="empty-text"
+                                                @click=${(e: MouseEvent) => this._beginWriting(e, false)}
+                                            >${this.t('note_view.no_description')}</button>`}
                                     </div>
                                 </div>
                             `}
@@ -3605,11 +3721,16 @@ export class NetworkleNoteCardView extends PlatformElement {
     }
 
     _renderTasksCard(tasks: Record<string, unknown>[]): unknown {
+        const busy = this._entities.createInFlight || this._relationships.createInFlight;
+        const retry = this._unlinkedTask?.text === this._taskText.trim();
+        const noteId = this.note?.entity_id;
+        const edges = tasks.length && typeof noteId === 'string'
+            ? extractNeighborEdges(this.card, noteId, { skipTaskNeighbors: false }) : [];
         return html`
             <section class="card tasks-card">
                 <h3 class="card-title">${this.t('note_view.tasks_title')}</h3>
                 <div class="tasks-list">
-                    ${tasks.length === 0
+                    ${tasks.length === 0 && !retry
                         ? html`<p class="related-empty">${this.t('note_view.no_tasks')}</p>`
                         : tasks.map((task) => {
                             const entityId = task.entity_id;
@@ -3618,37 +3739,59 @@ export class NetworkleNoteCardView extends PlatformElement {
                             }
                             const name = task.name;
                             const text = typeof name === 'string' && name.length > 0 ? name : entityId;
+                            const edge = edges.find(({ otherId, rel }) => otherId === entityId && rel.relationship_type === 'related_to');
+                            const linkId = edge?.rel.relationship_id;
+                            const workItemId = typeof task.work_item_id === 'string' ? task.work_item_id.trim() : '';
                             return html`
                                 <div class="task-row">
                                     <button
                                         type="button"
                                         class="task-text"
-                                        style="background: transparent; border: none; padding: 0; text-align: left; cursor: pointer; font: inherit;"
-                                        @click=${() => this._emitEntityOpen(entityId)}
+                                        @click=${() => workItemId ? openLinkedTask(this, workItemId) : this._emitEntityOpen(entityId)}
                                     >${text}</button>
-                                    ${renderLinkedTask(this, task.work_item_id)}
-                                    <button
-                                        type="button"
-                                        class="task-remove"
-                                        title=${this.t('note_view.task_remove')}
-                                        @click=${() => this._onTaskRemove(entityId)}
-                                    >
-                                        <platform-icon name="close" size="14"></platform-icon>
-                                    </button>
+                                    ${workItemId ? html`
+                                        <platform-button variant="ghost" icon-only
+                                            aria-label=${this.t('note_view.task_entity', { name: text })}
+                                            title=${this.t('note_view.task_entity', { name: text })}
+                                            @click=${() => this._emitEntityOpen(entityId)}>
+                                            <platform-icon name="git-branch" size="16"></platform-icon>
+                                        </platform-button>
+                                    ` : nothing}
+                                    ${typeof linkId === 'string' ? html`
+                                        <platform-button variant="ghost" icon-only class="task-unlink"
+                                            aria-label=${this.t('note_view.task_unlink', { name: text })}
+                                            title=${this.t('note_view.task_unlink', { name: text })}
+                                            ?loading=${this._relationships.isBusy(linkId)}
+                                            @click=${() => this._unlinkTask(linkId)}>
+                                            <platform-icon name="close" size="16"></platform-icon>
+                                        </platform-button>
+                                    ` : nothing}
                                 </div>
                             `;
                         })}
                 </div>
-                <label class="task-add-input">
-                    <platform-icon name="plus" size="18"></platform-icon>
-                    <input
-                        type="text"
-                        data-canon="composer"
+                <div class="task-add-input">
+                    <input type="text" data-canon="composer" enterkeyhint="send"
                         aria-label=${this.t('note_view.task_add_placeholder')}
                         placeholder=${this.t('note_view.task_add_placeholder')}
-                        @keydown=${this._onTaskAddKeydown}
+                        .value=${this._taskText} ?readonly=${busy}
+                        @input=${(e: InputEvent) => {
+                            if (e.target instanceof HTMLInputElement) this._taskText = e.target.value;
+                        }}
+                        @keydown=${(e: KeyboardEvent) => {
+                            if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.repeat) return;
+                            e.preventDefault();
+                            void this._addTask();
+                        }}
                     />
-                </label>
+                    <platform-button variant="ghost" ?icon-only=${!retry} class="task-submit" ?loading=${busy}
+                        ?disabled=${!this._taskText.trim()}
+                        aria-label=${this.t(retry ? 'note_view.retry' : 'note_view.task_add_placeholder')}
+                        @click=${this._addTask}>
+                        ${retry ? this.t('note_view.retry') : html`<platform-icon name="plus" size="18"></platform-icon>`}
+                    </platform-button>
+                </div>
+                ${retry && !busy ? html`<div role="alert" class="task-retry">${this.t('note_view.task_retry')}</div>` : nothing}
             </section>
         `;
     }
@@ -3664,56 +3807,78 @@ export class NetworkleNoteCardView extends PlatformElement {
         `;
     }
 
+    _renderTitleInput() {
+        return html`
+            <textarea
+                class="title-input"
+                rows="1"
+                enterkeyhint="next"
+                data-canon="inline-edit"
+                aria-label=${this.t('note_edit.placeholder_title')}
+                placeholder=${this.t('note_edit.placeholder_title')}
+                .value=${this._editName}
+                @input=${this._onNameInput}
+            ></textarea>
+        `;
+    }
+
+    _renderWritingSurface() {
+        return html`
+            <div class="description-edit-wrap">
+                <platform-markdown-editor
+                    class="description-md-editor"
+                    variant="embed"
+                    prose
+                    .label=${this.t('note_edit.field_description')}
+                    .value=${this._editDescription}
+                    .placeholder=${this.t('note_edit.placeholder_description')}
+                    .enableMentions=${true}
+                    .showHeader=${false}
+                    .showHint=${false}
+                    .showPreview=${false}
+                    .showFormatToolbar=${true}
+                    .minHeight=${220}
+                    @change=${(e: CustomEvent) => this._onDescriptionChange(e)}
+                    @mention-query=${(e: CustomEvent) => this._onDescriptionMentionQuery(e)}
+                ></platform-markdown-editor>
+                ${this._mentionOpen ? this._renderMentionPopover() : ''}
+            </div>
+        `;
+    }
+
     _renderEdit() {
         return html`
-            <div class="layout edit-mode">
+            <div class="layout edit-mode" ?inert=${this._savePending()}>
                 <section class="main">
                     <header class="header">
+                        <div class="edit-date">
+                            <platform-icon name="calendar" size="16"></platform-icon>
+                            ${this._formatNoteDate(this._editDate || calendarToday().toString())}
+                        </div>
                         <div class="title-block">
-                            <input
-                                class="title-input"
-                                type="text"
-                                data-canon="inline-edit"
-                                aria-label=${this.t('note_edit.placeholder_title')}
-                                placeholder=${this.t('note_edit.placeholder_title')}
-                                .value=${this._editName}
-                                @input=${this._onNameInput}
-                            />
+                            ${this._renderTitleInput()}
                         </div>
-                        <div class="header-actions">
-                            ${this._renderEditHeaderActionsContent()}
-                        </div>
+                        ${this._renderActions(false)}
                     </header>
 
-                    ${this._renderEditNoteSemantics()}
-
-                    <platform-field-shell
-                        class="note-description-pill"
-                        .label=${this.t('note_edit.field_description')}
-                        editable
-                        multiline
-                        fill
-                    >
-                        <div class="description-edit-wrap">
-                            <platform-markdown-editor
-                                class="description-md-editor"
-                                variant="embed"
-                                .value=${this._editDescription}
-                                .placeholder=${this.t('note_edit.placeholder_description')}
-                                .enableMentions=${true}
-                                .showHeader=${false}
-                                .showHint=${false}
-                                .showPreview=${false}
-                                .showFormatToolbar=${true}
-                                .minHeight=${220}
-                                @change=${(e: CustomEvent) => this._onDescriptionChange(e)}
-                                @mention-query=${(e: CustomEvent) => this._onDescriptionMentionQuery(e)}
-                                @keydown=${this._onDescriptionKeydown}
-                            ></platform-markdown-editor>
-                            ${this._mentionOpen ? this._renderMentionPopover() : ''}
-                        </div>
-                    </platform-field-shell>
-
+                    ${this._formError.length > 0
+                        ? html`<div class="form-error" role="alert">${this._formError}</div>`
+                        : nothing}
+                    ${this._renderWritingSurface()}
+                    <footer class="editor-footer">
+                        <span role="status">${this._draftStatus === 'failed' ? this.t('note_edit.draft_unavailable')
+                            : this._draftStatus === 'restored' ? this.t('note_edit.draft_restored')
+                            : this._draftStatus === 'saved' ? this.t('note_edit.draft_saved')
+                            : this.t('note_edit.mention_hint')}</span>
+                        <kbd>Ctrl / ⌘ + Enter</kbd>
+                    </footer>
+                    ${this._renderAttachmentInput()}
+                </section>
+                <details class="note-properties" ?open=${!this._mobile.matches}>
+                    <summary>
+                        <platform-icon name="calendar" size="18"></platform-icon>
+                        ${this.t('note_edit.details')}
+                    </summary>
                     <div class="edit-row">
                         <platform-field
                             type="date"
@@ -3733,12 +3898,8 @@ export class NetworkleNoteCardView extends PlatformElement {
                         ></platform-field>
                     </div>
 
-                    ${this._renderAttachmentInput()}
-
-                    ${this._formError.length > 0
-                        ? html`<div class="form-error">${this._formError}</div>`
-                        : ''}
-                </section>
+                    ${this._renderEditNoteSemantics()}
+                </details>
             </div>
         `;
     }

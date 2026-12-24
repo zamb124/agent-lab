@@ -6,10 +6,12 @@ from urllib.parse import urlsplit
 
 from pydantic import Field
 
-from core.http.egress_route_preference import EgressRoutePreference, normalized_http_origin
-from core.http.proxy_pool import ProxyPool, configured_routes
+from core.config.router_egress import ProviderEgress, RouterEgressPolicy
+from core.http.egress_route_preference import EgressRoutePreference
+from core.http.proxy_pool import ProxyPool, approved_proxies
 from core.models.base import StrictBaseModel
 from core.types import JsonObject
+from core.utils.http_origin import normalized_http_origin, trusted_router_url
 
 
 def _digest(value: str) -> str:
@@ -28,6 +30,7 @@ class NetworkPath(StrictBaseModel):
     proxy: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     failed_proxy: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     alternate_proxy: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    alternate_direct: bool = False
     failed_direct: bool = False
     can_replace: bool = False
 
@@ -36,41 +39,53 @@ class NetworkPath(StrictBaseModel):
         return f"{self.network}:{self.origin}"
 
 
-def trusted_router_url(url: str) -> bool:
-    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch in "?#\\" for ch in url):
-        return False
-    try:
-        parsed = urlsplit(url)
-        port = parsed.port
-    except ValueError:
-        return False
-    return bool(
-        parsed.hostname and parsed.username is None and not parsed.query and not parsed.fragment
-        and port != 0 and (parsed.scheme == "https" or (
-            parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1")
-        ))
-    )
-
-
-def router_proxy_urls(approved: Sequence[str]) -> list[str]:
-    """The Rust transport requires TLS or loopback and no credentials in the URI."""
-    by_origin: dict[str, str] = {}
-    for url in configured_routes(approved):
-        if trusted_router_url(url):
-            _ = by_origin.setdefault(normalized_http_origin(url), url)
-    return list(by_origin.values())
-
-
 class RouterEgress:
-    def __init__(self, network: str, pool: ProxyPool, preference: EgressRoutePreference) -> None:
+    def __init__(
+        self, network: str, pool: ProxyPool, preference: EgressRoutePreference, *, policy: RouterEgressPolicy,
+    ) -> None:
+        self.policy: RouterEgressPolicy = policy
         if not network.strip():
             raise ValueError("Missing Router network")
         self.network: str = _digest(network)
         self.pool: ProxyPool = pool
         self.preference: EgressRoutePreference = preference
 
+    def candidates(self, endpoint: str, approved: Sequence[str]) -> dict[str, JsonObject]:
+        routes = approved_proxies(
+            approved, secure_destination=urlsplit(endpoint).scheme == "https",
+            allow_http_connect=self.policy.allow_http_connect,
+        )
+        result: dict[str, JsonObject] = {}
+        for route_id, route in routes.items():
+            grant: JsonObject = {"kind": "proxy", "url": route.server}
+            if route.connect_only:
+                grant["connect_only"] = True
+            if route.username is not None:
+                grant["auth"] = {"username": route.username, "password": route.password}
+            result[route_id] = grant
+        return result
+
     def inference_path(self) -> NetworkPath:
         return NetworkPath(network=self.network, origin=_digest("router:inference"))
+
+    async def plan(
+        self, endpoint: str, mode: ProviderEgress, pool: Sequence[str], *, previous: NetworkPath | None = None,
+    ) -> tuple[NetworkPath, JsonObject]:
+        """Bind at most one replacement to the initially authorized transport order."""
+        if mode == "blocked":
+            raise NoRouterProxy("Destination is blocked")
+        direct_first = mode in ("direct", "direct_then_proxy")
+        if previous is not None:
+            if (mode == "direct" or (previous.proxy is None) != direct_first
+                    or previous.alternate_direct != (mode == "proxy_then_direct")):
+                raise ValueError("Router network order changed")
+            return await self.select(endpoint, None if previous.alternate_direct else pool, previous=previous)
+        path, grant = await self.select(endpoint, None if direct_first else pool)
+        if mode == "direct_then_proxy":
+            path.can_replace = bool(self.candidates(endpoint, pool))
+        elif mode == "proxy_then_direct":
+            path.alternate_direct = path.can_replace = True
+        return path, grant
 
     async def select(
         self, endpoint: str, approved: Sequence[str] | None, *, previous: NetworkPath | None = None,
@@ -79,24 +94,37 @@ class RouterEgress:
             raise ValueError("Invalid Router origin")
         path = NetworkPath(network=self.network, origin=_digest(normalized_http_origin(endpoint)))
         if previous is not None:
-            if (approved is None or previous.pool_key != path.pool_key or not previous.can_replace
+            if ((approved is None) != previous.alternate_direct or previous.pool_key != path.pool_key or not previous.can_replace
                     or previous.failed_proxy is not None or previous.failed_direct):
                 raise ValueError("Invalid Router proxy replacement")
             path.failed_proxy = previous.proxy
             path.failed_direct = previous.proxy is None
         if approved is None:
             return path, {"kind": "direct"}
-        candidates = {_digest(normalized_http_origin(url)): url for url in router_proxy_urls(approved)}
+        candidates = self.candidates(endpoint, approved)
         if path.failed_proxy:
             _ = candidates.pop(path.failed_proxy, None)
         if not candidates:
             raise NoRouterProxy("No permitted Router proxy")
         path.can_replace = previous is None and len(candidates) > 1
-        selected = await self.preference.fastest(path.pool_key, list(candidates))
-        if selected is None:
-            selected = self.pool.routes(path.pool_key, list(candidates), 1)[0]
+        selected = await self._preferred(path, candidates)
         path.proxy = selected
-        return path, {"kind": "proxy", "url": candidates[selected]}
+        return path, candidates[selected]
+
+    async def _preferred(self, path: NetworkPath, candidates: dict[str, JsonObject]) -> str:
+        routes = list(candidates)
+        return await self.preference.fastest(path.pool_key, routes) or self.pool.routes(path.pool_key, routes, 1)[0]
+
+    async def catalog_connect_backup(
+        self, endpoint: str, approved: Sequence[str], path: NetworkPath,
+    ) -> JsonObject | None:
+        """One other tunnel if the direct-first catalog's chosen proxy never connects."""
+        if path.proxy is not None or not path.alternate_proxy:
+            return None
+        candidates = self.candidates(endpoint, approved)
+        if candidates.pop(path.alternate_proxy, None) is None or not candidates:
+            return None
+        return candidates[await self._preferred(path, candidates)]
 
     def validate(self, path: NetworkPath, micros: int | None, *, failed: bool) -> None:
         if path.network != self.network:

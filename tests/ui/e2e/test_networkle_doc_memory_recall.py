@@ -10,7 +10,10 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.e2e.networkle_activity_tasks_helpers import networkle_api_create_entity, networkle_api_ensure_namespace
+from tests.ui.e2e.networkle_activity_tasks_helpers import (
+    networkle_api_create_entity,
+    networkle_api_ensure_namespace,
+)
 from tests.ui.e2e.sync_e2e_helpers import sync_e2e_activate_namespace_for_next_load
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -70,25 +73,23 @@ async def test_networkle_memory_recall(
     await expect(notes_page).to_be_visible(timeout=60_000)
     await expect(notes_page.get_by_text(memory_text, exact=False)).to_be_visible(timeout=30_000)
     await page.set_viewport_size(_PHONE)
-    await expect(notes_page.locator('button.mobile-header-icon-btn[title="Поиск"]')).to_be_visible()
+    search_input = notes_page.locator("platform-modal-search-field input:visible").first
+    await expect(search_input).to_be_visible(timeout=15_000)
     await scenario.step(
-        "Откройте поиск в заметках",
+        "Найдите строку поиска",
         page,
         screenshot_name="memory-in-bank",
-        focus=notes_page.locator('button.mobile-header-icon-btn[title="Поиск"]'),
-        label_en="Open search in Notes",
-        details="В NetWorkle откройте банк компании и перейдите в «Заметки». Нажмите на лупу рядом с заголовком «Ежедневник». Поиск пригодится, когда договорённость осталась в старой записи.",
-        details_en="In NetWorkle, open the company bank and go to Notes. Tap the magnifying glass next to the Daily notes heading. This is useful when the agreement is in an older entry.",
+        focus=search_input,
+        label_en="Find the search field",
+        details="В NetWorkle откройте банк компании и перейдите в «Заметки». Строка поиска находится над лентой «Ежедневника».",
+        details_en="In NetWorkle, open your company bank and go to Notes. The search field is above the daily feed.",
     )
 
     # Шаг 2. Точный вопрос — память находится по словам
-    await notes_page.locator('button.mobile-header-icon-btn[title="Поиск"]').click()
-    search_input = notes_page.locator("platform-modal-search-field input:visible").first
-    await expect(search_input).to_be_visible(timeout=15_000)
     await search_input.click()
     await search_input.fill("короткие отчёты")
     await expect(notes_page.get_by_text(memory_text, exact=False)).to_be_visible(timeout=30_000)
-    await expect(notes_page.locator(".card-score")).to_be_visible(timeout=20_000)
+    await expect(notes_page.locator(".match-score")).to_be_visible(timeout=20_000)
     await scenario.step(
         "Введите несколько слов из заметки",
         page,
@@ -102,9 +103,9 @@ async def test_networkle_memory_recall(
     # Шаг 3. Семантический вопрос — память находится по смыслу
     await search_input.click()
     await search_input.fill("")
-    await expect(notes_page.locator(".card-score")).to_have_count(0)
+    await expect(notes_page.locator(".match-score")).to_have_count(0)
     await search_input.fill("как Иван любит отчёты")
-    await expect(notes_page.locator(".card-score")).to_be_visible(timeout=20_000)
+    await expect(notes_page.locator(".match-score")).to_be_visible(timeout=20_000)
     await expect(notes_page.get_by_text(memory_text, exact=False)).to_be_visible()
     await scenario.step(
         "Попробуйте другую формулировку",
@@ -115,6 +116,17 @@ async def test_networkle_memory_recall(
         details="Замените запрос на «как Иван любит отчёты». В нашем примере нашлась та же заметка. Сверьте имя клиента и содержание, особенно если в списке несколько похожих записей.",
         details_en="Try «как Иван любит отчёты» (how Ivan likes reports). Here the same note appears. Check the customer’s name and the text, especially when several results look similar.",
     )
+
+    # Из результата возвращаемся к исходному запросу и выбранной заметке.
+    await search_input.press("ArrowDown")
+    result = notes_page.locator(".note-open").first
+    await expect(result).to_be_focused()
+    await result.press("Enter")
+    await expect(page.locator("networkle-note-card-view h1.title")).to_be_visible(timeout=30_000)
+    await page.go_back()
+    await expect(search_input).to_have_value("как Иван любит отчёты", timeout=20_000)
+    await expect(result).to_be_focused(timeout=20_000)
+    await expect(notes_page.locator(".match-score")).to_be_visible()
 
     # Шаг 4. Честный ответ на незнакомое
     await search_input.click()
@@ -133,8 +145,8 @@ async def test_networkle_memory_recall(
     )
 
     # Шаг 5. Возврат к ленте — память на месте
-    await notes_page.locator(".mobile-toolbar-search-row button").first.click()
-    await expect(search_input).to_be_hidden()
+    await search_input.fill("")
+    await expect(search_input).to_have_value("")
     await expect(notes_page.get_by_text(memory_text, exact=False)).to_be_visible(timeout=30_000)
     await scenario.step(
         "Вернитесь к заметкам",
@@ -142,6 +154,6 @@ async def test_networkle_memory_recall(
         screenshot_name="memory-feed-restored",
         focus=None,
         label_en="Return to your notes",
-        details="**Демонстрация результата.** Нажмите крестик слева от строки поиска. В «Ежедневнике» снова видна карточка с пожеланиями Ивана.\n\n**Итог.** Вы нашли нужную запись и закрыли поиск. Сами заметки остались без изменений.",
-        details_en="**Result demonstration.** Tap the cross to the left of the search field. Ivan’s preferences appear in the feed again.\n\n**Summary.** You found the record and closed the search. The notes remain unchanged.",
+        details="**Демонстрация результата.** Очистите строку поиска. В «Ежедневнике» снова видна карточка с пожеланиями Ивана.\n\n**Итог.** Вы нашли нужную запись и очистили строку поиска. Сами заметки остались без изменений.",
+        details_en="**Result demonstration.** Clear the search field. Ivan’s preferences appear in the feed again.\n\n**Summary.** You found the record and cleared the search field. The notes remain unchanged.",
     )

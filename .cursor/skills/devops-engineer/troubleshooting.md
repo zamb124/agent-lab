@@ -85,6 +85,20 @@ kubectl get events -n platform --sort-by='.lastTimestamp' | tail -30
 
 ## 5. Inference не запускается на GPU
 
+### Процесс работает, но Router не публикует модель
+
+Сверь каталог через Router и статус в консоли локальных моделей. При `inference.router.waiting` проверь готовность frontend, контейнер `db-migrate` и доступность PostgreSQL. После восстановления Router дождись автоматического прогрева. При `inference.prepare.failed` сверь этап, тип исключения и поколение. Убедись, что предыдущая работа на GPU завершилась. Таймаут клиента не освобождает устройство.
+
+Для повторного прогрева одной модели в состоянии `failed` с причиной `warmup_failed` передай её публичное имя и поколение из журнала. Первая команда проверяет состояние. Вторая ставит в очередь только это поколение. Дождись ответа 200 от пробы и проверь публикацию.
+
+```bash
+kubectl -n platform exec -i deployment/inference -- python - "$MODEL" "$GENERATION" < deploy/scripts/retry_inference_warmup.py
+kubectl -n platform exec -i deployment/inference -- python - "$MODEL" "$GENERATION" --apply < deploy/scripts/retry_inference_warmup.py
+kubectl -n platform exec -i deployment/inference -- python - < deploy/scripts/check_inference_models.py
+```
+
+### Процесс не запускается
+
 **Симптомы:** `nvidia.com/gpu: 0` в Allocatable, под `Pending`, или CrashLoopBackOff с `RuntimeError: cuda not available`.
 
 **Команды:**

@@ -1,6 +1,7 @@
 """Console → shared key store → SDK → Rust → access policy → Billing."""
 
 from asyncio import gather
+from base64 import b64encode
 from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -14,16 +15,28 @@ from apps.frontend.di import FrontendDi
 from apps.frontend.models import ApiKeyCreated, ApiKeyRotated
 from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
-from core.ai.router_access import AdmissionTiming, RouterProjectCatalog
+from core.ai.router_access import (
+    AdmissionTiming,
+    RouterAccessDenied,
+    RouterApplicationAccess,
+    RouterProjectCatalog,
+)
 from core.ai.router_control import (
     RouterCall,
     RouterControl,
     UnsupportedImageParameter,
     image_parameters,
 )
-from core.ai.router_routes import RouterAdapter, RouterDeployment, RouterTarget
+from core.ai.router_routes import (
+    ModelBinding,
+    RouterAdapter,
+    RouterConnection,
+    RouterDeployment,
+    RouterTarget,
+)
 from core.billing.router import RouterReceipt
 from core.config.models import (
+    AITunnelProviderConfig,
     OpenRouterProviderConfig,
     ProxyConfig,
 )
@@ -32,11 +45,12 @@ from core.models.billing_models import TariffPlan
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company, User, UserStatus
-from core.models.router_key import RouterMethod
+from core.models.router_key import RouterChatProfile, RouterMethod
 from core.models.router_key_change import RouterKeyChange
 from core.models.router_operation import RouterOperation
 from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
+from core.utils.time import utcnow
 from scripts.testing.router_console import project_pair
 from tests.fixtures.auth import AccountCompany, Principal, set_test_company_member_roles
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
@@ -51,6 +65,7 @@ from tests.router.application import (
     seed_application_key,
 )
 from tests.router.client import Router, sdk
+from tests.router.load_probe import router_metrics
 from tests.router.media import PNG, WAV
 from tests.router.native import (
     GENERATE,
@@ -61,6 +76,61 @@ from tests.router.native import (
     gemini,
     gemini_payload,
 )
+
+
+def test_admission_requires_the_exact_published_binding() -> None:
+    target, _ = project_pair("test", "issuer", "https://example.test/v1")
+    other = target.model_copy(update={"provider": "custom:other"})
+    first = RouterConnection(target, ("chat/completions",), SecretStr("test-first"))
+    second = RouterConnection(other, ("chat/completions",), SecretStr("test-second"))
+    call = RouterCall(
+        operation_id=uuid4(), request_digest="a" * 64, idempotency_digest=None, endpoint="chat/completions",
+        api_version=None, model=target.model_id, fields=[], stream=False, body_bytes=64, max_tokens=None,
+        pricing_dimensions={},
+    )
+    for connections in ([], [first, second], [second, first], [first, first], [second]):
+        with pytest.raises(RouterAccessDenied):
+            _ = RouterApplicationAccess.bind_selection(
+                ((item, "chat/completions") for item in connections), call, [target],
+            )
+    incompatible: list[tuple[RouterConnection, RouterMethod]] = [(first, "responses")]
+    with pytest.raises(RouterAccessDenied):
+        _ = RouterApplicationAccess.bind_selection(iter(incompatible), call, [target])
+
+
+async def test_project_models_are_isolated_across_companies(
+    frontend_client: AsyncClient, auth_principal: Principal, auth_headers_company2: dict[str, str],
+    frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, control: RouterControl,
+    application_url: str, router_control_url: Router,
+) -> None:
+    origin, sends, _ = router_control_url
+    peer = Principal(auth_headers_company2["Authorization"].removeprefix("Bearer "))
+    first, paid = project_pair(auth_principal.company_id, auth_principal.user_id, origin + "/v1")
+    other, other_paid = project_pair(peer.company_id, peer.user_id, origin + "/v1")
+    other = other.model_copy(update={"provider": "custom:busy"})
+    access = application_access(first, frontend_di, control)
+    access.deployment.routes = [other_paid, other, paid, first]
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    await attach_chat_provider(frontend_client, auth_principal.headers, first)
+    await attach_chat_provider(frontend_client, peer.headers, other)
+    for actor, target in ((auth_principal, first), (peer, other)):
+        page = await frontend_client.get(f"{KEYS}/project-models", headers=actor.headers)
+        assert page.status_code == 200
+        managed, own = OffsetPage[RouterProjectCatalog].model_validate_json(page.content).items
+        assert managed.project_id == "paid" and not managed.byok
+        assert own.project_id == "support" and not own.managed
+        offer, = own.byok[target.model_id]
+        assert offer.provider == target.provider
+        _, secret = await seed_application_key(actor.headers, policy("byok"))
+        async with sdk(application_url, secret) as client:
+            model, = (await client.models.list()).data
+            assert model.id == target.model_id
+            access.deployment.routes = [item for item in access.deployment.routes if item != target]
+            assert not (await client.models.list()).data
+            with pytest.raises(PermissionDeniedError):
+                _ = await client.chat.completions.create(model=model.id, messages=[{"role": "user", "content": "test"}])
+            assert not sends
+            access.deployment.routes = [target, *access.deployment.routes]
 
 
 async def test_private_control_protocol(
@@ -132,9 +202,7 @@ async def test_key_page_counts_visible_keys_across_pages(
 
 def _router_counts(metrics: str) -> dict[str, int]:
     return {
-        name: int(value) for line in metrics.splitlines()
-        if line.startswith("router_") and "{" not in line
-        for name, value in [line.split()]
+        name: int(value) for name, value in router_metrics(metrics).items()
         if name.endswith(("_seconds_count", "_total"))
     }
 
@@ -290,6 +358,24 @@ async def test_offer_confirmation_is_scoped_and_read_only(
             assert successor.router_policy and successor.previous_valid_until == successor.router_policy.expires_at
             assert successor.previous_last_used and successor.last_used is None
             assert successor.secret and successor.secret != secret
+            cutoff = successor.previous_valid_until
+            assert cutoff is not None
+            pending: list[str] = []
+            insert = RouterOperation.insert_admission
+            with monkeypatch.context() as clock:
+                async def expire_after_insert(operation: RouterOperation) -> None:
+                    await insert(operation)
+                    pending.append(operation.operation_id)
+                    clock.setattr("core.models.api_key.utcnow", lambda: cutoff)
+
+                clock.setattr(RouterOperation, "insert_admission", expire_after_insert)
+                with pytest.raises(AuthenticationError):
+                    _ = await client.chat.completions.create(model=model.id, messages=[{"role": "user", "content": "late"}])
+            rolled_back, = pending
+            assert await RouterOperation.get(rolled_back) is None
+            after = await ApiKeyRecord.get(successor.key_id)
+            assert after and after.previous_last_used == successor.previous_last_used
+            assert len(sends) == before + 1
             if successor.router_policy.billing_mode == "managed":
                 assert successor.router_budget and successor.router_budget.charged_rub == Decimal("0.105")
             assert [entry.id for entry in (await client.models.list()).data] == [model.id]
@@ -329,17 +415,308 @@ async def test_offer_confirmation_is_scoped_and_read_only(
     assert sends == ["Bearer client-key", "Bearer provider-key"]
 
 
+def _published_pair(
+    target: RouterTarget, alternate: str = "custom:busy", *, profile: RouterChatProfile = "text_chat_v1",
+) -> tuple[RouterTarget, RouterTarget]:
+    now = utcnow()
+    binding = ModelBinding(
+        version="lab/V3", profile=profile, evidence="contract-v3", verified_revision=target.revision, priority=1,
+        verified_at=now - timedelta(hours=1), valid_until=now + timedelta(days=1),
+    )
+    return (
+        target.model_copy(update={"binding": binding}),
+        target.model_copy(update={"provider": alternate, "binding": binding.model_copy(update={"priority": 50})}),
+    )
+
+
+def test_model_publication_never_infers_equivalence_from_the_alias() -> None:
+    target, _ = project_pair("test", "issuer", "https://example.test/v1")
+    first, second = _published_pair(target)
+    assert second.binding is not None
+    for conflicting in (
+        target, first,
+        second.model_copy(update={"binding": second.binding.model_copy(update={"version": "lab/V4"})}),
+        second.model_copy(update={"binding": second.binding.model_copy(update={"profile": "function_chat_v1"})}),
+        second.model_copy(update={"binding": second.binding.model_copy(update={"priority": 1})}),
+        second.model_copy(update={"provider": first.provider}),
+        second.model_copy(update={"project_id": "unrelated"}),
+    ):
+        with pytest.raises(ValidationError):
+            _ = RouterDeployment(
+                service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", routes=[first, conflicting],
+            )
+
+
+@pytest.mark.parametrize("profile", ["text_chat_v1", "function_chat_v1", "vision_chat_v1"])
+async def test_published_chat_contract(
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl, profile: RouterChatProfile,
+) -> None:
+    origin, sends, _ = router_control_url
+    own, _ = project_pair(auth_principal.company_id, auth_principal.user_id, origin + "/v1")
+    first, second = _published_pair(own, profile=profile)
+    access = application_access(own, frontend_di, control)
+    access.deployment.routes = [second, first]
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    headers = auth_principal.headers
+    await attach_chat_provider(frontend_client, headers, first)
+    await attach_chat_provider(frontend_client, headers, second, key="portable-key")
+    preview = await frontend_client.get(f"{KEYS}/project-models", headers=headers)
+    project, = OffsetPage[RouterProjectCatalog].model_validate_json(preview.content).items
+    offer, = project.byok[own.model_id]
+    assert offer.publication and offer.publication.profile == profile
+    grant = policy("byok")
+    grant["publications"] = {own.model_id: offer.publication.publication_id}
+    _, secret = await seed_application_key(headers, grant)
+    assert (await frontend_client.delete(f"{CUSTOM}/lab", headers=headers)).status_code == 200
+    async with sdk(application_url, secret) as client:
+        model, = (await client.models.list()).data
+        view = parse_json_object(model.to_json())
+        assert view["route_profile"] == profile
+        assert view["supports_tools"] is (profile == "function_chat_v1")
+        params = require_json_array(view["supported_parameters"])
+        assert ("tools" in params) is (profile == "function_chat_v1")
+        vision = profile == "vision_chat_v1"
+        assert view["input_modalities"] == (["text", "image"] if vision else ["text"])
+        image = b64encode(PNG).decode()
+        for invalid in ("https://example.test/one.png", "data:image/jpeg;base64," + image, "data:image/png;base64,?"):
+            with pytest.raises(BadRequestError) as rejected:
+                _ = await client.chat.completions.create(model=model.id, messages=[{
+                    "role": "user", "content": [{"type": "image_url", "image_url": {"url": invalid}}],
+                }])
+            assert rejected.value.code == "unsupported_route_profile" and not sends
+        with pytest.raises(BadRequestError) as malformed:
+            _ = await client.chat.completions.create(
+                model=model.id, messages=[{"role": "tool", "tool_call_id": "orphan", "content": "result"}],
+            )
+        assert malformed.value.code == "unsupported_route_profile" and not sends
+        if profile != "function_chat_v1":
+            with pytest.raises(BadRequestError) as unsupported:
+                _ = await client.chat.completions.create(
+                    model=model.id, messages=[{"role": "user", "content": "hello"}],
+                    tools=[{"type": "function", "function": {"name": "lookup"}}],
+                )
+            assert unsupported.value.code == "unsupported_route_profile" and not sends
+            if vision:
+                answer = await client.chat.completions.create(model=model.id, messages=[{
+                    "role": "user", "content": [
+                        {"type": "text", "text": "Describe"},
+                        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + image, "detail": "low"}},
+                    ],
+                }])
+                assert answer.choices[0].message.content == "ok" and sends == ["Bearer portable-key"]
+            return
+        stream = await client.chat.completions.create(
+            model=model.id, messages=[{"role": "user", "content": "portable"}], stream=True,
+            tools=[{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}],
+            tool_choice="required", parallel_tool_calls=True,
+        )
+        args = ["", ""]
+        ids = ["", ""]
+        async for chunk in stream:
+            for choice in chunk.choices:
+                for part in choice.delta.tool_calls or []:
+                    if part.id:
+                        ids[part.index] = part.id
+                    assert part.function and part.function.arguments
+                    args[part.index] += part.function.arguments
+        assert args == ['{"x":1}', '{"x":2}'] and ids == ["c0", "c1"]
+        reply = await client.chat.completions.create(model=model.id, messages=[
+            {"role": "user", "content": "portable"},
+            {"role": "assistant", "content": None, "tool_calls": [
+                {"type": "function", "id": ids[i], "function": {"name": "lookup", "arguments": args[i]}}
+                for i in range(2)
+            ]},
+            {"role": "tool", "tool_call_id": ids[1], "content": "two"},
+            {"role": "tool", "tool_call_id": ids[0], "content": "one"},
+        ])
+        assert reply.choices[0].message.content == "ok" and sends == ["Bearer portable-key"] * 2
+
+
+async def test_model_publication_requires_approval_and_never_switches_after_dispatch(
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl,
+) -> None:
+    origin, sends, _ = router_control_url
+    headers = auth_principal.headers
+    own, paid = project_pair(auth_principal.company_id, auth_principal.user_id, origin + "/v1")
+    first, second = _published_pair(own)
+    await attach_chat_provider(frontend_client, headers, first, key="limited-pool-key")
+    await attach_chat_provider(frontend_client, headers, second)
+    access = application_access(own, frontend_di, control)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    _, pinned = await seed_application_key(headers, policy("byok"))
+    access.deployment.routes = [second, first, paid.model_copy(update={"project_id": own.project_id})]
+    with monkeypatch.context() as blocked:
+        blocked.setitem(control.egress.policy.providers, second.provider, "blocked")
+        incomplete = await frontend_client.get(f"{KEYS}/project-models", headers=headers)
+        project, = OffsetPage[RouterProjectCatalog].model_validate_json(incomplete.content).items
+        assert not project.byok and project.managed and not sends
+    async with sdk(application_url, pinned) as pinned_client:
+        assert not (await pinned_client.models.list()).data
+        with pytest.raises(PermissionDeniedError):
+            _ = await pinned_client.chat.completions.create(model=own.model_id, messages=[{"role": "user", "content": "test"}])
+    preview = await frontend_client.get(f"{KEYS}/project-models", headers=headers)
+    project, = OffsetPage[RouterProjectCatalog].model_validate_json(preview.content).items
+    offer, = project.byok[own.model_id]
+    publication = offer.publication
+    assert publication and publication.providers == [first.provider, second.provider]
+    assert publication.version == "lab/V3"
+    access.deployment.routes = [first, second]
+    draft = {
+        "name": "Version", "scopes": ["router:invoke"], "router_issuance_id": str(uuid4()),
+        "router_offers": [offer.offer_id],
+    }
+    grant = policy("byok")
+    assert (await frontend_client.post(KEYS, headers=headers, json={**draft, "router_policy": grant})).status_code == 409
+    grant["publications"] = {own.model_id: publication.publication_id}
+    issued = await frontend_client.post(KEYS, headers=headers, json={**draft, "router_policy": grant})
+    assert issued.status_code == 200 and not sends
+    secret = ApiKeyCreated.model_validate_json(issued.content).secret
+    assert secret
+    async with sdk(application_url, secret) as client:
+        model, = (await client.models.list()).data
+        assert model.id == own.model_id
+        view = model.to_dict()
+        assert view["route_profile"] == "text_chat_v1" and view["supports_tools"] is False
+        assert view["input_modalities"] == ["text"] and "publication_id" not in view
+        with pytest.raises(BadRequestError) as incompatible:
+            _ = await client.chat.completions.create(
+                model=model.id, messages=[{"role": "user", "content": "test"}],
+                response_format={"type": "json_object"},
+            )
+        assert incompatible.value.code == "unsupported_route_profile" and not sends
+        with pytest.raises(APIStatusError) as limited:
+            _ = await client.chat.completions.create(model=model.id, messages=[{"role": "user", "content": "hello"}])
+        assert limited.value.status_code == 429 and sends == ["Bearer limited-pool-key"]
+        sends.clear()
+        # A drifted revision disables only that recipient. Existing grants still
+        # reach the verified peer. New grants require a complete review.
+        drifted = second.model_copy(update={"revision": "new"})
+        access.deployment.routes = [first, drifted]
+        incomplete = await frontend_client.get(f"{KEYS}/project-models", headers=headers)
+        project, = OffsetPage[RouterProjectCatalog].model_validate_json(incomplete.content).items
+        assert not project.byok and not sends
+        with pytest.raises(APIStatusError) as refused:
+            _ = await client.chat.completions.create(model=model.id, messages=[{"role": "user", "content": "hello"}])
+        assert refused.value.status_code == 429
+        assert sends == ["Bearer limited-pool-key"]
+        access.deployment.routes = [first.model_copy(update={"revision": "new"}), drifted]
+        assert not (await client.models.list()).data
+        with pytest.raises(PermissionDeniedError):
+            _ = await client.chat.completions.create(model=model.id, messages=[{"role": "user", "content": "test"}])
+        assert sends == ["Bearer limited-pool-key"]
+        access.deployment.routes = [first, second]
+        # A missing connection before the next request permits the other approved recipient.
+        assert (await frontend_client.delete(f"{CUSTOM}/lab", headers=headers)).status_code == 200
+        response = await client.chat.completions.with_raw_response.create(
+            model=model.id, messages=[{"role": "user", "content": "token-price"}],
+        )
+        assert sends == ["Bearer limited-pool-key", "Bearer client-key"]
+        await check_project_receipt(frontend_client, headers, second, response.headers["x-request-id"], llm_multiplier=Decimal(1))
+        assert second.binding is not None
+        reverified = drifted.model_copy(update={"binding": second.binding.model_copy(update={"verified_revision": "new"})})
+        for replacement in ([first, drifted], [first, reverified], [own]):
+            access.deployment.routes = replacement
+            assert not (await client.models.list()).data
+            with pytest.raises(PermissionDeniedError):
+                _ = await client.chat.completions.create(model=model.id, messages=[{"role": "user", "content": "test"}])
+        assert len(sends) == 2
+        await check_project_receipt(frontend_client, headers, second, response.headers["x-request-id"], llm_multiplier=Decimal(1))
+
+
+async def test_managed_publication_confirms_every_recipient_and_charges_only_the_selected_one(
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl,
+) -> None:
+    origin, sends, _ = router_control_url
+    headers = auth_principal.headers
+    tenant = auth_principal.company_id
+    _, paid = project_pair(tenant, auth_principal.user_id, origin + "/v1")
+    first, second = _published_pair(paid, "aitunnel", profile="function_chat_v1")
+    with pytest.raises(ValidationError, match="Vision publications require BYOK"):
+        _ = RouterDeployment(
+            service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test",
+            routes=list(_published_pair(paid, "aitunnel", profile="vision_chat_v1")),
+        )
+    access = application_access(paid, frontend_di, control)
+    access.llm.aitunnel = AITunnelProviderConfig(api_key="alternate-key", base_url=paid.endpoint)
+    access.deployment.routes = [second, first]
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    _ = await Company.add_balance(tenant, 10)
+    await BillingResourcePrice.replace_catalog(tenant, {"llm": {"*": 0.001}})
+    entries = [AIModelRecord(
+        provider=item.provider, model_id=item.provider_model, availability_status="available",
+        capabilities=(AICapability.LLM_CHAT,), supports_tools=True,
+    ) for item in (first, second)]
+
+    async def preview() -> RouterProjectCatalog:
+        page = await frontend_client.get(f"{KEYS}/project-models", headers=headers)
+        project, = OffsetPage[RouterProjectCatalog].model_validate_json(page.content).items
+        return project
+
+    try:
+        for entry in entries:
+            _ = await AIModelRecord.set(entry)
+        offer, = (await preview()).managed[paid.model_id]
+        assert offer.publication
+        grant = {**policy("managed"), "project_id": paid.project_id,
+                 "publications": {paid.model_id: offer.publication.publication_id}}
+        draft = {"name": "Version", "scopes": ["router:invoke"], "router_issuance_id": str(uuid4()),
+                 "router_policy": grant, "router_offers": [offer.offer_id]}
+        access.llm.aitunnel.api_key = "rotated-key"
+        assert (await frontend_client.post(KEYS, headers=headers, json=draft)).status_code == 409
+        updated, = (await preview()).managed[paid.model_id]
+        assert updated.publication == offer.publication and updated.offer_id != offer.offer_id
+        draft["router_offers"] = [updated.offer_id]
+        issued = await frontend_client.post(KEYS, headers=headers, json=draft)
+        assert issued.status_code == 200 and not sends
+        secret = ApiKeyCreated.model_validate_json(issued.content).secret
+        assert secret
+        async with sdk(application_url, secret) as client:
+            for index, entry in enumerate(entries):
+                _ = await AIModelRecord.set(entry.model_copy(update={"supports_tools": False}))
+                assert not (await preview()).managed
+                assert bool((await client.models.list()).data) is (index == 0)
+            with pytest.raises(PermissionDeniedError):
+                _ = await client.chat.completions.create(
+                    model=paid.model_id, messages=[{"role": "user", "content": "test"}],
+                    tools=[{"type": "function", "function": {"name": "lookup"}}],
+                )
+            assert not sends
+            for entry in entries:
+                _ = await AIModelRecord.set(entry)
+            access.llm.openai = None
+            assert not (await preview()).managed
+            response = await client.chat.completions.with_raw_response.create(
+                model=paid.model_id, messages=[{"role": "user", "content": "token-price"}],
+                tools=[{"type": "function", "function": {"name": "lookup"}}],
+            )
+            assert sends == ["Bearer rotated-key"]
+            await check_project_receipt(frontend_client, headers, second, response.headers["x-request-id"], llm_multiplier=Decimal(1))
+            access.llm.aitunnel = None
+            assert not (await client.models.list()).data
+            with pytest.raises(PermissionDeniedError):
+                _ = await client.chat.completions.create(model=paid.model_id, messages=[{"role": "user", "content": "test"}])
+            assert len(sends) == 1
+    finally:
+        for entry in entries:
+            _ = await AIModelRecord.delete_by_id(entry.ai_model_id)
+
+
+@pytest.mark.parametrize("published", [False, True])
 async def test_byok_application_uses_only_requested_backups(
-    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    published: bool, auth_principal: Principal,
+    frontend_client: AsyncClient, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
     application_url: str, router_control_url: Router, control: RouterControl,
 ) -> None:
     origin, sends, _ = router_control_url
     before = await _application_counts(application_url)
     models = ["test/busy", "test/chat"]
-    record, secret = await seed_application_key(auth_headers, {**policy("byok"), "grants": {name: ["chat/completions"] for name in models}},
-    )
+    auth_headers = auth_principal.headers
+    grant: JsonObject = {**policy("byok"), "grants": {name: ["chat/completions"] for name in models}}
     backup = RouterTarget(
-        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        company_id=auth_principal.company_id, project_id="support", user_id=auth_principal.user_id,
         model_id=models[1], methods=["chat/completions"], revision="backup",
         provider="custom:lab", provider_model="upstream", endpoint=origin + "/v1", egress="direct",
     )
@@ -347,7 +724,18 @@ async def test_byok_application_uses_only_requested_backups(
     primary = backup.model_copy(update={"model_id": models[0], "provider": "custom:busy", "revision": "primary"})
     await attach_chat_provider(frontend_client, auth_headers, primary, key="limited-pool-key")
     access = application_access(backup, frontend_di, control)
-    access.deployment.routes = [primary, backup]
+    if published:
+        primary, alternate = _published_pair(primary, "custom:media")
+        await attach_chat_provider(frontend_client, auth_headers, alternate, key="unused-key")
+        access.deployment.routes = [alternate, primary, backup]
+        publication = access.deployment.publication(
+            (primary.company_id, primary.user_id, primary.project_id, "company"), primary.model_id,
+        )
+        assert publication
+        grant["publications"] = {primary.model_id: publication.publication_id}
+    else:
+        access.deployment.routes = [primary, backup]
+    _, secret = await seed_application_key(auth_headers, grant)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
     async with sdk(application_url, secret) as client:
         without_backups: tuple[JsonObject, ...] = ({}, {"fallback_models": []})
@@ -372,6 +760,10 @@ async def test_byok_application_uses_only_requested_backups(
         items = require_json_array(parse_json_object(page.content)["items"], "activity")
         assert [require_json_object(item)["model_id"] for item in items] == models[::-1]
         assert [require_json_object(item)["state"] for item in items] == ["settled", "rejected"]
+        assert require_json_object(items[0]).get("model_selection") is None
+        assert require_json_object(items[1]).get("model_selection") == (
+            {"version": "lab/V3", "provider": primary.provider, "position": 1} if published else None
+        )
     # The gateway also serves preceding cases in this worker. Compare only this scenario.
     after = await _application_counts(application_url)
     assert after["router_model_fallbacks_total"] - before["router_model_fallbacks_total"] == 1
@@ -545,10 +937,10 @@ async def test_application_key_lifecycle(
         assert snapshot_models["items"] == [{
             "budget": budget_view,
             "project_id": "support", mode: {"test/chat": [
-                {"offer_id": responses_offer, "method": "responses", "provider": target.provider, "byok_task": None, "image_parameters": None,
+                {"offer_id": responses_offer, "publication": None, "method": "responses", "provider": target.provider, "byok_task": None, "image_parameters": None,
                  "context_length": None, "maximum_token_rub": "1" if managed else None, "maximum_usd": None,
                  "project_check": "within_limit", "provider_label": "OpenAI" if managed else "Lab"},
-                {"offer_id": original_offer, "method": "chat/completions", "provider": target.provider, "byok_task": None, "image_parameters": None,
+                {"offer_id": original_offer, "publication": None, "method": "chat/completions", "provider": target.provider, "byok_task": None, "image_parameters": None,
                  "context_length": None, "maximum_token_rub": "1" if managed else None, "maximum_usd": None,
                  "project_check": "within_limit", "provider_label": "OpenAI" if managed else "Lab"},
             ]},
@@ -1044,6 +1436,7 @@ async def test_authority_change_during_network_selection(
         endpoint="https://example.test/v1", egress="proxy", maximum_token_rub=Decimal(1),
     )
     access = application_access(target, frontend_di, control)
+    control.egress.policy.providers[target.provider] = "proxy"
     access.proxy = ProxyConfig(enabled=True, proxies=["https://old.test", "https://new.test"])
     fastest = control.egress.preference.fastest
 
@@ -1191,8 +1584,13 @@ async def test_router_projects_cross_page_and_concurrent_edit(
     assert parse_json_object(current.content)["items"] == [snapshot]
 
 
+@pytest.mark.parametrize(("key_count", "published"), [
+    pytest.param(1, False, id="single"),
+    pytest.param(4, False, id="shared-project"),
+    pytest.param(1, True, id="version"),
+])
 async def test_byok_local_load(
-    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, key_count: int, published: bool,
     application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
@@ -1202,21 +1600,33 @@ async def test_byok_local_load(
     from scripts.testing.paths import RUN_DIR
 
     origin, sends, _ = router_control_url
-    record, secret = await seed_application_key(auth_headers, policy("byok"))
+    auth_headers = auth_principal.headers
     target = RouterTarget(
-        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        company_id=auth_principal.company_id, project_id="support", user_id=auth_principal.user_id,
         model_id="test/chat", methods=["chat/completions"], revision="probe-v1", provider="custom:lab",
         provider_model="upstream", endpoint=origin + "/v1", egress="direct",
     )
     await attach_chat_provider(frontend_client, auth_headers, target)
-    monkeypatch.setattr(frontend_di.router_http, "access", application_access(target, frontend_di, control))
+    access = application_access(target, frontend_di, control)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    grant = policy("byok")
+    if published:
+        first, second = _published_pair(target)
+        await attach_chat_provider(frontend_client, auth_headers, second, key="unused-key")
+        access.deployment.routes = [second, first]
+        publication = access.deployment.publication(
+            (target.company_id, target.user_id, target.project_id, target.cost_origin), target.model_id,
+        )
+        assert publication
+        grant["publications"] = {target.model_id: publication.publication_id}
+    issued = [await seed_application_key(auth_headers, grant, name=f"Probe {i}") for i in range(key_count)]
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "tests.router.load_probe", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
     )
     try:
         async with asyncio.timeout(40):
             data, _ = await process.communicate(json.dumps({
-                "url": application_url, "provider": target.endpoint, "key": secret,
+                "url": application_url, "provider": target.endpoint, "keys": [secret for _, secret in issued],
             }).encode())
     finally:
         if process.returncode is None:
@@ -1224,8 +1634,11 @@ async def test_byok_local_load(
             _ = await process.wait()
     assert process.returncode == 0
     report = parse_json_object(data)
-    assert secret not in str(report) and "client-key" not in str(report)
-    _ = (RUN_DIR / "router-local-load.json").write_bytes(data)
+    assert report["key_count"] == key_count
+    assert all(secret not in str(report) for _, secret in issued)
+    assert "client-key" not in str(report) and "unused-key" not in str(report)
+    suffix = "-version" if published else "-shared-project" if key_count > 1 else ""
+    _ = (RUN_DIR / f"router-local-load{suffix}.json").write_bytes(data)
     runs = report["runs"]
     assert isinstance(runs, list) and len(runs) == 18
     initial = report["initial_metrics"]
@@ -1241,13 +1654,20 @@ async def test_byok_local_load(
             snapshot = run["cumulative_metrics"]
             assert isinstance(snapshot, str)
             stages = ("identity", "roles", "egress", "key_lock", "company_lock", "resolve", "reserve", "commit")
-            lines = snapshot.splitlines()
+            means = require_json_object(run["stage_mean_ms"])
+            observed = _router_counts(snapshot)
             for metric in ("admission", "upstream_headers", "confirmation", *(f"admission_{stage}" for stage in stages)):
+                duration = means[metric]
+                assert isinstance(duration, float) and duration >= 0
                 name = f"router_{metric}_seconds_count"
-                assert f"{name} {counts[name] + admitted}" in lines, metric
-            assert "127.0.0.1" not in snapshot and record.company_id not in snapshot and record.key_id not in snapshot
+                assert observed[name] == counts[name] + admitted, metric
+            assert "127.0.0.1" not in snapshot and target.company_id not in snapshot
+            assert all(record.key_id not in snapshot for record, _ in issued)
     assert admitted == 117
     assert sends == ["Bearer client-key"] * (2 * admitted)
+    for record, _ in issued:
+        updated = await ApiKeyRecord.get(record.key_id)
+        assert updated and updated.last_used is not None
     projects = await frontend_client.get(f"{KEYS}/project-limits", headers=auth_headers)
     rows = parse_json_object(projects.content)["items"]
     assert isinstance(rows, list) and require_json_object(rows[0])["byok_admissions"] == admitted

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable
-from urllib.parse import urlparse
 
 from core.clients.process_store import ProcessStore
 from core.clients.redis_client import RedisClient, RedisOperationError
@@ -24,24 +23,6 @@ _PREFER_MARKER = "1"
 
 def redis_key_for_origin(normalized_origin: str) -> str:
     return f"{REDIS_KEY_PREFIX}{normalized_origin}"
-
-
-def normalized_http_origin(absolute_url: str) -> str:
-    """
-    Нормализует origin для ключа Redis: lower host, explicit port (80/443 по умолчанию).
-    Только absolute URL с netloc.
-    """
-    parsed = urlparse(absolute_url)
-    if not parsed.scheme or not parsed.hostname:
-        raise ValueError("egress preference requires absolute URL with host")
-    scheme = parsed.scheme.lower()
-    host = parsed.hostname.lower().rstrip(".")
-    if ":" in host:
-        host = f"[{host}]"
-    port = parsed.port
-    if port is None:
-        port = 443 if scheme == "https" else 80
-    return f"{scheme}://{host}:{port}"
 
 
 class EgressRoutePreference:

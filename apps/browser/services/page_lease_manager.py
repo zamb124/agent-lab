@@ -9,7 +9,8 @@ import time
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from weakref import WeakValueDictionary
 
 from playwright.async_api import (
     ConsoleMessage,
@@ -30,6 +31,7 @@ from apps.browser.models.types import (
     SessionMode,
 )
 from apps.browser.services.context_factory import ContextFactory
+from apps.browser.services.session_store import browser_owner_id
 from core.logging import get_logger
 from core.types import JsonObject
 
@@ -115,6 +117,7 @@ class SessionContextRecord:
     session_id: str
     endpoint_key: str
     context_signature: ContextSignature
+    owner_id: str
     context: BrowserContextHandle
     idle_deadline_monotonic: float | None
     session_mode: SessionMode
@@ -199,6 +202,8 @@ class PageLeaseManager:
         self._allow_acquire: bool = True
         self._draining_endpoints: set[str] = set()
         self._session_contexts: dict[str, SessionContextRecord] = {}
+        self._changes: dict[str, asyncio.Event] = {}
+        self._creating: set[str] = set()
         # Потолок одновременно живых контекстов (0 — без лимита), чтобы рантайм
         # не рос неограниченно.
         self._max_contexts: int = max_contexts
@@ -208,7 +213,7 @@ class PageLeaseManager:
         self._console_listeners_by_page: dict[int, PageEventListeners] = {}
         self._page_event_budgets: dict[int, _PageEventBudget] = {}
         self._page_event_logger: PageEventLogger | None = page_event_logger
-        self._navigate_locks: dict[str, asyncio.Lock] = {}
+        self._navigate_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._human_takeovers: dict[str, HumanTakeoverRecord] = {}
         # session_id -> monotonic-время закрытия последней страницы сессии.
         # Нужно, чтобы control status для уже закрытой сессии отвечал closed=true,
@@ -381,6 +386,14 @@ class PageLeaseManager:
         async with lock:
             yield
 
+    def _owned_context_locked(self, session_id: str, *, closing: bool = False) -> SessionContextRecord | None:
+        context = self._session_contexts.get(session_id)
+        if context is not None and context.owner_id != browser_owner_id():
+            raise KeyError("No active page for session")
+        if context is not None and not closing and not self._factory.permits(context.endpoint_key, context.context_signature):
+            raise RuntimeError("Browser route has been revoked")
+        return context
+
     async def begin_human_takeover(self, session_id: str, *, owner: str) -> HumanTakeoverRecord:
         if not session_id:
             raise ValueError("session_id is required")
@@ -407,6 +420,7 @@ class PageLeaseManager:
         if not session_id:
             raise ValueError("session_id is required")
         async with self._lock:
+            _ = self._owned_context_locked(session_id)
             return self._human_takeovers.get(session_id)
 
     async def swap_active_page_for_session(self, session_id: str) -> BrowserPage:
@@ -417,7 +431,7 @@ class PageLeaseManager:
         - После успешного swap у session_id снова ровно одна активная страница в менеджере.
         """
         async with self._lock:
-            ctx_rec = self._session_contexts.get(session_id)
+            ctx_rec = self._owned_context_locked(session_id)
             if ctx_rec is None:
                 raise KeyError(f"No context for session_id={session_id}")
             pids = self._session_pages.get(session_id)
@@ -481,8 +495,21 @@ class PageLeaseManager:
         async with self._lock:
             for record in self._session_contexts.values():
                 if record.context is context:
+                    _ = self._owned_context_locked(record.session_id)
                     return record.context_signature
         raise RuntimeError("BrowserContext is not registered in PageLeaseManager")
+
+    @asynccontextmanager
+    async def _change_session(self, session_id: str) -> AsyncGenerator[None]:
+        """Serialize lease changes for one session without holding the registry lock across CDP."""
+        while (pending := self._changes.get(session_id)) is not None:
+            _ = await pending.wait()
+        self._changes[session_id] = asyncio.Event()
+        try:
+            yield
+        finally:
+            self._creating.discard(session_id)
+            self._changes.pop(session_id).set()
 
     async def lease_page(
         self,
@@ -492,70 +519,87 @@ class PageLeaseManager:
         session_id: str,
         *,
         storage_state: BrowserStorageState | None,
+        restore_signature_hash: str | None = None,
+        initial_url: str | None = None,
         session_mode: SessionMode,
         page_ttl_sec: int,
         warm_idle_sec: int,
     ) -> tuple[BrowserContextHandle, BrowserPage, bool]:
-        if not self._allow_acquire:
-            raise RuntimeError("New leases are forbidden (drain)")
-        if endpoint_key in self._draining_endpoints:
-            raise RuntimeError(f"New leases are forbidden for endpoint={endpoint_key} (drain)")
         await self._release_expired_leases(
             warm_idle_sec=warm_idle_sec,
         )
         await self._evict_idle_contexts()
-        async with self._lock:
-            ctx_rec = self._session_contexts.get(session_id)
-        cold_start = ctx_rec is None
-        if ctx_rec is None:
-            await self._enforce_context_ceiling()
-            context = await self._factory.create_context(
-                browser,
-                endpoint_key,
-                signature,
-                storage_state,
-            )
-            ctx_rec = SessionContextRecord(
+        async with self._change_session(session_id):
+            if not self._allow_acquire:
+                raise RuntimeError("New leases are forbidden (drain)")
+            if endpoint_key in self._draining_endpoints:
+                raise RuntimeError(f"New leases are forbidden for endpoint={endpoint_key} (drain)")
+            async with self._lock:
+                ctx_rec = self._owned_context_locked(session_id)
+            cold_start = ctx_rec is None
+            if ctx_rec is None:
+                route_id, proxy = await self._factory.route(
+                    browser, endpoint_key, signature, restore_signature_hash=restore_signature_hash,
+                    initial_url=initial_url,
+                )
+                signature = replace(signature, route_id=route_id)
+                self._creating.add(session_id)
+                await self._enforce_context_ceiling()
+                context = await self._factory.create_context(
+                    browser,
+                    proxy,
+                    signature,
+                    storage_state,
+                )
+                ctx_rec = SessionContextRecord(
+                    owner_id=browser_owner_id(),
+                    session_id=session_id,
+                    endpoint_key=endpoint_key,
+                    context_signature=signature,
+                    context=context,
+                    idle_deadline_monotonic=None,
+                    session_mode=session_mode,
+                )
+            else:
+                if ctx_rec.endpoint_key != endpoint_key:
+                    raise RuntimeError(
+                        f"Session is bound to another endpoint: session_id={session_id} "
+                        + f"endpoint={ctx_rec.endpoint_key} (requested {endpoint_key})"
+                    )
+                if restore_signature_hash is not None:
+                    raise ValueError("Session restore requires a new context")
+                signature = replace(signature, route_id=ctx_rec.context_signature.route_id)
+                if ctx_rec.context_signature.stable_hash() != signature.stable_hash():
+                    raise RuntimeError(
+                        f"Session is bound to another context signature: session_id={session_id} "
+                        + f"signature_hash={ctx_rec.context_signature.stable_hash()} (requested {signature.stable_hash()})"
+                    )
+                context = ctx_rec.context
+
+            try:
+                page = await self._factory.create_page(context)
+            except BaseException:
+                if cold_start:
+                    await self._factory.close_context(context)
+                raise
+            self._attach_console_listeners(session_id=session_id, page=page)
+            rec = LeaseRecord(
                 session_id=session_id,
                 endpoint_key=endpoint_key,
                 context_signature=signature,
-                context=context,
-                idle_deadline_monotonic=None,
+                page=page,
+                acquired_monotonic=time.monotonic(),
+                ttl_sec=page_ttl_sec,
                 session_mode=session_mode,
             )
+            pid = id(page)
             async with self._lock:
+                ctx_rec.idle_deadline_monotonic = None
+                ctx_rec.session_mode = session_mode
                 self._session_contexts[session_id] = ctx_rec
-        else:
-            if ctx_rec.endpoint_key != endpoint_key:
-                raise RuntimeError(
-                    f"Session is bound to another endpoint: session_id={session_id} "
-                    + f"endpoint={ctx_rec.endpoint_key} (requested {endpoint_key})"
-                )
-            if ctx_rec.context_signature.stable_hash() != signature.stable_hash():
-                raise RuntimeError(
-                    f"Session is bound to another context signature: session_id={session_id} "
-                    + f"signature_hash={ctx_rec.context_signature.stable_hash()} (requested {signature.stable_hash()})"
-                )
-            ctx_rec.idle_deadline_monotonic = None
-            ctx_rec.session_mode = session_mode
-            context = ctx_rec.context
-
-        page = await self._factory.create_page(context)
-        self._attach_console_listeners(session_id=session_id, page=page)
-        rec = LeaseRecord(
-            session_id=session_id,
-            endpoint_key=endpoint_key,
-            context_signature=signature,
-            page=page,
-            acquired_monotonic=time.monotonic(),
-            ttl_sec=page_ttl_sec,
-            session_mode=session_mode,
-        )
-        pid = id(page)
-        async with self._lock:
-            self._leases[pid] = rec
-            self._session_pages.setdefault(session_id, set()).add(pid)
-        return context, page, cold_start
+                self._leases[pid] = rec
+                self._session_pages.setdefault(session_id, set()).add(pid)
+            return context, page, cold_start
 
     async def release_page(
         self,
@@ -566,7 +610,9 @@ class PageLeaseManager:
     ) -> None:
         pid = id(page)
         ctx_to_close: BrowserContextHandle | None = None
-        async with self._lock:
+        if (lease := self._leases.get(pid)) is None:
+            raise RuntimeError("Page is not registered in the lease manager")
+        async with self._change_session(lease.session_id), self._lock:
             rec = self._leases.pop(pid, None)
             if rec is None:
                 raise RuntimeError("Page is not registered in the lease manager")
@@ -586,9 +632,10 @@ class PageLeaseManager:
                     ctx_to_close = ctx_rec.context
                     _ = self._session_contexts.pop(rec.session_id, None)
         self._detach_console_listeners(page)
-        await self._factory.close_page(page)
         if ctx_to_close is not None:
             await self._factory.close_context(ctx_to_close)
+        else:
+            await self._factory.close_page(page)
 
     async def sweep_expired(self, *, warm_idle_sec: int) -> None:
         await self._release_expired_leases(
@@ -607,16 +654,6 @@ class PageLeaseManager:
                 for rec in list(self._leases.values())
                 if now - rec.acquired_monotonic > rec.ttl_sec
             ]
-            # Локи навигации мёртвых сессий: release_page их не трогает
-            # (kill_session чистит свой), без вычистки словарь растёт вечно.
-            stale_locks = [
-                sid
-                for sid in self._navigate_locks
-                if sid not in self._session_contexts
-                and not self._navigate_locks[sid].locked()
-            ]
-            for sid in stale_locks:
-                _ = self._navigate_locks.pop(sid, None)
         for rec in expired:
             await self.release_page(
                 rec.page,
@@ -624,24 +661,23 @@ class PageLeaseManager:
                 session_mode_override="restore",
             )
 
-    async def kill_session(self, session_id: str, *, warm_idle_sec: int) -> None:
-        async with self.session_navigate_exclusive(session_id):
+    async def kill_session(self, session_id: str) -> None:
+        await self._close_session(session_id, lifecycle=False)
+
+    async def _close_session(self, session_id: str, *, lifecycle: bool) -> None:
+        async with self.session_navigate_exclusive(session_id), self._change_session(session_id):
             async with self._lock:
-                pids = list(self._session_pages.get(session_id, set()))
-                recs = [self._leases[pid] for pid in pids if pid in self._leases]
-            for rec in recs:
-                await self.release_page(
-                    rec.page,
-                    warm_idle_sec=warm_idle_sec,
-                    session_mode_override="restore",
-                )
-            async with self._lock:
-                ctx_rec = self._session_contexts.pop(session_id, None)
+                if not lifecycle:
+                    _ = self._owned_context_locked(session_id, closing=True)
+                record = self._session_contexts.pop(session_id, None)
+                pages = [self._leases.pop(pid).page for pid in self._session_pages.pop(session_id, set())]
                 _ = self._human_takeovers.pop(session_id, None)
-                self._mark_session_closed_locked(session_id)
-            if ctx_rec is not None:
-                await self._factory.close_context(ctx_rec.context)
-        _ = self._navigate_locks.pop(session_id, None)
+                if record is not None:
+                    self._mark_session_closed_locked(session_id)
+            for page in pages:
+                self._detach_console_listeners(page)
+            if record is not None:
+                await self._factory.close_context(record.context)
 
     async def close_all(self) -> None:
         """
@@ -652,7 +688,7 @@ class PageLeaseManager:
         async with self._lock:
             session_ids = list(self._session_contexts.keys())
         for sid in session_ids:
-            await self.kill_session(sid, warm_idle_sec=0)
+            await self._close_session(sid, lifecycle=True)
 
     async def kill_endpoint(self, endpoint_key: str) -> None:
         """
@@ -662,45 +698,25 @@ class PageLeaseManager:
         отключаем транспорт/браузер на уровне `CDPConnectionPool`.
         """
         async with self._lock:
-            recs = [rec for rec in self._leases.values() if rec.endpoint_key == endpoint_key]
             session_ids = [sid for sid, ctx in self._session_contexts.items() if ctx.endpoint_key == endpoint_key]
-        for rec in recs:
-            await self.release_page(rec.page, warm_idle_sec=0, session_mode_override="restore")
         for sid in session_ids:
-            await self.kill_session(sid, warm_idle_sec=0)
+            await self._close_session(sid, lifecycle=True)
 
     async def close_idle_contexts_for_endpoint(self, endpoint_key: str) -> None:
-        """
-        Закрыть idle-контексты endpoint-а (warm idle TTL истёк, активных страниц нет).
-        """
-        now = time.monotonic()
-        async with self._lock:
-            to_close = [
-                (sid, ctx.context)
-                for sid, ctx in self._session_contexts.items()
-                if ctx.endpoint_key == endpoint_key
-                and ctx.idle_deadline_monotonic is not None
-                and ctx.idle_deadline_monotonic <= now
-                and len(self._session_pages.get(sid, set())) == 0
-            ]
-            for sid, _ in to_close:
-                _ = self._session_contexts.pop(sid, None)
-        for _, context in to_close:
-            await self._factory.close_context(context)
+        await self._evict_idle_contexts(endpoint_key)
 
     async def evict_idle_contexts(self) -> None:
-        """
-        Публичная точка для фонового reaper: закрыть контексты с истёкшим warm idle TTL.
-        """
         await self._evict_idle_contexts()
 
-    async def _evict_idle_contexts(self) -> None:
+    async def _evict_idle_contexts(self, endpoint_key: str | None = None) -> None:
         now = time.monotonic()
         async with self._lock:
             to_close = [
                 (sid, ctx.context)
                 for sid, ctx in self._session_contexts.items()
-                if ctx.idle_deadline_monotonic is not None
+                if sid not in self._changes
+                and (endpoint_key is None or ctx.endpoint_key == endpoint_key)
+                and ctx.idle_deadline_monotonic is not None
                 and ctx.idle_deadline_monotonic <= now
                 and len(self._session_pages.get(sid, set())) == 0
             ]
@@ -723,13 +739,13 @@ class PageLeaseManager:
             return
         to_close: list[BrowserContextHandle] = []
         async with self._lock:
-            if len(self._session_contexts) < self._max_contexts:
+            overflow = len(self._session_contexts) + len(self._creating) - self._max_contexts
+            if overflow <= 0:
                 return
-            overflow = len(self._session_contexts) - self._max_contexts + 1
             idle = [
                 (sid, ctx)
                 for sid, ctx in self._session_contexts.items()
-                if len(self._session_pages.get(sid, set())) == 0
+                if sid not in self._changes and not self._session_pages.get(sid)
             ]
             idle.sort(key=lambda item: item[1].idle_deadline_monotonic or 0.0)
             if len(idle) < overflow:
@@ -770,6 +786,7 @@ class PageLeaseManager:
             return self._control_page_locked(session_id)
 
     def _control_page_locked(self, session_id: str) -> BrowserPage:
+        _ = self._owned_context_locked(session_id)
         pids = self._session_pages.get(session_id)
         if pids is None or len(pids) == 0:
             raise KeyError(f"No active page for session_id={session_id}")

@@ -6,14 +6,14 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.search.providers import (
+    COMPANY_SEARCH_METADATA_KEY,
+    SEARCH_ACCOUNTS,
+    ExternalSearchProvider,
+)
 from core.types import JsonObject, require_json_object
 
-COMPANY_SEARCH_METADATA_KEY = "search_providers"
-
-SearchProviderId = Literal["tinyfish", "linkup", "serper", "tavily"]
 SearchCredentialSource = Literal["platform", "company"]
-
-_PROVIDER_IDS: tuple[SearchProviderId, ...] = ("tinyfish", "linkup", "serper", "tavily")
 
 
 class CompanySearchProviderBase(BaseModel):
@@ -73,7 +73,7 @@ class CompanySearchProviders(BaseModel):
         validate_default=True,
     )
 
-    provider_order: list[SearchProviderId] = Field(default_factory=lambda: list(_PROVIDER_IDS))
+    provider_order: list[ExternalSearchProvider] = Field(default_factory=lambda: list(SEARCH_ACCOUNTS))
     tinyfish: CompanyTinyFishSearchProvider = Field(default_factory=CompanyTinyFishSearchProvider)
     linkup: CompanyLinkupSearchProvider = Field(default_factory=CompanyLinkupSearchProvider)
     serper: CompanySerperSearchProvider = Field(default_factory=CompanySerperSearchProvider)
@@ -81,15 +81,15 @@ class CompanySearchProviders(BaseModel):
 
     @field_validator("provider_order")
     @classmethod
-    def _provider_order_unique(cls, value: list[SearchProviderId]) -> list[SearchProviderId]:
-        seen: set[SearchProviderId] = set()
-        out: list[SearchProviderId] = []
+    def _provider_order_unique(cls, value: list[ExternalSearchProvider]) -> list[ExternalSearchProvider]:
+        seen: set[ExternalSearchProvider] = set()
+        out: list[ExternalSearchProvider] = []
         for provider_id in value:
             if provider_id in seen:
                 continue
             seen.add(provider_id)
             out.append(provider_id)
-        for provider_id in _PROVIDER_IDS:
+        for provider_id in SEARCH_ACCOUNTS:
             if provider_id not in seen:
                 out.append(provider_id)
         if not out:
@@ -113,8 +113,8 @@ class CompanySearchProviders(BaseModel):
             "CompanySearchProviders",
         )
 
-    def provider(self, provider_id: SearchProviderId) -> CompanySearchProviderBase:
-        providers: dict[SearchProviderId, CompanySearchProviderBase] = {
+    def provider(self, provider_id: ExternalSearchProvider) -> CompanySearchProviderBase:
+        providers: dict[ExternalSearchProvider, CompanySearchProviderBase] = {
             "tinyfish": self.tinyfish,
             "linkup": self.linkup,
             "serper": self.serper,
@@ -128,7 +128,7 @@ class CompanySearchProviderView(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    provider_id: SearchProviderId
+    provider_id: ExternalSearchProvider
     enabled: bool
     credential_source: SearchCredentialSource
     configured: bool
@@ -147,5 +147,5 @@ class CompanySearchProviderView(BaseModel):
 class CompanySearchProvidersResponse(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    provider_order: list[SearchProviderId]
+    provider_order: list[ExternalSearchProvider]
     providers: list[CompanySearchProviderView]

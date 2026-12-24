@@ -5,6 +5,7 @@
  */
 
 import { createAsyncOp } from '@platform/lib/events/index.js';
+import type { FreeProviderDiagnostics } from '@platform/lib/events/wire/frontend.gen.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -129,6 +130,30 @@ export function normalizeLlmModelScoreItem(raw: Record<string, unknown>) {
     };
 }
 
+function providerDiagnostics(value: unknown): FreeProviderDiagnostics {
+    const data = anyRecord(value);
+    if (!data) throw new Error('Missing Free diagnostics');
+    const spend = data.spend;
+    if (spend !== 'confirmed' && spend !== 'unconfirmed' && spend !== 'expired'
+        && spend !== 'changed' && spend !== 'quota_missing') {
+        throw new Error('Invalid Free spend status');
+    }
+    const route = data.route;
+    if (route !== 'not_configured' && route !== 'blocked' && route !== 'no_proxy'
+        && route !== 'direct' && route !== 'direct_then_proxy' && route !== 'proxy_then_direct' && route !== 'proxy') {
+        throw new Error('Invalid Free route');
+    }
+    const count = (field: string) => {
+        const n = data[field];
+        if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new Error('Invalid Free count');
+        return n;
+    };
+    return {
+        route, spend, eligible: count('eligible'), charge_review: count('charge_review'), expired: count('expired'),
+        privacy_blocked: count('privacy_blocked'), quota_wait_seconds: count('quota_wait_seconds'),
+    };
+}
+
 export function normalizeLlmProviderRuntimeStatus(raw: Record<string, unknown>) {
     if (!raw || typeof raw !== 'object') {
         throw new Error('llm_model_scores: provider status must be an object');
@@ -148,6 +173,7 @@ export function normalizeLlmProviderRuntimeStatus(raw: Record<string, unknown>) 
     return {
         provider: _requireString(raw.provider, 'provider'),
         configured: raw.configured,
+        diagnostics: providerDiagnostics(raw.diagnostics),
         availability: raw.availability,
         model_count: raw.model_count,
         blocked_model_count: raw.blocked_model_count,

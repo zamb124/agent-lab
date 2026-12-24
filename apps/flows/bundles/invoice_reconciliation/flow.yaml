@@ -17,8 +17,6 @@ nodes:
       import re
       from collections import Counter
       from decimal import Decimal
-      from openpyxl import Workbook
-      from openpyxl.styles import Font, PatternFill
 
       GUIDE = (
           "Приложите два CSV в UTF-8 или вставьте две таблицы через пустую строку. "
@@ -187,6 +185,8 @@ nodes:
 
 
       def table(sheet, header, rows, amounts):
+          from openpyxl.styles import Font, PatternFill
+
           sheet.append(header)
           for row in rows:
               sheet.append(row)
@@ -284,6 +284,8 @@ nodes:
 
 
       async def report(ledger, refs, rules, note):
+          from openpyxl import Workbook
+
           invoices, payments = reconcile(ledger["bills"], ledger["bank"], ledger["matches"])
           book = Workbook()
           book.active.title = "Счета"

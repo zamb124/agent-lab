@@ -7,6 +7,8 @@ import pytest_asyncio
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.contracts import RuntimeFlowProtocol
+from tests.flows.fixtures.mcp_catalog import isolated_mcp_catalog as isolated_mcp_catalog
+from tests.flows.fixtures.mcp_catalog import mcp_catalog_pool as mcp_catalog_pool
 from tests.flows.fixtures.sandbox import require_sandbox as require_sandbox
 from tests.flows.fixtures.taskiq import queued_flows as queued_flows
 from tests.flows.integration.notification_server import (  # noqa: F401

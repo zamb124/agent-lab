@@ -107,7 +107,6 @@ async def crawl_fetch(
         ) from exc
     endpoint_key = settings.default_endpoint_key
     sig = ContextSignature(
-        proxy_policy="",
         shared_storage_key=None,
         anti_bot_tier=_CRAWL_ANTI_BOT_TIER,
         stealth_init_version="v1",
@@ -126,27 +125,22 @@ async def crawl_fetch(
         for attempt in range(_MAX_RETRIES):
             started_at = time.monotonic()
             canonical_url = body.url
-            if attempt > 0:
-                session_id = f"crawl-fetch-{uuid.uuid4().hex}"
-                run_id = f"run-{session_id}"
-                task_id = f"task-{session_id}"
-            else:
-                session_id = f"crawl-fetch-{uuid.uuid4().hex}"
-                run_id = f"run-{session_id}"
-                task_id = f"task-{session_id}"
+            session_id = f"crawl-fetch-{uuid.uuid4().hex}"
+            run_id = f"run-{session_id}"
+            task_id = f"task-{session_id}"
             acquire = BrowserAcquireRequest(
                 run_id=run_id,
                 task_id=task_id,
                 session_id=session_id,
                 page_mode="crawl",
                 shared_storage_key=None,
-                proxy_policy="",
                 anti_bot_tier=_CRAWL_ANTI_BOT_TIER,
                 timeout_ms=body.navigation_timeout_ms,
                 endpoint_key=endpoint_key,
                 session_mode="warm",
                 restore_state_key=None,
                 context_signature=sig,
+                initial_url=body.url,
             )
             try:
                 _ = await runtime.control_adapter.start(acquire)
@@ -265,10 +259,7 @@ async def crawl_fetch(
                         LOG_EXCEPTION_MESSAGE: f"TargetClosedError retrying, session={session_id}",
                     },
                 )
-                await runtime.lease_manager.kill_session(
-                    session_id,
-                    warm_idle_sec=0,
-                )
+                await runtime.lease_manager.kill_session(session_id)
                 runtime.observe_store.forget(session_id)
         raise RuntimeError("crawl_fetch: exhausted retries")
     except WsCommandError as exc:
@@ -303,8 +294,5 @@ async def crawl_fetch(
     finally:
         semaphore.release()
         if session_id is not None:
-            await runtime.lease_manager.kill_session(
-                session_id,
-                warm_idle_sec=runtime.settings.warm_idle_sec,
-            )
+            await runtime.lease_manager.kill_session(session_id)
             runtime.observe_store.forget(session_id)

@@ -6,6 +6,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from core.ai.free_quota import FreeQuotaExceeded
 from core.ai.inference_admission import admit_inference
 from core.ai.router_access import (
     AdmissionTiming,
@@ -13,7 +14,7 @@ from core.ai.router_access import (
     RouterAccessDenied,
     RouterApplicationAccess,
 )
-from core.ai.router_control import RouterCall, UnsupportedImageParameter
+from core.ai.router_control import RouterCall, UnsupportedImageParameter, UnsupportedRouteProfile
 from core.api.router_protocol import (
     ROUTER_ADMISSION_ACTIONS,
     ROUTER_BEARER_ACTIONS,
@@ -104,6 +105,10 @@ class RouterControlHttp:
             return _response(403, {})
         except RouterConflictError as exc:
             return _response(409, {"code": str(exc)})
+        except FreeQuotaExceeded as exc:
+            response = _response(429, {"code": str(exc)})
+            response.headers["Retry-After"] = str(exc.retry_after)
+            return response
         except RouterProjectQuotaExceeded as exc:
             return _response(429, {"code": str(exc)})
         except BillingBalanceBlockedError as exc:
@@ -113,6 +118,8 @@ class RouterControlHttp:
             return _response(503, {"code": "egress_unavailable"})
         except UnsupportedImageParameter as exc:
             return _response(400, {"code": exc.code})
+        except UnsupportedRouteProfile:
+            return _response(400, {"code": "unsupported_route_profile"})
         except ValidationError:
             return _response(400, {})
         except ValueError:

@@ -471,6 +471,14 @@
     "default_model": "free",
     "default_strategy": "platform_free_pool",
     "platform_free_pool": {
+      "zero_spend": {},
+      "quotas": {
+        "requesty": {
+          "requests_per_minute": 20,
+          "requests_per_day": 200,
+          "project_requests_per_minute": 20
+        }
+      },
       "enabled": true,
       "cache_ttl_seconds": 3540,
       "refresh_interval_seconds": 3300,
@@ -497,6 +505,30 @@
     "path_style": true
   },
   "proxy": {
+    "browser": "direct",
+    "router": {
+      "allow_http_connect": false,
+      "flexible_providers": ["aitunnel", "bothub", "caila", "cloud_ru", "yandex"],
+      "providers": {
+        "aitunnel": "direct",
+        "bothub": "direct",
+        "caila": "direct",
+        "cerebras": "proxy",
+        "cloud_ru": "direct",
+        "deepinfra": "proxy",
+        "google": "blocked",
+        "groq": "proxy",
+        "huggingface": "proxy",
+        "mistral": "proxy",
+        "nvidia": "blocked",
+        "openai": "blocked",
+        "openrouter": "blocked",
+        "requesty": "proxy",
+        "sambanova": "proxy",
+        "yandex": "direct",
+        "zai": "proxy"
+      }
+    },
     "enabled": false,
     "proxies": [],
     "connect_timeout": 10.0

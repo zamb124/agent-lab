@@ -12,7 +12,6 @@ from playwright.async_api import Browser, Page
 
 # Register the same issuers locally so pytest keeps distinct session caches for
 # UI and backend. Overriding accounts alone would reuse the first tenant's token.
-from apps.flows.di import FlowsDi
 from apps.frontend.di import FrontendDi
 from apps.networkle.di import NetworkleDi
 from scripts.testing.resources import ui_resource
@@ -24,6 +23,7 @@ from tests.fixtures.auth import (
     issue_auth_token_system_user2,
 )
 from tests.fixtures.chromium import Browsers
+from tests.fixtures.flow_catalog import InitializeFlows
 from tests.fixtures.networkle_test_setup import networkle_workspace
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.auth_worker_fixtures import worker_accounts
@@ -105,34 +105,20 @@ async def _secondary_workspace(
     return await networkle_workspace(accounts.secondary.company.principal(auth_token_company2), networkle_di)
 
 
-async def _seed_flows(actor: Principal, di: FlowsDi) -> None:
-    from apps.flows.src.tasks.company_init_tasks import init_company_resources
-
-    async with actor.context() as context:
-        company = context.active_company
-        if company is None or not company.subdomain:
-            raise ValueError("UI accounts require a subdomain")
-        result = await init_company_resources(
-            company_id=company.company_id, company_name=company.name, subdomain=company.subdomain, di=di,
-        )
-    if result.get("status") != "completed":
-        raise AssertionError(f"init_company_resources failed for {company.company_id}: {result}")
-
-
 @pytest_asyncio.fixture(scope="session")
 async def _ui_e2e_company_resources(
-    _primary_workspace: Principal, taskiq_worker: None, di: FlowsDi,
+    _primary_workspace: Principal, taskiq_worker: None, initialize_company_flows: InitializeFlows,
 ) -> None:
     _ = taskiq_worker
-    await _seed_flows(_primary_workspace, di)
+    _ = await initialize_company_flows(_primary_workspace)
 
 
 @pytest_asyncio.fixture(scope="session")
 async def _ui_secondary_resources(
-    _secondary_workspace: Principal, taskiq_worker: None, di: FlowsDi,
+    _secondary_workspace: Principal, taskiq_worker: None, initialize_company_flows: InitializeFlows,
 ) -> None:
     _ = taskiq_worker
-    await _seed_flows(_secondary_workspace, di)
+    _ = await initialize_company_flows(_secondary_workspace)
 
 
 @pytest_asyncio.fixture(scope="session")

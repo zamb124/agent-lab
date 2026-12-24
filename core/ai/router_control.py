@@ -1,6 +1,6 @@
 """Control boundary after authorization. Caller identity and prices never come from the payload."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from uuid import UUID
 
@@ -18,7 +18,7 @@ from core.billing.service import BillingService
 from core.http.router_egress import NetworkPath, RouterEgress
 from core.models.base import StrictBaseModel
 from core.models.identity_models import Company
-from core.models.router_key import ModelName, RouterKeyPolicy
+from core.models.router_key import ModelName, RouterChatProfile, RouterKeyPolicy
 from core.models.router_operation import RouterOperation
 from core.types import JsonObject, model_json_object
 
@@ -91,6 +91,10 @@ class ModelChain(StrictBaseModel):
     models: list[ModelName] = Field(min_length=2, max_length=4)
 
 
+class UnsupportedRouteProfile(ValueError):
+    """The actual payload does not match the confirmed model publication."""
+
+
 class RouterCall(StrictBaseModel):
     operation_id: UUID
     request_digest: Digest
@@ -100,6 +104,7 @@ class RouterCall(StrictBaseModel):
     api_version: str | None
     model: Identifier
     fields: list[str]
+    route_profile: RouterChatProfile | None = None
     stream: StrictBool
     pricing_dimensions: JsonObject
     body_bytes: Counter
@@ -180,7 +185,8 @@ class RouterCall(StrictBaseModel):
             idempotency_digest=self.idempotency_digest, endpoint=self.endpoint, model_id=self.model,
             user_id=binding.user_id, company_id=binding.company_id, project_id=binding.project_id,
             principal_id=binding.principal_id, connection_revision=binding.connection_revision,
-            free_pool=binding.free_pool, cost_origin=binding.cost_origin, maximum_usd=binding.maximum_usd,
+            model_selection=binding.model_selection,
+            free_provider=binding.free_provider, cost_origin=binding.cost_origin, maximum_usd=binding.maximum_usd,
             maximum_token_rub=binding.maximum_token_rub, daily_limit_rub=binding.daily_limit_rub,
         )
         if self.chain and (attempt := self.chain.models.index(self.model)):
@@ -199,11 +205,14 @@ class RouterControl:
     async def admit[T](
         self, company_id: str, path: NetworkPath, authorize: Callable[[Company], tuple[RouterAdmission, T]],
         *, previous: NetworkPath | None = None,
+        lock_principal: Callable[[], Awaitable[None]] | None = None,
+        before_commit: Callable[[RouterOperation, T], Awaitable[None]] | None = None,
     ) -> tuple[RouterOperation, T]:
         self.egress.validate(path, None, failed=False)
         return await self.billing.admit_router_operation(
             company_id, authorize, max_age=self.max_rate_age, network_path=model_json_object(path),
             replacing=model_json_object(previous) if previous is not None else None,
+            lock_principal=lock_principal, before_commit=before_commit,
         )
 
     async def finish(self, receipt: RouterReceipt) -> RouterOperation:
@@ -211,10 +220,14 @@ class RouterControl:
         if operation is None or operation.network_path is None:
             raise ValueError("Missing Router network binding")
         path = NetworkPath.model_validate(operation.network_path)
-        if receipt.proxy_attempt and path.alternate_proxy and path.proxy is None:
-            # Only an alternate bound to this admission may report proxy measurements.
+        failed_primary = None
+        if receipt.proxy_attempt and (path.alternate_proxy or (path.alternate_direct and not path.can_replace)):
+            # Inference binds both routes up front. Observe the first failure only on fresh settlement.
+            if path.proxy is not None:
+                failed_primary = path.model_copy()
+            path.failed_direct = path.proxy is None
+            path.failed_proxy = path.proxy
             path.proxy = path.alternate_proxy
-            path.failed_direct = True
         if bool(receipt.proxy_attempt) != bool(path.failed_proxy or path.failed_direct):
             raise ValueError("Stale Router proxy attempt")
         failed = receipt.proxy_connect_failed is True
@@ -223,5 +236,7 @@ class RouterControl:
             operation.company_id, receipt, expected_path=operation.network_path,
         )
         if fresh:
+            if failed_primary is not None:
+                await self.egress.observe(failed_primary, None, failed=True)
             await self.egress.observe(path, receipt.proxy_connect_us, failed=failed)
         return settled

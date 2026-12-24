@@ -196,7 +196,7 @@
   "model_incomplete": "Incomplete selection. Choose a model again",
   "model_free": "Auto · Free",
   "model_free_hint": "Free models only, no paid fallback",
-  "model_free_empty": "No free models available right now",
+  "model_free_empty": "Free models are unavailable. Try again later or select a different model manually.",
   "model_default": "Agent settings",
   "model_default_hint": "The agent chooses a model for each step",
   "model_search_placeholder": "Find a model…",

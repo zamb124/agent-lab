@@ -22,6 +22,7 @@ from core.clients.browser_fetch_client import BrowserFetchClient
 from core.clients.redis_client import RedisClient
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
+from core.provider_balances import ProviderBalanceStore
 
 
 @recipe
@@ -92,6 +93,8 @@ SEARCH_RECIPES = (
 
 
 class SearchDi(PlatformDi, recipes=SEARCH_RECIPES):
+    provider_balance_store: ProviderBalanceStore
+    search_integration: SearchIntegrationConfig
     crawl_orchestrator_service: CrawlOrchestratorService
     crawl_report_service: CrawlReportService
     crawl_service: SearchCrawlService
