@@ -82,6 +82,9 @@ def test_pinned_snapshot_restarts_locally_and_rejects_changed_weights(
     row.artifact_digest = installed[1]
     monkeypatch.setattr(artifacts, "HF_HUB_OFFLINE", False)
     assert install_snapshot(row, cfg) == installed
+    # Excluded companion files are not part of the pinned artifact digest.
+    _ = (path / "README.md").write_bytes(b"model card")
+    assert install_snapshot(row, cfg) == installed
     _ = weights.write_bytes(b"changed")
     with pytest.raises(ValueError, match="Artifact changed"):
         _ = install_snapshot(row, cfg)

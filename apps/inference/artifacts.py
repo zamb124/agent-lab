@@ -1,6 +1,7 @@
 """Pin, verify and release exact model revisions for the placement worker."""
 
 import asyncio
+import fnmatch
 import hashlib
 import shutil
 from importlib.metadata import version
@@ -105,12 +106,16 @@ def install_snapshot(row: InferenceModel, cfg: InferenceInfraConfig) -> tuple[st
         raise ValueError("Pinned snapshot revision changed")
     if (row.artifact_revision or not HF_HUB_OFFLINE) and path.name != revision:
         raise ValueError("Snapshot revision changed")
+    # Only the pinned download set proves the artifact. Excluded files are not
+    # part of it: cache consumers may still fetch them into the same snapshot.
     digest = hashlib.sha256()
     for file in sorted(path.rglob("*")):
-        if file.is_file():
-            digest.update(file.relative_to(path).as_posix().encode() + b"\0")
-            with file.open("rb") as stream:
-                digest.update(hashlib.file_digest(stream, "sha256").digest())
+        relative = file.relative_to(path).as_posix()
+        if not file.is_file() or any(fnmatch.fnmatch(relative, pattern) for pattern in SNAPSHOT_EXCLUSIONS):
+            continue
+        digest.update(relative.encode() + b"\0")
+        with file.open("rb") as stream:
+            digest.update(hashlib.file_digest(stream, "sha256").digest())
     checksum = digest.hexdigest()
     if row.artifact_digest and row.artifact_digest != checksum:
         raise ValueError("Artifact changed")
