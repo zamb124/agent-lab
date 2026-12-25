@@ -113,3 +113,15 @@ def test_missing_exact_image_builds_exact_tag_when_pull_misses(
     assert builds == [a2a_ref]
     values = module.ENV_FILE.read_text(encoding="utf-8")
     assert f"AGENT_LAB_TEST_A2A_IMAGE={a2a_ref}" in values
+
+
+@pytest.mark.parametrize("detail", ["Cannot connect to the Docker daemon", "permission denied"])
+def test_failed_inspect_is_not_a_cache_miss(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, detail: str) -> None:
+    cli = tmp_path / "docker"
+    _ = cli.write_text(f"#!/bin/sh\necho '{detail}' >&2\nexit 1\n")
+    cli.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(RuntimeError, match=detail):
+        _ = module._local_image_exists("test:local")
+    _ = cli.write_text("#!/bin/sh\necho 'Error: No such image: test:local' >&2\nexit 1\n")
+    assert not module._local_image_exists("test:local")

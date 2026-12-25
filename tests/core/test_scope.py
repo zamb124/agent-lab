@@ -8,7 +8,6 @@ from core.logging.attributes import LOG_TEST_SCOPE
 from core.test_scope import (
     MOCK_LLM_SIDE_EFFECT_NETWORKLE_SUMMARY,
     MOCK_LLM_SIDE_EFFECT_NOTE_MARKDOWN,
-    live_test_model,
     mock_llm_side_effect_enqueue_labels,
     resolve_test_scope,
     side_effect_test_scope,
@@ -63,64 +62,23 @@ def test_mock_llm_side_effect_enqueue_labels_overrides_parent_scope() -> None:
         unbind_log_context(LOG_TEST_SCOPE)
 
 
-def test_live_model_requires_explicit_isolated_scope(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = get_settings()
-    scope = "test_e2e_live" + "a" * 32
-    monkeypatch.setattr(settings, "test_live_routes", {scope: "groq:openai/gpt-oss-120b"})
-    try:
-        bind_log_context(**{LOG_TEST_SCOPE: f"{scope}:memory"})
-        assert live_test_model() is None
-        bind_log_context(**{LOG_TEST_SCOPE: scope})
-        assert live_test_model() == ("groq", "openai/gpt-oss-120b")
-        monkeypatch.setattr(settings, "test_live_routes", {scope: "free"})
-        assert live_test_model() == ("linnex_llm", "free")
-        monkeypatch.setattr(settings, "test_live_routes", {scope: "groq:mock-test"})
-        with pytest.raises(ValueError, match="provider:model"):
-            _ = live_test_model()
-        monkeypatch.setattr(settings, "test_live_routes", {"test_e2e_gw0": "free"})
-        bind_log_context(**{LOG_TEST_SCOPE: "test_e2e_gw0"})
-        with pytest.raises(ValueError, match="dedicated"):
-            _ = live_test_model()
-    finally:
-        unbind_log_context(LOG_TEST_SCOPE)
-
-
-def test_live_vision_rejects_another_provider_or_model(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("route", ["free", "google:vision-test", "groq:chat-test"])
+def test_legacy_live_routes_cannot_override_mock_llm(monkeypatch: pytest.MonkeyPatch, route: str) -> None:
     from core.ai.providers import AICapability
-    from core.ai.runtime import require_llm_model
-
-    scope = "test_e2e_live" + "c" * 32
-    monkeypatch.setattr(get_settings(), "test_live_routes", {scope: "google:vision-test"})
-    try:
-        bind_log_context(**{LOG_TEST_SCOPE: scope + ":summary"})
-        assert require_llm_model(AICapability.LLM_VISION, model="google:vision-test").provider == "mock"
-        bind_log_context(**{LOG_TEST_SCOPE: scope})
-        for model in ("google:other", "openrouter:vision-test", None):
-            with pytest.raises(ValueError, match="isolated test route"):
-                _ = require_llm_model(AICapability.LLM_VISION, model=model)
-    finally:
-        unbind_log_context(LOG_TEST_SCOPE)
-
-
-def test_live_auto_uses_only_dynamic_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.clients.llm.client import LLMClient
+    from core.ai.runtime import LLMRuntime, require_llm_model
+    from core.clients.llm.mock import MockLLM
     from tests.fixtures.llm_runtime import make_test_llm_client_factory
 
-    settings = get_settings()
-    scope = "test_e2e_live" + "b" * 32
-    monkeypatch.setattr(settings, "test_live_routes", {scope: "free"})
-    monkeypatch.setattr(settings.llm.openrouter, "api_key", "test-only")
-    pool = settings.llm.platform_free_pool
-    monkeypatch.setattr(pool, "enabled", True)
-    bind_log_context(**{LOG_TEST_SCOPE: scope})
+    scope = "test_e2e_live" + "a" * 32
+    monkeypatch.setenv("TEST_LIVE_ROUTES", f'{{"{scope}":"{route}"}}')
+    factory = make_test_llm_client_factory()
     try:
-        factory = make_test_llm_client_factory()
-        client = factory.create()
-        assert isinstance(client, LLMClient)
-        assert client.platform_default_free_pool and client.candidate_resolver is not None
-        assert client.static_candidates == ()
-        monkeypatch.setattr(pool, "enabled", False)
-        with pytest.raises(RuntimeError, match="configured platform free pool"):
-            _ = factory.create()
+        for label in (scope, scope + ":summary"):
+            bind_log_context(**{LOG_TEST_SCOPE: label})
+            assert isinstance(factory.create(), MockLLM)
+            assert isinstance(factory.create(provider="groq", model_name="chat-test"), MockLLM)
+            vision = require_llm_model(AICapability.LLM_VISION, model="google:vision-test")
+            assert vision.provider == "mock"
+            assert isinstance(LLMRuntime(factory).vision_client(vision), MockLLM)
     finally:
         unbind_log_context(LOG_TEST_SCOPE)

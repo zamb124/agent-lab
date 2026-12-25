@@ -58,6 +58,7 @@ from tests.ui.scenario_doc import ScenarioRecorder
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.real_taskiq
+@pytest.mark.sandbox_vm
 @pytest.mark.timeout(240)
 async def test_flows_api_first_request(
     scenario: ScenarioRecorder,
@@ -191,6 +192,7 @@ async def test_flows_api_first_request(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.real_taskiq
+@pytest.mark.sandbox_vm
 @pytest.mark.timeout(240)
 async def test_flows_api_sync_async(
     scenario: ScenarioRecorder,

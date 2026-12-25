@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from dataclasses import dataclass
+from uuid import uuid4
 
 from core.capabilities import (
     CapabilityCallRequest,
@@ -33,22 +34,27 @@ def capability_files_read_request(
     page_end: int = -1,
     vision_prompt: str | None = None,
     extra_kwargs: JsonObject | None = None,
-    context_id: str = "ctx",
-    task_id: str = "files_read_e2e_task",
+    context_id: str | None = None,
+    task_id: str | None = None,
     company_id: str = "system",
 ) -> CapabilityCallRequest:
     if not file_ids:
         raise ValueError("file_ids must be non-empty")
+    # Reuse the request within one scenario, never the default document session
+    # or cancellation marker of another worker.
+    attempt = uuid4().hex
+    if context_id is None:
+        context_id = attempt
     claims = CapabilityExecutionTokenClaims(
         company_id=company_id,
         user_id=user_id,
         flow_id="files_read_e2e_flow",
         branch_id="main",
         session_id=f"files_read_e2e_flow:{context_id}",
-        task_id=task_id,
+        task_id=task_id if task_id is not None else f"files_{attempt}",
         context_id=context_id,
         channel="a2a",
-        request_id="files-read-e2e",
+        request_id=attempt,
         exp=execution_token_exp(300),
     )
     kwargs: JsonObject = {
@@ -71,7 +77,7 @@ def capability_files_read_request(
             context_id=claims.context_id,
             channel=claims.channel,
             request_id=claims.request_id,
-            trace_id="files-read-e2e-trace",
+            trace_id=attempt,
         ),
         name="files.read",
         kwargs=kwargs,

@@ -7,6 +7,7 @@ returnImmediately + taskPushNotificationConfig, ACK не-терминальны�
 deadline-sweep с потерянным webhook'ом и dedup resume-результат.
 """
 
+import asyncio
 import hashlib
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
@@ -32,7 +33,7 @@ from core.a2a.submit import a2a_task_outcome, submit_a2a_call
 from core.api.a2a_push import a2a_push_router
 from core.clients.a2a_client import A2AClient
 from core.logging.context import bind_log_context, clear_log_context
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject, parse_json_object, require_json_object
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
 
 
@@ -104,9 +105,19 @@ async def submitted_agent() -> AsyncIterator[JsonObject]:
         yield {"url": base_url, "received": received}
 
 
+@pytest.fixture
+async def pending_parent(unique_id: str) -> AsyncIterator[str]:
+    """Unfinished requests must not become another test's overdue work."""
+    try:
+        yield unique_id
+    finally:
+        _ = await PlatformA2APendingCall.cancel_for_parent("flows", unique_id)
+
+
 async def _register_pending(
     a2a_task_id: str,
     *,
+    parent_task_id: str | None = None,
     token_hint: str = "tok",
     deadline: datetime | None = None,
     dedup_key: str | None = None,
@@ -119,7 +130,8 @@ async def _register_pending(
         user_id="test_user",
         base_url=base_url,
         continuation_task=TASK_A2A_CALL_FINISHED.name,
-        continuation_kwargs={"marker": "k"},
+        continuation_kwargs={},
+        parent_task_id=parent_task_id,
         callback_token_hash=hash_callback_token(token_hint),
         deadline_at=deadline
         or datetime.now(timezone.utc) + timedelta(seconds=60),
@@ -137,17 +149,27 @@ def _push_body(task_id: str, state: str) -> JsonObject:
     }
 
 
-def _fired_count(result: JsonObject) -> int:
-    calls = result["calls"]
-    assert isinstance(calls, dict)
-    fired = calls["fired"]
-    assert isinstance(fired, int)
-    return fired
+async def _sweep_result(task_id: str) -> JsonObject:
+    # A peer may claim our row. Keep its remote endpoint alive until the idle
+    # worker has published this specific result, regardless of who ran the sweep.
+    _task_scope()
+    try:
+        _ = await a2a_pending_sweep_tick()
+    finally:
+        clear_log_context()
+    async with asyncio.timeout(10):
+        while True:
+            row = await PlatformA2APendingCall.pending_by_id(task_id)
+            assert row is not None
+            if row.result_payload is not None:
+                assert row.status == "resolved"
+                return row.result_payload
+            await asyncio.sleep(0.05)
 
 
 class TestSubmitA2ACall:
     async def test_submit_registers_pending_and_sends_push_config(
-        self, submitted_agent: JsonObject, unique_id: str
+        self, submitted_agent: JsonObject, pending_parent: str
     ) -> None:
         """SendMessage уходит с returnImmediately + push config, ряд — pending."""
         base_url = submitted_agent["url"]
@@ -161,18 +183,19 @@ class TestSubmitA2ACall:
             user_id="test_user",
             base_url=base_url,
             content="hello",
-            context_id=f"ctx-{unique_id}",
-            a2a_task_id=f"task-{unique_id}",
+            context_id=f"ctx-{pending_parent}",
+            a2a_task_id=f"task-{pending_parent}",
             continuation=TASK_A2A_CALL_FINISHED,
-            continuation_kwargs={"marker": "v"},
+            continuation_kwargs={},
+            parent_task_id=pending_parent,
             deadline_seconds=300.0,
-            dedup_key=f"dedup-{unique_id}",
+            dedup_key=f"dedup-{pending_parent}",
         )
 
-        assert row.a2a_task_id == f"task-{unique_id}"
+        assert row.a2a_task_id == f"task-{pending_parent}"
         assert row.status == "pending"
         assert row.continuation_task == TASK_A2A_CALL_FINISHED.name
-        assert row.dedup_key == f"dedup-{unique_id}"
+        assert row.dedup_key == f"dedup-{pending_parent}"
 
         assert len(received) == 1
         request = received[0]
@@ -195,7 +218,7 @@ class TestSubmitA2ACall:
         assert isinstance(token, str)
         assert stored.callback_token_hash == hash_callback_token(token)
 
-    async def test_submit_relinks_remote_task_id(self, unique_id: str) -> None:
+    async def test_submit_relinks_remote_task_id(self, pending_parent: str) -> None:
         """Remote вернул другой taskId — pending-ряд перелинкован на него."""
 
         async def handle_rpc(request: web.Request) -> web.Response:
@@ -210,7 +233,7 @@ class TestSubmitA2ACall:
                     "id": data["id"],
                     "result": {
                         "task": {
-                            "id": f"remote-{unique_id}",
+                            "id": f"remote-{pending_parent}",
                             "contextId": message["contextId"],
                             "status": {"state": "TASK_STATE_SUBMITTED"},
                             "artifacts": [],
@@ -229,14 +252,15 @@ class TestSubmitA2ACall:
                 user_id="test_user",
                 base_url=base_url,
                 content="hello",
-                a2a_task_id=f"client-{unique_id}",
+                a2a_task_id=f"client-{pending_parent}",
                 continuation=TASK_A2A_CALL_FINISHED,
                 continuation_kwargs={},
+                parent_task_id=pending_parent,
                 deadline_seconds=300.0,
             )
-        assert row.a2a_task_id == f"remote-{unique_id}"
+        assert row.a2a_task_id == f"remote-{pending_parent}"
         assert (
-            await PlatformA2APendingCall.pending_by_id(f"client-{unique_id}")
+            await PlatformA2APendingCall.pending_by_id(f"client-{pending_parent}")
             is None
         )
 
@@ -247,10 +271,12 @@ class TestSubmitA2ACall:
         remote_id = f"early-{unique_id}"
 
         async def handle_rpc(request: web.Request) -> web.Response:
-            data = await request.json()
-            message = data["params"]["message"]
+            rpc = parse_json_object(await request.read(), "a2a.rpc")
+            params = require_json_object(rpc["params"], "a2a.params")
+            message = require_json_object(params["message"], "a2a.message")
             assert "taskId" not in message
-            config = data["params"]["configuration"]["taskPushNotificationConfig"]
+            configuration = require_json_object(params["configuration"], "a2a.configuration")
+            config = require_json_object(configuration["taskPushNotificationConfig"], "a2a.push")
             response = await push_app.post(
                 "/x/internal/a2a/push",
                 json=_push_body(remote_id, "TASK_STATE_COMPLETED"),
@@ -259,7 +285,7 @@ class TestSubmitA2ACall:
             assert response.status_code == 200
             return web.json_response({
                 "jsonrpc": "2.0",
-                "id": data["id"],
+                "id": rpc["id"],
                 "result": {
                     "task": {
                         "id": remote_id,
@@ -285,8 +311,8 @@ class TestSubmitA2ACall:
 
 
 class TestPushEndpoint:
-    async def test_ambiguous_push_does_not_consume_call(self, push_app: AsyncClient, unique_id: str) -> None:
-        row = await _register_pending(f"ambiguous-{unique_id}")
+    async def test_ambiguous_push_does_not_consume_call(self, push_app: AsyncClient, pending_parent: str) -> None:
+        row = await _register_pending(f"ambiguous-{pending_parent}", parent_task_id=pending_parent)
         body = _push_body(row.a2a_task_id, "TASK_STATE_COMPLETED")
         body["task"] = {"id": row.a2a_task_id, "status": {"state": "TASK_STATE_FAILED"}}
         response = await push_app.post(
@@ -297,11 +323,11 @@ class TestPushEndpoint:
         assert after is not None and after.status == "pending"
 
     async def test_open_state_acks_without_consume(
-        self, push_app: AsyncClient, unique_id: str
+        self, push_app: AsyncClient, pending_parent: str
     ) -> None:
         """submitted/working кадр — чистый 200, ряд остаётся pending."""
         row = await _register_pending(
-            f"push-open-{unique_id}", token_hint="t1"
+            f"push-open-{pending_parent}", token_hint="t1", parent_task_id=pending_parent
         )
         response = await push_app.post(
             "/x/internal/a2a/push",
@@ -350,10 +376,10 @@ class TestPushEndpoint:
         assert second.status_code == 200
 
     async def test_wrong_token_forbidden(
-        self, push_app: AsyncClient, unique_id: str
+        self, push_app: AsyncClient, pending_parent: str
     ) -> None:
         row = await _register_pending(
-            f"push-auth-{unique_id}", token_hint="t4"
+            f"push-auth-{pending_parent}", token_hint="t4", parent_task_id=pending_parent
         )
         response = await push_app.post(
             "/x/internal/a2a/push",
@@ -491,8 +517,11 @@ class TestDedupResume:
         # Забор одноразовый: resolved → consumed, повтор — None.
         again = await PlatformA2APendingCall.take_result("flows", dedup_key)
         assert again is None
+        assert await PlatformA2APendingCall.store_result(row.a2a_task_id, {"status": "failed"}) is None
+        assert await PlatformA2APendingCall.take_result("flows", dedup_key) is None
 
 
+@pytest.mark.real_taskiq
 class TestSweeper:
     async def test_expired_pending_fires_deadline_continuation(
         self, unique_id: str
@@ -503,16 +532,9 @@ class TestSweeper:
             deadline=datetime.now(timezone.utc) - timedelta(seconds=1),
             base_url="http://127.0.0.1:1",
         )
-        _task_scope()
-        try:
-            result = await a2a_pending_sweep_tick()
-        finally:
-            clear_log_context()
-        assert _fired_count(result) >= 1
-        after = await PlatformA2APendingCall.pending_by_id(
-            f"sweep-{unique_id}"
-        )
-        assert after is not None and after.status == "expired"
+        outcome = await _sweep_result(f"sweep-{unique_id}")
+        assert outcome["status"] == "failed"
+        assert outcome["error"] == f"A2A task sweep-{unique_id} exceeded its deadline"
 
     async def test_lost_webhook_sweep_uses_real_terminal(
         self, unique_id: str
@@ -553,32 +575,25 @@ class TestSweeper:
                 deadline=datetime.now(timezone.utc) - timedelta(seconds=1),
                 base_url=base_url,
             )
-            _task_scope()
-            try:
-                result = await a2a_pending_sweep_tick()
-            finally:
-                clear_log_context()
-            assert _fired_count(result) >= 1
-            after = await PlatformA2APendingCall.pending_by_id(
-                f"sweep-term-{unique_id}"
-            )
-            assert after is not None and after.status == "expired"
+            outcome = await _sweep_result(f"sweep-term-{unique_id}")
+            assert outcome["status"] == "completed"
+            assert outcome["response"] == "swept"
 
-    async def test_open_pending_not_swept(self, unique_id: str) -> None:
+    async def test_open_pending_not_swept(self, pending_parent: str) -> None:
         _ = await _register_pending(
-            f"sweep-open-{unique_id}",
+            f"sweep-open-{pending_parent}", parent_task_id=pending_parent,
             deadline=datetime.now(timezone.utc) + timedelta(hours=1),
         )
         _task_scope()
         try:
-            result = await a2a_pending_sweep_tick()
+            _ = await a2a_pending_sweep_tick()
         finally:
             clear_log_context()
         after = await PlatformA2APendingCall.pending_by_id(
-            f"sweep-open-{unique_id}"
+            f"sweep-open-{pending_parent}"
         )
         assert after is not None and after.status == "pending"
-        assert _fired_count(result) >= 0
+        assert after.result_payload is None
 
 
 class TestTaskOutcome:

@@ -23,7 +23,7 @@ from playwright.async_api import Page, ViewportSize, expect
 
 from tests.fixtures.auth import Principal
 from tests.search.builders import ingest_runet_document
-from tests.ui.e2e.platform_menu import open_user_menu, select_language
+from tests.ui.e2e.platform_menu import open_user_menu, select_language, select_settings_section
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -1455,8 +1455,7 @@ async def test_frontend_company_settings(
         ),
         focus=None,
     )
-    ai_tab = settings.locator("button.tab").nth(1)
-    await ai_tab.click()
+    await select_settings_section(settings, "AI-провайдеры")
     await expect(settings.locator(".capability-card").first).to_be_visible(timeout=30000)
     await scenario.step(
         "Посмотрите AI-провайдеров",
@@ -1467,10 +1466,7 @@ async def test_frontend_company_settings(
         details_en="The AI providers tab shows which smart features are on: chat, search, speech recognition. Platform defaults work out of the box — change them only for your own keys and models.",
         focus=settings.locator(".capability-card").first,
     )
-    integrations_tab = (
-        settings.locator("button.tab").filter(has_text=re.compile("интеграц|integrat", re.I)).first
-    )
-    await integrations_tab.click()
+    await select_settings_section(settings, "Интеграции")
     await expect(settings.locator(".integration-card").first).to_be_visible(timeout=30000)
     await scenario.step(
         "Откройте вкладку «Интеграции»",

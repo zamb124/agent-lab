@@ -72,12 +72,9 @@ def ui_e2e_scope_headers() -> dict[str, str]:
 
 
 @contextmanager
-def bind_ui_scope(*, network: bool) -> Generator[str, None, None]:
+def bind_ui_scope() -> Generator[str, None, None]:
     worker_scope = f"test_e2e_{ui_e2e_worker_id()}"
-    if network and (live := os.environ.get("TEST_LIVE_SCOPE")):
-        scope = live
-    else:
-        scope = f"{worker_scope}_{uuid4().hex[:12]}"
+    scope = f"{worker_scope}_{uuid4().hex[:12]}"
     with bind_attempt(scope):
         yield scope
 

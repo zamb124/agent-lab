@@ -1,5 +1,7 @@
 """Контракт локального реранкера (gateway / ``LocalRerankerEngine``) без поднятия HTTP."""
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from apps.inference.catalog import ModelCatalog
@@ -7,12 +9,18 @@ from apps.inference.openai_server_contracts import (
     RerankQueryPassagesRequest,
     placeholder_rerank_scores,
 )
-from apps.inference.reranker.engines import LocalRerankerEngine
 from core.config.models import InferenceInfraConfig
 from core.websocket import WsCommandError
 
+if TYPE_CHECKING:
+    from apps.inference.reranker.engines import LocalRerankerEngine
+
+pytestmark = pytest.mark.inference_cpu
+
 
 def _engine() -> tuple[LocalRerankerEngine, str]:
+    from apps.inference.reranker.engines import LocalRerankerEngine
+
     cfg = InferenceInfraConfig(backend="placeholder", max_passages=2)
     engine = LocalRerankerEngine(cfg, ModelCatalog.from_seed(cfg))
     engine.setup(None)

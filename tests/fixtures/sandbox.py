@@ -36,6 +36,7 @@ def sdk_actor(system_user_id: str, unique_id: str) -> SandboxActor:
 
 @pytest.fixture(scope="session")
 def sandbox_client(di: FlowsDi, sandbox_services: dict[str, str]) -> SandboxClient:
+    _ = sandbox_services
     return di.sandbox_client
 
 
@@ -71,7 +72,7 @@ async def sdk_documentation(
 
 
 def sandbox_capability_url(
-    services: Mapping[str, str], endpoint: Literal["manifest", "testing-echo", "testing-paginated", "testing-flaky"],
+    services: Mapping[str, str], endpoint: Literal["manifest", "testing-echo", "testing-paginated", "testing-flaky", "testing-redirect"],
 ) -> str:
     return f"{services['sandbox']}{SANDBOX_CAPABILITIES_PREFIX}/{endpoint}"
 

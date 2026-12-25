@@ -7,12 +7,16 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 
 import pytest
 from fastapi import FastAPI, Request
 from oxyde import execute_raw
+from pydantic import TypeAdapter
 
+from apps.frontend.di import FrontendDi
+from apps.rag.di import RagDi
 from core.ai.company_settings import (
     METADATA_KEY,
     CompanyAIProviders,
@@ -30,16 +34,27 @@ from core.rag.models import RAGSearchOptions, VectorDocument
 from core.rag.providers.pgvector_provider import PgVectorProvider
 from core.rag.reembed_stale_documents import _run_reembed_round, execute_reembed_tick
 from core.rag_indexing_schema import SearchChannelsDefaults
-from core.types import require_json_object
+from core.types import JsonObject, parse_json_object, require_json_object
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.fixtures.billing import make_test_billing_service
+from tests.fixtures.emulators import EmulatorServer
 
 
-async def _seed_company(frontend_di, *, cid: str, balance: float, owner: bool = True) -> str:
+@pytest.fixture
+async def reembed_namespace(unique_id: str) -> AsyncIterator[str]:
+    """The global queue must not retain our stale or unbillable chunks."""
+    namespace = f"ns_reembed_{unique_id}"
+    try:
+        yield namespace
+    finally:
+        _ = await VectorDocument.delete_by_namespace(namespace)
+
+
+async def _seed_company(frontend_di: FrontendDi, *, cid: str, balance: float, owner: bool = True) -> str:
     uid = f"u_{cid}"
     roles = ["owner" if owner else "admin"]
-    await User.set(User(user_id=uid, name=roles[0], companies={cid: roles}))
-    await Company.set(Company(company_id=cid, name=cid, owner_user_id=uid if owner else None, balance=balance))
+    _ = await User.set(User(user_id=uid, name=roles[0], companies={cid: roles}))
+    _ = await Company.set(Company(company_id=cid, name=cid, owner_user_id=uid if owner else None, balance=balance))
     await BillingResourcePrice.replace_catalog(cid, {"embedding": {"*": 0.125}})
     await set_test_company_member_roles(frontend_di.authz_service, company_id=cid, user_id=uid, roles=roles)
     return uid
@@ -53,12 +68,14 @@ async def _insert_stale_chunk(
     content: str,
 ) -> None:
     now = datetime.now(timezone.utc)
-    _ = await execute_raw(
+    # Read the initial state atomically. Another worker can reembed immediately after commit.
+    inserted = await execute_raw(
         """
         INSERT INTO vector_documents (
             vector_document_id, namespace_id, company_id, document_id, document_name, content,
             chunk_index, total_chunks, metadata, created_at, updated_at
         ) VALUES ($1, $2, $3, $4, $5, $6, 0, 1, '{}'::jsonb, $7, $7)
+        RETURNING embedding_space, embedding IS NOT NULL AS has_embedding
         """,
         [
             chunk_id,
@@ -71,6 +88,9 @@ async def _insert_stale_chunk(
         ],
         using="rag",
     )
+    assert len(inserted) == 1
+    initial = require_json_object(inserted[0], "inserted chunk")
+    assert initial["embedding_space"] is None and initial["has_embedding"] is False
 
 
 async def _chunk_state(chunk_id: str) -> tuple[str | None, bool, bool]:
@@ -128,14 +148,13 @@ async def _run_rounds_until_chunk_embedded(
 
 @pytest.mark.asyncio
 async def test_run_reembed_round_embeds_chunk_for_solvent_company(
-    frontend_di, rag_provider_pgvector, unique_id
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
 ) -> None:
     cid = f"co_reembed_ok_{unique_id}"
     chunk_id = f"reembed_ok_chunk_{unique_id}"
-    ns = f"ns_reembed_ok_{unique_id}"
-    await _seed_company(frontend_di, cid=cid, balance=50.0)
+    _ = await _seed_company(frontend_di, cid=cid, balance=50.0)
     await _insert_stale_chunk(
-        chunk_id=chunk_id, namespace_id=ns, company_id=cid, content="reembed me",
+        chunk_id=chunk_id, namespace_id=reembed_namespace, company_id=cid, content="reembed me",
     )
     target = rag_provider_pgvector.embedding_space
 
@@ -152,14 +171,13 @@ async def test_run_reembed_round_embeds_chunk_for_solvent_company(
 
 @pytest.mark.asyncio
 async def test_run_reembed_round_skips_low_balance_company(
-    frontend_di, rag_provider_pgvector, unique_id
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
 ) -> None:
     cid = f"co_reembed_zero_{unique_id}"
     chunk_id = f"reembed_zero_chunk_{unique_id}"
-    ns = f"ns_reembed_zero_{unique_id}"
-    await _seed_company(frontend_di, cid=cid, balance=0.0)
+    _ = await _seed_company(frontend_di, cid=cid, balance=0.0)
     await _insert_stale_chunk(
-        chunk_id=chunk_id, namespace_id=ns, company_id=cid, content="stays stale",
+        chunk_id=chunk_id, namespace_id=reembed_namespace, company_id=cid, content="stays stale",
     )
     target = rag_provider_pgvector.embedding_space
     _, _ = await _run_reembed_round(
@@ -167,8 +185,8 @@ async def test_run_reembed_round_skips_low_balance_company(
         target_space=target,
         schedule_task_id=f"t_{unique_id}",
         channel="test_worker",
-            billing_service=make_test_billing_service(balance_enforcement_enabled=True),
-        )
+        billing_service=make_test_billing_service(balance_enforcement_enabled=True),
+    )
     model, _, exists = await _chunk_state(chunk_id)
     assert exists is True
     assert model is None
@@ -176,14 +194,13 @@ async def test_run_reembed_round_skips_low_balance_company(
 
 @pytest.mark.asyncio
 async def test_run_reembed_round_skips_company_without_billing_owner(
-    frontend_di, rag_provider_pgvector, unique_id
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
 ) -> None:
     cid = f"co_reembed_no_owner_{unique_id}"
     chunk_id = f"reembed_no_owner_chunk_{unique_id}"
-    ns = f"ns_reembed_no_owner_{unique_id}"
-    await _seed_company(frontend_di, cid=cid, balance=20.0, owner=False)
+    _ = await _seed_company(frontend_di, cid=cid, balance=20.0, owner=False)
     await _insert_stale_chunk(
-        chunk_id=chunk_id, namespace_id=ns, company_id=cid, content="no owner stale",
+        chunk_id=chunk_id, namespace_id=reembed_namespace, company_id=cid, content="no owner stale",
     )
     target = rag_provider_pgvector.embedding_space
     _, _ = await _run_reembed_round(
@@ -191,23 +208,23 @@ async def test_run_reembed_round_skips_company_without_billing_owner(
         target_space=target,
         schedule_task_id=f"t_{unique_id}",
         channel="test_worker",
-            billing_service=make_test_billing_service(balance_enforcement_enabled=True),
-        )
+        billing_service=make_test_billing_service(balance_enforcement_enabled=True),
+    )
     model, _, exists = await _chunk_state(chunk_id)
     assert exists is True
     assert model is None
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("frontend_di")
 async def test_run_reembed_round_skips_chunk_with_missing_company(
-    frontend_di, rag_provider_pgvector, unique_id
+    rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
 ) -> None:
     """Чанк указывает на несуществующую компанию — skip, чанк остаётся stale."""
     cid_missing = f"co_missing_{unique_id}"
     chunk_id = f"missing_co_chunk_{unique_id}"
-    ns = f"ns_missing_co_{unique_id}"
     await _insert_stale_chunk(
-        chunk_id=chunk_id, namespace_id=ns, company_id=cid_missing,
+        chunk_id=chunk_id, namespace_id=reembed_namespace, company_id=cid_missing,
         content="dangling company stale",
     )
     target = rag_provider_pgvector.embedding_space
@@ -216,8 +233,8 @@ async def test_run_reembed_round_skips_chunk_with_missing_company(
         target_space=target,
         schedule_task_id=f"t_{unique_id}",
         channel="test_worker",
-            billing_service=make_test_billing_service(balance_enforcement_enabled=True),
-        )
+        billing_service=make_test_billing_service(balance_enforcement_enabled=True),
+    )
     model, _, exists = await _chunk_state(chunk_id)
     assert exists is True
     assert model is None
@@ -225,19 +242,18 @@ async def test_run_reembed_round_skips_chunk_with_missing_company(
 
 @pytest.mark.asyncio
 async def test_run_reembed_round_one_bad_company_does_not_fail_others(
-    frontend_di, rag_provider_pgvector, unique_id
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
 ) -> None:
     """Группа без owner не валит обработку соседних компаний."""
     cid_bad = f"co_mix_bad_{unique_id}"
     cid_good = f"co_mix_good_{unique_id}"
-    ns = f"ns_mix_{unique_id}"
-    await _seed_company(frontend_di, cid=cid_bad, balance=20.0, owner=False)
-    await _seed_company(frontend_di, cid=cid_good, balance=20.0)
+    _ = await _seed_company(frontend_di, cid=cid_bad, balance=20.0, owner=False)
+    _ = await _seed_company(frontend_di, cid=cid_good, balance=20.0)
     chunk_bad = f"mix_bad_chunk_{unique_id}"
     chunk_good = f"mix_good_chunk_{unique_id}"
-    await _insert_stale_chunk(chunk_id=chunk_bad, namespace_id=ns,
+    await _insert_stale_chunk(chunk_id=chunk_bad, namespace_id=reembed_namespace,
                               company_id=cid_bad, content="bad group")
-    await _insert_stale_chunk(chunk_id=chunk_good, namespace_id=ns,
+    await _insert_stale_chunk(chunk_id=chunk_good, namespace_id=reembed_namespace,
                               company_id=cid_good, content="good group")
     target = rag_provider_pgvector.embedding_space
     await _run_rounds_until_chunk_embedded(
@@ -253,23 +269,25 @@ async def test_run_reembed_round_one_bad_company_does_not_fail_others(
 
 
 @pytest.mark.asyncio
-async def test_execute_reembed_tick_requires_schedule_task_id(frontend_di) -> None:
+@pytest.mark.usefixtures("frontend_di")
+async def test_execute_reembed_tick_requires_schedule_task_id() -> None:
     with pytest.raises(ValueError, match="schedule_task_id"):
-        await execute_reembed_tick(
+        _ = await execute_reembed_tick(
             channel="t", schedule_task_id="  ",
             billing_service=make_test_billing_service(),
         )
     with pytest.raises(ValueError, match="schedule_task_id"):
-        await execute_reembed_tick(
+        _ = await execute_reembed_tick(
             channel="t", schedule_task_id="",
             billing_service=make_test_billing_service(),
         )
 
 
 @pytest.mark.asyncio
-async def test_execute_reembed_tick_requires_channel(frontend_di) -> None:
+@pytest.mark.usefixtures("frontend_di")
+async def test_execute_reembed_tick_requires_channel() -> None:
     with pytest.raises(ValueError, match="channel"):
-        await execute_reembed_tick(
+        _ = await execute_reembed_tick(
             channel="  ", schedule_task_id="t",
             billing_service=make_test_billing_service(),
         )
@@ -277,7 +295,7 @@ async def test_execute_reembed_tick_requires_channel(frontend_di) -> None:
 
 @pytest.mark.asyncio
 async def test_execute_reembed_tick_full_run_embeds_chunk(
-    frontend_di, rag_provider_pgvector, unique_id
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
 ) -> None:
     """End-to-end: execute_reembed_tick через настоящий контейнер и фабрику pgvector."""
     from core.config import get_settings
@@ -289,20 +307,15 @@ async def test_execute_reembed_tick_full_run_embeds_chunk(
 
     cid = f"co_e2e_{unique_id}"
     chunk_id = f"e2e_chunk_{unique_id}"
-    ns = f"ns_e2e_{unique_id}"
-    await _seed_company(frontend_di, cid=cid, balance=50.0)
+    _ = await _seed_company(frontend_di, cid=cid, balance=50.0)
 
     company = await Company.get(cid)
     assert company is not None
     assert company.balance > 0
 
     await _insert_stale_chunk(
-        chunk_id=chunk_id, namespace_id=ns, company_id=cid, content="e2e content",
+        chunk_id=chunk_id, namespace_id=reembed_namespace, company_id=cid, content="e2e content",
     )
-    stale_model, stale_has_emb, stale_exists = await _chunk_state(chunk_id)
-    assert stale_exists is True
-    assert stale_has_emb is False
-    assert stale_model is None
 
     provider_raw = get_rag_provider(RAG_IN_PROCESS_PROVIDER_ID, billing_service=make_test_billing_service())
     assert isinstance(provider_raw, PgVectorProvider)
@@ -331,17 +344,17 @@ async def test_execute_reembed_tick_full_run_embeds_chunk(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("rag_provider_pgvector")
 async def test_orphan_cleanup_tick_removes_orphan_company_chunks(
-    rag_provider_pgvector, unique_id, rag_worker_di
+    unique_id: str, rag_worker_di: RagDi, reembed_namespace: str,
 ) -> None:
     from apps.rag.tasks.maintenance_tasks import rag_cleanup_orphan_company_chunks_tick
 
     chunk_null = f"orphan_null_{unique_id}"
     chunk_empty = f"orphan_empty_{unique_id}"
-    ns = f"ns_orphan_e2e_{unique_id}"
-    await _insert_stale_chunk(chunk_id=chunk_null, namespace_id=ns,
+    await _insert_stale_chunk(chunk_id=chunk_null, namespace_id=reembed_namespace,
                               company_id=None, content="null")
-    await _insert_stale_chunk(chunk_id=chunk_empty, namespace_id=ns,
+    await _insert_stale_chunk(chunk_id=chunk_empty, namespace_id=reembed_namespace,
                               company_id="", content="empty")
 
     # Cleanup глобальный: чужой параллельный batch может удалить наши строки
@@ -364,26 +377,26 @@ async def test_orphan_cleanup_tick_removes_orphan_company_chunks(
 
 
 @pytest.mark.asyncio
-async def test_orphan_cleanup_tick_requires_schedule_task_id(rag_worker_di) -> None:
+async def test_orphan_cleanup_tick_requires_schedule_task_id(rag_worker_di: RagDi) -> None:
     from apps.rag.tasks.maintenance_tasks import rag_cleanup_orphan_company_chunks_tick
 
     with pytest.raises(ValueError, match="schedule_task_id"):
-        await rag_cleanup_orphan_company_chunks_tick(schedule_task_id="  ", di=rag_worker_di)
+        _ = await rag_cleanup_orphan_company_chunks_tick(schedule_task_id="  ", di=rag_worker_di)
     with pytest.raises(ValueError, match="schedule_task_id"):
-        await rag_cleanup_orphan_company_chunks_tick(schedule_task_id="", di=rag_worker_di)
+        _ = await rag_cleanup_orphan_company_chunks_tick(schedule_task_id="", di=rag_worker_di)
 
 
 @pytest.mark.asyncio
 async def test_reembed_keeps_company_model_with_zero_balance_and_restores_context(
-    frontend_di, rag_provider_pgvector, unique_id, emulator_server,
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, emulator_server: EmulatorServer,
 ) -> None:
     supplier = FastAPI()
-    requests = []
+    requests: list[JsonObject] = []
 
     @supplier.post("/embeddings")
-    async def embed(request: Request):
+    async def embed(request: Request) -> JsonObject:
         assert request.headers["authorization"] == "Bearer fixture-only"
-        payload = await request.json()
+        payload = parse_json_object(await request.body())
         assert payload == {"model": "private/batch", "input": ["company document"]}
         requests.append(payload)
         return {"data": [{"index": 0, "embedding": [1.0] + [0.0] * 1023}]}
@@ -394,10 +407,12 @@ async def test_reembed_keeps_company_model_with_zero_balance_and_restores_contex
             assert len(requests) == 1
         finally:
             for prefix in ("private", "managed"):
-                await VectorDocument.delete_by_namespace(f"ns_{prefix}_{unique_id}")
+                _ = await VectorDocument.delete_by_namespace(f"ns_{prefix}_{unique_id}")
 
 
-async def _exercise_company_reembed(frontend_di, rag_provider_pgvector, unique_id, origin: str) -> None:
+async def _exercise_company_reembed(
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, origin: str,
+) -> None:
     initial = get_context()
     billing = make_test_billing_service(balance_enforcement_enabled=True)
     target = rag_provider_pgvector.embedding_space
@@ -408,7 +423,7 @@ async def _exercise_company_reembed(frontend_di, rag_provider_pgvector, unique_i
             company = await Company.get(cid)
             assert company is not None
             override = CompanyEmbeddingOverride(
-                provider="openrouter", model="private/batch", dimension=1024, base_url=origin,
+                provider="aitunnel", model="private/batch", dimension=1024, base_url=origin,
                 api_key_encrypted=encrypt_secret("fixture-only"),
             )
             company.metadata[METADATA_KEY] = CompanyAIProviders(embedding=override).to_metadata_dict()
@@ -416,16 +431,15 @@ async def _exercise_company_reembed(frontend_di, rag_provider_pgvector, unique_i
         await _insert_stale_chunk(
             chunk_id=f"chunk_{cid}", namespace_id=f"ns_{cid}", company_id=cid, content="company document",
         )
-    _ = await asyncio.gather(*(
-        _run_reembed_round(
-            batch_size=10000, target_space=target,
-            schedule_task_id=f"test_{unique_id}_{worker}", channel="test_worker", billing_service=billing,
-        )
-        for worker in range(2)
-    ))
+    async with asyncio.TaskGroup() as jobs:
+        for worker in range(2):
+            _ = jobs.create_task(_run_reembed_round(
+                batch_size=10000, target_space=target,
+                schedule_task_id=f"test_{unique_id}_{worker}", channel="test_worker", billing_service=billing,
+            ))
     assert get_context() is initial
     private_id = f"chunk_{companies[0]}"
-    private_space = EmbeddingSpace(provider="openrouter", model="private/batch", dimension=1024).space_id
+    private_space = EmbeddingSpace(provider="aitunnel", model="private/batch", dimension=1024).space_id
     assert await _chunk_state(private_id) == (private_space, True, True)
     assert await _chunk_state(f"chunk_{companies[1]}") == (None, False, True)
     rows = await VectorDocument.stale_chunks_by_company_rank_asc(
@@ -434,13 +448,13 @@ async def _exercise_company_reembed(frontend_di, rag_provider_pgvector, unique_i
     assert private_id not in {row.vector_document_id for row in rows}
     managed = next(row for row in rows if row.company_id == companies[1])
     with pytest.raises(ValueError, match="company boundaries"):
-        await VectorDocument.stage_embeddings([managed], [[1.0] * 1024], target, company_id=companies[0])
+        _ = await VectorDocument.stage_embeddings([managed], [[1.0] * 1024], target, company_id=companies[0])
     assert await _chunk_state(private_id) == (private_space, True, True)
 
 
 @pytest.mark.asyncio
 async def test_router_switches_same_model_between_managed_and_company_and_restores_vectors(
-    frontend_di, rag_provider_pgvector, unique_id, emulator_server,
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, emulator_server: EmulatorServer,
 ) -> None:
     cid = f"switch_{unique_id}"
     namespace = f"index_{unique_id}"
@@ -454,11 +468,11 @@ async def test_router_switches_same_model_between_managed_and_company_and_restor
     supplier = FastAPI()
 
     @supplier.post("/embeddings")
-    async def embed(request: Request):
+    async def embed(request: Request) -> JsonObject:
         assert request.headers["authorization"] == "Bearer fixture-only"
-        payload = await request.json()
+        payload = parse_json_object(await request.body())
         assert payload["model"] == model
-        texts = payload["input"]
+        texts = TypeAdapter(list[str]).validate_python(payload["input"], strict=True)
         requests.append(texts)
         return {"data": [
             {"index": i, "embedding": ([0.0, 1.0] if "доставка" in text else [1.0, 0.0]) + [0.0] * 1022}
@@ -469,8 +483,8 @@ async def test_router_switches_same_model_between_managed_and_company_and_restor
         current = await Company.get(cid)
         assert current
         current.metadata[METADATA_KEY] = CompanyAIProviders(embedding=profile).to_metadata_dict()
-        await Company.set(current)
-        await _run_reembed_round(
+        _ = await Company.set(current)
+        _ = await _run_reembed_round(
             batch_size=10000, target_space=rag_provider_pgvector.embedding_space,
             schedule_task_id=f"switch_{unique_id}_{len(requests)}", channel="test_worker", billing_service=billing,
         )
@@ -487,14 +501,14 @@ async def test_router_switches_same_model_between_managed_and_company_and_restor
         managed = get_rag_provider(RAG_IN_PROCESS_PROVIDER_ID, billing_service=billing)
         assert isinstance(managed, PgVectorProvider)
         for key, text in (("one", "возврат товара"), ("two", "доставка заказа")):
-            await managed.upload_document_from_text(
+            _ = await managed.upload_document_from_text(
                 namespace, text, metadata={"company_id": cid, "document_id": key},
             )
         original = await vectors()
         assert all(original) and original[0] != original[1]
         with emulator_server.serve(supplier) as origin:
             private = await switch(CompanyEmbeddingOverride(
-                provider="openrouter", model=model, dimension=1024, base_url=origin,
+                provider="aitunnel", model=model, dimension=1024, base_url=origin,
                 api_key_encrypted=encrypt_secret("fixture-only"),
             ))
             assert len(requests) == 1 and sorted(requests[0]) == ["возврат товара", "доставка заказа"]
@@ -512,11 +526,11 @@ async def test_router_switches_same_model_between_managed_and_company_and_restor
                 reset_context(private_token)
             assert len(requests) == 2
             before = await Company.get(cid)
-            await switch(None)
+            _ = await switch(None)
             after = await Company.get(cid)
             assert before and after and before.balance == after.balance
             assert await vectors() == original and len(requests) == 2
             assert await managed.search(namespace, "доставка", filters={"company_id": cid})
     finally:
         reset_context(token)
-        await VectorDocument.delete_by_namespace(namespace)
+        _ = await VectorDocument.delete_by_namespace(namespace)

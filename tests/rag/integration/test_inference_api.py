@@ -1,20 +1,23 @@
 """RAG execution at the admitted boundary. Full HTTP exchange lives in tests/router."""
 
 from time import time
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
-import torch
 from pydantic import SecretStr
-from transformers import Qwen3Config, Qwen3ForCausalLM
 
-from apps.inference.runtime import Runtime
 from apps.inference.scheduler import Overloaded
 from core.ai.inference_contracts import Intent, Method, Permit, Purpose
 from core.ai.retrieval_contracts import OpenAIEmbeddingsResponseBody
 from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
 from core.types import parse_json_object
 from core.websocket import WsCommandError
+
+if TYPE_CHECKING:
+    from apps.inference.runtime import Runtime
+
+pytestmark = pytest.mark.inference_cpu
 
 
 def permit(model: str, method: Method, revision: str = "one", purpose: Purpose = "warmup") -> Permit:
@@ -30,6 +33,8 @@ def permit(model: str, method: Method, revision: str = "one", purpose: Purpose =
 
 @pytest.fixture
 def runtime() -> Runtime:
+    from apps.inference.runtime import Runtime
+
     return Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu", max_passages=2), replica_token=SecretStr(""))
 
 
@@ -75,6 +80,9 @@ def test_rerank_order_and_limits(runtime: Runtime) -> None:
 
 
 def test_qwen_last_position_matches_full_projection() -> None:
+    import torch
+    from transformers import Qwen3Config, Qwen3ForCausalLM
+
     cfg = Qwen3Config(
         vocab_size=96, hidden_size=32, intermediate_size=64, num_hidden_layers=1,
         num_attention_heads=4, num_key_value_heads=2, head_dim=8, pad_token_id=0,
@@ -87,7 +95,6 @@ def test_qwen_last_position_matches_full_projection() -> None:
         last = model(batch, attention_mask=mask, use_cache=False, logits_to_keep=1).logits
     assert last.shape == (2, 1, 96)
     torch.testing.assert_close(last[:, -1], full[:, -1])
-
 
 
 async def test_backlog_batches_only_compatible_embeddings_and_splits_indices(runtime: Runtime, monkeypatch):

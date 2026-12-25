@@ -1,5 +1,7 @@
 const { readSync, writeFileSync } = require("node:fs");
-const linkify = require("linkify-it")();
+const { LinkifyIt } = require("linkify-it");
+
+const linkify = new LinkifyIt();
 
 const markdown = process.argv[2];
 const request = { name: "tools.wiki_parse_markdown", kwargs: { markdown } };

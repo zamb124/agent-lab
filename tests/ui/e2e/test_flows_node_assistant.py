@@ -1,9 +1,8 @@
-"""Browser contract for the assistant in a saved node. Scripted responses and opt-in live inference use the same UI."""
+"""Browser contract for the assistant in a saved node. Each review uses a private MockLLM queue."""
 
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 from playwright.async_api import Page, Request, expect
@@ -11,7 +10,7 @@ from playwright.async_api import Page, Request, expect
 from apps.flows.src.models.enums import NodeType
 from core.types import require_json_object
 from tests.fixtures.llm_runtime import SeedMockLLM
-from tests.flows.fixtures.editor_nodes import editor_scenario
+from tests.flows.fixtures.editor_nodes import editor_scenario, seed_editor
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_api_delete_flow,
@@ -22,7 +21,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_editor,
     flows_open_node_editor,
 )
-from tests.ui.e2e_worker import ui_e2e_test_scope
 from tests.ui.harness import AppUI
 
 
@@ -38,17 +36,13 @@ def _is_lara_message(request: Request) -> bool:
 @pytest.mark.usefixtures("taskiq_worker")
 @pytest.mark.asyncio
 @pytest.mark.timeout(300)
-@pytest.mark.parametrize("live", [False, pytest.param(True, marks=pytest.mark.network)], ids=["scripted", "live"])
 @pytest.mark.parametrize("kind", [node.value for node in NodeType])
 async def test_lara_node_change_requires_review(
     mock_llm_redis: SeedMockLLM,
     flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
-    kind: str, live: bool,
+    kind: str,
 ) -> None:
     page = ui_page_system
-    network_scope = os.environ.get("TEST_LIVE_SCOPE") == ui_e2e_test_scope()
-    if live != network_scope:
-        pytest.skip("Requires a matching test stack and UI worker")
     flow_id = f"review_{unique_id}"
     graphs, patch = editor_scenario(kind, flow_id)
     branch = "code_helper" if kind in {"code", "map"} else "node_helper"
@@ -76,15 +70,7 @@ async def test_lara_node_change_requires_review(
         panel = await flows_open_node_editor(page, node_id)
         before = await saved_node()
         await panel.locator(".panel-ai-btn").click()
-        if not live:
-            await mock_llm_redis([
-                {"type": "tool_call", "tool": "flows_get_node", "args": target},
-                {"type": "tool_call", "tool": "flows_patch_node", "args": {
-                    **target, "mode": "propose", "patch_json": json.dumps(patch),
-                    "pending_action_id": None, "idempotency_key": None,
-                }},
-                {"type": "text", "content": "Проверьте изменение."},
-            ])
+        await seed_editor(mock_llm_redis, flow_id, node_id, patch)
         chat = "flows-node-ai-helper platform-flow-ui"
         async with page.expect_request(_is_lara_message) as event:
             await flows_chat_send_message(page, question, chat_selector=chat)
@@ -97,7 +83,7 @@ async def test_lara_node_change_requires_review(
         assert {key: variables[key] for key in target} == target
         conversation = page.locator(chat)
         apply = await flows_chat_wait_reply(
-            conversation, "Применить изменение", timeout=180_000 if live else 55_000,
+            conversation, "Применить изменение", timeout=55_000,
         )
         assert await saved_node() == before
         await apply.click()

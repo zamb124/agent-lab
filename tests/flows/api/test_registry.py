@@ -253,6 +253,7 @@ async def test_registry_providers_values_linnex_llms_label(client: AsyncClient) 
 @pytest.mark.asyncio
 @pytest.mark.no_test_doubles
 @pytest.mark.no_service_client_patch
+@pytest.mark.catalog_writer
 @pytest.mark.parametrize("capability", ["llm_chat", "image_gen"])
 async def test_grouped_catalog_matches_every_provider(client: AsyncClient, capability: str) -> None:
     root = "/flows/api/v1/registry"

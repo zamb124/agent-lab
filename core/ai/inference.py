@@ -28,19 +28,22 @@ else:
     websockets = lazy_module("websockets")
 
 PREFIX = "/internal/inference/v1"
+ROUTER_READY_DELAYS = tuple(min(1 << attempt, 5) for attempt in range(11))
 
 
 def router_root() -> str:
     return get_settings().server.get_service_url("router").rstrip("/") + PREFIX
 
 
-async def wait_for_router() -> None:
+async def wait_for_router(*, retry_delays: tuple[float, ...] = ROUTER_READY_DELAYS) -> None:
     """Retry only readiness. A failed model request may already have executed."""
     url = get_settings().server.get_service_url("router").rstrip("/") + "/ready"
     last_error: httpx2.TransportError | None = None
     async with get_httpx_client(timeout=3, strategy=ProxyStrategy.DIRECT_ONLY) as client:
         async with asyncio.timeout(60):
-            for attempt in range(12):
+            for delay in (0, *retry_delays):
+                if delay:
+                    await asyncio.sleep(delay)
                 try:
                     response = await client.get(url)
                     if response.status_code == 200:
@@ -50,8 +53,6 @@ async def wait_for_router() -> None:
                     last_error = None
                 except httpx2.TransportError as exc:
                     last_error = exc
-                if attempt < 11:
-                    await asyncio.sleep(min(1 << attempt, 5))
     raise TimeoutError("Router unavailable") from last_error
 
 

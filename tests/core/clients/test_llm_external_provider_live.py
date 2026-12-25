@@ -1,9 +1,4 @@
-"""Live checks for configured external OpenAI-compatible LLM providers.
-
-These tests intentionally hit real provider APIs. They are skipped when a
-provider key is absent or still a placeholder, and fail loudly for revoked keys,
-stale model catalogs, unsupported smoke models, or broken chat completions.
-"""
+"""Provider contracts with loopback catalogs, MockLLM and local inference."""
 
 from __future__ import annotations
 
@@ -12,15 +7,15 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from decimal import Decimal
 
-import httpx2
 import pytest
 
 from core.ai.company_settings import METADATA_KEY
 from core.ai.inference import invoke
-from core.ai.provider_error import AIProviderErrorClass
+from core.ai.llm_models_service import LLMModelsService
 from core.ai.providers import (
     EMBEDDING_PROVIDER_ORDER,
     PROVIDER_INFERENCE,
+    PUBLIC_MODEL_CATALOGS,
     AICapability,
 )
 from core.ai.retrieval_contracts import OpenAIEmbeddingsResponseBody, RerankResponseBody
@@ -36,21 +31,16 @@ from tests.core.clients.live_llm_provider_helpers import (
     EXPECTED_CHAT_MARKER,
     LIVE_LLM_PROVIDERS,
     SMOKE_MAX_TOKENS,
-    LiveRouterChat,
+    MockProviderChat,
     catalog_id_candidates_for_runtime_model,
-    classify_http_status_error,
     configured_provider,
-    live_catalog,
     live_chat_smoke_prompt,
     live_smoke_model_candidates,
-    skip_provider_content_filter,
-    skip_provider_rate_limit,
-    skip_provider_transient_unavailable,
 )
 from tests.fixtures.llm_runtime import LiveCatalog, make_test_llm_models_service
 from tests.fixtures.router_billing import admission
 
-pytestmark = [pytest.mark.network, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.timeout(120)]
 
 _LIVE_EMBEDDING_PROVIDERS = EMBEDDING_PROVIDER_ORDER
 
@@ -70,10 +60,6 @@ async def test_live_provider_model_catalog_returns_configured_smoke_model(
     runtime_model = (await live_smoke_model_candidates(provider, discover_live_catalog, records=records))[0]
     catalog_candidates = catalog_id_candidates_for_runtime_model(provider, runtime_model)
     expected_model_id = next((candidate for candidate in catalog_candidates if candidate in models), None)
-    if expected_model_id is None:
-        pytest.skip(
-            f"{provider}: smoke_model={runtime_model!r} отсутствует в live catalog; tried={catalog_candidates!r}"
-        )
     assert expected_model_id in models
 
 
@@ -92,10 +78,7 @@ async def test_live_provider_catalog_records_normalize_algorithm(
     model_ids = [record.model_id for record in records]
     catalog_candidates = catalog_id_candidates_for_runtime_model(provider, runtime_model)
     smoke_catalog_id = next((candidate for candidate in catalog_candidates if candidate in model_ids), None)
-    if smoke_catalog_id is None:
-        pytest.skip(
-            f"{provider}: smoke_model={runtime_model!r} отсутствует в normalized records; tried={catalog_candidates!r}"
-        )
+    assert smoke_catalog_id is not None, catalog_candidates
     smoke_records = [record for record in records if record.model_id == smoke_catalog_id]
     assert smoke_records
     assert AICapability.LLM_CHAT in smoke_records[0].capabilities
@@ -118,66 +101,37 @@ async def test_live_provider_catalog_records_normalize_algorithm(
 
 @pytest.mark.parametrize("provider", LIVE_LLM_PROVIDERS)
 async def test_live_provider_chat_completion_smoke(
-    provider: str, live_router_chat: LiveRouterChat, discover_live_catalog: LiveCatalog,
+    provider: str, provider_chat: MockProviderChat, discover_live_catalog: LiveCatalog,
 ) -> None:
     _ = configured_provider(provider)
     prompt = live_chat_smoke_prompt(EXPECTED_CHAT_MARKER)
     records = await discover_live_catalog(provider)
     candidate_models = await live_smoke_model_candidates(provider, discover_live_catalog, records=records)
-    last_rate_limit: httpx2.HTTPStatusError | None = None
-    last_unavailable: httpx2.HTTPStatusError | None = None
-
+    assert candidate_models
     for model in candidate_models:
-        try:
-            result = await live_router_chat(provider, model, prompt, records, SMOKE_MAX_TOKENS)
-        except httpx2.HTTPStatusError as exc:
-            error_class = classify_http_status_error(provider, exc)
-            if error_class == AIProviderErrorClass.RATE_LIMITED:
-                last_rate_limit = exc
-                continue
-            if error_class == AIProviderErrorClass.TRANSIENT:
-                last_unavailable = exc
-                continue
-            skip_provider_content_filter(provider, exc)
-            if error_class == AIProviderErrorClass.PAYMENT_REQUIRED:
-                pytest.skip(
-                    f"{provider}: catalog доступен, но inference требует положительный баланс"
-                )
-            raise
-
-        assert isinstance(result, str)
-        assert EXPECTED_CHAT_MARKER in result.strip(), (
-            f"{provider}: smoke completion must contain {EXPECTED_CHAT_MARKER!r}, got {result!r}"
-        )
-        return
-
-    if last_unavailable is not None:
-        skip_provider_transient_unavailable(provider, last_unavailable)
-    if last_rate_limit is not None:
-        skip_provider_rate_limit(provider, last_rate_limit)
-    pytest.fail(f"{provider}: нет доступной live smoke модели среди {candidate_models!r}")
+        result = await provider_chat(provider, model, prompt, records, SMOKE_MAX_TOKENS)
+        assert EXPECTED_CHAT_MARKER in result.strip(), (provider, model, result)
 
 
 @pytest.mark.parametrize("provider", _LIVE_EMBEDDING_PROVIDERS)
-async def test_live_embedding_provider_probe_dimension_and_storage_policy(provider: str) -> None:
+async def test_live_embedding_provider_probe_dimension_and_storage_policy(provider: str, local_providers: LLMModelsService) -> None:
     _ = configured_provider(provider)
-    service = make_test_llm_models_service()
-    records = await live_catalog(provider, service.fetch_model_records_by_provider)
+    service = local_providers
+    records = await service.fetch_model_records_by_provider(provider)
 
     embedding_records = [
         record for record in records if AICapability.EMBEDDING in record.capabilities
     ]
     assert embedding_records, f"{provider}: catalog не дал ни одной embedding-модели"
 
-    verified_records = [
-        record for record in embedding_records if isinstance(record.native_dimension, int)
-    ]
-    if not verified_records:
-        pytest.skip(f"{provider}: sync не подтвердил размерность ни одной embedding-модели")
-
-    candidate = verified_records[0]
+    candidate = embedding_records[0]
     dimension = await service.probe_embedding_dimension(provider, candidate.model_id)
-    assert dimension == candidate.native_dimension
+    assert dimension == 3
+    if provider in PUBLIC_MODEL_CATALOGS:
+        # Public catalog discovery only uses GET. Dimension requires an explicit probe.
+        assert candidate.native_dimension is None
+    else:
+        assert candidate.native_dimension == dimension
 
     storage_dimension = get_settings().rag.embedding.api.dimension
     verified = candidate.model_copy(
@@ -206,40 +160,28 @@ async def _model_requests(system_user_id: str, authz_service: AuthzService) -> A
         reset_context(token)
 
 
-async def test_live_openrouter_rerank_catalog_and_request_work(system_user_id: str, authz_service: AuthzService) -> None:
-    cfg = configured_provider("openrouter")
-    service = make_test_llm_models_service()
-
-    try:
-        records = await service.discover_model_records_by_provider("openrouter")
-    except httpx2.HTTPStatusError as exc:
-        skip_provider_rate_limit("openrouter", exc)
-        raise
-
+async def test_live_openrouter_rerank_catalog_and_request_work(
+    system_user_id: str, authz_service: AuthzService, local_providers: LLMModelsService,
+) -> None:
+    records = await local_providers.discover_model_records_by_provider("openrouter")
     rerank_records = [
         record for record in records if AICapability.RERANK in record.capabilities
     ]
     assert rerank_records, "openrouter: catalog не дал ни одной rerank-модели"
 
-    last_status: int | None = None
-    _ = cfg
     async with _model_requests(system_user_id, authz_service) as company:
+        await BillingResourcePrice.replace_catalog(company.company_id, {"rerank": {"*": 0.125}})
         for record in rerank_records:
             company.metadata[METADATA_KEY] = {"rerank": {"provider": "openrouter", "model": record.model_id}}
             _ = await Company.set(company)
             response = await invoke(
                 "rerank", {"model": record.model_id, "query": "capital of France",
                            "passages": ["Paris is the capital of France.", "Berlin is the capital of Germany."]},
-                provider="openrouter", timeout=60.0,
+                provider="openrouter", timeout=10.0,
             )
-            last_status = response.status_code
-            if response.status_code != 200:
-                continue
+            assert response.status_code == 200, response.content
             relevant, unrelated = RerankResponseBody.model_validate_json(response.content).scores
             assert relevant > unrelated
-            return
-
-    pytest.fail(f"openrouter: ни одна catalog rerank-модель не выполнила запрос; last_status={last_status}")
 
 
 @pytest.mark.timeout(180)

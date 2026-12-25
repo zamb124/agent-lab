@@ -1,6 +1,9 @@
 """Сценарии изменения параметров в редакторе Lara."""
 
-from core.types import require_json_object
+import json
+
+from core.types import JsonObject, require_json_object
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.flows.fixtures.dataflow_graphs import MINIMAL_NODE_CONFIGS
 from tests.ui.e2e.flows_e2e_helpers import flows_llm_with_reflection_payload
 
@@ -49,3 +52,20 @@ def editor_scenario(kind: str, flow_id: str) -> tuple[list[dict[str, object]], d
         step["flow_id"] = child
     graphs.append(body)
     return graphs, changes[kind]
+
+
+async def seed_editor(seed: SeedMockLLM, flow_id: str, node_id: str, patch: object, *, skills: tuple[str, ...] = ()) -> None:
+    target = {"flow_id": flow_id, "node_id": node_id, "branch_id": "base"}
+    queue: list[JsonObject] = [
+        {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": skill}}
+        for skill in skills
+    ]
+    await seed([
+        *queue,
+        {"type": "tool_call", "tool": "flows_get_node", "args": target},
+        {"type": "tool_call", "tool": "flows_patch_node", "args": {
+            **target, "mode": "propose", "patch_json": json.dumps(patch),
+            "pending_action_id": None, "idempotency_key": None,
+        }},
+        {"type": "text", "content": "Проверьте изменение."},
+    ])

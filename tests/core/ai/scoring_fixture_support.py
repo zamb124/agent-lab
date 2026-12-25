@@ -16,7 +16,8 @@ from core.ai.providers import AICapability
 from core.ai.scoring import EDITORIAL_PRIOR_CAP, compute_platform_model_score
 from core.config import get_settings
 from core.config.base import BaseSettings
-from core.types import JsonArray, JsonObject, JsonValue, require_json_object
+from core.config.models import LLMConfig
+from core.types import JsonArray, JsonObject, JsonValue, parse_json_object, require_json_object
 from tests.core.clients.live_llm_provider_helpers import build_scored_free_pool
 
 SCORING_FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "scoring"
@@ -419,6 +420,18 @@ def replay_scored_pool_from_fixtures(
     settings: BaseSettings | None = None,
 ) -> list[ScoredPoolRow]:
     records_by_provider = load_all_catalog_records(providers)
+    if settings is None:
+        # Offline scoring cannot depend on a developer's connected accounts.
+        llm = LLMConfig.model_validate({
+            provider: {"api_key": "catalog-fixture", "smoke_model": "catalog-fixture"}
+            for provider in records_by_provider
+        })
+        limits = parse_json_object(load_pool_ranking_snapshot().settings_hash, "pool_ranking.settings_hash")
+        for key in ("max_candidates_per_provider", "max_candidates_total"):
+            value = limits[key]
+            assert isinstance(value, int) and value > 0
+            setattr(llm.platform_free_pool, key, value)
+        settings = get_settings().model_copy(update={"llm": llm})
     pool_records = build_scored_free_pool(records_by_provider, settings)
     catalog_index = catalog_by_key(records_by_provider)
     return pool_rows_from_records(pool_records, catalog_index, settings=settings)

@@ -7,6 +7,8 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.clients.redis_client import RedisClient, RedisOperationError
+from core.config import is_testing
+from core.test_scope import resolve_test_scope
 from core.utils.time import InstantText, utcnow_iso
 
 
@@ -100,7 +102,12 @@ class ProviderAvailabilityStore:
         clean_scope = scope_id.strip().replace(":", "_")
         if not clean_scope:
             raise ValueError("provider availability scope_id is required")
-        return f"{self._key_prefix}:{clean_scope}:{provider_id}"
+        # A failed provider in one test must not suppress a parallel request.
+        # Resolve at request time because the store belongs to the service lifespan.
+        prefix = self._key_prefix
+        if is_testing() and (attempt := resolve_test_scope()):
+            prefix = f"{prefix}:attempt:{attempt}"
+        return f"{prefix}:{clean_scope}:{provider_id}"
 
     async def _set(
         self,

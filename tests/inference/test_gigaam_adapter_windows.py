@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import io
 import wave
+from typing import Never
 
 import pytest
 
-from apps.inference.stt.engines import (
-    GIGAAM_WINDOW_SECONDS,
-    _GigaAMAdapter,
-)
 from core.config.models import InferenceInfraConfig
+
+pytestmark = pytest.mark.inference_cpu
 
 PCM16_SAMPLE_RATE = 16000
 
@@ -19,6 +18,12 @@ PCM16_SAMPLE_RATE = 16000
 class _RecordingGigaAM:
     def __init__(self) -> None:
         self.paths: list[str] = []
+
+    def eval(self) -> Never:
+        raise AssertionError("Windowing must reuse the prepared model")
+
+    def load_state_dict(self, state_dict: object, strict: bool = True) -> Never:
+        raise AssertionError("Windowing must not load weights")
 
     def to(self, device: str) -> _RecordingGigaAM:
         _ = device
@@ -50,6 +55,8 @@ def _wav_silence(*, seconds: float) -> bytes:
 
 
 def test_gigaam_adapter_short_audio_one_transcribe() -> None:
+    from apps.inference.stt.engines import _GigaAMAdapter
+
     adapter = _GigaAMAdapter(InferenceInfraConfig(), "cpu")
     model = _RecordingGigaAM()
     text = adapter.transcribe(model, _wav_silence(seconds=1.0), None)
@@ -58,6 +65,8 @@ def test_gigaam_adapter_short_audio_one_transcribe() -> None:
 
 
 def test_gigaam_adapter_exactly_25s_one_transcribe() -> None:
+    from apps.inference.stt.engines import _GigaAMAdapter
+
     adapter = _GigaAMAdapter(InferenceInfraConfig(), "cpu")
     model = _RecordingGigaAM()
     text = adapter.transcribe(model, _wav_silence(seconds=25.0), None)
@@ -66,6 +75,8 @@ def test_gigaam_adapter_exactly_25s_one_transcribe() -> None:
 
 
 def test_gigaam_adapter_empty_wav_raises() -> None:
+    from apps.inference.stt.engines import _GigaAMAdapter
+
     adapter = _GigaAMAdapter(InferenceInfraConfig(), "cpu")
     model = _RecordingGigaAM()
     buf = io.BytesIO()
@@ -79,6 +90,8 @@ def test_gigaam_adapter_empty_wav_raises() -> None:
 
 
 def test_gigaam_adapter_over_25s_windows_without_longform() -> None:
+    from apps.inference.stt.engines import GIGAAM_WINDOW_SECONDS, _GigaAMAdapter
+
     adapter = _GigaAMAdapter(InferenceInfraConfig(), "cpu")
     model = _RecordingGigaAM()
     text = adapter.transcribe(model, _wav_silence(seconds=26.0), None)

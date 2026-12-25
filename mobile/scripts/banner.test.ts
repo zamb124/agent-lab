@@ -98,7 +98,8 @@ for (const engine of [chromium, webkit]) {
                     const rect = await close.boundingBox();
                     assert.ok(rect && rect.x + rect.width <= 320 && rect.height >= 44);
                     await close.click();
-                    await page.reload();
+                    await page.reload({ waitUntil: 'domcontentloaded' });
+                    await banner.waitFor({ state: 'attached' });
                 }
                 assert.equal(await banner.isVisible(), false);
                 assert.deepEqual(errors, []);

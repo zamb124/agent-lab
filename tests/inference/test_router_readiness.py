@@ -7,21 +7,26 @@ from fastapi import FastAPI, Response
 from oxyde import atomic
 from pydantic import SecretStr
 
-from apps.inference.model_ops import prepare_placement
-from apps.inference.runtime import Runtime
+from core.ai.inference import ROUTER_READY_DELAYS
 from core.config import get_settings
 from core.config.models import InferenceInfraConfig
 from core.models.inference_model import InferenceModel
 from core.types import JsonObject
 from tests.fixtures.emulators import EmulatorServer
 
+pytestmark = pytest.mark.inference_cpu
+
 
 @pytest.mark.timeout(100)
 async def test_late_router_defers_warmup_and_publishes_once(
     emulator_server: EmulatorServer, unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from apps.inference.model_ops import prepare_placement
+    from apps.inference.runtime import Runtime
+
     app = FastAPI()
     available = False
+    checks = 0
     probes = 0
     row = InferenceModel(
         model_id=uuid4().hex, api_model_id=f"delayed-{unique_id}", hf_model_id="test/pinned",
@@ -31,6 +36,8 @@ async def test_late_router_defers_warmup_and_publishes_once(
 
     @app.get("/ready")
     async def ready() -> Response:
+        nonlocal checks
+        checks += 1
         return Response(status_code=200 if available else 503)
 
     @app.post("/internal/inference/v1/embeddings")
@@ -46,7 +53,8 @@ async def test_late_router_defers_warmup_and_publishes_once(
         try:
             with emulator_server.serve(app) as url:
                 monkeypatch.setattr(get_settings().server, "router_service_url", url)
-                await prepare_placement(runtime, row)
+                await prepare_placement(runtime, row, router_retry_delays=(0,) * len(ROUTER_READY_DELAYS))
+                assert checks == 12
                 deferred = await InferenceModel.require(row.model_id)
                 assert deferred.status == "pending" and deferred.error == "router_unavailable"
                 assert not deferred.routable and probes == 0
@@ -55,6 +63,7 @@ async def test_late_router_defers_warmup_and_publishes_once(
                 claimed = await InferenceModel.claim_next_pending_download_by_created_at_asc()
                 assert claimed and claimed.model_id == row.model_id and claimed.generation != row.generation
                 await prepare_placement(runtime, claimed)
+                assert checks == 13
                 current = await InferenceModel.require(row.model_id)
                 assert current.routable and current.error is None and probes == 1
         finally:
@@ -65,6 +74,9 @@ async def test_late_router_defers_warmup_and_publishes_once(
 async def test_cancelled_or_rejected_warmup_is_not_requeued(
     emulator_server: EmulatorServer, unique_id: str, monkeypatch: pytest.MonkeyPatch, cancel: bool,
 ) -> None:
+    from apps.inference.model_ops import prepare_placement
+    from apps.inference.runtime import Runtime
+
     app = FastAPI()
     row = InferenceModel(
         model_id=uuid4().hex, api_model_id=f"cancel-{unique_id}", hf_model_id="test/pinned",

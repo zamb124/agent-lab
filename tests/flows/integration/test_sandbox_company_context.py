@@ -93,6 +93,7 @@ async def _check_run(
     return task_id
 
 
+@pytest.mark.sandbox_vm(slots=2)
 async def test_same_program_uses_active_company_variable(
     frontend_di: FrontendDi,
     frontend_client_http: AsyncClient,
@@ -159,6 +160,7 @@ async def test_same_program_uses_active_company_variable(
     assert len({*sequential, *concurrent}) == 5
 
 
+@pytest.mark.sandbox_vm(slots=2)
 async def test_personal_binding_is_scoped_to_executor_on_sandbox_runs(
     di: FlowsDi,
     frontend_di: FrontendDi,
@@ -214,6 +216,7 @@ async def test_personal_binding_is_scoped_to_executor_on_sandbox_runs(
     assert len({*initial, peer_task, *after, *continued}) == 7
 
 
+@pytest.mark.sandbox_vm(slots=2)
 async def test_paused_branch_rechecks_personal_binding_on_reply(
     di: FlowsDi,
     frontend_di: FrontendDi,
@@ -294,6 +297,7 @@ async def test_paused_branch_rechecks_personal_binding_on_reply(
     _ = await asyncio.gather(finish(first, left, "absent"), finish(second, right, "updated"))
 
 
+@pytest.mark.sandbox_vm
 async def test_branch_variables_follow_merge_and_replace(
     frontend_di: FrontendDi,
     flows_client_http: AsyncClient,
@@ -329,6 +333,7 @@ async def test_branch_variables_follow_merge_and_replace(
         )
 
 
+@pytest.mark.sandbox_vm
 async def test_flow_employee_keeps_initiator_and_company(
     frontend_di: FrontendDi,
     flows_client_http: AsyncClient,
@@ -372,6 +377,7 @@ async def test_flow_employee_keeps_initiator_and_company(
     assert not await authz.can_view(company, user_id=employee_id)
 
 
+@pytest.mark.sandbox_vm
 async def test_pinned_flow_and_rollback_keep_company_bindings(
     frontend_di: FrontendDi,
     flows_client_http: AsyncClient,
@@ -435,6 +441,7 @@ async def test_pinned_flow_and_rollback_keep_company_bindings(
     _ = await _check_run(flows_client_http, first, flow_id, 3, expected="alpha-v1")
 
 
+@pytest.mark.sandbox_vm(slots=2)
 async def test_paused_flow_checks_current_group_on_resume(
     di: FlowsDi,
     frontend_di: FrontendDi,

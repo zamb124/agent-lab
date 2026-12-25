@@ -35,14 +35,12 @@ from core.clients.llm.platform_pool import (
     candidate_chain_uses_linnex_llms,
 )
 from core.clients.llm.provider_resolution import (
-    _platform_default_pool_is_configured,
     _resolve_llm_call_config,
     _resolved_llm_configs,
 )
 from core.config.models import LLMConfig, ServerConfig
 from core.config.testing import is_testing as _is_testing
 from core.logging import get_logger
-from core.test_scope import live_test_model
 from core.types import JsonObject
 
 logger = get_logger(__name__)
@@ -96,17 +94,6 @@ class LLMClientFactory:
         """
         settings = self
         testing = _is_testing()
-        if testing and (selection := live_test_model()):
-            provider, model_name = selection
-            if provider == LINNEX_LLM_PROVIDER:
-                if not _platform_default_pool_is_configured(settings):
-                    raise RuntimeError("TEST_LIVE_MODEL=free requires a configured platform free pool")
-            connection_id = base_url = folder_id = None
-            fallback_models = None
-            extra_request_body = None
-            logger.info("llm.test_live", provider=provider, model=model_name)
-            testing = False
-
         if model_choice(provider, model_name) == "incomplete":
             raise ValueError("LLM provider and model must be specified together")
         if provider is None and any(value is not None for value in (connection_id, base_url, folder_id)):

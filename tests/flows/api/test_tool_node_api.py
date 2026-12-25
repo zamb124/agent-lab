@@ -7,6 +7,7 @@ API тесты для CodeNode.
 import pytest
 
 
+@pytest.mark.sandbox_vm
 class TestCodeNodeFlowAPI:
     """Тесты создания flow с CodeNode через API."""
 
@@ -71,6 +72,10 @@ class TestCodeNodeFlowAPI:
         )
         data = response.json()
         assert data["flow_id"] == flow_id
+        calc = data["nodes"]["calc"]
+        assert calc["tool_id"] == "calculator"
+        assert 'await tools.call("calculator", **args)' in calc["code"]
+        assert calc["program_id"]
         await client.delete(f"/flows/api/v1/{flow_id}")
 
     @pytest.mark.asyncio
@@ -250,6 +255,7 @@ class TestAgentWithLlmNodeCodeToolsAPI:
         await client.delete(f"/flows/api/v1/{flow_id}")
 
 
+@pytest.mark.sandbox_vm
 class TestUpdateFlowWithCodeNode:
     """Тесты обновления flow с CodeNode."""
 

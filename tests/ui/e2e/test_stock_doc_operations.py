@@ -194,11 +194,12 @@ async def test_moves_journal(
         ),
     )
 
-    segments = page.locator(
-        "stock-moves-page platform-segmented-control button.segment"
-    )
-    await segments.nth(4).click()
-    await expect(row.first).to_be_visible(timeout=30_000)
+    moves = page.locator("stock-moves-page")
+    state = moves.get_by_role("combobox", name="Статус")
+    await state.click()
+    await state.fill("Выполнено")
+    await moves.get_by_role("option", name="Выполнено").click()
+    await expect(row.first.locator(".badge")).to_have_text("Выполнено", timeout=15_000)
     await scenario.step(
         "Отфильтруйте проведённые",
         page,
@@ -402,7 +403,7 @@ async def test_packages_containers(
     )
 
     move_btn = page.locator(
-        "stock-packages-page .main platform-button[variant='secondary']"
+        "stock-packages-page page-header platform-button[variant='secondary']"
     ).first
     await move_btn.locator("button").click()
     dest_combo = page.locator(

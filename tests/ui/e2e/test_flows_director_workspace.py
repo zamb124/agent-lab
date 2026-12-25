@@ -220,6 +220,7 @@ async def test_director_report(
         _ = await page.screenshot(path=tmp_path / "chat.png")
 
 
+@pytest.mark.sandbox_vm
 async def test_empty_canvas(
     flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, tmp_path: Path
 ) -> None:
@@ -247,8 +248,15 @@ async def test_empty_canvas(
     _ = await page.reload(wait_until="domcontentloaded")
     await expect(canvas.locator("g.node")).to_have_count(1, timeout=15_000)
     try:
-        await page.locator('[data-action="create-canvas"]').click()
-        await page.wait_for_url(f"**/flows/{flow_id}/editor", timeout=12_000)
+        create = page.locator('[data-action="create-canvas"] button')
+        await expect(create).to_be_disabled()
+        name = page.locator("platform-field.toolbar-context input")
+        await name.fill(flow_id)
+        await name.blur()
+        await expect(create).to_be_enabled()
+        await create.click()
+        # Creation publishes a code node before routing to the persisted graph.
+        await expect(page).to_have_url(f"{flows_ui.origin}/flows/{flow_id}/editor", timeout=45_000)
         _ = await page.reload(wait_until="domcontentloaded")
         await expect(canvas.locator("g.node")).to_have_count(1, timeout=15_000)
     finally:

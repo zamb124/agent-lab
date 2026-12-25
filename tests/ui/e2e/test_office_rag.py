@@ -114,7 +114,7 @@ async def test_office_catalog_rag_and_semantic_search(
         details_en="Indexing is on — the catalog's documents entered semantic search. Now they are found both by exact query and by phrasing in your own words.",
         focus=rag_badge,
     )
-    semantic_btn = office_e2e_toolbar(ui_page_system).get_by_role("button", name="Семантика")
+    semantic_btn = office_e2e_toolbar(ui_page_system).get_by_role("button", name="Смысл", exact=True)
     await semantic_btn.click()
     await scenario.step(
         "Режим семантического поиска",

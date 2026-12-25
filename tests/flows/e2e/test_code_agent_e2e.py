@@ -8,9 +8,11 @@ from httpx2 import AsyncClient
 
 from core.clients.flow_ui_client import FlowUIClient, FlowUIClientError
 from core.models.identity_models import Company, User
+from core.models.sandbox_month import INCLUDED_MS, SandboxMonth
 from core.sandbox.guest.providers import parse_sandbox_toml
 from core.types import JsonObject
 from core.ui_document.protocol import STATE_ARTIFACT_ID
+from core.utils.time import utcnow
 from core.utils.tokens import get_token_service
 from scripts.testing.ports import local_ports
 from tests.fixtures.ai_provider_defaults import make_test_company
@@ -639,6 +641,12 @@ async def test_code_agent_publication_billing_blocked(
         user_id=user_id,
         roles=["owner", "admin"],
     )
+    # Нулевой баланс блокирует публикацию только после исчерпания включённого времени.
+    _ = await SandboxMonth.set(SandboxMonth(
+        sandbox_month_id=SandboxMonth.key(company_id, utcnow()),
+        elapsed_us=INCLUDED_MS * 1000,
+    ))
+    assert (await SandboxMonth.allowance(company_id)).remaining_ms == 0
     token = get_token_service().create_token(user_id, company_id=company_id)
     headers = code_agent_headers({"Authorization": f"Bearer {token}"})
     flow_id = f"ca_bill_{unique_id}"
@@ -667,20 +675,27 @@ async def test_code_agent_publication_billing_blocked(
     _ = await ensure_code_agent_catalog(
         flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
-    await upload_code_agent_file(
-        flows_client_http,
-        headers,
-        flow_id=flow_id,
-        node_id=node_id,
-        original_name="main.py",
-        content=example_main_py_bytes(),
-    )
+    # Упаковка готового Python-файла не выполняет код. Биллинг проверяет время сборки.
+    files = {
+        "sandbox.toml": (
+            b'[build]\nsteps = [["python3", "build.py"]]\noutputs = ["main.py"]\n'
+            b'[invoke]\nkind = "cli"\nargv = ["python3", "main.py"]\n'
+        ),
+        "build.py": b'from shutil import copyfile\ncopyfile("source.py", "main.py")\n',
+        "source.py": example_main_py_bytes(),
+    }
+    for filename, content in files.items():
+        _ = await upload_code_agent_file(
+            flows_client_http, headers, flow_id=flow_id, node_id=node_id,
+            original_name=filename, content=content,
+        )
     response = await flows_client_http.post(
         f"/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent/rebuild",
         headers=headers, params={"branch_id": "default"},
         json={"language": "python", "invoke_kind": "cli", "invoke_argv": invoke_argv},
     )
     assert response.status_code == 403, response.text
+    assert response.json()["error_code"] == "billing_balance_blocked"
 
 
 @pytest.mark.asyncio

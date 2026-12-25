@@ -1,4 +1,4 @@
-"""Publish a real Router catalog once per test database, including live Crawl."""
+"""Share a loopback Router catalog once per test database."""
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -7,11 +7,15 @@ from typing import Protocol
 import pytest
 from pydantic import TypeAdapter
 
-from apps.flows.di import FlowsDi
 from core.ai.adapters.catalog_base import AIProviderAdapterError
+from core.ai.llm_models_service import LLMModelsService
 from core.ai.models import AIModelRecord
+from core.config import BaseSettings
 from tests.fixtures.llm_runtime import LiveCatalog
-from tests.fixtures.service_processes import ServiceProcesses
+from tests.fixtures.provider_emulator import local_providers as local_providers
+from tests.fixtures.router_gateway import catalog_router as catalog_router
+from tests.fixtures.router_gateway import control as control
+from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
 type SyncCatalog = Callable[[], Awaitable[dict[str, int]]]
@@ -38,16 +42,15 @@ class CatalogReader(Protocol):
 
 
 @pytest.fixture
-def discover_live_catalog(shared_setup: SharedSetup) -> CatalogReader:
-    """One real discovery per provider, independent records and failure policy per reader."""
+def discover_live_catalog(shared_setup: SharedSetup, local_providers: LLMModelsService) -> CatalogReader:
+    """One local discovery per provider, independent records and failure policy per reader."""
     from tests.core.clients.live_llm_provider_helpers import (
         configured_provider,
         skip_catalog_http_error,
     )
-    from tests.fixtures.llm_runtime import make_test_llm_models_service
 
     async def fetch(provider: str) -> list[AIModelRecord]:
-        return await make_test_llm_models_service().discover_model_records_by_provider(provider)
+        return await local_providers.discover_model_records_by_provider(provider)
 
     async def discover(
         provider: str, *, setup: SharedSetup = shared_setup, load: LiveCatalog = fetch, required: bool = False,
@@ -68,7 +71,7 @@ def discover_live_catalog(shared_setup: SharedSetup) -> CatalogReader:
         outcome = _CATALOG.validate_json(snapshot, strict=True)
         if isinstance(outcome, _CatalogHTTPFailure):
             error = AIProviderAdapterError(f"{provider} catalog: HTTP {outcome.status}", status_code=outcome.status)
-            if not required:
+            if load is not fetch and not required:
                 skip_catalog_http_error(provider, error)
             raise error
         return outcome
@@ -77,11 +80,15 @@ def discover_live_catalog(shared_setup: SharedSetup) -> CatalogReader:
 
 
 @pytest.fixture
-def synced_live_catalog(shared_setup: SharedSetup, service_processes: ServiceProcesses) -> SyncCatalog:
-    """Only the elected publisher opens Flows. A disabled crawl never contacts providers."""
+def synced_live_catalog(
+    shared_setup: SharedSetup, local_providers: LLMModelsService, catalog_router: BaseSettings,
+) -> SyncCatalog:
+    """Only the elected publisher writes the local catalog."""
+    # Limit writes to these upsert-only catalogs. Authoritative sync could remove another test's rows.
+    catalog_router.proxy.router.providers = {"openai": "direct", "bothub": "direct", "openrouter": "direct"}
+
     async def publish() -> str:
-        di = await service_processes.di(FlowsDi)
-        counts = await di.llm_models_service.sync_all_providers()
+        counts = await local_providers.sync_all_providers()
         assert isinstance(counts, dict)
         assert sum(counts.values()) > 0, "No model catalog available through Router"
         return _COUNTS.dump_json(counts).decode()

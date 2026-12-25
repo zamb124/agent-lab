@@ -57,7 +57,6 @@ from core.clients.voice_resolver import (
 )
 from core.config.testing import is_testing
 from core.files.media.chunked_stt import transcribe_audio_with_chunking
-from core.test_scope import live_test_model
 from core.types import JsonObject
 
 
@@ -99,11 +98,7 @@ def require_llm_model(
         raise ValueError(f"{capability.value} is not an LLM capability")
     selection = AISelection.from_fields(provider, model)
     if capability == AICapability.LLM_VISION and is_testing():
-        live = live_test_model()
-        if live is None:
-            return _testing_vision_ai_model()
-        if selection is None or (selection.provider, selection.model) != live:
-            raise ValueError("Vision model differs from the isolated test route")
+        return _testing_vision_ai_model()
     resolved = resolve_ai_model(
         capability, selection=selection, include_platform_default=selection is None,
     )
@@ -209,7 +204,7 @@ class LLMRuntime:
             raise ValueError(f"capability {resolved.capability.value!r} is not executable as vision")
         if resolved.model is None or not resolved.model.strip():
             raise ValueError('vision LLM model is empty')
-        if is_testing() and live_test_model() is None:
+        if is_testing():
             return get_or_create_global_mock_llm(resolved.model)
         return self.client_from_ai_model(
             resolved,

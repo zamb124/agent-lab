@@ -82,10 +82,12 @@ from apps.flows.src.services.flows_loader import (
     read_bundle_flow_config,
 )
 from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.ai.runtime import resolve_voice_tts_ws_voice
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.types import AuthzRelation
+from core.capabilities import match_capability_language
 from core.clients.flows_models import (
     AssistantRevisionRequest,
     AssistantRevisionResult,
@@ -584,6 +586,13 @@ def _flow_config_to_inline_tool(flow_cfg: FlowConfig) -> JsonObject:
     return flow_ref.model_dump(mode="json", exclude_none=True)
 
 
+def listed_sandbox_tool(di: Di, tool_id: str) -> SandboxTool | None:
+    registry = di.tool_registry
+    registry.register_builtin_tools()
+    tool = registry.get(tool_id)
+    return tool if isinstance(tool, SandboxTool) and tool.listed_in_platform_tool_docs else None
+
+
 async def inline_tools_in_nodes(
     nodes: dict[str, JsonObject], di: Di
 ) -> dict[str, JsonObject]:
@@ -600,8 +609,18 @@ async def inline_tools_in_nodes(
             if not isinstance(tool_id, str):
                 raise_invalid(ValueError(f"nodes.{node_id}.tool_id must be a string"))
             tool_ref = await ToolReference.get(ToolReference.row_id_for_active_company(tool_id))
-            if tool_ref is not None and tool_ref.code:
-                node_config["code"] = tool_ref.code
+            if tool_ref is not None:
+                source = tool_ref.code
+                if not source and listed_sandbox_tool(di, tool_id) is not None:
+                    # Builtins store metadata only. Publish the same SDK source as the editor.
+                    language = node_config.get("language", "python")
+                    known = match_capability_language(language) if isinstance(language, str) else None
+                    if known is None:
+                        raise_invalid(ValueError(f"Unsupported language: {language}"))
+                    [source] = await di.sandbox_client.tool_sources(known, [tool_id])
+                if not source:
+                    continue
+                node_config["code"] = source
                 if tool_ref.parameters_schema:
                     node_config["parameters_schema"] = tool_ref.parameters_schema
                 if tool_ref.description and "description" not in node_config:

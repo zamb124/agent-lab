@@ -9,8 +9,12 @@
 """
 
 
+from collections.abc import Callable
+from textwrap import indent
+
 import pytest
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models import Edge, FlowConfig
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.mcp import MCPServerConfig
@@ -21,8 +25,9 @@ from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
 from core.a2a import mapping_from_struct
 from core.context import require_context
 from core.types import JsonObject, require_json_object
+from tests.fixtures.datasources import CustomerDatasource
 from tests.flows.durable_runtime_harness import run_flow, run_node
-from tests.flows.fixtures.code_flow import code_branch
+from tests.flows.fixtures.code_flow import code_branch, parallel_variables, parallel_window
 from tests.flows.fixtures.nodes import runtime_node
 from tests.flows.fixtures.state import workflow_state
 
@@ -757,41 +762,34 @@ class TestParallelToolExecution:
 
     @pytest.mark.asyncio
     @pytest.mark.sandbox_vm(exclusive=True)
-    async def test_parallel_execution_is_actually_parallel(self, mock_llm_with_queue, di):
-        """
-        Проверяем что tools РЕАЛЬНО выполняются параллельно.
-        Sleep в remote sandbox runner: пересечение окон started_at/finished_at — главный критерий.
-
-        Sleep 1.5s — parallel-safe контракт: под общим стеком (-n10) старт окна
-        сдвигается на jitter планирования (холодный спавн sandbox worker-а, ожидание
-        свободного worker-а); окно должно быть заметно длиннее этого jitter-а,
-        иначе тест меряет нагрузку стека, а не параллельность диспатча.
-        """
-        tool_ids = [f"sleep_tool_{index}" for index in range(3)]
+    async def test_parallel_execution_is_actually_parallel(
+        self, mock_llm_with_queue: Callable[[list[JsonObject]], object], di: FlowsDi,
+        customer_datasource: CustomerDatasource,
+    ) -> None:
+        """Все три инструмента должны начать исполнение до завершения любого из них."""
+        tool_ids = [f"parallel_tool_{index}" for index in range(3)]
         tools = [
             {
                 "tool_id": tool_id,
-                "description": f"Sleep tool {index}",
+                "description": f"Parallel tool {index}",
                 "parameters_schema": EMPTY_PARAMETERS_SCHEMA,
                 "code": f"""
-import asyncio
-import time
 async def run(args, state):
-    started_at = time.time()
-    await asyncio.sleep(1.5)
-    finished_at = time.time()
+{indent(parallel_window(index), "    ")}
     state['tool_{index}_done'] = True
     return {{'idx': {index}, 'done': True, 'started_at': started_at, 'finished_at': finished_at}}
 """,
             }
             for index, tool_id in enumerate(tool_ids)
         ]
-        mock_llm_with_queue([
+        _ = mock_llm_with_queue([
             {"type": "tool_calls", "calls": [{"tool": tool_id, "args": {}} for tool_id in tool_ids]},
             {"type": "text", "content": "Done"},
         ])
         llm_node = runtime_node(di, LlmNode, "timing_test", {"prompt": "Run.", "tools": tools})
-        state = workflow_state(content="test", user_id=require_context().user.user_id)
+        state = workflow_state(
+            content="test", user_id=require_context().user.user_id, variables=parallel_variables(customer_datasource),
+        )
         result = await run_node(di=di, node=llm_node, state=state)
 
         def execution_window(tool_name: str) -> tuple[float, float]:

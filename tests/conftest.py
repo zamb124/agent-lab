@@ -41,6 +41,7 @@ configure_test_process()
 pytest_plugins = [
     "tests.hang_guard",
     "tests.fixtures.shared_setup",
+    "tests.fixtures.auth",
     "tests.fixtures.flow_catalog",
     "tests.scheduling",
     "tests.fixtures.services",
@@ -51,7 +52,6 @@ pytest_plugins = [
     "tests.fixtures.crawl_page",
     "tests.fixtures.live_catalog",
     "tests.fixtures.router_billing",
-    "tests.fixtures.auth",
     "tests.fixtures.networkle_test_setup",
     "tests.fixtures.clients",
     "tests.frontend.api.tinkoff_live",
@@ -173,10 +173,6 @@ async def setup_database_before_tests(shared_setup: "SharedSetup", openfga_setti
 
 
 def pytest_addoption(parser):
-    parser.addoption(
-        "--crawl-live-llm", action="store_true",
-        help="Проверить обогащение Crawl через реальный пул Linnex LLM.",
-    )
     parser.addoption(
         "--worktracker-http-load", action="store_true",
         help="Запустить полный профиль личного списка с 100 000 задач на тестовом стенде.",
@@ -406,7 +402,7 @@ def unique_id() -> str:
 
 
 @pytest.fixture(autouse=True)
-def platform_test_scope(request: pytest.FixtureRequest) -> Generator[str, None, None]:
+def platform_test_scope() -> Generator[str, None, None]:
     """
     Уникальный test scope на каждый тест — адресная маршрутизация MockLLM.
 
@@ -418,12 +414,7 @@ def platform_test_scope(request: pytest.FixtureRequest) -> Generator[str, None, 
     """
     from tests.fixtures.scope import bind_attempt
 
-    if request.node.get_closest_marker("live_file_worker"):
-        scope = os.environ["TEST_FILES_SCOPE"]
-    elif "live_crawl_llm" in request.fixturenames and request.config.getoption("--crawl-live-llm"):
-        scope = os.environ["TEST_LIVE_SCOPE"]
-    else:
-        scope = f"test_{uuid.uuid4().hex[:12]}"
+    scope = f"test_{uuid.uuid4().hex[:12]}"
     with bind_attempt(scope):
         yield scope
 

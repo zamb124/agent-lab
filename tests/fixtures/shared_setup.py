@@ -50,7 +50,6 @@ class SharedFixture(StrEnum):
     networkle_companies_initialized = "networkle-companies"
     search_worker_prerequisites = "runet"
     synced_live_catalog = "synced-live-catalog"
-    live_crawl_llm = "crawl-free-models"
     storefront_loopback = "storefront-loopback"
     zoned_shop = "zoned-shop"
 

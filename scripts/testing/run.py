@@ -11,6 +11,7 @@ import subprocess
 import sys
 from collections.abc import AsyncGenerator
 from contextlib import ExitStack, asynccontextmanager, suppress
+from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -22,8 +23,9 @@ from core.config.loader import get_config_paths
 from core.python_runtime import require_free_threading
 from scripts.build.desktop_sidecar import DESKTOP, macos_deployment_target
 from scripts.dev.process_env import child_environment
-from scripts.gates.registry import GATES, Gate
+from scripts.gates.registry import GATES
 from scripts.testing.corpus import CORPUS_SNAPSHOT
+from scripts.testing.docker_engine import require_docker, stack_failure
 from scripts.testing.file_acceptance import ROOT, tree_digest, verify_report
 from scripts.testing.inventory import (
     PytestCounts,
@@ -40,14 +42,14 @@ from scripts.testing.inventory import (
     verify_stress,
     verify_web,
 )
-from scripts.testing.paths import CALL_TIMES, write_json
+from scripts.testing.memory_guard import BackgroundSlots, MemoryGuard, sample_memory
+from scripts.testing.paths import CALL_TIMES, UI_WORKERS, write_json
 from scripts.testing.ports import local_ports
 from scripts.testing.profiles import (
     STRESS_PROFILES,
     device_cases,
     intersects,
     native_capacity,
-    needs_live_catalog,
     needs_live_speech,
     selection,
     stress_environment,
@@ -76,9 +78,13 @@ from scripts.testing.stack import (
 )
 from scripts.testing.stack_lock import STACK_LOCK_FD, StackBusy, resource_lease
 from scripts.testing.terminal import Terminal
+from tests.fixtures.test_database_env import clear_external_llm_env
 from tests.timing.measure import append_jsonl
 
 FUNCTIONAL_BUDGET_SECONDS = 300
+# Even --reruns=0 buffers setup reports until teardown. xdist needs the
+# successful setup event immediately to release readers of a shared fixture.
+PYTEST_SINGLE_ATTEMPT = ("-p", "no:rerunfailures")
 _PYTHON = (sys.executable, "-m")
 _MAKE = ("make", "--no-print-directory")
 _STACK = (*_PYTHON, "scripts.testing.stack")
@@ -124,9 +130,21 @@ class Run:
         self.web = only in ("", "ui", "web", "kit")
         self.coverage = not only
         self.profile = os.environ.get("PROFILE") == "1"
-        self.workers = resolve_pytest_workers(
-            coverage=self.coverage, ui=self.web or intersects(self.paths, "tests/ui"),
-        )
+        # Browser work and concurrent builds keep the UI budget. Mixed suites
+        # can use the remaining CPU and memory for independent backend tests.
+        self.build_workers = resolve_pytest_workers(ui=self.web or intersects(self.paths, "tests/ui"))
+        ui_only = all(path == "tests/ui" or path.startswith("tests/ui/") for path in self.paths)
+        self.workers = self.build_workers if ui_only else resolve_pytest_workers()
+        memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        if self.coverage and os.environ.get("WORKERS", "").strip() in ("", "auto"):
+            # Each full worker imports the whole inventory and retains coverage,
+            # browser and service fixtures. Size the pool before collection.
+            self.workers = min(self.workers, max(3, memory // (9 << 30)))
+        # Linters and repository scans compete for the same cores as cold imports.
+        # Share one budget across both producers, including gates launched by web_checks.
+        audit_workers = self.build_workers if only else max(1, self.build_workers // 2)
+        self.audit_slots = asyncio.Semaphore(min(4, audit_workers))
+        self.background = BackgroundSlots()
         self.needs_sdk = intersects(self.paths, "tests/sdk/codex_mcp_pilot.py")
         self.needs_desktop = intersects(self.paths, "tests/ui/desktop") or intersects(
             self.paths, "tests/sdk/desktop_mcp_pilot.py"
@@ -139,10 +157,10 @@ class Run:
         self.cov = ROOT / "reports" / "coverage" / self.id
         self.codes: dict[str, int] = {}
         self.stack_ready = asyncio.Event()
+        self.devices_ready = asyncio.Event()
         self.stack_owners: list[int] = []
         self.interrupted_by: str | None = None
         self.taskiq = TaskiqTrace()
-        memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
         self.native_jobs = native_capacity(cpus=os.process_cpu_count() or 1, memory=memory)
         self.native_slots = asyncio.Semaphore(self.native_jobs)
         self.native_owners: set[str] = set()
@@ -160,7 +178,7 @@ class Run:
             **child_environment(),
             "WORKERS": str(self.workers),
             "PLATFORM_TEST_PROFILE_RUNTIME": str(int(self.profile)),
-            "CARGO_BUILD_JOBS": str(max(1, self.workers // 2)),
+            "CARGO_BUILD_JOBS": str(max(1, self.build_workers // 2)),
             "PYTHONUNBUFFERED": "1",
             "TEST_RUN_DIR": str(self.root),
             CORPUS_SNAPSHOT: str(self.root / "example-docs.json"),
@@ -170,13 +188,12 @@ class Run:
             "COVERAGE_FILE": str(self.cov / ".coverage"),
         }
 
+        clear_external_llm_env(self.env)
         for key in (
             CALL_TIMES,
+            UI_WORKERS,
             "PYTEST_ADDOPTS",
             "TEST_STRESS_TOKEN",
-            "TEST_LIVE_SCOPE",
-            "TEST_FILES_SCOPE",
-            "TEST_LIVE_ROUTES",
             "INFERENCE__INFRA__ENABLED_WORKERS",
             STACK_LOCK_FD,
             RESOURCE_DIR,
@@ -188,34 +205,14 @@ class Run:
             # Only the isolated sandbox profile is valid for the managed device suite.
             self.env["PUSH_PROFILE"] = "test"
             _ = self.env.pop("PUSH_TEST_FCM_FILE", None)
-            if not self.env.get("TEST_LIVE_MODEL"):
-                self.env["TEST_LIVE_MODEL"] = "free"
         if only in ("", "k6"):
             _ = self.env.pop("TEST_STACK_ONLY", None)
             _ = self.env.pop("UI_E2E_WORKER", None)
             for key in list(self.env):
                 if key.startswith(("LINNEX_SIM_", "K6_", "STRESS_")):
                     del self.env[key]
-        if only == "crawl":
-            self.env["TEST_LIVE_MODEL"] = "free"
-        if self.env.get("TEST_LIVE_MODEL") and (only == "crawl" or intersects(self.paths, "tests/ui/e2e")):
-            self.env["TEST_LIVE_SCOPE"] = f"test_e2e_live{self.id}"
-        routes: dict[str, str] = {}
-        if scope := self.env.get("TEST_LIVE_SCOPE"):
-            routes[scope] = self.env["TEST_LIVE_MODEL"]
-        if any(intersects(self.paths, path) for path in (
-            "tests/core/files/test_recognized_pages.py::test_archive_scan_memory_proof_reopens_and_revokes[live]",
-            "tests/core/files/live/test_file_reader_vision_live.py::test_live_replaced_scan_invalidates_cursor_and_search",
-        )):
-            from scripts.testing.profiles import file_vision_route
-
-            self.env["TEST_FILES_SCOPE"] = f"test_e2e_live{uuid4().hex}"
-            routes[self.env["TEST_FILES_SCOPE"]] = file_vision_route()
-        if routes:
-            self.env["TEST_LIVE_ROUTES"] = json.dumps(routes)
         if needs_live_speech(self.paths):
             self.env.update(
-                INFERENCE__INFRA__ENABLED_WORKERS="[]",  # All registered engines, including speech.
                 VOICE__STT__INFERENCE__ENABLED="true",
                 VOICE__TTS__INFERENCE__ENABLED="true",
             )
@@ -259,7 +256,10 @@ class Run:
         if self.native_waiting:
             owners = ", ".join(sorted(self.native_owners))
             waiting = ", ".join(f"{job} {now - start:.0f}с" for job, start in self.native_waiting.items())
-            parts.append(f"слот занят {owners} · ждут {waiting}")
+            reason = f"слот занят {owners}" if owners else "очередь фоновых проверок"
+            if not owners and self.background.devices_deferred:
+                reason = "устройства ждут свободной памяти или завершения pytest"
+            parts.append(f"{reason} · ждут {waiting}")
         flows, idle_ms = self.taskiq.flows
         if flows is not None and (not flows.idle or self.taskiq.phase.startswith("k6-")):
             lag = flows.lag if flows.lag is not None else "?"
@@ -280,6 +280,9 @@ class Run:
             # Capture before cleanup removes the temporary per-stage receipts.
             with suppress(OSError, ValueError):
                 status += f" · {progress.read()}"
+            with suppress(OSError):
+                if reason := stack_failure(self.root / "stack.log"):
+                    status += f" · {reason}"
         self.status[name] = status
         now = monotonic()
         if status == "RUNNING":
@@ -459,14 +462,12 @@ class Run:
         else:
             self.result(f"{name}-evidence", "OK", checked=count)
 
+    async def audit(self, name: str, *command: str) -> None:
+        async with self.audit_slots, self.background.slot():
+            _ = await self.step(name, *command)
+
     async def gates(self) -> None:
         # Unittest discovery of MobileDiscoveryTest is already part of the full pytest inventory.
-        limit = asyncio.Semaphore(min(4, self.workers))
-
-        async def check(gate: Gate) -> None:
-            async with limit:
-                _ = await self.step(f"gate-{gate.name}", *gate.command)
-
         async with asyncio.TaskGroup() as tasks:
             for gate in GATES:
                 if self.only == "static" and not gate.suites.intersection(("lint", "static")):
@@ -476,7 +477,7 @@ class Run:
                 if not self.only and gate.name == "repo.mobile_stores":
                     continue
                 self.gate_names.add(f"gate-{gate.name}")
-                _ = tasks.create_task(check(gate))
+                _ = tasks.create_task(self.audit(f"gate-{gate.name}", *gate.command))
         count = len(self.gate_names)
         failed = sum(self.status[name] != "OK" for name in self.gate_names)
         print(f"Гейты {fraction(count, count)} · ошибок {failed}", flush=True)
@@ -508,19 +509,19 @@ class Run:
         )
         async with asyncio.TaskGroup() as jobs:
             _ = jobs.create_task(self.node_tests())
-            _ = jobs.create_task(self.step("ui-typecheck", *_JS, "npm", "run", "typecheck:ui"))
+            _ = jobs.create_task(self.audit("ui-typecheck", *_JS, "npm", "run", "typecheck:ui"))
             # Touch already fills the shared page budget across Chromium and WebKit.
             # Keep their render loops responsive during cold module loading.
             await self.web_tests("touch", "test:core-touch")
             if self.only == "web":
                 _ = jobs.create_task(self.standalone_ui_build())
             _ = jobs.create_task(self.web_tests("browser", "test:core-browser"))
-            _ = jobs.create_task(self.web_tests("unit", "test:core-unit", *args, "--maxWorkers", str(self.workers)))
+            _ = jobs.create_task(self.web_tests("unit", "test:core-unit", *args, "--maxWorkers", str(self.build_workers)))
             _ = jobs.create_task(self.gates())
 
     async def sdk(self) -> None:
         if await self.step("sdk-build", *_PYTHON, "tests.sdk.typescript"):
-            _ = await self.step("sdk-test", "npm", "--prefix", "sdk/typescript", "run", "test")
+            _ = await self.step("sdk-test", *_JS, "npm", "--prefix", "sdk/typescript", "run", "test")
         else:
             self.result("sdk-test", "BLOCKED sdk-build")
 
@@ -541,7 +542,7 @@ class Run:
         }
 
     @asynccontextmanager
-    async def native_slot(self, name: str) -> AsyncGenerator[None]:
+    async def native_slot(self, name: str, *, device: bool = False) -> AsyncGenerator[None]:
         """Track each handoff, including cancelled waiters and changes of owner."""
         def snapshot() -> None:
             now = monotonic()
@@ -551,9 +552,9 @@ class Run:
 
         self.native_waiting[name] = monotonic()
         try:
-            if self.native_slots.locked():
+            if self.native_slots.locked() or (device and self.background.devices_deferred):
                 snapshot()
-            async with self.native_slots:
+            async with self.native_slots, self.background.slot(device=device):
                 self.durations[f"{name}-wait"] = round(monotonic() - self.native_waiting.pop(name), 3)
                 self.native_owners.add(name)
                 snapshot()
@@ -595,8 +596,9 @@ class Run:
         if case:
             command = (*command, case)
         command = (*command, "--", "--format", "pretty", "--include-ignored")
-        _ = await self.step(f"{name}-list", *command, "--list", cwd=cwd)
-        _ = await self.step(name, *command, cwd=cwd)
+        async with self.background.slot():
+            _ = await self.step(f"{name}-list", *command, "--list", cwd=cwd)
+            _ = await self.step(name, *command, cwd=cwd)
         try:
             count = verify_rust(
                 self.root / f"{name}-list.log", self.root / f"{name}.log",
@@ -645,6 +647,8 @@ class Run:
             if counts is not None:
                 self.pytest_suites[name] = counts
                 print(f"{name} · {self.terminal.pytest_summary(counts)}", flush=True)
+            if self.status.get(name, "").startswith("INTERRUPTED") and status.startswith("FAILED"):
+                status = status.replace("FAILED", "INTERRUPTED", 1)
             self.result(evidence, status)
 
     async def python(self, fd: int) -> None:
@@ -672,13 +676,12 @@ class Run:
             "-n",
             str(self.workers),
             "--dist=load",
-            "--max-worker-restart=4",
-            "--reruns=0",
+            "--max-worker-restart=0",
+            *PYTEST_SINGLE_ATTEMPT,
             *coverage,
-            *(("--crawl-live-llm",) if self.only in ("", "crawl") else ()),
             *self.paths,
             fd=fd,
-            extra={CALL_TIMES: str(self.root.parent / ".call-times.json")},
+            extra={CALL_TIMES: str(self.root.parent / ".call-times.json"), UI_WORKERS: str(self.build_workers)},
             timeout=float(os.environ.get("PYTEST_COMMAND_TIMEOUT_SECONDS", "5400" if self.only else "21600")),
         )
         if self.only in ("", "sandbox"):
@@ -714,6 +717,25 @@ class Run:
             for action in ("collect", "report"):
                 _ = await self.step(f"db-{action}", *profile, action, "--run-id", self.id)
 
+    async def release_devices(self, python: asyncio.Task[None] | None) -> None:
+        # Keep driver builds and sender checks concurrent with startup. Booting
+        # emulators during xdist imports starves both the WebView and collection.
+        # A failed controller must not strand the independent device suites.
+        while python is not None and not python.done():
+            dispatch = startup_status(Path(self.env[RESOURCE_DIR]), "pytest-dispatch")
+            if dispatch and dispatch.status != "starting":
+                break
+            _ = await asyncio.wait((python,), timeout=0.25)
+        # Check each device again at admission, including queued cases. Once
+        # xdist exits the device suites still run even if pressure stays elevated.
+        if python is None or python.done():
+            self.devices_ready.set()
+            return
+        await self.background.pytest_running(True)
+        self.devices_ready.set()
+        _ = await asyncio.wait((python,))
+        await self.background.pytest_running(False)
+
     async def mobile(self, fd: int) -> None:
         if not await self.step("mobile-prepare", *_JS, "--mobile"):
             self.result("ios-driver", "BLOCKED mobile-prepare")
@@ -733,8 +755,7 @@ class Run:
                 "android-fcm", *_MAKE, "mobile-push-check",
                 extra={"PUSH_CHECK_OAUTH": "1", "PRODUCT": "", "ANDROID_GOOGLE_SERVICES_JSON_BASE64": ""},
             )
-        # Sender validation only needs the test profile. Boot devices after readiness.
-        _ = await self.stack_ready.wait()
+        _ = await self.devices_ready.wait()
         if self.status.get("stack") != "OK":
             return
         for index, case in enumerate(device_cases(platform)):
@@ -762,7 +783,7 @@ class Run:
             extra["LINNEX_PYTEST_PYTHON"] = sys.executable
             command = ("bash", "mobile/scripts/native-resume.sh", platform, *case.pytest_paths)
             # Admit one case at a time per slot so all lanes can make progress.
-            async with self.native_slot(name):
+            async with self.native_slot(name, device=True):
                 if case.pytest_paths:
                     await self.pytest_suite(name, directory, case.pytest_paths, *command, fd=fd, extra=extra)
                 else:
@@ -785,7 +806,7 @@ class Run:
             "--junitxml",
             str(directory / "junit.xml"),
             "--worktracker-http-load",
-            "--reruns=0",
+            *PYTEST_SINGLE_ATTEMPT,
             "-n0",
             load_test,
             fd=fd,
@@ -893,13 +914,19 @@ class Run:
                             closed = True
                         finally:
                             # The per-run directory disappears on exit, even if a browser failed to close.
+                            # A cancelled startup cannot publish downstream receipts.
+                            # Still report every attempted stage that actually failed.
+                            required = stages | warm | ({"pytest-dispatch"} if self.paths else set[str]())
                             failed = report_startups(
                                 resources.directory, self.root / "resources.json",
-                                required=stages | warm | ({"pytest-dispatch"} if self.paths else set[str]()),
+                                required=required if self.status.get("stack") == "OK" else frozenset(),
                             )
                             if not closed:
                                 failed.append("UI shutdown")
-                            self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
+                            if failed == ["pytest-dispatch"] and self.status.get("pytest", "").startswith("INTERRUPTED"):
+                                self.result("resources", "INTERRUPTED pytest-dispatch")
+                            else:
+                                self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
         except StackBusy as error:
             self.result("stack-wait", f"BLOCKED {error}")
         except RuntimeError as error:
@@ -924,7 +951,6 @@ class Run:
                 ready = await self.step(
                     "stack", *_STACK, "up", "--infra", fd=fd,
                     extra={
-                        "TEST_LIVE_CATALOG": str(int(needs_live_catalog(self.paths))),
                         "TEST_ROUTER_CONSOLE": str(int(intersects(self.paths, "tests/ui/e2e/test_router_connections.py"))),
                     },
                 )
@@ -934,6 +960,7 @@ class Run:
             if kit is not None or self.only in ("", "sandbox", "k6"):
                 self.result("sandbox-kit", "OK" if kit and kit.status == "ready" else "BLOCKED stack.log")
             if not ready:
+                self.devices_ready.set()
                 if python is not None:
                     if python.cancel():
                         _ = await asyncio.gather(python, return_exceptions=True)
@@ -943,7 +970,7 @@ class Run:
             if not self.only:
                 budget = asyncio.get_running_loop().call_later(FUNCTIONAL_BUDGET_SECONDS, self.report_functional_overrun)
                 _ = monitors.callback(budget.cancel)
-                _ = jobs.create_task(self.worktracker_load(fd))
+                await self.release_devices(python)
 
         if not self.only:
             self.taskiq.phase = "performance"
@@ -954,18 +981,51 @@ class Run:
                 "mobile/scripts/run-lighthouse-ci.sh",
                 extra={"PWA_LIGHTHOUSE_URL": "http://localhost:9004/"},
             )
+            await self.worktracker_load(fd)
             await self.sandbox_load(fd)
         # k6 drives real code nodes through the same Sandbox. A saturated
         # queue also affects consumers after k6 has exited.
         if self.only in ("", "k6"):
             await self.stress()
 
+    async def watch_memory(self, job: asyncio.Task[int]) -> None:
+        guard = MemoryGuard()
+        with (self.root / "memory.jsonl").open("w") as log:
+            while not job.done():
+                sample = await asyncio.to_thread(sample_memory)
+                previous = guard.throttled
+                reason = guard.observe(sample)
+                await self.background.throttle(guard.throttled, available_mib=sample.available_mib)
+                record = {
+                    "seconds": round(monotonic() - self.started, 2), **asdict(sample),
+                    "throttled": guard.throttled,
+                    "devices_deferred": self.background.devices_deferred,
+                    "native_owners": sorted(self.native_owners),
+                }
+                print(json.dumps(record), file=log, flush=True)
+                if job.done() or job.cancelling():
+                    return
+                if reason:
+                    self.interrupted_by = reason
+                    self.result("memory", f"FAILED {reason}")
+                    # Never interrupt the stack owner's finalizer.
+                    if "cleanup" not in self.starts:
+                        _ = job.cancel()
+                        return
+                elif previous != guard.throttled:
+                    action = "фоновые проверки по одной" if guard.throttled else "обычный параллелизм восстановлен"
+                    print(f"Память · доступно {sample.available_mib} МиБ · {action}", flush=True)
+                _ = await asyncio.wait((job,), timeout=2)
+
     async def execute(self) -> int:
         async with asyncio.TaskGroup() as tasks:
             display = tasks.create_task(self.show_progress())
+            job = tasks.create_task(self._execute())
+            monitor = tasks.create_task(self.watch_memory(job))
             try:
-                return await self._execute()
+                return await job
             finally:
+                _ = monitor.cancel()
                 _ = display.cancel()
 
     async def _execute(self) -> int:
@@ -980,6 +1040,16 @@ class Run:
                 _ = controller.cancel()
 
             asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, terminate)
+        # A dead Docker Desktop can leave its socket open. Probe the actual
+        # server before starting workers, native builds, browsers or the gates.
+        if self.paths or self.only == "k6":
+            self.result("docker", "RUNNING")
+            try:
+                _ = await asyncio.to_thread(require_docker)
+            except RuntimeError as error:
+                self.result("docker", f"FAILED {error}")
+                return self.finish()
+            self.result("docker", "OK")
         async with asyncio.TaskGroup() as preparation:
             fingerprint = None
             if self.coverage:
@@ -1052,20 +1122,20 @@ class Run:
             if self.web:
                 _ = jobs.create_task(self.browser())
             if self.only in ("", "static"):
-                _ = jobs.create_task(self.step("ruff", *_MAKE, "_lint-ruff"))
-                _ = jobs.create_task(self.step("basedpyright", *_MAKE, "_lint-types"))
+                _ = jobs.create_task(self.audit("ruff", *_MAKE, "_lint-ruff"))
+                _ = jobs.create_task(self.audit("basedpyright", *_MAKE, "_lint-types"))
             for service in ("sandbox", "router"):
                 if self.only in ("", "rust", service):
                     _ = jobs.create_task(
                         self.rust(f"{service}-rust", ROOT / "apps" / service, "--workspace")
                     )
                 if not self.only:
-                    _ = jobs.create_task(self.step(f"lint-{service}", *_MAKE, f"lint-{service}"))
+                    _ = jobs.create_task(self.audit(f"lint-{service}", *_MAKE, f"lint-{service}"))
             if self.only in ("", "rust", "sandbox", "agent-access"):
-                _ = jobs.create_task(self.step("capabilities", *_MAKE, "_sandbox-capabilities"))
+                _ = jobs.create_task(self.audit("capabilities", *_MAKE, "_sandbox-capabilities"))
             if self.only in ("", "agent-access"):
                 _ = jobs.create_task(
-                    self.step("wire", *_PYTHON, "scripts.build.wire_types", "--check")
+                    self.audit("wire", *_PYTHON, "scripts.build.wire_types", "--check")
                 )
 
     def finish(self) -> int:

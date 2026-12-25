@@ -6,16 +6,14 @@ import time
 from uuid import uuid4
 
 import pytest
-import torch
 from pydantic import SecretStr
 
-from apps.inference.embedding.engines import LocalEmbeddingEngine
-from apps.inference.model_ops import report_memory_failures
-from apps.inference.runtime import Runtime
 from apps.inference.scheduler import Overloaded
 from core.ai.inference_contracts import Intent, Permit
 from core.config.models import InferenceInfraConfig
 from core.models.inference_model import InferenceModel
+
+pytestmark = pytest.mark.inference_cpu
 
 
 def _permit(row: InferenceModel, *, warmup: bool = False) -> Permit:
@@ -35,6 +33,12 @@ def _permit(row: InferenceModel, *, warmup: bool = False) -> Permit:
 async def test_oom_stops_only_failed_generation_and_survives_cancel(
     batch: bool, unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import torch
+
+    from apps.inference.embedding.engines import LocalEmbeddingEngine
+    from apps.inference.model_ops import report_memory_failures
+    from apps.inference.runtime import Runtime
+
     runtime = Runtime(
         InferenceInfraConfig(backend="placeholder", accelerator="cpu"),
         replica_token=SecretStr("test"),

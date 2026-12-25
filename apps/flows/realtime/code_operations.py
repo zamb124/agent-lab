@@ -14,6 +14,7 @@ from typing import TypedDict
 from apps.flows.di import Di
 from apps.flows.realtime.operations import (
     inline_tools_list,
+    listed_sandbox_tool,
     require_company_member,
     require_view_flow,
 )
@@ -389,10 +390,8 @@ async def op_flows_code_tool_source(
     _ = await require_company_member(di)
     tool_path = payload.tool_path
 
-    registry = di.tool_registry
-    registry.register_builtin_tools()
-    tool = registry.get(tool_path)
-    if not isinstance(tool, SandboxTool) or not tool.listed_in_platform_tool_docs:
+    tool = listed_sandbox_tool(di, tool_path)
+    if tool is None:
         raise_not_found(PlatformNotFoundError(f"Unknown builtin tool_id: {tool_path}"))
     language = _require_capability_language(payload.language)
     [source] = await di.sandbox_client.tool_sources(language, [tool.name])

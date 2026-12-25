@@ -4,6 +4,10 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT
+from tests.ui.e2e.office_e2e_helpers import (
+    office_api_create_catalog,
+    office_e2e_open_with_namespace,
+)
 from tests.ui.e2e.shop_e2e_helpers import shop_e2e_create_shop, shop_e2e_open_home
 from tests.ui.e2e.ui_gallery import CO, OUT, capture_screen
 from tests.ui.harness import AppUI
@@ -37,29 +41,39 @@ async def test_mobile_service_switcher(ui_mobile_page: Page, service: str, path:
     await expect(profile).to_be_visible()
 
 
-async def test_mobile_header_overflow(ui_mobile_page: Page) -> None:
-    """На узком экране действия остаются доступны в меню и возвращаются в ряд после поворота."""
+async def test_mobile_header_overflow(
+    ui_mobile_page: Page, office_ui: AppUI, unique_id: str, frontend_di, auth_token_system: str,
+) -> None:
+    """Доступность меню команд и сводки на узком экране."""
     page = ui_mobile_page
     await page.set_viewport_size({"width": 320, "height": 640})
-    await page.goto(f"{CO}:{TEST_NETWORKLE_PORT}/networkle/notes", wait_until="domcontentloaded")
-    header = page.locator("networkle-daily-notes-page page-header")
-    more = header.locator(".more")
+    namespace = await office_e2e_open_with_namespace(office_ui, page, unique_id, di=frontend_di)
+    # The empty-catalog landing page has no file commands once loading finishes.
+    _ = await office_api_create_catalog(office_ui.origin, auth_token_system, unique_id, namespace=namespace)
+    _ = await page.reload(wait_until="domcontentloaded")
+    toolbar = page.locator("office-file-toolbar page-header")
+    more = toolbar.get_by_role("button", name="Ещё действия")
     await expect(more).to_be_visible(timeout=20_000)
-    await expect(header.locator('button[slot="overflow"]')).to_have_count(2)
+    await expect(more).to_be_in_viewport(ratio=1)
     await more.tap()
-    summary = header.locator(".mobile-header-summary-btn")
-    await expect(summary).to_be_visible()
-    await capture_screen(page, OUT / "networkle" / "networkle_notes_menu_320_mobile.png")
+    refresh = toolbar.locator('button[slot="more"]')
+    await expect(refresh).to_be_visible()
     await page.keyboard.press("Escape")
     await expect(more).to_be_focused()
     await expect(more).to_have_attribute("aria-expanded", "false")
     await more.tap()
-    await summary.tap()
-    await expect(page.locator(".summary-overlay")).to_be_visible()
+    await refresh.tap()
     await expect(more).to_have_attribute("aria-expanded", "false")
+
+    await page.goto(f"{CO}:{TEST_NETWORKLE_PORT}/networkle/notes", wait_until="domcontentloaded")
+    notes = page.locator("networkle-daily-notes-page")
+    summary = notes.locator(".context-rail > summary")
+    await expect(summary).to_be_visible()
+    await summary.tap()
+    await expect(notes.locator(".summary-panel")).to_be_visible()
+    await capture_screen(page, OUT / "networkle" / "networkle_notes_menu_320_mobile.png")
     await page.set_viewport_size({"width": 390, "height": 844})
-    await expect(more).to_be_hidden()
-    await expect(header.locator('button[slot="actions"]:visible')).to_have_count(5)
+    await expect(notes.locator("page-header .journal-actions .cta-btn")).to_be_in_viewport(ratio=1)
 
 
 async def test_mobile_shop_context(ui_mobile_page: Page, shop_ui: AppUI, unique_id: str) -> None:
@@ -123,10 +137,9 @@ async def test_mobile_flow_palette(ui_mobile_page: Page) -> None:
     await button.tap()
     await expect(palette).to_be_visible()
     await capture_screen(page, OUT / "flows" / "palette_mobile.png")
-    panel = await palette.bounding_box()
-    launcher = await page.locator("flow-ui-drawer .launcher").bounding_box()
-    assert panel and launcher
-    assert panel["x"] + panel["width"] <= launcher["x"] or panel["y"] + panel["height"] <= launcher["y"]
+    # Editor exposes Lara in the header menu, never over the palette.
+    await expect(page.locator("flow-ui-drawer .launcher")).to_be_hidden()
+    await expect(button).to_be_in_viewport(ratio=1)
     await button.tap()
     await expect(palette).to_be_hidden()
     await expect(page.locator("flows-flow-canvas")).to_be_visible()
@@ -141,8 +154,8 @@ async def test_mobile_suggestions_workspace(ui_mobile_page: Page) -> None:
     await expect(choose).to_be_visible(timeout=20_000)
     await choose.tap()
     picker = page.locator("networkle-workspace-picker-sheet")
-    await picker.locator(".ws-item").nth(1).tap()
+    await picker.locator('[role="menuitemradio"][data-menu-item]:not([data-menu-item=""])').first.tap()
     await expect(picker).to_be_hidden()
-    await expect(queue.locator(".namespace-line")).to_be_visible()
+    await expect(queue.locator(".toolbar .filters")).to_be_visible()
     await expect(queue.locator("page-header platform-button[icon=refresh] button")).to_be_enabled()
     await capture_screen(page, OUT / "networkle" / "networkle_suggests_selected_mobile.png")

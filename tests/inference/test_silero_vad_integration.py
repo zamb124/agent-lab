@@ -7,9 +7,13 @@ import struct
 
 import pytest
 
+from apps.inference.catalog import ModelCatalog
+from core.config.models import InferenceInfraConfig
 from tests.fixtures.audio_bytes import pcm16_silence
+from tests.inference.builders import AudioClient
 
 pytestmark = [
+    pytest.mark.inference_cpu,
     pytest.mark.integration,
     pytest.mark.timeout(15),
 ]
@@ -28,20 +32,14 @@ def _generate_pcm16_tone(
     return struct.pack(f"<{n}h", *samples)
 
 
-def test_silero_vad_detects_no_segments_on_pure_silence(shared_silero_vad_engine):
-    engine, _cfg, api_id = shared_silero_vad_engine
+async def test_silero_vad_detects_no_segments_on_pure_silence(live_vad_model, audio_actor):
     pcm = pcm16_silence(sample_rate=16000, duration_s=2.0)
-    segments = engine.detect_segments(
-        audio_bytes=pcm,
-        api_model_id=api_id,
-        sample_rate_override=None,
-        threshold_override=None,
-    )
+    result = await AudioClient(*audio_actor).request("audio/vad", {"model": live_vad_model, "sample_rate": 16000}, pcm)
+    segments = result.json()["segments"]
     assert segments == []
 
 
-def test_silero_vad_returns_list_for_synthetic_tone(shared_silero_vad_engine):
-    engine, _cfg, api_id = shared_silero_vad_engine
+async def test_silero_vad_returns_list_for_synthetic_tone(live_vad_model, audio_actor):
     pcm = (
         pcm16_silence(sample_rate=16000, duration_s=0.4)
         + _generate_pcm16_tone(
@@ -49,12 +47,8 @@ def test_silero_vad_returns_list_for_synthetic_tone(shared_silero_vad_engine):
         )
         + pcm16_silence(sample_rate=16000, duration_s=0.4)
     )
-    segments = engine.detect_segments(
-        audio_bytes=pcm,
-        api_model_id=api_id,
-        sample_rate_override=None,
-        threshold_override=None,
-    )
+    result = await AudioClient(*audio_actor).request("audio/vad", {"model": live_vad_model, "sample_rate": 16000}, pcm)
+    segments = result.json()["segments"]
     assert isinstance(segments, list)
     for seg in segments:
         assert "start" in seg and "end" in seg
@@ -63,10 +57,11 @@ def test_silero_vad_returns_list_for_synthetic_tone(shared_silero_vad_engine):
         assert 0.0 <= seg["end"] <= 2.4
 
 
-def test_silero_vad_unknown_model_raises_value_error(
-    shared_silero_vad_engine, unique_id
-):
-    engine, _cfg, _api_id = shared_silero_vad_engine
+def test_silero_vad_unknown_model_raises_value_error(unique_id):
+    # Resolving an unknown ID fails before any ONNX session is opened.
+    from apps.inference.vad.engines import LocalVADEngine
+
+    engine = LocalVADEngine(ModelCatalog.from_seed(InferenceInfraConfig()))
     pcm = pcm16_silence(sample_rate=16000, duration_s=0.2)
     with pytest.raises(ValueError, match="unknown model"):
         engine.detect_segments(

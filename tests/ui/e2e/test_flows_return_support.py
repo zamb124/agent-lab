@@ -400,7 +400,7 @@ async def test_task_picker_access_revoked_and_restored(
         await expect(previous).to_have_count(0)
         await expect(start).to_have_count(0)
         await forward.press("Enter")
-        middle = picker.get_by_role("button").filter(has_text="Доставка в пункт выдачи · 5")
+        middle = task_picker_button(picker, "Доставка в пункт выдачи · 5")
         await expect(middle).to_be_visible()
         await expect(picker.get_by_role("heading", name="Созданные мной задачи Страница 2")).to_be_focused()
         await expect(start).to_have_count(0)

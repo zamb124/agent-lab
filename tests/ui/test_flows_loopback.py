@@ -26,7 +26,7 @@ async def test_native_flow_and_cleanup_keep_tenant_and_cookie(unique_id: str) ->
         host = f"ui-{unique_id}.lvh.me:{urlsplit(base).port}"
         origin = f"http://{host}"
         assert flows_loopback(origin) == (base, {"Host": host})
-        with bind_ui_scope(network=False):
+        with bind_ui_scope():
             async with native_flows_client(origin, unique_id) as client, client.get(path) as response:
                 assert response.status == 200
             await flows_api_delete_flow(origin, unique_id, unique_id)
@@ -55,9 +55,9 @@ async def test_concurrent_requests_keep_their_own_attempt(platform_test_scope: s
             assert resolve_test_scope() == ui_e2e_test_scope()
             return client.build_request("GET", url).headers[TEST_SCOPE_HEADER]
 
-        with bind_ui_scope(network=False) as first:
+        with bind_ui_scope() as first:
             background = jobs.create_task(send())
-        with bind_ui_scope(network=False) as second:
+        with bind_ui_scope() as second:
             assert first != second
             foreground = jobs.create_task(send())
             release.set()

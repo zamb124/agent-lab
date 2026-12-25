@@ -41,8 +41,8 @@ __all__ = [
 
 
 @pytest.fixture(autouse=True)
-def platform_test_scope(request: pytest.FixtureRequest) -> Generator[str, None, None]:
-    with bind_ui_scope(network=request.node.get_closest_marker("network") is not None) as scope:
+def platform_test_scope() -> Generator[str, None, None]:
+    with bind_ui_scope() as scope:
         yield scope
 
 

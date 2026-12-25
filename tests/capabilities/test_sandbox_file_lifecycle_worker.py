@@ -142,34 +142,18 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
     assert required_string(state, "response") == "beta"
     file_id = required_string(state, "file_id")
 
-    denial_code = (
-        "async def run(args, state):\n"
-        "    errors = []\n"
-        "    for action in ('read', 'edit', 'delete'):\n"
-        "        try:\n"
-        "            if action == 'read':\n"
-        "                await files.get_bytes(file_id=args['file_id'])\n"
-        "            elif action == 'edit':\n"
-        "                await files.edit(file_id=args['file_id'], search_text='beta', replacement_text='nope')\n"
-        "            else:\n"
-        "                await files.delete(file_id=args['file_id'])\n"
-        "        except Exception as exc:\n"
-        "            errors.append(str(exc))\n"
-        "    return {'errors': errors}\n"
-    )
-    denial_parsed = await sdk.run(
-        "python", denial_code, actor=foreign_actor, args={"file_id": file_id}, timeout=60,
-    )
-    assert denial_parsed.status == "completed", denial_parsed.error
-    if not isinstance(denial_parsed.result, dict):
-        raise AssertionError("denial result must be an object")
-    denial_errors = _string_list(
-        require_json_object(denial_parsed.result, "denial")["errors"]
-    )
-    assert len(denial_errors) == 3
-    for message in denial_errors:
-        lowered = message.lower()
-        assert "company" in lowered or "denied" in lowered or "forbidden" in lowered
+    # The gateway ends an attempt on a denied call. Exercise each action independently.
+    for action in (
+        "files.get_bytes(file_id=args['file_id'])",
+        "files.edit(file_id=args['file_id'], search_text='beta', replacement_text='nope')",
+        "files.delete(file_id=args['file_id'])",
+    ):
+        denial = await sdk.run(
+            "python", f"async def run(args, state):\n    return await {action}\n",
+            actor=foreign_actor, args={"file_id": file_id}, timeout=60,
+        )
+        message = _denial_message(denial)
+        assert "company" in message or "denied" in message or "forbidden" in message
 
     deleted_parsed = await sdk.run(
         language="csharp",
@@ -826,24 +810,12 @@ async def run(args, state):
     upper = await files.glob(pattern=args["upper_glob"], limit=20)
     matches = await files.grep(pattern=args["needle"], name=args["stem"], glob="*.txt", limit=20)
     missed = await files.grep(pattern="no-such-needle", name=args["stem"], limit=20)
-    limit_error = ""
-    try:
-        await files.list(limit=101)
-    except Exception as exc:
-        limit_error = str(exc)
-    glob_error = ""
-    try:
-        await files.glob(pattern="")
-    except Exception as exc:
-        glob_error = str(exc)
     return {
         "listed": listed,
         "globbed": globbed,
         "upper": upper,
         "matches": matches,
         "missed": missed,
-        "limit_error": limit_error,
-        "glob_error": glob_error,
     }
 """
 
@@ -1089,8 +1061,11 @@ async def test_files_search_variations_on_every_language(
     assert python_search.status == "completed", python_search.error
     python_result = _completed_result_from(python_search)
     _assert_name_search(python_result, file_id=file_id, binary_file_id=binary_file_id)
-    assert "limit" in required_string(python_result, "limit_error")
-    assert "pattern" in required_string(python_result, "glob_error")
+    for field, action in (("limit", "files.list(limit=101)"), ("pattern", "files.glob(pattern='')")):
+        rejected = await sdk.run(
+            "python", f"async def run(args, state):\n    return await {action}\n", actor=sdk_actor,
+        )
+        assert field in _denial_message(rejected)
 
     searches: tuple[tuple[CapabilityLanguage, str], ...] = (
         ("javascript", _SEARCH_JAVASCRIPT),
@@ -1179,9 +1154,8 @@ async def test_files_read_walks_virtual_pages_across_languages(
         "    continuation = file['continuation']\n"
         "    if continuation['has_more'] is not True or continuation['next_page_start'] != 1:\n"
         "        raise RuntimeError('continuation must point at page 1')\n"
-        "    hint = continuation['next_actions'][0]\n"
-        "    if 'file_ids=' not in hint or 'names=' in hint:\n"
-        "        raise RuntimeError(hint)\n"
+        "    if continuation['next_actions'] or continuation.get('cursor'):\n"
+        "        raise RuntimeError('explicit page window must not request a budget retry')\n"
         "    state['file_id'] = created['file_id']\n"
         "    state['next_page'] = continuation['next_page_start']\n"
         "    state['pipeline'] = ['python']\n"
@@ -1288,7 +1262,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
         "nodes": {
             "python_node": {"node_type": "code", "language": "python", "code": python_code},
             "typescript_node": {"node_type": "code", "language": "typescript", "code": typescript_code},
-            "go_node": {"node_type": "code", "language": "go", "code": go_code},
+            "go_node": {"node_type": "code", "language": "go", "entrypoint": "Run", "code": go_code},
             "csharp_node": {"node_type": "code", "language": "csharp", "code": csharp_code},
         },
         "edges": [

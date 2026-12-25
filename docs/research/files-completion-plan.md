@@ -408,7 +408,7 @@ make test-up
 uv run pytest tests/scripts/test_file_acceptance.py tests/scripts/test_file_reader_gate.py -q
 uv run pytest tests/core/files/ tests/files/ tests/capabilities/test_files_read_capability.py -q
 uv run pytest tests/flows/tools/test_read_file_tool.py tests/flows/tools/test_create_file_tool.py tests/sdk/test_files_api.py -q
-FILES_LIVE_PROVIDER=google FILES_LIVE_MODEL=gemini-3.1-flash-lite uv run python -m scripts.testing.file_acceptance
+uv run python -m scripts.testing.file_acceptance
 make lint
 make lint-ts
 make test

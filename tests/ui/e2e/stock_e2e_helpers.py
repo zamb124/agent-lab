@@ -146,7 +146,9 @@ async def stock_e2e_transfer_action(page: Page, button_index: int, op: str, stat
     button = page.locator("stock-transfer-page page-header platform-button").nth(button_index)
     await expect(button).to_be_visible(timeout=10_000)
     await ui_click_and_wait_bus_op(page, button, op)
-    await expect(page.locator("stock-transfer-page page-header")).to_contain_text(state, timeout=15_000)
+    label = {"assigned": "Зарезервировано", "done": "Выполнено"}[state]
+    subtitle = page.locator("stock-transfer-page page-header .subtitle")
+    await expect(subtitle).to_have_text(f"Состояние: {label}", timeout=15_000)
 
 
 # --- ТСД `/stock/tsd`: канал сканера, шаги машины, коммит -------------------

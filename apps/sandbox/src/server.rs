@@ -327,6 +327,7 @@ async fn test_scope(request: axum::extract::Request, next: axum::middleware::Nex
 
 fn testing() -> Router<App> {
     Router::new()
+    .route("/capabilities/testing-redirect",get(async || axum::response::Redirect::temporary("/sandbox/api/v1/capabilities/manifest")))
     .route("/capabilities/testing-echo",post(async |Json(payload):Json<Value>|Json(json!({"method":"POST","echo":payload}))))
     .route("/capabilities/testing-paginated",get(async |Query(q):Query<Page>|->Reply{
         let page=q.page.unwrap_or(1);

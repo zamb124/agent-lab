@@ -16,6 +16,7 @@ _MODEL_FGA = _AUTHZ_DIR / "model.fga"
 _MODEL_JSON = _AUTHZ_DIR / "model.json"
 _STORE_FILE = _AUTHZ_DIR / "model.fga.yaml"
 _CLI_IMAGE = "openfga/cli:latest"
+_DOCKER_TIMEOUT = 120
 
 
 def _canonical_json(payload: object) -> str:
@@ -45,6 +46,7 @@ def _assert_model_json_matches_dsl() -> int:
         check=False,
         capture_output=True,
         text=True,
+        timeout=_DOCKER_TIMEOUT,
     )
     if transform.returncode != 0:
         print(transform.stdout, file=sys.stderr)
@@ -67,7 +69,7 @@ def _assert_model_json_matches_dsl() -> int:
     return 0
 
 
-def main() -> int:
+def _check() -> int:
     if not _STORE_FILE.is_file():
         print(f"check_authz_model FAILED: missing {_STORE_FILE}", file=sys.stderr)
         return 1
@@ -89,12 +91,20 @@ def main() -> int:
         "--tests",
         "/authz/model.fga.yaml",
     ]
-    completed = subprocess.run(command, check=False)
+    completed = subprocess.run(command, check=False, timeout=_DOCKER_TIMEOUT)
     if completed.returncode != 0:
         print("check_authz_model FAILED", file=sys.stderr)
         return completed.returncode
     print("check_authz_model OK")
     return 0
+
+
+def main() -> int:
+    try:
+        return _check()
+    except subprocess.TimeoutExpired:
+        print(f"check_authz_model FAILED: Docker / OpenFGA timeout after {_DOCKER_TIMEOUT}s", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

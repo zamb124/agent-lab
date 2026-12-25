@@ -62,7 +62,7 @@ async def test_local_charge_requires_matching_quantity_and_preserves_original_pr
     proof = RouterDecision(
         authority_id="test", request_digest=request.request_digest, connection_revision="g1",
         receipt=RouterReceipt(operation_id=request.operation_id, outcome="completed", inference_units=4),
-        evidence_digest="f" * 64,
+        evidence_digest=uuid4().hex + uuid4().hex,
     )
     settled = await billing.reconcile_router_operation(account.company_id, proof)
     assert settled.charged_rub == 1 and settled.held_rub == 0

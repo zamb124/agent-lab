@@ -12,7 +12,7 @@ from apps.inference.catalog import sync_seed_entries
 from apps.inference.inference_http_schemas import VADSegmentsResponseBody
 from apps.inference.runtime import Runtime
 from apps.inference.worker_registry import resolved_enabled_workers
-from core.ai.inference import invoke, wait_for_router
+from core.ai.inference import ROUTER_READY_DELAYS, invoke, wait_for_router
 from core.ai.inference_contracts import KINDS, Method
 from core.ai.retrieval_contracts import OpenAIEmbeddingsResponseBody, RerankResponseBody
 from core.logging import get_logger
@@ -82,7 +82,10 @@ async def _drop(runtime: Runtime, row: InferenceModel) -> None:
     await runtime.queue.drain(lambda: runtime.drop(row.api_model_id, generation))
 
 
-async def prepare_placement(runtime: Runtime, row: InferenceModel, active: InferenceModel | None = None) -> None:
+async def prepare_placement(
+    runtime: Runtime, row: InferenceModel, active: InferenceModel | None = None,
+    *, router_retry_delays: tuple[float, ...] = ROUTER_READY_DELAYS,
+) -> None:
     async def advance(before: InferenceModelStatus, after: InferenceModelStatus, error: str | None = None) -> bool:
         if active:
             return await active.advance_replacement(before, after, target=row, error=error)
@@ -101,7 +104,7 @@ async def prepare_placement(runtime: Runtime, row: InferenceModel, active: Infer
             # No probe has been sent yet. Return the pinned snapshot to the queue
             # so a slow control plane cannot permanently disable every model.
             try:
-                await wait_for_router()
+                await wait_for_router(retry_delays=router_retry_delays)
             except TimeoutError:
                 if await advance("warming", "pending", error="router_unavailable"):
                     logger.warning("inference.router.waiting", model=row.api_model_id, generation=row.generation)

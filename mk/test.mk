@@ -18,7 +18,7 @@ _test-browsers:
 test-up: _test-browsers
 	@TEST_COVERAGE=$(TEST_COVERAGE) uv run python -m scripts.testing.stack up --infra $(if $(filter 1,$(WAIT_FOR_STACK)),--wait-for-stack)
 
-_TEST_COMPOSE = docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE)
+_TEST_COMPOSE = uv run python -m scripts.testing.docker_engine -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE)
 _TEST_SERVICES := chromium-test postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test greenmail-test
 .PHONY: _test-infra-up _test-infra-down
 _test-infra-up:

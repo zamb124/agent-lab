@@ -23,3 +23,13 @@ async def select_language(menu: Locator, locale: Literal["ru", "en"]) -> None:
     button = language_button(menu, locale)
     await button.click()
     await expect(button).to_have_attribute("aria-pressed", "true")
+
+
+async def select_settings_section(settings: Locator, title: str) -> None:
+    """The settings container switches from tabs to a picker below 1100px."""
+    picker = settings.locator("platform-field.settings-sections")
+    if await picker.is_visible():
+        await picker.locator("input").fill(title)
+        await picker.locator("li.enum-option").filter(has_text=title).click()
+    else:
+        await settings.locator("button.tab").filter(has_text=title).click()

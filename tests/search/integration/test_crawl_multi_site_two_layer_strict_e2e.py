@@ -1,29 +1,22 @@
-"""
-Strict crawl E2E: multi-site list → HTTP parse/index → index search → LLM enrichment.
-
-Без MockLLM, без monkeypatch, без прямых вызовов crawl_tasks:
-- orchestrator tick через REST → TaskIQ search_worker
-- fetch/enrich/ingest в worker-процессе
-- RAG индексация через rag_worker + inference embeddings
-- LLM enrichment через linnex_llm free pool при --crawl-live-llm
-"""
+"""Real HTTP fetch, TaskIQ and RAG indexing with scoped MockLLM backfill."""
 
 from __future__ import annotations
 
 import pytest
+from httpx2 import AsyncClient
 
+from apps.search.di import SearchDi
+from core.models.context_models import Context
 from tests.fixtures.crawl_indexes import CrawlIndex
 from tests.search.integration.crawl_strict_e2e_support import (
-    CRAWL_STRICT_E2E_SITES,
-    CRAWL_STRICT_ENRICHMENT_MODEL,
+    CrawlLLM,
+    CrawlStrictE2ESite,
     assert_layer1_urls_without_enrichment,
     create_search_index_and_profile,
     enable_llm_enrichment_layer,
+    index_strict_sites,
     poll_enriched_urls,
     poll_index_search_hits,
-    poll_indexed_url_count,
-    queue_crawl_fetch_for_all_domains,
-    seed_strict_sites,
 )
 
 pytestmark = [
@@ -32,19 +25,18 @@ pytestmark = [
     pytest.mark.timeout(900, func_only=True),
 ]
 
-MIN_INDEXED_URLS = len(CRAWL_STRICT_E2E_SITES)
-
 
 @pytest.mark.asyncio
 async def test_crawl_multi_site_layer1_parse_and_index_search_strict(
-    search_client,
-    search_worker,
-    rag_worker,
-    rag_service,
-    inference_service,
-    search_system_context,
-    unique_id,
-):
+    search_client: AsyncClient,
+    crawl_sites: tuple[CrawlStrictE2ESite, ...],
+    search_worker: None,
+    rag_worker: None,
+    rag_service: None,
+    inference_service: None,
+    search_system_context: Context,
+    unique_id: str,
+) -> None:
     """Слой 1: real HTTP fetch + RAG ingest + index search по списку сайтов."""
     _ = (
         search_worker,
@@ -58,18 +50,14 @@ async def test_crawl_multi_site_layer1_parse_and_index_search_strict(
         search_index_id=f"idx_crawl_raw_{unique_id}",
         llm_enrichment_enabled=False,
     )
-    await seed_strict_sites(crawl_profile_id)
-    await queue_crawl_fetch_for_all_domains(search_client, crawl_profile_id)
-
-    indexed_urls = await poll_indexed_url_count(
-        search_client,
+    indexed_urls = await index_strict_sites(
+        search_client, crawl_sites,
         crawl_profile_id=crawl_profile_id,
-        min_indexed=MIN_INDEXED_URLS,
         timeout_seconds=360.0,
     )
-    await assert_layer1_urls_without_enrichment(indexed_urls)
+    assert_layer1_urls_without_enrichment(indexed_urls, crawl_sites)
 
-    for site in CRAWL_STRICT_E2E_SITES:
+    for site in crawl_sites:
         hit = await poll_index_search_hits(
             search_client,
             search_index_id=search_index_id,
@@ -83,17 +71,18 @@ async def test_crawl_multi_site_layer1_parse_and_index_search_strict(
         assert site.domain in hit["url"]
 
 
-@pytest.mark.usefixtures("live_crawl_llm")
 @pytest.mark.asyncio
 async def test_crawl_multi_site_two_layer_parse_search_then_llm_strict(
-    search_client,
-    search_worker,
-    rag_worker,
-    rag_service,
-    inference_service,
-    search_di,
-    search_system_context,
-):
+    search_client: AsyncClient,
+    crawl_sites: tuple[CrawlStrictE2ESite, ...],
+    search_worker: None,
+    rag_worker: None,
+    rag_service: None,
+    inference_service: None,
+    search_di: SearchDi,
+    crawl_llm: CrawlLLM,
+    search_system_context: Context,
+) -> None:
     """
     Полный двухслойный прогон:
     1) parse + index + search (без LLM)
@@ -112,18 +101,14 @@ async def test_crawl_multi_site_two_layer_parse_search_then_llm_strict(
         search_index_id=CrawlIndex.BACKFILL.slug,
         llm_enrichment_enabled=False,
     )
-    await seed_strict_sites(crawl_profile_id)
-
-    await queue_crawl_fetch_for_all_domains(search_client, crawl_profile_id)
-    layer1_urls = await poll_indexed_url_count(
-        search_client,
+    layer1_urls = await index_strict_sites(
+        search_client, crawl_sites,
         crawl_profile_id=crawl_profile_id,
-        min_indexed=MIN_INDEXED_URLS,
         timeout_seconds=360.0,
     )
-    await assert_layer1_urls_without_enrichment(layer1_urls)
+    assert_layer1_urls_without_enrichment(layer1_urls, crawl_sites)
 
-    for site in CRAWL_STRICT_E2E_SITES:
+    for site in crawl_sites:
         hit = await poll_index_search_hits(
             search_client,
             search_index_id=search_index_id,
@@ -134,32 +119,27 @@ async def test_crawl_multi_site_two_layer_parse_search_then_llm_strict(
         )
         assert site.domain in hit["url"]
 
+    assert await crawl_llm.capture() == []
+    await crawl_llm.prepare(len(crawl_sites))
     requeued = await enable_llm_enrichment_layer(search_di, crawl_profile_id)
-    assert requeued >= MIN_INDEXED_URLS
+    assert requeued == len(crawl_sites)
 
     enriched_urls = await poll_enriched_urls(
         search_client,
         crawl_profile_id=crawl_profile_id,
-        min_enriched=MIN_INDEXED_URLS,
+        min_enriched=len(crawl_sites),
+        required_domains=frozenset(site.domain for site in crawl_sites),
         timeout_seconds=600.0,
     )
-    enriched_domains = {item["domain"] for item in enriched_urls}
-    for site in CRAWL_STRICT_E2E_SITES:
-        assert site.domain in enriched_domains
+    await crawl_llm.verify(enriched_urls, *crawl_sites)
 
-    for item in enriched_urls:
-        assert item["crawl_status"] == "indexed"
-        assert item["enrichment_model"] == CRAWL_STRICT_ENRICHMENT_MODEL
-        assert item["enriched_content_hash"]
-        assert item["enrichment_prompt_version"] == "structured"
-
-    for site in CRAWL_STRICT_E2E_SITES:
+    for site in crawl_sites:
         hit = await poll_index_search_hits(
             search_client,
             search_index_id=search_index_id,
-            query=site.search_query,
+            query=crawl_llm.output.page_title,
             url_domain=site.domain,
-            content_marker=site.content_marker,
+            content_marker=crawl_llm.output.page_title,
             timeout_seconds=120.0,
         )
         assert site.domain in hit["url"]

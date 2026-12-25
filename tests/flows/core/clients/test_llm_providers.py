@@ -19,7 +19,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
-from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.llm_config import router_connection_id
 from core.ai.llm_models_service import LLMModelsService
@@ -296,29 +295,9 @@ class TestLLMModelsServiceSchedulerIdempotency:
 
 
 @pytest.fixture
-def flow_provider_catalog(di: FlowsDi, discover_live_catalog: CatalogReader) -> LiveCatalog:
-    from apps.flows.config import get_settings as flow_settings
-    from core.config.llm_openai_compat import provider_is_configured_for_free_pool
-
+def flow_provider_catalog(discover_live_catalog: CatalogReader) -> LiveCatalog:
     async def read(provider: str):
-        llm = flow_settings().llm
-        if provider == "bothub":
-            assert llm.bothub and llm.bothub.api_key, "BotHub API key не настроен в конфиге"
-        if provider == "openrouter" and not provider_is_configured_for_free_pool(llm, provider):
-            pytest.skip("OpenRouter API key не настроен в конфиге")
-        if provider == "openai" and not (llm.openai and llm.openai.api_key):
-            pytest.skip("OpenAI не настроен: в LLMConfig нет openai или api_key")
-        try:
-            return await discover_live_catalog(
-                provider, load=di.llm_models_service.discover_model_records_by_provider, required=True,
-            )
-        except AIProviderAdapterError as exc:
-            if exc.status_code in (401, 403):
-                if provider == "openrouter":
-                    pytest.skip("OpenRouter API отклонил запрос (неверный или отозванный ключ, ограничение доступа)")
-                if provider == "bothub":
-                    raise AssertionError("BotHub API отклонил запрос (неверный или отозванный ключ, ограничение доступа)") from exc
-            raise
+        return await discover_live_catalog(provider, required=True)
 
     return read
 
@@ -331,10 +310,9 @@ async def _catalog_ids(catalog: LiveCatalog, provider: str) -> list[str]:
     return ids
 
 
-@pytest.mark.network
 @pytest.mark.timeout(120)
 class TestLLMModelsServiceRealAPI:
-    """Реальные каталоги поставщиков через Router."""
+    """Локальные каталоги поставщиков через Router."""
 
     @pytest.mark.asyncio
     @catalog_provider("bothub")
@@ -358,28 +336,13 @@ class TestLLMModelsServiceRealAPI:
     @pytest.mark.asyncio
     @pytest.mark.catalog_writer
     async def test_sync_models_saves_correct_provider(
-        self, di: FlowsDi, flow_provider_catalog: LiveCatalog,
+        self, local_providers: LLMModelsService, flow_provider_catalog: LiveCatalog,
     ) -> None:
-        """
-        Полный цикл синхронизации: fetch от реального API и сохранение в БД.
-        """
-        from apps.flows.config import get_settings
         from core.ai.models import AIModelRecord
 
-        settings = get_settings()
-        provider = settings.llm.provider
-
-        # Проверяем что провайдер настроен
-        if provider == "bothub":
-            assert settings.llm.bothub and settings.llm.bothub.api_key, "BotHub API key не настроен"
-        if provider == "openrouter":
-            if not (settings.llm.openrouter and settings.llm.openrouter.api_key):
-                pytest.skip("OpenRouter API key не настроен")
-            _ = await flow_provider_catalog(provider)
-
-        service = di.llm_models_service
-
-        # Синхронизируем
+        provider = "openrouter"
+        expected = await _catalog_ids(flow_provider_catalog, provider)
+        service = local_providers
         count = await service.sync_models()
 
         assert count > 0, f"Должны синхронизироваться модели от {provider}"
@@ -387,7 +350,7 @@ class TestLLMModelsServiceRealAPI:
         # Проверяем что модели сохранились в БД
         saved_models = await AIModelRecord.list_unordered_by_provider(provider)
 
-        assert len(saved_models) > 0
+        assert set(expected) <= {row.model_id for row in saved_models}
         for model in saved_models:
             assert model.provider == provider
             assert isinstance(model.model_id, str)
@@ -401,21 +364,10 @@ class TestLLMModelsServiceRealAPI:
         """
         Синхронизация моделей от ВСЕХ настроенных провайдеров.
         """
-        from apps.flows.config import get_settings
         from core.ai.models import AIModelRecord
 
-        settings = get_settings()
-
-        # Проверяем что хотя бы один провайдер настроен
-        has_bothub = settings.llm.bothub and settings.llm.bothub.api_key
-        has_openrouter = settings.llm.openrouter and settings.llm.openrouter.api_key
-        has_openai = settings.llm.openai and settings.llm.openai.api_key
-
-        assert has_bothub or has_openrouter or has_openai, (
-            "Нет настроенных провайдеров (bothub/openrouter/openai)"
-        )
-
         results = await synced_live_catalog()
+        assert all(results.get(name, 0) > 0 for name in ("openai", "bothub", "openrouter")), results
 
         # Репозиторий только upsert; записи снятые с API не удаляются — в БД может быть больше строк.
         for provider, count in results.items():

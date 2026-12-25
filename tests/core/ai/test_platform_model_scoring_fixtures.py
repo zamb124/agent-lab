@@ -40,6 +40,9 @@ def test_fixture_replay_scores_match_snapshot() -> None:
     replay_scores = {row.key: row.score for row in replay_rows}
     assert snapshot.models, "pool_ranking.json models must not be empty"
 
+    assert [row.key for row in replay_rows[:len(snapshot.models)]] == [
+        (entry.provider, entry.model_id) for entry in snapshot.models
+    ]
     for entry in snapshot.models:
         key = (entry.provider, entry.model_id)
         assert key in replay_scores, f"replay missing model {key!r}"
@@ -48,6 +51,12 @@ def test_fixture_replay_scores_match_snapshot() -> None:
         assert isclose(committed_score, replay_score, abs_tol=REPLAY_SCORE_TOLERANCE), (
             f"score mismatch for {key!r}: committed={committed_score}, replay={replay_score}"
         )
+
+
+def test_groq_explicitly_paid_model_is_excluded() -> None:
+    key = ("groq", "qwen/qwen3.8-27b")
+    assert catalog_by_key(load_all_catalog_records(["groq"]))[key].is_free is False
+    assert key not in {row.key for row in replay_scored_pool_from_fixtures(["groq"])}
 
 
 def test_fixture_replay_satisfies_expectations() -> None:

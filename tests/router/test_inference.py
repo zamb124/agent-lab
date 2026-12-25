@@ -4,18 +4,16 @@ import asyncio
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 from uuid import UUID
 
 import httpx2
 import pytest
-from fastapi import FastAPI, Request, Response, WebSocket
+from fastapi import FastAPI, Request, Response
 from pydantic import SecretStr, ValidationError
 from starlette.datastructures import UploadFile
 
-from apps.inference.http import execute
-from apps.inference.runtime import Runtime
-from apps.inference.vad.stream import serve_vad
 from core.ai import PROVIDER_INFERENCE
 from core.ai.adapters import create_model_catalog_adapter_registry
 from core.ai.company_settings import CompanyAIProviders, CompanyVoiceOverride, encrypt_secret
@@ -48,9 +46,13 @@ from core.types import JsonObject
 from tests.fixtures.audio_bytes import minimal_wav_silence
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_billing import admission
+from tests.fixtures.services import LiveStack
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
 from tests.rag.semantic_retrieval import assert_semantic_paraphrases
 from tests.router.client import running_router
+
+if TYPE_CHECKING:
+    from tests.router.retrieval import RetrievalWeights
 
 
 def test_proxy_origins_are_exact_and_unique() -> None:
@@ -135,11 +137,12 @@ async def test_catalog_grants_only_named_sections(
         assert calls == expected
 
 
+@pytest.mark.inference_cpu
 async def test_router_inference(
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
     system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient,
 ) -> None:
-    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, real_weights=False)
+    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client)
 
 
 @pytest.mark.slow
@@ -147,14 +150,19 @@ async def test_router_inference(
 @pytest.mark.timeout(300)
 async def test_router_qwen_retrieval(
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
-    system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient,
+    system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient, retrieval_weights: RetrievalWeights,
 ) -> None:
-    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, real_weights=True)
+    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, weights=retrieval_weights)
+    retrieval_weights.assert_single_residency()
 
 
 async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorServer, ledger: RouterControl, principal: str,
-    authz: AuthzService, redis: RedisClient, *, real_weights: bool,
+    authz: AuthzService, redis: RedisClient, *, weights: RetrievalWeights | None = None,
 ) -> None:
+    from apps.inference.http import execute
+    from apps.inference.runtime import Runtime
+
+    real_weights = weights is not None
     account = await admission(principal, balance=100)
     company = account.company_id
     await BillingResourcePrice.replace_catalog(company, {"embedding": {"*": 0.125}, "vad": {"inference": 0.0}, "rerank": {"*": 0.0}})
@@ -171,7 +179,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     cfg = InferenceInfraConfig(
         backend="transformers" if real_weights else "placeholder", accelerator="cpu",
     )
-    runtime = Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
+    runtime = weights.runtime(cfg) if weights else Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     row = InferenceModel(model_id="placement", kind="embedding", api_model_id="local/embedding",
                          hf_model_id=cfg.embedding_models[0].hf_model_id if real_weights else "test/model",
                          status="warming", params={"dimension": dimension, "context_length": 64},
@@ -186,11 +194,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     app = emulator_server.app
     app.add_api_route("/v1/{method:path}", run, methods=["POST"])
     app.add_api_route("/control/{action}", control.handle, methods=["POST"])
-    async def vad(socket: WebSocket) -> None:
-        await serve_vad(socket, runtime)
-
-    app.add_api_websocket_route("/v1/audio/vad/stream", vad)
-    routes = app.router.routes[-3:]
+    routes = app.router.routes[-2:]
     payload: JsonObject = {"model": row.api_model_id, "input": ["alpha", "beta"]}
     try:
         async with runtime.serving(), running_router(router_executable, emulator_server.origin + "/control",
@@ -293,41 +297,55 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                         await _assert_context_rejection(
                             ledger, company, "rerank", {"model": row.api_model_id, "query": "q", "passages": ["ok", "word " * 220]},
                         )
-                row.kind = "vad"
-                row.api_model_id = "silero"
-                row.hf_model_id = "snakers4/silero-vad"
-                row.params = {"threshold": 0.5, "sample_rate": 16000}
-                row.status = "warming"
-                pcm = bytes(32000)
-                warm = await invoke("audio/vad", {"model": "silero", "sample_rate": 16000},
-                                    audio=pcm, timeout=15, purpose="warmup", target_generation=row.generation)
-                assert warm.status_code == 200 and warm.json()["segments"] == []
-                row.status = "ready"
-                row.ready_until = InferenceModel.deadline()
-                stream = VadStream("silero", 10)
-                other = VadStream("silero", 10)
-                with patch("core.ai.inference.get_context", return_value=scope):
-                    try:
-                        first = await stream.probability(pcm[:1024], 16000)
-                        second = await stream.probability(pcm[:1024], 16000)
-                        assert first < 0.5 and second < 0.5 and stream.sequence == 2
-                        assert await other.probability(pcm[:1024], 16000) == first
-                        assert other.sequence == 1 and stream.sequence == 2
-                        stream.reset = True
-                        assert await stream.probability(pcm[:1024], 16000) == first
-                        assert await other.probability(pcm[:1024], 16000) == second
-                    finally:
-                        await asyncio.gather(stream.close(), other.close())
-                async with asyncio.timeout(5):
-                    while True:
-                        page = await ledger.billing.router_project_activity(company, "inference")
-                        if any(i.endpoint == "audio/vad/stream" and i.state == "settled" for i in page.items):
-                            break
-                        await asyncio.sleep(0.05)
     finally:
         for route in routes:
             app.router.routes.remove(route)
 
+
+async def test_router_shared_vad_streams(
+    router_executable: Path, emulator_server: EmulatorServer, control: RouterControl, live_stack: LiveStack,
+    live_vad_model: str, system_user_id: str, authz_service: AuthzService,
+) -> None:
+    """Two independent recurrent states on the already warmed ONNX session."""
+    company = (await admission(system_user_id)).company_id
+    await sync_company_member_roles(authz_service, company_id=company, user_id=system_user_id, roles=["owner"])
+    await BillingResourcePrice.replace_catalog(company, {"vad": {"inference": 0.0}})
+    scope = SimpleNamespace(user=SimpleNamespace(user_id=system_user_id), active_company=SimpleNamespace(company_id=company))
+    deployment = RouterDeployment(
+        service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
+    )
+    access = RouterApplicationAccess(authz_service, control, deployment, get_settings().llm, ProxyConfig())
+    app = FastAPI()
+    app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
+    with emulator_server.serve(app) as origin, patch("core.ai.inference.get_context", return_value=scope):
+        async with running_router(router_executable, origin + "/control", replica=live_stack.http("inference")) as (url, _):
+            with patch.object(get_settings().server, "router_service_url", url.removesuffix("/v1")):
+                await _assert_live_vad(live_vad_model, control, company)
+
+
+async def _assert_live_vad(live_vad_model: str, control: RouterControl, company: str) -> None:
+    pcm = bytes(32000)
+    response = await invoke("audio/vad", {"model": live_vad_model, "sample_rate": 16000}, audio=pcm, timeout=15)
+    assert response.status_code == 200 and response.json()["segments"] == []
+    stream = VadStream(live_vad_model, 10)
+    other = VadStream(live_vad_model, 10)
+    try:
+        first = await stream.probability(pcm[:1024], 16000)
+        second = await stream.probability(pcm[:1024], 16000)
+        assert first < 0.5 and second < 0.5 and stream.sequence == 2
+        assert await other.probability(pcm[:1024], 16000) == first
+        assert other.sequence == 1 and stream.sequence == 2
+        stream.reset = True
+        assert await stream.probability(pcm[:1024], 16000) == first
+        assert await other.probability(pcm[:1024], 16000) == second
+    finally:
+        await asyncio.gather(stream.close(), other.close())
+    async with asyncio.timeout(5):
+        while True:
+            page = await control.billing.router_project_activity(company, "inference")
+            if any(i.endpoint == "audio/vad/stream" and i.state == "settled" for i in page.items):
+                break
+            await asyncio.sleep(0.05)
 
 
 async def _assert_context_rejection(

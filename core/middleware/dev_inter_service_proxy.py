@@ -544,6 +544,14 @@ class DevInterServiceWsProxyMiddleware:
         if raw_subprotocols is not None:
             subprotocols = [ws_types.Subprotocol(value) for value in raw_subprotocols]
 
+        # Consume the handshake before either peer can close the accepted socket.
+        # The first receive must precede both accept and rejection.
+        first = await receive()
+        if first["type"] == "websocket.disconnect":
+            return
+        if first["type"] != "websocket.connect":
+            raise RuntimeError(f"Expected websocket.connect, got {first['type']}")
+
         try:
             upstream = await websockets.connect(
                 upstream_url,
@@ -580,11 +588,11 @@ class DevInterServiceWsProxyMiddleware:
                 while True:
                     msg = await receive()
                     mtype = msg["type"]
-                    if mtype == "websocket.connect":
-                        continue
                     if mtype == "websocket.disconnect":
                         await upstream.close(code=_upstream_close_code(msg.get("code")))
                         return
+                    if mtype != "websocket.receive":
+                        raise RuntimeError(f"Expected websocket.receive, got {mtype}")
                     message_bytes = msg.get("bytes")
                     if message_bytes is not None:
                         await upstream.send(message_bytes)

@@ -6,40 +6,30 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from tests.fixtures.auth import seed_principal
 from tests.flows.fixtures.durable import save_test_state, session_state, set_instance_time
 
 
 class TestDurableWorkflowSessionSearch:
     @pytest.mark.asyncio
-    async def test_search_all_sessions(self, app, unique_id, di):
+    async def test_search_all_sessions(self, app, unique_id, di, frontend_di):
         _ = app
-        runtime = di.workflow_runtime
+        owner = await seed_principal(frontend_di, unique_id=unique_id, roles=["owner"])
         session1_id = f"flow1_{unique_id}:session1_{unique_id}"
         session2_id = f"flow2_{unique_id}:session2_{unique_id}"
+        async with owner.context():
+            await save_test_state(
+                session_state(session1_id, f"user1_{unique_id}", first_message="Hello", message_count=5),
+                di=di,
+            )
+            await save_test_state(
+                session_state(session2_id, f"user2_{unique_id}", first_message="Hi", message_count=10),
+                di=di,
+            )
+            page = await di.workflow_runtime.search_sessions(limit=500)
 
-        await save_test_state(
-            session_state(
-                session1_id,
-                f"user1_{unique_id}",
-                first_message="Hello",
-                message_count=5,
-            ),
-        di=di)
-        await save_test_state(
-            session_state(
-                session2_id,
-                f"user2_{unique_id}",
-                first_message="Hi",
-                message_count=10,
-            ),
-        di=di)
-
-        page = await runtime.search_sessions(limit=500)
-
-        assert page.total >= 2
-        session_ids = [s.session_id for s in page.items]
-        assert session1_id in session_ids
-        assert session2_id in session_ids
+        assert page.total == 2
+        assert {s.session_id for s in page.items} == {session1_id, session2_id}
 
     @pytest.mark.asyncio
     async def test_search_by_user_id(self, app, unique_id, di):

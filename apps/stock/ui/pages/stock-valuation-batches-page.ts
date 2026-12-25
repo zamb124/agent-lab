@@ -7,7 +7,7 @@
  * списываются первыми.
  */
 
-import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
+import { progressStyles, renderMeter } from '@platform/lib/components/progress.js';
 import { documentLink } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -178,7 +178,7 @@ export class StockValuationBatchesPage extends PlatformPage {
                 <td class="num muted">${formatQty(received, locale)}</td>
                 <td>
                     <div class="progress">
-                        ${renderProgress(this.t('valuation.col_remaining'), pct)}
+                        ${renderMeter(this.t('valuation.col_remaining'), pct)}
                         <span class="progress-label">${this.t('valuation.batch_progress', {
                             remaining: formatQty(remaining, locale),
                             received: formatQty(received, locale),

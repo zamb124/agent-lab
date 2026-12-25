@@ -1,6 +1,7 @@
 """Фактические форматы документов, команд и контрактов времени без тестовых двойников."""
 
 import subprocess
+import sys
 import unittest
 from datetime import date, datetime
 from io import BytesIO
@@ -11,13 +12,13 @@ from zoneinfo import ZoneInfo
 from docx import Document
 from openpyxl import Workbook
 
-from apps.networkle.models.api import DailySummaryRequest, EntityUpdate
-from apps.networkle.models.networkle_entity import NetworkleEntity
-from apps.networkle.services.entity_service import EntityService
 from apps.flows.src.flow_ui.action import validate_flow_ui_action
 from apps.flows.src.models import CronTriggerConfig
 from apps.flows.src.triggers.handlers.cron import cron_trigger_payload
 from apps.geo.models.api import GeoCursorItem
+from apps.networkle.models.api import DailySummaryRequest, EntityUpdate
+from apps.networkle.models.networkle_entity import NetworkleEntity
+from apps.networkle.services.entity_service import EntityService
 from apps.search.models.contracts import CrawlStructuralSignals
 from apps.stock.models.api import StockScanLotPayload
 from core.clients.networkle_models import NetworkleListNotesArgs
@@ -241,7 +242,9 @@ class TestInstantBoundaries(unittest.TestCase):
                         path = directory / f"sample.{ext}"
                         _ = path.write_text(source, encoding="utf-8")
                         outcome = subprocess.run(
-                            ["bash", str(gate)], cwd=root, capture_output=True, text=True
+                            # Keep cwd out of Popen so macOS uses posix_spawn in the gRPC worker.
+                            ["/bin/bash", "-c", 'cd "$1" && exec /bin/bash "$2"', "instants", root, str(gate)],
+                            close_fds=sys.platform != "darwin", capture_output=True, text=True,
                         )
                         self.assertEqual(
                             outcome.returncode, 0 if "utcNow" in source else 1, outcome.stderr

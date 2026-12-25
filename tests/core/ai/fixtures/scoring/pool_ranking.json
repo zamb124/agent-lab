@@ -990,23 +990,23 @@
       }
     },
     {
-      "provider": "groq",
-      "model_id": "qwen/qwen3.8-27b",
-      "score": 18.275009846,
+      "provider": "huggingface",
+      "model_id": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+      "score": 18.259229521,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 14.85,
-        "catalog_context": 1.638,
+        "catalog_size": 16.5,
+        "catalog_context": 0.0,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
         "catalog_metadata": 0.0,
-        "catalog_created": 1.787,
+        "catalog_created": 1.759,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 18.275,
+        "base": 18.259,
         "editorial_prior": 0.0,
-        "computed_score": 18.275
+        "computed_score": 18.259
       }
     }
   ]

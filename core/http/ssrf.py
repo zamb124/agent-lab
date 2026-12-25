@@ -115,8 +115,10 @@ async def resolve_verified_outbound_url(
         raise ValueError("url must be a non-empty http/https URL")
     split: SplitResult = urlsplit(normalized)
     scheme = split.scheme.lower()
-    if scheme not in {"http", "https"}:
+    if not scheme:
         raise ValueError("url must be an absolute http/https URL")
+    if scheme not in {"http", "https"}:
+        raise OutboundSsrfError("Outbound URL scheme is blocked: only http/https is allowed")
     if split.username is not None or split.password is not None:
         raise OutboundSsrfError("Outbound URL userinfo credentials are not allowed")
     raw_host = split.hostname
@@ -157,6 +159,10 @@ async def resolve_verified_outbound_url(
 
     if "." not in host:
         raise OutboundSsrfError(f"Outbound HTTP single-label host is blocked: {host}")
+    # A numeric address must pass the literal parser above. Do not rely on
+    # platform-specific resolver behaviour for ambiguous IPv4 spellings.
+    if all(part.isascii() and part.isdigit() for part in host.split(".")):
+        raise OutboundSsrfError("Outbound HTTP non-canonical numeric address is blocked")
 
     try:
         addr_infos = await asyncio.to_thread(

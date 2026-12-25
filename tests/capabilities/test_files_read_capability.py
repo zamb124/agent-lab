@@ -177,6 +177,18 @@ async def test_read_cursor_roundtrip(
     assert restored == expected
 
 
+def test_independent_file_requests_do_not_share_sessions_or_cancellation(system_user_id: str) -> None:
+    first = capability_files_read_request(user_id=system_user_id, file_ids=["template"]).context
+    second = capability_files_read_request(user_id=system_user_id, file_ids=["template"]).context
+    assert first.session_id != second.session_id
+    assert first.task_id != second.task_id
+    assert first.request_id != second.request_id
+    same = capability_files_read_request(
+        user_id=system_user_id, file_ids=["template"], context_id=first.context_id, task_id=first.task_id,
+    ).context
+    assert same.session_id == first.session_id and same.task_id == first.task_id
+
+
 async def test_file_operations_preserve_session_and_versions(
     documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:

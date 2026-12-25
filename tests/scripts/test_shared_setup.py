@@ -611,8 +611,7 @@ async def test_catalog_published_once_per_key(tmp_path: Path, step: CatalogStep,
             _ = await consume(invalid)
 
 
-def test_crawl_worker_knows_each_live_index(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.ai.router_routes import FlowPoolGrant
+def test_crawl_worker_knows_each_index_without_live_grants(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.testing.stack import build_process_env, build_taskiq_worker_services
     from tests.fixtures.crawl_indexes import CrawlIndex
 
@@ -632,10 +631,7 @@ def test_crawl_worker_knows_each_live_index(monkeypatch: pytest.MonkeyPatch) -> 
     assert key not in build_process_env({}, service="frontend")
     monkeypatch.setenv("TEST_LIVE_SCOPE", "test_e2e_live" + "a" * 32)
     assert key not in build_process_env({}, service="search_worker")
-    grants = TypeAdapter(list[FlowPoolGrant]).validate_json(build_process_env({}, service="frontend")[key])
-    assert len(grants) == len(indexes)
-    assert all(g.company_id == "system" and g.proxy_scope and g.proxy_scope.kind == "crawl_enrichment" for g in grants)
-    assert {g.proxy_scope.resource_id for g in grants if g.proxy_scope} == indexes
+    assert key not in build_process_env({}, service="frontend")
     monkeypatch.setenv("TEST_RUN_DIR", "reports/tests/112233445566")
     assert indexes.isdisjoint(case.slug for case in CrawlIndex)
 
@@ -676,36 +672,26 @@ def test_proxy_scope_preserves_deployment_and_explicit_overrides(monkeypatch: py
     assert build_process_env({}, service="search")[key] == "false"
     assert build_process_env({}, service="frontend")[key] == "false"
     monkeypatch.setenv("TEST_LIVE_CATALOG", "1")
-    assert key not in build_process_env({}, service="frontend")
+    assert build_process_env({}, service="frontend")[key] == "false"
     monkeypatch.setenv(key, "true")
-    for service in ("browser", "search_worker", "frontend"):
+    for service in ("browser", "search_worker"):
         assert build_process_env({}, service=service)[key] == "true"
         assert build_process_env({key: "false"}, service=service)[key] == "false"
     assert build_process_env({}, service="flows")[key] == "false"
 
 
-def test_live_catalog_configuration_is_scoped_to_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.testing.profiles import needs_live_catalog, selection
+def test_stack_ignores_external_llm_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.testing.stack import build_process_env
     from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
-    assert needs_live_catalog(selection(""))
-    assert not needs_live_catalog(selection("router"))
-    assert needs_live_catalog(selection("crawl"))
-    assert not needs_live_catalog(selection("ui"))
-    flag = "TEST_LIVE_CATALOG"
     key = "LLM__OPENROUTER__API_KEY"
-    monkeypatch.setenv(flag, "1")
-    monkeypatch.setenv(key, TEST_DATABASE_ENV[key])
-    assert key not in build_process_env({}, service="frontend")
-    monkeypatch.setenv(key, "explicit")
-    frontend = build_process_env({}, service="frontend")
-    assert frontend[key] == "explicit"
-    assert flag not in frontend
-    assert build_process_env({key: "override"}, service="frontend")[key] == "override"
-    assert build_process_env({}, service="flows")[key] == TEST_DATABASE_ENV[key]
-    monkeypatch.setenv(flag, "0")
-    assert build_process_env({}, service="frontend")[key] == TEST_DATABASE_ENV[key]
+    monkeypatch.setenv(key, "inherited")
+    monkeypatch.setenv("TEST_LIVE_CATALOG", "1")
+    monkeypatch.setenv("TEST_LIVE_ROUTES", '{"old":"free"}')
+    for service in ("frontend", "flows", "search_worker"):
+        env = build_process_env({}, service=service)
+        assert env[key] == TEST_DATABASE_ENV[key]
+        assert "TEST_LIVE_CATALOG" not in env and "TEST_LIVE_ROUTES" not in env
 
 
 @pytest.mark.parametrize("failure", [None, "seed-networkle", "http/sandbox", "sandbox-guest"])

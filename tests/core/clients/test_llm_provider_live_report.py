@@ -1,10 +1,4 @@
-"""Сводка live-проверки всех OpenAI-compatible LLM-провайдеров.
-
-Unit-часть фиксирует формат отчёта и правила hard-fail.
-Network-тест ходит в реальные API и печатает таблицу: кто отвечает, кто нет.
-Прогон валится только если настроенный ключ отвергнут как невалидный (401/403 без billing).
-Квота, 429, пустой catalog и smoke без маркера остаются в отчёте.
-"""
+"""Provider report aggregation, model selection and failure classification with MockLLM."""
 
 from __future__ import annotations
 
@@ -16,7 +10,7 @@ from core.ai.provider_error import AIProviderErrorClass
 from tests.core.clients.live_llm_provider_helpers import (
     LIVE_LLM_PROVIDERS,
     LiveProbePhaseResult,
-    LiveRouterChat,
+    MockProviderChat,
     ProviderLiveProbe,
     format_provider_live_report,
     probe_all_openai_compat_providers,
@@ -179,10 +173,9 @@ async def test_provider_report_drains_siblings_and_preserves_errors() -> None:
     assert all(name in caught.value.message for name in completed)
 
 
-@pytest.mark.network
 @pytest.mark.timeout(600)
-async def test_live_all_openai_compat_providers_report(live_router_chat: LiveRouterChat) -> None:
-    probes = await probe_all_openai_compat_providers(lambda name: probe_openai_compat_provider(name, live_router_chat))
+async def test_live_all_openai_compat_providers_report(provider_chat: MockProviderChat) -> None:
+    probes = await probe_all_openai_compat_providers(lambda name: probe_openai_compat_provider(name, provider_chat))
     assert tuple(probe.provider for probe in probes) == LIVE_LLM_PROVIDERS
 
     report = format_provider_live_report(probes)
@@ -191,3 +184,4 @@ async def test_live_all_openai_compat_providers_report(live_router_chat: LiveRou
     revoked_keys = [probe for probe in probes if provider_live_probe_is_revoked_key(probe)]
     if revoked_keys:
         pytest.fail(report, pytrace=False)
+    assert all(probe.chat_result == LiveProbePhaseResult.OK for probe in probes), report

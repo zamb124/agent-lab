@@ -129,7 +129,9 @@ async def test_stock_by_location_report(
     await stock_e2e_nav(
         page, "stock_stock_report", page_selector="stock-stock-report-page"
     )
-    group_row = page.locator("stock-stock-report-page tr.group").first
+    product_row = page.locator("stock-stock-report-page tbody tr", has_text=product_name)
+    await expect(product_row).to_be_visible(timeout=15_000)
+    group_row = product_row.locator("xpath=preceding-sibling::tr[@class='group'][1]")
     await expect(group_row).to_be_visible(timeout=30_000)
     await scenario.step(
         "Найдите группу нужной локации",
@@ -146,6 +148,10 @@ async def test_stock_by_location_report(
             "shows quantity, reserved stock and available stock at that location."
         ),
     )
+    location = await group_row.locator("td").first.inner_text()
+    await group_row.click()
+    await expect(product_row).to_have_count(0)
+    group_row = page.locator("stock-stock-report-page tr.group").filter(has_text=location.strip())
     await scenario.step(
         "Откройте «Остатки по локациям»",
         page,
@@ -169,9 +175,6 @@ async def test_stock_by_location_report(
     )
 
     await group_row.click()
-    product_row = page.locator(
-        "stock-stock-report-page tbody tr", has_text=product_name
-    ).first
     await expect(product_row).to_be_visible(timeout=15_000)
     await expect(
         page.locator("stock-stock-report-page tr.total")

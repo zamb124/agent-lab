@@ -29,9 +29,11 @@ from core.config import ProxyConfig, get_settings
 from core.config.llm_openai_compat import llm_provider_block
 from core.config.models import FreeProviderQuota, LLMConfig, ZeroSpendApproval
 from core.config.router_egress import RouterEgressPolicy
+from core.types import JsonObject
 from core.utils.time import utcnow
 
 type LiveCatalog = Callable[[str], Awaitable[list[AIModelRecord]]]
+type CaptureMockLLM = Callable[[], Awaitable[list[JsonObject]]]
 type SeedMockLLM = Callable[[Sequence[MockLLMQueuedResponse]], Awaitable[None]]
 
 

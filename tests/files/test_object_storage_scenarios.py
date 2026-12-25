@@ -34,6 +34,7 @@ from core.files.object_store.resolver import resolve_storage_id
 from core.files.storage_move import run_storage_migration_batch
 from tests.capabilities.requests_factory import capability_request
 from tests.files.object_storage import bind_company
+from tests.fixtures.auth import seed_principal
 from tests.fixtures.s3 import ensure_bucket
 
 _EXT = "http://127.0.0.1:19003"
@@ -202,13 +203,13 @@ async def test_chunked_upload_stays_on_the_session_storage(frontend_di):
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
-async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di, rag_provider_pgvector):
+async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di, rag_provider_pgvector, unique_id):
     await ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
     await ensure_bucket(_EXT, _KEY, _SECRET, "ext-b")
-    company_id = f"co_{uuid.uuid4().hex[:10]}"
+    owner = await seed_principal(frontend_di, unique_id=unique_id, roles=["owner"])
+    company_id = owner.company_id
     service = CompanyStorageService()
-    token = bind_company(company_id)
-    try:
+    async with owner.context():
         source = await _connect(service, company_id, name="ext-a", bucket="ext-a")
         target = await _connect(service, company_id, name="ext-b", bucket="ext-b")
         _ = await service.set_route(company_id, source_kind=None, storage_id=source.storage_id)
@@ -264,8 +265,6 @@ async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di,
         await service.delete(company_id, source.storage_id)
         assert await ObjectStorage.get(source.storage_id) is None
         assert await ObjectStorage.get(target.storage_id) is not None
-    finally:
-        reset_context(token)
 
 
 @pytest.mark.asyncio

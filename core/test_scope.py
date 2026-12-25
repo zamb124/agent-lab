@@ -27,10 +27,8 @@ E2E UI (Playwright): браузер шлёт ``X-Test-Scope`` на каждый 
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
-from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
 from core.config import get_settings, is_testing
 from core.logging.attributes import LOG_TEST_SCOPE
 from core.logging.context import bind_log_context, get_log_context
@@ -60,26 +58,6 @@ def resolve_test_scope() -> str | None:
 
 
 _SESSION_SCOPE_TTL_SECONDS = 6 * 3600
-
-
-def live_test_model() -> tuple[str, str] | None:
-    """Сетевой прогон разрешён только для явно привязанного одноразового scope."""
-    if not is_testing():
-        return None
-    scope = get_log_context().get(LOG_TEST_SCOPE)
-    if not isinstance(scope, str) or not scope:
-        return None
-    route = get_settings().test_live_routes.get(scope)
-    if route is None:
-        return None
-    if re.fullmatch(r"test_e2e_live[0-9a-f]{32}", scope) is None:
-        raise ValueError("A live model requires a dedicated test scope")
-    if route == LINNEX_LLM_FREE_MODEL:
-        return LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL
-    provider, _, model = route.partition(":")
-    if not provider or provider == LINNEX_LLM_PROVIDER or not model or model.startswith("mock-"):
-        raise ValueError("Specify free or a live provider:model pair")
-    return provider, model
 
 
 def session_test_scope_key(session_id: str) -> str:

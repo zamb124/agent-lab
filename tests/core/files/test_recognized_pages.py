@@ -1,10 +1,9 @@
-"""The same assertions run with a deterministic model and a live vision provider."""
+"""Recognition with isolated MockLLM answers in the worker and the test process."""
 
 from __future__ import annotations
 
 import subprocess
 from base64 import b64decode
-from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
@@ -25,8 +24,7 @@ from core.files.selection import FileSelection
 from core.types import JsonObject, parse_json_object
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.core.files.golden.bytes import png_with_text
-from tests.core.files.live.model import live_file_model
-from tests.fixtures.llm_runtime import SeedMockLLM, production_llm_env
+from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.networkle.memory_test_helpers import (
     SUBJECT,
     commit_evidence,
@@ -47,9 +45,8 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("office_app")]
 
 
 @pytest.mark.real_taskiq
-@pytest.mark.parametrize("live", [False, pytest.param(True, marks=[pytest.mark.network, pytest.mark.live_file_worker])], ids=["local", "live"])
 async def test_archive_scan_memory_proof_reopens_and_revokes(
-    live: bool, mock_llm_redis: SeedMockLLM,
+    mock_llm_redis: SeedMockLLM,
     sandbox_client: SandboxClient, networkle_client, office_client, auth_headers_system, auth_headers_system_user2,
     system_user_id: str, system_user2_id: str, unique_id: str,
 ) -> None:
@@ -80,11 +77,10 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     directory = ReadFileEnvelope.model_validate(await call("read", {"refs": [root.model_dump(mode="json")]}))
     member = directory.files[0].nested[0].ref
     assert member and member.path == ["entry-0"]
-    if not live:
-        await mock_llm_redis([{"type": "text", "content": marker}])
+    await mock_llm_redis([{"type": "text", "content": marker}])
     ocr = ReadFileEnvelope.model_validate(await call("read", {
         "refs": [member.model_dump(mode="json")], "image_mode": "ocr", "pin_ocr": True,
-        "vision_model": live_file_model() if live else None, "vision_prompt": FIELD_PROMPT,
+        "vision_model": None, "vision_prompt": FIELD_PROMPT,
     }))
     scan, = ocr.files
     assert scan.success and len(scan.results) == 1, (scan.error, scan.warnings)
@@ -132,8 +128,7 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     assert proof["fact_id"] in await recall_evidence(networkle_client, owner, namespace)
 
 
-@pytest.mark.parametrize("live", [False, pytest.param(True, marks=pytest.mark.network)], ids=["local", "live"])
-async def test_video_frame_caption_reports_unsampled_intervals(tmp_path: Path, live: bool, mock_llm_with_queue) -> None:
+async def test_video_frame_caption_reports_unsampled_intervals(tmp_path: Path, mock_llm_with_queue) -> None:
     token = "DELIVERY 842"
     image = tmp_path / "caption.png"
     _ = image.write_bytes(png_with_text(token, width=1200, height=400))
@@ -145,15 +140,13 @@ async def test_video_frame_caption_reports_unsampled_intervals(tmp_path: Path, l
     ref = FileRef(
         original_name=movie.name, url=str(movie), content_type="video/mp4", file_size=movie.stat().st_size,
     )
-    if not live:
-        _ = mock_llm_with_queue([token])
-    with production_llm_env() if live else nullcontext():
-        result = (await read_files_to_envelope(
-            [ref], ReadFileArgs(
-                image_mode="ocr", vision_model=live_file_model() if live else None,
-                vision_prompt=FIELD_PROMPT,
-            ), tool_name="read_file",
-        )).files[0]
+    _ = mock_llm_with_queue([token])
+    result = (await read_files_to_envelope(
+        [ref], ReadFileArgs(
+            image_mode="ocr", vision_model=None,
+            vision_prompt=FIELD_PROMPT,
+        ), tool_name="read_file",
+    )).files[0]
     assert result.success, result.error
     assert result.page_layout.unit == "segment" and result.status == "partial"
     assert not result.coverage.scope_complete

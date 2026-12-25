@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from email.utils import parsedate_to_datetime
+from typing import Literal
 from urllib.parse import urlparse
 from xml.etree import ElementTree
 
@@ -83,6 +84,7 @@ async def discover_sitemap_urls(
     max_urls: int,
     max_sitemap_bytes: int,
     url_filter: CrawlUrlFilter,
+    scheme: Literal["http", "https"] = "https",
 ) -> list[SitemapEntry]:
     if max_urls < 1:
         raise ValueError("max_urls must be >= 1")
@@ -92,7 +94,8 @@ async def discover_sitemap_urls(
     if normalized_domain.startswith("www."):
         normalized_domain = normalized_domain[4:]
     sitemap_urls: list[str] = []
-    robots_url = f"https://{normalized_domain}/robots.txt"
+    origin = f"{scheme}://{normalized_domain}"
+    robots_url = f"{origin}/robots.txt"
     async with get_httpx_client(timeout=timeout_seconds, follow_redirects=True) as client:
         robots_response = await client.get(robots_url)
         if robots_response.status_code == 200:
@@ -102,7 +105,7 @@ async def discover_sitemap_urls(
                     if candidate:
                         sitemap_urls.append(candidate)
         if not sitemap_urls:
-            sitemap_urls.append(f"https://{normalized_domain}/sitemap.xml")
+            sitemap_urls.append(f"{origin}/sitemap.xml")
 
         collected: list[SitemapEntry] = []
         seen_sitemaps: set[str] = set()
@@ -149,7 +152,7 @@ async def discover_sitemap_urls(
             limit_reached = _append_entries(collected, entries, max_urls=max_urls)
 
     if not collected:
-        homepage = f"https://{normalized_domain}/"
+        homepage = f"{origin}/"
         collected.append(SitemapEntry(url=homepage, lastmod=None))
     deduped: dict[str, SitemapEntry] = {}
     for entry in collected:

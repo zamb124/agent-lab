@@ -109,7 +109,7 @@ def test_resolve_enrichment_llm_structured_output_requirements() -> None:
 
 
 @pytest.mark.asyncio
-async def test_enrich_markdown_uses_signed_system_route() -> None:
+async def test_enrich_markdown_uses_signed_system_route(monkeypatch: pytest.MonkeyPatch) -> None:
     llm_runtime = make_test_llm_runtime()
     service = CrawlPageEnrichmentService(
         SearchCrawlEnrichmentConfig(provider=LINNEX_LLM_PROVIDER, model="free"),
@@ -130,7 +130,7 @@ async def test_enrich_markdown_uses_signed_system_route() -> None:
 
     async def answer(client: MockLLM, _messages: object, *, flow_turn: ProxyTurn, **_kwargs: object) -> CrawlEnrichedPageLLMOutput:
         turns.append(flow_turn)
-        client.model = "openrouter:qwen/qwen-2.5-7b-instruct:free"
+        monkeypatch.setattr(client, "model", "openrouter:qwen/qwen-2.5-7b-instruct:free")
         return llm_output
 
     ctx = Context(

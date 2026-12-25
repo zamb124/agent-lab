@@ -67,7 +67,7 @@ async def test_employee_worktracker_receipt_before_audio(
         async with connected(http, call_id, accept=True) as member, microphone(member) as mic:
             await wait_phase(member, uid, "idle")
             assert await command(member, uid, "start") == "ok"
-            await wait_phase(member, uid, "listening", speaker, from_undelivered=True)
+            await wait_phase(member, uid, "listening", speaker)
             tile = overlay.locator(f'[data-tile-key="{uid}"]')
             stop = tile.locator('.employee-actions button:has(platform-icon[name="stop"])')
             await expect(stop).to_be_visible()
@@ -101,7 +101,8 @@ async def test_employee_worktracker_receipt_before_audio(
                 }""")
                 await page.screenshot(path=tmp_path / f"receipt-{width}.png")
             assert await command(member, uid, "start") == "ok"
-            await wait_phase(member, uid, "listening", speaker)
+            # The start RPC can complete before LiveKit replaces the previous undelivered metadata.
+            await wait_phase(member, uid, "listening", speaker, from_undelivered=True)
             await expect(receipt).to_have_count(0)
             assert await command(member, uid, "stop") == "ok"
             await wait_phase(member, uid, "idle")

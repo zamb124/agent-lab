@@ -39,7 +39,6 @@ from tests.realtime.contracts import (
 
 _API = "/documents/api/v1"
 _NAMESPACE = "default"
-_ORIGIN = "http://localhost:9008"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 _VOLATILE_KEYS = frozenset(
     {
@@ -81,6 +80,10 @@ class LiveCtx:
     suffix: str
     system_user2_id: str
     marker: str | None = None
+
+    @property
+    def origin(self) -> str:
+        return str(self.client.base_url).rstrip("/")
 
 
 def _path_field(payload: JsonObject, key: str) -> str:
@@ -162,7 +165,7 @@ async def _setup_namespaces_list(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={"name": name, "description": f"Live ns {_token(ctx)}", "template_id": template_id},
     )
-    expect_json(created, ok=(200, 201), label="create_namespace")
+    _ = expect_json(created, ok=(200, 201), label="create_namespace")
     ctx.marker = name
     return {"limit": 1000, "offset": 0}
 
@@ -209,7 +212,7 @@ async def _setup_rag_disable(ctx: LiveCtx) -> JsonObject:
         f"{_API}/catalogs/{catalog_id}/rag-index/enable",
         headers=ctx.headers,
     )
-    expect_json(enabled, ok=(200,), label="rag_enable")
+    _ = expect_json(enabled, ok=(200,), label="rag_enable")
     return {"catalog_id": catalog_id}
 
 
@@ -220,7 +223,7 @@ async def _setup_rag_settings(ctx: LiveCtx) -> JsonObject:
         f"{_API}/catalogs/{catalog_id}/rag-index/enable",
         headers=ctx.headers,
     )
-    expect_json(enabled, ok=(200,), label="rag_enable")
+    _ = expect_json(enabled, ok=(200,), label="rag_enable")
     return {"catalog_id": catalog_id, "include_subcatalogs": True}
 
 
@@ -231,7 +234,7 @@ async def _setup_rag_search(ctx: LiveCtx) -> JsonObject:
         f"{_API}/catalogs/{catalog_id}/rag-index/enable",
         headers=ctx.headers,
     )
-    expect_json(enabled, ok=(200,), label="rag_enable")
+    _ = expect_json(enabled, ok=(200,), label="rag_enable")
     return {"catalog_id": catalog_id, "query": f"Live query {_token(ctx)}", "limit": 10}
 
 
@@ -252,7 +255,7 @@ async def _setup_member_remove(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={"user_id": ctx.system_user2_id, "relation": "viewer"},
     )
-    expect_json(added, ok=(200,), label="member_add")
+    _ = expect_json(added, ok=(200,), label="member_add")
     return {"catalog_id": catalog_id, "member_user_id": ctx.system_user2_id}
 
 
@@ -260,7 +263,7 @@ async def _setup_catalog_access_update(ctx: LiveCtx) -> JsonObject:
     created = await _create_catalog(ctx)
     return {
         "catalog_id": str_field(created, "catalog_id"),
-        "origin": _ORIGIN,
+        "origin": ctx.origin,
         "company_visible": True,
         "link_enabled": True,
         "link_permission": "viewer",
@@ -275,8 +278,8 @@ async def _setup_catalog_access_rotate(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={"link_enabled": True, "link_permission": "viewer"},
     )
-    expect_json(patched, ok=(200,), label="access_enable")
-    return {"catalog_id": catalog_id, "origin": _ORIGIN}
+    _ = expect_json(patched, ok=(200,), label="access_enable")
+    return {"catalog_id": catalog_id, "origin": ctx.origin}
 
 
 async def _setup_documents_list(ctx: LiveCtx) -> JsonObject:
@@ -295,18 +298,6 @@ async def _setup_create_from_file(ctx: LiveCtx) -> JsonObject:
         "file_id": file_id,
         "title": title,
         "catalog_id": str_field(catalog, "catalog_id"),
-    }
-
-
-async def _setup_bind(ctx: LiveCtx) -> JsonObject:
-    title = f"Live bind {_token(ctx)}"
-    file_id = await _create_file(ctx, filename=f"{title}.txt", content=b"live-bind")
-    ctx.marker = title
-    return {
-        "namespace": _NAMESPACE,
-        "file_id": file_id,
-        "title": title,
-        "catalog_path": [f"Bind{_token(ctx)}"],
     }
 
 
@@ -422,7 +413,7 @@ async def _setup_document_access_update(ctx: LiveCtx) -> JsonObject:
     doc = await _create_empty_doc(ctx, catalog_id=str_field(catalog, "catalog_id"))
     return {
         "file_id": str_field(doc, "file_id"),
-        "origin": _ORIGIN,
+        "origin": ctx.origin,
         "link_enabled": True,
         "link_permission": "viewer",
     }
@@ -437,8 +428,8 @@ async def _setup_document_access_rotate(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={"link_enabled": True, "link_permission": "viewer"},
     )
-    expect_json(patched, ok=(200,), label="doc_access_enable")
-    return {"file_id": file_id, "origin": _ORIGIN}
+    _ = expect_json(patched, ok=(200,), label="doc_access_enable")
+    return {"file_id": file_id, "origin": ctx.origin}
 
 
 async def _setup_share_create(ctx: LiveCtx) -> JsonObject:
@@ -446,7 +437,7 @@ async def _setup_share_create(ctx: LiveCtx) -> JsonObject:
     doc = await _create_empty_doc(ctx, catalog_id=str_field(catalog, "catalog_id"))
     return {
         "file_id": str_field(doc, "file_id"),
-        "origin": _ORIGIN,
+        "origin": ctx.origin,
         "permission": "viewer",
     }
 
@@ -454,7 +445,7 @@ async def _setup_share_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_editor_config(ctx: LiveCtx) -> JsonObject:
     catalog = await _create_catalog(ctx)
     doc = await _create_empty_doc(ctx, catalog_id=str_field(catalog, "catalog_id"))
-    return {"file_id": str_field(doc, "file_id"), "public_origin": _ORIGIN}
+    return {"file_id": str_field(doc, "file_id"), "public_origin": ctx.origin}
 
 
 async def _setup_editor_sync(ctx: LiveCtx) -> JsonObject:
@@ -943,7 +934,8 @@ async def _rest_command(
     expect: ExpectMode,
 ) -> JsonObject:
     path_params: dict[str, str] = {}
-    for key in _PATH_PLACEHOLDER.findall(rest.url):
+    for match in _PATH_PLACEHOLDER.finditer(rest.url):
+        key = match.group(1)
         path_params[key] = _path_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None

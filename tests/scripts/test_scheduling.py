@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.fixtures.shared_setup import SharedFixture
-from tests.scheduling import GuestPool, dispatch
+from tests.scheduling import COLLECTED_ML_IMPORTS, GuestPool, dispatch
 from tests.scripts.pytest_probe import run_pytest_probe
 
 
@@ -41,7 +41,7 @@ def test_nested_virtualization_caps_dispatch_without_resizing_the_pool(tmp_path:
     profile = tmp_path / "lima.yaml"
     assert local_guest_budget(profile) is None
     physical = _limits()
-    for cpus, expected in ((2, 2), (4, 2), (6, 3), (16, 8)):
+    for cpus, expected in ((2, 2), (4, 3), (6, 5), (16, 15)):
         _ = profile.write_text(f"nestedVirtualization: true\ncpus: {cpus}\n")
         limits = _limits(local_guest_budget(profile))
         assert limits["sandbox"] == min(physical["sandbox"], expected)
@@ -389,7 +389,7 @@ def test_reader(case, {publication.name}, worker_id):
         with socket.create_connection(("127.0.0.1", port), timeout=5):
             pass
 """)
-    _ = run_pytest_probe(probe, "tests.scheduling", workers=3)
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=3, managed_plugins=True)
     assert len({(tmp_path / f"worker-{i}").read_text() for i in range(3)}) == 3
 
 
@@ -452,6 +452,18 @@ def test_controller_build_releases_workers_for_ready_tests() -> None:
     assert not pending
 
 
+def test_ui_quota_counts_workers_and_keeps_guest_limits() -> None:
+    ui = frozenset({0, 1, 2, 3, 4})
+    resources = bytes([0, 0, 0, 1, 0, 0, 0, 0, 1])
+    pending = [3, 4, 5, 6]
+    # One UI pair uses one slot. A UI lookahead on another worker uses the second.
+    assert dispatch(pending, [], [[0, 1], [7, 2]], resources, (0, 1), ui=ui, ui_slots=2) == [5, 6]
+    assert pending == [3, 4]
+    # Released UI capacity admits the browser case, but its peer still owns the VM.
+    assert dispatch(pending.copy(), [], [[0, 1], [8]], resources, (0, 1), ui=ui, ui_slots=2) == [4]
+    assert dispatch(pending, [], [[0, 1]], resources, (0, 1), ui=ui, ui_slots=2) == [3, 4]
+
+
 def test_native_guest_holds_window_and_sandbox_together() -> None:
     guests = GuestPool(1, 2, 3)
     resources = bytes([1, 0, 3, 1, 0])
@@ -511,3 +523,50 @@ def test_spare():
 """)
     _ = run_pytest_probe(probe, "tests.scheduling", workers=2)
     assert len({(tmp_path / f"reader-{i}").read_text() for i in range(4)}) == 2
+
+
+def test_collection_leaves_ml_libraries_unloaded(pytestconfig: pytest.Config) -> None:
+    assert not pytestconfig.stash[COLLECTED_ML_IMPORTS], "Import ML engines only inside inference_cpu tests or fixtures"
+
+
+def test_real_model_consumers_share_one_worker(tmp_path: Path) -> None:
+    probe = tmp_path / "test_models.py"
+    _ = probe.write_text("""import os
+from pathlib import Path
+import pytest
+
+@pytest.fixture(scope="session")
+def retrieval_weights():
+    with Path(__file__).with_suffix(".owner").open("x") as owner:
+        owner.write(str(os.getpid()))
+    return os.getpid()
+
+@pytest.fixture
+def live_speech_ready():
+    return True
+
+@pytest.fixture
+def speech_models(live_speech_ready):
+    return live_speech_ready
+
+@pytest.mark.parametrize("index", range(6))
+def test_text(index, retrieval_weights):
+    assert retrieval_weights == os.getpid()
+
+@pytest.mark.parametrize("index", range(6))
+def test_voice(index, speech_models):
+    assert speech_models
+    assert Path(__file__).with_suffix(".owner").read_text() == str(os.getpid())
+
+@pytest.mark.inference_cpu
+@pytest.mark.parametrize("index", range(4))
+def test_local_runtime(index):
+    Path(__file__).with_suffix(f".runtime-{index}").write_text(str(os.getpid()))
+
+@pytest.mark.parametrize("index", range(18))
+def test_unrelated(index):
+    assert index >= 0
+""")
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=3)
+    owner = probe.with_suffix(".owner").read_text()
+    assert {probe.with_suffix(f".runtime-{i}").read_text() for i in range(4)} == {owner}

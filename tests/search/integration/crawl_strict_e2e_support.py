@@ -1,30 +1,40 @@
-"""Shared helpers for strict crawl E2E (real HTTP, TaskIQ, RAG, optional Linnex LLM)."""
+"""Shared helpers for strict crawl E2E (real HTTP, TaskIQ, RAG, MockLLM)."""
 
 from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, TypedDict
 
 from apps.search.models import (
     CrawlDomain,
+    CrawlDomainRunResponse,
     CrawlDomainSeed,
+    CrawlEnrichedPageLLMOutput,
     CrawlJob,
     CrawlProfile,
     CrawlStatusCount,
     CrawlUrl,
+    CrawlUrlListItem,
     SitemapEntry,
 )
 from core.logging import enter_request_scope, exit_request_scope
+from core.pagination import OffsetPage
+from core.search.models import MetaSearchResponse
+from core.types import JsonObject, parse_json_object
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
 if TYPE_CHECKING:
     from httpx2 import AsyncClient
 
+    from apps.search.di import SearchDi
+    from tests.fixtures.llm_runtime import SeedMockLLM
 
-CRAWL_STRICT_ENRICHMENT_MODEL = "free"
+
+_MOCK_MODEL = "mock-gpt-4"
 
 
 @dataclass(frozen=True)
@@ -33,22 +43,48 @@ class CrawlStrictE2ESite:
     start_url: str
     search_query: str
     content_marker: str
+    requests: list[str]
 
 
-CRAWL_STRICT_E2E_SITES: tuple[CrawlStrictE2ESite, ...] = (
-    CrawlStrictE2ESite(
-        domain="example.com",
-        start_url="https://example.com/",
-        search_query="Example Domain",
-        content_marker="Example Domain",
-    ),
-    CrawlStrictE2ESite(
-        domain="iana.org",
-        start_url="https://www.iana.org/domains/reserved",
-        search_query="Internet Assigned Numbers Authority reserved domains",
-        content_marker="IANA",
-    ),
-)
+@dataclass(frozen=True)
+class CrawlLLM:
+    output: CrawlEnrichedPageLLMOutput
+    seed: SeedMockLLM
+    capture: Callable[[], Awaitable[list[JsonObject]]]
+
+    async def prepare(self, count: int = 1) -> None:
+        # Parallel backfill can consume the two responses in either order.
+        await self.seed([self.output.model_dump_json()] * count)
+
+    async def prompts(self) -> list[str]:
+        calls = await self.capture()
+        prompts: list[str] = []
+        for call in calls:
+            assert call["model"] == _MOCK_MODEL
+            messages = call["messages"]
+            assert isinstance(messages, list)
+            _, user = messages
+            assert isinstance(user, dict) and user["role"] == "user"
+            text = user["text"]
+            assert isinstance(text, str)
+            prompts.append(text)
+        return prompts
+
+    async def verify(self, items: list[CrawlUrlListItem], *sites: CrawlStrictE2ESite) -> None:
+        prompts = await self.prompts()
+        assert len(prompts) == len(items) == len(sites)
+        assert {item.domain for item in items} == {site.domain for site in sites}
+        for site in sites:
+            prefix = f"URL: {site.start_url}\nDomain: {site.domain}\n"
+            assert any(prompt.startswith(prefix) and site.content_marker in prompt for prompt in prompts)
+        for item in items:
+            assert item.crawl_status == "indexed"
+            assert item.enrichment_model == _MOCK_MODEL
+            assert item.enriched_content_hash
+            assert item.enrichment_prompt_version == "structured"
+            assert item.enrichment_snapshot is not None
+            assert item.enrichment_snapshot.page_title == self.output.page_title
+            assert item.enrichment_snapshot.page_summary == self.output.page_summary
 
 
 async def create_search_index_and_profile(
@@ -77,7 +113,7 @@ async def create_search_index_and_profile(
             "search_index_id": search_index_id,
             "seed_source": "manual",
             "max_urls_per_domain_per_tick": 1,
-            "max_domains_per_tick": len(CRAWL_STRICT_E2E_SITES),
+            "max_domains_per_tick": 2,
             "browser_fallback_enabled": False,
         },
     )
@@ -87,20 +123,18 @@ async def create_search_index_and_profile(
         await CrawlProfile.update_llm_enrichment_enabled_and_model(
             crawl_profile_id,
             llm_enrichment_enabled=True,
-            enrichment_model=CRAWL_STRICT_ENRICHMENT_MODEL,
+            enrichment_model=None,
         )
 
     return search_index_id, crawl_profile_id
 
 
-async def seed_strict_sites(
-    crawl_profile_id: str,
-) -> None:
+async def seed_strict_sites(crawl_profile_id: str, sites: tuple[CrawlStrictE2ESite, ...]) -> list[CrawlDomain]:
     seeds = [
         CrawlDomainSeed(domain=site.domain, category="strict_e2e", domain_rank=index + 1)
-        for index, site in enumerate(CRAWL_STRICT_E2E_SITES)
+        for index, site in enumerate(sites)
     ]
-    await CrawlDomain.upsert_seed_batch(
+    _ = await CrawlDomain.upsert_seed_batch(
         crawl_profile_id,
         seeds,
         next_crawl_after=datetime.now(UTC),
@@ -113,7 +147,7 @@ async def seed_strict_sites(
     )
     domain_by_name = {domain.domain: domain for domain in domain_page.items}
     discovered_at = datetime.now(UTC)
-    for site in CRAWL_STRICT_E2E_SITES:
+    for site in sites:
         domain = domain_by_name[site.domain]
         _ = await CrawlUrl.upsert_from_sitemap(
             domain.crawl_domain_id,
@@ -123,30 +157,7 @@ async def seed_strict_sites(
             domain.crawl_domain_id,
             discovered_at,
         )
-
-
-async def queue_crawl_orchestrator_tick(search_client: AsyncClient, crawl_profile_id: str) -> None:
-    response = await search_client.post(
-        "/search/api/v1/crawl/jobs",
-        json={"crawl_profile_id": crawl_profile_id},
-    )
-    assert response.status_code == 202
-    assert response.json()["status"] == "queued"
-
-
-async def queue_crawl_fetch_for_all_domains(
-    search_client: AsyncClient,
-    crawl_profile_id: str,
-) -> None:
-    domain_page = await CrawlDomain.page_by_domain_asc(
-        crawl_profile_id=crawl_profile_id,
-        status=None,
-        limit=50,
-        offset=0,
-    )
-    assert domain_page.items
-    for domain in domain_page.items:
-        await queue_domain(search_client, crawl_profile_id, domain.crawl_domain_id)
+    return list(domain_page.items)
 
 
 async def queue_domain(search_client: AsyncClient, profile_id: str, domain_id: str) -> str:
@@ -155,33 +166,34 @@ async def queue_domain(search_client: AsyncClient, profile_id: str, domain_id: s
         params={"crawl_profile_id": profile_id},
     )
     assert response.status_code == 202
-    payload = response.json()
-    assert payload["status"] == "queued"
-    assert payload["action"] in ("fetch", "discover")
-    assert payload["crawl_domain_id"] == domain_id
-    assert payload["crawl_profile_id"] == profile_id
-    assert payload["crawl_job_id"]
-    return payload["crawl_job_id"]
+    payload = CrawlDomainRunResponse.model_validate_json(response.content)
+    assert payload.status == "queued"
+    assert payload.action in ("fetch", "discover")
+    assert payload.crawl_domain_id == domain_id
+    assert payload.crawl_profile_id == profile_id
+    assert payload.crawl_job_id
+    return payload.crawl_job_id
 
 
-async def index_example_domain(
-    search_client: AsyncClient, search_index_id: str, *, enrich: bool,
+async def index_domain(
+    search_client: AsyncClient, profile_id: str, domain: CrawlDomain, timeout_seconds: float,
+) -> str:
+    job_id = await queue_domain(search_client, profile_id, domain.crawl_domain_id)
+    _ = await poll_crawl_job_metric(
+        search_client, crawl_profile_id=profile_id, crawl_job_id=job_id,
+        metric="urls_indexed", min_value=1, timeout_seconds=timeout_seconds, domain=domain.domain,
+    )
+    return job_id
+
+
+async def index_enriched_site(
+    search_client: AsyncClient, search_index_id: str, site: CrawlStrictE2ESite,
 ) -> tuple[str, str, str, str]:
     index_id, profile_id = await create_search_index_and_profile(
-        search_client, search_index_id=search_index_id, llm_enrichment_enabled=enrich,
+        search_client, search_index_id=search_index_id, llm_enrichment_enabled=True,
     )
-    now = datetime.now(UTC)
-    await CrawlDomain.upsert_seed_batch(
-        profile_id,
-        [CrawlDomainSeed(domain="example.com", category="docs", domain_rank=1)],
-        next_crawl_after=now,
-    )
-    domain, = await CrawlDomain.list_due_by_next_crawl_after_asc(profile_id, now=now, limit=1)
-    job_id = await queue_domain(search_client, profile_id, domain.crawl_domain_id)
-    await poll_crawl_job_metric(
-        search_client, crawl_profile_id=profile_id, crawl_job_id=job_id,
-        metric="urls_indexed", min_value=1, timeout_seconds=90.0,
-    )
+    domain, = await seed_strict_sites(profile_id, (site,))
+    job_id = await index_domain(search_client, profile_id, domain, 90.0)
     return index_id, profile_id, domain.crawl_domain_id, job_id
 
 
@@ -194,59 +206,33 @@ def _indexed_count_from_status_counts(
     return 0
 
 
-async def poll_indexed_url_count(
-    search_client: AsyncClient,
-    *,
-    crawl_profile_id: str,
-    min_indexed: int,
-    timeout_seconds: float,
-    retry_ticks: int = 2,
-) -> list[dict[str, object]]:
-    deadline = time.monotonic() + timeout_seconds
-    last_total = 0
-    ticks_sent = 0
-    while time.monotonic() < deadline:
-        status_counts = await CrawlUrl.status_counts_for_profile(
-            crawl_profile_id
-        )
-        last_total = _indexed_count_from_status_counts(status_counts)
-        if last_total >= min_indexed:
-            page = await CrawlUrl.page_for_profile_by_updated_at_desc(
-                crawl_profile_id=crawl_profile_id,
-                crawl_status="indexed",
-                domain=None,
-                content_type=None,
-                primary_topic=None,
-                enriched_only=None,
-                limit=200,
-                offset=0,
-            )
-            items = [item.model_dump(mode="json") for item in page.items]
-            response = await search_client.get(
-                "/search/api/v1/crawl/urls",
-                params={
-                    "crawl_profile_id": crawl_profile_id,
-                    "crawl_status": "indexed",
-                    "limit": 200,
-                },
-            )
-            assert response.status_code == 200, response.text
-            assert int(response.json()["total"]) >= min_indexed
-            return items
-        if ticks_sent < retry_ticks and time.monotonic() + 30.0 < deadline:
-            await queue_crawl_fetch_for_all_domains(
-                search_client,
-                crawl_profile_id,
-            )
-            ticks_sent += 1
-        await asyncio.sleep(2.0)
-    status_summary = await CrawlUrl.status_counts_for_profile(
-        crawl_profile_id
+async def index_strict_sites(
+    search_client: AsyncClient, sites: tuple[CrawlStrictE2ESite, ...], *, crawl_profile_id: str, timeout_seconds: float,
+) -> list[CrawlUrlListItem]:
+    """One fetch per seeded domain. Rediscovery can add a second URL for the faster site."""
+    domains = await seed_strict_sites(crawl_profile_id, sites)
+    expected = {site.domain for site in sites}
+    assert {row.domain for row in domains} == expected
+
+    async with asyncio.TaskGroup() as jobs:
+        for domain in domains:
+            _ = jobs.create_task(index_domain(search_client, crawl_profile_id, domain, timeout_seconds))
+
+    counts = await CrawlUrl.status_counts_for_profile(crawl_profile_id)
+    assert _indexed_count_from_status_counts(counts) >= len(expected)
+    page = await CrawlUrl.page_for_profile_by_updated_at_desc(
+        crawl_profile_id=crawl_profile_id, crawl_status="indexed", domain=None,
+        content_type=None, primary_topic=None, enriched_only=None, limit=200, offset=0,
     )
-    raise AssertionError(
-        f"crawl strict E2E timeout: expected >={min_indexed} indexed urls, "
-        f"got {last_total}; status_counts={status_summary!r}"
+    response = await search_client.get(
+        "/search/api/v1/crawl/urls",
+        params={"crawl_profile_id": crawl_profile_id, "crawl_status": "indexed", "limit": 200},
     )
+    assert response.status_code == 200, response.text
+    payload = OffsetPage[CrawlUrlListItem].model_validate_json(response.content)
+    assert payload.total >= len(expected)
+    assert expected <= {item.domain for item in payload.items}
+    return list(page.items)
 
 
 async def poll_crawl_job_metric(
@@ -257,22 +243,25 @@ async def poll_crawl_job_metric(
     metric: str,
     min_value: int,
     timeout_seconds: float,
-) -> dict[str, object]:
+    domain: str | None = None,
+) -> JsonObject:
     deadline = time.monotonic() + timeout_seconds
     last_seen = 0
     while time.monotonic() < deadline:
         response = await search_client.get(f"/search/api/v1/crawl/jobs/{crawl_job_id}")
         assert response.status_code == 200
-        job = response.json()
+        job = parse_json_object(response.text)
         assert job["crawl_job_id"] == crawl_job_id
         assert job["crawl_profile_id"] == crawl_profile_id
-        assert job["errors"] == 0, job
-        last_seen = int(job[metric])
+        assert job["errors"] == 0, (domain, job)
+        value = job[metric]
+        assert isinstance(value, int)
+        last_seen = value
         if last_seen >= min_value:
             return job
-        await asyncio.sleep(2.0)
+        await asyncio.sleep(0.25)
     raise AssertionError(
-        f"crawl job {crawl_job_id} metric timeout: {metric}>={min_value}, last={last_seen}"
+        f"crawl job {crawl_job_id} domain={domain} metric timeout: {metric}>={min_value}, last={last_seen}"
     )
 
 
@@ -305,47 +294,43 @@ async def poll_index_search_hits(
         )
         last_status = response.status_code
         if response.status_code == 200:
-            payload = response.json()
-            index_status = payload.get("providers", {}).get("index", {})
-            if index_status.get("ok") is True and payload.get("results"):
-                for item in payload["results"]:
-                    url = item.get("url", "")
-                    if url_domain not in url:
+            payload = MetaSearchResponse.model_validate_json(response.content)
+            index_status = payload.providers.get("index")
+            if index_status and index_status.ok:
+                for item in payload.results:
+                    if url_domain not in item.url:
                         continue
-                    snippet = strip_snippet_highlight(item.get("snippet", ""))
-                    title = item.get("title", "")
-                    haystack = f"{snippet} {title}".lower()
-                    if content_marker.lower() in haystack:
-                        return item
+                    snippet = strip_snippet_highlight(item.snippet)
+                    if content_marker.lower() in f"{snippet} {item.title}".lower():
+                        index_id = item.search_index_id
+                        assert index_id is not None and index_id == search_index_id
+                        return SearchHit(url=item.url, source_type=item.source_type, search_index_id=index_id)
         await asyncio.sleep(1.0)
     raise AssertionError(
         f"index search timeout index={search_index_id!r} domain={url_domain!r} "
-        f"marker={content_marker!r} last_status={last_status}"
+        + f"marker={content_marker!r} last_status={last_status}"
     )
 
 
-async def assert_layer1_urls_without_enrichment(indexed_urls: list[dict[str, object]]) -> None:
-    domains_seen: set[str] = set()
+def assert_layer1_urls_without_enrichment(
+    indexed_urls: list[CrawlUrlListItem], sites: tuple[CrawlStrictE2ESite, ...],
+) -> None:
+    assert {item.domain for item in indexed_urls} == {site.domain for site in sites}
     for item in indexed_urls:
-        assert item["crawl_status"] == "indexed"
-        assert item["document_id"] is not None
-        assert item["enriched_content_hash"] is None
-        assert item["enrichment_model"] is None
-        domain = item["domain"]
-        assert isinstance(domain, str)
-        domains_seen.add(domain)
-    for site in CRAWL_STRICT_E2E_SITES:
-        assert site.domain in domains_seen
+        assert item.crawl_status == "indexed"
+        assert item.document_id is not None
+        assert item.enriched_content_hash is None
+        assert item.enrichment_model is None
 
 
 async def enable_llm_enrichment_layer(
-    search_di,
+    search_di: SearchDi,
     crawl_profile_id: str,
 ) -> int:
     await CrawlProfile.update_llm_enrichment_enabled_and_model(
         crawl_profile_id,
         llm_enrichment_enabled=True,
-        enrichment_model=CRAWL_STRICT_ENRICHMENT_MODEL,
+        enrichment_model=None,
     )
     missing_count = await CrawlUrl.requeue_indexed_missing_enrichment(
         crawl_profile_id
@@ -377,25 +362,31 @@ async def poll_enriched_urls(
     crawl_profile_id: str,
     min_enriched: int,
     timeout_seconds: float,
-) -> list[dict[str, object]]:
+    required_domains: frozenset[str] | None = None,
+) -> list[CrawlUrlListItem]:
     deadline = time.monotonic() + timeout_seconds
     last_count = 0
+    expected = required_domains or frozenset[str]()
+    missing = expected
     while time.monotonic() < deadline:
         response = await search_client.get(
             "/search/api/v1/crawl/urls",
             params={"crawl_profile_id": crawl_profile_id, "limit": 200},
         )
         assert response.status_code == 200
-        items = response.json()["items"]
+        items = OffsetPage[CrawlUrlListItem].model_validate_json(response.content).items
+        for item in items:
+            assert not item.last_error, (item.domain, item.last_error)
         enriched_items = [
             item
             for item in items
-            if item.get("enriched_content_hash") and item.get("enrichment_model")
+            if item.enriched_content_hash and item.enrichment_model
         ]
         last_count = len(enriched_items)
-        if last_count >= min_enriched:
-            return enriched_items
-        await asyncio.sleep(3.0)
+        missing = expected.difference(item.domain for item in enriched_items)
+        if last_count >= min_enriched and not missing:
+            return list(enriched_items)
+        await asyncio.sleep(0.25)
     raise AssertionError(
-        f"crawl enrichment timeout: expected >={min_enriched} enriched urls, got {last_count}"
+        f"crawl enrichment timeout: expected >={min_enriched} enriched urls, got {last_count}, missing={sorted(missing)}"
     )

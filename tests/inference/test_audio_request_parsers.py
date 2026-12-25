@@ -11,17 +11,14 @@ import wave
 
 import pytest
 
-from apps.inference.stt.engines import (
-    _decode_audio_to_floats,
-)
-from apps.inference.tts.engines import _pcm_to_wav, parse_tts_body
-from apps.inference.vad.engines import VADDetectionInput
 from core.websocket import WsCommandError
 
-pytestmark = pytest.mark.timeout(15)
+pytestmark = [pytest.mark.inference_cpu, pytest.mark.timeout(15)]
 
 
 def test_parse_tts_body_accepts_wav_response_format(unique_id):
+    from apps.inference.tts.engines import parse_tts_body
+
     parsed = parse_tts_body(
         {"input": "Привет, мир", "response_format": "wav"},
     )
@@ -31,6 +28,8 @@ def test_parse_tts_body_accepts_wav_response_format(unique_id):
 
 
 def test_parse_tts_body_unknown_response_format_raises_unprocessable(unique_id):
+    from apps.inference.tts.engines import parse_tts_body
+
     with pytest.raises(WsCommandError) as exc_info:
         parse_tts_body(
             {"input": "Привет, мир", "response_format": "FLAC"},
@@ -39,6 +38,8 @@ def test_parse_tts_body_unknown_response_format_raises_unprocessable(unique_id):
 
 
 def test_parse_tts_body_normalizes_voice_to_lowercase(unique_id):
+    from apps.inference.tts.engines import parse_tts_body
+
     parsed = parse_tts_body(
         {
             "input": "Тест",
@@ -51,6 +52,8 @@ def test_parse_tts_body_normalizes_voice_to_lowercase(unique_id):
 
 
 def test_parse_tts_body_accepts_voice_and_known_formats(unique_id):
+
+    from apps.inference.tts.engines import parse_tts_body
 
     parsed = parse_tts_body(
         {
@@ -65,6 +68,8 @@ def test_parse_tts_body_accepts_voice_and_known_formats(unique_id):
 
 
 def test_parse_tts_body_empty_input_raises_unprocessable(unique_id):
+    from apps.inference.tts.engines import parse_tts_body
+
     with pytest.raises(WsCommandError) as exc_info:
         parse_tts_body(
             {"input": "   "},
@@ -74,6 +79,8 @@ def test_parse_tts_body_empty_input_raises_unprocessable(unique_id):
 
 def test_parse_tts_body_replaces_lone_surrogate_so_unicode_is_safe_for_tts():
     """Литерал U+D800 ломает UTF-8 в FFI; parse убирает через UTF-16 roundtrip."""
+    from apps.inference.tts.engines import parse_tts_body
+
     parsed = parse_tts_body(
         {"input": "a" + chr(0xD800) + "b"},
     )
@@ -82,6 +89,8 @@ def test_parse_tts_body_replaces_lone_surrogate_so_unicode_is_safe_for_tts():
 
 
 def test_parse_tts_body_strips_format_chars_control_and_keeps_newline():
+    from apps.inference.tts.engines import parse_tts_body
+
     text_in = "x\u200by\nz"
     parsed = parse_tts_body(
         {"input": text_in},
@@ -102,24 +111,32 @@ def test_parse_tts_body_strips_format_chars_control_and_keeps_newline():
 
 
 def test_vad_accepts_metadata_only():
+    from apps.inference.vad.engines import VADDetectionInput
+
     assert VADDetectionInput.model_validate({"model": "vad", "sample_rate": 8000}).sample_rate == 8000
     with pytest.raises(ValueError):
         VADDetectionInput.model_validate({"model": "vad", "audio": [0, 0]})
 
 
 def test_decode_audio_to_floats_rejects_raw_pcm16():
+    from apps.inference.stt.engines import _decode_audio_to_floats
+
     pcm = struct.pack("<10h", *([16384] * 10))
     with pytest.raises(ValueError, match="container is not recognized"):
         _decode_audio_to_floats(pcm)
 
 
 def test_decode_audio_to_floats_rejects_webm_magic():
+    from apps.inference.stt.engines import _decode_audio_to_floats
+
     webm = b"\x1a\x45\xdf\xa3" + b"\x00" * 64
     with pytest.raises(ValueError, match="container is not recognized"):
         _decode_audio_to_floats(webm)
 
 
 def test_decode_audio_to_floats_decodes_real_wav_via_soundfile():
+    from apps.inference.stt.engines import _decode_audio_to_floats
+
     rate = 16000
     n = rate // 2
     samples = [int(8000) for _ in range(n)]
@@ -140,11 +157,15 @@ def test_decode_audio_to_floats_decodes_real_wav_via_soundfile():
 
 
 def test_decode_audio_to_floats_empty_bytes_raises():
+    from apps.inference.stt.engines import _decode_audio_to_floats
+
     with pytest.raises(ValueError, match="empty audio data"):
         _decode_audio_to_floats(b"")
 
 
 def test_pcm_to_wav_produces_valid_wav_header():
+    from apps.inference.tts.engines import _pcm_to_wav
+
     pcm = struct.pack("<8h", *([4096] * 8))
     wav_bytes = _pcm_to_wav(pcm, sample_rate=24000)
     assert wav_bytes[:4] == b"RIFF"

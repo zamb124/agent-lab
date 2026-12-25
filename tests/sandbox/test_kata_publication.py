@@ -177,6 +177,28 @@ public sealed partial class UserCode
         assert result.status == "completed" and result.result == token, result.error
 
 
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_sdk_result_limit_counts_utf8_bytes(
+    language: CapabilityLanguage, sdk: SandboxSdk, system_user_id: str, unique_id: str
+) -> None:
+    """Кириллица занимает в кадре два байта на букву в каждом SDK."""
+    code = {
+        "python": "def run(args, state):\n    return args['letter'] * 300_000\n",
+        "javascript": "function run(args, state) { return args.letter.repeat(300000); }\n",
+        "typescript": "function run(args: any, state: any) { return args.letter.repeat(300000); }\n",
+        "go": 'import "strings"\nfunc run(args, state map[string]any) (any, error) {\n'
+              '    return strings.Repeat(args["letter"].(string), 300000), nil\n}\n',
+        "csharp": "using System.Collections.Generic;\nusing System.Threading.Tasks;\n"
+                  "Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
+                  "    => Task.FromResult<object?>(new string(((string)args[\"letter\"]!)[0], 300000));\n",
+    }[language]
+    actor = SandboxActor(system_user_id, unique_id)
+    publication = await sdk.publish(language, code, actor)
+    call = publication.invocation(args={"letter": "ы"}, state={}, context=actor.context(), timeout_seconds=120)
+    reply = await sdk.client.execute(call, timeout=125)
+    assert reply.status == "completed" and reply.result == "ы" * 300_000, reply.error
+
+
 async def test_explicit_entrypoint_with_helpers(
     sdk: SandboxSdk, system_user_id: str, unique_id: str
 ) -> None:

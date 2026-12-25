@@ -11,7 +11,7 @@ from scripts.testing.resources import RESOURCE_DIR
 
 def run_pytest_probe(
     path: Path, plugin: str, *, workers: int = 0, subtests: int = 0, env: dict[str, str] | None = None,
-    expected_exit: int = 0,
+    expected_exit: int = 0, managed_plugins: bool = False,
 ) -> str:
     path = path.resolve()
     report = path.parent / "report"
@@ -19,17 +19,21 @@ def run_pytest_probe(
     inventory = capture_pytest_inventory(path.parent, report, (path.name,))
     root = Path(__file__).resolve().parents[2]
     child = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
-    child.update({
-        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
-        RESOURCE_DIR: str(path.parent),
-        **(env or {}),
-    })
+    child.update({RESOURCE_DIR: str(path.parent), **(env or {})})
+    if managed_plugins:
+        # Exercise the same plugin discovery and phase reporting as make test.
+        from scripts.testing.run import PYTEST_SINGLE_ATTEMPT
+
+        plugins = PYTEST_SINGLE_ATTEMPT
+    else:
+        child["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+        plugins = ("-p", "xdist.plugin")
     options = ("-n", str(workers), "--maxschedchunk=1") if workers else ()
     result = subprocess.run(
         (
             sys.executable, "-m", "pytest", "--noconftest", "--rootdir", str(path.parent),
             "-o", "addopts=", "-o", f"cache_dir={path.parent / 'cache'}", "-q", "--tb=short",
-            "-p", "xdist.plugin", "-p", "scripts.testing.evidence", "--evidence-dir", str(report),
+            *plugins, "-p", "scripts.testing.evidence", "--evidence-dir", str(report),
             "--junitxml", str(report / "junit.xml"), "-p", plugin, *options, str(path),
         ),
         cwd=root, env=child, capture_output=True, text=True, timeout=120, check=False,

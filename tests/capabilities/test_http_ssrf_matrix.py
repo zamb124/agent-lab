@@ -10,23 +10,11 @@
 from __future__ import annotations
 
 import pytest
-from httpx2 import AsyncClient
 
-from core.capabilities import (
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
-    CapabilityLanguage,
-    CapabilityManifest,
-    CodeExecutionKind,
-    CodeExecutionResponse,
-    CodeValidationRequest,
-    execution_token_exp,
-    issue_execution_token,
-    locked_down_code_sandbox_policy,
-)
-from core.capabilities.models import SANDBOX_EXEC_PATH
-from core.types import JsonObject, require_json_object
-from tests.sandbox.publication import publish_function
+from core.capabilities import CapabilityLanguage
+from core.types import JsonObject, parse_json_object, require_json_object
+from tests.fixtures.sandbox import sandbox_capability_url, sandbox_policy
+from tests.sandbox.publication import SandboxActor, SandboxSdk
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -53,73 +41,6 @@ SSRF_CASES: dict[str, tuple[str, str | None]] = {
 }
 
 
-def _execution_context() -> CapabilityExecutionContext:
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id="test_user",
-        flow_id="test_flow",
-        branch_id="main",
-        session_id="test_flow:test_context",
-        task_id="test_task",
-        context_id="test_context",
-        channel="a2a",
-        request_id="ssrf-matrix-request-id",
-        exp=execution_token_exp(300),
-    )
-    return CapabilityExecutionContext(
-        execution_token=issue_execution_token(claims),
-        company_id=claims.company_id,
-        user_id=claims.user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-        request_id=claims.request_id,
-        trace_id="ssrf-matrix-trace-id",
-    )
-
-
-async def _execute_payload(
-    language: CapabilityLanguage,
-    code: str,
-    *,
-    state: JsonObject,
-    manifest: CapabilityManifest,
-    kind: CodeExecutionKind = "node",
-) -> dict[str, object]:
-    source = CodeValidationRequest(
-        kind=kind,
-        language=language,
-        code=code,
-        wall_time_limit_seconds=120,
-        sandbox=locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=120,
-            cpu_time_limit_seconds=60,
-            memory_limit_mb=256,
-            filesystem_limit_mb=64,
-            stdout_stderr_limit_bytes=1_048_576,
-        ),
-        context=_execution_context(),
-        capability_manifest=manifest,
-    )
-    request = await publish_function(source, args={}, state=state)
-    return request.model_dump(mode="json")
-
-
-async def _post_execute(
-    sandbox_services: dict[str, str],
-    payload: dict[str, object],
-    *,
-    timeout: float = 150.0,
-) -> CodeExecutionResponse:
-    async with AsyncClient(timeout=timeout) as client:
-        response = await client.post(f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}", json=payload)
-    _ = response.raise_for_status()
-    return CodeExecutionResponse.model_validate(response.json())
-
-
 def _python_code() -> str:
     return """
 async def run(args, state):
@@ -136,7 +57,7 @@ async def run(args, state):
     positives["manifest_has_capabilities"] = "capabilities" in manifest["body_text"]
     redirect = await capability("http.get", url=state["redirect_url"], timeout_seconds=10)
     positives["redirect_followed"] = redirect["status_code"]
-    post = await capability("http.post", url=state["manifest_url"], json={"probe": "x"}, timeout_seconds=10)
+    post = await capability("http.post", url=state["redirect_url"], json={"probe": "x"}, timeout_seconds=10)
     positives["post_method_not_allowed"] = post["status_code"]
     head = await capability("http.head", url=state["manifest_url"], timeout_seconds=10)
     positives["head_status"] = head["status_code"]
@@ -162,7 +83,7 @@ async function run(args, state) {
   positives.manifest_has_capabilities = manifest.body_text.includes("capabilities");
   const redirect = await capability("http.get", {url: state.redirect_url, timeout_seconds: 10});
   positives.redirect_followed = redirect.status_code;
-  const post = await capability("http.post", {url: state.manifest_url, json: {probe: "x"}, timeout_seconds: 10});
+  const post = await capability("http.post", {url: state.redirect_url, json: {probe: "x"}, timeout_seconds: 10});
   positives.post_method_not_allowed = post.status_code;
   const head = await capability("http.head", {url: state.manifest_url, timeout_seconds: 10});
   positives.head_status = head.status_code;
@@ -218,7 +139,7 @@ func Run(args map[string]any, state map[string]any) (any, error) {
     }
     positives["redirect_followed"] = redirect.(map[string]any)["status_code"]
     post, err := Capability("http.post", map[string]any{
-        "url": state["manifest_url"],
+        "url": state["redirect_url"],
         "json": map[string]any{"probe": "x"},
         "timeout_seconds": 10,
     })
@@ -274,7 +195,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     }))!;
     positives["redirect_followed"] = redirect["status_code"];
     var post = (Dictionary<string, object?>) (await Capability("http.post", new Dictionary<string, object?> {
-        ["url"] = state["manifest_url"]?.ToString(),
+        ["url"] = state["redirect_url"]?.ToString(),
         ["json"] = new Dictionary<string, object?> { ["probe"] = "x" },
         ["timeout_seconds"] = 10,
     }))!;
@@ -298,17 +219,6 @@ _LANGUAGE_CODE = {
 }
 
 
-def _assert_cases_blocked(result: JsonObject, language: str) -> None:
-    cases = require_json_object(result["cases"], "cases")
-    assert set(cases) == set(SSRF_CASES), f"{language}: cases mismatch {set(cases) ^ set(SSRF_CASES)}"
-    for case_id, (_url, token) in SSRF_CASES.items():
-        message = cases[case_id]
-        assert isinstance(message, str), f"{language}/{case_id}: {message!r}"
-        assert not message.startswith("UNBLOCKED"), f"{language}/{case_id}: запрос прошёл — {message}"
-        if token is not None:
-            assert token in message.lower(), f"{language}/{case_id}: нет токена {token!r} в {message!r}"
-
-
 def _assert_positives(result: JsonObject, language: str) -> None:
     positives = require_json_object(result["positives"], "positives")
     assert positives["get_manifest"] == 200, f"{language}: {positives}"
@@ -319,24 +229,38 @@ def _assert_positives(result: JsonObject, language: str) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["python", "javascript", "typescript", "go", "csharp"])
-async def test_http_ssrf_matrix_blocks_private_and_allows_gateway_loopback(
-    sdk_manifest: CapabilityManifest,
-    sandbox_services: dict[str, str],
-    language: CapabilityLanguage,
+@pytest.mark.parametrize("language", tuple(_LANGUAGE_CODE))
+@pytest.mark.parametrize("case_id", SSRF_CASES, ids=tuple(SSRF_CASES))
+async def test_http_policy_denial_terminates_guest(
+    sdk: SandboxSdk, sdk_actor: SandboxActor, language: CapabilityLanguage, case_id: str,
 ) -> None:
-    """Все SSRF-кейсы режутся gateway одинаково из любого языка; manifest gateway доступен."""
-    gateway = sandbox_services["sandbox"]
-    state: JsonObject = {
-        "cases": {case_id: url for case_id, (url, _token) in SSRF_CASES.items()},
-        "manifest_url": f"{gateway}/sandbox/api/v1/capabilities/manifest",
-        "redirect_url": f"{gateway}/sandbox/api/v1/capabilities/manifest/",
-    }
-    body = await _post_execute(
-        sandbox_services,
-        await _execute_payload(language, _LANGUAGE_CODE[language](), state=state, manifest=sdk_manifest),
+    """A denial terminates the guest even if its code attempts to catch the error."""
+    url, reason = SSRF_CASES[case_id]
+    body = await sdk.run(
+        language, _LANGUAGE_CODE[language](), actor=sdk_actor, state={"cases": {case_id: url}},
+        policy=sandbox_policy(120, cpu_seconds=60), timeout=150,
     )
-    assert body.status == "completed", body.error.message if body.error is not None else body
+    assert body.status == "failed" and body.error is not None, body
+    rejection = parse_json_object(body.error.message, "gateway rejection")
+    assert rejection.get("error_code") == "forbidden", rejection
+    detail = rejection["detail"]
+    assert isinstance(detail, str) and detail
+    if reason is not None:
+        assert reason in detail.lower(), detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", tuple(_LANGUAGE_CODE))
+async def test_http_gateway_loopback(
+    sdk: SandboxSdk, sdk_actor: SandboxActor, sandbox_services: dict[str, str], language: CapabilityLanguage,
+) -> None:
+    """A permitted call has its own execution, independent of all rejection cases."""
+    manifest = sandbox_capability_url(sandbox_services, "manifest")
+    body = await sdk.run(
+        language, _LANGUAGE_CODE[language](), actor=sdk_actor,
+        state={"cases": {}, "manifest_url": manifest, "redirect_url": sandbox_capability_url(sandbox_services, "testing-redirect")},
+        policy=sandbox_policy(120, cpu_seconds=60), timeout=150,
+    )
+    assert body.status == "completed", body.error
     result = require_json_object(body.result, "result")
-    _assert_cases_blocked(result, language)
     _assert_positives(result, language)

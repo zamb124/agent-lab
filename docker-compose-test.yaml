@@ -409,6 +409,30 @@ services:
     image: grafana/alloy:v1.21.3
     container_name: agentlab_alloy_test
     command: ["run", "/etc/alloy/config.alloy", "--server.http.listen-addr=0.0.0.0:12345"]
+    # Docker log cursors belong to this test container's lifetime. A crashed VM
+    # must not leave a corrupt positions.yml for the next start. Keep temporary
+    # writes on the same filesystem so Alloy can rename them atomically.
+    tmpfs:
+      - /data-alloy:size=32m,mode=0700
+    environment:
+      TMPDIR: /data-alloy
+      ALLOY_PROJECT_FILTER: ${COMPOSE_PROJECT_NAME}
+      ALLOY_LOG_MAX_AGE: 5m
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/12345
+          printf 'GET /-/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          read -r protocol status rest <&3
+          test "$$status" = 200
+      interval: 3s
+      timeout: 2s
+      retries: 10
+      start_period: 5s
+      start_interval: 1s
     volumes:
       - ./deploy/observability/alloy.config:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro

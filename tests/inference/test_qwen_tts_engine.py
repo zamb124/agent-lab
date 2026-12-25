@@ -1,29 +1,25 @@
-"""LocalTTSEngine на Qwen3-TTS CustomVoice.
-
-Быстрая часть — валидации и тишина без загрузки весов (без моков, реальные
-entry/каталог/движок). Интеграционная часть — настоящий
-``Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`` (~3.6 GB, session-фикстура, кэш HF)
-на CPU: синтез RU-речи, форматы, ресемплинг, спикеры, сегментация, ``instruct``.
-
-Запуск интеграционной части:
-
-    uv run pytest tests/inference/test_qwen_tts_engine.py \
-        --confcutdir=tests/inference -m "integration and slow" -v
-"""
+"""Validation without weights and real synthesis on the single stack replica."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import wave
+from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import pytest
 
 from apps.inference.catalog import ModelCatalog
-from apps.inference.tts.engines import LocalTTSEngine, _qwen_generation_cache
 from core.config.models import (
     InferenceInfraConfig,
     InferenceTTSModelEntry,
 )
+from core.models.inference_model import InferenceModel
+from tests.inference.builders import SpeechModels
+
+if TYPE_CHECKING:
+    from apps.inference.tts.engines import LocalTTSEngine
 
 QWEN_TTS_API_ID = "qwen3-tts-test"
 QWEN_TTS_HF_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
@@ -32,21 +28,17 @@ QWEN_TTS_HF_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
 def _engine(
     *,
     voice: str | None = "serena",
-    synthesis_locale: str | None = "ru",
-    sample_rate: int | None = 24000,
-    instruct: str | None = None,
-    tts_input_steps: tuple[str, ...] = (),
 ) -> LocalTTSEngine:
+    from apps.inference.tts.engines import LocalTTSEngine
+
     cfg = InferenceInfraConfig(
         tts_models=[
             InferenceTTSModelEntry(
                 api_model_id=QWEN_TTS_API_ID,
                 hf_model_id=QWEN_TTS_HF_ID,
                 voice=voice,
-                synthesis_locale=synthesis_locale,
-                sample_rate=sample_rate,
-                instruct=instruct,
-                tts_input_steps=tts_input_steps,
+                synthesis_locale="ru",
+                sample_rate=24000,
             ),
         ],
     )
@@ -58,14 +50,13 @@ def _synthesize(
     *,
     text: str = "Привет.",
     voice_override: str | None = None,
-    response_format: str = "wav",
     sample_rate_override: int | None = None,
 ) -> bytes:
     return engine.synthesize(
         text=text,
         api_model_id=QWEN_TTS_API_ID,
         voice_override=voice_override,
-        response_format=response_format,  # type: ignore[arg-type]
+        response_format="wav",
         sample_rate_override=sample_rate_override,
     )
 
@@ -75,11 +66,13 @@ def _wav_params(payload: bytes) -> tuple[int, int, int]:
         return wf.getframerate(), wf.getnchannels(), wf.getnframes()
 
 
-pytestmark = pytest.mark.timeout(30)
+pytestmark = [pytest.mark.inference_cpu, pytest.mark.timeout(30)]
 
 
 def test_generation_state_survives_each_decoder_step() -> None:
     import torch
+
+    from apps.inference.tts.engines import _qwen_generation_cache
 
     state = object()
     decoder = torch.nn.Module()
@@ -146,21 +139,11 @@ def test_synthesize_invisible_only_returns_silence_wav() -> None:
     assert channels == 1
 
 
-@pytest.fixture(scope="session")
-def shared_qwen_engine() -> LocalTTSEngine:
-    """Реальный Qwen3-TTS CustomVoice на CPU — один прогрев на сессию."""
-    engine = _engine()
-    _synthesize(engine, text="Прогрев.")
-    return engine
-
-
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-def test_qwen_synthesize_russian_wav(shared_qwen_engine: LocalTTSEngine) -> None:
-    payload = _synthesize(
-        shared_qwen_engine, text="Проверка синтеза русской речи."
-    )
+async def test_qwen_synthesize_russian_wav(speech_models: SpeechModels) -> None:
+    payload = await speech_models.synthesize("Проверка синтеза русской речи.")
     rate, channels, frames = _wav_params(payload)
     assert rate == 24000
     assert channels == 1
@@ -170,17 +153,15 @@ def test_qwen_synthesize_russian_wav(shared_qwen_engine: LocalTTSEngine) -> None
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-def test_qwen_synthesize_pcm_format_and_resample(shared_qwen_engine: LocalTTSEngine) -> None:
-    payload = _synthesize(
-        shared_qwen_engine,
+async def test_qwen_synthesize_pcm_format_and_resample(speech_models: SpeechModels) -> None:
+    payload = await speech_models.synthesize(
         text="Частота шестнадцать килогерц.",
         response_format="pcm",
         sample_rate_override=16000,
     )
     assert len(payload) % 2 == 0
     assert len(payload) > 16000 // 2  # >0.25с * 2 байта/сэмпл
-    wav_payload = _synthesize(
-        shared_qwen_engine,
+    wav_payload = await speech_models.synthesize(
         text="Частота шестнадцать килогерц.",
         sample_rate_override=16000,
     )
@@ -191,14 +172,33 @@ def test_qwen_synthesize_pcm_format_and_resample(shared_qwen_engine: LocalTTSEng
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-def test_qwen_synthesize_speakers_case_and_instruct() -> None:
-    """Другой спикер (регистронезависимый) и entry-level instruct — рабочие пути."""
-    engine = _engine(instruct="Говори медленно и спокойно")
-    payload = _synthesize(
-        engine,
-        text="Говорю другим голосом.",
-        voice_override="  SeReNa ",
-    )
+async def test_qwen_synthesize_speakers_case_and_instruct(speech_models: SpeechModels) -> None:
+    """An isolated instruction profile must share the exact same pinned weights."""
+    base = await InferenceModel.by_api_model_id(speech_models.tts.api_model_id)
+    assert base and base.artifact_revision
+    entry = speech_models.tts.model_copy(update={
+        "api_model_id": f"qwen-instruct-{uuid4().hex}",
+        "revision": base.artifact_revision,
+        "instruct": "Говори медленно и спокойно",
+    })
+    alias = await InferenceModel.create_or_replace(kind="tts", entry=entry)
+    try:
+        async with asyncio.timeout(180):
+            while not (current := await InferenceModel.require(alias.model_id)).routable:
+                assert current.status not in ("failed", "deleted"), current.error
+                await asyncio.sleep(0.25)
+        assert current.artifact_revision == base.artifact_revision
+        assert current.artifact_digest == base.artifact_digest
+        payload = await speech_models.synthesize(
+            "Говорю другим голосом.", voice_override="  SeReNa ", model=entry.api_model_id,
+        )
+    finally:
+        current = await InferenceModel.require(alias.model_id)
+        await current.request_status("deleting")
+        async with asyncio.timeout(60):
+            while (await InferenceModel.require(alias.model_id)).status != "deleted":
+                await asyncio.sleep(0.25)
+        await alias.delete()
     rate, _channels, frames = _wav_params(payload)
     assert rate == 24000
     assert frames > 0
@@ -207,10 +207,10 @@ def test_qwen_synthesize_speakers_case_and_instruct() -> None:
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-def test_qwen_synthesize_long_text_segments(shared_qwen_engine: LocalTTSEngine) -> None:
-    text = ("Проверка длинного синтеза речи с разбиением на сегменты. " * 40).strip()
+async def test_qwen_synthesize_long_text_segments(speech_models: SpeechModels) -> None:
+    text = ("Проверка длинного синтеза речи с разбиением на сегменты. " * 17).strip()
     assert len(text) > 900
-    payload = _synthesize(shared_qwen_engine, text=text)
+    payload = await speech_models.synthesize(text)
     rate, _channels, frames = _wav_params(payload)
     assert rate == 24000
     assert frames > 24000 * 5  # длинный текст → несколько секунд аудио
@@ -219,10 +219,9 @@ def test_qwen_synthesize_long_text_segments(shared_qwen_engine: LocalTTSEngine) 
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-def test_qwen_synthesize_latin_and_digits(shared_qwen_engine: LocalTTSEngine) -> None:
+async def test_qwen_synthesize_latin_and_digits(speech_models: SpeechModels) -> None:
     """Смешанный RU/LAT текст — без транслитерации, модель читает оба алфавита."""
-    payload = _synthesize(
-        shared_qwen_engine,
+    payload = await speech_models.synthesize(
         text="Звоните на iPhone 15 до 18 часов.",
         voice_override="serena",
     )

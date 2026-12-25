@@ -47,7 +47,7 @@ def _run(
     check: bool = True,
     input_text: str | None = None,
     env: dict[str, str] | None = None,
-    timeout: float | None = None,
+    timeout: float = 30,
 ) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         args,
@@ -136,15 +136,21 @@ def required_image_specs(a2a_hash: str) -> tuple[ImageSpec, ...]:
 
 
 def _local_image_exists(image_ref: str) -> bool:
-    result = _run(["docker", "image", "inspect", image_ref], check=False)
+    _print_step(f"inspect {image_ref}")
+    try:
+        result = _run(["docker", "image", "inspect", image_ref], check=False, timeout=15)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("Docker Engine не ответил на docker image inspect за 15 с") from error
     if result.returncode != 0:
-        return False
+        if "no such image" in result.stderr.lower() or "no such object" in result.stderr.lower():
+            return False
+        _fail(f"docker image inspect failed: {result.stderr.strip()[-500:]}")
     try:
         payload = cast(list[dict[str, object]], json.loads(result.stdout))
-    except json.JSONDecodeError:
-        return False
+    except json.JSONDecodeError as error:
+        raise RuntimeError("docker image inspect returned invalid JSON") from error
     if not payload:
-        return False
+        _fail("docker image inspect returned no image metadata")
     image = payload[0]
     return image.get("Os") == "linux" and image.get("Architecture") == "amd64"
 
@@ -271,7 +277,7 @@ def _ensure_registry_access(registry: str) -> bool:
 
 
 def _docker_pull(image_ref: str) -> bool:
-    result = subprocess.run(["docker", "pull", "--platform", DOCKER_PLATFORM, image_ref], check=False)
+    result = subprocess.run(["docker", "pull", "--platform", DOCKER_PLATFORM, image_ref], check=False, timeout=300)
     return result.returncode == 0
 
 
@@ -290,14 +296,14 @@ def _docker_build(spec: ImageSpec, image_ref: str, build_args: dict[str, str] | 
     for key, value in (build_args or spec.build_args).items():
         args.extend(["--build-arg", f"{key}={value}"])
     args.extend(["-t", image_ref, str(PROJECT_ROOT)])
-    result = subprocess.run(args, check=False)
+    result = subprocess.run(args, check=False, timeout=900)
     if result.returncode != 0:
         _fail(f"docker build {image_ref} failed with exit code {result.returncode}")
 
 
 def _docker_push(image_ref: str) -> None:
     _print_step(f"push {image_ref}")
-    result = subprocess.run(["docker", "push", image_ref], check=False)
+    result = subprocess.run(["docker", "push", image_ref], check=False, timeout=300)
     if result.returncode != 0:
         _fail(f"docker push {image_ref} failed with exit code {result.returncode}")
 

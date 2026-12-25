@@ -202,9 +202,14 @@ def local_guest_budget(profile: Path = _LOCAL / "lima.yaml") -> int | None:
     cpus = config.get("cpus")
     if type(cpus) is not int or cpus < 1:
         raise ValueError(f"Invalid CPU count in {profile}")
-    # A cold boot uses both a guest vCPU and host kernel work. Keep room
-    # for nested calls even on small nodes. The controller bounds the pool.
-    return max(2, cpus // 2)
+    # One CPU stays with containerd and the kernel. The controller bounds the pool.
+    return max(2, cpus - 1)
+
+
+def _back_guests_with_huge_pages() -> None:
+    """Guest RAM is shared memory. With 4 KiB pages each first touch leaves the nested
+    guest for macOS, which serves these faults one at a time for all guests together."""
+    _ = _vm("sudo", "sh", "-c", "echo always > /sys/kernel/mm/transparent_hugepage/shmem_enabled")
 
 
 def sync_test_clock() -> None:
@@ -243,6 +248,7 @@ def ensure_local_node() -> None:
         _start_node()
     elif status != "Running":
         raise RuntimeError(f"{_VM}: unexpected Lima status {status}")
+    _back_guests_with_huge_pages()
     if "LINNEX_KATA_KIT" not in os.environ:
         _prepare_controller(kit)
     _verify_node()
@@ -362,6 +368,43 @@ def local_kit() -> Path:
     return location.resolve(strict=True)
 
 
+def _test_programs() -> Path:
+    from scripts.testing.kata_sdk import DEFAULT_KIT
+
+    return Path(os.environ.get("LINNEX_KATA_KIT", DEFAULT_KIT)) / "test-programs"
+
+
+def published_image(company_id: str, digest: str) -> Path:
+    """Manifest of a program in the test store. The store outlives database resets."""
+    if not company_id or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError("expected a company and an OCI digest")
+    scope = hashlib.sha256(company_id.encode()).hexdigest()
+    return _test_programs() / scope / "published" / digest.removeprefix("sha256:")
+
+
+def prune_programs(*, limit: int = 20 << 30) -> int:
+    """Remove programs no later run can reuse. Call only while the stack is stopped.
+
+    Tests create one-off companies, and each keeps its own copy of the SDK layers.
+    Only the permanent system company repeats its programs. Above the limit its
+    store is rebuilt from scratch.
+    """
+    root = _test_programs()
+    if not root.is_dir():
+        return 0
+    reusable = hashlib.sha256(b"system").hexdigest()
+    freed = 0
+    for scope in root.iterdir():
+        if scope.is_symlink() or not scope.is_dir() or not re.fullmatch(r"[0-9a-f]{64}", scope.name):
+            continue  # Not a company store, for example .DS_Store.
+        # A published manifest is a hard link to its blob.
+        size = sum(file.stat().st_size for file in (scope / "blobs").rglob("*") if file.is_file())
+        if scope.name != reusable or size > limit:
+            shutil.rmtree(scope)
+            freed += size
+    return freed
+
+
 async def warm_guest(company: str, program_id: str) -> None:
     """Wait for the existing controller to prepare one clean guest without running code."""
     from scripts.dev.sandbox_cargo import SANDBOX_BINARY
@@ -434,12 +477,10 @@ class LocalReplica:
     """A digest already published into the local test store."""
 
     def __init__(self, company_id: str, digest: str) -> None:
-        if not company_id or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-            raise ValueError("expected a company and an OCI digest")
-        self.scope: str = hashlib.sha256(company_id.encode()).hexdigest()
+        manifest = published_image(company_id, digest)
+        self.scope: str = manifest.parents[1].name
         self.image: str = f"localhost/linnex/program@{digest}"
-        name = digest.removeprefix("sha256:")
-        _verify(local_kit() / "test-programs" / self.scope / "published" / name, name)
+        _verify(manifest, manifest.name)
 
     def _images(self, *args: str) -> bytes:
         return _vm(

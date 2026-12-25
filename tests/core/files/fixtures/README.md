@@ -21,4 +21,4 @@ make test-up
 uv run pytest tests/core/files/test_registry_corpus.py tests/core/files/test_file_reader_corpus*.py tests/core/files/test_files_read_e2e_corpus.py -q
 ```
 
-Для воспроизводимости тесты корпуса используют тестовые провайдеры распознавания речи и изображений. Проверки на реальных моделях находятся в [live](../live/).
+Для воспроизводимости тесты корпуса используют тестовые провайдеры распознавания речи и изображений. [Сценарии распознавания](../live/) используют изолированные очереди MockLLM.

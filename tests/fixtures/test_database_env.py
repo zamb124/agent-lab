@@ -15,6 +15,7 @@ URL PostgreSQL для pytest и дочерних процессов (Granian, Ta
 """
 
 import os
+from collections.abc import MutableMapping
 from pathlib import Path
 
 
@@ -202,9 +203,22 @@ TEST_DATABASE_ENV: dict[str, str] = {
 }
 
 
+def clear_external_llm_env(env: MutableMapping[str, str]) -> None:
+    """Drop developer connections before installing the stack's own synthetic endpoints."""
+    legacy = {
+        "TEST_LIVE_CATALOG", "TEST_LIVE_MODEL", "TEST_LIVE_SCOPE", "TEST_FILES_SCOPE", "TEST_LIVE_ROUTES",
+        "FILES_LIVE_PROVIDER", "FILES_LIVE_MODEL", "LINNEX_DESKTOP_LIVE_PROVIDERS",
+    }
+    for key in tuple(env):
+        name = key.upper()
+        if name in legacy or name == "LLM" or name.startswith("LLM__"):
+            del env[key]
+
+
 def configure_test_process(*, coordinator: bool = False) -> None:
     """Install test endpoints before constructing DI, preserving local proxy exceptions."""
     ensure_local_no_proxy()
+    clear_external_llm_env(os.environ)
     os.environ["TESTING"] = "true"
     # Keep only the original switch for live network fixtures and BrowserDi.
     # Ordinary tests still run with HTTP proxying disabled.

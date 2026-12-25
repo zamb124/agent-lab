@@ -129,8 +129,7 @@
     "tests.core.files.test_file_operations::test_gzip_respects_shared_expansion_limit"
   ],
   "A09": [
-    "tests.core.files.test_recognized_pages::test_video_frame_caption_reports_unsampled_intervals[local]",
-    "tests.core.files.test_recognized_pages::test_video_frame_caption_reports_unsampled_intervals[live]",
+    "tests.core.files.test_recognized_pages::test_video_frame_caption_reports_unsampled_intervals",
     "tests.core.files.test_file_windows::test_audio_window_timecode_matches_source",
     "tests.core.files.test_media_transcriber.TestFileReaderAudioVideo::test_read_mp4_returns_transcription"
   ],
@@ -157,8 +156,7 @@
   ],
   "B06": [
     "tests.capabilities.test_files_read_capability::test_word_layout_render_via_documents",
-    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes[local]",
-    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes[live]"
+    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes"
   ],
   "B07": [
     "tests.office.test_document_mutations::test_reject_word_review_layers_before_rewriting"
@@ -469,8 +467,7 @@
     "tests.capabilities.test_files_read_capability::test_search_spreadsheet_keeps_literal_text_and_reopens_version"
   ],
   "J05": [
-    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes[local]",
-    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes[live]"
+    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes"
   ],
   "J06": [
     "tests.rag.test_file_selection::test_parallel_namespace_indexes_keep_distinct_status_and_lifetime",

@@ -3,6 +3,7 @@
 import asyncio
 import inspect
 import os
+import sys
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from itertools import islice
@@ -16,13 +17,14 @@ from xdist.remote import Producer
 from xdist.scheduler.load import LoadScheduling
 from xdist.workermanage import WorkerController
 
-from scripts.testing.paths import call_times
+from scripts.testing.paths import UI_WORKERS, call_times
 from scripts.testing.resources import RESOURCE_DIR, startup, startup_status, wait_for_startup
 from scripts.testing.sandbox_kata import guest_slots
 from tests.fixtures.shared_setup import SharedFixture
 
 GUEST_BUDGET = pytest.StashKey[int | None]()
-_NO_SLOW_CALLS: frozenset[int] = frozenset()
+COLLECTED_ML_IMPORTS = pytest.StashKey[frozenset[str]]()
+_EMPTY_INDICES: frozenset[int] = frozenset()
 
 
 class _DispatchPlan(BaseModel):
@@ -76,6 +78,12 @@ def _resource(item: pytest.Item) -> str:
     fixtures = item.fixturenames if isinstance(item, pytest.Function) else ()
     if "queued_flows" in fixtures and not item.get_closest_marker("real_taskiq"):
         raise pytest.UsageError(f"queued_flows requires real_taskiq for {item.nodeid}")
+    # The single CPU device queues speech behind all other calls. Keep its
+    # producers together, including transitive fixtures and live voice journeys.
+    if item.get_closest_marker("inference_cpu") or any(
+        name in fixtures for name in ("live_speech_ready", "live_vad_model", "retrieval_weights")
+    ):
+        return "inference_cpu"
     if "clean_geo_import" in fixtures or item.get_closest_marker("geo_import"):
         return "geo_import"
     if "geo_directory_ready" in fixtures:
@@ -175,7 +183,7 @@ def _limits(guest_budget: int | None = None) -> dict[str, int]:
         slots = guest_slots(guest_budget)
     except ValueError as exc:
         raise pytest.UsageError(str(exc)) from exc
-    single = ("sandbox_exclusive", "telegram", "egress", "geo_import", "catalog_writer")
+    single = ("sandbox_exclusive", "telegram", "egress", "geo_import", "catalog_writer", "inference_cpu")
     # The live Geo suite shares one browser GPU process. A burst of six
     # MapLibre pages can exhaust all six call deadlines at once.
     # Browser service and direct runtime adapters drive the same CDP server.
@@ -193,6 +201,10 @@ def _codes(limits: dict[str, int]) -> dict[str, int]:
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_finish(session: pytest.Session) -> None:
     """Publish fixture-derived limits before xdist sends the final, unchanged node IDs."""
+    # Collection runs in every worker. Record even indirect imports before any fixture runs.
+    session.config.stash[COLLECTED_ML_IMPORTS] = frozenset(
+        name for name in ("torch", "torchaudio", "transformers", "sentence_transformers") if name in sys.modules
+    )
     if not isinstance(session.config, _Worker) or "dispatch_file" not in session.config.workerinput:
         # With no scheduler the shared UI directory must still outlive all publishers.
         session.items.sort(key=lambda item: _resource(item) == "geo_read")
@@ -217,6 +229,10 @@ def pytest_collection_finish(session: pytest.Session) -> None:
             workers=count,
             sandbox_slots=limits["sandbox"],
         )
+        # A long decoder call occupies the same CPU slot as RAG requests.
+        # Avoid starving other tests and keeping the extra retrieval weights
+        # resident through the entire suite.
+        session.items.sort(key=lambda item: resources[item] == "inference_cpu")
     # Capacity is independent of setup. A single test can depend on several publications.
     codes = _codes(limits)
     groups: dict[str, set[int]] = defaultdict(set)
@@ -243,7 +259,12 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     if readers := groups.get(SharedFixture.synced_live_catalog.value):
         readers.update(i for i, item in enumerate(session.items) if resources[item] == "catalog_writer")
     plan = _DispatchPlan(
-        slow=frozenset(i for i, item in enumerate(session.items) if item.nodeid in history),
+        # Keep the next model case in the current worker's lookahead even
+        # when history makes the scheduler prefer short calls.
+        slow=frozenset(
+            i for i, item in enumerate(session.items)
+            if item.nodeid in history and resources[item] != "inference_cpu"
+        ),
         capacities=[codes.get(resources[item], 0) for item in session.items],
         # The window mutex applies independently of VM, Geo or other quotas.
         windows=frozenset(i for i, item in enumerate(session.items) if needs_native_window(item)),
@@ -275,9 +296,11 @@ def dispatch(
     *,
     guests: GuestPool | None = None,
     publication: tuple[int, int] | None = None,
+    ui: frozenset[int] = _EMPTY_INDICES,
+    ui_slots: int = 0,
     cold: Sequence[frozenset[int]] = (),
     preparing: Sequence[frozenset[int]] = (),
-    slow: frozenset[int] = _NO_SLOW_CALLS,
+    slow: frozenset[int] = _EMPTY_INDICES,
 ) -> list[int]:
     """The two xdist lookahead positions of a worker share one resource reservation."""
     # Interleaving long/short tests alone puts one long call at the head of
@@ -307,6 +330,9 @@ def dispatch(
     writers_pending: bool | None = None
 
     publishing = [group for group in cold if any(not group.isdisjoint(queue) for queue in others)]
+
+    if ui and ui_slots > 0 and sum(not ui.isdisjoint(queue) for queue in others) >= ui_slots:
+        publishing.append(ui)
 
     def eligible(index: int) -> bool:
         nonlocal writers_pending
@@ -402,6 +428,8 @@ class CapacityScheduling(LoadScheduling):
         self.plan: _DispatchPlan | None = None
         self.resources = b""
         self.windows: frozenset[int] = frozenset()
+        self.ui: frozenset[int] = frozenset()
+        self.ui_slots: int = int(os.environ.get(UI_WORKERS, self.numnodes))
         self.preparations: dict[str, frozenset[int]] = {}
         self.builds: list[frozenset[int]] = []
         self.ready: set[str] = set()
@@ -433,7 +461,10 @@ class CapacityScheduling(LoadScheduling):
             self.preparations = plan.preparations
             self.resources = resources
             self.windows = plan.windows
-            self.constrained = any(resources) or bool(self.preparations or self.windows)
+            if 0 < self.ui_slots < self.numnodes:
+                # A browser test may also reserve a VM, a window or a publication.
+                self.ui = frozenset(i for i, nodeid in enumerate(collection) if nodeid.startswith("tests/ui/"))
+            self.constrained = any(resources) or bool(self.preparations or self.windows or self.ui)
             if self.geo[1] in resources:
                 self.publication = self.geo
         super().add_node_collection(node, collection, group_names)
@@ -477,7 +508,7 @@ class CapacityScheduling(LoadScheduling):
             self._wake_idle()
 
     def _releases_capacity(self, index: int) -> bool:
-        return index in self.windows or bool(self.resources[index]) or any(
+        return index in self.windows or index in self.ui or bool(self.resources[index]) or any(
             # A consumer of an already published artifact is ordinary work.
             # Shutting it down as a publisher strands later guests on one worker.
             name not in self.ready and index in group and not group.isdisjoint(self.pending)
@@ -522,9 +553,11 @@ class CapacityScheduling(LoadScheduling):
             self.limits,
             guests=self.guests,
             publication=self.publication,
+            ui=self.ui,
+            ui_slots=self.ui_slots,
             cold=cold,
             preparing=preparing,
-            slow=self.plan.slow if self.plan else _NO_SLOW_CALLS,
+            slow=self.plan.slow if self.plan else _EMPTY_INDICES,
         )
         assigned.extend(batch)
         if batch:

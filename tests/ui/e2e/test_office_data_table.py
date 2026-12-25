@@ -6,9 +6,12 @@ import re
 from pathlib import Path
 
 import pytest
+from httpx2 import AsyncClient
 from playwright.async_api import Page, expect
 
+from apps.frontend.di import FrontendDi
 from core.data_tables.import_tabular import parse_tabular_bytes
+from core.types import parse_json_object, require_json_array
 from tests.ui.e2e.office_e2e_helpers import (
     office_e2e_expect_editor_loaded,
     office_e2e_namespace_headers,
@@ -25,10 +28,11 @@ _SQLITE_MAGIC = b"SQLite format 3"
 async def test_office_data_table_host_edit_delete_and_tabular_export(
     office_ui: AppUI,
     ui_page_system: Page,
+    tmp_path: Path,
     unique_id: str,
-    office_client_http,
-    auth_headers_system,
-    frontend_di,
+    office_client_http: AsyncClient,
+    auth_headers_system: dict[str, str],
+    frontend_di: FrontendDi,
 ) -> None:
     namespace = await office_e2e_open_with_namespace(
         office_ui, ui_page_system, unique_id, suffix="dtable", di=frontend_di
@@ -54,14 +58,15 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
         },
     )
     assert create_response.status_code == 200, create_response.text
-    file_id = create_response.json()["file_id"]
+    file_id = parse_json_object(create_response.content)["file_id"]
+    assert isinstance(file_id, str)
     insert_response = await office_client_http.post(
         f"/documents/api/v1/data-tables/{file_id}/tables/leads/rows",
         headers=headers,
         json={"rows": [{"title": "Ada", "score": 10}]},
     )
     assert insert_response.status_code == 200, insert_response.text
-    await ui_page_system.goto(
+    _ = await ui_page_system.goto(
         f"{office_ui.origin}/documents/edit/{file_id}", wait_until="domcontentloaded"
     )
     await office_e2e_expect_editor_loaded(ui_page_system)
@@ -108,9 +113,9 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
     csv_file = await csv_download.value
     assert csv_file.suggested_filename.endswith(".csv")
     assert not csv_file.suggested_filename.endswith(".sqlite")
-    csv_path = await csv_file.path()
-    assert csv_path is not None
-    csv_bytes = Path(csv_path).read_bytes()
+    csv_path = tmp_path / "leads.csv"
+    await csv_file.save_as(csv_path)
+    csv_bytes = csv_path.read_bytes()
     assert not csv_bytes.startswith(_SQLITE_MAGIC)
     csv_columns, csv_rows = parse_tabular_bytes(csv_bytes, source_format="csv")
     assert [column.name for column in csv_columns] == ["title", "score"]
@@ -120,9 +125,9 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
     xlsx_file = await xlsx_download.value
     assert xlsx_file.suggested_filename.endswith(".xlsx")
     assert not xlsx_file.suggested_filename.endswith(".sqlite")
-    xlsx_path = await xlsx_file.path()
-    assert xlsx_path is not None
-    xlsx_bytes = Path(xlsx_path).read_bytes()
+    xlsx_path = tmp_path / "leads.xlsx"
+    await xlsx_file.save_as(xlsx_path)
+    xlsx_bytes = xlsx_path.read_bytes()
     assert xlsx_bytes.startswith(b"PK")
     assert _SQLITE_MAGIC not in xlsx_bytes[:64]
     xlsx_columns, xlsx_rows = parse_tabular_bytes(xlsx_bytes, source_format="xlsx")
@@ -149,9 +154,10 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
         params={"limit": 50},
     )
     assert leftover.status_code == 200, leftover.text
-    leftover_items = leftover.json()["items"]
+    leftover_items = require_json_array(parse_json_object(leftover.content)["items"])
     assert len(leftover_items) == 1
-    assert leftover_items[0]["values"]["title"] == "Grace"
+    assert isinstance(leftover_items[0], dict)
+    assert leftover_items[0]["values"] == {"title": "Grace", "score": 10}
     await expect(
         ui_page_system.get_by_role("button", name=re.compile("sqlite", re.I))
     ).to_have_count(0)

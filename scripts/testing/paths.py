@@ -7,6 +7,7 @@ from typing import Protocol
 
 from pydantic import TypeAdapter
 
+UI_WORKERS = "LINNEX_TEST_UI_WORKERS"
 CALL_TIMES = "LINNEX_TEST_CALL_TIMES"
 RUN_DIR = Path(os.environ.get("TEST_RUN_DIR", "/tmp"))
 _IDS = TypeAdapter(list[str])

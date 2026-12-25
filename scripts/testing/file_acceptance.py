@@ -10,7 +10,7 @@ import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 from xml.etree import ElementTree
 
 from pydantic import TypeAdapter
@@ -39,8 +39,6 @@ class AcceptanceReport(TypedDict):
     passed: int
     tests_run: int
     cases: dict[str, CaseEvidence]
-    live_provider: NotRequired[str | None]
-    live_model: NotRequired[str | None]
 
 
 def git_environment() -> dict[str, str]:
@@ -171,9 +169,7 @@ def scenario_report(plan: str, result: AcceptanceReport) -> str:
         f"Отпечаток проверяемых файлов — `{result['tree']}`.", "",
         "Полный прогон проекта через `make test` проверяется отдельно.", "",
     ]
-    provider, model = result.get("live_provider"), result.get("live_model")
-    if provider and model:
-        lines.extend([f"Для сетевых проверок выбрана модель `{provider}:{model}`.", ""])
+    lines.extend(["Модель для распознавания и анализа документов — MockLLM.", ""])
     failures = [item for item in result["errors"] if not item.startswith("unverified:")]
     if failures:
         lines.extend(["## Ошибки прогона", "", *(f"- `{item}`" for item in failures), ""])
@@ -241,8 +237,6 @@ def verify_report(directory: Path, junit: Path, *, before: str, after: str, exit
         after=after,
         exit_code=exit_code,
     )
-    result["live_provider"] = os.environ.get("FILES_LIVE_PROVIDER")
-    result["live_model"] = os.environ.get("FILES_LIVE_MODEL")
     _ = report.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     _ = summary.write_text(scenario_report(plan, result))
     print(f"Verified {result['passed']}/{result['total']}, mapped {result['mapped']}, tests {result['tests_run']}")

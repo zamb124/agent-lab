@@ -596,10 +596,9 @@ desktop-build:
 	npm run build:desktop-ui
 	cd desktop/src-tauri && npx tauri build
 
-# Отдельно от воспроизводимых сценариев с очередью ответов. Отправляются только синтетические данные.
+# Совместимость с прежним именем команды. Все ответы даёт MockLLM.
 .PHONY: desktop-live-verify
 desktop-live-verify:
-	@case "$$LINNEX_DESKTOP_LIVE_PROVIDERS" in *[a-zA-Z]*) ;; *) echo "Укажите LINNEX_DESKTOP_LIVE_PROVIDERS, например groq,google" >&2; exit 2 ;; esac
 	uv run python -m scripts.testing.stack status
 	uv run pytest tests/flows/integration/test_desktop_agent_live.py -q --junitxml=reports/desktop/live.xml
 

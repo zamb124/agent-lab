@@ -139,7 +139,9 @@ async def test_map_step_into_out_and_stop(flows_client, auth_headers_system, flo
     )
     payload = {
         "node_type": "map", "state": {"items": [7, 8]}, "debug": {},
-        "node_config": {"language": "python", "code": source, "input_mapping": {"items": "@state:items"}},
+        "node_config": {
+            "language": "python", "code": source, "entrypoint": "run", "input_mapping": {"items": "@state:items"},
+        },
     }
     async with debug_session(flows_client, auth_headers_system, payload) as (run, get_pause, resume):
         async with asyncio.timeout(150):

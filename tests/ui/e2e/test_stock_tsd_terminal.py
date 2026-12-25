@@ -2688,7 +2688,7 @@ async def test_stock_tsd_hid_scan(
         details_en="Match the warehouse name and code to your shift assignment and tap its card.",
     )
     await warehouse.click()
-    heading = page.locator("stock-tsd-home-page .head h1")
+    heading = page.locator("stock-tsd-home-page page-header h1")
     await expect(heading).to_contain_text(f"Склад {unique_id[:4]}")
     await scenario.step(
         "Отсканируйте штрихкод товара", page, focus=heading,

@@ -186,16 +186,19 @@ class PlatformA2APendingCall(PlatformModel):
 
     @classmethod
     async def store_result(cls, a2a_task_id: str, result: JsonObject) -> Self | None:
-        """pending|consumed → resolved с payload результата (continuation положил ответ).
+        """pending|consumed|expired → resolved с payload результата (continuation положил ответ).
 
         ``consumed`` — endpoint уже принял webhook и поставил continuation;
-        ``pending`` — прямой вызов (continuation сам добрал результат).
+        ``pending`` — прямой вызов (continuation сам добрал результат);
+        ``expired`` — sweeper забрал вызов и поставил continuation.
+        После take_result строка снова consumed, но результат уже записан.
         """
         now = utcnow()
         updated = await cls.objects.filter(
             a2a_task_id=a2a_task_id,
         ).filter(
-            status__in=[PendingCallStatus.pending, PendingCallStatus.consumed],
+            status__in=[PendingCallStatus.pending, PendingCallStatus.consumed, PendingCallStatus.expired],
+            result_payload__isnull=True,
         ).update(
             returning=False,
             status=PendingCallStatus.resolved,

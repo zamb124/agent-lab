@@ -557,7 +557,7 @@ async def test_flows_agent_logs_background_task(
     background_work_item_id = str(matched[0]["work_item_id"])
     await worktracker_open_inbox(page, worktracker_ui)
     # Фоновая задача — в queue inbox (не «Assigned to you»). Ждём карточку / deep-link.
-    title_loc = page.locator("worktracker-inbox-page").get_by_text(task_title, exact=False).first
+    title_loc = page.locator("worktracker-inbox-page .wt-list-row").filter(has_text=task_title).first
     try:
         await expect(title_loc).to_be_visible(timeout=20_000)
     except AssertionError:

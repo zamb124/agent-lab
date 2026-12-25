@@ -10,11 +10,11 @@ from huggingface_hub.file_download import DryRunFileInfo
 
 from apps.inference import artifacts
 from apps.inference.artifacts import _planned_revision, install_snapshot, release_snapshots
-from apps.inference.model_ops import _check_probe
-from apps.inference.runtime import available_ram
 from core.config.models import GIGAAM_CODE_REVISION, InferenceInfraConfig, InferenceSTTModelEntry
 from core.models.inference_model import InferenceModel
 from core.types import JsonObject
+
+pytestmark = pytest.mark.inference_cpu
 
 
 def test_disk_budget_excludes_cache_and_rejects_inconsistent_revisions() -> None:
@@ -35,6 +35,8 @@ def test_disk_budget_excludes_cache_and_rejects_inconsistent_revisions() -> None
 
 
 def test_memory_check_uses_tightest_limit(tmp_path: Path) -> None:
+    from apps.inference.runtime import available_ram
+
     assert available_ram(tmp_path, tmp_path) is None
     (tmp_path / "meminfo").write_text("MemAvailable: 1024 kB")
     (tmp_path / "memory.max").write_text("max")
@@ -49,12 +51,16 @@ def test_memory_check_uses_tightest_limit(tmp_path: Path) -> None:
     ("tts", {"text": "not audio"}), ("stt", {"text": None}), ("vad", {"segments": [{}]}),
 ])
 def test_nonempty_response_is_not_proof_of_readiness(kind, data) -> None:
+    from apps.inference.model_ops import _check_probe
+
     row = InferenceModel(api_model_id="m", hf_model_id="test/m", kind=kind)
     with pytest.raises(ValueError):
         _check_probe(row, httpx2.Response(200, json=data))
 
 
 def test_probe_checks_published_dimension_even_for_a_normalized_vector() -> None:
+    from apps.inference.model_ops import _check_probe
+
     row = InferenceModel(api_model_id="m", hf_model_id="test/m", kind="embedding", params={"dimension": 3})
     response = httpx2.Response(200, json={"model": "m", "data": [{"index": 0, "embedding": [1, 0]}]})
     with pytest.raises(ValueError, match="dimension mismatch"):

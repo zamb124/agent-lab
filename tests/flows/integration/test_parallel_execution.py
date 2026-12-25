@@ -3,8 +3,14 @@
 import pytest
 
 from apps.flows.di import FlowsDi
+from tests.fixtures.datasources import CustomerDatasource
 from tests.flows._flow_versions import save_flow_version
-from tests.flows.fixtures.code_flow import fanout_graph
+from tests.flows.fixtures.code_flow import (
+    fanout_graph,
+    parallel_clock,
+    parallel_variables,
+    parallel_window,
+)
 from tests.flows.fixtures.taskiq import QueuedFlows
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.real_taskiq]
@@ -13,25 +19,21 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.real_taskiq]
 class TestParallelNodeExecution:
     @pytest.mark.sandbox_vm(exclusive=True)
     async def test_fanout_nodes_execute_in_parallel(
-        self, di: FlowsDi, queued_flows: QueuedFlows, unique_id: str,
+        self, di: FlowsDi, queued_flows: QueuedFlows, unique_id: str, customer_datasource: CustomerDatasource,
     ) -> None:
         """Все три интервала пересекаются, а финальная нода ждёт каждую ветку."""
-        # The measured workload stays inside the guest. Only intervals prove concurrency.
         branches = {
-            name: f"""
-                import asyncio
-                import time
-                state['{name}_start'] = time.time()
-                await asyncio.sleep(2.0)
-                state['{name}_end'] = time.time()
-                state['{name}_done'] = True
-            """
-            for name in ("node_a", "node_b", "node_c")
+            name: parallel_window(index) + f"""
+state['{name}_start'] = started_at
+state['{name}_end'] = finished_at
+state['{name}_done'] = True
+"""
+            for index, name in enumerate(("node_a", "node_b", "node_c"))
         }
         flow = await save_flow_version(fanout_graph(
-            f"parallel_test_{unique_id}", branches=branches,
-            start="import time\nstate['execution_start'] = time.time()",
-            final="import time\nstate['execution_end'] = time.time()\nstate['response'] = 'All nodes completed'",
+            f"parallel_test_{unique_id}", branches=branches, variables=parallel_variables(customer_datasource),
+            start=parallel_clock("state['execution_start']"),
+            final=parallel_clock("state['execution_end']") + "state['response'] = 'All nodes completed'",
         ))
         session = queued_flows.session(flow.flow_id)
         state = await session.send("Start parallel test")

@@ -8956,6 +8956,32 @@ func run(args map[string]any, state map[string]any) (any, error) {
             "meta": map[string]any{"source": "webhook"},
         }
     }
+    // Плоское представление вложенных структур: dot-path ключи для таблиц и csv.
+    var flattenValue func(node any, prefix string, out map[string]any)
+    flattenValue = func(node any, prefix string, out map[string]any) {
+        switch typed := node.(type) {
+        case map[string]any:
+            if len(typed) == 0 {
+                out[prefix] = map[string]any{}
+            }
+            for key, value := range typed {
+                path := key
+                if prefix != "" {
+                    path = prefix + "." + key
+                }
+                flattenValue(value, path, out)
+            }
+        case []any:
+            if len(typed) == 0 {
+                out[prefix] = []any{}
+            }
+            for index, value := range typed {
+                flattenValue(value, prefix+"["+strconv.Itoa(index)+"]", out)
+            }
+        default:
+            out[prefix] = node
+        }
+    }
     flat := map[string]any{}
     flattenValue(document, "", flat)
     _, hasEmail := flat["order.customer.contacts.email"]
@@ -8965,32 +8991,6 @@ func run(args map[string]any, state map[string]any) (any, error) {
         "has_customer_email": hasEmail,
         "first_item_qty":    flat["order.items[0].qty"],
     }, nil
-}
-
-// Плоское представление вложенных структур: dot-path ключи для таблиц и csv.
-func flattenValue(node any, prefix string, out map[string]any) {
-    switch typed := node.(type) {
-    case map[string]any:
-        if len(typed) == 0 {
-            out[prefix] = map[string]any{}
-        }
-        for key, value := range typed {
-            path := key
-            if prefix != "" {
-                path = prefix + "." + key
-            }
-            flattenValue(value, path, out)
-        }
-    case []any:
-        if len(typed) == 0 {
-            out[prefix] = []any{}
-        }
-        for index, value := range typed {
-            flattenValue(value, prefix+"["+strconv.Itoa(index)+"]", out)
-        }
-    default:
-        out[prefix] = node
-    }
 }
 """,
     "csharp": """using System;
@@ -9036,31 +9036,31 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
         ["has_customer_email"] = flat.ContainsKey("order.customer.contacts.email"),
         ["first_item_qty"] = flat.TryGetValue("order.items[0].qty", out var qty) ? qty : null,
     };
-}
 
-// Плоское представление вложенных структур: dot-path ключи для таблиц и csv.
-static void FlattenValue(object? node, string prefix, Dictionary<string, object?> output)
-{
-    if (node is Dictionary<string, object?> obj)
+    // Плоское представление вложенных структур: dot-path ключи для таблиц и csv.
+    static void FlattenValue(object? node, string prefix, Dictionary<string, object?> output)
     {
-        if (obj.Count == 0) output[prefix] = new Dictionary<string, object?>();
-        foreach (var pair in obj)
+        if (node is Dictionary<string, object?> obj)
         {
-            var path = prefix.Length > 0 ? prefix + "." + pair.Key : pair.Key;
-            FlattenValue(pair.Value, path, output);
+            if (obj.Count == 0) output[prefix] = new Dictionary<string, object?>();
+            foreach (var pair in obj)
+            {
+                var path = prefix.Length > 0 ? prefix + "." + pair.Key : pair.Key;
+                FlattenValue(pair.Value, path, output);
+            }
         }
-    }
-    else if (node is List<object?> list)
-    {
-        if (list.Count == 0) output[prefix] = new List<object?>();
-        for (var index = 0; index < list.Count; index++)
+        else if (node is List<object?> list)
         {
-            FlattenValue(list[index], prefix + "[" + index + "]", output);
+            if (list.Count == 0) output[prefix] = new List<object?>();
+            for (var index = 0; index < list.Count; index++)
+            {
+                FlattenValue(list[index], prefix + "[" + index + "]", output);
+            }
         }
-    }
-    else
-    {
-        output[prefix] = node;
+        else
+        {
+            output[prefix] = node;
+        }
     }
 }
 """,
@@ -9355,6 +9355,20 @@ func run(args map[string]any, state map[string]any) (any, error) {
             "Звоните +7 (900) 123-45-67 или 8-800-555-35-35. " +
             "Сайт https://example.com/catalog"
     }
+    // Извлечение emails, телефонов и ссылок из свободного текста — без LLM.
+    uniqueSorted := func(items []string) []string {
+        seen := map[string]bool{}
+        out := []string{}
+        for _, item := range items {
+            cleaned := strings.TrimSpace(item)
+            if !seen[cleaned] {
+                seen[cleaned] = true
+                out = append(out, cleaned)
+            }
+        }
+        sort.Strings(out)
+        return out
+    }
     emailRe := regexp.MustCompile(`[\\w.+-]+@[\\w-]+\\.[\\w.]+`)
     phoneRe := regexp.MustCompile(`\\+?\\d[\\d\\s()\\-]{8,}\\d`)
     urlRe := regexp.MustCompile(`https?://[^\\s]+`)
@@ -9369,21 +9383,6 @@ func run(args map[string]any, state map[string]any) (any, error) {
         "phones_count": len(phones),
         "urls_count":   len(urls),
     }, nil
-}
-
-// Извлечение emails, телефонов и ссылок из свободного текста — без LLM.
-func uniqueSorted(items []string) []string {
-    seen := map[string]bool{}
-    out := []string{}
-    for _, item := range items {
-        cleaned := strings.TrimSpace(item)
-        if !seen[cleaned] {
-            seen[cleaned] = true
-            out = append(out, cleaned)
-        }
-    }
-    sort.Strings(out)
-    return out
 }
 """,
     "csharp": """using System;

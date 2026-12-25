@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import pytest
 import pytest_asyncio
 
-from core.config.models import InferenceSTTModelEntry, InferenceTTSModelEntry
+from core.config.models import InferenceInfraConfig, InferenceSTTModelEntry, InferenceTTSModelEntry
 from scripts.testing.resources import Startup, startup_status
 from scripts.testing.stack import (
     CENTRIFUGO_ORIGIN,
@@ -99,15 +99,38 @@ def live_speech_entries() -> tuple[InferenceSTTModelEntry, InferenceTTSModelEntr
     return infra.stt_models[0], infra.tts_models[0]
 
 
-@pytest_asyncio.fixture
-async def live_speech_ready(
-    setup_database_before_tests: None, inference_service: None, frontend_service: None,
-) -> None:
-    """Wait for actual snapshots and Router warmup before opening a microphone."""
+@pytest_asyncio.fixture(scope="session")
+async def live_vad_model(inference_service: None, setup_database_before_tests: None) -> str:
     from core.models.inference_model import InferenceModel
 
+    entry = InferenceInfraConfig().vad_models[0]
+    async with asyncio.timeout(90):
+        while True:
+            row = await InferenceModel.by_api_model_id(entry.api_model_id)
+            if row is not None:
+                assert row.kind == "vad" and row.hf_model_id == entry.hf_model_id
+                assert row.status not in ("failed", "deleted"), row.error
+                if row.routable:
+                    return entry.api_model_id
+            await asyncio.sleep(0.25)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def live_speech_ready(
+    setup_database_before_tests: None, inference_service: None, frontend_service: None,
+) -> tuple[InferenceSTTModelEntry, InferenceTTSModelEntry]:
+    """Wait for actual snapshots and Router warmup before opening a microphone."""
+    from core.models.inference_model import InferenceModel, InferenceModelKind
+
     stt, tts = live_speech_entries()
-    expected = (("stt", stt), ("tts", tts))
+    # The DB uniqueness constraint elects a single placement even if different
+    # pytest controllers request the same artifact. Only Inference loads it.
+    expected: tuple[tuple[InferenceModelKind, InferenceSTTModelEntry | InferenceTTSModelEntry], ...] = (
+        ("stt", stt), ("tts", tts),
+    )
+    for kind, entry in expected:
+        registered = await InferenceModel.upsert_seed(kind=kind, entry=entry)
+        assert registered is not None, f"Deleted speech placement: {entry.api_model_id}"
     async with asyncio.timeout(420):
         while True:
             for kind, entry in expected:
@@ -123,7 +146,7 @@ async def live_speech_ready(
                 if entry.revision:
                     assert row.artifact_revision == entry.revision
             else:
-                return
+                return stt, tts
             await asyncio.sleep(0.5)
 
 

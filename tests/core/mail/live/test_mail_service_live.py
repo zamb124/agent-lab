@@ -18,7 +18,6 @@ from core.mail.models import (
     MailProvider,
     OutboundMailMessage,
 )
-from core.mail.ports import MailServerPort
 from core.mail.service import MailService
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
@@ -78,7 +77,7 @@ async def test_system_connection_put_forbidden_after_ensure(
 @pytest.mark.asyncio
 async def test_bind_user_provision_send_fetch(
     mail_live_service: MailService,
-    mail_live_port: MailServerPort,
+    mail_quota_sweeper: list[str],
     mail_live_settings: MailConfig,
     unique_id: str,
 ) -> None:
@@ -115,6 +114,7 @@ async def test_bind_user_provision_send_fetch(
         company_id=company_id,
     )
 
+    mail_quota_sweeper.append(email_address)
     binding = await mail_live_service.bind_mailbox(
         MailboxBindingCreatePayload(
             kind=MailboxBindingKind.USER,
@@ -125,11 +125,11 @@ async def test_bind_user_provision_send_fetch(
         ),
         company_id=company_id,
     )
-    assert binding.email_address == email_address
 
     message_id = f"<plt-svc-{unique_id}@linnex.io>"
     subject = f"platform-mail-svc-{unique_id}"
     try:
+        assert binding.email_address == email_address
         send_result = await mail_live_service.send_from_binding(
             binding.mailbox_binding_id,
             OutboundMailMessage(
@@ -159,5 +159,5 @@ async def test_bind_user_provision_send_fetch(
         await mail_live_service.unbind_mailbox(
             binding.mailbox_binding_id,
             company_id=company_id,
+            acting_as_admin=True,
         )
-        await mail_live_port.delete_mailbox(email_address)

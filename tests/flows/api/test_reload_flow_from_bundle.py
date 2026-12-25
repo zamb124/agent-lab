@@ -5,17 +5,34 @@
 репозиторий flows и файлы apps/flows/bundles/.
 """
 
+from collections.abc import AsyncIterator
+
 import pytest
 from httpx2 import AsyncClient
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models import FlowConfig
+from apps.frontend.di import FrontendDi
 from core.types import parse_json_object, require_json_array, require_json_object
+from tests.fixtures.auth import seed_principal
+from tests.flows.fixtures.bundles import install_bundle
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 
+@pytest.fixture
+async def react_headers(
+    di: FlowsDi, frontend_di: FrontendDi, unique_id: str,
+) -> AsyncIterator[dict[str, str]]:
+    """Each destructive reload owns both the HTTP session and the DB tenant."""
+    owner = await seed_principal(frontend_di, unique_id=unique_id, roles=["owner"])
+    async with owner.context():
+        await install_bundle(di, "example_react")
+        yield owner.headers
+
+
 async def test_reload_from_bundle_restores_config_from_disk(
-    client: AsyncClient, auth_headers_system: dict[str, str]
+    client: AsyncClient, react_headers: dict[str, str]
 ) -> None:
     """
     После порчи имени flow в БД reload подтягивает данные из bundle с диска обратно.
@@ -33,7 +50,7 @@ async def test_reload_from_bundle_restores_config_from_disk(
     assert after_corrupt is not None
     assert after_corrupt.name == corrupted
     response = await client.post(
-        f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", headers=auth_headers_system
+        f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", headers=react_headers
     )
     assert response.status_code == 200, response.text
     payload = parse_json_object(response.content)
@@ -44,7 +61,7 @@ async def test_reload_from_bundle_restores_config_from_disk(
     assert restored is not None
     assert restored.name == original_name
     assert restored.source == "file"
-    get_response = await client.get(f"/flows/api/v1/flows/{flow_id}", headers=auth_headers_system)
+    get_response = await client.get(f"/flows/api/v1/flows/{flow_id}", headers=react_headers)
     assert get_response.status_code == 200
     body = parse_json_object(get_response.content)
     assert body["name"] == original_name
@@ -53,26 +70,26 @@ async def test_reload_from_bundle_restores_config_from_disk(
 
 
 async def test_get_flow_has_no_bundle_update_after_reload_matches_disk(
-    client: AsyncClient, auth_headers_system: dict[str, str]
+    client: AsyncClient, react_headers: dict[str, str]
 ) -> None:
     """После reload GET не помечает flow как отстающий от bundle (флаг в API)."""
     flow_id = "example_react"
     response = await client.post(
-        f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", headers=auth_headers_system
+        f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", headers=react_headers
     )
     assert response.status_code == 200, response.text
-    get_response = await client.get(f"/flows/api/v1/flows/{flow_id}", headers=auth_headers_system)
+    get_response = await client.get(f"/flows/api/v1/flows/{flow_id}", headers=react_headers)
     assert get_response.status_code == 200
     assert parse_json_object(get_response.content).get("has_bundle_update") is False
 
 
 async def test_has_bundle_update_false_when_only_metadata_differs_from_bundle(
-    client: AsyncClient, auth_headers_system: dict[str, str]
+    client: AsyncClient, react_headers: dict[str, str]
 ) -> None:
     """Одни заметки редактора не включают индикатор обновления из каталога."""
     flow_id = "example_react"
     reload_resp = await client.post(
-        f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", headers=auth_headers_system
+        f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", headers=react_headers
     )
     assert reload_resp.status_code == 200, reload_resp.text
     cfg = await FlowConfig.current_for_flow(flow_id)
@@ -86,7 +103,7 @@ async def test_has_bundle_update_false_when_only_metadata_differs_from_bundle(
         }
         assert await FlowConfig.create_version(cfg)
         get_response = await client.get(
-            f"/flows/api/v1/flows/{flow_id}", headers=auth_headers_system
+            f"/flows/api/v1/flows/{flow_id}", headers=react_headers
         )
         assert get_response.status_code == 200
         assert parse_json_object(get_response.content).get("has_bundle_update") is False
@@ -138,7 +155,7 @@ async def test_reload_from_bundle_returns_403_when_flow_absent(
 
 
 async def test_reload_from_bundle_installs_under_custom_flow_id(
-    client: AsyncClient, unique_id: str, auth_headers_system: dict[str, str]
+    client: AsyncClient, unique_id: str, react_headers: dict[str, str]
 ) -> None:
     """Установка bundle под новым flow_id не перезаписывает исходный flow."""
     bundle_id = "example_react"
@@ -147,7 +164,7 @@ async def test_reload_from_bundle_installs_under_custom_flow_id(
     description = f"Installed as copy {unique_id}"
 
     source_before = await client.get(
-        f"/flows/api/v1/flows/{bundle_id}", headers=auth_headers_system
+        f"/flows/api/v1/flows/{bundle_id}", headers=react_headers
     )
     assert source_before.status_code == 200, source_before.text
     source_body = parse_json_object(source_before.content)
@@ -157,7 +174,7 @@ async def test_reload_from_bundle_installs_under_custom_flow_id(
     try:
         response = await client.post(
             f"/flows/api/v1/flows/{target_id}/reload-from-bundle",
-            headers=auth_headers_system,
+            headers=react_headers,
             json={
                 "bundle_id": bundle_id,
                 "name": name,
@@ -168,7 +185,7 @@ async def test_reload_from_bundle_installs_under_custom_flow_id(
         assert parse_json_object(response.content)["flow_id"] == target_id
 
         installed = await client.get(
-            f"/flows/api/v1/flows/{target_id}", headers=auth_headers_system
+            f"/flows/api/v1/flows/{target_id}", headers=react_headers
         )
         assert installed.status_code == 200, installed.text
         body = parse_json_object(installed.content)
@@ -178,14 +195,14 @@ async def test_reload_from_bundle_installs_under_custom_flow_id(
         assert body["source"] == "api"
 
         source_after = await client.get(
-            f"/flows/api/v1/flows/{bundle_id}", headers=auth_headers_system
+            f"/flows/api/v1/flows/{bundle_id}", headers=react_headers
         )
         assert source_after.status_code == 200, source_after.text
         assert parse_json_object(source_after.content)["name"] == source_name
         assert parse_json_object(source_after.content)["version"] == source_version
     finally:
         delete = await client.delete(
-            f"/flows/api/v1/flows/{target_id}", headers=auth_headers_system
+            f"/flows/api/v1/flows/{target_id}", headers=react_headers
         )
         assert delete.status_code in (200, 404), delete.text
 

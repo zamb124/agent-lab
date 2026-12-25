@@ -160,19 +160,20 @@ async def test_lazy_get_or_create_user_binding(
         company_id=company_id,
         local_part=local_part,
     )
-    second = await mail_live_service.get_or_create_user_binding(
-        user_id,
-        company_id=company_id,
-        local_part=local_part,
-    )
-    assert first.mailbox_binding_id == second.mailbox_binding_id
-    assert first.email_address == email_address
-    listed = await mail_live_port.list_mailboxes(system.mail_domain)
-    assert any(item.email_address == email_address for item in listed)
-    await mail_live_service.unbind_mailbox(first.mailbox_binding_id, company_id=company_id)
-    await mail_live_port.delete_mailbox(email_address)
-    if email_address in mail_quota_sweeper:
-        mail_quota_sweeper.remove(email_address)
+    try:
+        second = await mail_live_service.get_or_create_user_binding(
+            user_id,
+            company_id=company_id,
+            local_part=local_part,
+        )
+        assert first.mailbox_binding_id == second.mailbox_binding_id
+        assert first.email_address == email_address
+        listed = await mail_live_port.list_mailboxes(system.mail_domain)
+        assert any(item.email_address == email_address for item in listed)
+    finally:
+        await mail_live_service.unbind_mailbox(
+            first.mailbox_binding_id, company_id=company_id, acting_as_admin=True,
+        )
 
 
 @pytest.mark.asyncio

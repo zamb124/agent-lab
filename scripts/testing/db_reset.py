@@ -12,6 +12,8 @@
 
 Канон:
   - TRUNCATE всех user-таблиц (кроме oxyde_migrations) во всех platform service-БД
+  - `sandbox_programs` хранит только записи с образом на диске: программа с тем же
+    ключом не собирается в VM заново
   - БД `openfga` не трогаем: её схемой владеет `openfga migrate`, truncate её ломает
   - `pg_terminate_backend` всех сторонних сессий перед TRUNCATE
   - если backend завис в `BgworkerShutdown` и terminate не снимает lock'и —
@@ -47,10 +49,14 @@ from asyncpg.exceptions import (
 from core.db.migration_manifest import load_migration_manifest
 from core.db.parallel import across_databases
 from core.utils.time import utcnow_iso
+from scripts.testing.sandbox_kata import published_image
 
 # OpenFGA владеет своей схемой. TRUNCATE ломает migrate:
 # "failed to get db version: no next version found".
 _SKIP_TRUNCATE_DATABASES = frozenset({"openfga"})
+
+# Программы Sandbox адресованы содержимым, их образы лежат вне Postgres.
+_PUBLICATIONS = "sandbox_programs"
 
 _TEST_POSTGRES_PORT = 54322
 _TEST_REDIS_PORT = 63792
@@ -285,6 +291,26 @@ async def _delete_tables_fallback(
         _ = await conn.execute(f"ALTER SEQUENCE {_quote_ident(str(row['sequence_name']))} RESTART WITH 1")
 
 
+async def discard_lost_publications(conn: asyncpg.Connection) -> int:
+    """Оставляет публикации, образ которых есть в хранилище. Возвращает их число.
+
+    Ключ программы вычислен из исходников, команды и дайджестов окружения, поэтому
+    та же программа в следующем прогоне не требует сборочной VM. Запись без образа
+    вредна: повторная сборка обязана совпасть с её дайджестом байт в байт.
+    """
+    rows = await conn.fetch("SELECT program_id, company_id, manifest_digest FROM sandbox_programs")
+
+    def lost() -> list[str]:
+        return [
+            str(row["program_id"]) for row in rows
+            if not published_image(str(row["company_id"]), str(row["manifest_digest"])).is_file()
+        ]
+
+    missing = await asyncio.to_thread(lost)
+    _ = await conn.execute("DELETE FROM sandbox_programs WHERE program_id = ANY($1::text[])", missing)
+    return len(rows) - len(missing)
+
+
 async def _truncate_database(base_dsn: str, db_name: str) -> int:
     """Clean one service database. Only the cluster owner may restart Postgres."""
     parsed = urlparse(base_dsn)
@@ -329,6 +355,11 @@ async def _truncate_database(base_dsn: str, db_name: str) -> int:
         _ = await conn.execute("SET session_replication_role = replica")
         _ = await conn.execute("SET statement_timeout = '60s'")
         _ = await conn.execute("SET lock_timeout = '5s'")
+
+        if _PUBLICATIONS in tables:
+            tables.remove(_PUBLICATIONS)
+            kept = await discard_lost_publications(conn)
+            print(f"  [{db_name}] {_PUBLICATIONS}: сохранено {kept}")
 
         quoted = ", ".join(_quote_ident(name) for name in tables)
         truncated = await _truncate_with_retries(conn, db_name=db_name, quoted_tables=quoted)

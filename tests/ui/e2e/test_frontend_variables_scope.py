@@ -8,6 +8,7 @@
 """
 
 from __future__ import annotations
+
 from urllib.parse import urlparse, urlunparse
 
 import httpx2
@@ -49,7 +50,7 @@ async def _open_editor_modal(page: Page) -> None:
     """Открывает модалку создания переменной кликом по кнопке создания."""
     panel = page.locator("platform-company-variables-panel").first
     await expect(panel).to_be_visible(timeout=20_000)
-    create_btn = panel.locator("button").first
+    create_btn = panel.get_by_role("button", name="Создать переменную", exact=True)
     await expect(create_btn).to_be_visible(timeout=10_000)
     await create_btn.click()
     modal = page.locator("platform-company-variable-editor-modal:visible").first

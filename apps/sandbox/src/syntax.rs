@@ -330,9 +330,16 @@ impl<'a> Edits<'a> {
     fn names(&self, n: Node) -> Vec<&'a str> {
         match n.kind() {
             "identifier" if text(n, self.src) != "_" => vec![text(n, self.src)],
+            // The C# type precedes its declarators and can be a plain identifier.
+            "variable_declaration" => children(n)
+                .into_iter()
+                .filter(|x| x.kind() == "variable_declarator")
+                .flat_map(|x| self.names(x))
+                .collect(),
+            // C# rejects a read before the first assignment. The name is the only child here.
+            "variable_declarator" if self.lang == "csharp" && n.named_child_count() < 2 => vec![],
             "formal_parameters"
             | "parameter_list"
-            | "variable_declaration"
             | "expression_list"
             | "var_declaration"
             | "lexical_declaration"
@@ -643,6 +650,18 @@ mod tests {
             "object Run(){return System.Reflection.Assembly.Load(new byte[0]);}",
         ] {
             assert!(prepare("csharp", code, None, &Names::new(), false).is_err());
+        }
+    }
+    #[test]
+    fn csharp_probes_read_only_assigned_variables() {
+        let source =
+            "object run(){\nJsonDocument late;\nvar ready = 1;\nlate = Parse();\nreturn ready;}";
+        let (_, code) = prepare("csharp", source, None, &Names::new(), true).unwrap();
+        for line in [4, 5] {
+            let probe = format!(
+                r#".Line({line},new System.Collections.Generic.Dictionary<string,object?>{{["ready"]=ready}});"#
+            );
+            assert!(code.contains(&probe), "{code}");
         }
     }
     #[test]

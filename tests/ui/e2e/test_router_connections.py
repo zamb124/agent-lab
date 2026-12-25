@@ -35,6 +35,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_doc_flow_id,
     flows_llm_payload,
 )
+from tests.ui.e2e.platform_menu import select_settings_section
 from tests.ui.harness import AppUI, ui_set_platform_field
 from tests.ui.ingress import ui_ingress
 
@@ -53,7 +54,7 @@ async def test_custom_provider_task_fields(frontend_ui: AppUI, ui_page_system: P
     cookies = page.locator("cookie-consent-banner .cosmic-btn--primary")
     if await cookies.is_visible():
         await cookies.click()
-    await settings.locator("button.tab").nth(1).click()
+    await select_settings_section(settings, "AI-провайдеры")
     await expect(settings.locator(".capability-card").first).to_be_visible(timeout=30000)
     await settings.get_by_text(re.compile("Добавить провайдера|Add provider", re.I)).first.click()
     modal = page.locator("frontend-ai-custom-provider-modal")
@@ -178,7 +179,14 @@ async def _connect_from_chat(chat: Page, admin: Page, origin: str, flow_id: str,
     trigger = picker.locator(".trigger")
     await trigger.click()
     current = picker.locator('button[data-provider="custom:current"][data-model="original"]')
+    # Opening the picker refreshes the catalog. Search before choosing so the
+    # option stays in place even when the response arrives during interaction.
+    search = picker.get_by_role("combobox")
+    await search.fill("original")
+    await expect(current).to_be_enabled()
     await current.click()
+    await expect(trigger).to_have_attribute("aria-expanded", "false")
+    await expect(trigger.locator(".current")).to_contain_text("original")
     await trigger.click()
     await expect(current).to_have_attribute("aria-selected", "true")
     locked = picker.locator(".locked-row").filter(has=chat.locator('a[href$="?provider=lab"]'))

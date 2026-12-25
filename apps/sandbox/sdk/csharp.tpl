@@ -15,6 +15,11 @@ public sealed partial class UserCode
     static readonly StreamWriter Send = new(Pipe("LINNEX_CALL_FD", FileAccess.Write)) { AutoFlush = true };
     static readonly StreamReader Receive = new(Pipe("LINNEX_REPLY_FD", FileAccess.Read));
     static readonly Dictionary<string, object?> Current = new();
+    // The default encoder writes every non-ASCII letter as six bytes and exhausts the frame limit.
+    static readonly JsonSerializerOptions Wire = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     static object? Value(JsonElement e) => e.ValueKind switch
     {
@@ -55,7 +60,7 @@ public sealed partial class UserCode
             Send.WriteLine(JsonSerializer.Serialize(new Dictionary<string, object?>
             {
                 ["name"] = name, ["kwargs"] = kwargs, ["state"] = Current
-            }));
+            }, Wire));
             using var document = JsonDocument.Parse(Receive.ReadLine()!);
             var reply = document.RootElement;
             if (reply.GetProperty("status").GetString() == "invalid_arguments")
@@ -74,7 +79,7 @@ public sealed partial class UserCode
 
     static void FinishSDK(Dictionary<string, object?> body)
     {
-        var frame = "result " + JsonSerializer.Serialize(body);
+        var frame = "result " + JsonSerializer.Serialize(body, Wire);
         lock (Send) Send.WriteLine(frame);
     }
 

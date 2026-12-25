@@ -218,72 +218,48 @@ def test_command_result_preserves_observable_differences() -> None:
     ("tests/sync/live_employee_voice.py::test_two_employees_selective_speech_and_worktracker[short]", True),
     ("tests/ui/e2e/live_sync_employee.py", True),
     ("tests/sync/test_employee_call_actions.py", False), ("router", False),
+    ("tests/inference", False),
+    ("tests/inference/test_qwen_tts_engine.py::test_qwen_synthesize_speakers_case_and_instruct", False),
+    ("tests/inference/test_gigaam_load_integration.py::test_gigaam_transcribes_tts_russian_speech", False),
+    ("tests/inference/test_qwen_tts_engine.py::test_synthesize_unknown_speaker_raises", False),
+    ("tests/inference/test_gigaam_load_integration.py::test_gigaam_load_unknown_repo_raises", False),
 ])
-def test_inference_workers_match_the_selected_suite(
+def test_speech_weights_are_lazy_and_voice_routing_matches_the_suite(
     only: str, speech: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from apps.inference.config import InferenceServiceSettings
     from apps.inference.worker_registry import resolved_enabled_workers
-    from core.config.models import InferenceInfraConfig
+    from core.app.factory import load_service_settings
     from scripts.testing.run import Run
     from scripts.testing.stack import build_granian_services
 
     key = "INFERENCE__INFRA__ENABLED_WORKERS"
     monkeypatch.setenv(key, '["embedding"]')
     env = Run(only, reports=tmp_path).env
-    monkeypatch.delenv(key)
-    if key in env:
-        monkeypatch.setenv(key, env[key])
+    assert key not in env
     service = next(s for s in build_granian_services(1) if s.name == "inference")
-    assert service.env is not None
-    cfg = InferenceInfraConfig.model_validate_json('{"enabled_workers":' + service.env[key] + "}")
-    workers = resolved_enabled_workers(cfg)
-    assert {"embedding", "rerank", "vad"} <= workers
-    assert workers.intersection({"stt", "tts"}) == ({"stt", "tts"} if speech else set())
+    for name, value in service.env.items():
+        monkeypatch.setenv(name, value)
+    settings, _ = load_service_settings("inference", InferenceServiceSettings)
+    cfg = settings.inference.infra
+    assert resolved_enabled_workers(cfg) == {"embedding", "rerank", "vad", "stt", "tts"}
+    assert not cfg.stt_models and not cfg.tts_models
     if speech:
         assert env["VOICE__STT__INFERENCE__ENABLED"] == env["VOICE__TTS__INFERENCE__ENABLED"] == "true"
 
 
-def test_live_scope_is_private_to_live_runs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from scripts.testing.run import Run
-
-    monkeypatch.setenv("TEST_LIVE_SCOPE", "test_e2e_live" + "a" * 32)
-    monkeypatch.setenv("TEST_LIVE_MODEL", "free")
-    assert "TEST_LIVE_SCOPE" not in Run("router", reports=tmp_path).env
-    ui = Run("tests/ui/e2e/test_flows_node_assistant.py", reports=tmp_path)
-    assert ui.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{ui.id}"
-    monkeypatch.delenv("TEST_LIVE_MODEL")
-    assert "TEST_LIVE_SCOPE" not in Run("ui", reports=tmp_path).env
-    crawl = Run("crawl", reports=tmp_path)
-    assert crawl.env["TEST_LIVE_MODEL"] == "free"
-    assert crawl.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{crawl.id}"
-    assert "TEST_LIVE_SCOPE" not in Run("tests/search/integration/test_crawl_real_http.py", reports=tmp_path).env
-    full = Run("", reports=tmp_path)
-    assert full.env["TEST_LIVE_MODEL"] == "free"
-    assert full.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{full.id}"
-
-
-def test_files_worker_has_an_exact_route_isolated_from_ui_and_local_ocr(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+@pytest.mark.parametrize("only", ["", "ui", "router", "crawl", "tests/core/files", "tests/ui/e2e/test_flows_node_assistant.py"])
+def test_runs_do_not_inherit_external_llm_routes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, only: str,
 ) -> None:
     from scripts.testing.run import Run
 
-    monkeypatch.setenv("FILES_LIVE_PROVIDER", "google")
-    monkeypatch.setenv("FILES_LIVE_MODEL", "vision-test")
-    monkeypatch.setenv("TEST_LIVE_MODEL", "free")
-    monkeypatch.setenv("TEST_LIVE_ROUTES", '{"inherited":"free"}')
-    monkeypatch.setenv("TEST_FILES_SCOPE", "inherited")
-    case = "tests/core/files/test_recognized_pages.py::test_archive_scan_memory_proof_reopens_and_revokes"
-    local = Run(case + "[local]", reports=tmp_path)
-    assert "TEST_FILES_SCOPE" not in local.env and "TEST_LIVE_ROUTES" not in local.env
-    remote = Run(case + "[live]", reports=tmp_path)
-    files = remote.env["TEST_FILES_SCOPE"]
-    assert "TEST_LIVE_SCOPE" not in remote.env
-    assert parse_json_object(remote.env["TEST_LIVE_ROUTES"]) == {files: "google:vision-test"}
-    full = Run("", reports=tmp_path)
-    assert full.env["TEST_FILES_SCOPE"] not in (files, full.env["TEST_LIVE_SCOPE"])
-    assert parse_json_object(full.env["TEST_LIVE_ROUTES"]) == {
-        full.env["TEST_FILES_SCOPE"]: "google:vision-test", full.env["TEST_LIVE_SCOPE"]: "free",
-    }
+    keys = {"TEST_LIVE_MODEL", "TEST_LIVE_SCOPE", "TEST_FILES_SCOPE", "TEST_LIVE_ROUTES", "TEST_LIVE_CATALOG",
+            "FILES_LIVE_PROVIDER", "FILES_LIVE_MODEL", "LINNEX_DESKTOP_LIVE_PROVIDERS",
+            "LLM__OPENAI__API_KEY", "LLM__OPENAI__BASE_URL", "llm__groq__api_keys"}
+    for key in keys:
+        monkeypatch.setenv(key, "inherited")
+    assert keys.isdisjoint(Run(only, reports=tmp_path).env)
 
 
 def test_worker_budget_includes_ui_paths_and_honours_explicit_count(
@@ -297,8 +273,18 @@ def test_worker_budget_includes_ui_paths_and_honours_explicit_count(
     assert Run("tests/scripts", reports=tmp_path).workers == 7
     assert Run("tests/ui/e2e", reports=tmp_path).workers == 4
     assert Run("ui", reports=tmp_path).workers == 4
+    for only in ("", "tests/ui/e2e tests/scripts"):
+        mixed = Run(only, reports=tmp_path)
+        assert (mixed.workers, mixed.build_workers) == (7, 4)
+        assert mixed.env["WORKERS"] == "7"
+        assert mixed.env["CARGO_BUILD_JOBS"] == "2"
+    monkeypatch.setattr("os.sysconf", {"SC_PHYS_PAGES": 3 << 20, "SC_PAGE_SIZE": 4096}.__getitem__)
+    limited = Run("", reports=tmp_path)
+    assert (limited.workers, limited.build_workers) == (3, 3)
     monkeypatch.setenv("WORKERS", "6")
     assert Run("tests/ui/e2e", reports=tmp_path).workers == 6
+    explicit = Run("", reports=tmp_path)
+    assert (explicit.workers, explicit.build_workers) == (6, 6)
     monkeypatch.setenv("WORKERS", "0")
     with pytest.raises(ValueError, match="WORKERS"):
         _ = Run("ui", reports=tmp_path)
@@ -854,6 +840,7 @@ async def test_failed_fcm_records_blocked_evidence_and_elapsed_time(
     )})
     run.result("stack", "OK")
     run.stack_ready.set()
+    await run.release_devices(None)
     await run.devices("android", 0, push=True)
     assert run.status["android-notification-evidence"] == run.status["android-calendar-evidence"] == "BLOCKED android-fcm"
     assert run.status["android-delivery"] == "BLOCKED android-fcm"
@@ -922,6 +909,35 @@ async def test_native_waiter_cancellation_keeps_actual_owner(tmp_path: Path) -> 
     assert trace[-1]["owners"] == []
 
 
+@pytest.mark.parametrize("collected", [True, False])
+async def test_device_boot_waits_for_dispatch_or_early_controller_exit(tmp_path: Path, collected: bool) -> None:
+    from scripts.testing.resources import RESOURCE_DIR, startup
+    from scripts.testing.run import Run
+
+    run = Run("", reports=tmp_path)
+    run.env[RESOURCE_DIR] = str(tmp_path)
+    run.result("stack", "OK")
+    run.stack_ready.set()
+    exited = asyncio.Event()
+
+    async def controller() -> None:
+        _ = await exited.wait()
+
+    async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+        python = group.create_task(controller())
+        _ = group.create_task(run.release_devices(python))
+        await asyncio.sleep(0)
+        assert not run.devices_ready.is_set()
+        if collected:
+            with startup(tmp_path, "pytest-dispatch"):
+                assert not run.devices_ready.is_set()
+        else:
+            exited.set()
+        _ = await run.devices_ready.wait()
+        assert python.done() is not collected
+        exited.set()
+
+
 async def test_device_lanes_and_stress_profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.testing.profiles import STRESS_PROFILES, device_cases
     from scripts.testing.run import Run
@@ -978,6 +994,7 @@ async def test_device_lanes_and_stress_profiles(tmp_path: Path, monkeypatch: pyt
         assert list(calls) == ["android-fcm"]
         run.result("stack", "OK")
         run.stack_ready.set()
+        await run.release_devices(None)
     assert driver_ready.is_set()
     for index, case in enumerate(device_cases("ios")):
         actual = calls.pop(f"ios-{case.name}")

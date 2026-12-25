@@ -8,7 +8,8 @@ REST — Granian :9003.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, replace
 from datetime import date
 
 import pytest
@@ -17,7 +18,7 @@ from httpx2 import AsyncClient
 from apps.frontend.di import FrontendDi
 from apps.networkle.realtime.command_router import NETWORKLE_OPERATIONS
 from core.files.checksum import compute_content_checksum_sha256
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject
 from tests.files.chunked_upload_helpers import chunked_upload_file
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.networkle_test_setup import (
@@ -273,9 +274,7 @@ async def _ensure_memory_bank(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={"name": name, "template_id": "agent_memory"},
     )
-    if response.status_code != 200:
-        raise AssertionError(f"memory bank ensure failed: {response.text}")
-    return require_json_object(response.json(), "ensure response")
+    return expect_json(response, ok=(200,), label="memory bank ensure")
 
 
 async def _setup_memory_policy_get(ctx: LiveCtx) -> JsonObject:
@@ -440,7 +439,7 @@ async def _setup_template_type_remove(ctx: LiveCtx) -> JsonObject:
                 "namespace_ids": [],
             },
         )
-        expect_json(seed, ok=(200, 201), label=f"template_type_seed_{type_id}")
+        _ = expect_json(seed, ok=(200, 201), label=f"template_type_seed_{type_id}")
     type_id = f"t-{_token(ctx)}"
     upsert = await ctx.client.post(
         f"{_API}/namespaces/templates/{template_id}/types",
@@ -453,7 +452,7 @@ async def _setup_template_type_remove(ctx: LiveCtx) -> JsonObject:
             "namespace_ids": [],
         },
     )
-    expect_json(upsert, ok=(201,), label="template_type_upsert")
+    _ = expect_json(upsert, ok=(201,), label="template_type_upsert")
     return {"template_id": template_id, "type_id": type_id}
 
 
@@ -864,7 +863,7 @@ async def _setup_attachments_list(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={"file_id": file_id},
     )
-    expect_json(attach, ok=(200, 201), label="attach")
+    _ = expect_json(attach, ok=(200, 201), label="attach")
     return {"entity_id": str_field(entity, "entity_id")}
 
 
@@ -1443,7 +1442,8 @@ async def _rest_command(
     expect: ExpectMode,
 ) -> JsonObject:
     path_params: dict[str, str] = {}
-    for key in _PATH_PLACEHOLDER.findall(rest.url):
+    for match in _PATH_PLACEHOLDER.finditer(rest.url):
+        key = match.group(1)
         path_params[key] = str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
@@ -1505,6 +1505,8 @@ async def test_networkle_op_ws_rest_identical(
     frontend_service: None,
     networkle_client_http: AsyncClient,
     command_session: CommandSession,
+    system_commands: CommandSession,
+    command_cleanup: AsyncExitStack,
     frontend_di: FrontendDi,
     auth_headers_system_user2: dict[str, str],
     system_user2_id: str,
@@ -1545,7 +1547,26 @@ async def test_networkle_op_ws_rest_identical(
         suffix="ws",
         system_user2_id=system_user2_id,
     )
+
+    def withdraw_after_test(ctx: LiveCtx, payload: JsonObject) -> None:
+        edition = {"publication_id": payload["publication_id"], "revision": payload["revision"]}
+
+        async def withdraw() -> None:
+            response = await ctx.client.post(f"{_API}/memory/withdraw", headers=ctx.headers, json=edition)
+            _ = expect_json(response, ok=(200,), label="withdraw test publication")
+
+        _ = command_cleanup.push_async_callback(withdraw)
+
+    # Publications are global even for a private reader. Keep our edition
+    # available to both transports while unrelated publishers come and go.
+    if canonical_type == "networkle/memory/catalog_requested":
+        publisher = replace(ws_ctx, headers={**headers, **system_commands.principal.headers})
+        edition = await _setup_memory_withdraw(publisher)
+        withdraw_after_test(publisher, edition)
+        ws_ctx.marker = str_field(edition, "publication_id")
     ws_payload = await case.setup(ws_ctx)
+    if canonical_type == "networkle/memory/read_requested":
+        withdraw_after_test(ws_ctx, ws_payload)
     ws_event = await command_session.send(
         canonical_type=canonical_type,
         payload=ws_payload,
@@ -1559,6 +1580,8 @@ async def test_networkle_op_ws_rest_identical(
         assert str(ws_event["type"]).endswith("_failed"), (
             f"WS {canonical_type} вернул {ws_event['type']}: {ws_event.get('payload')}"
         )
+    if canonical_type == "networkle/memory/publish_requested":
+        withdraw_after_test(ws_ctx, ws_payload)
     ws_result = event_payload(ws_event)
     if case.same_resource:
         rest_payload = ws_payload
@@ -1581,6 +1604,16 @@ async def test_networkle_op_ws_rest_identical(
         payload=rest_payload,
         expect=case.expect,
     )
+    if canonical_type == "networkle/memory/publish_requested":
+        withdraw_after_test(ws_ctx, rest_payload)
+    if canonical_type == "networkle/memory/catalog_requested":
+        def own_catalog(catalog: JsonObject) -> JsonObject:
+            assert ws_ctx.marker is not None
+            publication = row_by_marker(catalog, "publication_id", ws_ctx.marker, list_key="publications")
+            assert publication["revision"] == 1 and publication["publisher_id"] == "system"
+            return {**catalog, "publications": [publication]}
+
+        ws_result, rest_result = own_catalog(ws_result), own_catalog(rest_result)
     if canonical_type in {"networkle/access_requests/list_requested", "networkle/activity_tasks/list_requested"}:
         assert rest_result["total"] == 1
     if canonical_type == "networkle/entities/query_requested":

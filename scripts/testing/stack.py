@@ -66,11 +66,12 @@ from core.types import (
 from core.utils.process_env import single_thread_math_env
 from core.utils.time import utcnow_iso
 from mobile.scripts.firebase_profile import stack_fcm_env
+from scripts.testing.docker_engine import require_docker
 from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCatalog, cleanup
 from scripts.testing.processes import is_live
 from scripts.testing.resources import FlowSeedStage, stack_stage
 from scripts.testing.stack_lock import acquire_stack
-from tests.fixtures.crawl_indexes import crawl_pool_grants, crawl_taxonomy_files
+from tests.fixtures.crawl_indexes import crawl_taxonomy_files
 from tests.fixtures.test_database_env import (
     TEST_DATABASE_ENV,
     TEST_NETWORKLE_PORT,
@@ -78,6 +79,7 @@ from tests.fixtures.test_database_env import (
     TEST_ROUTER_CONTROL_TOKEN,
     TEST_ROUTER_INFERENCE_TOKEN,
     TEST_SANDBOX_PORT,
+    clear_external_llm_env,
     configure_test_process,
     ensure_local_no_proxy,
     load_openfga_test_env_overlay,
@@ -190,7 +192,7 @@ def bootstrap_test_environment() -> None:
     set_settings(BaseSettings())
 
 
-def resolve_pytest_workers(*, coverage: bool | None = None, ui: bool = False) -> int:
+def resolve_pytest_workers(*, ui: bool = False) -> int:
     """Budget once for the shared stack, browser, and xdist processes."""
     raw = os.environ.get("WORKERS", "").strip()
     if raw not in ("", "auto"):
@@ -198,10 +200,8 @@ def resolve_pytest_workers(*, coverage: bool | None = None, ui: bool = False) ->
         if workers < 1:
             raise ValueError("WORKERS должен быть положительным")
         return workers
-    if coverage is None:
-        coverage = os.environ.get("TEST_COVERAGE") == "1"
     cpu = os.process_cpu_count() or os.cpu_count() or 4
-    bounds = [8 if ui else BASELINE_PYTEST_WORKERS, cpu // (3 if coverage or ui else 2)]
+    bounds = [8 if ui else BASELINE_PYTEST_WORKERS, cpu // (3 if ui else 2)]
     try:
         pages = os.sysconf("SC_PHYS_PAGES")
         page_size = os.sysconf("SC_PAGE_SIZE")
@@ -335,15 +335,18 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
     ),
     GranianService(
         name="inference",
-        app_path="apps.inference.main:app",
+        app_path="tests.inference.replica:app",
         port=9014,
         readiness_timeout=max(240.0, STACK_READINESS_TIMEOUT_SEC),
         env={
             **single_thread_math_env(),
             "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN,
-            "INFERENCE__INFRA__ENABLED_WORKERS": os.environ.get(
-                "INFERENCE__INFRA__ENABLED_WORKERS", '["embedding","rerank","vad"]',
-            ),
+            # Enable placement, but leave expensive speech snapshots unregistered
+            # until the first live_speech_ready fixture requests them. These
+            # overrides are local to the replica, never the pytest clients.
+            "INFERENCE__INFRA__ENABLED_WORKERS": "[]",
+            "INFERENCE__INFRA__STT_MODELS": "[]",
+            "INFERENCE__INFRA__TTS_MODELS": "[]",
             "INFERENCE__INFRA__BACKEND": "placeholder",
             "INFERENCE__INFRA__ACCELERATOR": "cpu",
             "INFERENCE__INFRA__EMBEDDING_ACCELERATOR": "cpu",
@@ -532,16 +535,12 @@ EXTERNAL_READINESS: tuple[ExternalReadiness, ...] = (
 
 
 def build_process_env(service_env: dict[str, str], *, service: str = "") -> dict[str, str]:
-    process_env: dict[str, str] = {
-        **os.environ,
-        **COMMON_TEST_ENV,
-        **load_openfga_test_env_overlay(),
-        **service_env,
-    }
-    live_catalog = process_env.pop("TEST_LIVE_CATALOG", None) == "1" and service == "frontend"
-    # Browser, external crawl jobs and live Router Control read the deployment
-    # pool from settings. Never copy proxy credentials into child environments.
-    if service in {"browser", WORKERS["search"].service} or live_catalog:
+    process_env = os.environ.copy()
+    clear_external_llm_env(process_env)
+    process_env.update(COMMON_TEST_ENV)
+    process_env.update(load_openfga_test_env_overlay())
+    process_env.update(service_env)
+    if service in {"browser", WORKERS["search"].service}:
         key = "PROXY__ENABLED"
         if key not in service_env and key not in os.environ:
             _ = process_env.pop(key, None)
@@ -563,17 +562,6 @@ def build_process_env(service_env: dict[str, str], *, service: str = "") -> dict
         process_env["LLM__OPENAI__API_KEY"] = "provider-key"
         process_env["LLM__OPENAI__API_KEYS"] = "[]"
         process_env["LLM__OPENAI__MODELS_URL"] = PROVIDER_ENDPOINT + "/models"
-    # Router Control runs inside Frontend. For live catalog checks use its normal
-    # configuration precedence, without copying provider secrets into test settings.
-    if live_catalog:
-        if process_env.get("TEST_LIVE_SCOPE"):
-            process_env["ROUTER_CONTROL__FLOW_POOLS"] = crawl_pool_grants()
-        key = "LLM__OPENROUTER__API_KEY"
-        if key not in service_env:
-            if os.environ.get(key, TEST_DATABASE_ENV[key]) == TEST_DATABASE_ENV[key]:
-                _ = process_env.pop(key, None)
-            else:
-                process_env[key] = os.environ[key]
     _ = process_env.pop("PYTEST_XDIST_WORKER", None)
     _ = process_env.pop("PYTEST_XDIST_WORKER_COUNT", None)
     return process_env
@@ -1352,6 +1340,13 @@ def cmd_up(*, infra: bool) -> int:
     from scripts.testing.sandbox_kata import local_sandbox_env
 
     require_free_threading()
+    if infra:
+        # Standalone test-up and queued runs must check again under the
+        # stack lease, before tearing down a previously usable stack.
+        try:
+            print(f"test_stack: Docker Engine {require_docker()}", flush=True)
+        except RuntimeError as error:
+            raise SystemExit(str(error)) from error
     _preflight()
     only = _selected_services(os.environ.get("TEST_STACK_ONLY", ""))
 
@@ -1470,16 +1465,15 @@ def cmd_up(*, infra: bool) -> int:
 
 
 def cmd_down(*, quiet: bool = False) -> int:
+    from scripts.testing.sandbox_kata import prune_programs
+
     processes = _read_manifest_processes()
-    if not processes:
-        if not quiet:
-            print("test_stack: манифест отсутствует, останавливать нечего")
-        STACK_MANIFEST_PATH.unlink(missing_ok=True)
-        return 0
     _stop_groups([process.pid for process in processes if process.alive()])
     STACK_MANIFEST_PATH.unlink(missing_ok=True)
+    if freed := prune_programs():
+        print(f"test_stack: удалены одноразовые программы Sandbox, {freed / (1 << 30):.1f} ГиБ")
     if not quiet:
-        print("test_stack: стек остановлен")
+        print("test_stack: стек остановлен" if processes else "test_stack: манифест отсутствует, останавливать нечего")
     return 0
 
 

@@ -8,13 +8,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from scripts.testing.file_acceptance import ROOT
+from scripts.testing.memory_guard import DEVICE_MIB
 
 
 def native_capacity(*, cpus: int, memory: int) -> int:
     """Reserve the stack and browser budget before admitting native builds and disposable OS images."""
     # On a 48 GiB host, two AVDs, Simulator and the updater together used
     # 24 GiB of swap. Leave 24 GiB for services and 16 GiB per native job.
-    return max(1, min(3, (cpus - 4) // 4, (memory // (1 << 30) - 24) // 16))
+    return max(1, min(3, (cpus - 4) // 4, ((memory >> 20) - 24 * 1024) // DEVICE_MIB))
 
 
 def native_pytest_paths(options: dict[str, str]) -> tuple[str, ...]:
@@ -127,12 +128,6 @@ LIVE_SPEECH = (
     "tests/ui/e2e/live_sync_employee.py",
 )
 
-LIVE_CRAWL = (
-    "tests/search/integration/test_crawl_enrichment_e2e.py",
-    "tests/search/integration/test_crawl_enrichment_skip_e2e.py",
-    "tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_two_layer_parse_search_then_llm_strict",
-)
-
 _SLICES = {
     "": ("tests",),
     "ui": ("tests/ui",),
@@ -168,8 +163,11 @@ _SLICES = {
         "tests/flows/core/resources/test_llm_context_runtime.py",
     ),
     "crawl": (
-        *LIVE_CRAWL,
-        "tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_layer1_parse_and_index_search_strict",
+        "tests/search/integration/test_crawl_real_http.py",
+        "tests/search/integration/test_crawl_two_stage_pipeline.py",
+        "tests/search/integration/test_crawl_enrichment_e2e.py",
+        "tests/search/integration/test_crawl_enrichment_skip_e2e.py",
+        "tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py",
     ),
     "kata": (
         "tests/files/test_chunked_upload_api.py",
@@ -194,27 +192,6 @@ def intersects(paths: tuple[str, ...], target: str) -> bool:
         return child == parent or child.startswith((parent + "/", parent + "::", parent + "["))
 
     return any(contains(path, target) or contains(target, path) for path in paths)
-
-
-def file_vision_route() -> str:
-    """Resolve the same explicit vision model in the runner and the Files tests."""
-    from tests.fixtures.llm_runtime import provider_probe_model
-
-    provider = os.environ.get("FILES_LIVE_PROVIDER", "google")
-    model = os.environ.get("FILES_LIVE_MODEL") or provider_probe_model(provider)
-    if not provider or not model or model.startswith("mock-"):
-        raise ValueError("Configure a real provider and model for live file recognition")
-    return f"{provider}:{model}"
-
-
-def needs_live_catalog(paths: tuple[str, ...]) -> bool:
-    return any(intersects(paths, module) for module in (
-        "tests/core/ai/test_platform_model_scoring_live.py",
-        "tests/core/clients/test_llm_external_provider_live.py",
-        "tests/core/clients/test_llm_provider_live_report.py",
-        "tests/flows/core/clients/test_llm_providers.py::TestLLMModelsServiceRealAPI",
-        *LIVE_CRAWL,
-    ))
 
 
 def needs_live_speech(paths: tuple[str, ...]) -> bool:

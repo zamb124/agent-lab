@@ -14,6 +14,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_click_editor_overflow,
     flows_click_platform_button,
     flows_dismiss_pwa_install_banner,
+    flows_open_editor,
 )
 from tests.ui.harness import AppUI
 
@@ -94,8 +95,8 @@ async def flows_seed_company_secret_var(
 
 async def flows_open_api_console_modal(page: Page, flows_ui: AppUI, flow_id: str) -> Locator:
     await page.set_viewport_size({"width": 1600, "height": 920})
-    await page.goto(f"{flows_ui.origin}/flows/{flow_id}/editor", wait_until="domcontentloaded")
-    await expect(page.locator("flow-editor-page")).to_be_visible(timeout=30_000)
+    # The initial shell can still replace the header and its open popover.
+    await flows_open_editor(page, flows_ui, flow_id)
     await flows_click_editor_overflow(
         page,
         "API and A2A specification",

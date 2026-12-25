@@ -214,6 +214,7 @@ import '../pages/company-voice-providers/company-voice-providers-page.js';
 import '../pages/embed-configs-page.js';
 import '../pages/billing/billing-page.js';
 import '../pages/scheduler-tasks-page.js';
+const providersPage = routeModule(() => import('../components/company-ai-providers.js'));
 const settingsPage = routeModule(() => import('../pages/settings/settings-page.js'));
 import '../pages/leads-requests-page.js';
 const tracingPage = routeModule(() => import('../pages/admin/tracing-page.js'));
@@ -746,7 +747,7 @@ export class FrontendApp extends PlatformApp {
             case 'access':            content = html`<frontend-access-page></frontend-access-page>`; break;
             case 'namespaces':        content = html`<frontend-namespaces-page></frontend-namespaces-page>`; break;
             case 'ai-router-models': content = inferencePage(html`<linnex-local-models-page></linnex-local-models-page>`); break;
-            case 'ai-router-providers': content = html`<company-ai-providers router-page></company-ai-providers>`; break;
+            case 'ai-router-providers': content = providersPage(html`<company-ai-providers router-page></company-ai-providers>`); break;
             case 'ai-router':
             case 'ai-router-catalog':
             case 'ai-router-projects':

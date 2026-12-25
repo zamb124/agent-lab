@@ -337,7 +337,7 @@ async def test_tool_catalog_signed_delivery_and_skip(
     assert ctx.active_company is not None
     monkeypatch.delitem(ctx.active_company.metadata, METADATA_KEY, raising=False)
     pool = FlowPoolGrant(
-        company_id=ctx.active_company.company_id, user_id=ctx.user.user_id, project_id="tools", egress="direct",
+        company_id=ctx.active_company.company_id, user_id=ctx.user.user_id, project_id=f"tools-{unique_id}", egress="direct",
         proxy_scope=ProxyScope(kind="tool_catalog", namespace=ctx.active_namespace, resource_id="tool_tag_groups"),
     )
     factory = await _pool_factory(
@@ -356,7 +356,11 @@ async def test_tool_catalog_signed_delivery_and_skip(
         row = await ToolTagGroup.get(tag)
         assert row and row.description_ru == "Формулы" and row.description_en == "Formulas"
         assert sends == ["Bearer free-key"]
-        usage = await UsageRecord.list_unordered_since(pool.company_id, since)
+        # The system company also records background embeddings from parallel workers.
+        usage = [
+            row for row in await UsageRecord.list_unordered_since(pool.company_id, since)
+            if row.metadata.get("project_id") == pool.project_id
+        ]
         assert len(usage) == 1 and usage[0].cost == 0 and usage[0].rule_id == "router:inference"
     finally:
         reset_context(token)
