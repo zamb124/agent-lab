@@ -202,8 +202,10 @@ def local_guest_budget(profile: Path = _LOCAL / "lima.yaml") -> int | None:
     cpus = config.get("cpus")
     if type(cpus) is not int or cpus < 1:
         raise ValueError(f"Invalid CPU count in {profile}")
-    # One CPU stays with containerd and the kernel. The controller bounds the pool.
-    return max(2, cpus - 1)
+    # Each nested guest competes with its host-side VM and filesystem work.
+    # On a four-vCPU node a third simultaneous build stalls even short calls.
+    # Keep room for a parent and child. Physical capacity is checked separately.
+    return max(2, cpus // 2)
 
 
 def _back_guests_with_huge_pages() -> None:

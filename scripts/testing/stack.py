@@ -1221,7 +1221,9 @@ MIN_LISTEN_BACKLOG = 1024
 def _require_listen_backlog() -> None:
     """macOS режет listen-очередь до kern.ipc.somaxconn: granian (--backlog 1024) и проброс портов Docker
     теряют SYN под параллельным pytest, и тесты падают на connect к 127.0.0.1."""
-    if sys.platform != "darwin" or resolve_pytest_workers() == 1:
+    if sys.platform != "darwin":
+        return
+    if resolve_pytest_workers() == 1 and os.environ.get("XDIST_WORKERS", "").strip() in ("", "auto", "1"):
         return
     raw = subprocess.run(
         ["sysctl", "-n", "kern.ipc.somaxconn"],

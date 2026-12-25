@@ -134,12 +134,20 @@ class Run:
         # can use the remaining CPU and memory for independent backend tests.
         self.build_workers = resolve_pytest_workers(ui=self.web or intersects(self.paths, "tests/ui"))
         ui_only = all(path == "tests/ui" or path.startswith("tests/ui/") for path in self.paths)
-        self.workers = self.build_workers if ui_only else resolve_pytest_workers()
+        self.stack_workers = self.build_workers if ui_only else resolve_pytest_workers()
         memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
         if self.coverage and os.environ.get("WORKERS", "").strip() in ("", "auto"):
             # Each full worker imports the whole inventory and retains coverage,
             # browser and service fixtures. Size the pool before collection.
-            self.workers = min(self.workers, max(3, memory // (9 << 30)))
+            self.stack_workers = min(self.stack_workers, max(3, memory // (9 << 30)))
+        # Increasing xdist alone must not multiply TaskIQ consumers, UI browsers,
+        # native build jobs or concurrent repository scans.
+        xdist = os.environ.get("XDIST_WORKERS", "").strip()
+        self.workers = self.stack_workers
+        if xdist not in ("", "auto"):
+            if not xdist.isdecimal() or int(xdist) < 1:
+                raise ValueError("XDIST_WORKERS должен быть положительным целым числом")
+            self.workers = int(xdist)
         # Linters and repository scans compete for the same cores as cold imports.
         # Share one budget across both producers, including gates launched by web_checks.
         audit_workers = self.build_workers if only else max(1, self.build_workers // 2)
@@ -176,7 +184,7 @@ class Run:
             self.required = stress_steps() | {"stack", "sandbox-kit", "resources", "cleanup"}
         self.env = {
             **child_environment(),
-            "WORKERS": str(self.workers),
+            "WORKERS": str(self.stack_workers),
             "PLATFORM_TEST_PROFILE_RUNTIME": str(int(self.profile)),
             "CARGO_BUILD_JOBS": str(max(1, self.build_workers // 2)),
             "PYTHONUNBUFFERED": "1",
@@ -192,6 +200,7 @@ class Run:
         for key in (
             CALL_TIMES,
             UI_WORKERS,
+            "XDIST_WORKERS",
             "PYTEST_ADDOPTS",
             "TEST_STRESS_TOKEN",
             "INFERENCE__INFRA__ENABLED_WORKERS",
@@ -346,6 +355,8 @@ class Run:
             "stack_wait_owner_pids": self.stack_owners,
             "only": self.only,
             "workers": self.workers,
+            "stack_workers": self.stack_workers,
+            "build_workers": self.build_workers,
             "native_jobs": self.native_jobs,
             "elapsed": round(now - self.started, 2),
             "after_stack_seconds": None if active is None else round(active, 3),
@@ -951,6 +962,7 @@ class Run:
                 ready = await self.step(
                     "stack", *_STACK, "up", "--infra", fd=fd,
                     extra={
+                        "XDIST_WORKERS": str(self.workers),
                         "TEST_ROUTER_CONSOLE": str(int(intersects(self.paths, "tests/ui/e2e/test_router_connections.py"))),
                     },
                 )
@@ -1030,7 +1042,8 @@ class Run:
 
     async def _execute(self) -> int:
         print(
-            f"{'Срез ' + self.only if self.only else 'Полный прогон'} · {self.workers} gw · {self.root}",
+            f"{'Срез ' + self.only if self.only else 'Полный прогон'} · {self.workers} gw · "
+            f"стенд {self.stack_workers} · сборки и UI {self.build_workers} · {self.root}",
             flush=True,
         )
         controller = asyncio.current_task()

@@ -41,14 +41,30 @@ def test_nested_virtualization_caps_dispatch_without_resizing_the_pool(tmp_path:
     profile = tmp_path / "lima.yaml"
     assert local_guest_budget(profile) is None
     physical = _limits()
-    for cpus, expected in ((2, 2), (4, 3), (6, 5), (16, 15)):
+    for cpus, expected in ((2, 2), (4, 2), (6, 3), (16, 8)):
         _ = profile.write_text(f"nestedVirtualization: true\ncpus: {cpus}\n")
-        limits = _limits(local_guest_budget(profile))
+        budget = local_guest_budget(profile)
+        assert budget == expected
+        limits = _limits(budget)
         assert limits["sandbox"] == min(physical["sandbox"], expected)
         assert limits["sandbox_pair"] == limits["sandbox"] // 2
         assert limits["sandbox_exclusive"] == 1
     _ = profile.write_text("nestedVirtualization: false\ncpus: 4\n")
     assert _limits(local_guest_budget(profile)) == physical
+
+
+@pytest.mark.parametrize("workers", [5, 10])
+def test_local_guests_leave_all_other_workers_free_for_independent_calls(workers: int) -> None:
+    guests = GuestPool(1, 2, 3)
+    resources = bytes([1] * 8 + [0] * (workers * 2))
+    pending = list(range(len(resources)))
+    queues: list[list[int]] = [[] for _ in range(workers)]
+    for worker in range(workers):
+        peers = queues[:worker] + queues[worker + 1:]
+        queues[worker] = dispatch(pending, [], peers, resources, (0, 2, 1, 1), guests=guests)
+    assert all(len(queue) == 2 for queue in queues)
+    assert sum(any(resources[i] for i in queue) for queue in queues) == 2
+    assert sorted(pending + [i for queue in queues for i in queue]) == list(range(len(resources)))
 
 
 def test_flow_modules_share_one_position_in_the_initial_round(tmp_path: Path) -> None:

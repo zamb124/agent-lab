@@ -246,9 +246,38 @@ def test_full_coverage_budgets_the_whole_worker_pool(tmp_path: Path, monkeypatch
 
     monkeypatch.setattr("os.process_cpu_count", lambda: 14)
     monkeypatch.setattr("os.sysconf", {"SC_PHYS_PAGES": 12 << 20, "SC_PAGE_SIZE": 4096}.__getitem__)
+    monkeypatch.delenv("XDIST_WORKERS", raising=False)
     monkeypatch.setenv("WORKERS", "auto")
     job = Run("", reports=tmp_path)
     assert job.workers == 5 and job.env["WORKERS"] == "5"
     assert Run("tests/scripts", reports=tmp_path).workers == 7
     monkeypatch.setenv("WORKERS", "6")
     assert Run("", reports=tmp_path).workers == 6
+
+
+def test_xdist_override_does_not_scale_service_or_build_pools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing.run import Run
+
+    monkeypatch.setattr("os.process_cpu_count", lambda: 14)
+    monkeypatch.setattr("os.sysconf", {"SC_PHYS_PAGES": 12 << 20, "SC_PAGE_SIZE": 4096}.__getitem__)
+    monkeypatch.setenv("WORKERS", "auto")
+    monkeypatch.setenv("XDIST_WORKERS", "10")
+    job = Run("", reports=tmp_path)
+    assert (job.workers, job.stack_workers, job.build_workers) == (10, 5, 4)
+    assert job.env["WORKERS"] == "5" and job.env["CARGO_BUILD_JOBS"] == "2"
+    assert "XDIST_WORKERS" not in job.env
+    monkeypatch.setenv("WORKERS", "3")
+    assert Run("tests/scripts", reports=tmp_path).env["WORKERS"] == "3"
+    monkeypatch.setenv("XDIST_WORKERS", "auto")
+    assert Run("tests/scripts", reports=tmp_path).workers == 3
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "many"])
+def test_invalid_xdist_count_is_rejected_before_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str,
+) -> None:
+    from scripts.testing.run import Run
+
+    monkeypatch.setenv("XDIST_WORKERS", value)
+    with pytest.raises(ValueError, match="XDIST_WORKERS"):
+        _ = Run("", reports=tmp_path)

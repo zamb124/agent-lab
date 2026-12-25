@@ -267,6 +267,7 @@ def test_worker_budget_includes_ui_paths_and_honours_explicit_count(
 ) -> None:
     from scripts.testing.run import Run
 
+    monkeypatch.delenv("XDIST_WORKERS", raising=False)
     monkeypatch.setenv("WORKERS", "auto")
     monkeypatch.setattr("os.process_cpu_count", lambda: 14)
     monkeypatch.setattr("os.sysconf", {"SC_PHYS_PAGES": 1 << 24, "SC_PAGE_SIZE": 4096}.__getitem__)

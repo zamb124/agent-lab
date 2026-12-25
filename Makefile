@@ -41,13 +41,16 @@ runtime-bootstrap:
 
 # PyPI lacks the macOS arm64 cp314t wheel required by Inference.
 # Sync once before the first uv run. Child makes inherit the prepared environment.
-ifeq ($(shell uname -sm),Darwin arm64)
+# Rosetta reports x86_64 to make even when uv and Python run natively.
+ifeq ($(shell uname -s),Darwin)
+ifeq ($(shell /usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null),1)
 ifeq ($(filter inference,$(UV_NO_GROUP))$(filter 1 true,$(UV_NO_SYNC)),)
 $(PYTHON_TARGETS): export UV_NO_SYNC := 1
 $(PYTHON_TARGETS): | _sync-macos
 .PHONY: _sync-macos
 _sync-macos:
 	@env -u UV_NO_SYNC uv run --quiet --isolated --locked --only-group wheel-tools python -m scripts.dev.sync_macos
+endif
 endif
 endif
 
