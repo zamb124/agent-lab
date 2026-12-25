@@ -105,9 +105,16 @@ else
 fi
 
 # 3. Поды Running / Completed / Terminating (старое поколение при rollout — не сбой)
+# Терминальные поды Job (phase Failed/Succeeded) — осадок уже завершённых джоб (cron-расписания
+# вроде seo-report/mobile-stores), а не нагрузка, которая должна быть Running; backoff живой
+# джобы имеет phase Running/Pending и по-прежнему ловится этой проверкой.
 log_section "3) Поды в namespace $PLATFORM_NS"
+JOB_TERMINAL=$($K get pods -n "$PLATFORM_NS" \
+  -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.ownerReferences[0].kind}{" "}{.status.phase}{"\n"}{end}' 2>/dev/null \
+  | awk '$2 == "Job" && ($3 == "Failed" || $3 == "Succeeded") {print $1}' | tr '\n' ' ')
 if ! NOT_OK=$($K get pods -n "$PLATFORM_NS" --no-headers \
-  | awk '$3 != "Running" && $3 != "Completed" && $3 != "Terminating" {print $1, $3}'); then
+  | awk -v excl="$JOB_TERMINAL" 'BEGIN { n = split(excl, a, " "); for (i = 1; i <= n; i++) dead[a[i]] = 1 }
+    $3 != "Running" && $3 != "Completed" && $3 != "Terminating" && !($1 in dead) {print $1, $3}'); then
   log_error "Kubernetes API не вернул список pods"
 elif [ -z "$NOT_OK" ]; then
   log_ok "все поды Running/Completed или Terminating (drain после rollout)"
