@@ -50,5 +50,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv export --frozen --no-default-groups --group platform --group inference \
         --no-annotate --no-header --no-emit-project -o /tmp/requirements.txt && \
     uv pip install --python "${VIRTUAL_ENV}/bin/python" \
-        --index-url https://pypi-mirror.gitverse.ru/simple -r /tmp/requirements.txt && \
+        --index-url https://pypi-mirror.gitverse.ru/simple \
+        --extra-index-url https://pypi.org/simple -r /tmp/requirements.txt && \
     uv pip check --python "${VIRTUAL_ENV}/bin/python"
