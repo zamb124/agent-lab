@@ -65,6 +65,16 @@ def test_waking_engine_reprobes_version(docker_cli: Path, monkeypatch: pytest.Mo
     )
     assert docker_engine.require_docker() == "29.2.0"
     assert docker_cli.with_suffix(".waking").is_file()
+    assert docker_engine.engine_failure() == ""
+
+
+async def test_stack_loss_probe_is_bounded_and_does_not_restart_docker(docker_cli: Path) -> None:
+    _ = docker_cli.write_text('#!/bin/sh\necho "$1" >> "$0.calls"\nexec /bin/sleep 30\n')
+    async with asyncio.timeout(5):
+        assert await asyncio.to_thread(docker_engine.engine_failure) == "Docker Engine не ответил за 2 с"
+    assert docker_cli.with_suffix(".calls").read_text().splitlines() == ["version"]
+    _ = docker_cli.write_text("#!/bin/sh\nexit 1\n")
+    assert docker_engine.engine_failure() == "Docker Engine недоступен"
 
 
 def test_hung_compose_after_successful_probe(docker_cli: Path, monkeypatch: pytest.MonkeyPatch) -> None:

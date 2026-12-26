@@ -125,6 +125,30 @@ async def test_sheets_full_public_surface(
 
 
 @pytest.mark.asyncio
+async def test_client_rejects_empty_title_without_http(
+    google_api_emulator: GoogleApiEmulatorHandle,
+) -> None:
+    with pytest.raises(ValueError, match="title is required"):
+        _ = await _sheets_oauth(google_api_emulator).create_spreadsheet("   ")
+
+
+@pytest.mark.asyncio
+async def test_client_rejects_empty_range_without_http(
+    google_api_emulator: GoogleApiEmulatorHandle,
+) -> None:
+    with pytest.raises(ValueError, match="range must be non-empty"):
+        _ = await _sheets_oauth(google_api_emulator).get_values("unused-sheet-id", "  ")
+
+
+@pytest.mark.asyncio
+async def test_share_requires_email_or_anyone(
+    google_api_emulator: GoogleApiEmulatorHandle,
+) -> None:
+    with pytest.raises(ValueError, match="email is required"):
+        _ = await _sheets_oauth(google_api_emulator).share("unused-sheet-id", anyone=False)
+
+
+@pytest.mark.asyncio
 async def test_sheets_unknown_id_404(
     google_api_emulator: GoogleApiEmulatorHandle,
 ) -> None:

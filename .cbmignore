@@ -1,0 +1,4 @@
+# Generated test reports and large HTML documents used as parser inputs.
+# Keep the Python helpers and the other examples searchable.
+/reports/
+/tests/core/files/example-docs/example-10k*.html

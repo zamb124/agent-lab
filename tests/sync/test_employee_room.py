@@ -25,7 +25,7 @@ pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.no_test_doubles,
     pytest.mark.timeout(120, func_only=True),
-    pytest.mark.usefixtures("sync_service", "sync_worker", "sync_database", "flows_service"),
+    pytest.mark.usefixtures("local_livekit", "sync_service", "sync_worker", "sync_database", "flows_service"),
 ]
 
 

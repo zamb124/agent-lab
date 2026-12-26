@@ -13,6 +13,7 @@ import pytest
 
 from tests.megaflow.compiler import (
     CoverageInventory,
+    Invocation,
     build_coverage_graph,
     order_invocations,
 )
@@ -29,7 +30,7 @@ def _ladder_sizes() -> list[int]:
 async def test_megaflow_load_ladder(
     flows_client_http,
     megaflow_inventory: CoverageInventory,
-    megaflow_images: Callable[[int], Awaitable[None]],
+    seed_megaflow_llm: Callable[[list[Invocation], int], Awaitable[None]],
     unique_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
@@ -53,7 +54,7 @@ async def test_megaflow_load_ladder(
     if sizes[0] > 1:
         sizes.insert(0, 1)
     for size in sizes:
-        await megaflow_images(size)
+        await seed_megaflow_llm(ordered, size)
         report = await run_cohort(
             size=size,
             flows_base="http://127.0.0.1:9001",

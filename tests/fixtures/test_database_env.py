@@ -203,6 +203,14 @@ TEST_DATABASE_ENV: dict[str, str] = {
 }
 
 
+def pop_livekit_proxies(env: MutableMapping[str, str]) -> dict[str, str]:
+    """The native LiveKit WebSocket transport can proxy loopback despite NO_PROXY."""
+    return {
+        key: env.pop(key) for key in tuple(env)
+        if key.upper() in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}
+    }
+
+
 def clear_external_llm_env(env: MutableMapping[str, str]) -> None:
     """Drop developer connections before installing the stack's own synthetic endpoints."""
     legacy = {

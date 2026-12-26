@@ -28,6 +28,7 @@ from scripts.testing.corpus import CORPUS_SNAPSHOT
 from scripts.testing.docker_engine import (
     desktop_priority,
     desktop_warning,
+    engine_failure,
     require_docker,
     stack_failure,
 )
@@ -102,6 +103,9 @@ FUNCTIONAL_BUDGET_SECONDS = 300
 # Even --reruns=0 buffers setup reports until teardown. xdist needs the
 # successful setup event immediately to release readers of a shared fixture.
 PYTEST_SINGLE_ATTEMPT = ("-p", "no:rerunfailures")
+# Replace a dead process so untouched items can still run. The crashed item
+# stays failed, and Evidence rejects the whole run on any lost worker.
+MAX_WORKER_RESTARTS = 4
 _PYTHON = (sys.executable, "-m")
 _MAKE = ("make", "--no-print-directory")
 _STACK = (*_PYTHON, "scripts.testing.stack")
@@ -739,7 +743,7 @@ class Run:
             "-n",
             str(self.workers),
             "--dist=load",
-            "--max-worker-restart=0",
+            f"--max-worker-restart={MAX_WORKER_RESTARTS}",
             *PYTEST_SINGLE_ATTEMPT,
             *coverage,
             *self.paths,
@@ -774,7 +778,7 @@ class Run:
                 "--exit-code",
                 str(self.codes.get("pytest", 1)),
                 "--max-worker-restart",
-                "4",
+                str(MAX_WORKER_RESTARTS),
             )
             _ = await self.step("workers-report", *workers_profile, "report", "--run-id", self.id)
             for action in ("collect", "report"):
@@ -958,8 +962,6 @@ class Run:
                                 if reason := await guard_config(job, get_config_paths()):
                                     self.result("stack-config", f"FAILED {reason}")
                     finally:
-                        if self.taskiq.exited:
-                            self.result("stack-health", "FAILED " + ", ".join(self.taskiq.exited.values()))
                         _ = self.env.pop(RESOURCE_DIR)
                         required = stages | warm | ({"pytest-dispatch"} if self.paths else set[str]())
                         await self._join_cleanup(fd, resources, required)
@@ -988,6 +990,10 @@ class Run:
 
     async def _close_stack(self, fd: int, resources: RunResources, required: frozenset[str]) -> None:
         resources.stop()
+        if self.taskiq.exited:
+            reason = await asyncio.to_thread(engine_failure)
+            failures = ", ".join(self.taskiq.exited.values())
+            self.result("stack-health", "FAILED " + (f"{reason} · " if reason else "") + failures)
         _ = await self.step("cleanup", *_STACK, "down", fd=fd, timeout=120)
         closed = False
         try:
@@ -1197,8 +1203,9 @@ class Run:
         before = fingerprint.result() if fingerprint is not None else ""
         await self.jobs()
         if self.coverage and "pytest" not in self.codes:
-            self.result("coverage", "BLOCKED pytest не запускался")
-            self.result("files-matrix", "BLOCKED pytest не запускался")
+            reason = "pytest прерван" if self.status.get("pytest", "").startswith("INTERRUPTED") else "pytest не запускался"
+            self.result("coverage", f"BLOCKED {reason}")
+            self.result("files-matrix", f"BLOCKED {reason}")
         elif self.coverage:
             _ = await self.step(
                 "coverage",

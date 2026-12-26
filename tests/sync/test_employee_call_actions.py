@@ -7,13 +7,13 @@ from uuid import uuid4
 import pytest
 
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
-from core.models.flow_speech_settings import FlowSpeechTtsBlock
 from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
 from apps.sync.services.employee_speech import EmployeeAnswer, ask_employee
 from core.ai.runtime import resolve_voice_tts_ws_voice
 from core.capabilities.cancellation import TaskCancellation
 from core.clients.speech_override import SpeechOverride
 from core.identity.employee_turn import TURN_TTL, EmployeeSpeech, EmployeeTurnRef
+from core.models.flow_speech_settings import FlowSpeechTtsBlock
 from core.test_scope import sync_session_test_scope
 from core.worktracker.models import WorkItem
 from tests.flows.agent_skills_harness import text_response, tool_call
@@ -46,6 +46,7 @@ pytestmark = [
     pytest.mark.e2e,
     pytest.mark.timeout(180, func_only=True),
     pytest.mark.usefixtures(
+        "local_livekit",
         "sync_service",
         "sync_worker",
         "sync_database",

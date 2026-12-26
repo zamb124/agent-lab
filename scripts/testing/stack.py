@@ -40,6 +40,8 @@ import psutil
 import redis
 import redis.exceptions as redis_exceptions
 from pydantic import BaseModel
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 from apps.worker_manifest import WORKERS
 from core.capabilities import (
@@ -81,6 +83,7 @@ from tests.fixtures.test_database_env import (
     configure_test_process,
     ensure_local_no_proxy,
     load_openfga_test_env_overlay,
+    pop_livekit_proxies,
 )
 
 # Пробы readiness этого процесса (запросы к 127.0.0.1) не должны идти через
@@ -543,6 +546,9 @@ EXTERNAL_READINESS: tuple[ExternalReadiness, ...] = (
 def build_process_env(service_env: dict[str, str], *, service: str = "") -> dict[str, str]:
     process_env = os.environ.copy()
     clear_external_llm_env(process_env)
+    if service == "sync":
+        # The employee joins from the Sync API process, independently of pytest.
+        _ = pop_livekit_proxies(process_env)
     process_env.update(COMMON_TEST_ENV)
     process_env.update(load_openfga_test_env_overlay())
     process_env.update(service_env)
@@ -869,12 +875,17 @@ def record_taskiq(path: Path, processes: list[StackProcess], trace: TaskiqTrace)
 
     def sample() -> None:
         with taskiq_redis() as client, path.open("w", buffering=1) as log:
+            # The next sample is our retry. Built-in backoff can otherwise block
+            # process checks and the supervisor's join for 15s on each outage.
+            client.set_retry(Retry(NoBackoff(), 0))
             while True:
                 phase = trace.phase
                 row: dict[str, object] = {"time": time.time(), "phase": phase}
                 record_exits(phase)
                 if trace.exited:
                     row["exited"] = list(trace.exited.values())
+                    print(json.dumps(row), file=log)
+                    return
                 for stream in streams:
                     group = None
                     if "error" not in row:
@@ -889,6 +900,7 @@ def record_taskiq(path: Path, processes: list[StackProcess], trace: TaskiqTrace)
                             pending = taskiq_pending_sample(client, stream, group)
                         except redis_exceptions.RedisError as exc:
                             row[f"{stream}_sample_error"] = type(exc).__name__
+                            row["error"] = type(exc).__name__
                         else:
                             if pending:
                                 row[f"{stream}_pending"] = pending

@@ -106,6 +106,7 @@ class MemoryGuard:
     warning_samples: int = 0
     throttled: bool = False
     reduced_dispatch: bool = False
+    dispatch_recovery_samples: int = 0
     serial_dispatch: bool = False
     recovered_samples: int = 0
     # Sixteen samples span about 30 s at the coordinator's two-second cadence.
@@ -142,9 +143,18 @@ class MemoryGuard:
         self.warning_samples = self.warning_samples + 1 if warning else 0
         # Let active calls drain at the first OS warning, before the first
         # GiB is paged out. A stable warning alone need not serialize the tail.
-        self.reduced_dispatch = tight or paging or (
+        reduce_now = tight or paging or (
             warning and (self.warning_samples < SWAP_WINDOW_SAMPLES or remaining < reserve * 5 // 2 or recent_growth >= 256)
         )
+        # macOS can stay at warning while fluctuating around the dispatch
+        # threshold. Demand three good readings before refilling all workers
+        # during a warning. A normal OS reading restores capacity immediately.
+        if reduce_now or not warning or not self.reduced_dispatch:
+            self.dispatch_recovery_samples = 0
+            self.reduced_dispatch = reduce_now
+        else:
+            self.dispatch_recovery_samples += 1
+            self.reduced_dispatch = self.dispatch_recovery_samples < 3
         # Rapid paging can exhaust the reserve before two more long calls
         # complete. Drain to a single dispatcher, with hysteresis on recovery.
         self.serial_dispatch = self.reduced_dispatch and (

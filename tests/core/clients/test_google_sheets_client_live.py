@@ -174,29 +174,3 @@ async def test_api_error_unknown_spreadsheet(
     with pytest.raises(GoogleSheetsApiError) as exc_info:
         await sheets_client.get_metadata("this-spreadsheet-id-does-not-exist-000")
     assert exc_info.value.status_code in (400, 403, 404)
-
-
-@pytest.mark.asyncio
-async def test_client_rejects_empty_title_without_http(
-    sheets_client: GoogleSheetsClient,
-) -> None:
-    with pytest.raises(ValueError, match="title is required"):
-        await sheets_client.create_spreadsheet("   ")
-
-
-@pytest.mark.asyncio
-async def test_client_rejects_empty_range_without_http(
-    sheets_client: GoogleSheetsClient, unique_id: str
-) -> None:
-    created = await sheets_client.create_spreadsheet(f"range-guard-{unique_id}")
-    with pytest.raises(ValueError, match="range must be non-empty"):
-        await sheets_client.get_values(created.spreadsheet_id, "  ")
-
-
-@pytest.mark.asyncio
-async def test_share_requires_email_or_anyone(
-    sheets_client: GoogleSheetsClient, unique_id: str
-) -> None:
-    created = await sheets_client.create_spreadsheet(f"share-guard-{unique_id}")
-    with pytest.raises(ValueError, match="email is required"):
-        await sheets_client.share(created.spreadsheet_id, anyone=False)

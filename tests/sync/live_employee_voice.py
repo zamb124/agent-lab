@@ -55,6 +55,7 @@ pytestmark = [
     pytest.mark.e2e,
     pytest.mark.timeout(480, func_only=True),
     pytest.mark.usefixtures(
+        "local_livekit",
         "sync_service",
         "sync_worker",
         "sync_database",

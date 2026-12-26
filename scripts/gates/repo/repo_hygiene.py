@@ -18,6 +18,7 @@ from scripts.gates.kit import REPO_ROOT
 
 ALLOWED_ROOT_FILES: frozenset[str] = frozenset(
     {
+        ".cbmignore",
         ".cursorignore",
         ".dockerignore",
         ".editorconfig",

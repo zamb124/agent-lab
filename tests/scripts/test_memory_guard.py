@@ -72,6 +72,23 @@ def test_collection_warning_throttles_and_recovers_without_abort() -> None:
     assert not guard.throttled
 
 
+def test_worker_limit_does_not_flap_during_a_sustained_warning() -> None:
+    guard = MemoryGuard()
+    for _ in range(20):
+        assert guard.observe(MemorySample(49152, 11027, 1000, 2)) is None
+    assert not guard.reduced_dispatch
+    # From a full run, seconds 817–827. A single high reading is transient.
+    for available in (10229, 10304, 9933, 10916, 10516):
+        assert guard.observe(MemorySample(49152, available, 1000, 2)) is None
+        assert guard.reduced_dispatch
+    assert guard.observe(MemorySample(49152, 10361, 1000, 2)) is None
+    assert not guard.reduced_dispatch
+    assert guard.observe(MemorySample(49152, 9657, 1000, 2)) is None
+    assert guard.reduced_dispatch
+    assert guard.observe(MemorySample(49152, 21569, 1000, 1)) is None
+    assert not guard.reduced_dispatch
+
+
 def test_warning_reduces_dispatch_and_runaway_paging_still_stops_the_run() -> None:
     guard = MemoryGuard()
     assert guard.observe(MemorySample(49152, 18000, 8000, 1)) is None

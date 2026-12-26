@@ -28,7 +28,11 @@ def run_pytest_probe(
     else:
         child["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
         plugins = ("-p", "xdist.plugin")
-    options = ("-n", str(workers), "--maxschedchunk=1") if workers else ()
+    options: tuple[str, ...] = ()
+    if workers:
+        from scripts.testing.run import MAX_WORKER_RESTARTS
+
+        options = ("-n", str(workers), "--maxschedchunk=1", f"--max-worker-restart={MAX_WORKER_RESTARTS}")
     result = subprocess.run(
         (
             sys.executable, "-m", "pytest", "--noconftest", "--rootdir", str(path.parent),

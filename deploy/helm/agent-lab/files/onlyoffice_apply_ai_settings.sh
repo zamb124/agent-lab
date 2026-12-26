@@ -61,6 +61,11 @@ with open(out_path, "w", encoding="utf-8") as out_file:
   cp "${TMP_MERGED}" "${LOCAL_JSON}"
 fi
 
+# Respect the Document Server switch for offline containers.
+if [[ "${PLUGINS_ENABLED:-true}" != "true" ]]; then
+  exit 0
+fi
+
 PLUGIN_URL="${ONLYOFFICE_AI_PLUGIN_URL:-https://onlyoffice.github.io/sdkjs-plugins/content/ai/config.json}"
 if [[ -x /usr/bin/documentserver-pluginsmanager.sh ]]; then
   /usr/bin/documentserver-pluginsmanager.sh --install="${PLUGIN_URL}" || true

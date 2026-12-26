@@ -276,7 +276,14 @@ def pytest_collection_finish(session: pytest.Session) -> None:
             if item.nodeid in history and resources[item] != "inference_cpu"
         ),
         capacities=[codes.get(resources[item], 0) for item in session.items],
-        taskiq=frozenset(i for i, item in enumerate(session.items) if item.get_closest_marker("real_taskiq")),
+        # LiveKit employee turns reach the same Flows queue through Sync.
+        # An exclusive load test must leave those producers out of its cohort.
+        taskiq=frozenset(
+            i for i, item in enumerate(session.items)
+            if item.get_closest_marker("real_taskiq")
+            or (isinstance(item, pytest.Function) and "taskiq_worker" in item.fixturenames)
+            or (isinstance(item, pytest.Function) and "local_livekit" in item.fixturenames)
+        ),
         # The window mutex applies independently of VM, Geo or other quotas.
         windows=frozenset(i for i, item in enumerate(session.items) if needs_native_window(item)),
         builds=[frozenset(group) for group in builds.values() if len(group) > 1],

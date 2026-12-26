@@ -110,7 +110,8 @@ export function productLogoSrc(product: string): string {
 
 export function serviceLogoSrc(id: PlatformServiceId): string {
     if (id === 'frontend' || id === 'grafana') {
-        return getPlatformBrandBootstrap()?.logoPath ?? productLogoSrc('frontend');
+        // The preview has no custom brand. An empty img src points back to the page.
+        return getPlatformBrandBootstrap()?.logoPath.trim() || productLogoSrc('frontend');
     }
     const service = PLATFORM_SERVICES.find(entry => entry.id === id);
     return productLogoSrc(service?.productKey ?? id);

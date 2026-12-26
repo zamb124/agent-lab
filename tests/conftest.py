@@ -95,6 +95,7 @@ core.config.base._settings_instance = None
 from core.config import get_settings  # noqa: E402
 from core.logging.setup import setup_logging  # noqa: E402
 
+_pytest_log_stream = sys.stdout
 setup_logging("pytest", get_settings().logging)
 
 from apps.worker_manifest.runtime import wire_brokers  # noqa: E402
@@ -135,6 +136,12 @@ def pytest_sessionfinish(session, exitstatus):
 
         rebuild_summary()
     shutdown_tracing()
+    # pytest closes its capture stream before native atexit callbacks (LiveKit).
+    # Keep late diagnostics on the worker's real stderr, away from xdist's stdout.
+    if sys.__stderr__ is not None:
+        for handler in logging.getLogger().handlers:
+            if isinstance(handler, logging.StreamHandler) and handler.stream is _pytest_log_stream:
+                _ = handler.setStream(sys.__stderr__)
     logging.shutdown()
 
 

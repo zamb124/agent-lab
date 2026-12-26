@@ -127,7 +127,8 @@ RESOURCE_PRODUCERS: dict[str, str] = {
     "wiki_page_id": "wiki.create_page",
     "wiki_comment_id": "wiki.create_comment",
     "channel_id": "sync.create_channel",
-    "root_message_id": "sync.send_message",
+    # root_message_id also resolves via the _message_id suffix. Store the
+    # producer's actual result once for both thread and message operations.
     "message_id": "sync.send_message",
     "thread_id": "sync.create_thread",
     "catalog_id": "documents.create_catalog",
@@ -139,15 +140,21 @@ RESOURCE_PRODUCERS: dict[str, str] = {
     "rag_file_id": "rag.index_file",
     "rag_text_id": "rag.ingest_text",
     "work_item_id": "worktracker.create_manual_task",
+    "assistant_id": "tools.flows_create_assistant",
+    "revised_version": "tools.flows_revise_assistant",
     "spreadsheet_id": "tools.sheets_create_spreadsheet",
     "document_id": "documents.create_empty",
     "relationship_id": "networkle.create_relationship",
+    "table_file_id": "tables.create",
+    "tool_table_file_id": "tools.tables_create",
     "row_id": "tables.insert",
+    "tool_row_id": "tools.tables_insert",
     "mailbox_binding_id": "tools.mail_create_mailbox",
 }
 
 # producer → дополнительные ресурсы, извлекаемые из того же результата
 PRODUCER_EXTRA_RESOURCES: dict[str, list[str]] = {
+    "tools.flows_create_assistant": ["assistant_version"],
     "tools.sheets_create_spreadsheet": ["sheet_id"],
     "wiki.create_page": ["wiki_revision_id"],
 }
@@ -158,7 +165,6 @@ PRODUCER_ARGS: dict[str, dict[str, object]] = {
     "networkle.create_note": {"name": "megaflow note", "description": "megaflow note body"},
     "worktracker.create_queue": {"name": "megaflow queue"},
     "worktracker.create_board": {"name": "megaflow board"},
-    "sync.create_channel": {"type": "topic"},
     "wiki.create_comment": {"body_markdown": "megaflow comment"},
     "rag.create_namespace": {"name": ("state_field", "context_id")},
     "documents.create_catalog": {"title": ("state_field", "context_id")},
@@ -177,6 +183,8 @@ CAPABILITY_FIELD_LITERALS: dict[str, dict[str, object]] = {
 
 # capability → per-field overrides: literal или ("state_ref", producer_cap, path)
 ARG_OVERRIDES: dict[str, dict[str, Any]] = {
+    "rag.search": {"collection_id": ("state_field", "context_id")},
+    "sandbox.codegen": {"code": "async def run(args, state):\n    return 1 + 1"},
     "calendar.list": {"start_at": "2030-01-15T10:00:00Z", "end_at": "2030-01-15T11:00:00Z"},
     "rag.get_document_processing_status": {"document_id": ("state_ref", "rag.index_file", "rag_file_id")},
     "rag.get_documents_processing_statuses": {"document_ids": [("state_ref", "rag.index_file", "rag_file_id")]},
@@ -204,12 +212,21 @@ ARG_OVERRIDES: dict[str, dict[str, Any]] = {
     "files.materialize_image_regions": {"sections": [{"title": "menu", "items": [{"name": "coffee"}]}]},
     "wiki.create_page": {"title": "megaflow page", "body_markdown": "megaflow body"},
     "worktracker.create": {"title": "megaflow work item"},
-    "sync.create_channel": {"name": ("state_field", "context_id")},
+    "sync.create_channel": {"type": "topic", "is_private": True, "name": ("state_field", "context_id")},
+    "sync.update_channel": {"is_private": True},
     "networkle.merge_entities": {
         "source_entity_id": ("state_ref", "merge_source", "merge_source"),
         "scalar_choices": {"name": "survivor"},
     },
     "networkle.update_entity": {"name": ("state_field", "context_id")},
+    "tools.flows_create_assistant": {"name": ("state_field", "context_id")},
+    "tools.flows_revise_assistant": {"instructions": "Summarize the supplied MegaFlow test message."},
+    "tools.schedule_one_time_task": {"run_at": "2030-01-15T10:00:00Z"},
+    "tools.create_viz": {"kind": "flowchart", "source": "flowchart LR\nA-->B"},
+    "tools.gdocs_delete_range": {"start_index": 1, "end_index": 2},
+    "tools.sheets_batch_update_values": {"data": [{"range": "A1", "values": [["MegaFlow"]]}]},
+    "tools.sheets_batch_get_values": {"ranges": ["A1"]},
+    "tools.sheets_batch_clear_values": {"ranges": ["A1"]},
     "tools.agent_plan_write": {"steps": [{"id": "step1", "title": "MegaFlow", "status": "in_progress"}]},
     "worktracker.reassign": {"assignment": {"assignee_kind": "unassigned"}},
     "worktracker.add_queue_member": {"member": {"actor_kind": "user", "user_id": ("state_field", "user_id")}},
@@ -221,6 +238,34 @@ ARG_OVERRIDES: dict[str, dict[str, Any]] = {
 ARG_OVERRIDES["tools.calendar_list"] = ARG_OVERRIDES["calendar.list"]
 ARG_OVERRIDES["tools.compare_files"] = ARG_OVERRIDES["files.compare"]
 ARG_OVERRIDES["tools.images_edit"] = ARG_OVERRIDES["images.edit"]
+ARG_OVERRIDES["tools.sandbox_codegen"] = ARG_OVERRIDES["sandbox.codegen"]
+ARG_OVERRIDES["tools.rag_search"] = ARG_OVERRIDES["rag.search"]
+ARG_OVERRIDES["tools.sync_create_channel"] = ARG_OVERRIDES["sync.create_channel"]
+ARG_OVERRIDES["tools.sync_update_channel"] = ARG_OVERRIDES["sync.update_channel"]
+
+_COLUMNS = [{"name": "label", "column_type": "text"}]
+ARG_OVERRIDES["tables.create"] = {
+    "original_name": "megaflow.sqlite", "scope": "flow_session",
+    "flow_id": ("state_field", "flow_id"), "session_id": ("state_field", "session_id"),
+    "tables": [{"name": "data", "columns": _COLUMNS}],
+}
+ARG_OVERRIDES["tables.create_table"] = {"name": "extra", "columns": _COLUMNS}
+ARG_OVERRIDES["tables.add_column"] = {"name": "notes"}
+ARG_OVERRIDES["tools.tables_create"] = {"name": "megaflow-tools", "columns": _COLUMNS}
+
+
+def _table_args(name: str) -> dict[str, Any]:
+    # Native capabilities and tools each have their own session file and row.
+    prefix = "tools.tables_" if name.startswith("tools.") else "tables."
+    kind = "tool_" if name.startswith("tools.") else ""
+    row = ("state_ref", prefix + "insert", kind + "row_id")
+    return {
+        "file_id": ("state_ref", prefix + "create", kind + "table_file_id"),
+        "table_name": "data", "rows": [{"label": "initial"}],
+        "values": {"label": "updated"}, "row_id": row, "row_ids": [row],
+        "sql": "SELECT label FROM data",
+    }
+
 
 DESTRUCTIVE_VERBS = ("delete", "cancel", "close", "remove", "archive", "complete")
 
@@ -228,6 +273,20 @@ CONTROL_CAPABILITIES = {
     "flow.ask_user",
     "tools.hitl_operator_task",
 }
+
+# One short input per invocation. Both the direct capabilities and their
+# tool adapters can appear in the same graph.
+_MOCK_LLM_CALLS = frozenset({
+    "images.generate", "images.edit", "tools.images_generate", "tools.images_edit",
+    "text.format_markdown", "text.summarize", "tools.format_text_markdown", "tools.summarize_text",
+    "networkle.create_note_and_analyze", "tools.networkle_create_note_and_analyze",
+    "networkle.analyze_note_text", "tools.networkle_analyze_note_text",
+    "llm.complete", "tools.flows_run_assistant",
+})
+
+
+def mock_response_count(invocations: list[Invocation], size: int) -> int:
+    return size * sum(call.capability in _MOCK_LLM_CALLS for call in invocations)
 
 
 def is_destructive(capability: str) -> bool:
@@ -269,6 +328,24 @@ def compile_invocations(
         # A patch can require at least one optional change even though the
         # JSON schema lists only the target ID as mandatory.
         args = {k: v for k, v in ARG_OVERRIDES.get(spec.name, {}).items() if k in props}
+        if spec.name in {"tools.flows_revise_assistant", "tools.flows_run_assistant"}:
+            create = "tools.flows_create_assistant"
+            revise = "tools.flows_revise_assistant"
+            if create not in spec_by_name:
+                uncovered[spec.name] = "missing assistant producer"
+                continue
+            args["flow_id"] = ("state_ref", create, "assistant_id")
+            args["version"] = ("state_ref", create, "assistant_version")
+            if spec.name == "tools.flows_run_assistant" and revise in spec_by_name:
+                args["version"] = ("state_ref", revise, "revised_version")
+        if spec.name.startswith("tools.sheets_") and "range" in required:
+            args["range"] = "A1"
+        if spec.name.startswith(("tables.", "tools.tables_")) and "file_id" in props:
+            args.update({k: v for k, v in _table_args(spec.name).items() if k in required})
+        if spec.name in {"sync.create_channel", "tools.sync_create_channel"}:
+            if memory is None:
+                raise ValueError(f"{spec.name} requires a test namespace")
+            args["namespace"] = memory.namespace
         if spec.name in {"networkle.import_memory", "tools.networkle_memory_import"}:
             if memory is None:
                 raise ValueError(f"{spec.name} requires a versioned source and a private memory bank")
@@ -286,6 +363,14 @@ def compile_invocations(
                 continue
             if fname == "url":
                 args[fname] = manifest_url
+                continue
+            if spec.name == "rag.global_search" and fname == "namespace_ids":
+                # The array must refer to the current session's namespace, just
+                # like the singular namespace_id on the other RAG operations.
+                if "namespace_id" not in available_producers:
+                    missing = fname
+                    break
+                args[fname] = [("state_ref", available_producers["namespace_id"], "namespace_id")]
                 continue
             producer_override = (PRODUCER_ARGS.get(spec.name) or {}).get(fname)
             if producer_override is not None:
@@ -398,7 +483,21 @@ def _resource_for_producer(producer: str) -> str:
     raise KeyError(producer)
 
 
+def _produced_resources(producer: str | None) -> tuple[str, ...]:
+    if producer is None:
+        return ()
+    return (_resource_for_producer(producer), *PRODUCER_EXTRA_RESOURCES.get(producer, ()))
+
+
 def _candidate_keys(resource: str) -> tuple[str, ...]:
+    if resource == "assistant_id":
+        return ("flow_id",)
+    if resource in ("assistant_version", "revised_version"):
+        return ("version",)
+    if resource in ("table_file_id", "tool_table_file_id"):
+        return ("file_id",)
+    if resource in ("row_id", "tool_row_id"):
+        return ("row_ids",)
     if resource == "namespace_id":
         return ("name", "namespace_id")
     if resource in ("rag_file_id", "rag_text_id"):
@@ -462,11 +561,11 @@ def python_coverage_node_code(invocations: list[Invocation], *, tag: str) -> str
         call = f"capability({inv.capability!r}, **{{{kwargs_items}}})"
         lines.append("    try:")
         lines.append(f"        _r = await {call}")
-        if inv.produces:
-            resource = _resource_for_producer(inv.produces)
-            lines.append(f"        state['res_{resource}'] = _deep_find(_r, ({_candidate_keys_repr(resource)}))")
-            for extra in PRODUCER_EXTRA_RESOURCES.get(inv.produces, []):
-                lines.append(f"        state['res_{extra}'] = _deep_find(_r, ({_candidate_keys_repr(extra)}))")
+        for resource in _produced_resources(inv.produces):
+            value = f"_deep_find(_r, ({_candidate_keys_repr(resource)},))"
+            if resource in ("row_id", "tool_row_id"):
+                value += "[0]"
+            lines.append(f"        state['res_{resource}'] = {value}")
         lines.append(f"        records[{key!r}] = {{'ok': True, 'capability': {inv.capability!r}, 'result_type': type(_r).__name__}}")
         lines.append("    except Exception as _e:")
         lines.append(f"        records[{key!r}] = {{'ok': False, 'capability': {inv.capability!r}, 'error': str(_e)[:300]}}")
@@ -528,10 +627,12 @@ def js_coverage_node_code(invocations: list[Invocation], *, tag: str) -> str:
         kwargs = ", ".join(f"{json.dumps(k)}: {_js_literal(v)}" for k, v in inv.args.items())
         lines.append("  try {")
         lines.append(f"    const _r{idx} = await capability({json.dumps(inv.capability)}, {{{kwargs}}});")
-        if inv.produces:
-            resource = _resource_for_producer(inv.produces)
+        for resource in _produced_resources(inv.produces):
             keys = ", ".join(json.dumps(k) for k in _candidate_keys(resource))
-            lines.append(f"    state['res_{resource}'] = _deepFind(_r{idx}, [{keys}]);")
+            value = f"_deepFind(_r{idx}, [{keys}])"
+            if resource in ("row_id", "tool_row_id"):
+                value += "[0]"
+            lines.append(f"    state['res_{resource}'] = {value};")
         lines.append(f"    records[{json.dumps(key)}] = {{ok: true, capability: {json.dumps(inv.capability)}, result_type: typeof _r{idx}}};")
         lines.append("  } catch (_e) {")
         lines.append(f"    records[{json.dumps(key)}] = {{ok: false, capability: {json.dumps(inv.capability)}, error: String(_e).slice(0, 300)}};")
@@ -582,10 +683,12 @@ def go_coverage_node_code(invocations: list[Invocation], *, tag: str) -> str:
         lines.append(f"\tif _err{idx} != nil {{")
         lines.append(f"\t\trecords[{json.dumps(key)}] = map[string]any{{\"ok\": false, \"capability\": {json.dumps(inv.capability)}, \"error\": _err{idx}.Error()}}")
         lines.append("\t} else {")
-        if inv.produces:
-            resource = _resource_for_producer(inv.produces)
+        for resource in _produced_resources(inv.produces):
             keys = ", ".join(json.dumps(k) for k in _candidate_keys(resource))
-            lines.append(f"\t\tstate[{json.dumps('res_' + resource)}] = deepFind(_r{idx}, []string{{{keys}}})")
+            value = f"deepFind(_r{idx}, []string{{{keys}}})"
+            if resource in ("row_id", "tool_row_id"):
+                value += ".([]any)[0]"
+            lines.append(f"\t\tstate[{json.dumps('res_' + resource)}] = {value}")
         lines.append(f"\t\trecords[{json.dumps(key)}] = map[string]any{{\"ok\": true, \"capability\": {json.dumps(inv.capability)}}}")
         lines.append("\t}")
     lines.append(f"\tstate[\"covrec_{tag}\"] = records")
@@ -686,10 +789,12 @@ def csharp_coverage_node_code(invocations: list[Invocation], *, tag: str) -> str
         lines.append("    try")
         lines.append("    {")
         lines.append(f"        var _r{idx} = await Capability({json.dumps(inv.capability)}, new Dictionary<string, object?> {{ {kwargs} }});")
-        if inv.produces:
-            resource = _resource_for_producer(inv.produces)
+        for resource in _produced_resources(inv.produces):
             keys = ", ".join(json.dumps(k) for k in _candidate_keys(resource))
-            lines.append(f"        state[{json.dumps('res_' + resource)}] = DeepFind(_r{idx}, new string[] {{ {keys} }});")
+            value = f"DeepFind(_r{idx}, new string[] {{ {keys} }})"
+            if resource in ("row_id", "tool_row_id"):
+                value = f"((List<object?>){value}!)[0]"
+            lines.append(f"        state[{json.dumps('res_' + resource)}] = {value};")
         lines.append(f"        records[{json.dumps(key)}] = new Dictionary<string, object?> {{ [\"ok\"] = true, [\"capability\"] = {json.dumps(inv.capability)} }};")
         lines.append("    }")
         lines.append("    catch (Exception _e)")

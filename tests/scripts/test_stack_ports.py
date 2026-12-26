@@ -266,14 +266,19 @@ def test_small_stack_keeps_nested_capacity_and_all_queues(monkeypatch: pytest.Mo
         assert small[queue] >= 2
 
 
-async def test_consumer_recovers_after_redis_read_timeout(unique_id: str) -> None:
+@pytest.mark.parametrize("failure", ["timeout", "disconnect"])
+async def test_consumer_recovers_after_redis_read_failure(unique_id: str, failure: str) -> None:
+    from redis.asyncio.retry import Retry
+    from redis.backoff import NoBackoff
+
     from core.config import get_settings
     from core.tasks.broker import RecoveringStreamBroker
     from scripts.testing.stack import taskiq_redis
 
-    stream = f"test:read-timeout:{unique_id}"
+    stream = f"test:read-{failure}:{unique_id}"
     broker = RecoveringStreamBroker(
-        get_settings().tasks.broker_url, queue_name=stream, xread_block=10_000, socket_timeout=0.5,
+        get_settings().tasks.broker_url, queue_name=stream, xread_block=10_000,
+        socket_timeout=0.5 if failure == "timeout" else 10, retry=Retry(NoBackoff(), 0),
     )
     with taskiq_redis() as client:
         await broker.startup()
@@ -283,13 +288,18 @@ async def test_consumer_recovers_after_redis_read_timeout(unique_id: str) -> Non
                 read = tasks.create_task(anext(messages))
                 while not await asyncio.to_thread(client.xinfo_consumers, stream, "taskiq"):
                     await asyncio.sleep(0.02)
-                # The read must outlive the socket deadline on this empty stream.
-                done, _ = await asyncio.wait({read}, timeout=0.75)
-                assert not done
-                _ = await asyncio.to_thread(client.xadd, stream, {"data": "after timeout"})
+                if failure == "disconnect":
+                    # Close only this consumer's socket while XREADGROUP is blocked.
+                    await broker.connection_pool.disconnect()
+                else:
+                    done, _ = await asyncio.wait({read}, timeout=0.75)
+                    assert not done
+                _ = await asyncio.to_thread(client.xadd, stream, {"data": "after recovery"})
                 delivery = await read
-                assert delivery.data == b"after timeout"
-                await delivery.ack()
+                assert delivery.data == b"after recovery"
+                ack = delivery.ack()
+                assert ack is not None
+                await ack
                 pending = await asyncio.to_thread(client.xpending, stream, "taskiq")
                 assert pending["pending"] == 0
         finally:

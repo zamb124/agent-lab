@@ -661,6 +661,20 @@ def test_console_publication_only_changes_frontend(monkeypatch: pytest.MonkeyPat
     assert key not in build_process_env({}, service="frontend")
 
 
+def test_local_livekit_proxies_are_scoped_to_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing.stack import build_process_env
+
+    keys = ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "ALL_PROXY", "all_proxy")
+    url = "http://proxy.invalid:8080"
+    for key in keys:
+        monkeypatch.setenv(key, url)
+    sync = build_process_env({}, service="sync")
+    assert set(keys).isdisjoint(sync)
+    assert "localhost" in sync["NO_PROXY"]
+    browser = build_process_env({}, service="browser")
+    assert all(browser[key] == url for key in keys)
+
+
 def test_proxy_scope_preserves_deployment_and_explicit_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.testing.stack import build_process_env
 

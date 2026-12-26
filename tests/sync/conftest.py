@@ -12,7 +12,11 @@ import uuid
 from pathlib import Path
 
 from tests.fixtures.auth import set_test_company_member_roles
-from tests.fixtures.test_database_env import TEST_DATABASE_ENV, TEST_LIVEKIT_API_SECRET
+from tests.fixtures.test_database_env import (
+    TEST_DATABASE_ENV,
+    TEST_LIVEKIT_API_SECRET,
+    pop_livekit_proxies,
+)
 
 for _k, _v in TEST_DATABASE_ENV.items():
     os.environ.setdefault(_k, _v)
@@ -24,7 +28,7 @@ os.environ.setdefault("S3__SECRET_ACCESS_KEY", "s3admin")
 os.environ.setdefault("S3__BUCKET_NAME", "test-bucket")
 os.environ.setdefault("S3__PROVIDER", "seaweedfs")
 
-_SYNC_DI = None
+_sync_di = None
 os.environ.setdefault("VOICE__STT__PROVIDER", "mock")
 os.environ.setdefault(
     "VOICE__STT__MOCK_TRANSCRIPT_TEXT",
@@ -45,9 +49,9 @@ from core.config import set_settings  # noqa: E402
 from core.config.base import BaseSettings  # noqa: E402
 from core.config.loader import load_merged_config  # noqa: E402
 
-set_settings(BaseSettings(**load_merged_config(service_name="sync", silent=True)))
+set_settings(BaseSettings.model_validate(load_merged_config(service_name="sync", silent=True)))
 
-from collections.abc import AsyncIterator  # noqa: E402
+from collections.abc import AsyncIterator, Iterator  # noqa: E402
 
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
@@ -57,6 +61,16 @@ from core.models.identity_models import Company, User  # noqa: E402
 from core.utils.tokens import get_token_service  # noqa: E402
 
 _SYNC_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def local_livekit() -> Iterator[None]:
+    """Scope the client transport to this meeting, including automatic reconnects."""
+    inherited = pop_livekit_proxies(os.environ)
+    try:
+        yield
+    finally:
+        os.environ.update(inherited)
 
 
 def _livekit_cli_test_container_running() -> bool:
@@ -70,7 +84,7 @@ def _livekit_cli_test_container_running() -> bool:
 
 
 @pytest.fixture(scope="session")
-def livekit_cli_test_container() -> None:
+def livekit_cli_test_container() -> Iterator[None]:
     """Поднимает контейнер lk cli до тестов; иначе docker-compose внутри тела теста съедает лимит timeout."""
     if _livekit_cli_test_container_running():
         yield
@@ -140,16 +154,18 @@ async def sync_database(sync_db_url: str) -> AsyncIterator[None]:
         ),
         database="sync_url",
     ) as di:
-        global _SYNC_DI
-        _SYNC_DI = di
-        yield
-        _SYNC_DI = None
+        global _sync_di
+        _sync_di = di
+        try:
+            yield
+        finally:
+            _sync_di = None
 
 
 def require_sync_di():
     from apps.sync.di import SyncDi
 
-    di = _SYNC_DI
+    di = _sync_di
     if not isinstance(di, SyncDi):
         raise RuntimeError("Sync DI is not open")
     return di

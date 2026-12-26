@@ -47,20 +47,33 @@ def desktop_warning(priority: int | None) -> str:
     )
 
 
-def _version_probe() -> subprocess.CompletedProcess[str]:
+def _version_probe(timeout: int) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["docker", "version", "--format", "{{.Server.Version}}"],
-        capture_output=True, text=True, timeout=PROBE_SECONDS, check=False,
+        capture_output=True, text=True, timeout=timeout, check=False,
     )
+
+
+def engine_failure() -> str:
+    """Single read-only diagnostic after losing a stack process. Never delay cleanup for a retry."""
+    try:
+        result = _version_probe(2)
+    except subprocess.TimeoutExpired:
+        return "Docker Engine не ответил за 2 с"
+    except OSError:
+        return "не удалось запустить Docker CLI"
+    if result.returncode or result.stdout.strip() in ("", "<no value>"):
+        return "Docker Engine недоступен"
+    return ""
 
 
 def require_docker() -> str:
     try:
         try:
-            result = _version_probe()
+            result = _version_probe(PROBE_SECONDS)
         except subprocess.TimeoutExpired:
             # Docker Desktop may still be waking up. Only repeat the read-only probe.
-            result = _version_probe()
+            result = _version_probe(PROBE_SECONDS)
     except subprocess.TimeoutExpired as error:
         raise RuntimeError(f"Docker Engine не ответил за {2 * PROBE_SECONDS} с. Проверьте docker version.") from error
     except OSError as error:

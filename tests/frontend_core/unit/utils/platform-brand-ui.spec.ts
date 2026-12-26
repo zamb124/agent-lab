@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import {
     setPlatformBrandBootstrap,
 } from '../../../../core/frontend/static/lib/utils/platform-brand.js';
+import { productLogoSrc, serviceLogoSrc } from '../../../../core/frontend/static/lib/utils/platform-services-catalog.js';
 import { getPlatformI18nVars } from '../../../../core/frontend/static/lib/utils/platform-i18n-vars.js';
 import { translate } from '../../../../core/frontend/static/lib/events/effects/i18n.effect.js';
 import { mergePlatformI18nVars } from '../../../../core/frontend/static/lib/utils/platform-i18n-vars.js';
@@ -31,6 +32,15 @@ describe('platform brand UI vars (linnex.io)', () => {
         if (typeof window !== 'undefined') {
             delete window.__PLATFORM_BRAND__;
         }
+    });
+
+    it('uses the default logo for an unbranded preview and respects a custom logo', () => {
+        setPlatformBrandBootstrap({ ...LINNEX_BRAND, logoPath: '' });
+        expect(serviceLogoSrc('frontend')).toBe(productLogoSrc('frontend'));
+        expect(serviceLogoSrc('grafana')).toBe(productLogoSrc('frontend'));
+        setPlatformBrandBootstrap({ ...LINNEX_BRAND, logoPath: '/custom.svg' });
+        expect(serviceLogoSrc('frontend')).toBe('/custom.svg');
+        expect(serviceLogoSrc('grafana')).toBe('/custom.svg');
     });
 
     it('exposes linnex support email and wordmark source', () => {

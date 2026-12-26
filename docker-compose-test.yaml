@@ -237,17 +237,23 @@ services:
     platform: "linux/amd64"
     image: onlyoffice/documentserver:10.0.0.1
     container_name: agentlab_onlyoffice_test
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "18088:80"
     environment:
       - JWT_ENABLED=true
       - JWT_SECRET=test-onlyoffice-jwt-secret
+      # Use the image's bundled fonts and plugins, without marketplace updates.
+      - GENERATE_FONTS=false
+      - PLUGINS_ENABLED=false
       - PLATFORM_LLM_BASE_URL=http://localhost:8002/flows/api/v1/llm
       - PLATFORM_LLM_PROXY_URL=http://localhost:8002/flows/api/v1/llm/v1/proxy
       - PLATFORM_LLM_PROVIDER_NAME=Linnex LLMs
       - ONLYOFFICE_AI_FRAGMENT_PATH=/opt/platform/onlyoffice-ai-local-fragment.json
       - ONLYOFFICE_APPLY_AI_SCRIPT=/opt/platform/onlyoffice_apply_ai_settings.sh
-    command: ["/bin/bash", "/opt/platform/onlyoffice_ds_entrypoint.sh"]
+    # The upstream entrypoint ignores CMD. Run our stale supervisor PID cleanup first.
+    entrypoint: ["/bin/bash", "/opt/platform/onlyoffice_ds_entrypoint.sh"]
     volumes:
       - ./deploy/helm/agent-lab/files/onlyoffice-theme.json:/var/www/onlyoffice/documentserver/web-apps/apps/common/main/resources/themes/theme-platform-docs-light.json:ro
       - ./deploy/helm/agent-lab/files/onlyoffice-ai-local-fragment.json:/opt/platform/onlyoffice-ai-local-fragment.json:ro

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from playwright.async_api import expect
+from playwright.async_api import Locator, expect
 
 from tests.ui.design_system_doc import ComponentDocRecorder
 
@@ -27,7 +27,12 @@ async def test_platform_document_image_viewer_default_gallery(
     await ui_kit_page.load("platform-document-image-viewer", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
-    await expect(root.locator("img")).to_have_js_property("naturalWidth", 512)
+    image: Locator = root.locator("img")
+    await expect(image).to_be_visible()
+    # The SVG uses a square viewBox without a fixed pixel size.
+    assert await image.evaluate(
+        "async img => { await img.decode(); return img.naturalWidth > 0 && img.naturalWidth === img.naturalHeight; }"
+    ) is True
     await component_doc.step(
         "Просмотр изображений",
         page=ui_kit_page.page,

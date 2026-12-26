@@ -9,7 +9,12 @@ from httpx2 import AsyncClient
 from core.clients.networkle_models import NetworkleMemoryImportArgs
 from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.fixtures.sandbox import sandbox_capability_url
-from tests.megaflow.compiler import CoverageInventory, compile_invocations
+from tests.megaflow.compiler import (
+    CoverageInventory,
+    Invocation,
+    compile_invocations,
+    mock_response_count,
+)
 from tests.megaflow.matrix import fetch_live_inventory
 from tests.networkle.memory_test_helpers import ensure_memory_namespace, upload_evidence
 from tests.office.access_helpers import create_private_catalog
@@ -38,12 +43,12 @@ async def megaflow_inventory(
 
 
 @pytest_asyncio.fixture
-async def megaflow_images(
+async def seed_megaflow_llm(
     mock_llm_redis: SeedMockLLM,
     office_client_http: AsyncClient,
     auth_headers_system: dict[str, str],
     unique_id: str,
-) -> Callable[[int], Awaitable[None]]:
+) -> Callable[[list[Invocation], int], Awaitable[None]]:
     from tests.office.helpers import upload_office_file_bytes
 
     image = await upload_office_file_bytes(
@@ -55,9 +60,10 @@ async def megaflow_images(
     file_id = image["file_id"]
     assert isinstance(file_id, str) and file_id.startswith("file_")
 
-    async def seed(size: int) -> None:
-        # Generation and editing can interleave across sessions. Each answer
-        # points to the same immutable PNG in this test's own scope.
-        await mock_llm_redis([{"type": "text", "content": f"Image stored: {file_id}"} for _ in range(2 * size)])
+    async def seed(calls: list[Invocation], size: int) -> None:
+        # Sessions interleave in one test-scoped FIFO. The same non-empty
+        # text works for text transforms and references a real PNG for images.
+        count = mock_response_count(calls, size)
+        await mock_llm_redis([{"type": "text", "content": f"Image stored: {file_id}"} for _ in range(count)])
 
     return seed

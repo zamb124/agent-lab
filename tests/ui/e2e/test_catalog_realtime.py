@@ -210,6 +210,7 @@ async def test_stock_products_live_facet_policy_update(
 
     row = page.locator(f"stock-products-page tr[data-product-id='{product_id}']")
     await expect(row).to_be_visible(timeout=15_000)
+    await expect(row.get_by_role("cell", name="Общий", exact=True)).to_be_visible()
 
     resp = await stock_client_http.patch(
         f"/stock/api/v1/products/{product_id}",
@@ -217,7 +218,7 @@ async def test_stock_products_live_facet_policy_update(
         headers=headers,
     )
     assert resp.status_code == 200, resp.text
-    await expect(row).to_contain_text("serial", timeout=15_000)
+    await expect(row.get_by_role("cell", name="По номерам", exact=True)).to_be_visible(timeout=15_000)
 
     overlay_name = f"RT складское {unique_id[:4]}"
     resp = await stock_client_http.patch(

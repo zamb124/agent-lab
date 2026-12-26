@@ -1,5 +1,6 @@
 """Contract for xdist's two positions per worker and shared resource limits."""
 
+import json
 from itertools import product
 from pathlib import Path
 
@@ -664,6 +665,13 @@ def test_ladder(index):
 def test_flow_queue(index):
     assert len(list(root.glob("ladder-*"))) == 2
 
+@pytest.fixture
+def local_livekit():
+    assert len(list(root.glob("ladder-*"))) == 2
+
+def test_meeting(local_livekit):
+    pass
+
 @pytest.fixture(scope="session")
 def live_speech_ready():
     assert len(list(root.glob("ladder-*"))) == 2
@@ -674,3 +682,31 @@ def test_voice(live_speech_ready, index):
     assert live_speech_ready
 """)
     _ = run_pytest_probe(probe, "tests.scheduling", workers=4)
+
+
+def test_worker_loss_preserves_failure_and_drains_unstarted_items(tmp_path: Path) -> None:
+    probe = tmp_path / "test_crash.py"
+    _ = probe.write_text("""import os
+from pathlib import Path
+import pytest
+
+root = Path(__file__).parent
+
+def test_crash():
+    with (root / "attempts").open("a") as log:
+        print("started", file=log)
+    os._exit(17)
+
+@pytest.mark.parametrize("case", range(12))
+def test_remaining(case, worker_id):
+    with (root / str(case)).open("x") as log:
+        print(worker_id, file=log)
+""")
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=1, expected_exit=1)
+    report = json.loads((tmp_path / "report/results.json").read_text())
+    assert report["complete"] is False
+    assert report["lost_workers"] == ["gw0"]
+    assert report["missing"] == []
+    assert len(report["failed"]) == 1 and report["failed"][0].endswith("::test_crash")
+    assert (tmp_path / "attempts").read_text().splitlines() == ["started"]
+    assert all((tmp_path / str(case)).read_text().strip() == "gw1" for case in range(12))

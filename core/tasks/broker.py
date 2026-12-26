@@ -8,6 +8,7 @@ import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import override
 
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from taskiq import AckableMessage, TaskiqState
 from taskiq.events import TaskiqEvents
@@ -37,13 +38,17 @@ class RecoveringStreamBroker(RedisStreamBroker):
                     failures = 0
                     yield message
                 return
-            except RedisTimeoutError:
+            except (RedisTimeoutError, RedisConnectionError) as exc:
+                # Authentication and authorization errors also inherit ConnectionError.
+                if type(exc) not in (RedisTimeoutError, RedisConnectionError):
+                    raise
                 # The broker owns pending delivery recovery. Never retry a
                 # handler, XADD or XACK here, or swallow shutdown/cancellation.
                 failures += 1
                 if failures > len(delays):
                     raise
-                logger.warning("task.redis_read_timeout", queue=self.queue_name, attempt=failures)
+                event = "task.redis_read_timeout" if isinstance(exc, RedisTimeoutError) else "task.redis_disconnected"
+                logger.warning(event, queue=self.queue_name, attempt=failures)
                 await asyncio.sleep(delays[failures - 1])
 
 
