@@ -2812,8 +2812,13 @@ class EntityService:
 
         Область поиска задаёт ресурс. Личная память и сессия берутся из контекста.
         """
+        company = self._get_company_id()
+        # Не раскрываем наличие банка и его миссию. Не отправляем запрос
+        # постороннего пользователя в поиск и в сервис эмбеддингов компании.
+        if not await self._authz.can_view(AuthzObject.company(company)):
+            return MemoryRecallResponse(namespace=request.namespace, namespaces=[], items=[])
         namespace = await self.require_agent_memory_bank(request.namespace)
-        async with MemoryMonth.search(self._get_company_id()):
+        async with MemoryMonth.search(company):
             namespaces, items = await self._retrieve_memory_items(request, namespace.name, is_memory_bank=True)
         return MemoryRecallResponse(
             namespace=namespace.name,

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for services launcher. The implementation renders a `img` and its related child elements.
+The launcher shows the services available to the current company. The shared catalog supplies the default order, labels, icons and routes. The dashboard supplies service health.
 
 ## When to use
 
@@ -20,16 +20,13 @@ The component provides the shared platform interface for services launcher. The 
 ## Public contract
 
 - Public reactive properties: `layout`, `navigateMode`, `healthByServiceId`, `disabledById`, `includeServiceIds`.
-- DOM events emitted by the implementation: `service-launch`.
+- In `event-only` mode, `service-launch` carries `detail.serviceId`. The catalog info button emits `product-info` with `detail.product` for the product page.
 - Significant rendered elements: `img`, `platform-icon`, `button`, `a`.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The suite checks links, press cancellation, keyboard activation, disabled tiles and stable icon geometry.
+- `default` displays the services specified in `includeServiceIds`.
+- `catalog` adds short descriptions and a separate product info button. Disabled services cannot launch.
 
 ## Keyboard and accessibility
 
@@ -37,7 +34,7 @@ There is no component-specific `keydown` handler. The template uses a native `<b
 
 ## Mobile
 
-The implementation contains responsive rules for `(max-width: 600px)`, `(min-width: 900px)`, `(hover: hover)`. Those conditions change CSS layout only; properties and events remain the same.
+Below 34 rem of available width, the catalog shows icons, labels and health indicators. It keeps the same links in the same order during resize.
 
 ## Short example
 

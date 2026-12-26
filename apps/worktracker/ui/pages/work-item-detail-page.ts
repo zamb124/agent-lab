@@ -10,6 +10,7 @@ import type { WorkItemLike } from '../_helpers/work-item-detail-shared.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { readWorkItemFromParam } from '@platform/lib/utils/work-item-deeplink.js';
 import {
+    queueUnclaimed,
     truncateWorkItemId,
     workItemFromEventPayload,
 } from '../_helpers/work-item-detail-shared.js';
@@ -22,7 +23,9 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '../components/work-item-detail-editor.js';
-import '../components/worktracker-detail-header.js';
+import '@platform/lib/components/platform-button.js';
+import { workItemStateStyles } from '@platform/lib/styles/shared/work-item-state.styles.js';
+import { isWorkItemState } from '@platform/lib/utils/work-item-display.js';
 import '../components/sheets/worktracker-task-properties-sheet.js';
 import type { PropertyValues } from 'lit';
 
@@ -41,6 +44,7 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        workItemStateStyles,
         css`
             :host {
                 display: flex;
@@ -67,8 +71,19 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
             .breadcrumbs-wrap {
                 flex-shrink: 0;
             }
+            .header-wrap, .state-label {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+            }
             .header-wrap {
                 flex-shrink: 0;
+                flex-wrap: wrap;
+                justify-content: space-between;
+            }
+            .state-label {
+                font-size: var(--text-sm);
+                color: var(--text-secondary);
             }
             .body {
                 flex: 1 1 auto;
@@ -101,8 +116,6 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
 
     private _workItems: ResourceController;
     private _claimOp: OpController;
-    private _completeOp: OpController;
-    private _cancelOp: OpController;
     private _mql: MediaQueryList | null = null;
 
     constructor() {
@@ -111,8 +124,6 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
         this._isMobile = false;
         this._workItems = this.useResource('worktracker/work_items');
         this._claimOp = this.useOp('worktracker/work_item_claim');
-        this._completeOp = this.useOp('worktracker/work_item_complete');
-        this._cancelOp = this.useOp('worktracker/work_item_cancel');
         this._onMqlChange = this._onMqlChange.bind(this);
 
         const syncItem = (event: PlatformEvent) => {
@@ -215,7 +226,6 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
         if (loading) {
             return html`
                 <platform-empty-state loading></platform-empty-state>
-                </div>
             `;
         }
 
@@ -235,17 +245,19 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
                 </div>
                 ${this._isMobile ? html`
                     <div class="header-wrap">
-                        <worktracker-detail-header
-                            .item=${item}
-                            show-back
-                            show-properties
-                            .showComplete=${item?.kind !== 'operator_handoff'}
-                            @wt-back=${() => this._back()}
-                            @wt-open-properties=${() => this._openProperties()}
-                            @wt-claim=${() => this._claimOp.run({ work_item_id: this.workItemId })}
-                            @wt-complete=${() => this._completeOp.run({ work_item_id: this.workItemId, resolution_text: '' })}
-                            @wt-cancel=${() => this._cancelOp.run({ work_item_id: this.workItemId })}
-                        ></worktracker-detail-header>
+                        <platform-button icon="arrow-left" icon-only variant="ghost"
+                            aria-label=${this.t('detail_page.back')} @click=${this._back}></platform-button>
+                        ${queueUnclaimed(item) ? html`
+                            <platform-button icon="user-plus" variant="primary" aria-label=${this.t('detail_panel.claim')}
+                                @click=${() => this._claimOp.run({ work_item_id: this.workItemId })}></platform-button>
+                        ` : isWorkItemState(item.state) ? html`
+                            <span class="state-label">
+                                <span class="state-dot" data-state=${item.state} aria-hidden="true"></span>
+                                ${this.t(`work_item_badge.state.${item.state}`, null, 'platform')}
+                            </span>
+                        ` : nothing}
+                        <platform-button icon="settings" variant="ghost" aria-label=${this.t('detail_page.open_properties')}
+                            @click=${this._openProperties}></platform-button>
                     </div>
                 ` : nothing}
                 <div class="body">

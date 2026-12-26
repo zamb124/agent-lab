@@ -12,11 +12,14 @@ Fail-closed: capability без покрытия попадает в inventory к
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
 from core.capabilities import CapabilityDefinition
+from core.clients.networkle_models import NetworkleMemoryImportArgs
+from tests.megaflow.matrix import GATEWAY_MANIFEST_PATH
 
 
 @dataclass
@@ -49,7 +52,7 @@ FIELD_LITERALS: dict[str, Any] = {
     "language": "python",
     "method": "GET",
     "level": "info",
-    "column_type": "string",
+    "column_type": "text",
     "content": "megaflow content",
     "message": "megaflow message",
     "text": "megaflow text",
@@ -68,9 +71,12 @@ FIELD_LITERALS: dict[str, Any] = {
     "comment": "megaflow comment",
     "task": "return 1+1",
     "wall_time_limit_seconds": 30,
+    "relationship_type": "related_to",
+    "date": "2030-01-15",
+    "date_from": "2030-01-15",
+    "date_to": "2030-01-16",
     "original_name": "megaflow.txt",
     "path": "/megaflow",
-    "url": "http://127.0.0.1:9001/flows/api/v1/healthz",
 }
 
 
@@ -117,6 +123,7 @@ def synthesize_value(field_name: str, prop: dict[str, Any]) -> Any:
 # candidate keys (resource name, без префиксов, "id") — устойчиво к shape результатов.
 RESOURCE_PRODUCERS: dict[str, str] = {
     "file_id": "files.create",
+    "image_id": "images.generate",
     "wiki_page_id": "wiki.create_page",
     "wiki_comment_id": "wiki.create_comment",
     "channel_id": "sync.create_channel",
@@ -129,7 +136,8 @@ RESOURCE_PRODUCERS: dict[str, str] = {
     "work_queue_id": "worktracker.create_queue",
     "board_id": "worktracker.create_board",
     "namespace_id": "rag.create_namespace",
-    "collection_id": "rag.create_namespace",
+    "rag_file_id": "rag.index_file",
+    "rag_text_id": "rag.ingest_text",
     "work_item_id": "worktracker.create_manual_task",
     "spreadsheet_id": "tools.sheets_create_spreadsheet",
     "document_id": "documents.create_empty",
@@ -150,10 +158,10 @@ PRODUCER_ARGS: dict[str, dict[str, object]] = {
     "networkle.create_note": {"name": "megaflow note", "description": "megaflow note body"},
     "worktracker.create_queue": {"name": "megaflow queue"},
     "worktracker.create_board": {"name": "megaflow board"},
-    "sync.create_channel": {"type": "channel"},
+    "sync.create_channel": {"type": "topic"},
     "wiki.create_comment": {"body_markdown": "megaflow comment"},
-    "rag.create_namespace": {"name": "megaflow-ns"},
-    "documents.create_catalog": {"title": "megaflow catalog"},
+    "rag.create_namespace": {"name": ("state_field", "context_id")},
+    "documents.create_catalog": {"title": ("state_field", "context_id")},
     "worktracker.create_manual_task": {"title": "megaflow task"},
     "documents.create_empty": {"title": "megaflow doc"},
 }
@@ -169,11 +177,50 @@ CAPABILITY_FIELD_LITERALS: dict[str, dict[str, object]] = {
 
 # capability → per-field overrides: literal или ("state_ref", producer_cap, path)
 ARG_OVERRIDES: dict[str, dict[str, Any]] = {
+    "calendar.list": {"start_at": "2030-01-15T10:00:00Z", "end_at": "2030-01-15T11:00:00Z"},
+    "rag.get_document_processing_status": {"document_id": ("state_ref", "rag.index_file", "rag_file_id")},
+    "rag.get_documents_processing_statuses": {"document_ids": [("state_ref", "rag.index_file", "rag_file_id")]},
+    "rag.get_namespace_document_content": {"document_id": ("state_ref", "rag.ingest_text", "rag_text_id")},
+    "rag.delete_document_index": {"document_id": ("state_ref", "rag.index_file", "rag_file_id")},
+    "rag.delete_namespace_document": {"document_id": ("state_ref", "rag.ingest_text", "rag_text_id")},
+    "platform.request": {"service": "sandbox", "method": "GET", "path": GATEWAY_MANIFEST_PATH},
+    "channel.send_with_buttons": {"buttons": ["Продолжить"]},
+    "documents.patch_access": {"link_enabled": True, "link_permission": "viewer"},
+    "documents.update_catalog": {"company_visible": False},
     "files.create": {"content": "megaflow file body", "original_name": "megaflow-shared.txt"},
+    "images.edit": {"references": [{"file_id": ("state_ref", "images.generate", "image_id")}]},
+    "files.compare": {
+        "left": {"file_id": ("state_ref", "files.create", "file_id")},
+        "right": {"file_id": ("state_ref", "files.create", "file_id")},
+    },
+    "files.edit": {"search_text": "megaflow file body", "replacement_text": "updated megaflow body"},
+    "files.fill_docx_template": {
+        "file_id": ("state_ref", "documents.create_empty", "document_id"),
+        "output_original_name": "megaflow-filled.docx",
+    },
+    "files.grep": {"refs": [{"file_id": ("state_ref", "files.create", "file_id")}], "pattern": "megaflow"},
+    "files.read": {"file_ids": [("state_ref", "files.create", "file_id")]},
+    "files.locate_image_regions": {"sections": [{"title": "menu", "items": [{"name": "coffee"}]}]},
+    "files.materialize_image_regions": {"sections": [{"title": "menu", "items": [{"name": "coffee"}]}]},
     "wiki.create_page": {"title": "megaflow page", "body_markdown": "megaflow body"},
     "worktracker.create": {"title": "megaflow work item"},
-    "sync.create_channel": {"name": "megaflow channel"},
+    "sync.create_channel": {"name": ("state_field", "context_id")},
+    "networkle.merge_entities": {
+        "source_entity_id": ("state_ref", "merge_source", "merge_source"),
+        "scalar_choices": {"name": "survivor"},
+    },
+    "networkle.update_entity": {"name": ("state_field", "context_id")},
+    "tools.agent_plan_write": {"steps": [{"id": "step1", "title": "MegaFlow", "status": "in_progress"}]},
+    "worktracker.reassign": {"assignment": {"assignee_kind": "unassigned"}},
+    "worktracker.add_queue_member": {"member": {"actor_kind": "user", "user_id": ("state_field", "user_id")}},
+    "worktracker.remove_queue_member": {"member": {"actor_kind": "user", "user_id": ("state_field", "user_id")}},
+    "documents.update_cells": {"cells": {"A1": "MegaFlow"}},
+    "tools.documents_update_cells": {"cells": {"A1": "MegaFlow"}},
 }
+
+ARG_OVERRIDES["tools.calendar_list"] = ARG_OVERRIDES["calendar.list"]
+ARG_OVERRIDES["tools.compare_files"] = ARG_OVERRIDES["files.compare"]
+ARG_OVERRIDES["tools.images_edit"] = ARG_OVERRIDES["images.edit"]
 
 DESTRUCTIVE_VERBS = ("delete", "cancel", "close", "remove", "archive", "complete")
 
@@ -193,7 +240,9 @@ def is_destructive(capability: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def compile_invocations(specs: list[CapabilityDefinition]) -> CoverageInventory:
+def compile_invocations(
+    specs: list[CapabilityDefinition], *, manifest_url: str, memory: NetworkleMemoryImportArgs | None = None,
+) -> CoverageInventory:
     """Строит invocation list с resource wiring из manifest specs."""
     uncovered: dict[str, str] = {}
     invocations: list[Invocation] = []
@@ -213,14 +262,30 @@ def compile_invocations(specs: list[CapabilityDefinition]) -> CoverageInventory:
             uncovered[spec.name] = "control-plane: dedicated topology node"
             continue
         schema = spec.input_schema
-        props = schema.get("properties") or {}
-        required = schema.get("required") or []
-        args: dict[str, Any] = {}
+        props = schema.get("properties", {})
+        required = schema.get("required", [])
+        if not isinstance(props, dict) or not isinstance(required, list):
+            raise ValueError(f"{spec.name}: invalid object schema")
+        # A patch can require at least one optional change even though the
+        # JSON schema lists only the target ID as mandatory.
+        args = {k: v for k, v in ARG_OVERRIDES.get(spec.name, {}).items() if k in props}
+        if spec.name in {"networkle.import_memory", "tools.networkle_memory_import"}:
+            if memory is None:
+                raise ValueError(f"{spec.name} requires a versioned source and a private memory bank")
+            args.update(memory.model_dump(mode="json", exclude_none=True))
+        if memory is not None and spec.name.startswith(("networkle.memory_", "tools.networkle_memory_")):
+            if "namespace" in required:
+                args["namespace"] = memory.namespace
+            if "idempotency_key" in required:
+                args["idempotency_key"] = ("state_field", "context_id")
         missing = ""
         for fname in required:
-            override = (ARG_OVERRIDES.get(spec.name) or {}).get(fname)
-            if override is not None:
-                args[fname] = override
+            if not isinstance(fname, str):
+                raise ValueError(f"{spec.name}: expected a property name")
+            if fname in args:
+                continue
+            if fname == "url":
+                args[fname] = manifest_url
                 continue
             producer_override = (PRODUCER_ARGS.get(spec.name) or {}).get(fname)
             if producer_override is not None:
@@ -229,6 +294,9 @@ def compile_invocations(specs: list[CapabilityDefinition]) -> CoverageInventory:
             cap_literal = (CAPABILITY_FIELD_LITERALS.get(spec.name) or {}).get(fname)
             if cap_literal is not None:
                 args[fname] = cap_literal
+                continue
+            if fname == "collection_id" and "namespace_id" in props:
+                args[fname] = ("state_field", "context_id")
                 continue
             if fname == "resource_id" and "documents" in spec.name:
                 if "documents.create_catalog" in spec_by_name:
@@ -258,7 +326,10 @@ def compile_invocations(specs: list[CapabilityDefinition]) -> CoverageInventory:
             if fname.endswith("_id") or fname == "id":
                 missing = fname
                 break
-            args[fname] = synthesize_value(fname, props.get(fname) or {})
+            prop = props.get(fname, {})
+            if not isinstance(prop, dict):
+                raise ValueError(f"{spec.name}: invalid property {fname}")
+            args[fname] = synthesize_value(fname, prop)
         if missing:
             uncovered[spec.name] = f"unresolvable resource reference in required args: {missing}"
             continue
@@ -271,7 +342,24 @@ def compile_invocations(specs: list[CapabilityDefinition]) -> CoverageInventory:
                 destructive=is_destructive(spec.name),
             )
         )
+        # A merge consumes a second contact. Create it inside the session so
+        # concurrent sessions never delete each other's source.
+        if spec.name == "networkle.create_entity" and "networkle.merge_entities" in spec_by_name:
+            invocations.append(Invocation(
+                spec.name, {**args, "name": ("state_field", "context_id")}, produces="merge_source",
+            ))
     return CoverageInventory(invocations=invocations, uncovered=uncovered, total=len(specs))
+
+
+def _dependencies(value: Any) -> Iterator[str]:
+    if isinstance(value, tuple) and value and value[0] == "state_ref":
+        yield value[1]
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _dependencies(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _dependencies(item)
 
 
 def order_invocations(invocations: list[Invocation]) -> list[Invocation]:
@@ -284,13 +372,10 @@ def order_invocations(invocations: list[Invocation]) -> list[Invocation]:
         while pending:
             deferred = []
             for inv in pending:
-                dependencies = {
-                    value[1] for value in inv.args.values()
-                    if isinstance(value, tuple) and value[0] == "state_ref"
-                }
+                dependencies = set(_dependencies(inv.args))
                 if dependencies <= emitted:
                     ordered.append(inv)
-                    emitted.add(inv.capability)
+                    emitted.add(inv.produces or inv.capability)
                 else:
                     deferred.append(inv)
             if len(deferred) == len(pending):
@@ -305,6 +390,8 @@ def order_invocations(invocations: list[Invocation]) -> list[Invocation]:
 
 
 def _resource_for_producer(producer: str) -> str:
+    if producer == "merge_source":
+        return producer
     for resource, prod in RESOURCE_PRODUCERS.items():
         if prod == producer:
             return resource
@@ -312,6 +399,16 @@ def _resource_for_producer(producer: str) -> str:
 
 
 def _candidate_keys(resource: str) -> tuple[str, ...]:
+    if resource == "namespace_id":
+        return ("name", "namespace_id")
+    if resource in ("rag_file_id", "rag_text_id"):
+        return ("document_id",)
+    if resource == "merge_source":
+        return ("entity_id", "id")
+    if resource == "note_id":
+        return ("entity_id", "note_id", "id")
+    if resource in ("document_id", "image_id"):
+        return ("file_id", resource, "id")
     stripped = resource
     for prefix in ("wiki_", "work_", "root_"):
         if stripped.startswith(prefix):
@@ -325,6 +422,10 @@ def _candidate_keys_repr(resource: str) -> str:
 
 
 def _py_expr(value: Any) -> str:
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{key!r}: {_py_expr(item)}" for key, item in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(_py_expr(item) for item in value) + "]"
     if isinstance(value, tuple) and value and value[0] == "state_field":
         return f"(state.get({value[1]!r}) or '')"
     if isinstance(value, tuple) and value and value[0] == "state_ref":

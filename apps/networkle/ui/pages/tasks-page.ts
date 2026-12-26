@@ -2,17 +2,18 @@
  * NetworkleTasksPage — first-class workspace задач namespace (WorkItem kind=networkle_activity).
  */
 
+import { dismissTaskPanel } from '@platform/lib/components/work-item-notes.js';
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
+import type { ServiceNavigator } from '@platform/lib/utils/linked-objects.js';
 import { isMobileViewport } from '@platform/lib/utils/work-item-deeplink.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-work-item-row.js';
+import { renderEmptyWorkItems } from '@platform/lib/components/platform-work-item-row.js';
 import '@platform/lib/components/platform-work-item-board.js';
 import '@platform/lib/components/platform-work-item-detail.js';
-import '@platform/lib/components/platform-empty-state.js';
 import '../modals/activity-task-create-modal.js';
 import type {
     CSSResultGroup,
@@ -40,6 +41,7 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                 height: 100%;
             }
             .page {
+                container: tasks / inline-size;
                 display: flex;
                 flex-direction: column;
                 padding: 0;
@@ -53,26 +55,15 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                 min-height: 0;
                 flex: 1;
             }
-            :host([data-no-panel]) .workspace {
-                grid-template-columns: minmax(0, 1fr);
+            .workspace:not(:has(.panel)) { grid-template-columns: minmax(0, 1fr); }
+            @container tasks (max-width: 44rem) {
+                .workspace { grid-template-columns: minmax(0, 1fr); }
+                .workspace:has(.panel) .main { display: none; }
             }
-            @media (max-width: 960px) {
-                .workspace {
-                    grid-template-columns: minmax(0, 1fr);
-                }
-                .panel {
-                    display: none;
-                }
-            }
-            .list {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
+            .main {
+                min-width: 0;
                 min-height: 0;
                 overflow: auto;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--bg-elevated);
             }
             .panel {
                 min-height: 0;
@@ -148,18 +139,33 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
             return;
         }
         this._selectedId = detail.work_item_id;
+        void this.updateComplete.then(() => {
+            const panel = this.renderRoot.querySelector<HTMLElement>('.panel');
+            if (panel && !this.renderRoot.querySelector<HTMLElement>('.main')?.offsetWidth) panel.focus();
+        });
+    }
+
+    private changeView(mode: 'list' | 'board') {
+        if (!this.renderRoot.querySelector<HTMLElement>('.main')?.offsetWidth) this._closePanel();
+        this._viewMode = mode;
     }
 
     _closePanel() {
         this._selectedId = '';
     }
 
-    _onOpenEntity(detail: { entity_id?: unknown } | null) {
-        if (!detail || typeof detail.entity_id !== 'string') {
-            throw new Error('NetworkleTasksPage: entity_id required');
-        }
-        this.navigate('entity', { itemId: detail.entity_id });
+    private async dismissPanel() {
+        const selected = this.renderRoot.querySelector<HTMLElement>('platform-work-item-row[selected]');
+        this._closePanel();
+        await this.updateComplete;
+        selected?.focus({ preventScroll: true });
     }
+
+    private readonly navigateRelated: ServiceNavigator = target => {
+        if (target.kind !== 'networkle_entity') return false;
+        this.navigate('entity', { itemId: target.id });
+        return true;
+    };
 
     override render(): TemplateResult {
         const routeId = this._routeTaskId.value;
@@ -170,21 +176,22 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                     <platform-work-item-detail
                         layout="page"
                         work-item-id=${routeId}
-                        show-graph-link
-                        @open-networkle-entity=${(e: CustomEvent) => this._onOpenEntity(e.detail)}
+                        source="networkle"
+                        .navigateRelated=${this.navigateRelated}
                     ></platform-work-item-detail>
                 </div>
             `;
         }
 
-        const { items, loading } = this._workItems;
+        const { items, loading, error } = this._workItems;
         const selectedId = this._selectedId;
         const selectedItem = items.find(item => item.work_item_id === selectedId);
-        const showPanel = Boolean(selectedItem) && !isMobileViewport();
-        this.toggleAttribute('data-no-panel', !showPanel);
+        const showPanel = Boolean(selectedItem);
 
         return html`
-            <div class="page">
+            <div class="page" @keydown=${(event: KeyboardEvent) => {
+                if (showPanel && dismissTaskPanel(event)) void this.dismissPanel();
+            }}>
                 <page-header .title=${this.t('tasks_page.title')}>
                     <platform-button slot="actions" icon="plus"
                         aria-label=${this.t('tasks_page.create')}
@@ -194,7 +201,8 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                         aria-label=${this.t('tasks_page.view_list')}
                         variant=${this._viewMode === 'list' ? 'secondary' : 'ghost'}
                         density="compact"
-                        @click=${() => { this._viewMode = 'list'; }}
+                        aria-pressed=${this._viewMode === 'list'}
+                        @click=${() => this.changeView('list')}
                     >
                         <platform-icon name="list" size="16"></platform-icon>
                     </platform-button>
@@ -203,18 +211,15 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                         aria-label=${this.t('tasks_page.view_board')}
                         variant=${this._viewMode === 'board' ? 'secondary' : 'ghost'}
                         density="compact"
-                        @click=${() => { this._viewMode = 'board'; }}
+                        aria-pressed=${this._viewMode === 'board'}
+                        @click=${() => this.changeView('board')}
                     >
                         <platform-icon name="layers" size="16"></platform-icon>
                     </platform-button>
                 </page-header>
 
-                ${loading
-                    ? html`<platform-empty-state loading></platform-empty-state>`
-                    : items.length === 0
-                        ? html`
-                            <platform-empty-state icon="checklist" title=${this.t('tasks_page.empty')}></platform-empty-state>
-                          `
+                ${items.length === 0 || (!showPanel && (loading || error !== null))
+                        ? renderEmptyWorkItems(this, this._workItems, this.t('tasks_page.empty'), () => this._reload())
                         : html`
                             <div class="workspace">
                                 <div class="main">
@@ -244,14 +249,14 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                                 </div>
                                 ${showPanel
                                     ? html`
-                                        <aside class="panel">
+                                        <aside class="panel" tabindex="-1" aria-label=${this.t('work_item.detail_title', null, 'platform')}>
                                             <platform-work-item-detail
                                                 layout="panel"
                                                 work-item-id=${selectedId}
                                                 .item=${selectedItem}
-                                                show-graph-link
-                                                @close-requested=${() => this._closePanel()}
-                                                @open-networkle-entity=${(e: CustomEvent) => this._onOpenEntity(e.detail)}
+                                                source="networkle"
+                                                .navigateRelated=${this.navigateRelated}
+                                                @close-requested=${this.dismissPanel}
                                                 @work-item-changed=${() => this._reload()}
                                             ></platform-work-item-detail>
                                         </aside>

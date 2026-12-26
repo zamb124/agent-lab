@@ -6,17 +6,18 @@ Oracle: per-call records читаются из ExecutionState (in-process чер
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 import pytest
 
 from tests.megaflow.compiler import (
+    CoverageInventory,
     build_coverage_graph,
-    compile_invocations,
     order_invocations,
 )
 from tests.megaflow.harness import run_cohort
-from tests.megaflow.matrix import fetch_live_inventory
 
-pytestmark = [pytest.mark.timeout(3600, func_only=True)]
+pytestmark = [pytest.mark.sandbox_vm, pytest.mark.timeout(3600, func_only=True)]
 
 LANGUAGES = ("python", "javascript", "typescript", "go", "csharp")
 
@@ -24,13 +25,13 @@ LANGUAGES = ("python", "javascript", "typescript", "go", "csharp")
 async def test_megaflow_coverage_all_languages(
     di,
     flows_client_http,
-    sandbox_services,
+    megaflow_inventory: CoverageInventory,
+    megaflow_images: Callable[[int], Awaitable[None]],
     unique_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
     """Все 5 языков: compile once → per-language flow → execution + per-call oracle."""
-    inventory_live = await fetch_live_inventory(sandbox_services)
-    inventory = compile_invocations(inventory_live.manifest.capabilities)
+    inventory = megaflow_inventory
     ordered = order_invocations(inventory.invocations)
     print(f"\nCOVERAGE COMPILED: {inventory.covered_count}/{inventory.total}")
 
@@ -44,6 +45,7 @@ async def test_megaflow_coverage_all_languages(
         )
         assert created.status_code == 200, f"{language}: {created.text[:300]}"
 
+        await megaflow_images(1)
         report = await run_cohort(
             size=1,
             flows_base="http://127.0.0.1:9001",
@@ -55,7 +57,7 @@ async def test_megaflow_coverage_all_languages(
         )
         summary = report.summary()
         session = report.sessions[0]
-        assert summary["completed"] == 1, (language, summary)
+        assert summary["completed"] == 1, (language, summary["errors"], summary)
         session_id = f"{flow_id}:{session.context_id}"
         state = await di.workflow_runtime.get_state(session_id)
         assert state is not None, summary

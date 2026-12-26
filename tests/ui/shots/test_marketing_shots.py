@@ -31,12 +31,6 @@ def _ui(service_key: str) -> AppUI:
     return AppUI(SERVICE_UI_REGISTRY[service_key])
 
 
-def _shops(seeded: dict[str, object]) -> dict[str, dict[str, str]]:
-    shops = seeded["shops"]
-    assert isinstance(shops, dict)
-    return shops
-
-
 # === Shop: публичная витрина (светлая тема, без auth) ===
 
 CAFE_LIGHT = "?tmode=light&thero=cover"
@@ -52,17 +46,17 @@ async def _open_storefront(page: Page, slug: str, query: str = "") -> None:
 
 
 async def test_shot_shop_cafe_storefront(
-    shot_anonymous_page: Page, marketing_seeded, save_shot
+    shot_anonymous_page: Page, shot_shops, save_shot
 ) -> None:
-    slug = _shops(marketing_seeded)["cafe"]["slug"]
+    slug = shot_shops["cafe"]["slug"]
     await _open_storefront(shot_anonymous_page, slug, CAFE_LIGHT)
     await save_shot(shot_anonymous_page, "shop-cafe-storefront")
 
 
 async def test_shot_shop_cafe_storefront_grid(
-    shot_anonymous_page: Page, marketing_seeded, save_shot
+    shot_anonymous_page: Page, shot_shops, save_shot
 ) -> None:
-    slug = _shops(marketing_seeded)["cafe"]["slug"]
+    slug = shot_shops["cafe"]["slug"]
     await _open_storefront(shot_anonymous_page, slug, CAFE_LIGHT)
     await shot_anonymous_page.evaluate("window.scrollBy(0, 600)")
     await shot_anonymous_page.wait_for_timeout(800)
@@ -70,9 +64,9 @@ async def test_shot_shop_cafe_storefront_grid(
 
 
 async def test_shot_shop_cafe_product_modal(
-    shot_anonymous_page: Page, marketing_seeded, save_shot
+    shot_anonymous_page: Page, shot_shops, save_shot
 ) -> None:
-    slug = _shops(marketing_seeded)["cafe"]["slug"]
+    slug = shot_shops["cafe"]["slug"]
     await _open_storefront(shot_anonymous_page, slug, CAFE_LIGHT)
     first = shot_anonymous_page.locator(".item").first
     await first.click()
@@ -81,9 +75,9 @@ async def test_shot_shop_cafe_product_modal(
 
 
 async def test_shot_shop_cafe_cart(
-    shot_anonymous_page: Page, marketing_seeded, save_shot
+    shot_anonymous_page: Page, shot_shops, save_shot
 ) -> None:
-    slug = _shops(marketing_seeded)["cafe"]["slug"]
+    slug = shot_shops["cafe"]["slug"]
     await _open_storefront(shot_anonymous_page, slug, CAFE_LIGHT)
     add = shot_anonymous_page.locator(".item .add").first
     await add.click()
@@ -94,25 +88,25 @@ async def test_shot_shop_cafe_cart(
 
 
 async def test_shot_shop_pizza_storefront(
-    shot_anonymous_page: Page, marketing_seeded, save_shot
+    shot_anonymous_page: Page, shot_shops, save_shot
 ) -> None:
-    slug = _shops(marketing_seeded)["pizza"]["slug"]
+    slug = shot_shops["pizza"]["slug"]
     await _open_storefront(shot_anonymous_page, slug)
     await save_shot(shot_anonymous_page, "shop-pizza-storefront")
 
 
 async def test_shot_shop_market_storefront(
-    shot_anonymous_page: Page, marketing_seeded, save_shot
+    shot_anonymous_page: Page, shot_shops, save_shot
 ) -> None:
-    slug = _shops(marketing_seeded)["market"]["slug"]
+    slug = shot_shops["market"]["slug"]
     await _open_storefront(shot_anonymous_page, slug)
     await save_shot(shot_anonymous_page, "shop-market-storefront")
 
 
 async def test_shot_shop_cafe_mobile(
-    shot_anonymous_mobile: Page, marketing_seeded, save_shot
+    shot_anonymous_mobile: Page, shot_shops, save_shot
 ) -> None:
-    slug = _shops(marketing_seeded)["cafe"]["slug"]
+    slug = shot_shops["cafe"]["slug"]
     await _open_storefront(shot_anonymous_mobile, slug, CAFE_LIGHT)
     await save_shot(shot_anonymous_mobile, "shop-cafe-mobile")
 
@@ -121,7 +115,7 @@ async def test_shot_shop_cafe_mobile(
 
 
 async def test_shot_shop_admin_home(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_shops, save_shot
 ) -> None:
     await open_shot(shot_desktop_page, f"{api_origin('shop')}/shop/", settle_ms=2500)
     await expect(
@@ -131,9 +125,9 @@ async def test_shot_shop_admin_home(
 
 
 async def test_shot_shop_admin_menu(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_shops, save_shot
 ) -> None:
-    shop_id = _shops(marketing_seeded)["cafe"]["id"]
+    shop_id = shot_shops["cafe"]["id"]
     await open_shot(
         shot_desktop_page,
         f"{api_origin('shop')}/shop/{shop_id}/menu",
@@ -143,9 +137,9 @@ async def test_shot_shop_admin_menu(
 
 
 async def test_shot_shop_admin_orders(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_shops, save_shot
 ) -> None:
-    shop_id = _shops(marketing_seeded)["cafe"]["id"]
+    shop_id = shot_shops["cafe"]["id"]
     await open_shot(
         shot_desktop_page,
         f"{api_origin('shop')}/shop/{shop_id}/orders",
@@ -155,9 +149,9 @@ async def test_shot_shop_admin_orders(
 
 
 async def test_shot_shop_admin_builder(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_shops, save_shot
 ) -> None:
-    shop_id = _shops(marketing_seeded)["cafe"]["id"]
+    shop_id = shot_shops["cafe"]["id"]
     await open_shot(
         shot_desktop_page,
         f"{api_origin('shop')}/shop/{shop_id}/builder",
@@ -170,14 +164,14 @@ async def test_shot_shop_admin_builder(
 
 
 async def test_shot_networkle_notes(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_networkle, save_shot
 ) -> None:
     await open_shot(shot_desktop_page, f"{api_origin('networkle')}/networkle/notes", settle_ms=3000)
     await save_shot(shot_desktop_page, "networkle-notes")
 
 
 async def test_shot_networkle_entities(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_networkle, save_shot
 ) -> None:
     await open_shot(
         shot_desktop_page, f"{api_origin('networkle')}/networkle/entities", settle_ms=3000
@@ -186,9 +180,9 @@ async def test_shot_networkle_entities(
 
 
 async def test_shot_networkle_graph(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_networkle, save_shot
 ) -> None:
-    root_id = str(marketing_seeded["networkle"]["graph_root_id"])
+    root_id = str(shot_networkle["graph_root_id"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('networkle')}/networkle/graph?view=mindmap&root={root_id}",
@@ -220,7 +214,7 @@ async def test_shot_networkle_graph(
 
 
 async def test_shot_networkle_tasks(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_networkle, save_shot
 ) -> None:
     await open_shot(shot_desktop_page, f"{api_origin('networkle')}/networkle/tasks", settle_ms=3000)
     await save_shot(shot_desktop_page, "networkle-tasks")
@@ -230,9 +224,9 @@ async def test_shot_networkle_tasks(
 
 
 async def test_shot_sync_chat(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_sync, save_shot
 ) -> None:
-    channel_id = str(marketing_seeded["sync"]["main_channel_id"])
+    channel_id = str(shot_sync["main_channel_id"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('sync')}/sync/c/{channel_id}",
@@ -245,9 +239,9 @@ async def test_shot_sync_chat(
 
 
 async def test_shot_worktracker_board(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_worktracker, save_shot
 ) -> None:
-    board_id = str(marketing_seeded["worktracker"]["board_id"])
+    board_id = str(shot_worktracker["board_id"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('worktracker')}/worktracker/board?board_id={board_id}",
@@ -257,7 +251,7 @@ async def test_shot_worktracker_board(
 
 
 async def test_shot_worktracker_my(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_worktracker, save_shot
 ) -> None:
     await open_shot(
         shot_desktop_page, f"{api_origin('worktracker')}/worktracker/my",
@@ -270,16 +264,16 @@ async def test_shot_worktracker_my(
 
 
 async def test_shot_wiki_home(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_wiki, save_shot
 ) -> None:
     await open_shot(shot_desktop_page, f"{api_origin('wiki')}/wiki/", settle_ms=3000)
     await save_shot(shot_desktop_page, "wiki-home")
 
 
 async def test_shot_wiki_page(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_wiki, save_shot
 ) -> None:
-    page_ids = marketing_seeded["wiki"]["page_ids"]
+    page_ids = shot_wiki["page_ids"]
     page_id = page_ids[1] if len(page_ids) > 1 else page_ids[0]
     await open_shot(
         shot_desktop_page,
@@ -296,9 +290,9 @@ async def test_shot_wiki_page(
 
 
 async def test_shot_office_documents(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_office, save_shot
 ) -> None:
-    catalog_id = str(marketing_seeded["office"]["catalog_id"])
+    catalog_id = str(shot_office["catalog_id"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('office')}/documents/?catalog_id={catalog_id}",
@@ -308,11 +302,11 @@ async def test_shot_office_documents(
 
 
 async def test_shot_office_editor(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_office, save_shot
 ) -> None:
-    file_ids = marketing_seeded["office"]["file_ids"]
+    file_ids = shot_office["file_ids"]
     if not file_ids:
-        pytest.fail("office files не загружены: сид marketing_seeded не создал файлы")
+        pytest.fail("office files не загружены: сид shot_office не создал файлы")
     await open_shot(
         shot_desktop_page,
         f"{api_origin('office')}/documents/edit/{file_ids[0]}",
@@ -325,7 +319,7 @@ async def test_shot_office_editor(
 
 
 async def test_shot_geo_overview(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, geo_directory_ready, save_shot
 ) -> None:
     await open_shot(shot_desktop_page, f"{api_origin('geo')}/geo/", settle_ms=2000)
     await wait_geo_map_ready(
@@ -335,7 +329,7 @@ async def test_shot_geo_overview(
 
 
 async def test_shot_geo_map_lab(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, geo_directory_ready, save_shot
 ) -> None:
     await open_shot(
         shot_desktop_page, f"{api_origin('geo')}/geo/map-lab", settle_ms=2000
@@ -353,7 +347,7 @@ _ROAD_B = (37.6190, 55.7510)
 
 
 async def test_shot_geo_route_lab(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, geo_directory_ready, save_shot
 ) -> None:
     await open_shot(
         shot_desktop_page, f"{api_origin('geo')}/geo/route-lab", settle_ms=2000
@@ -372,14 +366,14 @@ async def test_shot_geo_route_lab(
 
 
 async def test_shot_rag_namespaces(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_rag, save_shot
 ) -> None:
     await open_shot(shot_desktop_page, f"{api_origin('rag')}/rag/", settle_ms=3000)
     await save_shot(shot_desktop_page, "rag-namespaces")
 
 
 async def test_shot_rag_search(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_rag, save_shot
 ) -> None:
     await open_shot(
         shot_desktop_page, f"{api_origin('rag')}/rag/search", settle_ms=3000
@@ -407,9 +401,9 @@ async def test_shot_rag_search(
 
 
 async def test_shot_flows_editor(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
-    flow_id = str(marketing_seeded["flows"]["flow_id"])
+    flow_id = str(shot_flows["flow_id"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('flows')}/flows/{flow_id}/editor",
@@ -422,7 +416,7 @@ async def test_shot_flows_editor(
 
 
 async def test_shot_flows_home(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
     await open_shot(shot_desktop_page, f"{api_origin('flows')}/flows/", settle_ms=3000)
     await save_shot(shot_desktop_page, "flows-home")
@@ -432,11 +426,11 @@ async def test_shot_flows_home(
 
 
 async def test_shot_flows_memory_graph(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
     """Банк памяти ассистента продаж в NetWorkle Graph — 3D, весь кластер."""
-    ns = str(marketing_seeded["flows"]["memory_namespace"])
-    root_id = str(marketing_seeded["flows"]["memory_root_entity_id"])
+    ns = str(shot_flows["memory_namespace"])
+    root_id = str(shot_flows["memory_root_entity_id"])
     assert root_id, "memory root entity not seeded"
     await open_shot(
         shot_desktop_page,
@@ -454,10 +448,10 @@ async def test_shot_flows_memory_graph(
 
 
 async def test_shot_flows_memory_feed(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
     """Лента памяти агента: факты, наблюдения, ментальные модели — как записи NetWorkle."""
-    ns = str(marketing_seeded["flows"]["memory_namespace"])
+    ns = str(shot_flows["memory_namespace"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('networkle')}/networkle/entities",
@@ -470,14 +464,14 @@ async def test_shot_flows_memory_feed(
 
 
 async def test_shot_flows_memory_entity(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
     """Карточка наблюдения памяти: прозрачность — цитаты, вытеснение, связи."""
-    ids = marketing_seeded["flows"]["memory_entity_ids"]
+    ids = shot_flows["memory_entity_ids"]
     assert isinstance(ids, dict)
     entity_id = str(ids.get("Уточнение: у ТехноДар выделен бюджет до 1 млн ₽") or "")
     assert entity_id, "observation entity not seeded"
-    ns = str(marketing_seeded["flows"]["memory_namespace"])
+    ns = str(shot_flows["memory_namespace"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('networkle')}/networkle/entities/{entity_id}",
@@ -489,10 +483,10 @@ async def test_shot_flows_memory_entity(
 
 
 async def test_shot_flows_memory_editor(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
     """Редактор ресурса памяти в редакторе flow: recall-отладчик и мини-граф."""
-    flow_id = str(marketing_seeded["flows"]["flow_id"])
+    flow_id = str(shot_flows["flow_id"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('flows')}/flows/{flow_id}/editor",
@@ -521,10 +515,10 @@ async def test_shot_flows_memory_editor(
 
 
 async def test_shot_flows_code_editor(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
     """Редактор code-ноды: Python-код с подсветкой в панели свойств."""
-    flow_id = str(marketing_seeded["flows"]["flow_id"])
+    flow_id = str(shot_flows["flow_id"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('flows')}/flows/{flow_id}/editor",
@@ -547,10 +541,10 @@ async def test_shot_flows_code_editor(
 
 
 async def test_shot_flows_memory_recall(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
     """Редактор ресурса памяти с recall-отладчиком: выбор ресурса + проба."""
-    flow_id = str(marketing_seeded["flows"]["flow_id"])
+    flow_id = str(shot_flows["flow_id"])
     await open_shot(
         shot_desktop_page,
         f"{api_origin('flows')}/flows/{flow_id}/editor",
@@ -568,7 +562,7 @@ async def test_shot_flows_memory_recall(
 
 async def test_shot_linnex_desktop_memory(
     shot_desktop_companion,
-    marketing_seeded,
+    shot_flows,
     save_shot,
 ) -> None:
     """Кинематографичный кадр продукта: desktop companion, живой recall и мозг памяти.
@@ -771,14 +765,14 @@ async def test_shot_land_product_shop(shot_anonymous_page: Page, save_shot) -> N
 
 
 async def test_shot_stock_home(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_stock, save_shot
 ) -> None:
     await open_shot(shot_desktop_page, f"{api_origin('stock')}/stock/", settle_ms=3000)
     await save_shot(shot_desktop_page, "stock-home")
 
 
 async def test_shot_stock_products(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_stock, save_shot
 ) -> None:
     await open_shot(
         shot_desktop_page, f"{api_origin('stock')}/stock/products",
@@ -788,7 +782,7 @@ async def test_shot_stock_products(
 
 
 async def test_shot_stock_valuation(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, shot_stock, save_shot
 ) -> None:
     await open_shot(
         shot_desktop_page, f"{api_origin('stock')}/stock/valuation/journal",
@@ -800,7 +794,7 @@ async def test_shot_stock_valuation(
 
 
 async def test_shot_console_dashboard(
-    shot_desktop_page: Page, marketing_seeded, save_shot
+    shot_desktop_page: Page, _ui_e2e_company_resources, save_shot
 ) -> None:
     await open_shot(
         shot_desktop_page, f"{api_origin('frontend')}/dashboard",
@@ -810,7 +804,7 @@ async def test_shot_console_dashboard(
 
 
 async def test_shot_console_dashboard_mobile(
-    shot_mobile_page: Page, marketing_seeded, save_shot
+    shot_mobile_page: Page, _ui_e2e_company_resources, save_shot
 ) -> None:
     await open_shot(
         shot_mobile_page, f"{api_origin('frontend')}/dashboard",

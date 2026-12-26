@@ -4,7 +4,7 @@
  *
  * Источники: useResource('sync/channels'), useResource('sync/company_members'),
  *            select syncPresence (typing), syncCallUi.
- * Действия: openModal('platform.user_info', ...), openModal('sync.channel_edit'),
+ * Действия: openLinkedObject({ kind: 'user', id }), openModal('sync.channel_edit'),
  *           useOp('sync/calls_invite'), dispatch overlay_expanded.
  */
 
@@ -427,7 +427,7 @@ export class SyncChatHeader extends PlatformElement {
         if (channel === null || !channel.peer) return;
         const userId = channel.peer.user_id;
         if (typeof userId !== 'string') return;
-        this.openModal('platform.user_info', { userId });
+        this.openLinkedObject({ kind: 'user', id: userId });
     }
 
     _onHeaderAvatarError() {

@@ -9,7 +9,8 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
-from aiohttp import ClientConnectionError
+from httpx2 import TransportError
+from websockets.exceptions import InvalidHandshake
 
 from core.calendar.reminders import (
     SYNC_MEETING_FLAG_META,
@@ -111,7 +112,7 @@ async def _connect(device: IOSDevice | AndroidDevice) -> PageView:
         while True:
             try:
                 view = await device.attach(pid)
-            except (ClientConnectionError, asyncio.IncompleteReadError, ValueError, ConnectionError, TimeoutError):
+            except (TransportError, InvalidHandshake, asyncio.IncompleteReadError, ValueError, ConnectionError, TimeoutError):
                 await asyncio.sleep(.5)
                 continue
             if await view.evaluate("typeof window.Capacitor?.Plugins?.PushNotifications?.register === 'function'"):

@@ -19,7 +19,9 @@ from apps.flows.src.services.mcp_sync import (
 from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
 from apps.flows.src.tasks.task_names import TASK_INIT_COMPANY_RESOURCES
 from core.authz.company_sync import sync_company_member_roles
+from core.config import get_settings
 from core.context import clear_context, set_context
+from core.db.advisory_lock import session_advisory_lock
 from core.identity.company_membership import ensure_system_actor_membership
 from core.logging import get_logger
 from core.models.context_models import Context
@@ -139,7 +141,12 @@ async def init_company_resources(
             agent_memory_provisioner=di.agent_memory_provisioner,
         )
 
-        stats = await loader.load_all_for_company(company_id)
+        # The idle worker and an explicit initialization can publish the same
+        # registry concurrently. Read the base version inside the company lock.
+        async with session_advisory_lock(
+            get_settings().database.flows_url, "flows:company_init", company_id, wait_timeout=120,
+        ):
+            stats = await loader.load_all_for_company(company_id)
 
         seeded_variables = await seed_demo_company_variables(
             di.variables_service,

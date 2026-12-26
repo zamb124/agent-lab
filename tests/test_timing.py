@@ -442,6 +442,36 @@ async def test_postgres_wait_names_the_actual_blocker() -> None:
                         await asyncio.sleep(0.02)
 
 
+@pytest.mark.parametrize("persistent", [False, True])
+def test_snapshot_retries_only_one_read(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, persistent: bool,
+) -> None:
+    from tests.timing import plugin
+    from tests.timing.pg_snapshot import LockSnapshot
+
+    attempts: list[float] = []
+
+    def read(*, now: float, period: float) -> LockSnapshot:
+        attempts.append(now)
+        if persistent or len(attempts) == 1:
+            raise TimeoutError("snapshot deadline")
+        return LockSnapshot(taken_wall=now, rows=[], truncated=False)
+
+    monkeypatch.setattr(plugin, "monitor_snapshot", read)
+    controller = plugin._LiveController(request.config, request.session)
+    controller._shift_episode("self_slow", [_worker("gw0", "call", 8.0)], 100.0)
+    if persistent:
+        with pytest.raises(TimeoutError, match="snapshot deadline"):
+            controller._maybe_snapshot(100.0)
+    else:
+        controller._maybe_snapshot(100.0)
+        assert controller._episode is not None
+        assert controller._episode["snapshots"] == [
+            {"taken_wall": attempts[-1], "rows": [], "truncated": False},
+        ]
+    assert len(attempts) == 2 and attempts[1] > attempts[0]
+
+
 def test_monitor_failure_preserves_completed_test_evidence(tmp_path: Path) -> None:
     probe = tmp_path / "test_diagnostics.py"
     _ = probe.write_text(

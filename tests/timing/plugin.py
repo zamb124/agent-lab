@@ -296,7 +296,14 @@ class _LiveController:
     def _maybe_snapshot(self, now: float) -> None:
         if now - self._last_snapshot_wall < _SNAPSHOT_INTERVAL_SECONDS:
             return
-        snapshot = monitor_snapshot(now=now, period=_MONITOR_PERIOD_SECONDS)
+        try:
+            snapshot = monitor_snapshot(now=now, period=_MONITOR_PERIOD_SECONDS)
+        except TimeoutError:
+            # Only repeat the read-only sample. Two 10s deadlines fit into
+            # the monitor's 30s join budget. A second failure stays fatal.
+            self._write_line("timing PostgreSQL snapshot timed out, retrying once")
+            now = time.time()
+            snapshot = monitor_snapshot(now=now, period=_MONITOR_PERIOD_SECONDS)
         if snapshot is None:
             return
         if self._episode is None:
@@ -471,7 +478,7 @@ class _Runtime:
                 self.controller.tick(now=time.time())
             except Exception as exc:
                 self._store_failure(exc)
-                _write_line(self.config, f"timing monitor failed: {exc}")
+                _write_line(self.config, f"timing monitor failed: {type(exc).__name__}: {exc}")
                 return
 
     def _store_failure(self, exc: BaseException) -> None:

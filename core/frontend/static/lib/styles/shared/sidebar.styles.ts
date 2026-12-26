@@ -310,9 +310,9 @@ export const sidebarNavItemStyles = css`
         align-items: center;
         gap: var(--space-2);
         box-sizing: border-box;
-        min-height: var(--control-height-compact);
+        min-height: var(--control-height);
         margin-bottom: var(--space-1);
-        padding: var(--space-2) var(--space-3);
+        padding: var(--space-2);
         border-radius: var(--control-radius);
         cursor: pointer;
         background: transparent;
@@ -350,11 +350,11 @@ export const sidebarNavItemStyles = css`
 
     .nav-item:is(.active, [aria-current="page"]) {
         background: var(--accent-subtle);
-        border-inline-start-color: var(--accent);
         color: var(--text-primary);
         font-weight: var(--font-semibold);
     }
 
+    .nav-item:is(.active, [aria-current="page"]) > platform-icon:first-child { color: var(--accent); }
     .nav-item:is(:enabled, a[href]):active {
         ${surfacePressStyles}
     }
@@ -379,23 +379,6 @@ export const sidebarNavItemStyles = css`
         display: flex;
         align-items: center;
         justify-content: center;
-    }
-
-    .nav-item-icon {
-        width: 32px;
-        height: 32px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--radius-md);
-        flex-shrink: 0;
-    }
-
-    .nav-item-label {
-        flex: 1;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 
     .nav-item:disabled {
@@ -431,17 +414,6 @@ export const sidebarNavItemStyles = css`
         border: 1px solid var(--bg-surface);
     }
 
-    .nav-item-actions {
-        display: flex;
-        gap: var(--space-1);
-        opacity: 0;
-        transition: opacity var(--motion-duration-micro);
-    }
-
-    .nav-item:hover .nav-item-actions {
-        opacity: 1;
-    }
-
     .nav-item-expand {
         width: 20px;
         height: 20px;
@@ -455,42 +427,6 @@ export const sidebarNavItemStyles = css`
 
     .nav-item-expand.expanded {
         transform: rotate(90deg);
-    }
-
-    .nav-item-icon.gradient-emerald {
-        background: var(--accent-gradient);
-        color: var(--platform-btn-primary-text);
-        box-shadow: var(--networkle-nav-entities-shadow);
-    }
-
-    .nav-item-icon.gradient-blue {
-        background: var(--networkle-nav-entities-gradient);
-        color: var(--platform-btn-primary-text);
-        box-shadow: var(--networkle-nav-entities-shadow);
-    }
-
-    .nav-item-icon.gradient-purple {
-        background: var(--networkle-nav-graph-gradient);
-        color: var(--platform-btn-primary-text);
-        box-shadow: var(--networkle-nav-graph-shadow);
-    }
-
-    .nav-item-icon.gradient-orange {
-        background: var(--networkle-nav-notes-gradient);
-        color: var(--platform-btn-primary-text);
-        box-shadow: var(--networkle-nav-notes-shadow);
-    }
-
-    .nav-item-icon.gradient-green {
-        background: var(--networkle-nav-tasks-gradient);
-        color: var(--platform-btn-primary-text);
-        box-shadow: var(--networkle-nav-tasks-shadow);
-    }
-
-    .nav-item-icon.gradient-red {
-        background: var(--networkle-nav-calendar-gradient);
-        color: var(--platform-btn-primary-text);
-        box-shadow: var(--networkle-nav-calendar-shadow);
     }
 
 `;

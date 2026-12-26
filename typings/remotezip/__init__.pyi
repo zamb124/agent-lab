@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from zipfile import ZipFile
 
-from requests import Session
+from requests import Session  # noqa: TID251 - remotezip public type, no client instantiated
 
 class RemoteFetcher:
     def __init__(self, session: Session | None = None) -> None: ...

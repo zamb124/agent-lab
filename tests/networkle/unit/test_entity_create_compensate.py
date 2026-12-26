@@ -6,8 +6,8 @@ from collections.abc import Sequence
 
 import pytest
 
-from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.networkle.models.entity_type import EntityType
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from core.authz.errors import AuthzUnavailable
 from core.authz.models import AuthzTuple
 from core.authz.service import AuthzService
@@ -28,7 +28,7 @@ async def test_search_similar_requires_user_context(networkle_di) -> None:
         )
     )
     try:
-        with pytest.raises(ValueError, match="User context is required for NETWORKLE semantic search"):
+        with pytest.raises(ValueError, match=r"^User context is required for NetWorkle semantic search\.$"):
             _ = await networkle_di.entity_service.search_similar("alpha")
     finally:
         clear_context()

@@ -53,6 +53,7 @@ function isMemoryBank(item: Record<string, unknown>): boolean {
 const PRIMARY_NAV = [
     { route: 'notes', icon: 'list', label_key: 'sidebar.nav.notes' },
     { route: 'entities', icon: 'database', label_key: 'sidebar.nav.entities' },
+    { route: 'tasks', icon: 'checklist', label_key: 'sidebar.nav_group_tasks' },
     { route: 'graph', icon: 'share', label_key: 'sidebar.nav.graph', search: '?view=mindmap' },
 ];
 
@@ -163,24 +164,6 @@ export class NetworkleSidebar extends PlatformServiceNavigation {
             .nav-section { margin-bottom: var(--space-6); }
             .nav-title { ${navigationHeading} }
 
-            .nav-icon-wrapper {
-                width: 32px;
-                height: 32px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
-                border: 1px solid var(--networkle-stroke);
-                background: var(--networkle-surface-muted);
-                color: var(--text-secondary);
-                flex-shrink: 0;
-            }
-            .nav-item.active .nav-icon-wrapper {
-                border-color: var(--selection-stroke);
-                color: var(--selection-text);
-                background: var(--selection-bg);
-            }
-
             platform-service-sidebar[collapsed] platform-sidebar-namespace-select,
             platform-service-sidebar[collapsed] .nav-title { display: none; }
         `,
@@ -218,10 +201,6 @@ export class NetworkleSidebar extends PlatformServiceNavigation {
         this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._reloadEntityTypesForSidebar());
         bindWorkspaceSelection(this, this._namespaces, 'all');
         this._reloadEntityTypesForSidebar();
-    }
-
-    _navigate(routeKey: string, navigationOptions?: { search?: string }) {
-        this.navigate(routeKey, {}, navigationOptions);
     }
 
     _onNavTreePick(e: CustomEvent) {
@@ -274,12 +253,12 @@ export class NetworkleSidebar extends PlatformServiceNavigation {
                 <div class="nav-title">${this.t('sidebar.agent_memory_spaces')}</div>
                 <button type="button" class="nav-item"
                     @click=${() => this.openModal('networkle.namespace', createMemoryBank)}>
-                    <span class="nav-icon-wrapper"><platform-icon name="plus" size="18"></platform-icon></span>
+                    <platform-icon name="plus" size="18"></platform-icon>
                     <span class="nav-label">${this.t('sidebar.create_memory_bank')}</span>
                 </button>
                 <button type="button" class="nav-item ${this._routeKeySel.value === 'memory' ? 'active' : ''}"
-                    data-memory-library @click=${() => this._navigate('memory')}>
-                    <span class="nav-icon-wrapper"><platform-icon name="book-open" size="18"></platform-icon></span>
+                    data-memory-library @click=${() => this.navigate('memory')}>
+                    <platform-icon name="book-open" size="18"></platform-icon>
                     <span class="nav-label">${this.t('routes.memory')}</span>
                 </button>
                 <details class="memory-access" @toggle=${(event: Event) => {
@@ -313,7 +292,7 @@ export class NetworkleSidebar extends PlatformServiceNavigation {
                                 setPlatformNamespaceSelection(user.company_id, name);
                             }}
                         >
-                            <span class="nav-icon-wrapper"><platform-icon name="ai" size="18"></platform-icon></span>
+                            <platform-icon name="ai" size="18"></platform-icon>
                             <span class="nav-label">${title}</span>
                         </button>
                     `;
@@ -331,31 +310,6 @@ export class NetworkleSidebar extends PlatformServiceNavigation {
             throw new Error('NetworkleSidebar._openEditNamespace: name required');
         }
         this.openModal('networkle.namespace', { mode: 'edit', name });
-    }
-
-    _isActive(route: string) {
-        const current = this._routeKeySel.value;
-        if (route === 'settings') {
-            return typeof current === 'string' && SETTINGS_ALIASES.has(current);
-        }
-        return current === route;
-    }
-
-    _renderNavItem(item: { search?: unknown; route: string; icon: string; label_key: string }) {
-        const opts = typeof item.search === 'string' && item.search.length > 0
-            ? { search: item.search }
-            : undefined;
-        return html`
-            <button
-                class="nav-item ${this._isActive(item.route) ? 'active' : ''}"
-                @click=${() => this._navigate(item.route, opts)}
-            >
-                <span class="nav-icon-wrapper">
-                    <platform-icon name=${item.icon} size="18"></platform-icon>
-                </span>
-                <span class="nav-label">${this.t(item.label_key)}</span>
-            </button>
-        `;
     }
 
     /**
@@ -452,7 +406,7 @@ export class NetworkleSidebar extends PlatformServiceNavigation {
 
                 ${treeNodes === null ? html`
                     <div class="nav-section">
-                        ${PRIMARY_NAV.map((item) => this._renderNavItem(item))}
+                        ${this.renderRouteMenu(PRIMARY_NAV, routeKey === 'task' ? 'tasks' : routeKey)}
                     </div>
                 ` : html`
                     <div class="nav-section">
@@ -471,7 +425,7 @@ export class NetworkleSidebar extends PlatformServiceNavigation {
 
                 <div class="nav-section">
                     <div class="nav-title">${this.t('sidebar.org_section')}</div>
-                    ${ORG_NAV.map((item) => this._renderNavItem(item))}
+                    ${this.renderRouteMenu(ORG_NAV, SETTINGS_ALIASES.has(routeKey ?? '') ? 'settings' : routeKey)}
                 </div>
             `,
         );

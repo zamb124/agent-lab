@@ -17,6 +17,7 @@ import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/platform-modal-stack.js';
+import '@platform/lib/components/platform-work-item-modal.js';
 import { workItem } from '../../helpers/work-item.js';
 import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
 import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
@@ -340,7 +341,7 @@ describe('networkle entity detail — memory observation page', function () {
         const trigger = qs(shadow(badge), 'button');
         trigger.focus();
         trigger.click();
-        const modal = () => document.querySelector('networkle-linked-task-modal');
+        const modal = () => document.querySelector('platform-work-item-modal');
         await waitUntil(() => modal()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
         expect(reads()).to.equal(2);
         await sendKeys({ press: 'Escape' });
@@ -353,7 +354,7 @@ describe('networkle entity detail — memory observation page', function () {
     it('dismisses the linked inspector when the active company changes', async () => {
         const { badge } = await linkedTask();
         qs(shadow(badge), 'button').click();
-        const modal = () => document.querySelector('networkle-linked-task-modal');
+        const modal = () => document.querySelector('platform-work-item-modal');
         await waitUntil(() => modal()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
         getPlatformBus().dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'other' });
         await waitUntil(() => !modal(), 'old company inspector dismissed');

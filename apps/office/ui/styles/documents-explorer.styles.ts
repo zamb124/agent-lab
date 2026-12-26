@@ -40,6 +40,11 @@ export const documentsExplorerStyles = css`
         padding: var(--island-page-inset);
         overflow: hidden;
     }
+    .main-content > platform-empty-state,
+    .files-area > platform-empty-state[icon="folder"] {
+        flex: 1;
+        overflow: auto;
+    }
     .content-row {
         display: flex;
         flex: 1;
@@ -63,7 +68,12 @@ export const documentsExplorerStyles = css`
         min-width: 0;
     }
     @container explorer (max-width: 44rem) {
-        .content-row {
+        .main-content > platform-empty-state,
+    .files-area > platform-empty-state[icon="folder"] {
+        flex: 1;
+        overflow: auto;
+    }
+    .content-row {
             flex-direction: column;
             overflow-y: auto;
             gap: var(--space-3);

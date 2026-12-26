@@ -17,7 +17,6 @@ from scripts.testing.resources import startup_status
 from scripts.testing.terminal import Terminal
 
 if TYPE_CHECKING:
-    from scripts.testing.inventory import PytestInventory
     from tests.timing.recorder import HeartbeatFile
 
 _EVENT = TypeAdapter(dict[str, object])
@@ -25,6 +24,10 @@ _EVENT = TypeAdapter(dict[str, object])
 
 class Progress(Protocol):
     def read(self) -> str: ...
+
+
+class CollectionInventory(Protocol):
+    def missing(self, collected: list[str]) -> list[str]: ...
 
 
 def fraction(done: int, total: int) -> str:
@@ -181,7 +184,7 @@ def describe_phase(pulse: HeartbeatFile) -> str:
 @final
 class PytestProgress(PhaseLog):
     def __init__(
-        self, directory: Path, terminal: Terminal | None = None, inventory: PytestInventory | None = None,
+        self, directory: Path, terminal: Terminal | None = None, inventory: CollectionInventory | None = None,
     ) -> None:
         super().__init__()
         self.directory = directory

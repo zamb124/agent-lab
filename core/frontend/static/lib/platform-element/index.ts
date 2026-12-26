@@ -20,6 +20,7 @@
  *   this.useFacets(name)                               — FacetsController по имени фабрики
  *   this.useSlice(name)                                — SliceController по имени фабрики
  *   this.toast(i18n_key, {type?, vars?, duration?})    — toast через UI_TOAST_SHOW
+ *   this.openLinkedObject(ref)                       — показать объект владельца в текущем рабочем контексте
  *   this.openFile(fileOrId, options?)                  — глобальный OnlyOffice viewer для FileRecord
  *   this.openModal(kindOrClass, props?)                — UI_MODAL_OPEN
  *   this.closeModal(kind?)                             — UI_MODAL_CLOSE
@@ -90,6 +91,11 @@ function preventKeyboardZoom(event: KeyboardEvent): void {
 }
 
 const _ALLOWED_TOAST_TYPES = new Set(['success', 'error', 'warning', 'info']);
+
+export type LinkedObject =
+    | { kind: 'work_item'; id: string; source?: string }
+    | { kind: 'user'; id: string }
+    | { kind: 'file'; id: string; source?: string };
 
 export interface ToastOptions {
     type?: string;
@@ -367,6 +373,26 @@ export class PlatformElement extends LitElement {
             payload.replaceKinds = replaceKinds;
         }
         this.dispatch(CoreEvents.UI_MODAL_OPEN, payload);
+    }
+
+    /** Ссылка не содержит снимка данных или URL. Права и загрузку проверяет владелец объекта. */
+    openLinkedObject(ref: LinkedObject): void {
+        if (typeof ref?.id !== 'string' || !ref.id.trim()) {
+            throw new Error('PlatformElement.openLinkedObject: object id required');
+        }
+        const id = ref.id.trim();
+        switch (ref.kind) {
+            case 'work_item':
+                return this.openModal('platform.work_item', { workItemId: id, source: ref.source ?? '' });
+            case 'user':
+                return this.openModal('platform.user_info', { userId: id });
+            case 'file':
+                return this.openFile(id, ref);
+            default: {
+                const unsupported: never = ref;
+                throw new Error('PlatformElement.openLinkedObject: unsupported object', { cause: unsupported });
+            }
+        }
     }
 
     openFile(fileOrId: string | Record<string, unknown>, options?: { source?: string }): void {

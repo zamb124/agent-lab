@@ -9,6 +9,7 @@ import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import worktrackerEn from '../../../../core/i18n/translations/en/worktracker.json' with { type: 'json' };
 import {
     workItemsResource,
@@ -48,7 +49,7 @@ function seedWorktracker() {
     const previous = bus.getState().i18n.translations.en;
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, worktracker: worktrackerEn } },
+        { locale: 'en', bundle: { ...previous, platform: platformEn, worktracker: worktrackerEn } },
         { source: 'system' },
     );
     bus.dispatch(
@@ -150,6 +151,10 @@ describe('work item detail inset', function () {
         const detailInset = Math.round(shell.getBoundingClientRect().left + parseFloat(shellPad) - detailIsland.getBoundingClientRect().left);
         expect(detailInset).to.equal(headerInset);
 
+        await waitUntil(() => shell.querySelector('work-item-detail-editor')?.shadowRoot
+            ?.querySelector('worktracker-detail-content')?.shadowRoot?.querySelector('platform-markdown-editor')
+            ?.shadowRoot?.querySelector('.cm-content')?.textContent?.includes(ITEM.description),
+        'description ready', { timeout: 5000 });
         const box = stage.getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: SHOT,

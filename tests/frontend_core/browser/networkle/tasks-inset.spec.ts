@@ -7,7 +7,7 @@ import { headerTitle, inset } from '../helpers/page-header.js';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setPlatformNamespaceSelection } from '@platform/lib/utils/platform-namespace.js';
-import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -16,7 +16,7 @@ import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/networkle/ui/pages/tasks-page.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/networkle-tasks-inset.png';
 const TITLE = 'Tasks';
@@ -62,6 +62,76 @@ describe('networkle tasks inset', function () {
         await waitUntil(() => namespaces.at(-1) === undefined, 'company list');
         await page.updateComplete;
         expect(namespaces).to.deep.equal(['first', 'second', undefined]);
+    });
+
+    it('hides the previous workspace while the next list loads, including on failure', async () => {
+        await setViewport({ width: 390, height: 640 });
+        seedCompanyNamespaceSelection('c-1', 'first');
+        const original = platformWs.request;
+        const task = { ...workItem('private', 'Review contract'), state: 'open', kind: 'networkle_activity' };
+        let fail!: (reason: Error) => void;
+        const pending = new Promise<never>((_, reject) => { fail = reject; });
+        let requests = 0;
+        platformWs.request = opts => {
+            if (opts.type !== 'worktracker/work_items/list_requested') return original(opts);
+            requests++;
+            if (requests === 2) return pending;
+            const items = requests === 1 ? [task] : [];
+            return Promise.resolve({ items, total: items.length, limit: 100, offset: 0 });
+        };
+        const stage = await fixture<TestEl>(html`<platform-island style="position:fixed;inset:0;">
+            <networkle-tasks-page></networkle-tasks-page></platform-island>`);
+        const root = shadow(qs(stage, 'networkle-tasks-page'));
+        await waitUntil(() => root.querySelector('platform-work-item-row'));
+        setPlatformNamespaceSelection('c-1', 'second');
+        await waitUntil(() => requests === 2 && root.querySelector('platform-empty-state[loading]'));
+        expect(root.querySelector('platform-work-item-row')).to.equal(null);
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-tasks-waiting.png' });
+        fail(new WsTransportError('offline', 'unavailable'));
+        await waitUntil(() => root.querySelector('platform-empty-state platform-button'));
+        expect(root.querySelector('platform-work-item-row')).to.equal(null);
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-tasks-failed.png' });
+        qs(root, 'platform-empty-state platform-button').click();
+        await waitUntil(() => requests === 3 && root.querySelector('platform-empty-state[icon="checklist"]'));
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-tasks-empty.png' });
+        expect(root.querySelector('platform-work-item-row')).to.equal(null);
+    });
+
+    it('opens the selected task at tablet width, preserves it on resize and returns focus', async () => {
+        await setViewport({ width: 820, height: 840 });
+        seedCompanyNamespaceSelection('c-1', 'deliveries');
+        const task = { ...workItem('linked-1', 'Review the supply agreement'), state: 'in_progress',
+            kind: 'networkle_activity', priority: 'normal', links: [{ link_kind: 'networkle_entity', entity_id: 'contract' }] };
+        const original = platformWs.request;
+        platformWs.request = opts => opts.type === 'worktracker/work_items/list_requested'
+            ? Promise.resolve({ items: [task], total: 1, limit: 100, offset: 0 }) : original(opts);
+        getPlatformBus().dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
+        const page = await fixture<TestEl>(html`
+            <networkle-tasks-page style="width:640px;height:780px;background:var(--island-bg);margin:auto"></networkle-tasks-page>
+        `);
+        const root = shadow(page);
+        await waitUntil(() => root.querySelector('platform-work-item-row')?.shadowRoot?.querySelector('button'));
+        const row = qs(root, 'platform-work-item-row');
+        const trigger = qs(shadow(row), '.row-action');
+        trigger.click();
+        await waitUntil(() => root.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block'));
+        const panel = qs(root, '.panel');
+        const detail = shadow(qs(panel, 'platform-work-item-detail'));
+        await waitUntil(() => detail.querySelector('platform-markdown-editor')?.shadowRoot?.querySelector('.cm-content'),
+            'editor ready', { timeout: 5000 });
+        expect(panel.offsetWidth).to.equal(640);
+        expect(root.activeElement).to.equal(panel);
+        expect(qs(root, '.main').offsetWidth).to.equal(0);
+        expect(detail.textContent).to.include(page.t('work_item.link.networkle_entity', null, 'platform'));
+        expect(qs(detail, 'a.relation').getAttribute('href')).to.match(/\/networkle\/entities\/contract$/);
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-task-tablet.png' });
+        await setViewport({ width: 1280, height: 840 });
+        page.style.width = '1160px';
+        expect(qs(root, '.main').offsetWidth).to.be.greaterThan(400);
+        expect(qs(root, '.panel')).to.equal(panel);
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-task-wide.png' });
+        qs(detail, '.head button:last-child').click();
+        await waitUntil(() => !root.querySelector('.panel') && shadow(row).activeElement === trigger);
     });
 
     it('по прямой ссылке открывает задачу через Worktracker без запроса списка', async () => {

@@ -13,11 +13,8 @@ export const worktrackerDetailContentStyles = css`
     .wt-detail-main.layout-page {
         gap: var(--space-2);
     }
-    .wt-state-header {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-    }
+    .wt-detail-main.layout-panel { gap: var(--space-4); }
+    .layout-panel .wt-title-block { padding-bottom: 0; }
     .wt-title-block {
         display: flex;
         flex-direction: column;
@@ -42,18 +39,6 @@ export const worktrackerDetailContentStyles = css`
         color: var(--text-secondary);
         background: var(--glass-tint-medium);
     }
-    .layout-page .wt-desc-editor {
-        --editor-min-height: 160px;
-    }
-    .layout-panel .wt-desc-editor {
-        --editor-min-height: 120px;
-    }
-    .wt-desc-editor {
-        width: 100%;
-        min-width: 0;
-        color: var(--text-secondary);
-        margin-top: var(--space-1);
-    }
     .wt-resolution {
         padding: var(--space-3);
         border-radius: var(--radius-md);
@@ -61,7 +46,7 @@ export const worktrackerDetailContentStyles = css`
         border: var(--worktracker-divider);
     }
     .wt-resolution-label,
-    .wt-section-label {
+    .section-label {
         font-size: var(--text-sm);
         font-weight: var(--font-semibold);
         color: var(--text-secondary);

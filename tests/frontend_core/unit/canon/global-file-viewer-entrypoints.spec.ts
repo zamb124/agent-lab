@@ -15,7 +15,6 @@ const ENTRYPOINT_FILES = [
     NETWORKLE_FILES,
     'apps/flows/ui/components/nodes/flows-base-node-editor.ts',
     'core/frontend/static/lib/components/platform-calendar.ts',
-    'core/frontend/static/lib/components/platform-rich-editor.ts',
 ];
 
 const FILE_ICON_SURFACE_FILES = [
@@ -42,6 +41,13 @@ describe('global file viewer entrypoints', () => {
             const src = readRepoFile(relPath);
             expect(src, `${relPath} must use the shared global file viewer entrypoint`).toContain('openFile(');
         }
+    });
+
+    it.each([
+        'core/frontend/static/lib/components/platform-rich-editor.ts',
+        'apps/flows/ui/components/resources/flows-data-table-resource-editor.ts',
+    ])('%s opens file IDs with the shared object resolver', file => {
+        expect(readRepoFile(file)).toContain("this.openLinkedObject({ kind: 'file', id: fileId");
     });
 
     it.each(NETWORKLE_CARDS)('%s delegates attachments to the Networkle renderer', relPath => {

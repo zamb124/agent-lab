@@ -1,9 +1,19 @@
 """Проверка навигации на телефоне с сенсорным вводом."""
 
+from collections.abc import AsyncIterator
+
 import pytest
+import pytest_asyncio
 from playwright.async_api import Page, expect
 
 from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT
+from tests.ui.e2e.flows_e2e_helpers import (
+    flows_api_create_flow,
+    flows_api_delete_flow,
+    flows_dismiss_pwa_install_banner,
+    flows_doc_flow_id,
+    flows_graph_payload,
+)
 from tests.ui.e2e.office_e2e_helpers import (
     office_api_create_catalog,
     office_e2e_open_with_namespace,
@@ -127,22 +137,41 @@ async def test_mobile_geo_tabs(ui_mobile_page: Page) -> None:
     await capture_screen(page, OUT / "geo" / "profile_mobile.png")
 
 
-async def test_mobile_flow_palette(ui_mobile_page: Page) -> None:
+@pytest_asyncio.fixture
+async def palette_editor_url(flows_shell: AppUI, auth_token_system: str, unique_id: str) -> AsyncIterator[str]:
+    """Create an editable graph in this worker's company, independent of demo permissions."""
+    flow_id = flows_doc_flow_id("palette", unique_id)
+    graph = flows_graph_payload(flow_id, name="Мобильная палитра")
+    try:
+        _ = await flows_api_create_flow(flows_shell.origin, auth_token_system, graph)
+        yield f"{flows_shell.origin}/flows/{flow_id}/editor"
+    finally:
+        await flows_api_delete_flow(flows_shell.origin, auth_token_system, flow_id)
+
+
+async def test_mobile_flow_palette(ui_mobile_page: Page, palette_editor_url: str) -> None:
     page = ui_mobile_page
-    await page.goto(f"{CO}:9001/flows/example_react/editor", wait_until="domcontentloaded")
-    button = page.locator("flow-editor-page [data-action=toggle-palette]")
+    await page.goto(palette_editor_url, wait_until="domcontentloaded")
+    await flows_dismiss_pwa_install_banner(page)
+    canvas = page.locator("flows-flow-canvas")
+    await canvas.locator("g.node[data-node-id]").first.wait_for(state="attached", timeout=20_000)
+    toggle = page.locator("flow-editor-page [data-action=toggle-palette]")
+    button = toggle.get_by_role("button")
     palette = page.locator("#node-palette")
     await expect(button).to_be_visible()
+    await expect(toggle).to_have_attribute("aria-expanded", "false")
     await expect(palette).to_be_hidden()
     await button.tap()
+    await expect(toggle).to_have_attribute("aria-expanded", "true")
     await expect(palette).to_be_visible()
     await capture_screen(page, OUT / "flows" / "palette_mobile.png")
     # Editor exposes Lara in the header menu, never over the palette.
     await expect(page.locator("flow-ui-drawer .launcher")).to_be_hidden()
-    await expect(button).to_be_in_viewport(ratio=1)
+    await expect(toggle).to_be_in_viewport(ratio=1)
     await button.tap()
+    await expect(toggle).to_have_attribute("aria-expanded", "false")
     await expect(palette).to_be_hidden()
-    await expect(page.locator("flows-flow-canvas")).to_be_visible()
+    await expect(canvas).to_be_visible()
 
 
 async def test_mobile_suggestions_workspace(ui_mobile_page: Page) -> None:

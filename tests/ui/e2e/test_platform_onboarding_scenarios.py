@@ -57,14 +57,11 @@ async def test_platform_main_dashboard_user_menu_scenario(
     await page.goto(f"{company_origin}/dashboard", wait_until="domcontentloaded")
     await expect(page.locator("frontend-app")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-page")).to_be_visible(timeout=30000)
-    await expect(page.locator("dashboard-service-card[svc-id='flows']")).to_be_visible(
-        timeout=30000
-    )
-    await expect(page.locator("dashboard-service-card[svc-id='networkle']")).to_be_visible(timeout=30000)
-    await expect(page.locator("dashboard-service-card[svc-id='documents']")).to_be_visible(timeout=30000)
-    await expect(page.locator("dashboard-service-card[svc-id='sync']")).to_be_visible(timeout=30000)
-    await expect(page.locator("dashboard-service-card[svc-id='inference']")).to_have_count(0)
-    await expect(page.locator("dashboard-service-card[svc-id='grafana']")).to_have_count(0)
+    catalog = page.locator("dashboard-page platform-services-launcher")
+    for service in ("flows", "networkle", "documents", "sync"):
+        await expect(catalog.locator(f"a.tile[data-service-id='{service}']")).to_be_visible(timeout=30_000)
+    for service in ("inference", "grafana"):
+        await expect(catalog.locator(f"[data-service-id='{service}']")).to_have_count(0)
     await scenario.step(
         "Dashboard показывает основные сервисы компании. Системные сервисы здесь не показываются обычной компании.",
         page,

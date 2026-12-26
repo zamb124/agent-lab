@@ -19,6 +19,9 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 RESOURCE_DIR = "LINNEX_TEST_RESOURCE_DIR"
+REDUCED_DISPATCH = "reduced-dispatch"
+SERIAL_DISPATCH = "serial-dispatch"
+DEFER_MODELS = "defer-models"
 _SOCKET = "ui.sock"
 _BROWSER_STOP_SECONDS = 15
 _EMPTY: frozenset[Never] = frozenset()
@@ -27,6 +30,10 @@ FlowSeedStage = Literal[
     "flows-hitl", "flows-variables", "flows-skills",
 ]
 type BrowserProfile = Literal["chromium", "webkit", "chromium-no-media"]
+
+
+def reduced_workers(workers: int) -> int:
+    return min(workers, max(2, workers // 2))
 
 
 class Startup(BaseModel):

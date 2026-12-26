@@ -427,7 +427,7 @@ export class PlatformRichEditor extends PlatformElement {
                     if (typeof fileId !== 'string' || fileId.length === 0) {
                         throw new Error('platform-rich-editor: onOpenFile fileId required');
                     }
-                    this.openFile(fileId, { source: 'wiki_editor' });
+                    this.openLinkedObject({ kind: 'file', id: fileId, source: 'wiki_editor' });
                 },
         });
     }

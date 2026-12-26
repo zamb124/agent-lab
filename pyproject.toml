@@ -63,8 +63,19 @@ line-length = 100
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "W"]
+select = ["E", "F", "I", "W", "TID251"]
 ignore = ["E501"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"httpx".msg = "Use httpx2."
+"requests".msg = "Use httpx2."
+"urllib3".msg = "Use httpx2."
+"urllib.request".msg = "Use httpx2."
+"http.client".msg = "Use httpx2."
+"aiohttp.ClientSession".msg = "Use httpx2 for HTTP and websockets for WebSocket connections."
+"aiohttp.request".msg = "Use httpx2."
+"aiohttp.client".msg = "Use httpx2."
+"websocket".msg = "Use websockets."
 
 [tool.basedpyright]
 exclude = [

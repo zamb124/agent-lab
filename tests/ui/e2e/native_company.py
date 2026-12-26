@@ -14,7 +14,6 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from aiohttp import ClientSession
 from httpx2 import AsyncClient
 
 from apps.flows.src.tasks.scheduled_tasks import (
@@ -145,15 +144,15 @@ async def launch_load(frontend: AppUI, traffic: CompanyTraffic) -> AsyncGenerato
     stopped = asyncio.Event()
     origin = f"http://127.0.0.1:{native_frontend_port(frontend)}"
 
-    async def measure(client: ClientSession, path: str) -> int:
+    async def measure(client: AsyncClient, path: str) -> int:
         start = time.monotonic()
-        async with client.get(path, allow_redirects=False) as response:
-            assert response.status == 200 and response.content_type == "application/json"
-            assert await response.read()
+        response = await client.get(path)
+        assert response.status_code == 200 and response.headers["content-type"].partition(";")[0].strip().lower() == "application/json"
+        assert response.content
         return round(1000 * (time.monotonic() - start))
 
     async def sample() -> None:
-        async with ClientSession(origin, headers={"Host": "lvh.me"}) as client:
+        async with AsyncClient(base_url=origin, trust_env=False, timeout=300, headers={"Host": "lvh.me"}) as client:
             deadline = time.monotonic()
             while not stopped.is_set():
                 lag = round(1000 * (time.monotonic() - deadline))
@@ -196,20 +195,20 @@ class ModelCatalog:
         return available
 
 
-async def model_choices(client: ClientSession) -> ModelCatalog:
+async def model_choices(client: AsyncClient) -> ModelCatalog:
     """Independent reference from the editor APIs, outside the measured WebView launch."""
     async def values(kind: str, **params: str) -> list[tuple[str, bool]]:
         url = f"/flows/api/v1/registry/{kind}/values"
-        async with client.get(url, params={"capability": "llm_chat", **params}, allow_redirects=False) as response:
-            assert response.status == 200
-            items = require_json_array(parse_json_object(await response.read())["items"])
-            result: list[tuple[str, bool]] = []
-            for item in items:
-                entry = {"value": item} if isinstance(item, str) else require_json_object(item)
-                value = entry["value"]
-                assert isinstance(value, str) and value
-                result.append((value, not entry.get("unavailable_reason")))
-            return result
+        response = await client.get(url, params={"capability": "llm_chat", **params})
+        assert response.status_code == 200
+        items = require_json_array(parse_json_object(response.content)["items"])
+        result: list[tuple[str, bool]] = []
+        for item in items:
+            entry = {"value": item} if isinstance(item, str) else require_json_object(item)
+            value = entry["value"]
+            assert isinstance(value, str) and value
+            result.append((value, not entry.get("unavailable_reason")))
+        return result
 
     async def models(entry: tuple[str, bool]) -> list[tuple[list[str], bool]]:
         provider, enabled = entry
@@ -277,39 +276,39 @@ async def select_first_model(device: Device, view: PageView, catalog: ModelCatal
     })()""") == catalog.first_available
 
 
-async def check_access(traffic: CompanyTraffic, origin: str, first: JsonObject, file_id: str, owner: ClientSession) -> ModelCatalog:
+async def check_access(traffic: CompanyTraffic, origin: str, first: JsonObject, file_id: str, owner: AsyncClient) -> ModelCatalog:
     flow_id = str(first["flowId"])
     path = "/flows/api/v1/" + flow_id
     history = {"jsonrpc": "2.0", "method": "ListTasks", "id": "isolation",
                "params": {"contextId": first["contextId"], "includeArtifacts": True}}
-    async with owner.post(path, json=history, allow_redirects=False) as response:
-        assert response.status == 200
-        result = require_json_object(parse_json_object(await response.read())["result"])
-        (item,) = require_json_array(result["tasks"])
-        task = require_json_object(item)
-        assert task["contextId"] == first["contextId"]
-        messages = [require_json_object(message) for message in require_json_array(task["history"])]
-        (sent,) = [message for message in messages if message["role"] == "ROLE_USER"]
-        (command,) = [r for r in traffic.commands if r["method"] == "SendStreamingMessage"]
-        message = require_json_object(require_json_object(command["params"])["message"])
-        assert sent["messageId"] == message["messageId"] and task["id"] == message["taskId"]
-        assert file_id in json.dumps(sent)
+    response = await owner.post(path, json=history)
+    assert response.status_code == 200
+    result = require_json_object(parse_json_object(response.content)["result"])
+    (item,) = require_json_array(result["tasks"])
+    task = require_json_object(item)
+    assert task["contextId"] == first["contextId"]
+    messages = [require_json_object(message) for message in require_json_array(task["history"])]
+    (sent,) = [message for message in messages if message["role"] == "ROLE_USER"]
+    (command,) = [r for r in traffic.commands if r["method"] == "SendStreamingMessage"]
+    message = require_json_object(require_json_object(command["params"])["message"])
+    assert sent["messageId"] == message["messageId"] and task["id"] == message["taskId"]
+    assert file_id in json.dumps(sent)
     assert traffic.second_token
     async with native_flows_client(origin, traffic.second_token) as client:
-        async with client.get("/flows/api/auth/me", allow_redirects=False) as response:
-            assert response.status == 200
-            user = parse_json_object(await response.read())
-            assert (user["user_id"], user["company_id"]) == (first["userId"], SECONDARY)
+        response = await client.get("/flows/api/auth/me")
+        assert response.status_code == 200
+        user = parse_json_object(response.content)
+        assert (user["user_id"], user["company_id"]) == (first["userId"], SECONDARY)
         for resource in ("download/" + file_id, file_id, file_id + "/preview"):
-            async with client.get("/flows/api/v1/files/" + resource, allow_redirects=False) as response:
-                assert response.status == 403, (resource, response.status)
-        async with client.post(path, json=history, allow_redirects=False) as response:
-            if response.status == 200:
-                error = parse_json_object(await response.read())
-                assert "result" not in error
-                assert error["error"] == {"code": -32000, "message": "Flow not found: " + flow_id}
-            else:
-                assert response.status in (403, 404), response.status
+            response = await client.get("/flows/api/v1/files/" + resource)
+            assert response.status_code == 403, (resource, response.status_code)
+        response = await client.post(path, json=history)
+        if response.status_code == 200:
+            error = parse_json_object(response.content)
+            assert "result" not in error
+            assert error["error"] == {"code": -32000, "message": "Flow not found: " + flow_id}
+        else:
+            assert response.status_code in (403, 404), response.status_code
         return await model_choices(client)
 
 
@@ -701,7 +700,7 @@ async def launch_with_delay(device: Device, traffic: CompanyTraffic, out: Path) 
 
 
 async def exercise(
-    device: Device, traffic: CompanyTraffic, origin: str, flow_id: str, token: str, document: Path, out: Path, owner: ClientSession,
+    device: Device, traffic: CompanyTraffic, origin: str, flow_id: str, token: str, document: Path, out: Path, owner: AsyncClient,
 ) -> str:
     pid, view = await open_session(device, flow_id, token, entry=SHELL_ORIGIN)
     try:

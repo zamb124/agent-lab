@@ -88,7 +88,7 @@ alwaysApply: false
 - Доска, строка и инспектор используют одну проекцию задачи и её ожидания. Цель переноса → `worktracker.mdc` § Инварианты. Корреляция → `ui_factories.mdc` § Намерение и исход. `[без гейта]`
 
 - Задача вне `apps/worktracker/ui/**` — только core `<platform-work-item-badge|preview|row|board|detail>` → `worktracker.mdc`; `.item` без HTTP — форма `WorkItem`, иначе ленивая загрузка `worktracker/work_item_get`.
-- Из редактируемой карточки NetWorkle открывай задачу через `renderLinkedTask`. Инспектор `platform-work-item-detail[layout="embed"]` проверяет доступ при открытии. Совмещать можно только одновременные запросы одной задачи в рамках шины, пользователя и компании. При возврате проверь фокус и сохранность черновика. `[без гейта]`
+- Связанный объект по ID открывай через `this.openLinkedObject({ kind, id })` в любом сервисе. Типы — `work_item`, `file`, `user`. Для ссылки на задачу в строке используй `renderWorkItemLink(source, id)`. Для перехода на страницу владельца используй `serviceObjectUrl` из `utils/linked-objects.ts`. Собственный маршрут в панели принимает `.navigateRelated`. Остальные ссылки работают без обработчика. Инспектор `platform-work-item-detail[layout="embed"]` проверяет доступ при открытии. Совмещать можно только одновременные запросы одной задачи в рамках шины, пользователя и компании. При возврате проверь фокус и сохранность черновика. `[без гейта]`
 - Ссылка на задачу — `buildWorkItemUrl` (`core/frontend/static/lib/utils/work-item-deeplink.ts`) → `/worktracker/tasks/{work_item_id}`. Цвет статуса — только по `WorkItem.state` (`--work-item-state-*`); приоритет — вторичный `--work-item-priority-*`, в meta только для `high` и `urgent`. `[без гейта]`
 
 ### Sidebar, breadcrumbs, namespace
@@ -178,7 +178,8 @@ alwaysApply: false
 
 ### Иконки
 
-- Один тег `<platform-icon>`: UI-канон — `name` → `UI_ICON_MAP` (`core/frontend/static/lib/utils/file-icons.ts`) → `core/frontend/static/assets/icons/<file>.svg` (Material Symbols, один `path`, без `fill`); файловый канон — атрибут `file-icon` → `resolveFileIconBasename`/`FILE_ICON_ALIASES` → `core/frontend/static/assets/icons/files_icons/`.
+- Один тег `<platform-icon>`: UI-канон — `name` → `UI_ICON_MAP` (`core/frontend/static/lib/utils/file-icons.ts`) → `core/frontend/static/assets/icons/<file>.svg` (монохромная сетка 24 × 24, один `path`, без `fill`); файловый канон — атрибут `file-icon` → `resolveFileIconBasename`/`FILE_ICON_ALIASES` → `core/frontend/static/assets/icons/files_icons/`.
+- Стрелки действия и шевроны раскрытия имеют разные имена и силуэты. Одинаковое действие во всех сервисах использует одно имя. Проверяй пиктограммы в обеих темах при 18 и 30 px. `[без гейта]`
 - Загруженная пользователем иконка из Files — `<platform-icon .imageUrl=${url}>` без `name` и `file-icon`. Размер задаёт `size`.
 - Бренд-лого — отдельный vendored SVG с атрибутом `colored`; hex — только внутри SVG-ассета; загрузка лого с внешнего сайта в runtime запрещена. Имя без ассета — ошибка теста, не пустое место.
 

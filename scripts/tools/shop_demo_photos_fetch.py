@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import argparse
 import sys
-import urllib.request
 from pathlib import Path
+
+import httpx2
 
 ASSETS = (
     Path(__file__).resolve().parent.parent.parent / "apps" / "shop" / "seed" / "assets"
@@ -143,9 +144,8 @@ _UA = {"User-Agent": "agent-lab-seed-fetch/1.0"}
 
 
 def _fetch(url: str) -> bytes:
-    request = urllib.request.Request(url, headers=_UA)
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-        return response.read()
+    response = httpx2.get(url, headers=_UA, timeout=30, follow_redirects=True)
+    return response.raise_for_status().content
 
 
 def main() -> int:

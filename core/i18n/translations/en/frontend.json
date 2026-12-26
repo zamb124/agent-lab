@@ -673,7 +673,6 @@
     "currency_rub": "RUB",
     "welcome_subtitle": "Manage {platformName} services from one place",
     "welcome_company_badge": "Active company: {{name}}",
-    "services_subtitle": "Open any product on the platform — status, metrics and one-click access",
     "stat_latency_ms": "{{ms}} ms",
     "stat_loading": "—",
     "quick_invite_title": "Team & invites",
@@ -685,8 +684,7 @@
     "quick_topup_title": "Top up balance",
     "quick_topup_desc": "Add funds to the company balance",
     "quick_settings_title": "Settings",
-    "quick_settings_desc": "Company profile, security, integrations",
-    "service_info": "About the product"
+    "quick_settings_desc": "Company profile, security, integrations"
   },
   "select_company": {
     "retry": "Try again",

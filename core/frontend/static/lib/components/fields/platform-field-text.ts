@@ -30,6 +30,18 @@ export class PlatformFieldText extends PlatformElement {
             :host {
                 display: block;
                 min-width: 0;
+                width: 100%;
+            }
+            :host([heading]) textarea.field-pill-textarea {
+                field-sizing: content;
+                display: block;
+                font-size: var(--field-pill-input-size);
+                line-height: 1.2;
+                font-weight: var(--font-bold);
+                letter-spacing: -0.025em;
+                overflow-wrap: anywhere;
+                min-height: 1.2em;
+                resize: none;
             }
         `,
     ];
@@ -65,6 +77,7 @@ export class PlatformFieldText extends PlatformElement {
 
         return html`
             <textarea
+                rows=${this.hasAttribute('heading') ? 1 : 2}
                 class="field-pill-textarea"
                 .value=${live(this.value === null || this.value === undefined ? '' : this.value)}
                 placeholder=${this.placeholder}

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2
 import pytest
 
 from deploy.scripts import agent_stores as stores
@@ -150,7 +150,7 @@ def test_store_release(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_registry_proof(frontend_client: httpx.AsyncClient) -> None:
+async def test_registry_proof(frontend_client: httpx2.AsyncClient) -> None:
     from core.platform_brand import resolve_brand
 
     path = "/.well-known/mcp-registry-auth"

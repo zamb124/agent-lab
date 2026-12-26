@@ -44,25 +44,6 @@ export function queueUnclaimed(item: WorkItemLike) {
     return typeof claimed !== 'string' || claimed.length === 0;
 }
 
-export function assigneeUserId(item: WorkItemLike): string {
-    const assignment = item && item.assignment;
-    if (!assignment || typeof assignment !== 'object') {
-        return '';
-    }
-    if (assignment.assignee_kind === 'users') {
-        if (!Array.isArray(assignment.user_ids) || assignment.user_ids.length === 0) {
-            return '';
-        }
-        const userId = assignment.user_ids[0];
-        return typeof userId === 'string' ? userId : '';
-    }
-    if (assignment.assignee_kind === 'queue') {
-        const claimed = assignment.claimed_by_user_id;
-        return typeof claimed === 'string' ? claimed : '';
-    }
-    return '';
-}
-
 function readWorkItemField(value: unknown): WorkItemLike | null | undefined {
     if (value == null || typeof value !== 'object') return undefined;
     if (!isPlainRecord(value)) return null;

@@ -108,15 +108,18 @@
         },
         "title": "План"
     },
+    "service_launcher": {
+        "about": "О продукте {{name}}"
+    },
     "apps": {
         "networkle": {
             "description": "NetWorkle и граф знаний: контакты, связи и контекст сделок в одной сети, чтобы ничего не терялось между командами",
-            "menu_description": "NetWorkle и граф связей по сделкам",
+            "menu_description": "Контакты, сделки и связи между ними",
             "name": "NetWorkle"
         },
         "documents": {
             "description": "Совместное редактирование Office-файлов: список привязок, редактор в iframe, изоляция по namespace, секреты только на BFF",
-            "menu_description": "Совместное редактирование Office",
+            "menu_description": "Совместная работа с файлами Office",
             "name": "Документы"
         },
         "flows": {
@@ -156,22 +159,22 @@
         },
         "stock": {
             "description": "Складской учёт: леджер движений между локациями, резервы, инвентаризация и append-only журнал стоимости",
-            "menu_description": "Складской учёт: остатки, переводы, оценка",
+            "menu_description": "Остатки, перемещения и стоимость запасов",
             "name": "Склад"
         },
         "sync": {
-            "description": "Командный хаб для разработки: чат, Git и звонки рядом с reпозиториями — быстрее согласовывать и внедрять",
+            "description": "Командный хаб для разработки: чат, Git и звонки рядом с репозиториями — быстрее согласовывать и внедрять",
             "menu_description": "Чат, Git и звонки для команд",
             "name": "Sync"
         },
         "wiki": {
             "description": "База знаний с деревом страниц внутри пространства: пишите документацию, связывайте её с сущностями NetWorkle и документами, находите смыслом, а не точным словом",
-            "menu_description": "База знаний компании: страницы, связи, поиск",
+            "menu_description": "Страницы, связи и поиск по базе знаний",
             "name": "Вики"
         },
         "worktracker": {
             "description": "Единый центр задач: inbox, канбан, очереди операторов, NetWorkle- и агентские задачи",
-            "menu_description": "Inbox, доски, очереди, HITL",
+            "menu_description": "Личные задачи, доски и очереди операторов",
             "name": "Задачи"
         }
     },
@@ -1041,31 +1044,31 @@
         "object_placeholder": "JSON объект"
     },
     "rag_retrieval_panel": {
-        "freshness_half_life_days": "Freshness half-life (дни)",
-        "freshness_weight": "Freshness weight (0–1)",
+        "freshness_half_life_days": "Период полураспада, дней",
+        "freshness_weight": "Вес новых документов (0–1)",
         "hint_freshness_half_life_days": "За сколько дней «вес свежести» уменьшается вдвое. Меньше — сильнее предпочитаем недавние документы.",
         "hint_freshness_weight": "Насколько поднимать свежие документы в выдаче. 0 — не учитывать свежесть.",
-        "hint_per_channel_top_k": "Сколько кандидатов брать из каждого канала до слияния и rerank.",
-        "hint_rerank": "Переранжировать кандидатов отдельной моделью после первичного поиска. Обычно точнее, чуть дороже.",
-        "hint_rerank_max_candidates": "Сколько кандидатов отдать в rerank. Больше — точнее и дороже.",
-        "hint_retrieval_mode": "Какие поисковые каналы смешивать: смысл (semantic), слова (lexical) или оба (hybrid).",
+        "hint_per_channel_top_k": "Сколько результатов брать из каждого источника перед объединением списков.",
+        "hint_rerank": "Дополнительная модель оценивает найденные фрагменты и меняет их порядок.",
+        "hint_rerank_max_candidates": "Сколько фрагментов дополнительно оценить. Увеличение лимита повышает стоимость обработки.",
+        "hint_retrieval_mode": "Можно искать по смыслу, по совпадениям слов или совместить оба способа.",
         "hint_rrf_k": "Сглаживание при слиянии рангов каналов (Reciprocal Rank Fusion). Больше — мягче смешивание.",
-        "inherit_effective": "Platform defaults ({value})",
-        "per_channel_top_k": "Top-K на канал",
-        "placeholder_platform_default": "пусто = platform default",
-        "platform_defaults": "Использовать platform defaults",
-        "rerank": "Rerank",
+        "inherit_effective": "По умолчанию ({value})",
+        "per_channel_top_k": "Результатов на канал",
+        "placeholder_platform_default": "По умолчанию",
+        "platform_defaults": "Использовать настройки платформы",
+        "rerank": "Уточнение порядка результатов",
         "rerank_disabled": "Выключен",
         "rerank_enabled": "Включён",
-        "rerank_inherit": "Platform defaults",
-        "rerank_max_candidates": "Rerank max candidates",
-        "retrieval_mode": "Режим каналов",
-        "retrieval_mode_hybrid": "Hybrid (semantic + lexical)",
-        "retrieval_mode_lexical": "Только lexical",
-        "retrieval_mode_platform": "Platform defaults",
-        "retrieval_mode_semantic": "Только semantic",
+        "rerank_inherit": "По умолчанию",
+        "rerank_max_candidates": "Лимит фрагментов для уточнения",
+        "retrieval_mode": "Способ поиска",
+        "retrieval_mode_hybrid": "По смыслу и словам",
+        "retrieval_mode_lexical": "По словам",
+        "retrieval_mode_platform": "По умолчанию",
+        "retrieval_mode_semantic": "По смыслу",
         "rrf_k": "RRF k",
-        "title": "Параметры retrieval"
+        "title": "Параметры поиска"
     },
     "resizable_split": {
         "handle_aria": "Изменить ширину панели"
@@ -1330,7 +1333,7 @@
     },
     "variables_panel": {
         "add": "Добавить переменную",
-        "company_variables_hint": "Локальные переменные задачи или flow. Секреты компании и scoped overrides — в Console.",
+        "company_variables_hint": "Здесь хранятся переменные задачи или сценария. Секреты компании и значения для отдельных областей задайте в консоли.",
         "company_variables_link": "Переменные компании",
         "empty": "Нет переменных",
         "key_placeholder": "Имя",
@@ -1344,6 +1347,10 @@
         "stop": "Остановить диктовку"
     },
     "work_item": {
+        "origin": "Worktracker",
+        "loading": "Загружаем задачи…",
+        "load_failed": "Не удалось загрузить задачи",
+        "retry": "Повторить",
         "assign_error": "Не удалось назначить исполнителя",
         "assign_success": "Исполнитель назначен",
         "assignee_label": "Исполнитель",
@@ -1354,7 +1361,17 @@
         "set_due": "Указать срок",
         "due_label": "Срок",
         "empty_description": "Добавить описание…",
-        "open_entity": "Открыть в графе",
+        "relations": "Связи",
+        "link": {
+            "networkle_entity": "Запись в NetWorkle",
+            "stock_transfer": "Перемещение в Stock",
+            "stock_location": "Место хранения в Stock",
+            "sync_channel": "Канал в Sync",
+            "flow_session": "Сеанс в Flows",
+            "file": "Связанный файл",
+            "work_item": "Связанная задача",
+            "user": "Профиль пользователя"
+        },
         "open_full": "Открыть полностью",
         "open_in_tasks": "Открыть в задачах",
         "priority_label": "Приоритет",

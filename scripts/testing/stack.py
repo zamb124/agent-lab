@@ -31,13 +31,11 @@ from collections.abc import Callable, Generator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, as_completed, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from http.client import HTTPResponse
 from pathlib import Path
-from typing import TypedDict, cast, get_args
-from urllib.error import HTTPError, URLError
+from typing import TypedDict, get_args
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
 
+import httpx2
 import psutil
 import redis
 import redis.exceptions as redis_exceptions
@@ -85,7 +83,7 @@ from tests.fixtures.test_database_env import (
     load_openfga_test_env_overlay,
 )
 
-# Пробы readiness этого процесса (urlopen к 127.0.0.1) не должны идти через
+# Пробы readiness этого процесса (запросы к 127.0.0.1) не должны идти через
 # внешний HTTP(S)_PROXY шелла — иначе прокси отвечает ошибкой и живой сервис
 # считается неготовым. Дочерние процессы получают NO_PROXY из TEST_DATABASE_ENV.
 ensure_local_no_proxy()
@@ -459,13 +457,17 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
 
 
 def build_taskiq_worker_services(pytest_workers: int | None = None) -> tuple[TaskiqWorkerService, ...]:
+    # Each TaskIQ process already runs async handlers concurrently. Reserve
+    # multiple processes for nested flows and NetWorkle even on small runs.
+    small = not stress_profile_enabled() and stack_scale_factor(pytest_workers) <= 0.5
+    support = 1 if small else scale_stack_workers(2, pytest_workers)
     concurrency = {
         "flows_worker": _test_flows_worker_concurrency(pytest_workers),
-        "search": scale_stack_workers(2, pytest_workers),
-        "sync": scale_stack_workers(2, pytest_workers),
+        "search": support,
+        "sync": support,
         "networkle": scale_stack_workers(8, pytest_workers),
-        "networkle_summary": scale_stack_workers(2, pytest_workers),
-        "idle": 2,
+        "networkle_summary": support,
+        "idle": 1 if small else 2,
     }
     environments = {
         "search": {
@@ -485,6 +487,10 @@ def build_taskiq_worker_services(pytest_workers: int | None = None) -> tuple[Tas
         },
         "geo": {"OSM_EXTRACT_URLS": json.dumps([f"file://{_MICRO_OSM_FIXTURE}"])},
     }
+    if not stress_profile_enabled():
+        # A Redis batch is reserved before TaskIQ applies its per-task
+        # semaphore. Avoid a private backlog behind a busy consumer.
+        environments["flows_worker"] = {"TASKS__STREAM_READ_COUNT": "1"}
     unknown = (concurrency.keys() | environments.keys()) - WORKERS.keys()
     if unknown:
         raise ValueError(f"Unknown TaskIQ queues in test configuration: {sorted(unknown)}")
@@ -602,6 +608,12 @@ def _http_command(service: GranianService, sandbox: Path | None) -> list[str]:
 
 
 def _taskiq_command(service: TaskiqWorkerService) -> list[str]:
+    # Keep waiting sessions in the broker. Default TaskIQ capacity (100 per
+    # process) lets a single cohort retain all its graphs and exhaust VM
+    # deadlines before execution starts. Leave room for nested flow calls.
+    limits = ()
+    if service.stream_name == "flows_worker" and not stress_profile_enabled():
+        limits = ("--max-async-tasks", "4")
     return [
         sys.executable,
         "-m",
@@ -612,6 +624,7 @@ def _taskiq_command(service: TaskiqWorkerService) -> list[str]:
         "1",
         "-w",
         str(service.workers),
+        *limits,
     ]
 
 
@@ -629,32 +642,23 @@ def _tail_file(path: Path, lines: int = 40) -> str:
 
 def http_ready(url: str) -> bool:
     try:
-        with cast(HTTPResponse, urlopen(url, timeout=1.0)) as response:
-            return 200 <= response.status < 300
-    except (HTTPError, URLError, TimeoutError, OSError):
+        with httpx2.stream("GET", url, timeout=1.0, trust_env=False, follow_redirects=True) as response:
+            return response.is_success
+    except (httpx2.HTTPError, TimeoutError, OSError):
         return False
 
 
-def _http_json(url: str | Request, *, timeout_seconds: float) -> JsonValue:
-    with cast(HTTPResponse, urlopen(url, timeout=timeout_seconds)) as response:
-        if not 200 <= response.status < 300:
-            target = url.full_url if isinstance(url, Request) else url
-            raise HTTPError(target, response.status, response.reason, response.headers, None)
-        return parse_json_value(response.read(), field_name="response")
+def _http_json(url: str, *, timeout_seconds: float) -> JsonValue:
+    response = httpx2.get(url, timeout=timeout_seconds, trust_env=False, follow_redirects=True)
+    return parse_json_value(response.raise_for_status().content, field_name="response")
 
 
 def _http_post_json(url: str, payload: JsonObject, *, timeout_seconds: float) -> JsonValue:
-    request = Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "X-Request-Id": "test-stack-probe",
-            "X-Trace-Id": "test-stack-probe-trace",
-        },
-        method="POST",
+    response = httpx2.post(
+        url, json=payload, timeout=timeout_seconds, trust_env=False,
+        headers={"X-Request-Id": "test-stack-probe", "X-Trace-Id": "test-stack-probe-trace"},
     )
-    return _http_json(request, timeout_seconds=timeout_seconds)
+    return parse_json_value(response.raise_for_status().content, field_name="response")
 
 
 def _probe_sandbox_capabilities_manifest() -> str | None:
@@ -666,7 +670,7 @@ def _probe_sandbox_capabilities_manifest() -> str | None:
         )
         if "version" not in payload:
             return f"sandbox capabilities manifest probe: unexpected payload {payload!r}"
-    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+    except (httpx2.HTTPError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         return f"sandbox capabilities manifest probe failed: {exc}"
     return None
 
@@ -729,7 +733,7 @@ def _probe_sandbox_python_execute() -> str | None:
         )
         if payload.get("status") != "completed":
             return f"sandbox python execute probe failed: {payload!r}"
-    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+    except (httpx2.HTTPError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         return f"sandbox python execute probe failed: {exc}"
     return None
 
@@ -1218,21 +1222,36 @@ def ensure_taskiq_scheduler() -> int:
 MIN_LISTEN_BACKLOG = 1024
 
 
-def _require_listen_backlog() -> None:
-    """macOS режет listen-очередь до kern.ipc.somaxconn: granian (--backlog 1024) и проброс портов Docker
-    теряют SYN под параллельным pytest, и тесты падают на connect к 127.0.0.1."""
+def listen_backlog() -> int | None:
     if sys.platform != "darwin":
-        return
-    if resolve_pytest_workers() == 1 and os.environ.get("XDIST_WORKERS", "").strip() in ("", "auto", "1"):
-        return
+        return None
     raw = subprocess.run(
         ["sysctl", "-n", "kern.ipc.somaxconn"],
-        capture_output=True,
-        text=True,
-        check=True,
+        capture_output=True, text=True, check=True, timeout=5,
     ).stdout.strip()
-    somaxconn = int(raw)
-    if somaxconn < MIN_LISTEN_BACKLOG:
+    return int(raw)
+
+
+def needs_serial_stack(somaxconn: int | None) -> bool:
+    # Darwin resets the backlog on reboot. An automatic run can still use
+    # the supported single-worker profile. Never downgrade an explicit load.
+    return (
+        somaxconn is not None and somaxconn < MIN_LISTEN_BACKLOG
+        and not stress_profile_enabled()
+        and all(os.environ.get(key, "").strip() in ("", "auto") for key in ("WORKERS", "XDIST_WORKERS"))
+    )
+
+
+def _require_listen_backlog() -> None:
+    """Granian and Docker's port forwarding drop connections when the listen queue fills."""
+    if resolve_pytest_workers() == 1 and os.environ.get("XDIST_WORKERS", "").strip() in ("", "auto", "1"):
+        return
+    somaxconn = listen_backlog()
+    if needs_serial_stack(somaxconn):
+        print(f"test_stack: kern.ipc.somaxconn={somaxconn}, выбран WORKERS=1", flush=True)
+        os.environ["WORKERS"] = "1"
+        return
+    if somaxconn is not None and somaxconn < MIN_LISTEN_BACKLOG:
         raise SystemExit(
             f"test_stack: kern.ipc.somaxconn={somaxconn} < {MIN_LISTEN_BACKLOG}. "
             + "Для последовательных тестов запустите `make test-up WORKERS=1` и pytest с -n1. "

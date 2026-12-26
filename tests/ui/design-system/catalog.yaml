@@ -749,6 +749,12 @@ components:
   status: backlog
   tier: T0
   deadline: 2026-Q3
+- component: platform-work-item-modal
+  contracts:
+  - tests/frontend_core/browser/components/platform-work-item-modal.spec.ts
+  doc_slug: platform-work-item-modal
+  status: production
+  tier: T0
 - component: platform-work-item-picker
   contracts:
   - tests/ui/design-system/components/platform-work-item-picker/contract.spec.ts

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ import time
 from pathlib import Path
 
 import httpx2
+from pydantic import BaseModel
 
 REPO = "Unstructured-IO/unstructured"
 BRANCH = "main"
@@ -31,7 +33,19 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CORPUS_DIR = REPO_ROOT / "tests" / "core" / "files" / "example-docs"
 
 
-def _upstream_blobs() -> dict[str, str]:
+class TreeEntry(BaseModel):
+    path: str
+    type: str
+    mode: str
+    sha: str
+
+
+class GitTree(BaseModel):
+    truncated: bool
+    tree: list[TreeEntry]
+
+
+def _git_tree() -> list[TreeEntry]:
     """Read the public branch without checking out files or running Git LFS."""
     with tempfile.TemporaryDirectory(prefix="example-docs-") as directory:
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
@@ -47,16 +61,45 @@ def _upstream_blobs() -> dict[str, str]:
         )
     if not tree.endswith(b"\0"):
         raise ValueError("Empty or incomplete example-docs tree")
-    blobs: dict[str, str] = {}
+    entries: list[TreeEntry] = []
     for record in tree.removesuffix(b"\0").split(b"\0"):
         meta, name = record.decode().split("\t", 1)
         mode, kind, oid = meta.split()
+        entries.append(TreeEntry(path=EXAMPLE_DOCS_PREFIX + name, type=kind, mode=mode, sha=oid))
+    return entries
+
+
+def example_blobs(entries: list[TreeEntry]) -> dict[str, str]:
+    blobs: dict[str, str] = {}
+    for entry in entries:
+        if not entry.path.startswith(EXAMPLE_DOCS_PREFIX) or entry.type == "tree":
+            continue
+        name = entry.path.removeprefix(EXAMPLE_DOCS_PREFIX)
         path = Path(name)
-        if (mode not in {"100644", "100755"} or kind != "blob" or not name or name in blobs
+        if (entry.mode not in {"100644", "100755"} or entry.type != "blob" or not path.parts or name in blobs
+                or not re.fullmatch(r"[a-f0-9]{40}", entry.sha) or "\0" in name
                 or path.is_absolute() or ".." in path.parts or path.as_posix() != name):
             raise ValueError(f"Invalid example-docs entry: {name}")
-        blobs[name] = oid
+        blobs[name] = entry.sha
+    if not blobs:
+        raise ValueError("Empty example-docs tree")
     return blobs
+
+
+def _upstream_blobs() -> dict[str, str]:
+    # One metadata request instead of cloning on every run. Git is the live
+    # fallback for a network failure, API rate limit or a truncated listing.
+    url = f"https://api.github.com/repos/{REPO}/git/trees/{BRANCH}?recursive=1"
+    try:
+        response = httpx2.get(url, timeout=10.0, trust_env=False)
+        _ = response.raise_for_status()
+    except httpx2.HTTPError as error:
+        print(f"GitHub tree request failed ({type(error).__name__}), using git", file=sys.stderr)
+    else:
+        tree = GitTree.model_validate_json(response.content, strict=True)
+        if not tree.truncated:
+            return example_blobs(tree.tree)
+    return example_blobs(_git_tree())
 
 
 def matching_sizes(directory: Path, blobs: dict[str, str]) -> dict[str, int]:

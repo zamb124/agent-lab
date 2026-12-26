@@ -31,6 +31,7 @@ from core.realtime.submit import (
 )
 from core.test_scope import LOG_TEST_SCOPE
 from core.types import JsonObject, parse_json_array, require_json_object
+from core.utils.time import format_instant
 from tests.fixtures.networkle_a2a import networkle_skill_endpoint, resume_networkle_skill
 
 pytestmark = pytest.mark.no_networkle_http
@@ -212,7 +213,7 @@ async def _stored_note_source_version(entity_id: str) -> dict[str, str | int | N
     note = await NetworkleEntity.get(entity_id)
     if note is None:
         raise RuntimeError(f"summary note {entity_id} was not stored")
-    return {"notes_count": 1, "max_updated_at": note.updated_at.isoformat()}
+    return {"notes_count": 1, "max_updated_at": format_instant(note.updated_at)}
 
 
 def _period_partials(raw: JsonObject) -> list[JsonObject]:

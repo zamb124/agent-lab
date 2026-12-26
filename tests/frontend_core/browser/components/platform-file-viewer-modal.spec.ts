@@ -86,7 +86,9 @@ class PlatformFileViewerOpenFixture extends PlatformElement {
     }
 
     override render() {
-        return html`<button type="button" @click=${() => (this as TestEl).openFile((this as TestEl).file, { source: 'spec' })}>Open</button>`;
+        return html`<button type="button" @click=${() => typeof (this as TestEl).file === 'string'
+            ? (this as TestEl).openLinkedObject({ kind: 'file', id: (this as TestEl).file, source: 'spec' })
+            : (this as TestEl).openFile((this as TestEl).file, { source: 'spec' })}>Open</button>`;
     }
 }
 
@@ -495,6 +497,13 @@ describe('platform-file-viewer-modal global viewer', () => {
         } finally {
             window.fetch = previous;
         }
+    });
+
+    it('routes a linked file ID through the global viewer', async () => {
+        await mountStack();
+        await clickOpenButton('contract-docx');
+        const [modal] = await waitForViewerCount(1);
+        await waitForOnlyOfficeIframe(modal);
     });
 
     it('opens through openFile, fetches editor config from FileRecord endpoint, renders invisible shell and syncs on close', async () => {

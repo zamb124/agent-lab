@@ -4,6 +4,8 @@
 
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { renderAssigneeInitials } from '@platform/lib/components/work-item-notes.js';
+import { workItemStateStyles } from '@platform/lib/styles/shared/work-item-state.styles.js';
 import { worktrackerInspectorStyles } from '../styles/worktracker-inspector.styles.js';
 import './worktracker-inspector-row.js';
 import '@platform/lib/components/platform-user-chip.js';
@@ -15,6 +17,7 @@ export class WorktrackerAssigneePicker extends PlatformElement {
     static override styles = [
         PlatformElement.styles,
         worktrackerInspectorStyles,
+        workItemStateStyles,
         css`
             :host {
                 display: block;
@@ -66,6 +69,7 @@ export class WorktrackerAssigneePicker extends PlatformElement {
             control = html`
                 <platform-field
                     type="enum"
+                    aria-label=${rowLabel}
                     mode="edit"
                     pill-density="dense"
                     pill-embed
@@ -73,7 +77,7 @@ export class WorktrackerAssigneePicker extends PlatformElement {
                     .value=${assigneeId}
                     .config=${{ values: options }}
                     @change=${(e: CustomEvent<{ value?: unknown }>) => this._onChange(e)}
-                ></platform-field>
+                >${renderAssigneeInitials(options, assigneeId)}</platform-field>
             `;
         } else if (assigneeId.length > 0) {
             control = html`

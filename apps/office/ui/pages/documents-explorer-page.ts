@@ -52,6 +52,8 @@ import '@platform/lib/components/platform-file-row.js';
 import '@platform/lib/components/platform-file-card.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
+import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/layout/page-header.js';
 import '../components/office-integration-banner.js';
 import '../components/office-file-toolbar.js';
 import '../components/office-file-details-panel.js';
@@ -1217,18 +1219,15 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         `;
     }
 
-    private _renderEmptyNamespaceRoot() {
+    private _renderEmptyCatalogs(atRoot: boolean) {
         return html`
-            <div class="dropzone-panel" role="status" aria-label=${this.t('explorer.rootAria')}>
-                <div class="dropzone-icon"><platform-icon name="folder" size="64"></platform-icon></div>
-                <div class="dropzone-title">${this.t('explorer.rootEmptyTitle')}</div>
-                <div class="dropzone-hint">${this.t('explorer.rootEmptyHint')}</div>
-                <div class="dropzone-actions">
-                    <button class="btn btn-primary" type="button" @click=${() => this.openModal('office.catalog_create')}>
-                        ${this.t('catalogs.create')}
-                    </button>
-                </div>
-            </div>
+            <platform-empty-state icon="folder"
+                .title=${atRoot ? this.t('explorer.rootEmptyTitle') : this.t('list.noCatalogsStateTitle')}
+                .hint=${atRoot ? this.t('explorer.rootEmptyHint') : this.t('list.noCatalogsStateHint')}
+            >
+                <platform-button variant="primary" icon="plus" aria-label=${this.t('catalogs.create')}
+                    @click=${() => this.openModal('office.catalog_create')}></platform-button>
+            </platform-empty-state>
         `;
     }
 
@@ -1258,21 +1257,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const status = this._integration.lastResult;
         const integrationConfigured = isPlainRecord(status) ? status.configured === true : status == null;
         return !integrationConfigured || this._documents.state.explorerView !== 'catalog' || !this._activeCatalogId();
-    }
-
-    private _renderEmptyNoCatalogs() {
-        return html`
-            <div class="dropzone-panel">
-                <div class="dropzone-icon"><platform-icon name="folder" size="64"></platform-icon></div>
-                <div class="dropzone-title">${this.t('list.noCatalogsStateTitle')}</div>
-                <div class="dropzone-hint">${this.t('list.noCatalogsStateHint')}</div>
-                <div class="dropzone-actions">
-                    <button class="btn btn-primary" type="button" @click=${() => this.openModal('office.catalog_create')}>
-                        ${this.t('catalogs.create')}
-                    </button>
-                </div>
-            </div>
-        `;
     }
 
     private async _searchInSelection() {
@@ -1369,7 +1353,8 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                  @drop=${this._onDrop}>
                 ${noCatalogs ? html`
                     <div class="main-pane">
-                        <div class="main-content">${this._renderEmptyNoCatalogs()}</div>
+                        <div class="main-toolbar"><page-header .title=${this._pageTitle()}></page-header></div>
+                        <div class="main-content">${this._renderEmptyCatalogs(false)}</div>
                     </div>
                 ` : html`
                     <div class="main-pane">
@@ -1421,7 +1406,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                         ></office-catalog-semantic-search-results>
                                     ` : html`
                                         ${docsLoading ? html`<platform-empty-state loading></platform-empty-state>` : ''}
-                                        ${showEmpty ? (atRoot ? this._renderEmptyNamespaceRoot() : this._renderEmptyNoDocuments()) : ''}
+                                        ${showEmpty ? (atRoot ? this._renderEmptyCatalogs(true) : this._renderEmptyNoDocuments()) : ''}
                                         ${!docsLoading && (docs.length > 0 || childCatalogs.length > 0)
                                             ? (state.viewMode === 'grid'
                                                 ? this._renderGrid(docs, checked)

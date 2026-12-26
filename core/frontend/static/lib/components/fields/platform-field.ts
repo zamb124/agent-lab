@@ -116,7 +116,10 @@ export class PlatformField extends PlatformElement {
             }
 
             :host([heading]) {
-                --field-pill-input-size: var(--text-2xl);
+                width: 100%;
+                --field-pill-textarea-min-height: 1.2em;
+                --field-pill-textarea-resize: none;
+                --field-pill-input-size: var(--title-size, var(--text-2xl));
                 --field-pill-compact-input-size: var(--text-xl);
                 --field-pill-input-weight: var(--font-semibold);
                 --field-pill-compact-input-weight: var(--font-semibold);
@@ -267,6 +270,7 @@ export class PlatformField extends PlatformElement {
 
             case 'text':
                 return html`<platform-field-text
+                    ?heading=${this.hasAttribute('heading')}
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
                     .ariaLabel=${name}

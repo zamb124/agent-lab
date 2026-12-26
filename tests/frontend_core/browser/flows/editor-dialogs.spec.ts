@@ -1,11 +1,14 @@
 import { flowsVoiceProvidersCatalogLoadOp } from '@platform/lib/events/resources/voice-providers-catalog.resource.js';
 import '../../../../apps/flows/ui/components/editor/flows-flow-property-panel.js';
 import '@platform/lib/components/platform-modal-stack.js';
+import '@platform/lib/components/platform-work-item-modal.js';
+import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
+import { workItem } from '../../helpers/work-item.js';
 import type { PlatformModal } from '@platform/lib/components/glass-modal.js';
 // Загрузка графа CodeMirror не входит в таймер проверки ответа LSP после смены языка.
 import '@platform/lib/codemirror/codemirror-lazy.js';
 import { mockApiFetch } from '../helpers/fake-fetch.js';
-import { sendKeys, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
 import '../../../../apps/flows/ui/modals/flows-tool-create-modal.js';
 import { ensureTokensLoaded, shadow, qs, qsa } from '../helpers/dom.js';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
@@ -86,7 +89,7 @@ describe('Editing steps and inspecting results', () => {
         const bus = bootstrapTestBus({ factories: [
             flowsVoiceProvidersCatalogLoadOp, editorResource, sessionStateOp, codeValidateOp, codeDocumentationOp, codeDebugOp, codeLspSessionOp,
             agentSkillsResource, agentSkillsEnsureSeedOp, toolsResource, flowsResource,
-            flowUpdateOp, durableHistoryOp, durableBranchesOp, durableStateAtOp,
+            ...worktrackerWorkItemFactories, flowUpdateOp, durableHistoryOp, durableBranchesOp, durableStateAtOp,
             durableForkOp, durableRewindOp, durableRetryFromFailureOp, durableManualPatchOp,
             integrationsListOp, integrationsRemoveOp, googleWorkspaceAuthorizeOp, googleWorkspaceCompanyGetOp,
             googleWorkspaceCompanyPutOp, googleWorkspaceCompanyDeleteOp,
@@ -196,6 +199,41 @@ describe('Editing steps and inspecting results', () => {
         await waitUntil(() => calls.includes('flows/integrations/credentials_list_requested')
             && calls.includes('flows/integrations/workspace_company_get_requested')
             && !!dialog.shadowRoot?.querySelector('.int-search'), 'account search');
+    });
+
+    it('opens the handoff task over history and preserves the selected event', async () => {
+        await ensureTokensLoaded();
+        await setViewport({ width: 1280, height: 800 });
+        const existing = platformWs.request;
+        const task = { ...workItem('review', 'Check the shipping dates'), state: 'open', priority: 'normal', kind: 'generic' };
+        const event = { execution_branch_id: 'main', next_state_hash: 'test', created_at: '2026-03-01T10:00:00Z' };
+        platformWs.request = async opts => {
+            if (opts.type === 'flows/durable/history_requested') return { events: [
+                { ...event, event_id: 'first', sequence: 1, event_type: 'HandoffRequested', payload: { work_item_id: 'review' } },
+                { ...event, event_id: 'last', sequence: 2, event_type: 'NodeCompleted', payload: {} },
+            ] };
+            if (opts.type === 'worktracker/work_items/item_requested') return task;
+            return existing(opts);
+        };
+        getPlatformBus().dispatch('team/members/loaded', { items: [{ user_id: 'me', name: 'Alex' }] });
+        const dialog = await openDialog('durable_history', { sessionId: 'order' });
+        const history = shadow(dialog);
+        await waitUntil(() => history.querySelector('platform-work-item-badge')?.shadowRoot?.querySelector('button:enabled'));
+        const badge = qs(history, 'platform-work-item-badge');
+        const trigger = qs(shadow(badge), 'button');
+        const before = location.href;
+        trigger.focus();
+        await sendKeys({ press: 'Space' });
+        const taskDialog = () => document.querySelector('platform-work-item-modal');
+        await waitUntil(() => taskDialog()?.shadowRoot?.querySelector('platform-work-item-detail')
+            ?.shadowRoot?.querySelector('.title-block platform-field'), 'linked task');
+        await executeServerCommand('review-screenshot', { path: '/tmp/flows-history-task.png' });
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => !taskDialog() && shadow(badge).activeElement === trigger);
+        expect(location.href).to.equal(before);
+        expect(qs(history, '.event-row--selected .event-seq').textContent).to.equal('#2');
+        expect(dialog.isConnected).to.equal(true);
+        await executeServerCommand('review-screenshot', { path: '/tmp/flows-history-return.png' });
     });
 
     it('does not propose recovery actions for an empty execution history', async () => {

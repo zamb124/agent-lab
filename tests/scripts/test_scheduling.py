@@ -586,3 +586,91 @@ def test_unrelated(index):
     _ = run_pytest_probe(probe, "tests.scheduling", workers=3)
     owner = probe.with_suffix(".owner").read_text()
     assert {probe.with_suffix(f".runtime-{i}").read_text() for i in range(4)} == {owner}
+
+
+@pytest.mark.parametrize("recover", [True, False])
+@pytest.mark.parametrize("serial", [False, True])
+def test_pressure_limits_dispatch_and_drains_every_item(tmp_path: Path, recover: bool, serial: bool) -> None:
+    from scripts.testing.resources import REDUCED_DISPATCH, SERIAL_DISPATCH
+
+    marker = tmp_path / REDUCED_DISPATCH
+    if not recover:
+        marker.touch()
+        if serial:
+            (tmp_path / SERIAL_DISPATCH).touch()
+    probe = tmp_path / "test_pressure.py"
+    _ = probe.write_text(f"""from pathlib import Path
+import pytest
+import time
+
+root = Path(__file__).parent
+marker = root / {REDUCED_DISPATCH!r}
+serial = root / {SERIAL_DISPATCH!r}
+
+@pytest.mark.parametrize("case", range(104))
+def test_item(case, worker_id):
+    if case == 8 and {recover!r}:
+        marker.touch()
+        if {serial!r}:
+            serial.touch()
+    if 24 <= case < 48:
+        assert marker.exists()
+        (root / ("limited-" + worker_id)).touch()
+    if case == 52 and {recover and serial!r}:
+        serial.unlink()
+    if 60 <= case < 76:
+        (root / ("partial-" + worker_id)).touch()
+    if case == 80 and {recover!r}:
+        marker.unlink()
+    time.sleep(0.01)
+    if case > 88:
+        (root / ("worker-" + worker_id)).touch()
+""")
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=4)
+    target = 1 if serial else 2
+    assert len(list(tmp_path.glob("limited-*"))) == target
+    assert len(list(tmp_path.glob("partial-*"))) == (2 if recover else target)
+    assert len(list(tmp_path.glob("worker-*"))) == (4 if recover else target)
+
+
+def test_warning_keeps_model_warmup_behind_saturated_guests() -> None:
+    guests = GuestPool(1, 2, 3)
+    resources = bytes([1] * 2402 + [0, 4, 4])
+    peers = [[0], [1]]
+    pending = list(range(2, len(resources)))
+    limits = (0, 2, 1, 1, 1)
+    assert dispatch(pending, [], peers, resources, limits, guests=guests, defer_until_tail=4) == [2402]
+    assert not dispatch(pending, [], peers, resources, limits, guests=guests, defer_until_tail=4)
+    assert dispatch(pending.copy(), [], peers, resources, limits, guests=guests) == [2403, 2404]
+    # The last ordinary job and the first model can share the same worker's
+    # lookahead. Otherwise a single remaining worker could wait forever.
+    assert dispatch([2402, 2403], [], [], resources, limits, defer_until_tail=4) == [2402, 2403]
+
+
+def test_pool_load_excludes_taskiq_and_model_setup(tmp_path: Path) -> None:
+    probe = tmp_path / "test_pool_load.py"
+    _ = probe.write_text("""from pathlib import Path
+import pytest
+
+root = Path(__file__).parent
+
+@pytest.mark.sandbox_vm(exclusive=True)
+@pytest.mark.parametrize("index", range(2))
+def test_ladder(index):
+    (root / f"ladder-{index}").touch()
+
+@pytest.mark.real_taskiq
+@pytest.mark.parametrize("index", range(6))
+def test_flow_queue(index):
+    assert len(list(root.glob("ladder-*"))) == 2
+
+@pytest.fixture(scope="session")
+def live_speech_ready():
+    assert len(list(root.glob("ladder-*"))) == 2
+    return True
+
+@pytest.mark.parametrize("index", range(4))
+def test_voice(live_speech_ready, index):
+    assert live_speech_ready
+""")
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=4)

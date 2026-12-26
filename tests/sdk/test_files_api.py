@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 from platform_sdk.context_store import PlatformContext
 from platform_sdk.errors import PlatformCliError
@@ -32,7 +32,7 @@ async def test_upload_in_parts(
     parts = []
     aborted = []
 
-    async def observe(response: httpx.Response) -> None:
+    async def observe(response: httpx2.Response) -> None:
         nonlocal endpoint
         route = response.request.url.path
         if route == root + "/uploads" and response.status_code == 200:
@@ -55,7 +55,7 @@ async def test_upload_in_parts(
             aborted.append(route)
 
     context = PlatformContext("test", base, auth_token_system, "system")
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         base_url=base, trust_env=False, event_hooks={"response": [observe]}
     ) as http:
         client = PlatformClient(context, timeout=45, http=http)

@@ -106,9 +106,10 @@ uv run pytest tests/ui/shots/test_marketing_shots.py -q          # весь suit
 uv run pytest tests/ui/shots/test_marketing_shots.py -k networkle -q   # подмножество
 ```
 
-- **Сиды:** `seed_content.py` — session-фикстура `marketing_seeded`; идемпотентна
-  (dedupe по именам/namespace, повторные прогоны не копят дубли). Ошибки сидов
-  fail-fast — зелёный тест = сид реально записался.
+- Сценарий запрашивает данные нужного сервиса через сессионную фикстуру
+  из `shots/conftest.py`, например `shot_office` или `shot_shops`. Каждый воркер
+  готовит набор один раз в своей компании. У подготовки отдельный контекст
+  запросов. Ошибка одного набора не блокирует кадры других сервисов.
 - **Кадры:** `out/<name>.png` (gitignored). Каждый кадр обязателен к **ручному
   визуальному просмотру** — зелёный тест не означает красивый маркетинговый кадр.
 - **Конвейер в лендинг:** `uv run python -m scripts.tools.land_optimize`

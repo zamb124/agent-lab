@@ -197,6 +197,7 @@ check-file-formats:
 
 sync-example-docs:
 	@uv run python -m scripts.generate.example_docs
+	@uv run python -m scripts.generate.corpus_manifest
 
 check-voice-canon: check-voice-resolver check-speakable-parity check-tts-pipeline
 

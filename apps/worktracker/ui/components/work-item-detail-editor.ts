@@ -16,7 +16,6 @@ import {
     WORK_ITEM_STATES,
     WORK_ITEM_PRIORITIES,
     assigneeIsQueue,
-    assigneeUserId,
     queueUnclaimed,
     workItemFromEventPayload,
     workItemAllowsSilentComplete,
@@ -157,6 +156,13 @@ export class WorkItemDetailEditor extends PlatformElement {
                 width: 100%;
                 box-sizing: border-box;
                 padding: var(--worktracker-surface-padding);
+            }
+            :host([layout="panel"]) .wt-inspector-sticky { position: static; }
+            :host([layout="panel"]) .wt-inspector-card {
+                background: transparent;
+                border: none;
+                padding: var(--space-2) 0;
+                box-shadow: none;
             }
             .move-error {
                 margin: var(--space-2) 0 0;
@@ -555,19 +561,6 @@ export class WorkItemDetailEditor extends PlatformElement {
         return typeof item.state === 'string' ? item.state : 'open';
     }
 
-    private _stateLabel(item: WorkItemRecord) {
-        if (typeof item.board_id === 'string' && item.board_id.length > 0 && typeof item.board_column_id === 'string') {
-            const board = this._boards.byId[item.board_id];
-            if (board && Array.isArray(board.columns)) {
-                const column = board.columns.find((col) => isPlainRecord(col) && col.board_column_id === item.board_column_id);
-                if (column && typeof column.label === 'string') {
-                    return column.label;
-                }
-            }
-        }
-        return typeof item.state === 'string' ? this.t('state.' + item.state) : '';
-    }
-
     private _teamMemberOptions() {
         const members = this._teamSel.value;
         if (!Array.isArray(members)) {
@@ -644,10 +637,11 @@ export class WorkItemDetailEditor extends PlatformElement {
         const showClaim = queueUnclaimed(item);
         const moveFailure = this._moveFailureMessage(item.work_item_id);
         return html`
-            <div class="wt-inspector-sticky">
+            <div class="wt-inspector-sticky" slot=${this.layout === 'panel' ? 'properties' : nothing}>
                 <div class="wt-card wt-inspector-card">
                     <worktracker-detail-inspector
                     .item=${item}
+                    ?inline=${this.layout === 'panel'}
                     due-date-draft=${this._dueDateDraft}
                     .labelsDraft=${this._labelsDraft}
                     .variablesDraft=${this._variablesDraft}
@@ -658,7 +652,7 @@ export class WorkItemDetailEditor extends PlatformElement {
                     queue-label=${this._queueLabel(item)}
                     board-label=${this._boardLabel(item)}
                     locale=${this._localeSel.value}
-                    ?show-title=${showTitle}
+                    .showTitle=${showTitle}
                     ?show-lifecycle-actions=${!isTerminal}
                     .showComplete=${!this._isHandoff(item)}
                     ?show-claim=${showClaim}
@@ -704,18 +698,17 @@ export class WorkItemDetailEditor extends PlatformElement {
         `;
     }
 
-    private _renderContent(item: WorkItemRecord | null, loading: boolean, state: string) {
+    private _renderContent(item: WorkItemRecord | null, loading: boolean) {
         return html`
             <worktracker-detail-content
                 layout=${this.layout}
                 work-item-id=${this.workItemId}
-                state=${state}
-                state-label=${item ? this._stateLabel(item) : ''}
                 title-draft=${this._titleDraft}
                 description-draft=${this._descriptionDraft}
                 resolution-text=${item ? this._resolutionText(item) : ''}
                 .resolutionFiles=${item ? this._resolutionFiles(item) : []}
                 .attachments=${this._attachmentsDraft}
+                .links=${item?.links}
                 .descriptionVariables=${this._variablesDraft}
                 ?loading=${loading}
                 @wt-title-change=${(e: CustomEvent<{ value?: unknown }>) => {
@@ -731,7 +724,9 @@ export class WorkItemDetailEditor extends PlatformElement {
                     this._attachmentsDraft = files;
                     this._saveAttachments(files);
                 }}
-            ></worktracker-detail-content>
+            >
+                ${item && this.layout === 'panel' ? this._renderInspector(item, false) : nothing}
+            </worktracker-detail-content>
         `;
     }
 
@@ -833,7 +828,6 @@ export class WorkItemDetailEditor extends PlatformElement {
             return this._renderInspector(item, false);
         }
 
-        const state = item && typeof item.state === 'string' ? item.state : 'open';
 
         const isHandoff = this._isHandoff(item);
 
@@ -842,7 +836,7 @@ export class WorkItemDetailEditor extends PlatformElement {
                 <div class="wt-page-main">
                     <div class="wt-card wt-detail-card">
                         <div class="wt-card-section wt-detail-card-inner">
-                            ${this._renderContent(item, loading, state)}
+                            ${this._renderContent(item, loading)}
                             ${isHandoff ? html`
                                 <hr class="wt-card-divider wt-card-divider-inset" />
                                 ${this._renderHitlChat(item)}
@@ -858,11 +852,10 @@ export class WorkItemDetailEditor extends PlatformElement {
 
         return html`
             <div class="wt-panel-stack">
-                ${this._renderContent(item, loading, state)}
+                ${this._renderContent(item, loading)}
                 ${isHandoff ? this._renderHitlChat(item) : nothing}
                 ${this._renderActivity()}
             </div>
-            ${item ? this._renderInspector(item, true) : nothing}
         `;
     }
 }

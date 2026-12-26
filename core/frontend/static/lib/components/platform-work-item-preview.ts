@@ -1,5 +1,6 @@
-import { html, css, nothing, unsafeCSS } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import { workItemStateStyles } from '../styles/shared/work-item-state.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 import './platform-spinner.js';
@@ -13,31 +14,13 @@ import type { SelectController } from '../events/select-controller.js';
 
 const PREVIEW_WIDTH = 360;
 
-const WORK_ITEM_PREVIEW_CSS = `
+const WORK_ITEM_PREVIEW_CSS = css`
         .platform-work-item-preview-portal {
             display: flex;
             flex-direction: column;
             gap: var(--space-2);
-            border-left: 3px solid var(--border-subtle);
+            border-left: 3px solid var(--_state-color, var(--border-subtle));
             padding-left: var(--space-3);
-        }
-        .platform-work-item-preview-portal[data-state="open"] {
-            border-left-color: var(--work-item-state-open);
-        }
-        .platform-work-item-preview-portal[data-state="in_progress"] {
-            border-left-color: var(--work-item-state-in_progress);
-        }
-        .platform-work-item-preview-portal[data-state="blocked"] {
-            border-left-color: var(--work-item-state-blocked);
-        }
-        .platform-work-item-preview-portal[data-state="done"] {
-            border-left-color: var(--work-item-state-done);
-        }
-        .platform-work-item-preview-portal[data-state="cancelled"] {
-            border-left-color: var(--work-item-state-cancelled);
-        }
-        .platform-work-item-preview-portal[data-state="failed"] {
-            border-left-color: var(--work-item-state-failed);
         }
         .platform-work-item-preview-portal__header {
             display: flex;
@@ -73,59 +56,9 @@ const WORK_ITEM_PREVIEW_CSS = `
             border-radius: var(--radius-full);
             font-size: var(--text-xs);
         }
-        .platform-work-item-preview-portal__pill[data-state="open"] {
-            color: var(--work-item-state-open);
-            background: var(--work-item-state-open-subtle);
-        }
-        .platform-work-item-preview-portal__pill[data-state="in_progress"] {
-            color: var(--work-item-state-in_progress);
-            background: var(--work-item-state-in_progress-subtle);
-        }
-        .platform-work-item-preview-portal__pill[data-state="blocked"] {
-            color: var(--work-item-state-blocked);
-            background: var(--work-item-state-blocked-subtle);
-        }
-        .platform-work-item-preview-portal__pill[data-state="done"] {
-            color: var(--work-item-state-done);
-            background: var(--work-item-state-done-subtle);
-        }
-        .platform-work-item-preview-portal__pill[data-state="cancelled"] {
-            color: var(--work-item-state-cancelled);
-            background: var(--work-item-state-cancelled-subtle);
-        }
-        .platform-work-item-preview-portal__pill[data-state="failed"] {
-            color: var(--work-item-state-failed);
-            background: var(--work-item-state-failed-subtle);
-        }
         .platform-work-item-preview-portal__pill.kind {
             color: var(--text-secondary);
             background: var(--glass-tint-medium);
-        }
-        .platform-work-item-preview-portal__state-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            flex-shrink: 0;
-            margin-top: 5px;
-            background: var(--work-item-state-open);
-        }
-        .platform-work-item-preview-portal[data-state="open"] .platform-work-item-preview-portal__state-dot {
-            background: var(--work-item-state-open);
-        }
-        .platform-work-item-preview-portal[data-state="in_progress"] .platform-work-item-preview-portal__state-dot {
-            background: var(--work-item-state-in_progress);
-        }
-        .platform-work-item-preview-portal[data-state="blocked"] .platform-work-item-preview-portal__state-dot {
-            background: var(--work-item-state-blocked);
-        }
-        .platform-work-item-preview-portal[data-state="done"] .platform-work-item-preview-portal__state-dot {
-            background: var(--work-item-state-done);
-        }
-        .platform-work-item-preview-portal[data-state="cancelled"] .platform-work-item-preview-portal__state-dot {
-            background: var(--work-item-state-cancelled);
-        }
-        .platform-work-item-preview-portal[data-state="failed"] .platform-work-item-preview-portal__state-dot {
-            background: var(--work-item-state-failed);
         }
         .platform-work-item-preview-portal[data-state="cancelled"] .platform-work-item-preview-portal__title {
             text-decoration: line-through;
@@ -215,7 +148,7 @@ export class PlatformWorkItemPreview extends PlatformElement {
             ? html`
                 <div class="platform-work-item-preview-portal__header">
                     ${isWorkItemState(item.state)
-                        ? html`<span class="platform-work-item-preview-portal__state-dot"></span>` : nothing}
+                        ? html`<span class="state-dot" data-state=${item.state} aria-hidden="true"></span>` : nothing}
                     <div class="platform-work-item-preview-portal__meta">
                         <p class="platform-work-item-preview-portal__title">${item.title}</p>
                         <div class="platform-work-item-preview-portal__sub">
@@ -286,8 +219,9 @@ export class PlatformWorkItemPreview extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        workItemStateStyles,
         surfaceActionStyles,
-        unsafeCSS(WORK_ITEM_PREVIEW_CSS),
+        WORK_ITEM_PREVIEW_CSS,
         css`
             :host {
                 display: contents;

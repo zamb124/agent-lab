@@ -15,6 +15,10 @@ export class PlatformCalendarModal extends PlatformModal {
         this._isFullscreen = true;
     }
 
+    override renderHeader() {
+        return this.t('title');
+    }
+
     override renderBody() {
         return this.open || this.closing
             ? html`<platform-calendar dismissible @dismiss=${() => this.close()}></platform-calendar>`

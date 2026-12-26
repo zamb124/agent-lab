@@ -179,12 +179,15 @@ async def test_outsider_denied_access_to_bank(
     )
     assert allowed_edit is False, "УТЕЧКА: outsider пишет в namespace банка"
 
-    # recall от имени outsider не возвращает сущностей банка — batch_filter_readable
-    # отсекает всё недоступное, даже если запрос пришёл
+    # Даже прямой вызов сервиса не раскрывает факты, миссию и список пространств.
     set_context(_user_context(company_a, user_outsider, f"o_{unique_id}"))
     try:
-        names = await _recall_names(networkle_di, "секрет компании")
-        assert not any("secret-fact" in n for n in names), f"УТЕЧКА: outsider recall вернул факты: {names}"
+        response = await networkle_di.entity_service.recall_memory(
+            MemoryRecallRequest(namespace=_BANK, query="секрет компании", budget="wide", max_tokens=4096)
+        )
+        assert response.items == []
+        assert response.namespaces == []
+        assert response.recall_mission is None
     finally:
         clear_context()
 

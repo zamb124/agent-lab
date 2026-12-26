@@ -6,9 +6,8 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { worktrackerInspectorStyles } from '../styles/worktracker-inspector.styles.js';
-import {
-    assigneeUserId,
-} from '../_helpers/work-item-detail-shared.js';
+import { workItemAssigneeUserId } from '@platform/lib/utils/work-item-display.js';
+import { workItemStateStyles } from '@platform/lib/styles/shared/work-item-state.styles.js';
 import type { WorkItemLike } from '../_helpers/work-item-detail-shared.js';
 import './worktracker-inspector-row.js';
 import './worktracker-priority-picker.js';
@@ -57,6 +56,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
     static override styles = [
         PlatformElement.styles,
         worktrackerInspectorStyles,
+        workItemStateStyles,
         css`
             :host {
                 display: block;
@@ -98,7 +98,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
         return html`
             <div class="wt-inspector-toolbar">
                 ${this.showClaim ? html`
-                    <platform-button icon-only density="compact" variant="ghost"
+                    <platform-button density="compact" variant="ghost"
                         icon="user-plus"
                         aria-label=${this.t('detail_panel.claim')}
                         @click=${() => this.emit('wt-claim', null)}
@@ -106,13 +106,13 @@ export class WorktrackerDetailInspector extends PlatformElement {
                 ` : nothing}
                 ${this.showLifecycleActions ? html`
                     ${this.showComplete ? html`
-                    <platform-button icon-only density="compact" variant="ghost"
+                    <platform-button density="compact" variant="ghost"
                         icon="check"
                         aria-label=${this.t('detail_panel.complete')}
                         @click=${() => this.emit('wt-complete', null)}
                     ></platform-button>
                     ` : nothing}
-                    <platform-button icon-only density="compact" variant="ghost"
+                    <platform-button density="compact" variant="ghost"
                         icon="close"
                         aria-label=${this.t('detail_panel.cancel')}
                         @click=${() => this.emit('wt-cancel', null)}
@@ -128,19 +128,74 @@ export class WorktrackerDetailInspector extends PlatformElement {
             return nothing;
         }
 
-        const assigneeId = assigneeUserId(item);
+        const assigneeId = workItemAssigneeUserId(item);
         const queue = typeof this.queueLabel === 'string' ? this.queueLabel : '';
         const board = typeof this.boardLabel === 'string' ? this.boardLabel : '';
 
+        const secondary = html`
+            <worktracker-priority-picker
+                .value=${item.priority}
+                .config=${this.priorityConfig}
+                @wt-priority-change=${(e: CustomEvent<{ value?: unknown }>) => {
+                    const value = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
+                    this.emit('wt-priority-change', { value });
+                }}
+            ></worktracker-priority-picker>
+            <worktracker-inspector-row label=${this.t('detail_page.label_labels')}>
+                <platform-field
+                    type="array"
+                    mode="edit"
+                    pill-density="dense"
+                    pill-embed
+                    .label=${''}
+                    .value=${this.labelsDraft}
+                    @change=${(e: CustomEvent<{ value?: unknown }>) => {
+                        const values = e.detail && Array.isArray(e.detail.value) ? e.detail.value : [];
+                        this.emit('wt-labels-change', { values });
+                    }}
+                ></platform-field>
+            </worktracker-inspector-row>
+            <div class="wt-inspector-section">
+                <platform-variables-panel
+                    section-title=${this.t('detail_page.section_variables')}
+                    .variables=${this.variablesDraft}
+                    @variables-change=${(e: CustomEvent<{ variables?: unknown }>) => {
+                        const variables = e.detail && e.detail.variables && typeof e.detail.variables === 'object'
+                            ? e.detail.variables
+                            : {};
+                        this.emit('wt-variables-change', { variables });
+                    }}
+                ></platform-variables-panel>
+            </div>
+            <div class="wt-inspector-meta">
+                ${board.length > 0 ? html`
+                    <worktracker-inspector-row label=${this.t('detail_page.label_board')}>
+                        <button type="button" class="wt-inspector-link" @click=${() => this.emit('wt-board-open', null)}>
+                            ${board}
+                        </button>
+                    </worktracker-inspector-row>
+                ` : nothing}
+                <worktracker-inspector-row label=${this.t('detail_page.label_kind')}>
+                    <span class="wt-inspector-readonly">${this.t('kind.' + item.kind)}</span>
+                </worktracker-inspector-row>
+                <worktracker-inspector-row label=${this.t('detail_page.label_created')}>
+                    <span class="wt-inspector-readonly">${this._formatTimestamp(item.created_at)}</span>
+                </worktracker-inspector-row>
+                <worktracker-inspector-row label=${this.t('detail_page.label_updated')}>
+                    <span class="wt-inspector-readonly">${this._formatTimestamp(item.updated_at)}</span>
+                </worktracker-inspector-row>
+            </div>
+        `;
+
         return html`
             <aside class="wt-inspector">
-                ${this._renderToolbar()}
                 ${this.showTitle ? html`
                     <h3 class="wt-inspector-title">${this.t('detail_page.section_properties')}</h3>
                 ` : nothing}
                 <worktracker-inspector-row label=${this.t('detail_page.label_state')}>
                     <platform-field
-                        type="enum"
+                        aria-label=${this.t('detail_page.label_state')}
+                        class="status-control" type="enum"
                         mode="edit"
                         pill-density="dense"
                         pill-embed
@@ -151,28 +206,14 @@ export class WorktrackerDetailInspector extends PlatformElement {
                             const value = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
                             this.emit('wt-status-change', { value });
                         }}
-                    ></platform-field>
+                    >
+                        <span slot="prefix" class="state-dot" data-state=${item.state} aria-hidden="true"></span>
+                    </platform-field>
                 </worktracker-inspector-row>
-                <worktracker-priority-picker
-                    .value=${item.priority}
-                    .config=${this.priorityConfig}
-                    @wt-priority-change=${(e: CustomEvent<{ value?: unknown }>) => {
-                        const value = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-                        this.emit('wt-priority-change', { value });
-                    }}
-                ></worktracker-priority-picker>
-                <worktracker-assignee-picker
-                    user-id=${assigneeId}
-                    queue-label=${queue}
-                    .teamOptions=${this.teamOptions}
-                    @wt-assignee-change=${(e: CustomEvent<{ user_id?: unknown }>) => {
-                        const userId = e.detail && typeof e.detail.user_id === 'string' ? e.detail.user_id : '';
-                        this.emit('wt-assignee-change', { user_id: userId });
-                    }}
-                ></worktracker-assignee-picker>
                 <worktracker-inspector-row label=${this.t('detail_page.label_due_date')}>
                     <platform-field
-                        type="datetime"
+                        type="datetime" .placeholder=${this.t('my_page.unscheduled')}
+                        aria-label=${this.t('detail_page.label_due_date')}
                         mode="edit"
                         pill-density="dense"
                         pill-embed
@@ -184,50 +225,22 @@ export class WorktrackerDetailInspector extends PlatformElement {
                         }}
                     ></platform-field>
                 </worktracker-inspector-row>
-                <worktracker-inspector-row label=${this.t('detail_page.label_labels')}>
-                    <platform-field
-                        type="array"
-                        mode="edit"
-                        pill-density="dense"
-                        pill-embed
-                        .label=${''}
-                        .value=${this.labelsDraft}
-                        @change=${(e: CustomEvent<{ value?: unknown }>) => {
-                            const values = e.detail && Array.isArray(e.detail.value) ? e.detail.value : [];
-                            this.emit('wt-labels-change', { values });
-                        }}
-                    ></platform-field>
-                </worktracker-inspector-row>
-                <div class="wt-inspector-section">
-                    <platform-variables-panel
-                        section-title=${this.t('detail_page.section_variables')}
-                        .variables=${this.variablesDraft}
-                        @variables-change=${(e: CustomEvent<{ variables?: unknown }>) => {
-                            const variables = e.detail && e.detail.variables && typeof e.detail.variables === 'object'
-                                ? e.detail.variables
-                                : {};
-                            this.emit('wt-variables-change', { variables });
-                        }}
-                    ></platform-variables-panel>
-                </div>
-                <div class="wt-inspector-meta">
-                    ${board.length > 0 ? html`
-                        <worktracker-inspector-row label=${this.t('detail_page.label_board')}>
-                            <button type="button" class="wt-inspector-link" @click=${() => this.emit('wt-board-open', null)}>
-                                ${board}
-                            </button>
-                        </worktracker-inspector-row>
-                    ` : nothing}
-                    <worktracker-inspector-row label=${this.t('detail_page.label_kind')}>
-                        <span class="wt-inspector-readonly">${this.t('kind.' + item.kind)}</span>
-                    </worktracker-inspector-row>
-                    <worktracker-inspector-row label=${this.t('detail_page.label_created')}>
-                        <span class="wt-inspector-readonly">${this._formatTimestamp(item.created_at)}</span>
-                    </worktracker-inspector-row>
-                    <worktracker-inspector-row label=${this.t('detail_page.label_updated')}>
-                        <span class="wt-inspector-readonly">${this._formatTimestamp(item.updated_at)}</span>
-                    </worktracker-inspector-row>
-                </div>
+                <worktracker-assignee-picker
+                    user-id=${assigneeId}
+                    queue-label=${queue}
+                    .teamOptions=${this.teamOptions}
+                    @wt-assignee-change=${(e: CustomEvent<{ user_id?: unknown }>) => {
+                        const userId = e.detail && typeof e.detail.user_id === 'string' ? e.detail.user_id : '';
+                        this.emit('wt-assignee-change', { user_id: userId });
+                    }}
+                ></worktracker-assignee-picker>
+                ${this.hasAttribute('inline') ? html`
+                    <details>
+                        <summary>${this.t('detail_page.more_properties')}</summary>
+                        ${secondary}
+                    </details>
+                ` : secondary}
+                ${this._renderToolbar()}
             </aside>
         `;
     }

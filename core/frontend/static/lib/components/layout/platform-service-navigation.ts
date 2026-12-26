@@ -14,6 +14,7 @@ interface ServiceRoute {
     label_key: string;
     icon: string;
     params?: Record<string, string>;
+    search?: string;
     disabled?: boolean;
     count?: number;
 }
@@ -57,10 +58,10 @@ export abstract class PlatformServiceNavigation extends PlatformElement {
                 const label = this.t(item.label_key);
                 const count = item.count ?? 0;
                 return html`
-                    <button class="nav-item" type="button" ?disabled=${item.disabled}
+                    <button class="nav-item" type="button" data-route-key=${item.route} ?disabled=${item.disabled}
                         aria-current=${!item.disabled && current === item.route ? 'page' : nothing}
                         title=${this.collapsed || count > 99 ? (count ? `${label} · ${count}` : label) : nothing}
-                        @click=${() => this.navigate(item.route, item.params)}>
+                        @click=${() => this.navigate(item.route, item.params, item.search ? { search: item.search } : undefined)}>
                         <platform-icon name=${item.icon} size="18"></platform-icon>
                         <span class="nav-label">${label}</span>
                         ${count > 0 ? html`<span class="nav-badge">${count > 99 ? '99+' : count}</span>` : nothing}

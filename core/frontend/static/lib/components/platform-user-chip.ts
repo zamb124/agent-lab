@@ -284,7 +284,7 @@ export class PlatformUserChip extends PlatformElement {
         if (!this.interactive) return;
         const user = this._resolveUser();
         if (!user) return;
-        this.openModal('platform.user_info', { userId: user.user_id });
+        this.openLinkedObject({ kind: 'user', id: user.user_id });
     }
 
     _renderWorkCountBadge(user: ChipUser): TemplateResult | null {

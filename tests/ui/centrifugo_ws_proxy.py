@@ -60,7 +60,9 @@ async def relay_centrifugo(
     protocols = [Subprotocol(v.strip()) for v in offered.split(",") if v.strip()]
     async with connect(CENTRIFUGO_WS_URL, subprotocols=protocols or None, ping_interval=None, max_size=None, proxy=None) as upstream:
         selected = [upstream.subprotocol] if upstream.subprotocol else []
-        client = web.WebSocketResponse(protocols=selected, max_msg_size=0)
+        # No permessage-deflate on the loopback leg. A shielded compression
+        # task can otherwise outlive the browser when the relay is cancelled.
+        client = web.WebSocketResponse(protocols=selected, max_msg_size=0, compress=False)
         _ = await client.prepare(request)
         tasks = (asyncio.create_task(_pump(client, upstream)), asyncio.create_task(_deliver(upstream, client, connected)))
         try:

@@ -1,0 +1,15 @@
+component: platform-work-item-modal
+doc_slug: platform-work-item-modal
+tier: T0
+title_ru: Связанная задача
+title_en: Linked task
+import: "@platform/lib/components/platform-work-item-modal.js"
+variants:
+  - id: default
+    props:
+      open: true
+      workItemId: sample-delivery
+    scenarios: [render]
+playwright:
+  min_steps: 2
+  min_screenshots: 2

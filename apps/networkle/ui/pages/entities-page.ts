@@ -45,7 +45,7 @@ import '@platform/lib/components/platform-date-picker.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/layout/page-header.js';
-import { renderLinkedTask } from '../modals/linked-task-modal.js';
+import { renderWorkItemLink } from '@platform/lib/components/platform-work-item-badge.js';
 import { trackModalLayer } from '@platform/lib/utils/modal-z-stack.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { isCalendarDay } from '@platform/lib/utils/instant.js';
@@ -1580,7 +1580,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
             ${this._entitiesMergeFirstId === id
                 ? html`<span class="merge-mark" role="status">${this.t('entities_page.row_merge_marked')}</span>`
                 : nothing}
-            ${renderLinkedTask(this, entity.entity_type === 'task' ? entity.work_item_id : null)}
+            ${renderWorkItemLink('networkle', entity.entity_type === 'task' ? entity.work_item_id : null)}
         `;
     }
 

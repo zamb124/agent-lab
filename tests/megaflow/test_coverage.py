@@ -6,28 +6,29 @@ Oracle: per-call records в финальном state каждой ноды — o
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 import pytest
 
 from tests.megaflow.compiler import (
+    CoverageInventory,
     build_coverage_graph,
-    compile_invocations,
     order_invocations,
 )
 from tests.megaflow.harness import run_cohort
-from tests.megaflow.matrix import fetch_live_inventory
 
-pytestmark = [pytest.mark.timeout(1800, func_only=True)]
+pytestmark = [pytest.mark.sandbox_vm, pytest.mark.timeout(1800, func_only=True)]
 
 
 async def test_megaflow_full_coverage_python(
     flows_client_http,
-    sandbox_services,
+    megaflow_inventory: CoverageInventory,
+    megaflow_images: Callable[[int], Awaitable[None]],
     unique_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
     """Python mega-flow coverage: compile → execute → terminal A2A Task."""
-    inventory_live = await fetch_live_inventory(sandbox_services)
-    inventory = compile_invocations(inventory_live.manifest.capabilities)
+    inventory = megaflow_inventory
     ordered = order_invocations(inventory.invocations)
 
     print(f"\nCOVERAGE COMPILED: {inventory.covered_count}/{inventory.total}")
@@ -44,6 +45,7 @@ async def test_megaflow_full_coverage_python(
     )
     assert created.status_code == 200, created.text
 
+    await megaflow_images(1)
     report = await run_cohort(
         size=1,
         flows_base="http://127.0.0.1:9001",
@@ -55,4 +57,4 @@ async def test_megaflow_full_coverage_python(
     )
     summary = report.summary()
     print("COHORT:", summary)
-    assert summary["completed"] == 1, summary
+    assert summary["completed"] == 1, (summary["errors"], summary)

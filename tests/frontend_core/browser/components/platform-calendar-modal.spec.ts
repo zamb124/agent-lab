@@ -39,6 +39,13 @@ describe('platform-calendar-modal', () => {
         modal = qs(shadow(frame), 'platform-calendar');
         await elementUpdated(modal);
     });
+    it('exposes an accessible dialog name even with the workspace toolbar', () => {
+        const frame = shadow(qs<TestEl>(document, 'platform-calendar-modal'));
+        const titleId = qs(frame, '[role="dialog"]').getAttribute('aria-labelledby');
+        expect(titleId).to.be.a('string').and.not.empty;
+        expect(qs(frame, '#' + titleId).textContent?.trim()).not.to.equal('');
+    });
+
     afterEach(async () => {
         await setViewport(viewport);
         await elementUpdated(modal);

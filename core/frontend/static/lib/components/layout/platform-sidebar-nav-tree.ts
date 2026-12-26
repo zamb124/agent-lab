@@ -71,7 +71,7 @@ export class PlatformSidebarNavTree extends PlatformElement {
                 min-width: 0;
             }
             :host([collapsed]) .nav-tree-children,
-            :host([collapsed]) .nav-item-label {
+            :host([collapsed]) .nav-item-expand {
                 display: none;
             }
             :host([collapsed]) .nav-item {
@@ -181,10 +181,8 @@ export class PlatformSidebarNavTree extends PlatformElement {
                     data-route-key=${node.routeKey}
                     @click=${() => this._onLeafClick(node)}
                 >
-                    <div class="nav-item-icon">
-                        <platform-icon name=${icon} size="18"></platform-icon>
-                    </div>
-                    <span class="nav-item-label">${node.label}</span>
+                    <platform-icon name=${icon} size="18"></platform-icon>
+                    <span class="nav-label">${node.label}</span>
                 </button>
             </div>
         `;
@@ -194,8 +192,7 @@ export class PlatformSidebarNavTree extends PlatformElement {
         const id = node.id;
         const children = Array.isArray(node.children) ? node.children : [];
         const expanded = this._expanded[id] !== false;
-        const groupIconRaw = typeof node.icon === 'string' && node.icon.length > 0 ? node.icon : '';
-        const icon = groupIconRaw.length > 0 ? groupIconRaw : 'chevron-right';
+        const icon = typeof node.icon === 'string' && node.icon.length > 0 ? node.icon : 'folder';
         return html`
             <div class="nav-tree-group">
                 <div class="nav-tree-leaf">
@@ -207,10 +204,11 @@ export class PlatformSidebarNavTree extends PlatformElement {
                         ?disabled=${this.collapsed}
                         @click=${() => this._toggleGroup(id)}
                     >
-                        <div class="nav-item-icon">
-                            <platform-icon name=${icon} size="18"></platform-icon>
-                        </div>
-                        <span class="nav-item-label">${node.label}${expanded ? ' \u2212' : ' +'}</span>
+                        <platform-icon name=${icon} size="18"></platform-icon>
+                        <span class="nav-label">${node.label}</span>
+                        <span class="nav-item-expand ${expanded ? 'expanded' : ''}" aria-hidden="true">
+                            <platform-icon name="chevron-right" size="16"></platform-icon>
+                        </span>
                     </button>
                 </div>
                 ${expanded

@@ -8,7 +8,6 @@ import shutil
 import tarfile
 import tempfile
 import zipfile
-from itertools import batched
 from pathlib import Path
 
 from apps.flows.src.models.flow_config import FlowConfig
@@ -464,14 +463,21 @@ class CodeAgentSourceService:
         existing = await walk_code_agent_catalog(self._documents, ensured.catalog_id)
         for item in existing:
             _ = await self._documents.delete(item.file_id)
-        for batch in batched(paths, 4):
-            async with asyncio.TaskGroup() as writes:
-                for path, relative_path in batch:
-                    parent, filename = _split_relative_path(relative_path)
-                    _ = writes.create_task(self._create_source_file(
-                        flow_id=flow_id, node_id=node_id, branch_id=branch_id,
-                        relative_dir=parent, filename=filename, data=path.read_bytes(),
-                    ))
+        # Keep at most four writes in flight. One slow file must not hold
+        # up the other writers, and a large tree must not allocate a task per file.
+        pending = iter(paths)
+
+        async def write_files() -> None:
+            for path, relative_path in pending:
+                parent, filename = _split_relative_path(relative_path)
+                await self._create_source_file(
+                    flow_id=flow_id, node_id=node_id, branch_id=branch_id,
+                    relative_dir=parent, filename=filename, data=await asyncio.to_thread(path.read_bytes),
+                )
+
+        async with asyncio.TaskGroup() as writes:
+            for _ in range(min(4, len(paths))):
+                _ = writes.create_task(write_files())
 
     async def _create_source_file(
         self,

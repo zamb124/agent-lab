@@ -11,7 +11,9 @@
 import { EventBus } from '../events/bus.js';
 import { EventLog } from '../events/log.js';
 import { buildPlatformReducer } from '../events/reducers/index.js';
+import { isPlainRecord } from '../events/payload.js';
 import { CoreEvents } from '../events/contract.js';
+import { TEAM_EVENTS } from '../events/reducers/team.js';
 import { setPlatformBus, hasPlatformBus } from '../events/bus-singleton.js';
 import type { PlatformBusLike } from '../events/bus-singleton.js';
 import { getPlatformBrandBootstrap, setPlatformBrandBootstrap } from '../utils/platform-brand.js';
@@ -29,7 +31,7 @@ import { buildPlatformAuxiliaryFileCreateSpecJson } from '../utils/file-create-s
 import type { PaletteItem } from '../components/platform-command-palette.js';
 import { accountDeletionOp } from '../events/resources/account-deletion.resource.js';
 import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
-import { worktrackerWorkItemFactories } from '../events/resources/work-items.resource.js';
+import { workItemGetOp, worktrackerWorkItemFactories } from '../events/resources/work-items.resource.js';
 import { createIconEffect } from '../events/effects/icon.effect.js';
 import { geoLayersOp, geoLayerFeaturesOp, geoMapSlice } from '../events/resources/geo-layers.resource.js';
 import { PWA_EVENTS } from '../events/effects/pwa.effect.js';
@@ -92,6 +94,12 @@ function seedDemoState(bus: PlatformBusLike): void {
             raw: { user_id: 'demo-user-1', name: 'Анна Смирнова', email: 'anna@example.com' },
         },
     }, { source: 'system' });
+    const user = bus.getState().auth.user;
+    if (user) {
+        bus.dispatch(TEAM_EVENTS.MEMBERS_LOADED, {
+            items: [{ user_id: user.user_id, name: user.name }],
+        }, { source: 'system' });
+    }
     bus.dispatch(CoreEvents.ROUTER_ROUTES_REGISTERED, {
         routes: [
             { key: 'home', path: '/' },
@@ -179,6 +187,18 @@ async function bootstrapUiKitRuntime(): Promise<void> {
     bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle }, { source: 'system' });
     bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale }, { source: 'system' });
     seedDemoState(bus);
+    // This isolated playground has no WS transport. Resolve only the specimen from its manifest.
+    bus.subscribeType(workItemGetOp.events.REQUESTED, event => {
+        if (!isPlainRecord(event.payload) || event.payload.work_item_id !== 'sample-delivery') return;
+        queueMicrotask(() => bus.dispatch(workItemGetOp.events.SUCCEEDED, {
+            result: {
+                work_item_id: 'sample-delivery', company_id: 'demo-company', state: 'in_progress',
+                priority: 'normal', kind: 'generic',
+                title: locale === 'ru' ? 'Согласовать договор поставки' : 'Review the supply agreement',
+                description: locale === 'ru' ? 'Проверить даты отгрузки.' : 'Check the shipping dates.',
+            },
+        }, { source: 'system', causation_id: event.id }));
+    });
     window.__UI_KIT_RUNTIME_READY__ = true;
 }
 

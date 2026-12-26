@@ -98,18 +98,21 @@ describe('Touch controls', () => {
 
     it('opens a compact linked task once on the first tap without a hover preview', async () => {
         await viewport();
-        const opened: string[] = [];
+        const opened: unknown[] = [];
+        getPlatformBus().subscribeAny(event => {
+            if (event.type === CoreEvents.UI_MODAL_OPEN) opened.push(event.payload);
+        });
         const item = { work_item_id: 'review', title: 'Согласовать договор поставки с новым контрагентом', state: 'open' };
         const badge = await fixture<TestEl>(html`
             <platform-work-item-badge size="sm" interactive .item=${item}
-                .openItem=${(id: string) => opened.push(id)}></platform-work-item-badge>
+                source="flows"></platform-work-item-badge>
         `);
         const root = shadow(badge);
         const button = qs(root, 'button');
         checkTargets(badge, button);
         await tap(button);
         await elementUpdated(badge);
-        expect(opened).to.deep.equal([item.work_item_id]);
+        expect(opened).to.deep.equal([{ kind: 'platform.work_item', props: { workItemId: item.work_item_id, source: 'flows' } }]);
         expect(qs(root, 'platform-work-item-preview').hasAttribute('preview-open')).to.be.false;
     });
 

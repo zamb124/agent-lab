@@ -10,6 +10,7 @@ import pytest
 from core.types import parse_json_object
 from scripts.testing.evidence import Evidence
 from scripts.testing.inventory import pytest_counts, pytest_inventory
+from scripts.testing.memory_guard import MemorySample
 from tests.fixtures.clients import ServiceClients
 from tests.scripts.pytest_probe import run_pytest_probe
 
@@ -147,7 +148,12 @@ def test_browser_evidence_requires_distinct_paths_and_clean_sessions(tmp_path: P
         results = {
             "tests": [],
             "suites": [
-                {"name": title, "tests": [{"name": "tap", "passed": title == "menu" or passed}], "suites": []}
+                {"name": title, "tests": [{
+                    "name": "tap", "passed": title == "menu" or passed,
+                    "error": None if title == "menu" or passed else {
+                        "message": "Missing factory\nlarge dump", "stack": "  at render (apps/demo/page.ts:22:5)",
+                    },
+                }], "suites": []}
                 for title in ("menu", second)
             ],
         }
@@ -162,7 +168,7 @@ def test_browser_evidence_requires_distinct_paths_and_clean_sessions(tmp_path: P
         _ = verify("menu")
     with pytest.raises(ValueError, match="failed sessions"):
         _ = verify("dialog", errors=True)
-    with pytest.raises(ValueError, match=r"page.spec.ts .*FAILED dialog / tap"):
+    with pytest.raises(ValueError, match=r"page.spec.ts .*FAILED dialog / tap · Missing factory \[apps/demo/page.ts:22:5\]"):
         _ = verify("dialog", passed=False)
 
 
@@ -269,6 +275,7 @@ def test_worker_budget_includes_ui_paths_and_honours_explicit_count(
 
     monkeypatch.delenv("XDIST_WORKERS", raising=False)
     monkeypatch.setenv("WORKERS", "auto")
+    monkeypatch.setattr("scripts.testing.run.sample_memory", lambda: MemorySample(65536, 32768, 1000, 1))
     monkeypatch.setattr("os.process_cpu_count", lambda: 14)
     monkeypatch.setattr("os.sysconf", {"SC_PHYS_PAGES": 1 << 24, "SC_PAGE_SIZE": 4096}.__getitem__)
     assert Run("tests/scripts", reports=tmp_path).workers == 7
@@ -289,6 +296,24 @@ def test_worker_budget_includes_ui_paths_and_honours_explicit_count(
     monkeypatch.setenv("WORKERS", "0")
     with pytest.raises(ValueError, match="WORKERS"):
         _ = Run("ui", reports=tmp_path)
+
+
+def test_flows_concurrency_limit_is_local_to_functional_stack(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing import stack
+
+    monkeypatch.delenv("TEST_STACK_PROFILE", raising=False)
+    services = stack.build_taskiq_worker_services(5)
+    flows = next(service for service in services if service.stream_name == "flows_worker")
+    assert flows.env["TASKS__STREAM_READ_COUNT"] == "1"
+    assert stack._taskiq_command(flows)[-2:] == ["--max-async-tasks", "4"]
+    for service in services:
+        if service != flows:
+            assert "TASKS__STREAM_READ_COUNT" not in service.env
+            assert "--max-async-tasks" not in stack._taskiq_command(service)
+    monkeypatch.setenv("TEST_STACK_PROFILE", "stress")
+    stress = stack.build_taskiq_worker_services(5)
+    assert all("TASKS__STREAM_READ_COUNT" not in service.env for service in stress)
+    assert "--max-async-tasks" not in stack._taskiq_command(flows)
 
 
 def test_stack_capacity_follows_workers() -> None:
@@ -343,6 +368,43 @@ async def test_step_kills_child_and_reports_timeout(tmp_path: Path) -> None:
     )
     assert run.status["timeout"] == "INTERRUPTED timeout=0.8s timeout.log"
     assert monotonic() - started < 5.0
+
+
+async def test_repeated_cancellation_waits_for_stack_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.testing import run
+    from scripts.testing.resources import run_resources
+
+    # A real child owns the inherited descriptor until the test releases it.
+    # Never point the nested cleanup at the outer suite's stack.
+    probe = tmp_path / "shutdown.py"
+    _ = probe.write_text(
+        "import pathlib, sys, time\n"
+        "root = pathlib.Path(__file__).parent\n"
+        "assert sys.argv[1] == 'down'\n"
+        "(root / 'ready').touch()\n"
+        "while not (root / 'release').exists(): time.sleep(0.01)\n"
+        "(root / 'closed').touch()\n"
+    )
+    monkeypatch.setattr(run, "_STACK", (sys.executable, str(probe)))
+    job = run.Run("tests/scripts", reports=tmp_path)
+    with run_resources() as resources, probe.open() as lease:
+        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+            owner = tasks.create_task(job._join_cleanup(lease.fileno(), resources, frozenset()))
+            try:
+                while not (tmp_path / "ready").exists():
+                    await asyncio.sleep(0.01)
+                for _ in range(2):
+                    assert owner.cancel()
+                    await asyncio.sleep(0)
+                    assert not owner.done()
+            finally:
+                (tmp_path / "release").touch()
+        assert owner.cancelled()
+        assert resources.owner.done()
+    assert (tmp_path / "closed").exists()
+    assert job.status["cleanup"] == job.status["resources"] == "OK"
 
 
 async def test_only_immutable_program_ids_cross_workers(tmp_path: Path) -> None:

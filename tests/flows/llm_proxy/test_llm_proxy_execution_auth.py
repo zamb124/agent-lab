@@ -1,15 +1,9 @@
 from __future__ import annotations
 
-import asyncio
-import json
-import urllib.error
-import urllib.request
 from collections.abc import Awaitable, Callable
-from contextlib import closing
-from http.client import HTTPResponse
 
 import pytest
-from httpx2 import AsyncClient
+from httpx2 import AsyncClient, Request
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.flows.llm_proxy._helpers import (
@@ -68,13 +62,12 @@ async def test_llm_proxy_invalid_execution_token_401(flows_client: AsyncClient) 
 
 
 async def test_llm_proxy_execution_token_test_scope_without_header(
-    flows_service: object,
+    flows_client_http: AsyncClient,
     auth_token_system: str,
     unique_id: str,
     platform_test_scope: str,
     mock_llm_redis: Callable[[list[JsonObject]], Awaitable[None]],
 ) -> None:
-    _ = flows_service
     content = f"token-scope-{unique_id}"
     await mock_llm_redis([{"type": "text", "content": content}])
     bearer = execution_bearer(
@@ -84,36 +77,15 @@ async def test_llm_proxy_execution_token_test_scope_without_header(
         test_scope=platform_test_scope,
     )
     url = f"{FLOWS_HTTP_BASE}{LLM_CHAT_COMPLETIONS_PATH}"
-    body = json.dumps(
-        {
-            "model": "auto",
-            "messages": [{"role": "user", "content": f"ping-{unique_id}"}],
-            "stream": False,
-        }
-    ).encode("utf-8")
-
-    def _post() -> tuple[int, bytes]:
-        request = urllib.request.Request(
-            url,
-            data=body,
-            method="POST",
-            headers={
-                "Authorization": f"Bearer {bearer}",
-                "Content-Type": "application/json",
-            },
-        )
-        try:
-            response: object = urllib.request.urlopen(request, timeout=30)
-            assert isinstance(response, HTTPResponse)
-            with closing(response):
-                return response.status, response.read()
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise AssertionError(f"llm proxy HTTP {exc.code}: {detail}") from exc
-
-    status, raw = await asyncio.to_thread(_post)
-    assert status == 200
-    payload = parse_json_object(raw)
+    # Send the raw request so build_request cannot inject X-Test-Scope.
+    request = Request(
+        "POST", url, headers={"Authorization": f"Bearer {bearer}"},
+        json={"model": "auto", "messages": [{"role": "user", "content": f"ping-{unique_id}"}], "stream": False},
+    )
+    response = await flows_client_http.send(request)
+    assert "X-Test-Scope" not in response.request.headers
+    assert response.status_code == 200, response.text
+    payload = parse_json_object(response.content)
     choice, = require_json_array(payload["choices"])
     message = require_json_object(require_json_object(choice)["message"])
     assert message["content"] == content

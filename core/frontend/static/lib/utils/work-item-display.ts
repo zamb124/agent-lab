@@ -15,13 +15,8 @@ export function isWorkItemState(value: unknown): value is WorkItemState {
 
 interface WorkItemAssignment {
     assignee_kind?: string;
-    user_ids?: unknown[];
+    user_ids?: unknown;
     claimed_by_user_id?: unknown;
-}
-
-interface WorkItemLink {
-    link_kind?: string;
-    entity_id?: string;
 }
 
 export interface WorkItemLite {
@@ -35,7 +30,7 @@ export interface WorkItemLite {
     created_at?: string;
     updated_at?: string;
     assignment?: WorkItemAssignment;
-    links?: WorkItemLink[];
+    links?: unknown[];
     [key: string]: unknown;
 }
 
@@ -50,7 +45,7 @@ export function isIsoDateLike(value: unknown): value is string {
     return typeof value === 'string' && value.length >= 10 && /^\d{4}-\d{2}-\d{2}/.test(value);
 }
 
-export function workItemAssigneeUserId(item: WorkItemLite): string {
+export function workItemAssigneeUserId(item: Pick<WorkItemLite, 'assignment'>): string {
     const assignment = item && item.assignment;
     if (!assignment || typeof assignment !== 'object') {
         return '';

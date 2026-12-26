@@ -38,7 +38,6 @@ class SharedFixture(StrEnum):
     usd_rub_rate = "usd-rub"
     sdk_documentation = "sdk-documentation"
     corpus_reader = "corpus-reader"
-    public_http_image_urls_reachable = "file-writer-public-images"
     sdk_manifest = "sdk-manifest"
     discover_live_catalog = "provider-catalog"
     artificial_analysis = "artificial-analysis"

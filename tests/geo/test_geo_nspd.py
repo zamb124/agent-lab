@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import pytest
+from httpx2 import AsyncClient
 from oxyde import execute_raw
 
 from apps.geo.config import GeoSettings
@@ -24,6 +26,7 @@ from apps.geo.models.geo_source_cursor import GeoCursorStatus, GeoSourceCursor
 from apps.geo.services.geo_enrich_service import GeoEnrichService
 from apps.geo.services.nspd_crawl_service import NspdClient, NspdCrawlService
 from core.http import get_httpx_client
+from tests.fixtures.clients import ServiceClients
 from tests.geo.generation import use_generation, worker_generation
 from tests.geo.sources import clear_enrichment, reset_source, seed_region
 
@@ -249,13 +252,16 @@ async def test_nspd_source_disabled_skips(
     assert result.skipped == "source_disabled"
 
 
-async def test_nspd_referer_required() -> None:
-    """Без Referer НСПД отвечает 403 — контрактная проверка эмулятора."""
-    import httpx
+@pytest.fixture
+async def nspd_emulator(service_clients: ServiceClients) -> AsyncIterator[AsyncClient]:
+    async with AsyncClient(base_url=_EMULATOR, transport=service_clients, trust_env=False) as client:
+        yield client
 
-    async with httpx.AsyncClient(base_url=_EMULATOR) as client:
-        response = await client.get(
-            "/api/geoportal/v2/search/geoportal",
-            params={"query": "77:01:0001001:1"},
-        )
+
+async def test_nspd_referer_required(nspd_emulator: AsyncClient) -> None:
+    """Без Referer НСПД отвечает 403 — контрактная проверка эмулятора."""
+    response = await nspd_emulator.get(
+        "/api/geoportal/v2/search/geoportal",
+        params={"query": "77:01:0001001:1"},
+    )
     assert response.status_code == 403

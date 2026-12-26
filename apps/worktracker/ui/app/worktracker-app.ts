@@ -2,6 +2,7 @@
  * WorktrackerApp — корневой компонент сервиса задач (`/worktracker`).
  */
 
+import { dismissTaskPanel } from '@platform/lib/components/work-item-notes.js';
 import { html, css } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
@@ -75,16 +76,9 @@ export class WorktrackerApp extends PlatformApp {
         workQueueMemberRemoveOp,
     ];
 
-    static override get properties() {
-
-        return {
+    static override properties = {
+        ...PlatformApp.properties,
         _detailWorkItemId: { state: true },
-    
-
-            ...PlatformApp.properties,
-
-        };
-
     };
 
     static override styles = [
@@ -95,10 +89,27 @@ export class WorktrackerApp extends PlatformApp {
                 min-width: 0;
                 min-height: 0;
                 display: grid;
-                grid-template-columns: 1fr;
+                grid-template-columns: minmax(0, 1fr);
+                container: task-area / inline-size;
             }
             .workspace.detail-open {
-                grid-template-columns: minmax(0, 1fr) var(--worktracker-panel-width);
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+            }
+            .detail-open > .main {
+                padding-inline-end: 0;
+            }
+            work-item-detail-panel {
+                margin: var(--island-gutter);
+                margin-inline-start: 0;
+                grid-column: 2;
+                grid-row: 1;
+            }
+            @container task-area (max-width: 46rem) {
+                .detail-open > .main { display: none; }
+                work-item-detail-panel {
+                    grid-column: 1 / -1;
+                    margin-inline-start: var(--island-gutter);
+                }
             }
         `,
     ];
@@ -124,12 +135,17 @@ export class WorktrackerApp extends PlatformApp {
         });
         this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, (event: PlatformEvent) => {
             const payload = event.payload;
-            if (!isPlainRecord(payload) || payload.routeKey !== 'work_item_detail') {
+            if (!isPlainRecord(payload) || !this._detailWorkItemId || (payload.routeKey !== 'work_item_detail'
+                && readWorkItemIdFromLocation(window.location) === this._detailWorkItemId)) {
                 return;
             }
             this._detailWorkItemId = '';
             replaceWorkItemUrl('');
         });
+    }
+
+    private _onWorkspaceKey(event: KeyboardEvent) {
+        if (this._detailWorkItemId && dismissTaskPanel(event)) this.dispatch(WorktrackerUiEvents.DETAIL_CLOSE, null);
     }
 
     private _openWorkItemDetailPanel(payload: unknown) {
@@ -142,7 +158,11 @@ export class WorktrackerApp extends PlatformApp {
             return;
         }
         this._detailWorkItemId = workItemId;
-        replaceWorkItemUrl(workItemId);
+        if (readWorkItemIdFromLocation(window.location) !== workItemId) replaceWorkItemUrl(workItemId);
+        void this.updateComplete.then(() => {
+            const main = this.renderRoot.querySelector<HTMLElement>('.workspace > .main');
+            if (main && !main.offsetWidth) this.renderRoot.querySelector<HTMLElement>('work-item-detail-panel')?.focus();
+        });
     }
 
     override async connectedCallback(): Promise<void> {
@@ -203,7 +223,7 @@ export class WorktrackerApp extends PlatformApp {
     private _renderPage(routeKey: string | null, params: Record<string, string>) {
         switch (routeKey) {
             case 'my':
-                return html`<worktracker-my-tasks-page></worktracker-my-tasks-page>`;
+                return html`<worktracker-my-tasks-page .selectedId=${this._detailWorkItemId}></worktracker-my-tasks-page>`;
             case 'board':
                 return html`<worktracker-board-page></worktracker-board-page>`;
             case 'queues':
@@ -225,11 +245,11 @@ export class WorktrackerApp extends PlatformApp {
             && this._detailWorkItemId.length > 0;
         return html`
             <div class="sidebar"><worktracker-sidebar></worktracker-sidebar></div>
-            <div class="workspace ${detailOpen ? 'detail-open' : ''}">
-                ${this.renderIsland(this._renderPage(routeKey, params), { padding: isTaskDetail ? 'none' : 'md' })}
+            <div @keydown=${this._onWorkspaceKey} class="workspace ${detailOpen ? 'detail-open' : ''}">
+                ${this.renderIsland(this._renderPage(routeKey, params), { padding: isTaskDetail ? 'none' : 'md', masterPane: detailOpen })}
                 ${detailOpen ? html`
                     <work-item-detail-panel
-                        panel-open
+                        tabindex="-1" panel-open
                         work-item-id=${this._detailWorkItemId}
                     ></work-item-detail-panel>
                 ` : null}

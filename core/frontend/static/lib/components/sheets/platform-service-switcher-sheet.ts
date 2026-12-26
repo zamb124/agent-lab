@@ -437,7 +437,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
         const fallbackId = typeof user.id === 'string' ? user.id.trim() : '';
         const userId = rawId !== '' ? rawId : fallbackId;
         if (typeof userId !== 'string' || userId === '') return;
-        this.openModal('platform.user_info', { userId });
+        this.openLinkedObject({ kind: 'user', id: userId });
     }
 
     _onLogout() {

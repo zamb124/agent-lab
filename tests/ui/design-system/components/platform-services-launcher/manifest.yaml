@@ -13,6 +13,13 @@ variants:
       - "documents"
       - "flows"
     scenarios: [render]
+  - id: catalog
+    props:
+      layout: catalog
+      includeServiceIds: [flows, networkle, worktracker, documents]
+      healthByServiceId:
+        flows: healthy
+    scenarios: [render]
 playwright:
   min_steps: 2
   min_screenshots: 1

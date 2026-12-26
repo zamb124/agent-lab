@@ -48,6 +48,29 @@ describe('platform service-shell', function () {
         expect(calls).to.deep.equal(['networkle']);
     });
 
+    it('uses the same links in the catalog and compact grid, keeping product info separate', async () => {
+        await setViewport({ width: 1120, height: 800 });
+        const el = await fixture<TestEl>(html`<platform-services-launcher layout="catalog"
+            .includeServiceIds=${['flows', 'wiki', 'documents']} .disabledById=${{ wiki: true }}
+        ></platform-services-launcher>`);
+        const root = shadow(el);
+        const link = qs(root, 'a[data-service-id="flows"]');
+        const info = qs(root, '.catalog-info');
+        expect(info.offsetWidth).to.be.greaterThan(0);
+        expect(link.contains(info)).to.equal(false);
+        expect(qs(root, 'button[data-service-id="wiki"]').disabled).to.equal(true);
+        const actions: string[] = [];
+        el.addEventListener('product-info', event => actions.push((event as CustomEvent).detail.product));
+        info.focus();
+        await sendKeys({ press: 'Enter' });
+        expect(actions).to.deep.equal(['agents']);
+        el.style.width = '320px';
+        expect(info.offsetWidth).to.equal(0);
+        expect(qs(root, 'a[data-service-id="flows"]')).to.equal(link);
+        expect(qs(root, '.grid').scrollWidth).to.be.at.most(321);
+        expect(qsa(root, '[data-service-id]')).to.have.length(3);
+    });
+
     it('switches company inside the real catalog and restores the sidebar trigger', async () => {
         const bus = getPlatformBus();
         bus.dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'system' });

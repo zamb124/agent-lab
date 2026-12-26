@@ -70,7 +70,11 @@ export class SearchPage extends PlatformPage {
             .search-form { display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: var(--space-6); }
             .form-row { display: flex; gap: var(--space-3); align-items: flex-start; }
             .form-row platform-field { flex: 1; min-width: 0; }
-            .form-row .limit-field { max-width: 200px; flex: 0 1 200px; }
+            .form-row .limit-field { flex: 0 0 clamp(7rem, 26%, 12rem); }
+            @media (max-width: 359px) {
+                .form-row { flex-direction: column; }
+                .form-row platform-field, .form-row .limit-field { flex: none; width: 100%; }
+            }
             .query-row {
                 display: flex;
                 flex-direction: row;
@@ -226,7 +230,9 @@ export class SearchPage extends PlatformPage {
     override render() {
         const namespaces = this._namespaces.items;
         const loading = this._search.busy;
-        const hasResults = searchItems(this._search.lastResult).length > 0;
+        const result = this._search.lastResult;
+        const hasSearched = isRagSearchResult(result) && Array.isArray(result.results);
+        const failed = Boolean(this._search.error);
 
         return html`
             <page-header
@@ -278,6 +284,7 @@ export class SearchPage extends PlatformPage {
                 <button
                     type="button"
                     class="btn btn-secondary advanced-toggle"
+                    aria-expanded=${String(this._showAdvanced)}
                     @click=${() => this._toggleAdvanced()}
                 >
                     ${this._showAdvanced
@@ -297,13 +304,16 @@ export class SearchPage extends PlatformPage {
                 ` : ''}
             </form>
 
-            ${hasResults ? this._renderResults() : (loading ? html`<platform-empty-state loading></platform-empty-state>` : html`
-                <platform-empty-state
-                    icon="search"
-                    title=${this.t('search_view.empty_no_results_title')}
-                    hint=${this.t('search_view.empty_hint')}
-                ></platform-empty-state>
-            `)}
+            ${loading ? html`<platform-empty-state loading></platform-empty-state>`
+                : failed ? html`
+                    <platform-empty-state icon="alert-circle"
+                        title=${this.t('toast.search_failed')} hint=${this.t('search_view.error_hint')}
+                    ></platform-empty-state>`
+                : this._renderResults() ?? html`
+                    <platform-empty-state icon="search"
+                        title=${hasSearched ? this.t('search_view.empty_no_results_title') : this.t('search_view.start_title')}
+                        hint=${hasSearched ? this.t('search_view.retry_hint') : this.t('search_view.empty_hint')}
+                    ></platform-empty-state>`}
         `;
     }
 }

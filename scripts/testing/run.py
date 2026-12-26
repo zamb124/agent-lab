@@ -25,7 +25,12 @@ from scripts.build.desktop_sidecar import DESKTOP, macos_deployment_target
 from scripts.dev.process_env import child_environment
 from scripts.gates.registry import GATES
 from scripts.testing.corpus import CORPUS_SNAPSHOT
-from scripts.testing.docker_engine import require_docker, stack_failure
+from scripts.testing.docker_engine import (
+    desktop_priority,
+    desktop_warning,
+    require_docker,
+    stack_failure,
+)
 from scripts.testing.file_acceptance import ROOT, tree_digest, verify_report
 from scripts.testing.inventory import (
     PytestCounts,
@@ -42,7 +47,12 @@ from scripts.testing.inventory import (
     verify_stress,
     verify_web,
 )
-from scripts.testing.memory_guard import BackgroundSlots, MemoryGuard, sample_memory
+from scripts.testing.memory_guard import (
+    BackgroundSlots,
+    MemoryGuard,
+    largest_processes,
+    sample_memory,
+)
 from scripts.testing.paths import CALL_TIMES, UI_WORKERS, write_json
 from scripts.testing.ports import local_ports
 from scripts.testing.profiles import (
@@ -63,8 +73,13 @@ from scripts.testing.progress import (
     fraction,
 )
 from scripts.testing.resources import (
+    DEFER_MODELS,
+    REDUCED_DISPATCH,
     RESOURCE_DIR,
+    SERIAL_DISPATCH,
     BrowserProfile,
+    RunResources,
+    reduced_workers,
     report_startups,
     run_resources,
     startup_status,
@@ -72,6 +87,8 @@ from scripts.testing.resources import (
 from scripts.testing.stack import (
     StackManifest,
     TaskiqTrace,
+    listen_backlog,
+    needs_serial_stack,
     record_taskiq,
     required_stack_stages,
     resolve_pytest_workers,
@@ -119,6 +136,8 @@ async def guard_config(job: asyncio.Task[None], paths: list[Path]) -> str | None
 class Run:
     def __init__(self, only: str, *, reports: Path = ROOT / "reports" / "tests") -> None:
         self.started = monotonic()
+        self.docker_throttled = False
+        self.docker_priority_events: list[dict[str, int | float]] = []
         self.terminal = Terminal.stdout()
         self.functional: set[str] = functional_steps() if not only else set()
         self.functional_seconds: float | None = None
@@ -136,10 +155,14 @@ class Run:
         ui_only = all(path == "tests/ui" or path.startswith("tests/ui/") for path in self.paths)
         self.stack_workers = self.build_workers if ui_only else resolve_pytest_workers()
         memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
-        if self.coverage and os.environ.get("WORKERS", "").strip() in ("", "auto"):
+        self.initial_memory = sample_memory() if self.coverage else None
+        if self.initial_memory is not None and os.environ.get("WORKERS", "").strip() in ("", "auto"):
             # Each full worker imports the whole inventory and retains coverage,
             # browser and service fixtures. Size the pool before collection.
-            self.stack_workers = min(self.stack_workers, max(3, memory // (9 << 30)))
+            self.stack_workers = min(
+                self.stack_workers, max(3, memory // (9 << 30)), self.initial_memory.collection_slots(),
+            )
+            self.build_workers = min(self.build_workers, self.stack_workers)
         # Increasing xdist alone must not multiply TaskIQ consumers, UI browsers,
         # native build jobs or concurrent repository scans.
         xdist = os.environ.get("XDIST_WORKERS", "").strip()
@@ -152,7 +175,7 @@ class Run:
         # Share one budget across both producers, including gates launched by web_checks.
         audit_workers = self.build_workers if only else max(1, self.build_workers // 2)
         self.audit_slots = asyncio.Semaphore(min(4, audit_workers))
-        self.background = BackgroundSlots()
+        self.background = BackgroundSlots(self.initial_memory)
         self.needs_sdk = intersects(self.paths, "tests/sdk/codex_mcp_pilot.py")
         self.needs_desktop = intersects(self.paths, "tests/ui/desktop") or intersects(
             self.paths, "tests/sdk/desktop_mcp_pilot.py"
@@ -165,6 +188,7 @@ class Run:
         self.cov = ROOT / "reports" / "coverage" / self.id
         self.codes: dict[str, int] = {}
         self.stack_ready = asyncio.Event()
+        self.stack_pids: tuple[int, ...] = ()
         self.devices_ready = asyncio.Event()
         self.stack_owners: list[int] = []
         self.interrupted_by: str | None = None
@@ -278,11 +302,25 @@ class Run:
         return separator.join(parts)
 
     async def show_progress(self) -> None:
+        next_priority_check = self.started + 30
         while True:
             await asyncio.sleep(5)
             now = monotonic()
+            if now >= next_priority_check and ("stack" in self.starts or "pytest" in self.starts):
+                await self._report_docker_priority()
+                next_priority_check = now + 30
             if line := await self.progress_line(now):
                 print(f"{self.terminal.elapsed(now - self.started)}  {line}", flush=True)
+
+    async def _report_docker_priority(self) -> None:
+        priority = await asyncio.to_thread(desktop_priority)
+        if priority is None:
+            return
+        warning = desktop_warning(priority)
+        if bool(warning) != self.docker_throttled:
+            self.docker_throttled = bool(warning)
+            self.docker_priority_events.append({"seconds": round(monotonic() - self.started, 2), "priority": priority})
+            print(warning or f"Docker Desktop · приоритет восстановлен (PRI {priority})", flush=True)
 
     def result(self, name: str, status: str, *, checked: int | None = None) -> None:
         if name == "stack" and status.startswith("FAILED") and (progress := self.progress.get(name)):
@@ -356,6 +394,8 @@ class Run:
             "only": self.only,
             "workers": self.workers,
             "stack_workers": self.stack_workers,
+            "initial_memory": asdict(self.initial_memory) if self.initial_memory else None,
+            "docker_priority_events": self.docker_priority_events,
             "build_workers": self.build_workers,
             "native_jobs": self.native_jobs,
             "elapsed": round(now - self.started, 2),
@@ -433,15 +473,16 @@ class Run:
             self.result("node", "FAILED no Node tests")
             return
         receipt = self.root / "node.xml"
-        _ = await self.step(
-            "node",
-            *_JS,
-            "node",
-            "--test",
-            "--test-reporter=junit",
-            f"--test-reporter-destination={receipt}",
-            *sources,
-        )
+        async with self.background.slot(independent=True):
+            _ = await self.step(
+                "node",
+                *_JS,
+                "node",
+                "--test",
+                "--test-reporter=junit",
+                f"--test-reporter-destination={receipt}",
+                *sources,
+            )
         try:
             count = verify_node(ROOT, receipt, sources)
         except (OSError, SyntaxError, ValueError, ParseError) as exc:
@@ -463,9 +504,10 @@ class Run:
         if name == "unit":
             options = (*options, "--reporter=json", f"--outputFile={receipt}")
         args = ("--", *options) if options else ()
-        _ = await self.step(
-            name, *_JS, "npm", "run", script, *args, extra={"WTR_RECEIPT": str(receipt)}
-        )
+        async with self.background.slot(independent=True, heavy=name in ("unit", "browser")):
+            _ = await self.step(
+                name, *_JS, "npm", "run", script, *args, extra={"WTR_RECEIPT": str(receipt)}
+            )
         try:
             count = verify_web(ROOT, name, receipt)
         except (OSError, ValueError) as exc:
@@ -474,7 +516,9 @@ class Run:
             self.result(f"{name}-evidence", "OK", checked=count)
 
     async def audit(self, name: str, *command: str) -> None:
-        async with self.audit_slots, self.background.slot():
+        async with self.audit_slots, self.background.slot(
+            independent=True, heavy=name in ("basedpyright", "ui-typecheck"),
+        ):
             _ = await self.step(name, *command)
 
     async def gates(self) -> None:
@@ -607,7 +651,7 @@ class Run:
         if case:
             command = (*command, case)
         command = (*command, "--", "--format", "pretty", "--include-ignored")
-        async with self.background.slot():
+        async with self.background.slot(independent=True):
             _ = await self.step(f"{name}-list", *command, "--list", cwd=cwd)
             _ = await self.step(name, *command, cwd=cwd)
         try:
@@ -663,6 +707,14 @@ class Run:
             self.result(evidence, status)
 
     async def python(self, fd: int) -> None:
+        # Cover inventory, cold collection and early failure as well as dispatch.
+        await self.background.pytest_running(True)
+        try:
+            await self.python_checks(fd)
+        finally:
+            await self.background.pytest_running(False)
+
+    async def python_checks(self, fd: int) -> None:
         profile = (*_PYTHON, "scripts.testing.db_profile")
         if self.profile:
             _ = await self.stack_ready.wait()
@@ -737,15 +789,7 @@ class Run:
             if dispatch and dispatch.status != "starting":
                 break
             _ = await asyncio.wait((python,), timeout=0.25)
-        # Check each device again at admission, including queued cases. Once
-        # xdist exits the device suites still run even if pressure stays elevated.
-        if python is None or python.done():
-            self.devices_ready.set()
-            return
-        await self.background.pytest_running(True)
         self.devices_ready.set()
-        _ = await asyncio.wait((python,))
-        await self.background.pytest_running(False)
 
     async def mobile(self, fd: int) -> None:
         if not await self.step("mobile-prepare", *_JS, "--mobile"):
@@ -917,27 +961,8 @@ class Run:
                         if self.taskiq.exited:
                             self.result("stack-health", "FAILED " + ", ".join(self.taskiq.exited.values()))
                         _ = self.env.pop(RESOURCE_DIR)
-                        resources.stop()
-                        _ = await self.step("cleanup", *_STACK, "down", fd=fd)
-                        closed = False
-                        try:
-                            await resources.wait_closed()
-                            closed = True
-                        finally:
-                            # The per-run directory disappears on exit, even if a browser failed to close.
-                            # A cancelled startup cannot publish downstream receipts.
-                            # Still report every attempted stage that actually failed.
-                            required = stages | warm | ({"pytest-dispatch"} if self.paths else set[str]())
-                            failed = report_startups(
-                                resources.directory, self.root / "resources.json",
-                                required=required if self.status.get("stack") == "OK" else frozenset(),
-                            )
-                            if not closed:
-                                failed.append("UI shutdown")
-                            if failed == ["pytest-dispatch"] and self.status.get("pytest", "").startswith("INTERRUPTED"):
-                                self.result("resources", "INTERRUPTED pytest-dispatch")
-                            else:
-                                self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
+                        required = stages | warm | ({"pytest-dispatch"} if self.paths else set[str]())
+                        await self._join_cleanup(fd, resources, required)
         except StackBusy as error:
             self.result("stack-wait", f"BLOCKED {error}")
         except RuntimeError as error:
@@ -946,6 +971,42 @@ class Run:
         finally:
             if "stack-wait" in self.starts:
                 self.result("stack-wait", "INTERRUPTED")
+
+    async def _join_cleanup(self, fd: int, resources: RunResources, required: frozenset[str]) -> None:
+        # Keep the lease and resource directory alive until the stack is down.
+        # A cancellation during shutdown must still be reported to the caller.
+        cleanup = asyncio.create_task(self._close_stack(fd, resources, required))
+        interrupted = False
+        while not cleanup.done():
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                interrupted = True
+        cleanup.result()
+        if interrupted:
+            raise asyncio.CancelledError
+
+    async def _close_stack(self, fd: int, resources: RunResources, required: frozenset[str]) -> None:
+        resources.stop()
+        _ = await self.step("cleanup", *_STACK, "down", fd=fd, timeout=120)
+        closed = False
+        try:
+            await resources.wait_closed()
+            closed = True
+        finally:
+            # The per-run directory disappears on exit, even if a browser failed to close.
+            # A cancelled startup cannot publish downstream receipts.
+            # Still report every attempted stage that actually failed.
+            failed = report_startups(
+                resources.directory, self.root / "resources.json",
+                required=required if self.status.get("stack") == "OK" else frozenset(),
+            )
+            if not closed:
+                failed.append("UI shutdown")
+            if failed == ["pytest-dispatch"] and self.status.get("pytest", "").startswith("INTERRUPTED"):
+                self.result("resources", "INTERRUPTED pytest-dispatch")
+            else:
+                self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
 
     async def on_stack(self, fd: int, monitors: ExitStack) -> None:
         # These builds write shared target directories. A queued or rejected
@@ -978,7 +1039,9 @@ class Run:
                         _ = await asyncio.gather(python, return_exceptions=True)
                     self.result("pytest", "BLOCKED stack")
                 return
-            _ = monitors.enter_context(record_taskiq(self.root / "taskiq.jsonl", StackManifest.load().processes, self.taskiq))
+            processes = StackManifest.load().processes
+            self.stack_pids = tuple(process.pid for process in processes)
+            _ = monitors.enter_context(record_taskiq(self.root / "taskiq.jsonl", processes, self.taskiq))
             if not self.only:
                 budget = asyncio.get_running_loop().call_later(FUNCTIONAL_BUDGET_SECONDS, self.report_functional_overrun)
                 _ = monitors.callback(budget.cancel)
@@ -1002,15 +1065,42 @@ class Run:
 
     async def watch_memory(self, job: asyncio.Task[int]) -> None:
         guard = MemoryGuard()
+        next_snapshot = 0.0
         with (self.root / "memory.jsonl").open("w") as log:
             while not job.done():
                 sample = await asyncio.to_thread(sample_memory)
                 previous = guard.throttled
+                reduced = guard.reduced_dispatch
+                serial = guard.serial_dispatch
                 reason = guard.observe(sample)
                 await self.background.throttle(guard.throttled, available_mib=sample.available_mib)
+                if not reason and (directory := self.env.get(RESOURCE_DIR)):
+                    for name, enabled in (
+                        (REDUCED_DISPATCH, guard.reduced_dispatch),
+                        (SERIAL_DISPATCH, guard.serial_dispatch),
+                        (DEFER_MODELS, guard.throttled),
+                    ):
+                        marker = Path(directory) / name
+                        if enabled and not marker.exists():
+                            marker.touch()
+                        elif not enabled and marker.exists():
+                            marker.unlink(missing_ok=True)
+                # Capture a bounded snapshot on warning, never delay an emergency stop.
+                snapshot = None
+                if guard.throttled and not reason and (not previous or monotonic() >= next_snapshot):
+                    snapshot = [asdict(row) for row in await asyncio.to_thread(largest_processes, self.stack_pids)]
+                    next_snapshot = monotonic() + 60
                 record = {
                     "seconds": round(monotonic() - self.started, 2), **asdict(sample),
+                    "swap_growth_mib": guard.swap_growth_mib,
+                    "episode_growth_mib": guard.episode_growth_mib,
+                    "recent_growth_mib": guard.recent_growth_mib,
+                    "stop_reason": reason,
+                    **({"largest_processes": snapshot} if snapshot is not None else {}),
                     "throttled": guard.throttled,
+                    "checks_deferred": self.background.checks_deferred,
+                    "reduced_dispatch": guard.reduced_dispatch,
+                    "serial_dispatch": guard.serial_dispatch,
                     "devices_deferred": self.background.devices_deferred,
                     "native_owners": sorted(self.native_owners),
                 }
@@ -1024,9 +1114,21 @@ class Run:
                     if "cleanup" not in self.starts:
                         _ = job.cancel()
                         return
-                elif previous != guard.throttled:
-                    action = "фоновые проверки по одной" if guard.throttled else "обычный параллелизм восстановлен"
-                    print(f"Память · доступно {sample.available_mib} МиБ · {action}", flush=True)
+                elif previous != guard.throttled or reduced != guard.reduced_dispatch or serial != guard.serial_dispatch:
+                    actions: list[str] = []
+                    if guard.throttled:
+                        actions.append(
+                            "новые фоновые проверки отложены" if self.background.checks_deferred else "фоновые проверки по одной"
+                        )
+                    else:
+                        actions.append("обычный параллелизм восстановлен")
+                    if guard.serial_dispatch and self.workers > 1:
+                        actions.append("xdist · цель 1 активный воркер")
+                    elif guard.reduced_dispatch and self.workers > 2:
+                        actions.append(f"xdist · цель {reduced_workers(self.workers)} активных воркеров")
+                    elif reduced and guard.throttled:
+                        actions.append("лимит xdist снят")
+                    print(f"Память · доступно {sample.available_mib} МиБ · {' · '.join(actions)}", flush=True)
                 _ = await asyncio.wait((job,), timeout=2)
 
     async def execute(self) -> int:
@@ -1040,19 +1142,29 @@ class Run:
                 _ = monitor.cancel()
                 _ = display.cancel()
 
+    def _apply_listen_backlog(self, backlog: int | None) -> None:
+        if self.paths and needs_serial_stack(backlog):
+            self.workers = self.stack_workers = 1
+            self.env["WORKERS"] = "1"
+            print(f"kern.ipc.somaxconn={backlog} · один воркер pytest, сборки остаются параллельными", flush=True)
+
     async def _execute(self) -> int:
+        if self.paths and self.workers > 1:
+            self._apply_listen_backlog(listen_backlog())
         print(
             f"{'Срез ' + self.only if self.only else 'Полный прогон'} · {self.workers} gw · "
-            f"стенд {self.stack_workers} · сборки и UI {self.build_workers} · {self.root}",
+            + f"стенд {self.stack_workers} · сборки и UI {self.build_workers} · {self.root}",
             flush=True,
         )
         controller = asyncio.current_task()
         if controller is not None:
-            def terminate() -> None:
-                self.interrupted_by = "SIGTERM"
-                _ = controller.cancel()
+            def terminate(received: signal.Signals) -> None:
+                if self.interrupted_by is None:
+                    self.interrupted_by = received.name
+                    _ = controller.cancel()
 
-            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, terminate)
+            for received in (signal.SIGINT, signal.SIGTERM):
+                asyncio.get_running_loop().add_signal_handler(received, terminate, received)
         # A dead Docker Desktop can leave its socket open. Probe the actual
         # server before starting workers, native builds, browsers or the gates.
         if self.paths or self.only == "k6":
@@ -1063,6 +1175,7 @@ class Run:
                 self.result("docker", f"FAILED {error}")
                 return self.finish()
             self.result("docker", "OK")
+            await self._report_docker_priority()
         async with asyncio.TaskGroup() as preparation:
             fingerprint = None
             if self.coverage:

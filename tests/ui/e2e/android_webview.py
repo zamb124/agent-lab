@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import os
 import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -12,8 +13,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from aiohttp import ClientSession, ClientWebSocketResponse, WSMessageTypeError
+from httpx2 import AsyncClient
 from PIL import Image, ImageChops
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed
 
 from core.push.message import PushMessage
 from core.types import JsonObject, parse_json_array, parse_json_object, require_json_object
@@ -22,35 +25,32 @@ from tests.ui.e2e.native_device import execute, launch_timings
 
 
 class AndroidView:
-    def __init__(self, connection: ClientWebSocketResponse, client: ClientSession):
-        self.connection: ClientWebSocketResponse = connection
-        self.client: ClientSession = client
+    def __init__(self, connection: ClientConnection):
+        self.connection: ClientConnection = connection
         self.sequence: int = 0
 
     async def close(self) -> None:
-        try:
-            _ = await self.connection.close()
-        finally:
-            await self.client.close()
+        await self.connection.close()
 
     async def evaluate(self, expression: str, *, await_promise: bool = False, timeout: int = 15) -> object:
         self.sequence += 1
-        await self.connection.send_json({"method": "Runtime.evaluate", "id": self.sequence,
-                                         "params": {"expression": expression, "returnByValue": True, "userGesture": True, "awaitPromise": await_promise}})
-        async with asyncio.timeout(timeout):
-            while True:
-                try:
-                    message = parse_json_object(await self.connection.receive_str())
-                except WSMessageTypeError as exc:
-                    if self.connection.closed:
-                        raise ConnectionError("WebView target closed") from exc
-                    raise
-                if message.get("id") != self.sequence:
-                    continue
-                result = require_json_object(message["result"])
-                if "exceptionDetails" in result:
-                    raise RuntimeError("Android WebView evaluation failed")
-                return require_json_object(result["result"]).get("value")
+        command = json.dumps({
+            "method": "Runtime.evaluate", "id": self.sequence,
+            "params": {"expression": expression, "returnByValue": True, "userGesture": True, "awaitPromise": await_promise},
+        })
+        try:
+            async with asyncio.timeout(timeout):
+                await self.connection.send(command)
+                while True:
+                    message = parse_json_object(await self.connection.recv())
+                    if message.get("id") != self.sequence:
+                        continue
+                    result = require_json_object(message["result"])
+                    if "exceptionDetails" in result:
+                        raise RuntimeError("Android WebView evaluation failed")
+                    return require_json_object(result["result"]).get("value")
+        except ConnectionClosed as exc:
+            raise ConnectionError("WebView target closed") from exc
 
 
 class AndroidDevice:
@@ -522,33 +522,31 @@ class AndroidDevice:
 
     async def attach(self, pid: str) -> AndroidView:
         await self._require_running(pid)
-        client = ClientSession()
         host = "127.0.0.1:" + self.port
-        try:
-            async with client.get("http://" + host + "/json/list") as response:
-                targets = parse_json_array(await response.read())
-            # During a cold navigation Chromium can expose the outgoing launcher
-            # alongside the product. Never evaluate in a hidden or unrelated page.
-            pages: list[JsonObject] = []
-            for target in targets:
-                item = require_json_object(target)
-                if item.get("type") != "page" or not str(item.get("url")).startswith(self.origins):
+        async with AsyncClient(trust_env=False, timeout=10) as client:
+            response = await client.get("http://" + host + "/json/list")
+            _ = response.raise_for_status()
+            targets = parse_json_array(response.content)
+        # During a cold navigation Chromium can expose the outgoing launcher
+        # alongside the product. Never evaluate in a hidden or unrelated page.
+        pages: list[JsonObject] = []
+        for target in targets:
+            item = require_json_object(target)
+            if item.get("type") != "page" or not str(item.get("url")).startswith(self.origins):
+                continue
+            description = item.get("description")
+            if isinstance(description, str) and description.startswith("{"):
+                info = parse_json_object(description)
+                if info.get("visible") is False or info.get("attached") is False:
                     continue
-                description = item.get("description")
-                if isinstance(description, str) and description.startswith("{"):
-                    info = parse_json_object(description)
-                    if info.get("visible") is False or info.get("attached") is False:
-                        continue
-                pages.append(item)
-            if len(pages) != 1:
-                raise ConnectionError("Waiting for one visible WebView in " + pid)
-            (page,) = pages
-            path = urlsplit(str(page["webSocketDebuggerUrl"])).path
-            assert path.startswith("/devtools/page/")
-            return AndroidView(await client.ws_connect("ws://" + host + path), client)
-        except BaseException:
-            await client.close()
-            raise
+            pages.append(item)
+        if len(pages) != 1:
+            raise ConnectionError("Waiting for one visible WebView in " + pid)
+        (page,) = pages
+        path = urlsplit(str(page["webSocketDebuggerUrl"])).path
+        assert path.startswith("/devtools/page/")
+        connection = await connect("ws://" + host + path, proxy=None, ping_interval=None, max_size=4 << 20)
+        return AndroidView(connection)
 
     async def screenshot(self, path: Path) -> None:
         remote = "/data/local/tmp/linnex-screen.png"

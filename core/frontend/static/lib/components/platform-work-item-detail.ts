@@ -5,18 +5,18 @@
  */
 
 import { isLoadedWorkItem, workItemAssigneeUserId, type LoadedWorkItem } from '../utils/work-item-display.js';
+import { workItemStateStyles } from '../styles/shared/work-item-state.styles.js';
 import { before } from '../utils/instant.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { WorkItemLookup } from '../base/work-item-lookup.js';
 import { TEAM_EVENTS } from '../events/reducers/team.js';
 import { openWorkItemDetail, navigateToWorkItemPage } from '../utils/work-item-deeplink.js';
-import { buildWorkItemFileCreateSpecJson } from '../utils/file-create-spec.js';
+import type { ServiceNavigator } from '../utils/linked-objects.js';
+import { renderAssigneeInitials, renderWorkItemNotes, taskPanelStyles, renderTaskPanelHeader, renderTaskTitle } from './work-item-notes.js';
 import './platform-icon.js';
 import './platform-button.js';
 import './fields/platform-field.js';
-import './platform-markdown-editor.js';
-import './platform-file-attachments.js';
 import './platform-spinner.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { OpController, ResourceController } from '../base/use-resource.js';
@@ -43,21 +43,6 @@ function isFileRef(value: unknown): value is FileRefRecord {
     return isPlainRecord(value) && typeof value.file_id === 'string';
 }
 
-function _networkleEntityId(item: LoadedWorkItem | null | undefined): string {
-    if (!item || !Array.isArray(item.links)) {
-        return '';
-    }
-    for (const link of item.links) {
-        if (!isPlainRecord(link)) {
-            continue;
-        }
-        if (link && link.link_kind === 'networkle_entity' && typeof link.entity_id === 'string') {
-            return link.entity_id;
-        }
-    }
-    return '';
-}
-
 function _cloneFileRefs(files: unknown): FileRefRecord[] {
     if (!Array.isArray(files)) {
         return [];
@@ -72,7 +57,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
         workItemId: { type: String, attribute: 'work-item-id' },
         item: { attribute: false },
         layout: { type: String, reflect: true },
-        showGraphLink: { type: Boolean, attribute: 'show-graph-link' },
+        navigateRelated: { attribute: false },
+        source: { type: String },
         _titleDraft: { state: true },
         _descriptionDraft: { state: true },
         _dueDraft: { state: true },
@@ -81,7 +67,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
     declare workItemId: string;
     declare item: LoadedWorkItem | null;
     declare layout: string;
-    declare showGraphLink: boolean;
+    declare navigateRelated?: ServiceNavigator;
+    declare source: string;
     declare _titleDraft: string;
     declare _descriptionDraft: string;
     declare _dueDraft: string;
@@ -101,13 +88,16 @@ export class PlatformWorkItemDetail extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        workItemStateStyles,
+        taskPanelStyles,
         css`
             :host {
                 display: flex;
                 flex-direction: column;
                 min-height: 0;
                 height: 100%;
-                background: var(--bg-primary);
+                background: var(--island-bg);
+                container-type: inline-size;
             }
             :host([layout='embed']) {
                 height: auto;
@@ -116,41 +106,6 @@ export class PlatformWorkItemDetail extends PlatformElement {
             :host([layout='embed']) .body {
                 padding: 0;
                 overflow: visible;
-            }
-            .head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                padding: var(--space-3) var(--space-4);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                flex-shrink: 0;
-            }
-            .head-title {
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-secondary);
-            }
-            .head-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
-            }
-            .icon-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 32px;
-                height: 32px;
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-            }
-            .icon-btn:hover {
-                background: var(--glass-tint-medium);
-                color: var(--text-primary);
             }
             .cta-btn {
                 display: inline-flex;
@@ -178,20 +133,12 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 gap: var(--space-4);
             }
             .title-block {
+                --title-size: clamp(var(--text-xl), 5cqi, var(--text-3xl));
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
                 min-width: 0;
                 width: 100%;
-            }
-            .desc-editor {
-                width: 100%;
-                min-width: 0;
-                color: var(--text-secondary);
-                --editor-min-height: 120px;
-            }
-            :host([layout='page']) .desc-editor {
-                --editor-min-height: 160px;
             }
             .inspector {
                 display: flex;
@@ -201,14 +148,6 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 width: 100%;
                 padding-top: var(--space-2);
                 border-top: var(--worktracker-divider);
-            }
-            .inspector-title {
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                margin: 0 0 var(--space-2);
             }
             .inspector-row {
                 display: flex;
@@ -226,8 +165,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
             .move-error { color: var(--error); }
             .inspector-label {
                 flex: 0 0 var(--worktracker-inspector-label-width);
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
+                font-size: var(--text-sm);
+                color: var(--text-secondary);
                 min-width: 0;
             }
             .inspector-control {
@@ -242,18 +181,6 @@ export class PlatformWorkItemDetail extends PlatformElement {
             .inspector-control platform-spinner {
                 width: 16px;
                 height: 16px;
-            }
-            .section-label {
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-secondary);
-                margin: 0 0 var(--space-2);
-            }
-            .actions {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-                padding-top: var(--space-2);
             }
             .empty {
                 padding: var(--space-6);
@@ -273,7 +200,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
         this.workItemId = '';
         this.item = null;
         this.layout = 'panel';
-        this.showGraphLink = false;
+        this.source = '';
         this._titleDraft = '';
         this._descriptionDraft = '';
         this._dueDraft = '';
@@ -438,19 +365,10 @@ export class PlatformWorkItemDetail extends PlatformElement {
             throw new Error('platform-work-item-detail: no item');
         }
         if (this.bus) {
-            navigateToWorkItemPage(item.work_item_id, this.bus, { from: 'networkle' });
+            navigateToWorkItemPage(item.work_item_id, this.bus, { from: this.source });
             return;
         }
         openWorkItemDetail(item.work_item_id, this.bus);
-    }
-
-    _openGraph(): void {
-        const item = this._resolved();
-        const entityId = item ? _networkleEntityId(item) : '';
-        if (!entityId) {
-            throw new Error('platform-work-item-detail: no networkle_entity link');
-        }
-        this.emit('open-networkle-entity', { entity_id: entityId });
     }
 
     _teamOptions(): { value: string; label: string }[] {
@@ -487,6 +405,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 pill-density="dense"
                 pill-embed
                 .label=${''}
+                aria-label=${this.t('work_item.assignee_label')}
                 .value=${assignee}
                 .config=${{
                     values: [
@@ -495,7 +414,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
                     ],
                 }}
                 @change=${(e: CustomEvent<{ value?: unknown }>) => void this._saveAssignee(e.detail?.value)}
-            ></platform-field>
+            >${renderAssigneeInitials(teamOptions, assignee)}</platform-field>
         `;
     }
 
@@ -513,8 +432,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
         const failure = moves === null || moving ? undefined : moves.moveErrors[item.work_item_id];
 
         return html`
-            <section class="inspector">
-                <h3 class="inspector-title">${this.t('work_item.section_properties')}</h3>
+            <section class="inspector" aria-label=${this.t('work_item.section_properties')}>
                 <div class="inspector-row">
                     <span class="inspector-label">${this.t('work_item.state_label')}</span>
                     <div class="inspector-control">
@@ -524,7 +442,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
                             pill-density="dense"
                             pill-embed
                             .label=${''}
-                            .value=${shownState}
+                            aria-label=${this.t('work_item.state_label')}
+                            class="status-control" .value=${shownState}
                             ?disabled=${terminal || moving}
                             .config=${{
                                 values: STATES.map((s) => ({
@@ -533,7 +452,9 @@ export class PlatformWorkItemDetail extends PlatformElement {
                                 })),
                             }}
                             @change=${(e: CustomEvent<{ value?: unknown }>) => void this._setState(e.detail?.value)}
-                        ></platform-field>
+                        >
+                            <span slot="prefix" class="state-dot" data-state=${shownState} aria-hidden="true"></span>
+                        </platform-field>
                         ${moving
                             ? html`<div class="move-status" role="status">${this.t('board_move_pending', null, 'worktracker')}</div>`
                             : nothing}
@@ -550,6 +471,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
                             mode="edit"
                             pill-density="dense"
                             pill-embed
+                            aria-label=${this.t('work_item.priority_label')}
                             .label=${''}
                             .value=${priority}
                             .config=${{
@@ -596,102 +518,32 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 ? html`<div class="loading"><platform-spinner></platform-spinner></div>`
                 : html`<div class="empty" role="status">${this.t('work_item_preview.not_found')}</div>`;
         }
-        const entityId = _networkleEntityId(item);
         const showClose = this.layout === 'panel';
 
         return html`
-            ${this.layout === 'embed' ? nothing : html`<div class="head">
-                <span class="head-title">${this.t('work_item.detail_title')}</span>
-                <div class="head-actions">
-                    ${item.kind === 'operator_handoff' ? html`
-                        <button
-                            type="button"
-                            class="cta-btn"
-                            @click=${() => this._openFull()}
-                        >${this.t('work_item.open_in_tasks')}</button>
-                    ` : nothing}
-                    <button
-                        type="button"
-                        class="icon-btn"
-                        @click=${() => this._openFull()}
-                        aria-label=${this.t('work_item.open_full')}
-                        title=${this.t('work_item.open_full')}
-                    >
-                        <platform-icon name="expand" size="18"></platform-icon>
-                    </button>
-                    ${showClose
-                        ? html`
-                            <button
-                                type="button"
-                                class="icon-btn"
-                                @click=${() => this.emit('close-requested', null)}
-                                aria-label=${this.t('work_item.close_panel')}
-                                title=${this.t('work_item.close_panel')}
-                            >
-                                <platform-icon name="x" size="18"></platform-icon>
-                            </button>
-                          `
-                        : nothing}
-                </div>
-            </div>`}
+            ${this.layout === 'embed' ? nothing : renderTaskPanelHeader(this, () => this._openFull(),
+                showClose ? () => this.emit('close-requested', null) : undefined,
+                item.kind === 'operator_handoff' ? html`
+                    <button type="button" class="cta-btn" @click=${() => this._openFull()}>
+                        ${this.t('work_item.open_in_tasks')}
+                    </button>` : nothing)}
             <div class="body">
                 <div class="title-block">
-                    <platform-field
-                        heading
-                        aria-label=${this.t('work_item.detail_title')}
-                        type="string"
-                        mode="edit"
-                        pill-embed
-                        pill-density=${this.layout === 'page' ? 'default' : 'dense'}
-                        .label=${''}
-                        .value=${this._titleDraft}
-                        @change=${(e: CustomEvent<{ value?: unknown }>) => {
-                            this._titleDraft = typeof e.detail?.value === 'string' ? e.detail.value : '';
-                        }}
-                        @focusout=${() => this._saveTitle()}
-                    ></platform-field>
-                    <platform-markdown-editor
-                        class="desc-editor"
-                        variant="embed"
-                        .value=${this._descriptionDraft}
-                        .enableVariables=${true}
-                        .label=${this.t('work_item.description_label')}
-                        .placeholder=${this.t('work_item.empty_description')}
-                        .showHeader=${true}
-                        .showPreview=${false}
-                        .showHint=${false}
-                        @change=${(e: CustomEvent<{ value?: unknown }>) => {
-                            const value = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-                            this._descriptionDraft = value;
-                        }}
-                        @blur=${() => this._saveDescription()}
-                    ></platform-markdown-editor>
+                    ${renderTaskTitle(this, this._titleDraft, value => { this._titleDraft = value; }, () => this._saveTitle())}
                 </div>
-
-                <section>
-                    <h4 class="section-label">${this.t('work_item.section_attachments')}</h4>
-                    <platform-file-attachments
-                        .files=${this._attachmentsDraft}
-                        .uploadSpec=${buildWorkItemFileCreateSpecJson({ workItemId: item.work_item_id })}
-                        open-source="platform_work_item_attachments"
-                        @files-change=${(e: CustomEvent<{ files?: unknown }>) => {
-                            const files = e.detail && Array.isArray(e.detail.files) ? e.detail.files : [];
-                            void this._saveAttachments(files);
-                        }}
-                    ></platform-file-attachments>
-                </section>
-
-                ${this._renderInspector(item)}
-
-                ${this.showGraphLink && entityId
-                    ? html`
-                        <div class="actions">
-                            <platform-button variant="ghost" @click=${() => this._openGraph()}>
-                                ${this.t('work_item.open_entity')}
-                            </platform-button>
-                        </div>
-                      `
-                    : nothing}
+                ${this.layout === 'panel' ? nothing : this._renderInspector(item)}
+                ${renderWorkItemNotes(this, {
+                    workItemId: item.work_item_id,
+                    layout: this.layout,
+                    properties: this.layout === 'panel' ? this._renderInspector(item) : nothing,
+                    description: this._descriptionDraft,
+                    files: this._attachmentsDraft,
+                    links: item.links,
+                    navigateRelated: this.navigateRelated,
+                    onEdit: value => { this._descriptionDraft = value; },
+                    onBlur: () => this._saveDescription(),
+                    onFiles: files => this._saveAttachments(files),
+                })}
             </div>
         `;
     }

@@ -14,6 +14,7 @@ export class PageHeader extends PlatformElement {
     static override properties: PropertyDeclarations = {
         title: { type: String },
         subtitle: { type: String },
+        count: { type: Number },
         descriptionOpen: { state: true },
         /** На mobile: "title" — только заголовок; "search" — слот toolbar-search */
         mobileToolbarMode: { type: String },
@@ -21,6 +22,7 @@ export class PageHeader extends PlatformElement {
     };
     declare title: string;
     declare subtitle: string;
+    declare count?: number;
     private declare descriptionOpen: boolean;
     private readonly descriptionSize = new ResizeObserver(() => {
         requestAnimationFrame(() => {
@@ -48,7 +50,7 @@ export class PageHeader extends PlatformElement {
             .header {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto auto;
-                align-items: start;
+                align-items: center;
             }
             .header-left {
                 display: flex;
@@ -62,6 +64,19 @@ export class PageHeader extends PlatformElement {
             .title-section {
                 flex: 1;
                 min-width: 0;
+            }
+
+            .count {
+                display: inline-block;
+                vertical-align: middle;
+                padding: var(--space-1) var(--space-2);
+                border-radius: var(--radius-full);
+                font-size: var(--text-sm);
+                font-weight: var(--font-semibold);
+                font-variant-numeric: tabular-nums;
+                letter-spacing: normal;
+                color: var(--text-secondary);
+                background: var(--glass-tint-medium);
             }
 
             .toolbar-search-host {
@@ -142,7 +157,6 @@ export class PageHeader extends PlatformElement {
             @container page-header (max-width: 767px) {
                 .header {
                     grid-template-columns: minmax(0, 1fr) fit-content(50%);
-                    align-items: center;
                 }
                 .header-left { gap: var(--space-1); }
                 .actions, .header-left {
@@ -334,7 +348,8 @@ export class PageHeader extends PlatformElement {
                     <div class="header-left">
                         <slot name="leading"></slot>
                         <div class="title-section">
-                            <slot name="title"><h1 class="title">${this.title}</h1></slot>
+                            <slot name="title"><h1 class="title">${this.title}${this.count !== undefined && this.count > 0
+                                ? html` <span class="count">${this.count}</span>` : nothing}</h1></slot>
                         </div>
                         ${this.mobileToolbarMode === 'search' ? html`
                             <div class="toolbar-search-host">

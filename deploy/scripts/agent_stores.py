@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
-from http.client import HTTPException, HTTPSConnection
+from http.client import HTTPException, HTTPSConnection  # noqa: TID251 - Python 3.9 release host, stdlib only
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import quote, urlencode

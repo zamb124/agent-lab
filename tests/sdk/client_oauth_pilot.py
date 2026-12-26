@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, unquote, urlsplit
 
-import httpx
+import httpx2
 import pytest
 
 from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH, SETTINGS
@@ -92,7 +92,7 @@ async def test_cursor_agent_from_install_link(
         base = f"http://127.0.0.1:{unused_tcp_port}"
         consent = asyncio.Queue()
         async with serve_platform(app, frontend_app, unused_tcp_port, consent_requests=consent) as statuses:
-            async with httpx.AsyncClient(
+            async with httpx2.AsyncClient(
                 base_url=base,
                 trust_env=False,
                 timeout=30,

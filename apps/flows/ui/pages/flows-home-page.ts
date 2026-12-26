@@ -790,7 +790,6 @@ export class FlowsHomePage extends PlatformPage {
         const status = catalogStatus(this._flows, stats.flowCount);
         return html`
             <page-header full-bleed title=${this.t(this._isMobile ? 'bottom_nav.flows' : 'flows_home.page_title')}>
-                ${this._isMobile ? html`<span slot="breadcrumbs" hidden></span>` : nothing}
                 ${this._renderHeaderActions(status)}
             </page-header>
             <div class="home-scroll">

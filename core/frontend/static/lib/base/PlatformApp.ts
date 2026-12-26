@@ -86,6 +86,7 @@ import '../components/layout/platform-top-bar.js';
 import '../components/sheets/platform-service-switcher-sheet.js';
 import '../components/platform-user-chip.js';
 import '../components/platform-user-info-modal.js';
+import '../components/platform-work-item-modal.js';
 import '../components/platform-services-modal.js';
 import '../components/platform-file-viewer-modal.js';
 import '../components/platform-file-picker-modal.js';
@@ -186,6 +187,8 @@ function toastVars(value: Record<string, unknown> | null): Record<string, string
 }
 
 interface IslandOptions {
+    /** Keep the list on the workspace when a detail pane owns the raised surface. */
+    masterPane?: boolean;
     sidebar?: TemplateResult | null;
     padding?: PlatformIsland['padding'];
     contentNoScroll?: boolean;
@@ -506,6 +509,7 @@ export class PlatformApp extends PlatformElement {
             <main class="main">
                 <platform-island
                     padding=${padding}
+                    ?master-pane=${options.masterPane}
                     ?content-no-scroll=${contentNoScroll}
                     ?safe-bottom=${safeBottom}
                 >${content}</platform-island>

@@ -1537,6 +1537,10 @@ class TasksConfig(BaseModel):
             "(fallback через labels таска)."
         ),
     )
+    stream_read_count: int = Field(
+        default=100, ge=1,
+        description="Сколько новых сообщений Redis выдаёт потребителю TaskIQ за один XREADGROUP.",
+    )
     stream_maxlen_by_queue: dict[str, int] = Field(
         default_factory=_default_stream_maxlen_by_queue,
         description="XADD maxlen per TaskIQ queue (approximate trim). Пустое значение очереди — без trim.",

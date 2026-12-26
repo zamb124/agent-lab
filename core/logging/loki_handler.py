@@ -8,7 +8,7 @@
 Дизайн:
 - Собирает записи в in-memory очередь (collections.deque) под threading.Lock.
 - Фоновый daemon-поток раз в _FLUSH_INTERVAL_SEC сливает batch в Loki
-  через http.client (без внешних зависимостей).
+  через синхронный транспорт httpx2.
 - Batch ограничен по количеству записей и размеру; тело сжимается gzip.
 - При shutdown ждёт завершения потока через join(timeout).
 - Если Loki недоступен или flush падает — строка в stderr, batch дропается,
@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import atexit
 import gzip
-import http.client
 import json
 import logging
 import sys
@@ -29,6 +28,8 @@ from _thread import LockType
 from collections import deque
 from typing import override
 from urllib.parse import urlparse
+
+import httpx2
 
 _FLUSH_INTERVAL_SEC = 1.0
 _MAX_QUEUE_SIZE = 10_000
@@ -80,9 +81,10 @@ class LokiHandler(logging.Handler):
         self._flush_interval: float = flush_interval
 
         parsed = urlparse(loki_url)
-        self._loki_host: str = parsed.hostname or "localhost"
-        self._loki_port: int = parsed.port or 3100
-        self._loki_path: str = parsed.path or "/loki/api/v1/push"
+        self._endpoint: httpx2.URL = httpx2.URL(
+            scheme=parsed.scheme or "http", host=parsed.hostname or "localhost",
+            port=parsed.port or 3100, path=parsed.path or "/loki/api/v1/push",
+        )
 
         self._queue: deque[tuple[str, str, str]] = deque(maxlen=_MAX_QUEUE_SIZE)
         self._lock: LockType = threading.Lock()
@@ -180,22 +182,19 @@ class LokiHandler(logging.Handler):
     def _send(self, body: bytes) -> None:
         compressed = gzip.compress(body)
         try:
-            conn = http.client.HTTPConnection(
-                self._loki_host, self._loki_port, timeout=5
+            # The high-level client logs each request back into this handler.
+            request = httpx2.Request(
+                "POST", self._endpoint, content=compressed,
+                headers={"Content-Type": "application/json", "Content-Encoding": "gzip"},
+                extensions={"timeout": httpx2.Timeout(5).as_dict()},
             )
-            conn.request(
-                "POST",
-                self._loki_path,
-                body=compressed,
-                headers={
-                    "Content-Type": "application/json",
-                    "Content-Encoding": "gzip",
-                },
-            )
-            resp = conn.getresponse()
-            _ = resp.read()
-            conn.close()
-        except (OSError, http.client.HTTPException) as exc:
+            with httpx2.HTTPTransport(trust_env=False) as transport:
+                response = transport.handle_request(request)
+                try:
+                    _ = response.read()
+                finally:
+                    response.close()
+        except (OSError, httpx2.HTTPError) as exc:
             _report_loki_failure(
                 "push failed (" + str(len(body)) + " bytes): " + type(exc).__name__ + ": " + str(exc)
             )

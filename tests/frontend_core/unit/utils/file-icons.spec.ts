@@ -11,9 +11,14 @@ describe('resolveUiIconFile', () => {
         expect(resolveUiIconFile('chevron-up')).toBe('chevron-up');
     });
 
-    it('maps arrow-up and arrow-down to chevron SVG basenames', () => {
-        expect(resolveUiIconFile('arrow-up')).toBe('chevron-up');
-        expect(resolveUiIconFile('arrow-down')).toBe('chevron-down');
+    it('distinguishes directional actions from disclosures and task states', () => {
+        for (const direction of ['up', 'down', 'left', 'right']) {
+            expect(resolveUiIconFile('arrow-' + direction)).toBe('arrow-' + direction);
+            expect(resolveUiIconFile('chevron-' + direction)).toBe('chevron-' + direction);
+        }
+        for (const name of ['alert-circle', 'check-circle', 'link', 'history', 'flag', 'bookmark']) {
+            expect(resolveUiIconFile(name)).toBe(name);
+        }
     });
 
     it('preserves explicit collapse, expand, and minimize names', () => {

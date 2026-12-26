@@ -18,7 +18,7 @@ import pytest_asyncio
 from playwright.async_api import Page, expect
 
 from tests.fixtures.llm_runtime import SeedMockLLM
-from tests.ui.e2e_worker import ui_e2e_company_id
+from tests.ui.e2e_worker import bind_ui_scope, ui_e2e_company_id
 from tests.ui.pages import Pages
 from tests.ui.shots import seed_content
 
@@ -209,35 +209,80 @@ async def click_geo_map_at(
     await page.mouse.click(box["x"] + float(pt["x"]), box["y"] + float(pt["y"]))
 
 
+# Seed once per service and worker company. Session fixtures run before
+# the per-test scope, so their requests need a separate routing identity.
 @pytest_asyncio.fixture(scope="session")
-async def marketing_seeded(
-    _ui_e2e_company_resources: None,
-    auth_token_system: str,
-    auth_token_system_user2: str,
-    shop_di,
-    stock_di,
-    shop_worker,
-    geo_directory_ready,
+async def shot_shops(
+    _ui_e2e_company_resources: None, auth_token_system: str, shop_di, shop_worker, geo_directory_ready,
+) -> dict[str, dict[str, str]]:
+    with bind_ui_scope():
+        return await seed_content.seed_demo_shops(
+            shop_di, company_id=ui_e2e_company_id(), token=auth_token_system,
+        )
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shot_networkle(
+    _ui_e2e_company_resources: None, auth_token_system: str,
 ) -> dict[str, object]:
-    """Один раз на воркер: demo-витрины + контент сервисов для кадров."""
-    _ = _ui_e2e_company_resources
-    _ = geo_directory_ready
-    shops = await seed_content.seed_demo_shops(
-        shop_di, company_id=ui_e2e_company_id(), token=auth_token_system
-    )
-    seeds = await seed_content.seed_service_content(
-        token=auth_token_system, member_token=auth_token_system_user2,
-        stock_di=stock_di,
-    )
-    failed = {
-        key: res["error"]
-        for key, res in seeds.items()
-        if isinstance(res, dict) and "error" in res
-    }
-    if failed:
-        raise AssertionError(f"маркетинговый сид упал: {failed}")
-    seeds["shops"] = shops
-    return seeds
+    with bind_ui_scope():
+        return await seed_content.seed_networkle(auth_token_system)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shot_sync(
+    _ui_e2e_company_resources: None, auth_token_system: str, auth_token_system_user2: str,
+) -> dict[str, object]:
+    with bind_ui_scope():
+        return await seed_content.seed_sync(auth_token_system, auth_token_system_user2)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shot_worktracker(
+    _ui_e2e_company_resources: None, auth_token_system: str,
+) -> dict[str, object]:
+    with bind_ui_scope():
+        return await seed_content.seed_worktracker(auth_token_system)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shot_wiki(
+    _ui_e2e_company_resources: None, auth_token_system: str,
+) -> dict[str, object]:
+    with bind_ui_scope():
+        return await seed_content.seed_wiki(auth_token_system)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shot_office(
+    _ui_e2e_company_resources: None, auth_token_system: str,
+) -> dict[str, object]:
+    with bind_ui_scope():
+        return await seed_content.seed_office(auth_token_system)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shot_flows(
+    _ui_e2e_company_resources: None, auth_token_system: str,
+) -> dict[str, object]:
+    with bind_ui_scope():
+        return await seed_content.seed_flows(auth_token_system)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shot_rag(
+    _ui_e2e_company_resources: None, auth_token_system: str,
+) -> dict[str, object]:
+    with bind_ui_scope():
+        return await seed_content.seed_rag(auth_token_system)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shot_stock(
+    _ui_e2e_company_resources: None, auth_token_system: str, stock_di,
+) -> dict[str, object]:
+    with bind_ui_scope():
+        return await seed_content.seed_stock(auth_token_system, stock_di)
 
 
 async def open_shot(page: Page, url: str, *, settle_ms: int = 1500) -> None:

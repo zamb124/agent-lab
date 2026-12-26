@@ -223,18 +223,12 @@ async def test_networkle_sidebar_tasks_route_opens_tasks_workspace(
     await ui_page_system.goto(f"{networkle_ui.origin}/networkle/", wait_until="domcontentloaded")
     await expect(ui_page_system.locator("networkle-app")).to_be_visible(timeout=60_000)
 
-    # Bottom nav Tasks (mobile shell) или sidebar leaf.
     tasks_nav = ui_page_system.locator(
-        "platform-bottom-nav [data-route-key='tasks'], "
-        "platform-sidebar-nav-tree [data-route-key='tasks'], "
-        "a[href*='/networkle/tasks']"
-    )
-    if await tasks_nav.count() > 0:
-        await tasks_nav.first.click()
-    else:
-        await ui_page_system.goto(
-            f"{networkle_ui.origin}/networkle/tasks", wait_until="domcontentloaded"
-        )
+        "platform-bottom-nav [data-route-key='tasks']:visible, "
+        "networkle-sidebar [data-route-key='tasks']:visible"
+    ).first
+    await expect(tasks_nav).to_be_visible(timeout=30_000)
+    await tasks_nav.click()
 
     await expect(ui_page_system).to_have_url(re.compile(r"/networkle/tasks"), timeout=60_000)
     await expect(ui_page_system.locator("networkle-tasks-page")).to_be_visible(timeout=60_000)
@@ -272,7 +266,7 @@ async def test_note_unlink_keeps_work_item(
     assert len(ids) == 1 and ids[0]
     await page.screenshot(path=OUT / "networkle" / "note-linked-task.png", animations="disabled")
     await task_button.click()
-    detail = page.locator("networkle-linked-task-modal")
+    detail = page.locator("platform-work-item-modal")
     await expect(detail).to_be_visible(timeout=15_000)
     await expect(detail.locator(".title-block platform-field")).to_have_js_property(
         "value", title, timeout=15_000

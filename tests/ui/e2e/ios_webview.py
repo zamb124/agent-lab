@@ -13,7 +13,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from aiohttp import ClientSession
+from httpx2 import AsyncClient
 from PIL import Image, ImageChops
 from pydantic import BaseModel, TypeAdapter
 
@@ -216,12 +216,13 @@ class IOSDevice:
         await self.tap("Open", "Открыть")
 
     @asynccontextmanager
-    async def _session(self) -> AsyncGenerator[tuple[ClientSession, str]]:
+    async def _session(self) -> AsyncGenerator[tuple[AsyncClient, str]]:
         port = int(os.environ.get("TEST_RUNNER_USE_PORT", "18106"))
-        async with ClientSession(f"http://127.0.0.1:{port}", raise_for_status=True) as client:
+        async with AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=300, trust_env=False) as client:
             options = {"shouldWaitForQuiescence": False, "waitForIdleTimeout": 0}
-            async with client.post("/session", json={"capabilities": {"alwaysMatch": options}}) as result:
-                session = parse_json_object(await result.read())["sessionId"]
+            result = await client.post("/session", json={"capabilities": {"alwaysMatch": options}})
+            _ = result.raise_for_status()
+            session = parse_json_object(result.content)["sessionId"]
             assert isinstance(session, str)
             yield client, "/session/" + session
 
@@ -240,8 +241,7 @@ class IOSDevice:
             )
             try:
                 assert stream.stdout is not None
-                async with client.post("/wda/homescreen", json={}) as response:
-                    _ = await response.read()
+                _ = (await client.post("/wda/homescreen", json={})).raise_for_status()
                 yield
                 async with asyncio.timeout(60):
                     while line := await stream.stdout.readline():
@@ -256,8 +256,7 @@ class IOSDevice:
                 await self._capture(client, screenshot)
                 if timer:
                     drag = {"fromX": 195, "fromY": 92, "toX": 195, "toY": 443, "duration": .1}
-                    async with client.post(root + "/wda/dragfromtoforduration", json=drag) as expanded:
-                        _ = await expanded.read()
+                    _ = (await client.post(root + "/wda/dragfromtoforduration", json=drag)).raise_for_status()
                     await asyncio.sleep(.7)
                     await self._capture(client, screenshot.with_suffix(".actions.png"))
                     tree = await self._tree(client, root)
@@ -272,8 +271,7 @@ class IOSDevice:
                         await before_tap()
                     if on_tap:
                         on_tap()
-                    async with client.post(root + "/wda/tap", json={"x": 195, "y": 93}) as clicked:
-                        _ = await clicked.read()
+                    _ = (await client.post(root + "/wda/tap", json={"x": 195, "y": 93})).raise_for_status()
                 self.foreground_pid = await self._active_pid(client, root, activate=not (tap or timer))
                 if on_foreground:
                     on_foreground()
@@ -283,36 +281,36 @@ class IOSDevice:
                 _ = await stream.wait()
 
     @staticmethod
-    async def _capture(client: ClientSession, path: Path) -> None:
-        async with asyncio.timeout(30), client.get("/screenshot") as frame:
-            encoded = parse_json_object(await frame.read())["value"]
+    async def _capture(client: AsyncClient, path: Path) -> None:
+        async with asyncio.timeout(30):
+            frame = await client.get("/screenshot")
+            _ = frame.raise_for_status()
+            encoded = parse_json_object(frame.content)["value"]
         assert isinstance(encoded, str)
         png = base64.b64decode(encoded, validate=True)
         assert png.startswith(b"\x89PNG\r\n\x1a\n")
         _ = path.write_bytes(png)
 
     @staticmethod
-    async def _tree(client: ClientSession, root: str) -> _Element:
-        async with client.get(root + "/source?format=json") as response:
-            return _Element.model_validate(parse_json_object(await response.read())["value"])
+    async def _tree(client: AsyncClient, root: str) -> _Element:
+        response = await client.get(root + "/source?format=json")
+        _ = response.raise_for_status()
+        return _Element.model_validate(parse_json_object(response.content)["value"])
 
     @staticmethod
-    async def _press(client: ClientSession, root: str, control: _Element, origin: _Element | None = None) -> None:
+    async def _press(client: AsyncClient, root: str, control: _Element, origin: _Element | None = None) -> None:
         coords = {a: round((origin.rect[a] if origin else 0) + control.rect[a] + control.rect[b] / 2)
                   for a, b in (("x", "width"), ("y", "height"))}
-        async with client.post(root + "/wda/tap", json=coords) as clicked:
-            _ = await clicked.read()
+        _ = (await client.post(root + "/wda/tap", json=coords)).raise_for_status()
 
-    async def _stop_in_island(self, client: ClientSession, root: str, screenshot: Path) -> None:
+    async def _stop_in_island(self, client: AsyncClient, root: str, screenshot: Path) -> None:
         # On the disposable iPhone 17, SpringBoard exposes the lock-screen widget but
         # not always the expanded island controls to XCTest. Locate the stop glyph
         # in the rendered island and verify removal independently in Notification Center.
-        async with client.post("/wda/homescreen", json={}) as home:
-            _ = await home.read()
+        _ = (await client.post("/wda/homescreen", json={})).raise_for_status()
         await asyncio.sleep(1)
         hold = {"x": 201, "y": 35, "duration": 1.1}
-        async with client.post(root + "/wda/touchAndHold", json=hold) as expanded:
-            _ = await expanded.read()
+        _ = (await client.post(root + "/wda/touchAndHold", json=hold)).raise_for_status()
         await asyncio.sleep(.5)
         path = screenshot.with_suffix(".island.png")
         await self._capture(client, path)
@@ -330,8 +328,7 @@ class IOSDevice:
         assert 36 <= width <= 48 and abs(width - height) <= 2, bounds
         assert mask.histogram()[255] >= width * height * .9, "Expected a filled square"
         coords = {"x": round((900 + (left + right) / 2) / 3), "y": round((180 + (top + bottom) / 2) / 3)}
-        async with client.post(root + "/wda/tap", json=coords) as pressed:
-            _ = await pressed.read()
+        _ = (await client.post(root + "/wda/tap", json=coords)).raise_for_status()
         await asyncio.sleep(1)
 
     async def verify_timer(
@@ -340,13 +337,11 @@ class IOSDevice:
     ) -> None:
         async with self._session() as (client, root):
             await asyncio.sleep(2)
-            async with client.post("/wda/homescreen", json={}) as home:
-                _ = await home.read()
+            _ = (await client.post("/wda/homescreen", json={})).raise_for_status()
             await asyncio.sleep(1)
             async def open_center() -> None:
                 drag = {"fromX": 110, "fromY": 1, "toX": 108, "toY": 735, "duration": .2}
-                async with client.post(root + "/wda/dragfromtoforduration", json=drag) as center:
-                    _ = await center.read()
+                _ = (await client.post(root + "/wda/dragfromtoforduration", json=drag)).raise_for_status()
                 await asyncio.sleep(1)
 
             def in_center(tree: _Element) -> bool:
@@ -417,17 +412,18 @@ class IOSDevice:
                     await self._press(client, root, stop, card)
                 await confirm_empty()
             finally:
-                async with client.post("/wda/homescreen", json={}) as home:
-                    _ = await home.read()
+                _ = (await client.post("/wda/homescreen", json={})).raise_for_status()
 
-    async def _active_pid(self, client: ClientSession, root: str, *, activate: bool) -> str:
+    async def _active_pid(self, client: AsyncClient, root: str, *, activate: bool) -> str:
         async with asyncio.timeout(30):
             if activate:
-                async with client.post(root + "/wda/apps/activate", json={"bundleId": self.bundle}) as activated:
-                    assert activated.status == 200
+                activated = await client.post(root + "/wda/apps/activate", json={"bundleId": self.bundle})
+                _ = activated.raise_for_status()
+                assert activated.status_code == 200
             while True:
-                async with client.get("/wda/activeAppInfo") as info:
-                    app = require_json_object(parse_json_object(await info.read())["value"])
+                info = await client.get("/wda/activeAppInfo")
+                _ = info.raise_for_status()
+                app = require_json_object(parse_json_object(info.content)["value"])
                 if app["bundleId"] == self.bundle:
                     pid = str(app["pid"])
                     assert pid.isdecimal()
@@ -438,8 +434,7 @@ class IOSDevice:
         """Resume the existing observer, without launching a new process."""
         async with self._session() as (client, root):
             if from_app:
-                async with client.post("/wda/homescreen", json={}) as home:
-                    _ = await home.read()
+                _ = (await client.post("/wda/homescreen", json={})).raise_for_status()
                 await asyncio.sleep(1)
             assert await self._active_pid(client, root, activate=True) == self.foreground_pid
 

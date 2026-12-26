@@ -170,41 +170,53 @@ async def drive_session(
             )
             metrics.send_seconds = time.monotonic() - metrics.started_at
             task_id = str(result.task["id"])
+            answered: set[str] = set()
             delay = 0.4
             while True:
                 if result.task["id"] != task_id or result.task["contextId"] != metrics.context_id:
                     raise ValueError("A2A task or context changed within the session")
                 if result.status == "input-required":
                     match result.task["status"]:
-                        case {"message": {"metadata": {"platform_interrupt": {"body": dict() as body}}}}:
+                        case {"message": {
+                            "messageId": str(message_id),
+                            "metadata": {"platform_interrupt": {"body": dict() as body}},
+                        }} if message_id:
                             pass
                         case _:
                             raise ValueError("Missing A2A interrupt body")
                     if body["kind"] == "user_message":
-                        result = await a2a.send_message(
-                            endpoint,
-                            parts=[{"text": f"answer {run_tag} {session_idx} {metrics.ask_user_resumes}"}],
-                            context_id=metrics.context_id,
-                            task_id=task_id,
-                            headers=headers,
-                        )
-                        metrics.ask_user_resumes += 1
-                        delay = 0.4
-                        continue
-                    if body["kind"] != "operator_task":
+                        # A queued turn can still return the previous question
+                        # until a worker updates the task projection.
+                        if message_id not in answered:
+                            answered.add(message_id)
+                            result = await a2a.send_message(
+                                endpoint,
+                                parts=[{"text": f"answer {run_tag} {session_idx} {metrics.ask_user_resumes}"}],
+                                context_id=metrics.context_id,
+                                task_id=task_id,
+                                headers=headers,
+                                # Queue the next turn like the first one. The loop
+                                # tracks it to completion under the cohort deadline.
+                                return_immediately=True,
+                            )
+                            metrics.ask_user_resumes += 1
+                            delay = 0.4
+                            continue
+                    elif body["kind"] == "operator_task":
+                        work_item_id = body["work_item_id"]
+                        if not isinstance(work_item_id, str) or not work_item_id:
+                            raise ValueError("Missing operator work item ID")
+                        if work_item_id not in metrics.hitl_work_item_ids:
+                            done = await client.post(
+                                f"{worktracker_base}/worktracker/api/v1/work-items/{work_item_id}/complete",
+                                headers=headers,
+                                json={"resolution_text": f"operator reply {run_tag}"},
+                            )
+                            done.raise_for_status()
+                            metrics.hitl_work_item_ids.append(work_item_id)
+                            delay = 0.4
+                    else:
                         raise ValueError(f"Unexpected interrupt {body['kind']}")
-                    work_item_id = body["work_item_id"]
-                    if not isinstance(work_item_id, str) or not work_item_id:
-                        raise ValueError("Missing operator work item ID")
-                    if work_item_id not in metrics.hitl_work_item_ids:
-                        done = await client.post(
-                            f"{worktracker_base}/worktracker/api/v1/work-items/{work_item_id}/complete",
-                            headers=headers,
-                            json={"resolution_text": f"operator reply {run_tag}"},
-                        )
-                        done.raise_for_status()
-                        metrics.hitl_work_item_ids.append(work_item_id)
-                        delay = 0.4
                 elif result.status not in ("submitted", "working"):
                     metrics.final_state = result.status
                     metrics.completed_at = time.monotonic()
@@ -232,7 +244,7 @@ async def run_cohort(
     """Запускает cohort из size параллельных сессий и собирает метрики."""
     started_wall = time.monotonic()
     deadline = asyncio.get_running_loop().time() + timeout_seconds
-    async with AsyncClient(timeout=30.0) as client:
+    async with AsyncClient(timeout=30.0, trust_env=False) as client:
         sessions = await asyncio.gather(
             *[
                 drive_session(

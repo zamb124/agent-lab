@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import ctypes
 import errno
 import os
 import socket
 import sys
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,7 +14,7 @@ import psutil
 
 from scripts.dev.run import ROUTER_EXECUTABLE
 from scripts.dev.sandbox_cargo import SANDBOX_BINARY
-from scripts.testing.processes import is_live
+from scripts.testing.processes import PROC_PGRP_ONLY, PROC_UID_ONLY, darwin_pids, is_live
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEST_HTTP_HOST = "127.0.0.1"
@@ -63,31 +61,28 @@ def _cwd_is_repo(process: psutil.Process) -> bool:
         return False
 
 
-def _darwin_pids(list_pids: Callable[[int, int, ctypes.Array[ctypes.c_int], int], int]) -> list[int]:
-    uid_only = 4  # PROC_UID_ONLY, <sys/proc_info.h>
-    capacity = 1024
-    while True:
-        buf = (ctypes.c_int * capacity)()
-        size = list_pids(uid_only, os.getuid(), buf, ctypes.sizeof(buf))
-        if size <= 0:
-            raise OSError(ctypes.get_errno(), "proc_listpids failed")
-        if size < ctypes.sizeof(buf):
-            break
-        capacity *= 2
-    return buf[:size // ctypes.sizeof(ctypes.c_int)]
-
-
 def stack_sessions() -> dict[int, set[int]]:
-    """_spawn starts an isolated session per service. Never inspect other workers' children."""
-    if sys.platform == "darwin":
-        # KERN_PROC_ALL (including psutil.pids) can stall on an unrelated child
-        # between fork and exec. libproc lists our uid without reading argv.
-        libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
-        pids = _darwin_pids(libproc.proc_listpids)
-    else:
-        pids = psutil.pids()
-    sessions: dict[int, set[int]] = {}
+    """_spawn starts a session and a process group per service."""
     current = os.getsid(0)
+    if sys.platform == "darwin":
+        owned = set(darwin_pids(PROC_UID_ONLY, os.getuid()))
+        groups: dict[int, set[int]] = {}
+        for pid in owned:
+            if pid <= 1 or pid == current:
+                continue
+            members = owned.intersection(darwin_pids(PROC_PGRP_ONLY, pid))
+            # Never query an unrelated child just to find its session.
+            if pid not in members:
+                continue
+            try:
+                leader = os.getsid(pid)
+            except (PermissionError, ProcessLookupError):
+                continue
+            if leader != current:
+                groups.setdefault(leader, set()).update(members)
+        return groups
+    pids = psutil.pids()
+    sessions: dict[int, set[int]] = {}
     for pid in pids:
         if pid <= 1:
             continue

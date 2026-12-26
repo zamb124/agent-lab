@@ -6,6 +6,7 @@ import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { navigateToWorkItemPage } from '@platform/lib/utils/work-item-deeplink.js';
+import { renderTaskPanelHeader, taskPanelStyles } from '@platform/lib/components/work-item-notes.js';
 import { WorktrackerUiEvents } from '../events/types.js';
 import '@platform/lib/components/platform-icon.js';
 import './work-item-detail-editor.js';
@@ -14,75 +15,44 @@ export class WorkItemDetailPanel extends PlatformElement {
     static i18nNamespace = 'worktracker';
     declare workItemId: string;
     declare panelOpen: boolean;
-    declare _isMobile: boolean;
     private _routeSel: SelectController<unknown>;
-    private _mql: MediaQueryList | null = null;
 
 
     static override properties = {
         workItemId: { type: String, attribute: 'work-item-id' },
         panelOpen: { type: Boolean, reflect: true, attribute: 'panel-open' },
-        _isMobile: { state: true },
     };
 
     static override styles = [
         PlatformElement.styles,
+        taskPanelStyles,
         css`
             :host {
                 display: flex;
                 flex-direction: column;
                 min-height: 0;
                 min-width: 0;
-                background: var(--bg-primary);
-                border-left: var(--worktracker-divider);
+                container-type: inline-size;
+                --task-inset: clamp(var(--space-4), 3vw, var(--space-10));
+                background: var(--island-bg);
+                border: 1px solid var(--island-border);
+                box-shadow: var(--glass-shadow-medium);
+                border-radius: var(--radius-xl);
                 overflow: hidden;
             }
             :host(:not([panel-open])) { display: none; }
-            .head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                padding: var(--space-3) var(--space-4);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                flex-shrink: 0;
-            }
-            .head-title {
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-secondary);
-            }
-            .head-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
-            }
-            .icon-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 32px;
-                height: 32px;
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-            }
-            .icon-btn:hover {
-                background: var(--glass-tint-medium);
-                color: var(--text-primary);
-            }
+            :host(:focus-visible) { outline: 2px solid var(--accent); }
             .body {
                 flex: 1;
                 min-height: 0;
                 overflow-y: auto;
-                padding: var(--space-4);
+                --title-size: clamp(var(--text-xl), 5cqi, var(--text-3xl));
+                padding: var(--space-2) var(--task-inset) var(--space-6);
                 display: flex;
                 flex-direction: column;
             }
             work-item-detail-editor {
-                flex: 1;
+                flex: none;
                 min-height: 0;
             }
         `,
@@ -92,29 +62,7 @@ export class WorkItemDetailPanel extends PlatformElement {
         super();
         this.workItemId = '';
         this.panelOpen = false;
-        this._isMobile = false;
         this._routeSel = this.select((state) => state.router.routeKey);
-        this._onMqlChange = this._onMqlChange.bind(this);
-    }
-
-    override connectedCallback() {
-        super.connectedCallback();
-        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-            this._mql = window.matchMedia('(max-width: 767px)');
-            this._isMobile = this._mql.matches;
-            this._mql.addEventListener('change', this._onMqlChange);
-        }
-    }
-
-    override disconnectedCallback() {
-        super.disconnectedCallback();
-        if (this._mql) {
-            this._mql.removeEventListener('change', this._onMqlChange);
-        }
-    }
-
-    private _onMqlChange(event: MediaQueryListEvent) {
-        this._isMobile = event.matches;
     }
 
     private _close() {
@@ -135,25 +83,7 @@ export class WorkItemDetailPanel extends PlatformElement {
 
     override render() {
         return html`
-            <div class="head">
-                <span class="head-title">${this.t('detail_panel.title')}</span>
-                <div class="head-actions">
-                    ${!this._isMobile ? html`
-                        <button
-                            type="button"
-                            class="icon-btn"
-                            @click=${() => this._openFullPage()}
-                            aria-label=${this.t('detail_page.open_full')}
-                            title=${this.t('detail_page.open_full')}
-                        >
-                            <platform-icon name="expand" size="18"></platform-icon>
-                        </button>
-                    ` : null}
-                    <button type="button" class="icon-btn" @click=${() => this._close()} aria-label=${this.t('detail_panel.close')}>
-                        <platform-icon name="x" size="18"></platform-icon>
-                    </button>
-                </div>
-            </div>
+            ${renderTaskPanelHeader(this, () => this._openFullPage(), () => this._close())}
             <div class="body">
                 <work-item-detail-editor
                     layout="panel"

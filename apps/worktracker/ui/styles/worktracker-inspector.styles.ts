@@ -51,22 +51,22 @@ export const worktrackerInspectorStyles = css`
     .wt-inspector-link:hover {
         text-decoration: underline;
     }
-    .wt-inspector platform-field {
-        width: 100%;
-    }
-    worktracker-inspector-row platform-field {
-        width: 100%;
-    }
-    worktracker-inspector-row platform-field:focus-within {
+    .wt-inspector platform-field { width: 100%; }
+    .wt-inspector details { min-width: 0; }
+    .wt-inspector summary {
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+        cursor: pointer;
+        padding-block: var(--space-2);
     }
     .wt-inspector-toolbar {
         display: flex;
-        justify-content: flex-end;
-        align-items: center;
-        gap: var(--space-1);
-        margin-bottom: var(--space-3);
-        padding-bottom: var(--space-2);
-        border-bottom: var(--worktracker-divider);
+        flex-wrap: wrap;
+        gap: var(--space-2);
+    }
+    :host([inline]) .wt-inspector {
+        --worktracker-inspector-label-width: min(32%, 160px);
+        --worktracker-inspector-row-height: var(--control-height);
     }
     .wt-inspector-section {
         margin-top: var(--space-3);

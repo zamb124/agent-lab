@@ -131,6 +131,22 @@ export class PlatformFileAttachments extends PlatformElement {
             border-radius: var(--radius-md);
             background: var(--glass-tint-subtle);
         }
+        :host([document-list]) .row {
+            width: 100%;
+            gap: var(--space-3);
+            border-color: var(--border-subtle);
+            background: transparent;
+            padding: var(--space-3);
+        }
+        :host([document-list]) .row > platform-icon { flex: none; }
+        :host([document-list]) .row .meta { flex: 1; max-width: none; }
+        :host([document-list]) .row .name {
+            font-size: var(--text-base);
+            font-weight: var(--font-medium);
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+        :host([document-list]) .size { color: var(--text-secondary); margin-top: var(--space-1); }
         .list[data-layout='tiles'] .row {
             display: flex;
             width: var(--file-attachment-tile-width);
@@ -293,7 +309,7 @@ export class PlatformFileAttachments extends PlatformElement {
         const originalName = fileRef && typeof fileRef.original_name === 'string' ? fileRef.original_name : fileId;
         const contentType = fileRef && typeof fileRef.content_type === 'string' ? fileRef.content_type : '';
         const fileSize = fileRef && typeof fileRef.file_size === 'number' ? fileRef.file_size : 0;
-        const iconSize = this._layout === LAYOUTS.tiles ? 32 : 20;
+        const iconSize = this.hasAttribute('document-list') ? 40 : this._layout === LAYOUTS.tiles ? 32 : 20;
         return html`
             <div class="row">
                 <platform-icon

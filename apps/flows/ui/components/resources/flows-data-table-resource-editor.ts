@@ -260,7 +260,7 @@ export class FlowsDataTableResourceEditor extends PlatformElement {
             this._formError = this.t('data_table_resource_editor.file_id_required');
             return;
         }
-        this.openFile(fileId);
+        this.openLinkedObject({ kind: 'file', id: fileId });
     }
 
     _onTableCardKeydown(event: KeyboardEvent) {

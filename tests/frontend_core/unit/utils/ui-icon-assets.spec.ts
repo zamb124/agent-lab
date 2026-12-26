@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LIB, ROOT, sourceFiles } from '../canon/sources.js';
-import { resolveFileIconBasename, resolveUiIconFile } from '@platform/lib/utils/file-icons.js';
+import { listAvailableUiIcons, resolveFileIconBasename, resolveUiIconFile } from '@platform/lib/utils/file-icons.js';
 
 const iconsDir = path.join(ROOT, 'core/frontend/static/assets/icons');
 const fileIconsDir = path.join(iconsDir, 'files_icons');
@@ -93,6 +93,28 @@ function resolveIconAssetPath(kind: string, name: string) {
 }
 
 describe('UI icons', () => {
+    it('resolves every public name directly to a shipped icon', () => {
+        for (const name of listAvailableUiIcons()) {
+            const file = resolveUiIconFile(name);
+            expect(resolveUiIconFile(file), name).toBe(file);
+            expect(fs.existsSync(path.join(iconsDir, file + '.svg')), name).toBe(true);
+        }
+    });
+
+    it('uses the same 24 px grid and a single path for monochrome UI icons', () => {
+        const brands = new Set([
+            'apple', 'clickhouse', 'csharp', 'github', 'go', 'google', 'javascript', 'mcp-browser', 'mcp-search',
+            'mysql', 'postgres', 'python', 'typescript', 'yandex',
+        ]);
+        for (const name of fs.readdirSync(iconsDir)) {
+            if (!name.endsWith('.svg') || brands.has(path.basename(name, '.svg'))) continue;
+            const source = fs.readFileSync(path.join(iconsDir, name), 'utf8');
+            expect(source, name).toContain('viewBox="0 0 24 24"');
+            expect(source.match(/<path\b/g), name).toHaveLength(1);
+            expect(source, name).not.toMatch(/\sfill=/);
+        }
+    });
+
     it('у каждого имени иконки есть SVG в ассетах', () => {
         const usages = collectIconUsages();
         expect(usages.size).toBeGreaterThan(50);

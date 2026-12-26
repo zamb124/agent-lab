@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import gettempdir
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2
 
 from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH
 from tests.sdk.codex_client import check_native_codex
@@ -93,7 +93,7 @@ async def client_process(home, program, *arguments, interactive=False):
 async def approve_calendar(base, token, url, statuses):
     assert url.startswith(base + OAUTH_PATH + "/authorize?")
     query = parse_qs(urlsplit(url).query)
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         base_url=base, trust_env=False, timeout=30, cookies={"auth_token": token}
     ) as browser:
         page = await browser.get(url)
@@ -111,7 +111,7 @@ async def approve_calendar(base, token, url, statuses):
         assert redirect.startswith(query["redirect_uri"][0] + "?")
         # Use the callback actually bound by the client, including Claude Code
         # in no-browser mode. Never paste a code into an unverified terminal.
-        async with httpx.AsyncClient(trust_env=False, timeout=15) as callback:
+        async with httpx2.AsyncClient(trust_env=False, timeout=15) as callback:
             finished = await callback.get(redirect)
             assert finished.is_success
 

@@ -37,6 +37,11 @@
     "go_to_queues": "Go to queues"
   },
   "my_page": {
+    "overdue": "Overdue",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "later": "Later",
+    "unscheduled": "No due date",
     "title": "My tasks",
     "create_task": "Create task",
     "empty": "No open tasks assigned to you."
@@ -80,6 +85,7 @@
     "cancel": "Cancel"
   },
   "detail_page": {
+    "more_properties": "More properties",
     "open_full": "Open full page",
     "section_activity": "Activity",
     "section_properties": "Properties",

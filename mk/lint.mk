@@ -32,6 +32,7 @@ _lint-py: _lint-ruff _lint-python-gates _lint-types
 _lint-ruff:
 	@echo "=== lint: ruff ==="
 	uv run ruff check $(RUFF_CHECK_ARGS)
+	uv run ruff check --select TID251 tests sdk scripts deploy
 
 _lint-python-gates:
 	@echo "=== lint: gates ==="

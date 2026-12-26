@@ -14,7 +14,7 @@ Use a regular tag or status label for data unrelated to a task. In a clickable r
 
 ## Public contract
 
-The badge is a label by default. Enable `interactive` to open the task in Worktracker. To handle navigation inside the current service, pass an `.openItem` callback that accepts the task ID.
+Set `interactive` to open a task over the current screen. For an inline link in a row use `renderWorkItemLink(source, id)` with your service name as `source`.
 
 ## Variants and states
 

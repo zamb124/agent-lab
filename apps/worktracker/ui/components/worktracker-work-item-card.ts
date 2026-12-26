@@ -9,7 +9,6 @@ import { menuItem, menuTrigger } from '@platform/lib/styles/shared/action-menu.s
 import { html, css, render } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { openWorkItemDetail, isMobileViewport } from '@platform/lib/utils/work-item-deeplink.js';
-import { worktrackerListStyles } from '../styles/worktracker-list.styles.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-work-item-badge.js';
 import type { PropertyValues } from 'lit';
@@ -47,7 +46,6 @@ export class WorktrackerWorkItemCard extends PlatformElement {
 
     static override styles = [
         PlatformElement.styles,
-        worktrackerListStyles,
         css`
             :host {
                 display: block;

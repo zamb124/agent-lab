@@ -62,12 +62,9 @@ async def _inspect(page: Page, svc: str, url: str, tag: str) -> None:
         await expect(screen).to_be_visible(timeout=8_000)
         if tag.startswith("solution-"):
             await expect(screen.locator("h1").first).to_be_visible()
-        assert await screen.evaluate("""el => {
-            const root = el.shadowRoot || el;
-            return [...root.querySelectorAll('*')].some(child =>
-                child.getBoundingClientRect().width > 0 && child.getBoundingClientRect().height > 0
-                && child.textContent.trim().length > 0);
-        }"""), tag
+        # Заголовок и пустое состояние могут находиться в разных вложенных shadow root.
+        text = screen.get_by_text(re.compile(r"\S")).filter(visible=True)
+        await expect(text.first).to_be_visible(timeout=8_000)
         if tag in {
             "legal-page",
             "roadmap-page",

@@ -15,7 +15,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import cast
 
-import httpx2 as httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from playwright.async_api import Locator, expect
@@ -721,7 +721,7 @@ async def test_desktop_companion_device_routing(
     }
 
     async def browser_session() -> None:
-        async with httpx.AsyncClient(timeout=90, trust_env=False) as client:
+        async with httpx2.AsyncClient(timeout=90, trust_env=False) as client:
             async with client.stream(
                 "POST", f"{desktop.host}/flows/api/v1/{flow_id}", json=send_body, headers=headers
             ) as response:
@@ -730,7 +730,7 @@ async def test_desktop_companion_device_routing(
                     pass
 
     session_task = asyncio.create_task(browser_session())
-    async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+    async with httpx2.AsyncClient(timeout=30, trust_env=False) as client:
         own_task_id = ""
         for _ in range(90):
             probe = await client.get(
@@ -802,7 +802,7 @@ async def test_desktop_companion_device_routing(
     assert answer in result.response
     notes = (desktop.workspace / "documents" / "notes.md").read_text(encoding="utf-8")
     assert notes.count("отправить отчёт в Worktracker") == 1, notes
-    async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+    async with httpx2.AsyncClient(timeout=30, trust_env=False) as client:
         pending = await client.get(
             f"{desktop.host}/flows/api/v1/client-tools/pending", headers=headers
         )

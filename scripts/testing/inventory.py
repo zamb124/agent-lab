@@ -480,10 +480,25 @@ def expected_web(root: Path, name: str) -> set[tuple[str, str]]:
     return {(browser, path) for browser in ("chromium", "webkit") for path in touch}
 
 
+class BrowserFailure(BaseModel):
+    message: str = ""
+    stack: str = ""
+
+    def summary(self) -> str:
+        # Keep the first diagnostic and a project frame, not the full browser dump.
+        first = self.message.partition("\n")[0]
+        detail = " ".join(first.split())[:200]
+        source = re.search(r"\b(?:apps|core|tests)/[\w./-]+\.[jt]s:\d+(?::\d+)?", self.stack)
+        if source:
+            detail = f"{detail} [{source[0]}]"
+        return f" · {detail}" if detail else ""
+
+
 class BrowserTest(BaseModel):
     name: str
     passed: bool = False
     skipped: bool = False
+    error: BrowserFailure | str | None = None
 
 
 def _unique_cases(file: str, names: Iterator[tuple[str, ...]]) -> int:
@@ -506,7 +521,8 @@ class Suite(BaseModel):
             case = (*path, test.name)
             if test.skipped or not test.passed:
                 status = "SKIPPED" if test.skipped else "FAILED"
-                raise ValueError(f"{status} {' / '.join(case)}")
+                detail = test.error.summary() if isinstance(test.error, BrowserFailure) else ""
+                raise ValueError(f"{status} {' / '.join(case)}{detail}")
             yield case
         for suite in self.suites:
             yield from suite.successful_tests(path)

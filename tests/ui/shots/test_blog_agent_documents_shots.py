@@ -26,10 +26,10 @@ async def _goto(page: Page, url: str, settle_ms: int) -> None:
 
 
 async def test_shot_cover(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_office, save_blog_shot
 ) -> None:
     """Обложка: сегментный анализ xlsx в редакторе — плотные данные читаются в hero."""
-    file_ids = marketing_seeded["office"]["file_ids"]
+    file_ids = shot_office["file_ids"]
     assert len(file_ids) >= 3, "office: в сиде меньше трёх файлов"
     await _goto(
         shot_desktop_page,
@@ -40,10 +40,10 @@ async def test_shot_cover(
 
 
 async def test_shot_documents_explorer(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_office, save_blog_shot
 ) -> None:
     """Проводник: дерево каталогов и файлы разных типов рядом."""
-    catalog_id = str(marketing_seeded["office"]["catalog_id"])
+    catalog_id = str(shot_office["catalog_id"])
     await _goto(
         shot_desktop_page,
         f"{api_origin('office')}/documents/?catalog_id={catalog_id}",
@@ -53,10 +53,10 @@ async def test_shot_documents_explorer(
 
 
 async def test_shot_documents_editor(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_office, save_blog_shot
 ) -> None:
     """Справочник сотрудника (docx) в редакторе: живое состояние OnlyOffice."""
-    file_ids = marketing_seeded["office"]["file_ids"]
+    file_ids = shot_office["file_ids"]
     await _goto(
         shot_desktop_page,
         f"{api_origin('office')}/documents/edit/{file_ids[0]}",

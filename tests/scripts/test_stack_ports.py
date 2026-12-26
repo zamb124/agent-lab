@@ -231,3 +231,68 @@ def test_taskiq_splits_waiting_work_from_running_and_unknown_samples() -> None:
     assert metrics.peaks["k6-local"]["flows_worker"] == {
         "samples": 4, "unknown": 2, "max_lag": 4, "max_pending": 3, "backlogged_samples": 2,
     }
+
+
+def test_small_listen_queue_only_limits_automatic_network_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.testing.run import Run
+
+    for key in ("WORKERS", "XDIST_WORKERS", "TEST_STACK_PROFILE"):
+        monkeypatch.delenv(key, raising=False)
+    job = Run("tests/scripts", reports=tmp_path)
+    builds = job.build_workers
+    job._apply_listen_backlog(1024)
+    assert job.workers > 1
+    job._apply_listen_backlog(128)
+    assert (job.workers, job.stack_workers, job.env["WORKERS"]) == (1, 1, "1")
+    assert job.build_workers == builds
+    monkeypatch.setenv("WORKERS", "3")
+    explicit = Run("tests/scripts", reports=tmp_path)
+    explicit._apply_listen_backlog(128)
+    assert explicit.workers == 3
+
+
+def test_small_stack_keeps_nested_capacity_and_all_queues(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing.stack import build_taskiq_worker_services
+
+    monkeypatch.delenv("TEST_STACK_PROFILE", raising=False)
+    small = {s.stream_name: s.workers for s in build_taskiq_worker_services(1)}
+    large = {s.stream_name: s.workers for s in build_taskiq_worker_services(10)}
+    assert small.keys() == large.keys()
+    for queue in ("search", "sync", "networkle_summary", "idle"):
+        assert small[queue] == 1 and large[queue] == 2
+    for queue in ("flows_worker", "networkle"):
+        assert small[queue] >= 2
+
+
+async def test_consumer_recovers_after_redis_read_timeout(unique_id: str) -> None:
+    from core.config import get_settings
+    from core.tasks.broker import RecoveringStreamBroker
+    from scripts.testing.stack import taskiq_redis
+
+    stream = f"test:read-timeout:{unique_id}"
+    broker = RecoveringStreamBroker(
+        get_settings().tasks.broker_url, queue_name=stream, xread_block=10_000, socket_timeout=0.5,
+    )
+    with taskiq_redis() as client:
+        await broker.startup()
+        messages = broker.listen()
+        try:
+            async with asyncio.timeout(12), asyncio.TaskGroup() as tasks:
+                read = tasks.create_task(anext(messages))
+                while not await asyncio.to_thread(client.xinfo_consumers, stream, "taskiq"):
+                    await asyncio.sleep(0.02)
+                # The read must outlive the socket deadline on this empty stream.
+                done, _ = await asyncio.wait({read}, timeout=0.75)
+                assert not done
+                _ = await asyncio.to_thread(client.xadd, stream, {"data": "after timeout"})
+                delivery = await read
+                assert delivery.data == b"after timeout"
+                await delivery.ack()
+                pending = await asyncio.to_thread(client.xpending, stream, "taskiq")
+                assert pending["pending"] == 0
+        finally:
+            await messages.aclose()
+            await broker.shutdown()
+            _ = await asyncio.to_thread(client.delete, stream)

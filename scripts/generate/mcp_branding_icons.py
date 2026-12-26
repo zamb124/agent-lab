@@ -5,12 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx2
 import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -108,9 +107,8 @@ def _is_low_quality_icon_source(source: str) -> bool:
 
 
 def _fetch_bytes(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "linnex-mcp-branding-fetch/1.0"})
-    with urllib.request.urlopen(request, timeout=45) as response:
-        return response.read()
+    response = httpx2.get(url, headers={"User-Agent": "linnex-mcp-branding-fetch/1.0"}, timeout=45, follow_redirects=True)
+    return response.raise_for_status().content
 
 
 def _load_simple_icon_slugs() -> frozenset[str]:
@@ -291,7 +289,7 @@ def _resolve_icon_bytes(
     if row.icon_url is not None:
         try:
             payload = _fetch_bytes(row.icon_url)
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+        except (httpx2.HTTPError, TimeoutError) as exc:
             print(f"warn publisher icon failed for {row.registry_name}: {exc}", flush=True)
         else:
             ext = _extension_for_mime(row.icon_mime)
@@ -308,7 +306,7 @@ def _resolve_icon_bytes(
             continue
         try:
             payload = _fetch_simple_icon(slug)
-        except urllib.error.HTTPError:
+        except httpx2.HTTPStatusError:
             continue
         return payload, ".svg", f"simple-icons/{slug}", "MIT"
 
@@ -425,7 +423,7 @@ def fetch_icons_from_registry(
             continue
         if server_id_raw not in entries_by_id:
             entries_raw.append(dict(platform_entry))
-            entries_by_id[server_id_raw] = platform_entry
+            entries_by_id[server_id_raw] = entries_raw[-1]
 
     synced_orphans = _sync_manifest_from_icon_files(
         manifest_path=manifest_path,

@@ -9,13 +9,14 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
+from core.types import JsonObject
 from core.worktracker.models import UserActor
 from tests.megaflow.harness import build_megagraph, run_cohort
 
-pytestmark = [pytest.mark.timeout(900, func_only=True)]
+pytestmark = [pytest.mark.sandbox_vm(exclusive=True), pytest.mark.timeout(900, func_only=True)]
 
 
-def _smoke_batch_calls() -> list[tuple[str, dict]]:
+def _smoke_batch_calls() -> list[tuple[str, JsonObject]]:
     """Read/list invocations с высокой вероятностью успеха на живом стеке."""
     return [
         ("flow_state.get_user", {}),
@@ -37,7 +38,7 @@ def _smoke_batch_calls() -> list[tuple[str, dict]]:
     ]
 
 
-def _files_roundtrip_calls(tag: str) -> list[tuple[str, dict]]:
+def _files_roundtrip_calls(tag: str) -> list[tuple[str, JsonObject]]:
     return [
         ("files.create", {
             "content": f"megaflow file content {tag}",
@@ -47,7 +48,7 @@ def _files_roundtrip_calls(tag: str) -> list[tuple[str, dict]]:
     ]
 
 
-def _tools_batch_calls() -> list[tuple[str, dict]]:
+def _tools_batch_calls() -> list[tuple[str, JsonObject]]:
     return [
         ("tools.calculator", {"expression": "2+2"}),
         ("tools.uuid_generate", {}),
@@ -112,7 +113,6 @@ async def test_megaflow_smoke_cohort_ladder(
         tag=unique_id,
     )
 
-    reports = []
     for size in (1, 10, 50):
         report = await run_cohort(
             size=size,
@@ -123,14 +123,9 @@ async def test_megaflow_smoke_cohort_ladder(
             headers=auth_headers_system,
             timeout_seconds=600.0,
         )
-        reports.append(report)
-
-    print("\n=== MEGAFLOW SMOKE METRICS ===")
-    for report in reports:
-        print(report.summary())
-    for report in reports:
         summary = report.summary()
-        assert summary["failed"] == 0, summary
+        print(f"SMOKE size={size}: {summary}")
+        assert summary["failed"] == 0, (size, summary["errors"])
         assert summary["completed"] == report.size, summary
         assert summary["hitl_completions"] == report.size, summary
         assert summary["hitl_distinct_items"] == report.size, summary

@@ -16,6 +16,25 @@ from scripts.testing.run import Run
 from tests.fixtures.emulators import EmulatorServer
 
 
+async def test_desktop_priority_warns_only_on_transitions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    job = Run("", reports=tmp_path)
+    samples = iter([31, 4, 4, None, 4, 31, 31])
+    monkeypatch.setattr("scripts.testing.run.desktop_priority", samples.__next__)
+    for _ in range(7):
+        await job._report_docker_priority()
+    output = capsys.readouterr().out
+    assert output.count("низкий приоритет macOS (PRI 4)") == 1
+    assert output.count("приоритет восстановлен (PRI 31)") == 1
+    assert [event["priority"] for event in job.docker_priority_events] == [4, 31]
+
+
+def test_desktop_priority_ignores_remote_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOCKER_HOST", "tcp://localhost:2376")
+    assert docker_engine.desktop_priority() is None
+
+
 @pytest.fixture
 def docker_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
@@ -37,6 +56,15 @@ async def test_hung_engine_stops_before_jobs(
         assert await job.execute() == 1
     assert set(job.status) == {"docker", "overall"}
     assert job.status["docker"].startswith("FAILED Docker Engine не ответил")
+
+
+def test_waking_engine_reprobes_version(docker_cli: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(docker_engine, "PROBE_SECONDS", 1)
+    _ = docker_cli.write_text(
+        '#!/bin/sh\nif [ ! -f "$0.waking" ]; then : > "$0.waking"; exec /bin/sleep 30; fi\necho 29.2.0\n'
+    )
+    assert docker_engine.require_docker() == "29.2.0"
+    assert docker_cli.with_suffix(".waking").is_file()
 
 
 def test_hung_compose_after_successful_probe(docker_cli: Path, monkeypatch: pytest.MonkeyPatch) -> None:

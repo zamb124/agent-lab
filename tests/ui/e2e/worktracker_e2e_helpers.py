@@ -296,7 +296,7 @@ async def worktracker_inbox_open_task(
 
 
 async def worktracker_claim_task(page: Page, editor: Locator) -> None:
-    action = "platform-button[icon-only][icon='user-plus'] button:visible"
+    action = "platform-button[icon='user-plus'] button:visible"
     claim = editor.locator(action).or_(page.locator(f"worktracker-work-item-detail-page .header-wrap {action}"))
     await expect(claim).to_be_visible(timeout=15_000)
     await claim.click()
@@ -314,7 +314,7 @@ async def worktracker_add_comment(page: Page, editor: Locator, text: str) -> Non
 
 
 async def worktracker_complete_task(page: Page, editor: Locator) -> None:
-    complete = editor.locator("platform-button[icon-only][icon='check']").first
+    complete = editor.locator("platform-button[icon='check']").first
     await expect(complete).to_be_visible(timeout=15_000)
     await complete.click()
 
@@ -444,10 +444,10 @@ async def worktracker_hitl_complete_takeover_click(editor: Locator) -> None:
 async def worktracker_hitl_assert_complete_hidden(editor: Locator) -> None:
     await expect(editor.locator("section.wt-hitl .wt-hitl-complete")).to_have_count(0)
     await expect(
-        editor.locator("worktracker-detail-header platform-button[icon-only][icon='check']")
+        editor.page.locator("worktracker-work-item-detail-page .header-wrap platform-button[icon='check']")
     ).to_have_count(0)
     await expect(
-        editor.locator("worktracker-detail-inspector platform-button[icon-only][icon='check']")
+        editor.locator("worktracker-detail-inspector platform-button[icon='check']")
     ).to_have_count(0)
 
 

@@ -105,18 +105,20 @@ describe('dashboard stat tile tracking', function () {
         expect(routes[0]?.parent).to.equal('ai-router');
         expect(PUBLIC_ROUTE_KEYS.has(routes[0]!.key)).to.equal(false);
         const grid = await fixture<TestEl>(html`<dashboard-services-grid></dashboard-services-grid>`);
-        const ids = [...grid.shadowRoot!.querySelectorAll('dashboard-service-card')]
-            .map(card => card.getAttribute('svc-id'));
-        const launcher = grid.shadowRoot!.querySelector<PlatformServicesLauncher>('platform-services-launcher');
+        const launcher = grid.shadowRoot!.querySelector<PlatformServicesLauncher>('platform-services-launcher')!;
+        await launcher.updateComplete;
+        const ids = [...launcher.shadowRoot!.querySelectorAll('[data-service-id]')].map(tile => tile.getAttribute('data-service-id'));
         expect(ids).to.include('flows');
-        expect(launcher?.includeServiceIds).to.deep.equal(ids);
+        expect(new Set(ids).size).to.equal(ids.length);
+        expect(ids).to.deep.equal(launcher.includeServiceIds?.filter(id => id !== 'grafana'));
         expect(ids).not.to.include('inference');
+        expect(launcher.shadowRoot!.querySelector('.catalog-info')).to.exist;
         expect(PLATFORM_SERVICES.map(service => service.id)).not.to.include('inference');
         for (const locale of [platformEn, platformRu]) {
             expect(locale.apps).not.to.have.property('inference');
-            for (const card of grid.shadowRoot!.querySelectorAll('dashboard-service-card')) {
-                expect(locale).to.have.nested.property(card.getAttribute('name-key')!);
-                expect(locale).to.have.nested.property(card.getAttribute('description-key')!);
+            for (const service of PLATFORM_SERVICES) {
+                expect(locale).to.have.nested.property(service.nameKey);
+                expect(locale).to.have.nested.property(service.nameKey.replace(/\.name$/, '.menu_description'));
             }
         }
     });

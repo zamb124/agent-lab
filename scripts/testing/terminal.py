@@ -5,10 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from scripts.testing.inventory import PytestCounts
+from typing import Protocol
 
 _COLORS = {
     "PASSED": 32, "OK": 32,
@@ -16,6 +13,13 @@ _COLORS = {
     "BLOCKED": 33, "SKIPPED": 33, "INCOMPLETE": 33,
     "RUNNING": 36,
 }
+
+
+class PytestSummary(Protocol):
+    verified: bool
+    failed: int
+
+    def describe(self) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +63,7 @@ class Terminal:
             result = self.status(status)
         return f"{self.elapsed(seconds)}  {name:25} {result}"
 
-    def pytest_summary(self, counts: PytestCounts) -> str:
+    def pytest_summary(self, counts: PytestSummary) -> str:
         verdict = "PASSED" if counts.verified else "FAILED" if counts.failed else "INCOMPLETE"
         return f"{self.status(verdict)} · {counts.describe()}"
 

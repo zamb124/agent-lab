@@ -87,7 +87,7 @@ async def test_hitl_operator_offline(
         await expect(page.get_by_role("button", name="Свойства", exact=True)).to_have_count(1)
         chat = await worktracker_hitl_embedded_chat(editor)
         finish = editor.get_by_role("button", name="Завершить задачу", exact=True)
-        await expect(page.locator("worktracker-detail-header platform-button[icon-only][icon='check']")).to_have_count(0)
+        await expect(page.locator("worktracker-work-item-detail-page .header-wrap platform-button[icon='check']")).to_have_count(0)
         if mode == "takeover":
             await expect(finish).to_be_enabled()
         else:

@@ -65,6 +65,9 @@ services:
     platform: "linux/amd64"
     image: redis:8.8.4-alpine
     container_name: agentlab_redis_test
+    # Disposable test state. A fork and RDB write can stall every
+    # XREADGROUP consumer at the same time under host I/O pressure.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "63792:6379"
     healthcheck:

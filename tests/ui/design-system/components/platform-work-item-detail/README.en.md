@@ -1,56 +1,42 @@
-# Work Item Detail
-
-`platform-work-item-detail` is imported from `@platform/lib/components/platform-work-item-detail.js`. Contract sources: `core/frontend/static/lib/components/platform-work-item-detail.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-task-surfaces.spec.ts`.
+# Task details
 
 ## Purpose
 
-The component provides the shared platform interface for work item detail. The implementation renders a `platform-spinner` and its related child elements.
+Shows a Worktracker task’s state, priority, due date, assignee, description and attachments. Worktracker handles commands and updates.
 
 ## When to use
 
-- Use `platform-work-item-detail` for the work item detail interface; it is the canonical implementation shared by all SPAs.
-- Import `@platform/lib/components/platform-work-item-detail.js` and select a variant declared in `manifest.yaml`.
+Use the inspector in a side panel, on a dedicated page or inside the shared task dialog. Import `@platform/lib/components/platform-work-item-detail.js`.
 
 ## When not to use
 
-- Do not use `platform-work-item-detail` for data that cannot be expressed by the listed public properties.
-- Do not rely on keyboard commands, events, or mobile rearrangement absent from the implementation and contract test.
-- Do not duplicate its template in an application-local component.
+Use `platform-work-item-badge` for a compact status. To open a task from another service, call `this.openLinkedObject({ kind: 'work_item', id })`. The platform creates the dialog.
 
 ## Public contract
 
-- The implementation declares no component-specific reactive properties.
-- DOM events emitted by the implementation: `work-item-changed`, `open-networkle-entity`, `close-requested`.
-- Significant rendered elements: `platform-spinner`, `platform-field`, `button`, `platform-icon`, `platform-markdown-editor`, `platform-file-attachments`, `platform-button`.
+Pass `work-item-id` and `layout`. The panel can receive an authorized list record through `.item`. The Links section reads `item.links`. A host can supply `.navigateRelated` and return `true` when it handles a route locally. Other destinations retain a link to the owning service. Files and tasks use their shared viewers. Listen for `work-item-changed` after edits and `close-requested` when the user closes the panel. The page restores focus to the row.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- After a confirmed move, a new server state supersedes the original snapshot.
+`panel` has a heading and close button. `page` leaves navigation to the page. `embed` uses the dialog header and checks access again by ID. The editor stays hidden when access is denied. The gallery’s `default` variant shows a supply agreement in progress.
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. Template accessibility is expressed through `role`, `aria-label`, role `status`, role `alert`.
+Tab moves between actions and fields. Enter and Space activate buttons. Escape closes the topmost dialog.
 
 ## Mobile
 
-The implementation has no `@media` branch. It uses the same DOM and property contract on narrow and wide screens; its CSS and container determine width and overflow.
+Keep the due date and assignee above the description. In a narrow workspace, provide a way to return to the selected list row.
 
 ## Short example
 
-```js
-const element = document.createElement('platform-work-item-detail');
-container.append(element);
+```html
+<platform-work-item-detail layout="panel" work-item-id="wi-1"></platform-work-item-detail>
 ```
-
-The example uses only properties of the `default` variant from `manifest.yaml`.
 
 ## Visual demonstration
 
-`playwright.spec.py` loads the `default` variant through the UIKDS playground, waits for a visible root, and records two named RU/EN steps through `ComponentDocRecorder`.
+The [gallery scenario](playwright.spec.py) opens task details. The [panel test](../../../../frontend_core/browser/networkle/tasks-inset.spec.ts) checks selection across viewport sizes and focus on return.
 
 ## Run tests
 

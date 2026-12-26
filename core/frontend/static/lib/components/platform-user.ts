@@ -177,8 +177,8 @@ export class PlatformUser extends PlatformElement {
         const user = auth.user;
         if (!user) return;
         const userId = (user.raw && user.raw.user_id as string | undefined) || user.id;
-        if (!userId) return;
-        this.openModal('platform.user_info', { userId });
+        if (typeof userId !== 'string' || !userId.trim()) return;
+        this.openLinkedObject({ kind: 'user', id: userId });
     }
 
     _openCalendar(): void {

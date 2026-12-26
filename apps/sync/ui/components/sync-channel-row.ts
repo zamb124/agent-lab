@@ -326,7 +326,7 @@ export class SyncChannelRow extends PlatformElement {
         const ch = this.channel;
         const peer = ch.peer;
         if (ch.type === 'direct' && peer && peer.user_id !== '') {
-            this.openModal('platform.user_info', { userId: peer.user_id });
+            this.openLinkedObject({ kind: 'user', id: peer.user_id });
             return;
         }
         if (typeof ch.channel_id === 'string' && ch.channel_id !== '') {

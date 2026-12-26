@@ -914,12 +914,12 @@ export class SyncMessageBubble extends PlatformElement {
         const senderId = sender !== null && typeof sender.user_id === 'string' ? sender.user_id : '';
         if (typeof senderId !== 'string' || senderId === '') return;
         if (isGuestSenderId(senderId)) return;
-        this.openModal('platform.user_info', { userId: senderId });
+        this.openLinkedObject({ kind: 'user', id: senderId });
     }
 
     _onMentionClick(userId: string) {
         if (typeof userId !== 'string' || userId === '') return;
-        this.openModal('platform.user_info', { userId });
+        this.openLinkedObject({ kind: 'user', id: userId });
     }
 
     private async _onReaction(emoji: string) {

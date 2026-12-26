@@ -91,11 +91,9 @@
     "explorer": {
         "catalogsTitle": "Catalogs",
         "manageCatalogs": "Manage catalogs",
-        "noCatalogsInline": "No catalogs yet",
         "dropOverlay": "Drop file to upload",
         "emptyDropHint": "Choose Upload or drag a file here.",
         "catalogPickerTitle": "Select catalog",
-        "rootAria": "Documents namespace root",
         "rootEmptyTitle": "Open a catalog",
         "rootEmptyHint": "Files live inside a catalog. Open a catalog or create one."
     },

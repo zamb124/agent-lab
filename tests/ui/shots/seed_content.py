@@ -139,30 +139,17 @@ async def seed_demo_shops(
         raise AssertionError(f"/shops response без items: {list(body)}")
 
     shops: dict[str, dict[str, str]] = {}
-    foreign: list[str] = []
     for item in items:
         if not isinstance(item, dict):
             continue
         shop_id = str(item.get("shop_id", ""))
         slug = str(item.get("slug", ""))
         if not shop_id.startswith("demo:"):
-            if shop_id:
-                foreign.append(shop_id)
             continue
         tpl_key = shop_id.split(":")[1]
         shops[tpl_key] = {"id": shop_id, "slug": slug}
     if not shops:
         raise AssertionError(f"demo-витрины не найдены в /shops: {items}")
-
-    # Кадр админки без витрин прошлых e2e-прогонов.
-    if foreign:
-        async with api_client("shop", token) as client:
-            await asyncio.gather(
-                *(
-                    client.delete(f"{SHOP_ADMIN_API}/shops/{shop_id}")
-                    for shop_id in foreign
-                )
-            )
 
     async with api_client("shop", token) as pub_client:
         for s in shops.values():
@@ -174,23 +161,8 @@ async def seed_demo_shops(
                     f"publish {s['id']} -> {resp.status_code}: {resp.text[:300]}"
                 )
 
-    ctx = build_job_context(
-        company=company,
-        user=user,
-        host=f"{company.subdomain}.lvh.me",
-        trace_id=f"shots-seed:{company_id}",
-        session_id=f"shots-seed:{company_id}",
-        channel="test",
-    )
-    _ = set_context(ctx)
-    try:
-        for s in shops.values():
-            snapshot = await shop_di.storefront_service.rebuild_snapshot(s["slug"])
-            if snapshot is None:
-                raise AssertionError(f"rebuild_snapshot {s['slug']} вернул None")
-    finally:
-        clear_context()
-
+    # GET builds and caches the current published generation. Verify it via
+    # the same public endpoint the storefront uses.
     async with httpx2.AsyncClient(
         base_url=SHOP_HOST_ORIGIN, timeout=30.0, trust_env=False
     ) as public_client:
@@ -312,7 +284,7 @@ async def _seed_shop_orders(
 # === NETWORKLE ===
 
 
-async def _seed_networkle(token: str) -> dict[str, Any]:
+async def seed_networkle(token: str) -> dict[str, Any]:
     async with api_client("networkle", token) as client:
         ns = "sales"
         try:
@@ -589,7 +561,7 @@ async def _seed_networkle(token: str) -> dict[str, Any]:
 # === Sync ===
 
 
-async def _seed_sync(token: str, member_token: str | None) -> dict[str, Any]:
+async def seed_sync(token: str, member_token: str | None) -> dict[str, Any]:
     wanted = (
         ("Команда продукта", False),
         ("Запуск лендинга", False),
@@ -698,7 +670,7 @@ async def _seed_sync(token: str, member_token: str | None) -> dict[str, Any]:
 # === Worktracker ===
 
 
-async def _seed_worktracker(token: str) -> dict[str, Any]:
+async def seed_worktracker(token: str) -> dict[str, Any]:
     async with api_client("worktracker", token) as client:
         boards = await _get(
             client, "/worktracker/api/v1/boards", params={"limit": 200}
@@ -834,7 +806,7 @@ WIKI_PAGES: list[dict[str, str]] = [
 ]
 
 
-async def _seed_wiki(token: str) -> dict[str, Any]:
+async def seed_wiki(token: str) -> dict[str, Any]:
     page_ids: list[str] = []
     async with api_client("wiki", token) as client:
         tree = await _get(client, "/wiki/api/v1/pages")
@@ -874,7 +846,7 @@ OFFICE_UPLOADS: tuple[tuple[str, str], ...] = (
 )
 
 
-async def _seed_office(token: str) -> dict[str, Any]:
+async def seed_office(token: str) -> dict[str, Any]:
     file_ids: list[str] = []
     headers = bearer_headers(token)
     async with httpx2.AsyncClient(
@@ -1591,7 +1563,7 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[st
     return created_ids
 
 
-async def _seed_flows(token: str) -> dict[str, Any]:
+async def seed_flows(token: str) -> dict[str, Any]:
     async with api_client("flows", token) as client:
         await client.delete("/flows/api/v1/flows/sales_assistant")
         await _post(client, "/flows/api/v1/flows", _marketing_flow_payload())
@@ -1611,7 +1583,7 @@ async def _seed_flows(token: str) -> dict[str, Any]:
 # === RAG ===
 
 
-async def _seed_rag(token: str) -> dict[str, Any]:
+async def seed_rag(token: str) -> dict[str, Any]:
     docs = (
         (
             "marketing-shop-guide",
@@ -1656,7 +1628,7 @@ async def _seed_rag(token: str) -> dict[str, Any]:
 # === Orchestrator ===
 
 
-async def _seed_stock(token: str, stock_di: Any = None) -> dict[str, Any]:
+async def seed_stock(token: str, stock_di: Any = None) -> dict[str, Any]:
     """Розничный склад электроники: топология РЦ, товары, приёмки со
     стадиями, перемещения — реальные остатки и valuation-слои."""
     if stock_di is not None:
@@ -1841,25 +1813,3 @@ async def _seed_stock(token: str, stock_di: Any = None) -> dict[str, Any]:
             await _post(client, f"/stock/api/v1/transfers/{tid}/assign", {})
 
         return {"warehouse_id": warehouse_id}
-
-
-async def seed_service_content(*, token: str, member_token: str | None = None, stock_di: Any = None) -> dict[str, Any]:
-    seeds: dict[str, Any] = {}
-    results = await asyncio.gather(
-        _seed_networkle(token),
-        _seed_sync(token, member_token),
-        _seed_worktracker(token),
-        _seed_wiki(token),
-        _seed_office(token),
-        _seed_flows(token),
-        _seed_rag(token),
-        _seed_stock(token, stock_di),
-        return_exceptions=True,
-    )
-    keys = ("networkle", "sync", "worktracker", "wiki", "office", "flows", "rag", "stock")
-    for key, res in zip(keys, results):
-        if isinstance(res, BaseException):
-            seeds[key] = {"error": f"{type(res).__name__}: {res}"}
-        else:
-            seeds[key] = res
-    return seeds

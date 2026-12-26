@@ -109,7 +109,7 @@ _DIALOGS = {
     "networkle.entity_type_create_mode": "networkle-entity-type-create-mode-modal",
     "networkle.entity_type_preset_picker": "networkle-entity-type-preset-picker-modal",
     "networkle.knowledge_import": "networkle-knowledge-import-modal",
-    "networkle.linked_task": "networkle-linked-task-modal",
+    "platform.work_item": "platform-work-item-modal",
     "networkle.namespace": "networkle-namespace-modal",
     "networkle.note_graph": "networkle-note-graph-modal",
     "networkle.share": "networkle-share-modal",
@@ -251,7 +251,7 @@ async def _examples(page: Page, kind: str, origin: str, auth_token: str, uid: st
             )
             return {"entityIdA": entity, "entityIdB": other}
         return {"noteId" if kind == "networkle.note_graph" else "entityId": entity}
-    if kind in {"networkle.linked_task", "worktracker.board_settings", "worktracker.work_item_create", "worktracker.task_properties"}:
+    if kind in {"platform.work_item", "worktracker.board_settings", "worktracker.work_item_create", "worktracker.task_properties"}:
         board = await worktracker_api_create_board(origin, auth_token, name=f"Поставки {uid}")
         if kind in {"worktracker.board_settings", "worktracker.work_item_create"}:
             return {"boardId": board["board_id"]}
@@ -321,15 +321,23 @@ async def _examples(page: Page, kind: str, origin: str, auth_token: str, uid: st
     return _PROPS.get(kind, {})
 
 
-@pytest.mark.usefixtures("sync_ui", "shop_ui")
+@pytest.mark.usefixtures("flows_ui", "sync_ui", "shop_ui")
 @pytest.mark.parametrize("kind", _DIALOGS)
 async def test_dialog(ui_page_system: Page, kind: str, auth_token_system: str, unique_id: str) -> None:
     service = kind.split(".")[0]
     if service == "platform":
         service = "shop" if kind in {"platform.catalog_product_picker", "platform.zone_editor"} else "frontend"
+    host = _HOSTS[service]
+    route_tag = "flow-editor-page" if service == "flows" else None
+    if kind == "frontend.api_key_edit":
+        host = "9004/api-keys"
+        route_tag = "frontend-api-keys-page"
+    if kind in {"flows.agent_skill_create", "flows.agent_skill_import"}:
+        host = "9001/flows/skills"
+        route_tag = "flows-agent-skills-page"
     await _inspect_dialog(
-        ui_page_system, service, f"{CO}:{_HOSTS[service]}", kind, _DIALOGS[kind], auth_token_system, unique_id,
-        route_tag="flow-editor-page" if service == "flows" else None,
+        ui_page_system, service, f"{CO}:{host}", kind, _DIALOGS[kind], auth_token_system, unique_id,
+        route_tag=route_tag,
     )
 
 
@@ -381,12 +389,12 @@ async def _inspect_dialog(
     await panel.locator("platform-empty-state[loading]:visible, platform-spinner:visible").first.wait_for(
         state="hidden", timeout=12_000,
     )
-    if kind == "networkle.linked_task":
+    if kind == "platform.work_item":
         await expect(panel.locator("platform-work-item-detail .title-block platform-field")).to_be_visible()
     if kind == "platform.zone_editor":
         await panel.locator("platform-map .pm-loading").wait_for(state="hidden", timeout=15_000)
     if kind == "office.workspace_picker":
-        await expect(panel.locator(".ws-item, platform-empty-state[title]:not([icon=alert-circle])").first).to_be_visible()
+        await expect(panel.get_by_role("menuitemradio", checked=True)).to_be_visible()
     if kind == "networkle.share":
         await expect(panel.locator(".grant-role").first).to_have_text("Владелец")
     issues: list[str] = []
@@ -399,7 +407,7 @@ async def _inspect_dialog(
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         }""")
         if kind == "platform.calendar":
-            view = ".day-timeline" if size == "mobile" else ".day-timeline, .week-grid, .month-grid"
+            view = ".day-timeline:not([role=status])" if size == "mobile" else ".day-timeline:not([role=status]), .week-grid, .month-grid"
             await expect(panel.locator(view).first).to_be_visible(timeout=15_000)
             toolbar = panel.locator(".calendar-main .toolbar")
             assert await toolbar.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
@@ -461,11 +469,10 @@ async def _inspect_dialog(
     if incoming:
         await page.set_viewport_size({"width": 320, "height": 640})
         await capture_dialog(page, service, kind, "320")
-        for selector in ('.card', 'platform-button[variant="ghost"][danger]', 'platform-button[variant="primary"]'):
-            action = dialog.locator(selector)
+        for action in (panel, dialog.get_by_role("button", name="Отклонить"), dialog.get_by_role("button", name="Принять")):
             await expect(action).to_be_visible()
             rect = await action.bounding_box()
-            assert rect and 0 <= rect["x"] and rect["x"] + rect["width"] <= 320, (selector, rect)
+            assert rect and 0 <= rect["x"] and rect["x"] + rect["width"] <= 320, (action, rect)
     else:
         if kind in {"platform.calendar", "flows.code_docs"}:
             await page.set_viewport_size({"width": 320, "height": 640})

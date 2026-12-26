@@ -9,7 +9,6 @@ import { repeat } from 'lit/directives/repeat.js';
 import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { OfficeEntryActionsMenu } from './office-entry-actions-menu.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
-import '@platform/lib/components/platform-empty-state.js';
 
 interface CatalogRecord {
     catalog_id: string;
@@ -349,10 +348,8 @@ export class OfficeExplorerTree extends PlatformElement {
                     </button>
                 </div>
             </div>
-            <div class="list" role="tree">
-                ${roots.length === 0 ? html`
-                    <platform-empty-state icon="folder" title=${this.t('explorer.noCatalogsInline')}></platform-empty-state>
-                ` : repeat(roots, catalog => catalog.catalog_id, (catalog: CatalogRecord) => this._renderCatalogNode(catalog, catalogChildrenMap))}
+            <div class="list" role="tree" ?hidden=${roots.length === 0}>
+                ${repeat(roots, catalog => catalog.catalog_id, (catalog: CatalogRecord) => this._renderCatalogNode(catalog, catalogChildrenMap))}
             </div>
         `;
     }

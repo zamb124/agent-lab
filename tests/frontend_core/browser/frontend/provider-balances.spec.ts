@@ -125,14 +125,19 @@ describe('Platform balances', () => {
             const balanceTab = () => Array.from(tabs.querySelectorAll('button.tab'))
                 .find(button => button.textContent?.trim() === labels.title);
             await waitUntil(() => !!balanceTab());
+            await document.fonts.ready;
+            await nextFrame();
             expect(reads).to.equal(0);
             const select = qs<HTMLElement>(tabs, '.settings-sections');
             const compact = select.getBoundingClientRect().width > 0;
             const navigate = async (balances: boolean) => {
                 if (!compact) {
-                    const tab = balances ? balanceTab() : tabs.querySelector('button.tab');
-                    if (!tab) throw new Error('Missing settings tab');
-                    await activate(tab);
+                    const name = balances ? labels.title : translations.settings_page.tab_company;
+                    await executeServerCommand('activate-button', { name, touch });
+                    await waitUntil(
+                        () => tabs.querySelector('button.tab[aria-pressed=true]')?.textContent?.trim() === name,
+                        `Expected active settings tab "${name}" at ${width}px`,
+                    );
                     return;
                 }
                 const field = shadow(qs(shadow(select), 'platform-field-enum'));

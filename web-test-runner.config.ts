@@ -205,6 +205,18 @@ export default {
         {
             name: 'review-screenshot',
             executeCommand: async ({ command, payload, session }) => {
+                if (command === 'activate-button') {
+                    if (!(session.browser instanceof PlaywrightLauncher) || !payload || typeof payload !== 'object'
+                        || !('name' in payload) || typeof payload.name !== 'string' || !payload.name.trim()
+                        || !('touch' in payload) || typeof payload.touch !== 'boolean') {
+                        throw new Error('activate-button requires a button name and input mode');
+                    }
+                    // Resolve the target in the browser at input time, after layout and hit testing.
+                    const button = session.browser.getPage(session.id).getByRole('button', { name: payload.name, exact: true });
+                    if (payload.touch) await button.tap({ timeout: 4000 });
+                    else await button.click({ timeout: 4000 });
+                    return true;
+                }
                 if (command === 'tap-control') {
                     if (!(session.browser instanceof PlaywrightLauncher) || !payload || typeof payload !== 'object'
                         || !('x' in payload) || typeof payload.x !== 'number'
@@ -230,6 +242,8 @@ export default {
                         session.browser.name, path.basename(session.testFile), path.basename(payload.path))
                     : payload.path;
                 const page = session.browser.getPage(session.id);
+                // Theme transitions inside nested shadow roots can otherwise leave mixed palettes in a review.
+                const options = { path: output, animations: 'disabled' } as const;
                 if (
                     'x' in payload && 'y' in payload && 'width' in payload && 'height' in payload
                     && typeof payload.x === 'number'
@@ -238,11 +252,11 @@ export default {
                     && typeof payload.height === 'number'
                 ) {
                     await page.screenshot({
-                        path: output,
+                        ...options,
                         clip: { x: payload.x, y: payload.y, width: payload.width, height: payload.height },
                     });
                 } else {
-                    await page.screenshot({ path: output });
+                    await page.screenshot(options);
                 }
                 return output;
             },

@@ -83,6 +83,21 @@ describe('PlatformElement: helper toast', () => {
 describe('PlatformElement: helper openModal / closeModal', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
+    it('opens owner views by ID without navigating or trusting a service URL', async () => {
+        const el = await makeHost();
+        const events = captureBusEvents();
+        const original = location.href;
+        el.openLinkedObject({ kind: 'user', id: ' u1 ' });
+        el.openLinkedObject({ kind: 'work_item', id: 'w1', source: 'flows' });
+        expect(events.filter(e => e.type === CoreEvents.UI_MODAL_OPEN).map(e => e.payload)).to.deep.equal([
+            { kind: 'platform.user_info', props: { userId: 'u1' } },
+            { kind: 'platform.work_item', props: { workItemId: 'w1', source: 'flows' } },
+        ]);
+        expect(() => el.openLinkedObject({ kind: 'work_item', id: ' ' })).to.throw(/id required/);
+        expect(() => el.openLinkedObject({ kind: 'unknown', id: 'w1' })).to.throw(/unsupported/);
+        expect(location.href).to.equal(original);
+    });
+
     it('openModal без kind — throw', async () => {
         const el = await makeHost();
         expect(() => el.openModal()).to.throw(/kind/);

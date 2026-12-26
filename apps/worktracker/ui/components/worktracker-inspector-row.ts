@@ -26,8 +26,9 @@ export class WorktrackerInspectorRow extends PlatformElement {
             }
             .label {
                 flex: 0 0 var(--worktracker-inspector-label-width);
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
+                font-size: var(--text-sm);
+                color: var(--text-secondary);
+                overflow-wrap: anywhere;
                 min-width: 0;
             }
             .control {

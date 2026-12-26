@@ -314,97 +314,96 @@ class SpeechToChatPoll:
         lk_timeout = self.calls.speech_to_chat.livekit_client_timeout_seconds
         poll_timeout = aiohttp.ClientTimeout(total=lk_timeout)
         try:
-            async with aiohttp.ClientSession(timeout=poll_timeout) as http_session:
-                async with LiveKitAPI(
-                    base_http,
-                    self.calls.livekit_api_key,
-                    self.calls.livekit_api_secret,
-                    session=http_session,
-                ) as api:
-                    try:
-                        res = await api.room.list_participants(
-                            ListParticipantsRequest(room=room_name)
-                        )
-                    except TimeoutError:
-                        logger.warning("sync.speech_to_chat", room=room_name)
-                        return True
-                    participants = list(res.participants)
+            async with LiveKitAPI(
+                base_http,
+                self.calls.livekit_api_key,
+                self.calls.livekit_api_secret,
+                timeout=poll_timeout,
+            ) as api:
+                try:
+                    res = await api.room.list_participants(
+                        ListParticipantsRequest(room=room_name)
+                    )
+                except TimeoutError:
+                    logger.warning("sync.speech_to_chat", room=room_name)
+                    return True
+                participants = list(res.participants)
 
-                    for participant in participants:
-                        identity = read_livekit_participant_identity(participant)
-                        if identity is None or is_flow_employee_user_id(identity):
+                for participant in participants:
+                    identity = read_livekit_participant_identity(participant)
+                    if identity is None or is_flow_employee_user_id(identity):
+                        continue
+                    for track in participant.tracks:
+                        if track.type != TrackType.AUDIO:
                             continue
-                        for track in participant.tracks:
-                            if track.type != TrackType.AUDIO:
-                                continue
-                            if track.source not in (TrackSource.MICROPHONE, TrackSource.UNKNOWN):
-                                continue
-                            track_sid = read_livekit_track_sid(track)
-                            if track_sid is None:
-                                continue
-                            existing = await SyncCallSpeechEgressTrack.by_call_and_track(
-                                call_id, track_sid
-                            )
-                            if existing is not None:
-                                continue
-                            prefix = f"sync-speech/{company_id}/{call_id}/{identity}/{track_sid}/"
-                            try:
-                                egress_info = await lk.start_track_composite_segmented_audio_to_s3(
-                                    room_name=room_name,
-                                    audio_track_id=track_sid,
-                                    filepath_prefix=prefix,
-                                    segment_duration_seconds=speech_to_chat_segment_seconds(
-                                        self.calls
-                                    ),
-                                    s3_access_key=ak,
-                                    s3_secret_key=sk,
-                                    s3_region=region,
-                                    s3_bucket=bucket,
-                                    company_id=company_id,
-                                    user_id=identity,
-                                    s3_endpoint=endpoint,
-                                    api=api,
-                                )
-                            except TwirpError as exc:
-                                logger.warning(
-                                    "sync.speech_to_chat",
-                                    track=track_sid,
-                                    call=call_id,
-                                    exc=str(exc),
-                                )
-                                continue
-                            egress_id = egress_info.egress_id
-                            if egress_id == "":
-                                raise RuntimeError(
-                                    "LiveKit did not return egress_id for speech-to-chat."
-                                )
-                            row = SyncCallSpeechEgressTrack(
-                                row_id=uuid4().hex,
-                                call_id=call_id,
-                                company_id=company_id,
-                                channel_id=call.channel_id,
-                                participant_identity=identity,
-                                track_sid=track_sid,
-                                egress_id=egress_id,
-                                storage_id=egress_target.storage_id,
-                                segments_posted=0,
-                            )
-                            _ = await SyncCallSpeechEgressTrack.set(row)
-                            logger.info(
-                                "sync.speech_to_chat",
-                                call_id=call_id,
-                                identity=identity,
-                                track=track_sid,
-                                egress_id=egress_id,
-                            )
-
-                    rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id)
-                    for row in rows:
-                        await self.process_new_files_for_egress_row(
-                            row=row,
-                            egress_info=None,
-                            call_id=call_id,
+                        if track.source not in (TrackSource.MICROPHONE, TrackSource.UNKNOWN):
+                            continue
+                        track_sid = read_livekit_track_sid(track)
+                        if track_sid is None:
+                            continue
+                        existing = await SyncCallSpeechEgressTrack.by_call_and_track(
+                            call_id, track_sid
                         )
+                        if existing is not None:
+                            continue
+                        prefix = f"sync-speech/{company_id}/{call_id}/{identity}/{track_sid}/"
+                        try:
+                            egress_info = await lk.start_track_composite_segmented_audio_to_s3(
+                                room_name=room_name,
+                                audio_track_id=track_sid,
+                                filepath_prefix=prefix,
+                                segment_duration_seconds=speech_to_chat_segment_seconds(
+                                    self.calls
+                                ),
+                                s3_access_key=ak,
+                                s3_secret_key=sk,
+                                s3_region=region,
+                                s3_bucket=bucket,
+                                company_id=company_id,
+                                user_id=identity,
+                                s3_endpoint=endpoint,
+                                api=api,
+                            )
+                        except TwirpError as exc:
+                            logger.warning(
+                                "sync.speech_to_chat",
+                                track=track_sid,
+                                call=call_id,
+                                exc=str(exc),
+                            )
+                            continue
+                        egress_id = egress_info.egress_id
+                        if egress_id == "":
+                            raise RuntimeError(
+                                "LiveKit did not return egress_id for speech-to-chat."
+                            )
+                        row = SyncCallSpeechEgressTrack(
+                            row_id=uuid4().hex,
+                            call_id=call_id,
+                            company_id=company_id,
+                            channel_id=call.channel_id,
+                            participant_identity=identity,
+                            track_sid=track_sid,
+                            egress_id=egress_id,
+                            storage_id=egress_target.storage_id,
+                            segments_posted=0,
+                        )
+                        _ = await SyncCallSpeechEgressTrack.set(row)
+                        logger.info(
+                            "sync.speech_to_chat",
+                            call_id=call_id,
+                            identity=identity,
+                            track=track_sid,
+                            egress_id=egress_id,
+                        )
+
+                rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id)
+                for row in rows:
+                    await self.process_new_files_for_egress_row(
+                        row=row,
+                        egress_info=None,
+                        call_id=call_id,
+                    )
         except TimeoutError:
             logger.warning("sync.speech_to_chat", room=room_name)
             return True
@@ -434,41 +433,40 @@ class SpeechToChatPoll:
         base_http = _livekit_http_base(self.calls.livekit_url)
         lk_timeout = self.calls.speech_to_chat.livekit_client_timeout_seconds
         stop_timeout = aiohttp.ClientTimeout(total=lk_timeout)
-        async with aiohttp.ClientSession(timeout=stop_timeout) as http_session:
-            async with LiveKitAPI(
-                base_http,
-                self.calls.livekit_api_key,
-                self.calls.livekit_api_secret,
-                session=http_session,
-            ) as api:
-                for row in rows:
-                    info: EgressInfo | None = None
-                    try:
-                        info = await lk.stop_egress(
-                            room_name=room_name,
-                            egress_id=row.egress_id,
-                            company_id=company_id,
-                            user_id=actor_user_id,
-                            api=api,
+        async with LiveKitAPI(
+            base_http,
+            self.calls.livekit_api_key,
+            self.calls.livekit_api_secret,
+            timeout=stop_timeout,
+        ) as api:
+            for row in rows:
+                info: EgressInfo | None = None
+                try:
+                    info = await lk.stop_egress(
+                        room_name=room_name,
+                        egress_id=row.egress_id,
+                        company_id=company_id,
+                        user_id=actor_user_id,
+                        api=api,
+                    )
+                except TwirpError as exc:
+                    if exc.code in (
+                        TwirpErrorCode.NOT_FOUND,
+                        TwirpErrorCode.FAILED_PRECONDITION,
+                    ):
+                        logger.warning(
+                            "sync.speech_to_chat", call_id=call_id, egress_id=row.egress_id
                         )
-                    except TwirpError as exc:
-                        if exc.code in (
-                            TwirpErrorCode.NOT_FOUND,
-                            TwirpErrorCode.FAILED_PRECONDITION,
-                        ):
-                            logger.warning(
-                                "sync.speech_to_chat", call_id=call_id, egress_id=row.egress_id
-                            )
-                        else:
-                            raise
-                    if info is None:
-                        info = await lk.find_egress(room_name=room_name, egress_id=row.egress_id, api=api)
-                    if info is not None:
-                        await self.process_new_files_for_egress_row(
-                            row=row,
-                            egress_info=info,
-                            call_id=call_id,
-                        )
+                    else:
+                        raise
+                if info is None:
+                    info = await lk.find_egress(room_name=room_name, egress_id=row.egress_id, api=api)
+                if info is not None:
+                    await self.process_new_files_for_egress_row(
+                        row=row,
+                        egress_info=info,
+                        call_id=call_id,
+                    )
 
         now = utcnow()
         total_track_minutes = 0

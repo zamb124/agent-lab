@@ -47,6 +47,10 @@ export const islandStyles = css`
         }
     }
 
+    :host([master-pane]) .island { box-shadow: none; border-radius: 0; }
+    :host([master-pane]) .island::after,
+    :host([master-pane]) .island-surface { display: none; }
+
     .island-surface {
         position: absolute;
         inset: 0;

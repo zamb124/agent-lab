@@ -2,7 +2,6 @@
 
 import json
 
-import httpx
 import httpx2
 import pytest
 from platform_sdk.actions import AgentClient
@@ -22,7 +21,7 @@ pytestmark = [
 
 @pytest.mark.asyncio
 async def test_created_bank_visible_in_running_mcp_session(
-    client: httpx.AsyncClient,
+    client: httpx2.AsyncClient,
     auth_token_system: str,
     networkle_client: httpx2.AsyncClient,
     auth_headers_system: dict[str, str],

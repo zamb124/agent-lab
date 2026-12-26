@@ -27,7 +27,7 @@ export class PlatformServicesLauncher extends PlatformElement {
     static i18nNamespace = 'platform';
 
     static override properties: PropertyDeclarations = {
-        /** menu | page | compact */
+        /** menu | page | compact | catalog */
         layout: { type: String, reflect: true },
         /** default: сам переход; event-only: только service-launch (модалка). */
         navigateMode: { type: String, attribute: 'navigate-mode' },
@@ -53,6 +53,69 @@ export class PlatformServicesLauncher extends PlatformElement {
                 min-width: 0;
                 max-width: 100%;
                 box-sizing: border-box;
+            }
+            :host([layout="catalog"]) { container: services / inline-size; }
+            .catalog-item {
+                position: relative;
+                display: grid;
+                min-width: 0;
+            }
+            .catalog-info, .description { display: none; }
+            :host([layout="catalog"]) .icon-wrap {
+                width: 3.5rem;
+                border-radius: var(--radius-xl);
+            }
+            @container services (min-width: 34rem) {
+                :host([layout="catalog"]) .grid {
+                    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+                    gap: var(--space-3);
+                }
+                .catalog-item .tile {
+                    display: grid;
+                    grid-template-columns: auto minmax(0, 1fr);
+                    grid-template-rows: auto 1fr;
+                    gap: var(--space-2) var(--space-3);
+                    padding: var(--space-4);
+                    background: var(--bg-primary);
+                    border: 1px solid var(--border-subtle);
+                    text-align: start;
+                }
+                .catalog-item .tile:hover, .catalog-item:has(.catalog-info:hover) .tile {
+                    border-color: var(--glass-border-strong);
+                    background: var(--glass-tint-subtle);
+                }
+                .catalog-item .tile:active { background: var(--glass-tint-medium); }
+                .catalog-item .label {
+                    display: block;
+                    font-size: var(--text-lg);
+                    overflow: visible;
+                    padding-inline-end: var(--space-6);
+                }
+                .catalog-item .description {
+                    display: block;
+                    grid-column: 1 / -1;
+                    align-self: start;
+                    font-size: var(--text-sm);
+                    line-height: var(--leading-normal);
+                    color: var(--text-secondary);
+                }
+                .catalog-info {
+                    position: absolute;
+                    top: var(--space-2);
+                    right: var(--space-2);
+                    display: grid;
+                    place-items: center;
+                    background: transparent;
+                    color: var(--text-secondary);
+                    width: var(--control-min-tap-target);
+                    height: var(--control-min-tap-target);
+                    padding: 0;
+                    border: none;
+                    border-radius: var(--radius-full);
+                    cursor: pointer;
+                }
+                .catalog-info:hover { color: var(--text-primary); background: var(--glass-tint-medium); }
+                .catalog-info:focus-visible { outline: var(--focus-outline); }
             }
             .grid {
                 display: grid;
@@ -130,7 +193,6 @@ export class PlatformServicesLauncher extends PlatformElement {
                 height: 10px;
                 border-radius: 50%;
                 background: var(--health-dot-color);
-                box-shadow: 0 0 6px var(--health-dot-color);
                 border: 2px solid var(--glass-solid-medium);
             }
             .label {
@@ -265,6 +327,24 @@ export class PlatformServicesLauncher extends PlatformElement {
         this._navigate(serviceId);
     }
 
+    private _renderService(svc: PlatformServiceEntry): TemplateResult {
+        const tile = this._renderTile(svc);
+        if (this.layout !== 'catalog') return tile;
+        const product = svc.productKey;
+        const info = this.t('service_launcher.about', { name: this.t(svc.nameKey) });
+        return html`
+            <div class="catalog-item">
+                ${tile}
+                ${product && !this._disabledForItem(svc.id) ? html`
+                    <button class="catalog-info" type="button" aria-label=${info} title=${info}
+                        @click=${() => this.emit('product-info', { product })}>
+                        <platform-icon name="info" size="17"></platform-icon>
+                    </button>
+                ` : nothing}
+            </div>
+        `;
+    }
+
     _renderTile(svc: PlatformServiceEntry): TemplateResult {
         const id = svc.id;
         const disabled = this._disabledForItem(id);
@@ -274,7 +354,7 @@ export class PlatformServicesLauncher extends PlatformElement {
         const dotColor = mapped === undefined ? 'var(--text-tertiary)' : mapped;
         const brandStyle = `--brand-from: ${svc.brandFrom}; --brand-to: ${svc.brandTo}; --health-dot-color: ${dotColor};`;
         const title = this.t(svc.nameKey, null, 'platform');
-        const featured = svc.featured === true;
+        const featured = this.layout !== 'catalog' && svc.featured === true;
         const tileClass = featured ? 'tile surface-action hero-tile' : 'tile surface-action';
         const iconBlock = html`
             <div class="icon-wrap">
@@ -297,6 +377,9 @@ export class PlatformServicesLauncher extends PlatformElement {
             : html`
                 ${iconBlock}
                 <span class="label">${title}</span>
+                ${this.layout === 'catalog' ? html`
+                    <span class="description">${this.t(svc.nameKey.replace(/\.name$/, '.menu_description'))}</span>
+                ` : nothing}
             `;
         if (disabled || this.navigateMode === 'event-only') {
             return html`
@@ -339,8 +422,8 @@ export class PlatformServicesLauncher extends PlatformElement {
         const regular = rows.filter((s) => s.featured !== true);
         return html`
             <div class="grid" part="grid">
-                ${repeat(featured, (svc) => svc.id, (svc) => this._renderTile(svc))}
-                ${repeat(regular, (svc) => svc.id, (svc) => this._renderTile(svc))}
+                ${repeat(featured, (svc) => svc.id, (svc) => this._renderService(svc))}
+                ${repeat(regular, (svc) => svc.id, (svc) => this._renderService(svc))}
             </div>
         `;
     }

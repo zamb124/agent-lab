@@ -6,24 +6,28 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { workItemLabels, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
+import { workItemStateStyles } from '../styles/shared/work-item-state.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
-import { buildWorkItemUrl, openWorkItemDetail, isMobileViewport } from '../utils/work-item-deeplink.js';
+import { buildWorkItemUrl, openWorkItemDetail, isMobileViewport, isWorktrackerAppPath } from '../utils/work-item-deeplink.js';
 import { WorkItemLookup } from '../base/work-item-lookup.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
-import { formatPlatformDate, formatPlatformDateTime } from '../utils/format-platform-date.js';
-import './platform-icon.js';
+import { formatPlatformDate, formatPlatformDateTime, formatPlatformTime } from '../utils/format-platform-date.js';
+import { isCalendarDay } from '../utils/instant.js';
+import { renderEmptyCollection } from './platform-empty-state.js';
 import './platform-user-chip.js';
 
-function _networkleEntityId(item: WorkItemLite): string {
-    if (!item || !Array.isArray(item.links)) {
-        return '';
-    }
-    for (const link of item.links) {
-        if (link && link.link_kind === 'networkle_entity' && typeof link.entity_id === 'string') {
-            return link.entity_id;
-        }
-    }
-    return '';
+export function renderEmptyWorkItems(
+    host: PlatformElement,
+    state: { readonly loading: boolean; readonly error: string | null },
+    empty: string,
+    onRetry: () => void,
+) {
+    return renderEmptyCollection(state, {
+        icon: 'checklist', empty,
+        loading: host.t('work_item.loading', null, 'platform'),
+        failed: host.t('work_item.load_failed', null, 'platform'),
+        retry: host.t('work_item.retry', null, 'platform'),
+    }, onRetry);
 }
 
 export class PlatformWorkItemRow extends PlatformElement {
@@ -44,27 +48,27 @@ export class PlatformWorkItemRow extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        workItemStateStyles,
         surfaceActionStyles,
         css`
             :host {
                 display: block;
                 min-width: 0;
             }
+            :host(:not(:first-child):not([selected])) .row {
+                border-block-start-color: var(--task-row-divider, var(--border-subtle));
+            }
             .row {
                 display: flex;
                 align-items: center;
                 gap: var(--space-3);
-                min-height: 60px;
-                padding: var(--space-3) var(--space-4);
+                min-height: 64px;
+                padding: var(--space-3);
                 border-radius: var(--radius-md);
                 border: 1px solid transparent;
                 position: relative;
             }
             .side, ::slotted([slot="meta"]) { position: relative; }
-            :host([snapshot]) .title, :host([data-no-default-nav]) .title {
-                white-space: normal;
-                overflow-wrap: anywhere;
-            }
             .snapshot {
                 display: grid;
                 gap: var(--space-2);
@@ -80,51 +84,47 @@ export class PlatformWorkItemRow extends PlatformElement {
                 background: var(--accent-subtle);
                 border-color: color-mix(in srgb, var(--accent) 40%, transparent);
             }
-            .state-dot {
-                width: 10px;
-                height: 10px;
-                border-radius: 50%;
-                flex-shrink: 0;
-                background: var(--work-item-state-open);
+            .row .state-dot {
+                align-self: flex-start;
+                margin-top: var(--space-1);
+                font-size: var(--text-base);
             }
-            .state-dot[data-state='in_progress'] { background: var(--work-item-state-in_progress); }
-            .state-dot[data-state='blocked'] { background: var(--work-item-state-blocked); }
-            .state-dot[data-state='done'] { background: var(--work-item-state-done); }
-            .state-dot[data-state='cancelled'] { background: var(--work-item-state-cancelled); }
-            .state-dot[data-state='failed'] { background: var(--work-item-state-failed); }
             .main {
                 flex: 1;
                 min-width: 0;
                 display: flex;
                 flex-direction: column;
-                gap: 2px;
+                gap: var(--space-1);
             }
             .title {
                 margin: 0;
-                font-size: var(--text-sm);
+                font-size: var(--text-base);
+                line-height: var(--leading-normal);
                 font-weight: var(--font-medium);
                 color: var(--text-primary);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
+                overflow-wrap: anywhere;
+                text-wrap: pretty;
             }
+            :host([selected]) .title { font-weight: var(--font-semibold); }
             .meta {
                 display: flex;
                 flex-wrap: wrap;
                 align-items: center;
                 gap: var(--space-2);
                 font-size: var(--text-xs);
-                color: var(--text-tertiary);
+                color: var(--text-secondary);
             }
             .side {
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
-                flex-shrink: 0;
+                flex: none;
+                max-width: 35%;
+                overflow-wrap: anywhere;
             }
             .loading {
                 padding: var(--space-3) var(--space-4);
-                color: var(--text-tertiary);
+                color: var(--text-secondary);
                 font-size: var(--text-sm);
             }
         `,
@@ -142,6 +142,10 @@ export class PlatformWorkItemRow extends PlatformElement {
     private readonly locale = this.select(s => s.i18n.locale);
     private readonly lookup = new WorkItemLookup(this, () => this.item ? '' : this.workItemId);
 
+    override focus(options?: FocusOptions): void {
+        this.renderRoot.querySelector<HTMLButtonElement>('.row-action')?.focus(options);
+    }
+
     _onOpen(): void {
         const item = this.item ?? this.lookup.value;
         const id = item
@@ -153,11 +157,11 @@ export class PlatformWorkItemRow extends PlatformElement {
         this.emit('work-item-open', {
             work_item_id: id,
             item,
-            networkle_entity_id: item ? _networkleEntityId(item) : '',
             mobile: isMobileViewport(),
         });
         if (!this.hasAttribute('data-no-default-nav')) {
-            openWorkItemDetail(id, this.bus);
+            if (isWorktrackerAppPath(location.pathname)) openWorkItemDetail(id, this.bus);
+            else this.openLinkedObject({ kind: 'work_item', id });
         }
     }
 
@@ -172,13 +176,15 @@ export class PlatformWorkItemRow extends PlatformElement {
         if (!isWorkItemState(state)) throw new Error('platform-work-item-row: invalid work item state');
         const status = labels.work_item_badge.state[state];
         const due = typeof item.due_date === 'string' && item.due_date.length >= 10
-            ? formatPlatformDate(item.due_date, locale)
+            ? this.hasAttribute('relative-day')
+                ? isCalendarDay(item.due_date) ? '' : formatPlatformTime(item.due_date, locale)
+                : formatPlatformDate(item.due_date, locale)
             : '';
         if (this.hasAttribute('snapshot') && item.work_item_id && item.created_at) {
             return html`<section class="snapshot">
                 <h3 class="title">${item.title}</h3>
                 <time class="meta" datetime=${item.created_at}>${formatPlatformDateTime(item.created_at, locale)}</time>
-                <div class="status"><span class="state-dot" data-state=${state}></span>${status}</div>
+                <div class="status"><span class="state-dot" aria-hidden="true" data-state=${state}></span>${status}</div>
                 <a href=${this.platformOrigin.replace(/\/$/, '') + buildWorkItemUrl(item.work_item_id)} target="_blank" rel="noopener noreferrer">${labels.work_item_preview.open}</a>
             </section>`;
         }
@@ -188,13 +194,13 @@ export class PlatformWorkItemRow extends PlatformElement {
                 <button class="row-action surface-action" type="button" aria-labelledby="title"
                     aria-describedby="meta" aria-current=${this.selected ? 'true' : nothing}
                     @click=${this._onOpen}></button>
-                <span class="state-dot" data-state=${state}></span>
+                <span class="state-dot" aria-hidden="true" data-state=${state}></span>
                 <div class="main">
                     <p id="title" class="title" title=${item.title}>${item.title}</p>
                     <div id="meta" class="meta">
                         <span>${status}</span>
                         <slot name="meta"></slot>
-                        ${due ? html`<span>· ${due}</span>` : ''}
+                        ${due ? html`<time datetime=${item.due_date}>· ${due}</time>` : ''}
                     </div>
                 </div>
                 ${this.hasAttribute('hide-assignee') ? nothing : html`<div class="side">

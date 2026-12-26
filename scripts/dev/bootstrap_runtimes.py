@@ -12,10 +12,10 @@ import sys
 import tarfile
 import tempfile
 import tomllib
-import urllib.request
-from http.client import HTTPResponse
 from pathlib import Path
 from typing import cast
+
+import httpx2
 
 from core.capabilities.runtime_executables import platform_runtime_dir
 from scripts.dev.process_env import child_environment
@@ -33,14 +33,13 @@ def _run(command: list[str], *, env: dict[str, str] | None = None) -> None:
     _ = subprocess.run(command, check=True, env=env)
 
 
-def _open_archive(url: str) -> HTTPResponse:
-    return cast(HTTPResponse, urllib.request.urlopen(url, timeout=180))
+def _fetch(url: str) -> bytes:
+    return httpx2.get(url, timeout=180, follow_redirects=True).raise_for_status().content
 
 
 def _download(url: str, destination: Path) -> None:
     print(f"runtime-bootstrap: download {url}", flush=True)
-    with _open_archive(url) as response:
-        _ = destination.write_bytes(response.read())
+    _ = destination.write_bytes(_fetch(url))
 
 
 def _runtime_os() -> str:
@@ -171,8 +170,7 @@ def _install_node() -> None:
     node_arch = _node_arch()
     platform_id = f"{node_os}-{node_arch}"
     latest_root = f"https://nodejs.org/dist/latest-v{NODE_MAJOR}.x"
-    with _open_archive(f"{latest_root}/SHASUMS256.txt") as response:
-        shasums = response.read().decode("utf-8")
+    shasums = _fetch(f"{latest_root}/SHASUMS256.txt").decode("utf-8")
     archive_name = ""
     for line in shasums.splitlines():
         candidate = line.split()[-1]

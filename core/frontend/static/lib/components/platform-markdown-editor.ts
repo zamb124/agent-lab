@@ -328,6 +328,23 @@ export class PlatformMarkdownEditor extends PlatformElement {
             :host([prose]) #codemirror-container .cm-placeholder {
                 color: var(--text-secondary);
             }
+            :host([inline-prose]:not([fullscreen])) {
+                flex: none;
+                height: auto;
+                min-height: 0;
+            }
+            :host([inline-prose]:not([fullscreen])) .editor-header,
+            :host([inline-prose]:not([fullscreen])) .editor-wrapper:not(:focus-within) .format-toolbar {
+                display: none;
+            }
+            :host([inline-prose]) #codemirror-container .cm-content,
+            :host([inline-prose]) #codemirror-container .cm-line { padding: 0; }
+            :host([inline-prose]) #codemirror-container .cm-scroller {
+                font-size: var(--text-base);
+                line-height: var(--leading-normal);
+                color: var(--text-secondary);
+            }
+            :host([inline-prose]:focus-within) #codemirror-container .cm-scroller { color: var(--text-primary); }
             :host([prose]) .tool-btn {
                 min-width: 48px;
                 min-height: 48px;

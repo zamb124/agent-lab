@@ -7,7 +7,7 @@ import shutil
 import tomllib
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 
 from core.identity.mcp_access import grant_reference
@@ -65,7 +65,7 @@ async def test_one_click_registers_client(
     origin = f"http://127.0.0.1:{port}"
     consent = asyncio.Queue()
     async with serve_platform(app, frontend_app, port, consent_requests=consent) as statuses:
-        async with httpx.AsyncClient(base_url=origin, trust_env=False, timeout=45) as session:
+        async with httpx2.AsyncClient(base_url=origin, trust_env=False, timeout=45) as session:
             verifier = secrets.token_urlsafe(48)
             approved = await session.post(
                 "/frontend/api/desktop-auth/approve",
@@ -138,7 +138,7 @@ async def test_one_click_registers_client(
                     assert ("/mcp auth linnex" if name == "copilot" else "linnex_help") in notice
                     return notice
                 async def connection_state():
-                    async with httpx.AsyncClient(base_url=origin, trust_env=False, timeout=45) as device:
+                    async with httpx2.AsyncClient(base_url=origin, trust_env=False, timeout=45) as device:
                         key = exchanged.json()["api_key"]
                         headers = {"Authorization": "Bearer " + key}
                         path = OAUTH_PATH + "/connections"

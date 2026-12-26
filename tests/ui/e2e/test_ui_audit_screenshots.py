@@ -17,7 +17,7 @@ from itertools import chain
 from pathlib import Path
 
 import pytest
-from playwright.async_api import Page, Route, expect
+from playwright.async_api import Locator, Page, Route, expect
 
 from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT, TEST_RAG_PORT
 from tests.ui.apps import SERVICE_UI_REGISTRY
@@ -162,6 +162,7 @@ async def test_ui_audit_inference(
 @pytest.mark.parametrize(
     "route", ROUTES, ids=[f"{svc}-{route_slug(url)}" for svc, url, _ in ROUTES]
 )
+@pytest.mark.usefixtures("flows_ui")
 async def test_ui_audit_desktop(ui_page_system: Page, route: tuple[str, str, str]) -> None:
     svc, url, shell = route
     page = ui_page_system
@@ -175,30 +176,30 @@ async def test_ui_audit_desktop(ui_page_system: Page, route: tuple[str, str, str
 @pytest.mark.parametrize(
     "route", ROUTES, ids=[f"{svc}-{route_slug(url)}" for svc, url, _ in ROUTES]
 )
+@pytest.mark.usefixtures("flows_ui")
 async def test_ui_audit_mobile(ui_mobile_page: Page, route: tuple[str, str, str]) -> None:
     svc, url, shell = route
     page = ui_mobile_page
     await capture_page(page, svc, url, shell, "mobile")
+    controls = None
     if svc == "frontend" and url.endswith(("/api-keys", "/scheduler-tasks")):
         screen = page.locator("frontend-api-keys-page, frontend-scheduler-tasks-page")
         table = screen.locator(".records-table")
         await expect(table.or_(screen.locator("platform-empty-state[title]:not([loading])"))).to_be_visible()
-        controls = screen.locator('page-header button[slot="actions"], .record-controls button')
+        controls = screen.locator('page-header platform-button[slot="actions"] button, .record-controls button')
         if await table.count():
             await expect(table.locator(".record-controls button").first).to_be_visible()
-        for width in (320, VIEWPORTS["mobile"]["width"]):
-            await page.set_viewport_size({"width": width, "height": VIEWPORTS["mobile"]["height"]})
-            assert await controls.evaluate_all(
-                """buttons => buttons.length > 0 && buttons.every(button => {
-                    const rect = button.getBoundingClientRect();
-                    const height = button.slot === 'actions' ? 32 : 40;
-                    return rect.left >= 0 && rect.right <= innerWidth && rect.height >= height;
-                })"""
-            ), (url, width)
     if url.endswith("/search") and svc == "frontend":
         return
     fullscreen = url.endswith(("/example_react", "/example_react/editor"))
-    await check_mobile_navigation(page, fullscreen=fullscreen)
+    # The full-screen conversation and meetings calendar have their own
+    # interactive toolbars. Require the exact controls for the requested route.
+    toolbar = None
+    if svc == "flows" and url.endswith("/example_react"):
+        toolbar = ("flows-chat-page flow-ui-workspace section > header", ".agent-switch", ".tools")
+    elif svc == "sync" and url.endswith("/calls/scheduled"):
+        toolbar = ("platform-calendar[meetings-only] .toolbar", ".toolbar-left button", ".toolbar-right button")
+    await check_mobile_navigation(page, fullscreen=fullscreen, toolbar=toolbar, controls=controls)
 
 
 async def check_page_headers(page: Page) -> None:
@@ -237,7 +238,28 @@ async def check_page_headers(page: Page) -> None:
     assert not issues, (page.url, page.viewport_size, issues)
 
 
-async def check_mobile_navigation(page: Page, *, fullscreen: bool = False) -> None:
+async def check_workspace_toolbar(page: Page, toolbar: tuple[str, str, str]) -> None:
+    selector, left, right = toolbar
+    row = page.locator(selector)
+    await expect(row).to_be_visible()
+    assert await row.evaluate("""el => {
+        const rect = el.getBoundingClientRect();
+        return rect.left >= -1 && rect.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
+    }"""), (page.url, page.viewport_size)
+    # Slotted conversation actions remain children of the workspace host.
+    host = page.locator("flows-chat-page") if selector.startswith("flows-chat-page") else row
+    first = host.locator(left).first
+    last = host.locator(right).last
+    for control in (first, last):
+        await expect(control).to_be_visible()
+        await expect(control).to_be_in_viewport(ratio=1)
+    start, end = await first.bounding_box(), await last.bounding_box()
+    assert start and end and start["x"] + start["width"] <= end["x"] + 1, (page.url, start, end)
+
+
+async def check_mobile_navigation(
+    page: Page, *, fullscreen: bool = False, toolbar: tuple[str, str, str] | None = None, controls: Locator | None = None,
+) -> None:
     nav = page.locator("platform-bottom-nav")
     if fullscreen:
         await expect(nav).to_be_hidden()
@@ -247,7 +269,22 @@ async def check_mobile_navigation(page: Page, *, fullscreen: bool = False) -> No
         await page.set_viewport_size({"width": width, "height": height})
         await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), page.url
-        await check_page_headers(page)
+        if controls is not None:
+            # Размеры шапки и таблицы пересчитываются при смене ширины через ResizeObserver.
+            if width == 320:
+                await capture_screen(page, OUT / "frontend" / f"{route_slug(page.url)}_narrow.png")
+            await expect(controls.first).to_be_visible()
+            clipped = await controls.evaluate_all("""buttons => buttons.flatMap(button => {
+                const {left, right, width, height} = button.getBoundingClientRect();
+                const minHeight = button.getRootNode().host?.slot === 'actions' ? 32 : 40;
+                return left >= 0 && right <= innerWidth && width > 0 && height >= minHeight
+                    ? [] : [{left, right, width, height, minHeight, viewport: innerWidth}];
+            })""")
+            assert not clipped, (page.url, width, clipped)
+        if toolbar is not None:
+            await check_workspace_toolbar(page, toolbar)
+        if toolbar is None or await page.locator("page-header:visible").count():
+            await check_page_headers(page)
         panels = page.locator(
             "frontend-company-voice-providers-page .grid:visible, "
             "platform-company-variables-panel .layout:visible, "
@@ -289,6 +326,7 @@ async def check_mobile_navigation(page: Page, *, fullscreen: bool = False) -> No
 @pytest.mark.parametrize(
     "route", ROUTES, ids=[f"{svc}-{route_slug(url)}" for svc, url, _ in ROUTES]
 )
+@pytest.mark.usefixtures("flows_ui")
 async def test_ui_audit_tablet(ui_page_system: Page, route: tuple[str, str, str]) -> None:
     svc, url, shell = route
     page = ui_page_system
@@ -433,6 +471,7 @@ async def test_landing_actions(ui_page_anonymous: Page) -> None:
 @pytest.mark.parametrize(
     "route", DARK_SPOT_CHECK, ids=[f"{svc}-{route_slug(url)}" for svc, url, _ in DARK_SPOT_CHECK]
 )
+@pytest.mark.usefixtures("flows_ui")
 async def test_ui_audit_dark(ui_page_system: Page, route: tuple[str, str, str]) -> None:
     """Spot-check dark theme на авторизованных маршрутах (desktop + mobile)."""
     svc, url, shell = route

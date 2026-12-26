@@ -108,6 +108,9 @@
         },
         "title": "Plan"
     },
+    "service_launcher": {
+        "about": "About {{name}}"
+    },
     "apps": {
         "networkle": {
             "description": "NetWorkle plus a knowledge graph: contacts, relationships, and deal context in one network so nothing falls through the cracks",
@@ -1344,6 +1347,10 @@
         "stop": "Stop dictation"
     },
     "work_item": {
+        "origin": "Worktracker",
+        "loading": "Loading tasks…",
+        "load_failed": "Could not load tasks",
+        "retry": "Retry",
         "assign_error": "Failed to assign",
         "assign_success": "Assignee updated",
         "assignee_label": "Assignee",
@@ -1354,7 +1361,17 @@
         "set_due": "Set due date",
         "due_label": "Due date",
         "empty_description": "Add a description…",
-        "open_entity": "Open in graph",
+        "relations": "Links",
+        "link": {
+            "networkle_entity": "Record in NetWorkle",
+            "stock_transfer": "Transfer in Stock",
+            "stock_location": "Location in Stock",
+            "sync_channel": "Channel in Sync",
+            "flow_session": "Session in Flows",
+            "file": "Linked file",
+            "work_item": "Linked task",
+            "user": "User profile"
+        },
         "open_full": "Open full page",
         "open_in_tasks": "Open in Tasks",
         "priority_label": "Priority",

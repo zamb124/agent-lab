@@ -7,10 +7,10 @@
 
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { workItemStateStyles } from '../styles/shared/work-item-state.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { WorkItemLookup } from '../base/work-item-lookup.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
-import { openWorkItemDetail } from '../utils/work-item-deeplink.js';
 import { isIsoDateLike, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
 import './platform-icon.js';
@@ -28,7 +28,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
         item: { attribute: false },
         size: { type: String, reflect: true },
         variant: { type: String, reflect: true },
-        openItem: { attribute: false },
+        source: { type: String },
         interactive: { type: Boolean },
         showPreview: { type: Boolean, attribute: 'show-preview' },
         embedded: { type: Boolean, reflect: true },
@@ -40,7 +40,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
     declare item: WorkItemLite | null;
     declare size: string;
     declare variant: string;
-    declare openItem?: (id: string) => void;
+    declare source: string;
     declare interactive: boolean;
     declare showPreview: boolean;
     declare embedded: boolean;
@@ -54,6 +54,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        workItemStateStyles,
         surfaceActionStyles,
         css`
             :host {
@@ -99,38 +100,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 width: 100%;
                 min-height: 48px;
                 padding: var(--space-1) var(--space-2);
-                border-left: 3px solid var(--work-item-state-open);
+                border-left: 3px solid var(--_state-color, var(--border-subtle));
                 gap: var(--space-3);
-            }
-            :host([variant="row"]) .badge[data-state="open"],
-            :host([variant="card"]) .badge[data-state="open"] {
-                border-left-color: var(--work-item-state-open);
-            }
-            :host([variant="row"]) .badge[data-state="in_progress"],
-            :host([variant="card"]) .badge[data-state="in_progress"] {
-                border-left-color: var(--work-item-state-in_progress);
-            }
-            :host([variant="row"]) .badge[data-state="blocked"],
-            :host([variant="card"]) .badge[data-state="blocked"] {
-                border-left-color: var(--work-item-state-blocked);
-            }
-            :host([variant="row"]) .badge[data-state="done"],
-            :host([variant="card"]) .badge[data-state="done"] {
-                border-left-color: var(--work-item-state-done);
-            }
-            :host([variant="row"]) .badge[data-state="cancelled"],
-            :host([variant="card"]) .badge[data-state="cancelled"] {
-                border-left-color: var(--work-item-state-cancelled);
-            }
-            :host([variant="row"]) .badge[data-state="failed"],
-            :host([variant="card"]) .badge[data-state="failed"] {
-                border-left-color: var(--work-item-state-failed);
-            }
-            :host([variant="row"]) .badge[data-state="done"],
-            :host([variant="card"]) .badge[data-state="done"],
-            :host([variant="row"]) .badge[data-state="cancelled"],
-            :host([variant="card"]) .badge[data-state="cancelled"] {
-                opacity: 0.72;
             }
             :host([variant="card"]) .badge {
                 flex-direction: column;
@@ -143,18 +114,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 cursor: pointer;
                 --_surface-hover: var(--glass-tint-medium);
             }
-            .state-dot {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                flex-shrink: 0;
-            }
-            .state-dot[data-state="open"] { background: var(--work-item-state-open); }
-            .state-dot[data-state="in_progress"] { background: var(--work-item-state-in_progress); }
-            .state-dot[data-state="blocked"] { background: var(--work-item-state-blocked); }
-            .state-dot[data-state="done"] { background: var(--work-item-state-done); }
-            .state-dot[data-state="cancelled"] { background: var(--work-item-state-cancelled); }
-            .state-dot[data-state="failed"] { background: var(--work-item-state-failed); }
             .priority-mark {
                 width: 6px;
                 height: 6px;
@@ -208,30 +167,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 font-weight: var(--font-medium);
                 line-height: 1.2;
             }
-            .pill[data-state="open"] {
-                color: var(--work-item-state-open);
-                background: var(--work-item-state-open-subtle);
-            }
-            .pill[data-state="in_progress"] {
-                color: var(--work-item-state-in_progress);
-                background: var(--work-item-state-in_progress-subtle);
-            }
-            .pill[data-state="blocked"] {
-                color: var(--work-item-state-blocked);
-                background: var(--work-item-state-blocked-subtle);
-            }
-            .pill[data-state="done"] {
-                color: var(--work-item-state-done);
-                background: var(--work-item-state-done-subtle);
-            }
-            .pill[data-state="cancelled"] {
-                color: var(--work-item-state-cancelled);
-                background: var(--work-item-state-cancelled-subtle);
-            }
-            .pill[data-state="failed"] {
-                color: var(--work-item-state-failed);
-                background: var(--work-item-state-failed-subtle);
-            }
             .pill.kind {
                 color: var(--text-secondary);
                 background: var(--glass-tint-medium);
@@ -254,16 +189,12 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 min-height: 0;
                 gap: var(--space-3);
             }
-            :host([embedded][variant="row"]) .state-dot,
-            :host([embedded][variant="card"]) .state-dot {
-                width: 10px;
-                height: 10px;
-            }
         `,
     ];
 
     constructor() {
         super();
+        this.source = '';
         this.workItemId = '';
         this.item = null;
         this.size = 'md';
@@ -312,8 +243,9 @@ export class PlatformWorkItemBadge extends PlatformElement {
         return formatPlatformDate(value, this.platformLocale.trim() || 'en', { day: '2-digit', month: 'short' });
     }
 
-    _onClick() {
+    _onClick(event: MouseEvent) {
         if (!this.interactive) return;
+        event.stopPropagation();
         this._onPreviewOpen();
     }
 
@@ -369,12 +301,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
             throw new Error('platform-work-item-badge: work_item_id required for open');
         }
         this._onPreviewLeave();
-        if (this.openItem) {
-            this.shadowRoot?.querySelector('button')?.focus({ preventScroll: true });
-            this.openItem(id);
-        } else {
-            openWorkItemDetail(id, this.bus, { mode: 'page' });
-        }
+        this.shadowRoot?.querySelector('button')?.focus({ preventScroll: true });
+        this.openLinkedObject({ kind: 'work_item', id, source: this.source });
     }
 
     _renderMeta(item: WorkItemLite) {
@@ -475,3 +403,11 @@ export class PlatformWorkItemBadge extends PlatformElement {
 }
 
 customElements.define('platform-work-item-badge', PlatformWorkItemBadge);
+
+/** Компактная ссылка в строке другого объекта. Тот же просмотр для клавиатуры и касания. */
+export function renderWorkItemLink(source: string, id: unknown) {
+    if (typeof id !== 'string' || !id.trim()) return nothing;
+    return html`<platform-work-item-badge work-item-id=${id.trim()} source=${source}
+        variant="chip" size="sm" interactive .showPreview=${false}
+    ></platform-work-item-badge>`;
+}

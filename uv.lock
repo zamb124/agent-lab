@@ -2560,7 +2560,7 @@ version = "0.1.0"
 source = { editable = "sdk" }
 dependencies = [
     { name = "filelock" },
-    { name = "httpx" },
+    { name = "httpx2" },
     { name = "jsonschema" },
     { name = "keyring" },
     { name = "pydantic" },
@@ -2570,7 +2570,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "filelock", specifier = ">=3.20" },
-    { name = "httpx", specifier = ">=0.28.0" },
+    { name = "httpx2", specifier = ">=2.16.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "keyring", specifier = ">=25.6" },
     { name = "pydantic", specifier = ">=2.14.1" },

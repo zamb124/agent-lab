@@ -7,18 +7,18 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Awaitable, Callable
 
 import pytest
 
 from tests.megaflow.compiler import (
+    CoverageInventory,
     build_coverage_graph,
-    compile_invocations,
     order_invocations,
 )
 from tests.megaflow.harness import run_cohort
-from tests.megaflow.matrix import fetch_live_inventory
 
-pytestmark = [pytest.mark.timeout(7200, func_only=True)]
+pytestmark = [pytest.mark.sandbox_vm(exclusive=True), pytest.mark.timeout(7200, func_only=True)]
 
 
 def _ladder_sizes() -> list[int]:
@@ -28,13 +28,13 @@ def _ladder_sizes() -> list[int]:
 
 async def test_megaflow_load_ladder(
     flows_client_http,
-    sandbox_services,
+    megaflow_inventory: CoverageInventory,
+    megaflow_images: Callable[[int], Awaitable[None]],
     unique_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
     """Лестница параллельных cohort'ов на полном coverage-графе (python)."""
-    inventory_live = await fetch_live_inventory(sandbox_services)
-    inventory = compile_invocations(inventory_live.manifest.capabilities)
+    inventory = megaflow_inventory
     ordered = order_invocations(inventory.invocations)
     print(f"\nLADDER GRAPH: {inventory.covered_count}/{inventory.total} capabilities")
 
@@ -47,8 +47,13 @@ async def test_megaflow_load_ladder(
     )
     assert created.status_code == 200, created.text[:300]
 
-    ladder = []
-    for size in _ladder_sizes():
+    sizes = _ladder_sizes()
+    assert sizes and all(size > 0 for size in sizes), sizes
+    # Validate the actual generated graph before submitting a large cohort.
+    if sizes[0] > 1:
+        sizes.insert(0, 1)
+    for size in sizes:
+        await megaflow_images(size)
         report = await run_cohort(
             size=size,
             flows_base="http://127.0.0.1:9001",
@@ -59,10 +64,7 @@ async def test_megaflow_load_ladder(
             timeout_seconds=3600.0,
         )
         summary = report.summary()
-        ladder.append(summary)
         print(f"LADDER size={size}: {summary}")
-
-    assert ladder
-    for row in ladder:
-        assert row["failed"] == 0, row
-        assert row["completed"] == row["size"], row
+        # Never amplify an already failing workload at the next concurrency.
+        assert summary["failed"] == 0, (size, summary["errors"])
+        assert summary["completed"] == size, summary

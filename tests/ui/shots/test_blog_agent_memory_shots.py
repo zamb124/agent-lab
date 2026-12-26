@@ -23,9 +23,7 @@ SLUG = "ai-agent-memory"
 
 
 def _memory_ns(seeded: dict[str, object]) -> str:
-    flows = seeded["flows"]
-    assert isinstance(flows, dict)
-    return str(flows["memory_namespace"])
+    return str(seeded["memory_namespace"])
 
 
 async def _select_memory_namespace(page: Page, ns: str) -> None:
@@ -35,9 +33,7 @@ async def _select_memory_namespace(page: Page, ns: str) -> None:
 
 
 async def _open_memory_graph(page: Page, seeded: dict[str, object], *, depth: int) -> None:
-    flows = seeded["flows"]
-    assert isinstance(flows, dict)
-    root_id = str(flows["memory_root_entity_id"])
+    root_id = str(seeded["memory_root_entity_id"])
     assert root_id, "memory root entity not seeded"
     await open_shot(
         page,
@@ -51,10 +47,10 @@ async def _open_memory_graph(page: Page, seeded: dict[str, object], *, depth: in
 
 
 async def test_shot_blog_memory_cover(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_flows, save_blog_shot
 ) -> None:
     """Обложка статьи: 3D-граф памяти, художественная глубина кадра."""
-    await _open_memory_graph(shot_desktop_page, marketing_seeded, depth=4)
+    await _open_memory_graph(shot_desktop_page, shot_flows, depth=4)
     # Плотное кадрирование обложки: fit с малым паддингом и лёгкий поворот камеры,
     # чтобы кластеры заполнили кадр вместо пустых углов.
     framed = await shot_desktop_page.locator("networkle-graph-workspace").evaluate(
@@ -85,28 +81,28 @@ async def test_shot_blog_memory_cover(
 
 
 async def test_shot_blog_memory_graph(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_flows, save_blog_shot
 ) -> None:
     """Тот же граф чуть компактнее — inline-кадр «память как граф знаний»."""
-    await _open_memory_graph(shot_desktop_page, marketing_seeded, depth=3)
+    await _open_memory_graph(shot_desktop_page, shot_flows, depth=3)
     await save_blog_shot(shot_desktop_page, SLUG, "memory-graph-3d")
 
 
 async def test_shot_blog_memory_feed(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_flows, save_blog_shot
 ) -> None:
     """Лента записей памяти: факты и наблюдения — обычные сущности NetWorkle."""
     await open_shot(shot_desktop_page, f"{api_origin('networkle')}/networkle/entities", settle_ms=3000)
-    await _select_memory_namespace(shot_desktop_page, _memory_ns(marketing_seeded))
+    await _select_memory_namespace(shot_desktop_page, _memory_ns(shot_flows))
     await shot_desktop_page.wait_for_timeout(1500)
     await save_blog_shot(shot_desktop_page, SLUG, "memory-feed")
 
 
 async def test_shot_blog_memory_entity_card(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_flows, save_blog_shot
 ) -> None:
     """Карточка наблюдения: цитаты-источники, вытеснение, связи."""
-    flows = marketing_seeded["flows"]
+    flows = shot_flows
     assert isinstance(flows, dict)
     ids = flows["memory_entity_ids"]
     assert isinstance(ids, dict)
@@ -117,7 +113,7 @@ async def test_shot_blog_memory_entity_card(
         f"{api_origin('networkle')}/networkle/entities/{entity_id}",
         settle_ms=3000,
     )
-    await _select_memory_namespace(shot_desktop_page, _memory_ns(marketing_seeded))
+    await _select_memory_namespace(shot_desktop_page, _memory_ns(shot_flows))
     await shot_desktop_page.wait_for_timeout(1500)
     # Вкладка «Связи»: рёбра наблюдения к фактам — доказательства и вытеснение.
     clicked = await shot_desktop_page.evaluate(
@@ -149,10 +145,10 @@ async def _open_flow_editor(page: Page, flow_id: str) -> None:
 
 
 async def test_shot_blog_memory_resource_canvas(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_flows, save_blog_shot
 ) -> None:
     """Канва flow «Ассистент продаж»: память — ресурс на схеме рядом с LLM-нодами."""
-    flows = marketing_seeded["flows"]
+    flows = shot_flows
     assert isinstance(flows, dict)
     await _open_flow_editor(shot_desktop_page, str(flows["flow_id"]))
     await shot_desktop_page.wait_for_timeout(2500)
@@ -160,10 +156,10 @@ async def test_shot_blog_memory_resource_canvas(
 
 
 async def test_shot_blog_memory_recall_debugger(
-    shot_desktop_page: Page, marketing_seeded, save_blog_shot
+    shot_desktop_page: Page, shot_flows, save_blog_shot
 ) -> None:
     """Recall-отладчик: пробный запрос и видимый результат — что вспомнит агент."""
-    flows = marketing_seeded["flows"]
+    flows = shot_flows
     assert isinstance(flows, dict)
     await _open_flow_editor(shot_desktop_page, str(flows["flow_id"]))
     await show_memory_result(shot_desktop_page)

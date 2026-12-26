@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Mapping
 
-import httpx
+import httpx2
 from pydantic import ValidationError
 
 from platform_sdk.context_store import PlatformContext
@@ -17,6 +17,7 @@ from platform_sdk.errors import (
     retryable_status,
 )
 from platform_sdk.json_types import JsonObject, JsonValue, as_json, require_object
+from platform_sdk.oauth import is_loopback
 
 
 class PlatformClient:
@@ -26,7 +27,7 @@ class PlatformClient:
         *,
         timeout: float,
         namespace: str | None = None,
-        http: httpx.AsyncClient | None = None,
+        http: httpx2.AsyncClient | None = None,
     ) -> None:
         self.context = context
         self.namespace = namespace
@@ -41,8 +42,9 @@ class PlatformClient:
         self._http = (
             http
             if http is not None
-            else httpx.AsyncClient(
+            else httpx2.AsyncClient(
                 base_url=context.host,
+                trust_env=not is_loopback(context.host),
                 timeout=timeout,
                 headers=headers,
             )
@@ -116,7 +118,7 @@ class PlatformClient:
                         continue
                     parsed = json.loads(payload)
                     yield require_object(as_json(parsed, "sse"), "sse")
-        except httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             raise PlatformCliError(
                 error_code="unavailable",
                 error_detail=str(exc),
@@ -134,7 +136,7 @@ class PlatformClient:
         content: bytes | None = None,
         headers: Mapping[str, str] | None = None,
         retry: bool = False,
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         request_headers = dict(self._extra_headers)
         if headers is not None:
             request_headers.update(headers)
@@ -151,7 +153,7 @@ class PlatformClient:
                     headers=request_headers,
                     timeout=self._timeout,
                 )
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 last_error = PlatformCliError(
                     error_code="unavailable",
                     error_detail=str(exc),
@@ -176,7 +178,7 @@ class PlatformClient:
             exit_code=1,
         )
 
-    def _decode(self, response: httpx.Response) -> JsonValue:
+    def _decode(self, response: httpx2.Response) -> JsonValue:
         try:
             parsed = response.json()
         except json.JSONDecodeError as exc:

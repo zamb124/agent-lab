@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2
 import pytest
 from platform_sdk import oauth
 from platform_sdk.actions import ActionReceipt, AgentClient, MeetingSchedule, MeetingWindow
@@ -107,13 +107,13 @@ async def _agent_browser(credential: str, engine: Browser):
 
 
 async def _check_cli(base: str, credential: str, root: Path, engine: Browser) -> None:
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         base_url=base, trust_env=False, timeout=15, cookies={"auth_token": credential}
     ) as browser:
 
         async def approve(url: str, action: str) -> None:
             redirect = parse_qs(urlsplit(url).query)["redirect_uri"][0]
-            async with httpx.AsyncClient(trust_env=False) as callback:
+            async with httpx2.AsyncClient(trust_env=False) as callback:
                 assert (await callback.get(redirect + "?state=invalid")).status_code == 400
             async with _agent_browser(credential, engine) as page:
                 _ = await page.goto(url)
@@ -243,7 +243,7 @@ async def _check_sdks(
 ) -> None:
     """Compare one grant, one interval and one rejected limit across all clients."""
     invalid: MeetingWindow = {**window, "limit": 0}
-    async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=30) as browser:
+    async with httpx2.AsyncClient(base_url=base, trust_env=False, timeout=30) as browser:
         response = await browser.post(
             RESOURCE_PATH,
             headers={
@@ -359,7 +359,7 @@ async def test_real_codex_oauth_and_tools(
                     raise AssertionError(
                         f"Codex could not discover or register the local server {statuses}"
                     )
-                async with httpx.AsyncClient(
+                async with httpx2.AsyncClient(
                     base_url=base,
                     trust_env=False,
                     timeout=15,

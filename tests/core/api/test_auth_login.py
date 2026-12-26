@@ -1,9 +1,19 @@
 """
 Тесты для эндпоинта /frontend/api/auth/login/{provider_name}
 """
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from httpx2 import AsyncClient
+
+from core.config import get_settings
+from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.phone_verification_emulator.app import create_phone_verification_emulator_app
+from tests.fixtures.phone_verification_emulator.store import ProviderEmulatorStore
+
+if TYPE_CHECKING:
+    from apps.frontend.di import FrontendDi
 
 
 def _state_from_auth_url(auth_url: str) -> str:
@@ -120,8 +130,8 @@ class TestAuthLogin:
         assert await auth_service.get_auth_state(state) is None
 
     async def test_callback_with_live_state_passes_state_check(
-        self, frontend_client, frontend_di
-    ):
+        self, frontend_client: AsyncClient, frontend_di: "FrontendDi", emulator_server: EmulatorServer, unique_id: str,
+    ) -> None:
         """Регрессия: callback читал state через getdel и complete_auth падал на втором getdel.
 
         С живым state ошибка должна быть уже не «Invalid state», а дальше —
@@ -131,13 +141,29 @@ class TestAuthLogin:
         assert response.status_code == 200
         state = _state_from_auth_url(response.json()["auth_url"])
 
-        callback = await frontend_client.get(
-            "/auth/callback/yandex",
-            params={"state": state, "code": "fake-code"},
-        )
-        assert callback.status_code in (400, 500)
-        assert "Invalid state" not in callback.text
-        assert "state авторизации" not in callback.text
+        store = ProviderEmulatorStore()
+        providers = get_settings().auth.providers
+        original = providers["yandex"]
+        with emulator_server.serve(create_phone_verification_emulator_app(store)) as origin:
+            providers["yandex"] = original.model_copy(update={
+                "token_url": f"{origin}/yandex/token",
+                "client_id": "test-client",
+                "client_secret": "test-secret",
+            })
+            try:
+                frontend_di.auth_service.reinitialize_providers()
+                callback = await frontend_client.get(
+                    "/auth/callback/yandex",
+                    params={"state": state, "code": unique_id},
+                    follow_redirects=False,
+                )
+            finally:
+                providers["yandex"] = original
+                frontend_di.auth_service.reinitialize_providers()
+        assert [request["code"] for request in store.token_requests["yandex"]] == [unique_id]
+        assert await frontend_di.auth_service.peek_auth_state(state) is None
+        assert callback.status_code == 400
+        assert "Yandex returned an error: 400" in callback.text
 
     async def test_add_user_provider_upsert(self, frontend_di):
         """_add_user_provider — upsert: первая запись создаётся, повторная обновляется.

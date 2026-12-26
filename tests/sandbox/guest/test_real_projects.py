@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(600, func_only=True)]
 
 
 async def _import_real_repo(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     headers: Mapping[str, str],
     *,
     flow_id: str,
@@ -31,17 +31,17 @@ async def _import_real_repo(
     source_sha: str,
 ):
     await create_code_agent_flow(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
         invoke_argv=[],
     )
     _ = await ensure_code_agent_catalog(
-        flows_client, headers, flow_id=flow_id, node_id=node_id
+        flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
     status = await import_code_agent_git(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -53,7 +53,7 @@ async def _import_real_repo(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_git_import_python_agent_detection(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
@@ -62,7 +62,7 @@ async def test_real_git_import_python_agent_detection(
     flow_id = f"realpy{unique_id}"
     node_id = "agent"
     status = await _import_real_repo(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -76,7 +76,7 @@ async def test_real_git_import_python_agent_detection(
     evidence_text = " ".join(detection.evidence)
     assert "main.py" in evidence_text, detection.evidence
     catalog_id, files = await code_agent_status_files(
-        flows_client, headers, flow_id=flow_id, node_id=node_id
+        flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
     assert catalog_id
     names = {f.relative_path for f in files}
@@ -86,7 +86,7 @@ async def test_real_git_import_python_agent_detection(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_git_import_go_cmd_detection(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
@@ -95,7 +95,7 @@ async def test_real_git_import_go_cmd_detection(
     flow_id = f"realgo{unique_id}"
     node_id = "agent"
     status = await _import_real_repo(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -111,7 +111,7 @@ async def test_real_git_import_go_cmd_detection(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_git_import_node_monorepo_detection(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
@@ -120,7 +120,7 @@ async def test_real_git_import_node_monorepo_detection(
     flow_id = f"realnode{unique_id}"
     node_id = "agent"
     status = await _import_real_repo(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -131,14 +131,14 @@ async def test_real_git_import_node_monorepo_detection(
     assert detection is not None, "detection must be present in import response"
     assert detection.language == "node", detection.model_dump_json()
     _, files = await code_agent_status_files(
-        flows_client, headers, flow_id=flow_id, node_id=node_id
+        flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
     names = {f.relative_path for f in files}
     assert "package.json" in names, names
 
 
 async def _assert_detection(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     headers: Mapping[str, str],
     *,
     unique_id: str,
@@ -151,7 +151,7 @@ async def _assert_detection(
     flow_id = f"{prefix}{unique_id}"[:64]
     node_id = "agent"
     status = await _import_real_repo(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -169,13 +169,13 @@ async def _assert_detection(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_git_import_rust_zoxide(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
     """rust: реальный zoxide — cargo-бинарь ./zoxide."""
     await _assert_detection(
-        flows_client,
+        flows_client_http,
         code_agent_headers(auth_headers),
         unique_id=unique_id,
         prefix="realrust",
@@ -188,13 +188,13 @@ async def test_real_git_import_rust_zoxide(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_git_import_ruby_markup(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
     """ruby: реальный github/markup — executable из bin/ по gem-конвенции."""
     await _assert_detection(
-        flows_client,
+        flows_client_http,
         code_agent_headers(auth_headers),
         unique_id=unique_id,
         prefix="realruby",
@@ -207,13 +207,13 @@ async def test_real_git_import_ruby_markup(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_git_import_php_skeleton(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
     """php: composer.json bin — декларативная точка входа."""
     await _assert_detection(
-        flows_client,
+        flows_client_http,
         code_agent_headers(auth_headers),
         unique_id=unique_id,
         prefix="realphp",
@@ -226,7 +226,7 @@ async def test_real_git_import_php_skeleton(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_git_import_java_gson(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
@@ -235,7 +235,7 @@ async def test_real_git_import_java_gson(
     flow_id = f"realjava{unique_id}"[:64]
     node_id = "agent"
     status = await _import_real_repo(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -250,7 +250,7 @@ async def test_real_git_import_java_gson(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_git_import_dotnet_outdated(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
@@ -259,7 +259,7 @@ async def test_real_git_import_dotnet_outdated(
     flow_id = f"realdotnet{unique_id}"[:64]
     node_id = "agent"
     status = await _import_real_repo(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -277,7 +277,7 @@ async def test_real_git_import_dotnet_outdated(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_real_archive_url_import_python(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
@@ -286,16 +286,16 @@ async def test_real_archive_url_import_python(
     flow_id = f"realarch{unique_id}"[:64]
     node_id = "agent"
     await create_code_agent_flow(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
         invoke_argv=[],
     )
     _ = await ensure_code_agent_catalog(
-        flows_client, headers, flow_id=flow_id, node_id=node_id
+        flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
-    response = await flows_client.post(
+    response = await flows_client_http.post(
         f"/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent/import-archive",
         headers=headers,
         params={"branch_id": "default"},
@@ -304,7 +304,7 @@ async def test_real_archive_url_import_python(
     )
     assert response.status_code == 200, response.text[:500]
     catalog_id, files = await code_agent_status_files(
-        flows_client, headers, flow_id=flow_id, node_id=node_id
+        flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
     assert catalog_id
     names = {f.relative_path for f in files}
@@ -315,7 +315,7 @@ async def test_real_archive_url_import_python(
     from core.sandbox.guest.models import CodeAgentNodeStatusResponse
     from core.types import require_json_object
 
-    status_response = await flows_client.get(
+    status_response = await flows_client_http.get(
         f"/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent",
         headers=headers,
         params={"branch_id": "default"},
@@ -332,7 +332,7 @@ async def test_real_archive_url_import_python(
 
 @pytest.mark.timeout(300, func_only=True)
 async def test_generic_sandbox_toml_override(
-    flows_client: AsyncClient,
+    flows_client_http: AsyncClient,
     auth_headers: Mapping[str, str],
     unique_id: str,
 ) -> None:
@@ -345,18 +345,18 @@ async def test_generic_sandbox_toml_override(
     flow_id = f"realgen{unique_id}"[:64]
     node_id = "agent"
     await create_code_agent_flow(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
         invoke_argv=[],
     )
     _ = await ensure_code_agent_catalog(
-        flows_client, headers, flow_id=flow_id, node_id=node_id
+        flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
     # shell-проект без единого языкового манифеста — только sandbox.toml
     _ = await upload_code_agent_file(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -372,7 +372,7 @@ async def test_generic_sandbox_toml_override(
         ),
     )
     _ = await upload_code_agent_file(
-        flows_client,
+        flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
@@ -382,7 +382,7 @@ async def test_generic_sandbox_toml_override(
     from core.sandbox.guest.models import CodeAgentNodeStatusResponse
     from core.types import require_json_object
 
-    status_response = await flows_client.get(
+    status_response = await flows_client_http.get(
         f"/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent",
         headers=headers,
         params={"branch_id": "default"},

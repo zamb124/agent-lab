@@ -14,7 +14,7 @@ from time import time
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from platform_sdk.actions import AgentClient
 from platform_sdk.cli import _parser, _with_client
@@ -826,8 +826,8 @@ async def test_browser_grant(
                 if destination
                 else set()
             )
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url=origin
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), base_url=origin
         ) as http:
             api_client = PlatformClient(
                 PlatformContext("agent", origin, tokens.json()["access_token"], "system"),

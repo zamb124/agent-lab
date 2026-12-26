@@ -24,11 +24,13 @@ async def test_create_broker_passes_maxlen_from_config(monkeypatch: pytest.Monke
             url: str,
             queue_name: str,
             xread_block: int,
+            xread_count: int,
             socket_timeout: int,
             maxlen: int | None = None,
             approximate: bool = True,
         ) -> None:
             assert socket_timeout > xread_block / 1000 + 15
+            captured["xread_count"] = xread_count
             captured["url"] = url
             captured["queue_name"] = queue_name
             captured["maxlen"] = maxlen
@@ -41,8 +43,10 @@ async def test_create_broker_passes_maxlen_from_config(monkeypatch: pytest.Monke
             return self
 
     fake_settings = MagicMock()
+    fake_settings.testing = False
     fake_settings.tasks = TasksConfig(
         broker_url="redis://localhost:6379/1",
+        stream_read_count=1,
         stream_maxlen_by_queue={"search": 50_000},
     )
     fake_settings.tasks.default_retry_count = 3
@@ -58,6 +62,7 @@ async def test_create_broker_passes_maxlen_from_config(monkeypatch: pytest.Monke
 
         assert isinstance(created, _FakeBroker)
         assert captured["queue_name"] == "search"
+        assert captured["xread_count"] == 1
         assert captured["maxlen"] == 50_000
         assert captured["approximate"] is True
     finally:

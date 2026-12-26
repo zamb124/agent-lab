@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-import httpx
+import httpx2
 from filelock import FileLock, Timeout
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field, ValidationError
@@ -42,7 +42,7 @@ def _error(detail: str) -> PlatformCliError:
     return PlatformCliError(error_code="oauth_login", error_detail=detail, exit_code=EXIT_AUTH)
 
 
-def _loopback(host: str) -> bool:
+def is_loopback(host: str) -> bool:
     return urlsplit(host).hostname in {"localhost", "127.0.0.1", "::1"}
 
 
@@ -52,7 +52,7 @@ def origin(host: str) -> str:
         candidate = "https://" + candidate
     try:
         parts = urlsplit(candidate)
-        local = _loopback(candidate)
+        local = is_loopback(candidate)
         if (
             not parts.hostname
             or parts.username is not None
@@ -66,8 +66,8 @@ def origin(host: str) -> str:
             or parts.port == 0
         ):
             raise ValueError
-        return str(httpx.URL(candidate)).rstrip("/")
-    except ValueError, httpx.InvalidURL:
+        return str(httpx2.URL(candidate)).rstrip("/")
+    except ValueError, httpx2.InvalidURL:
         raise usage_error("Expected a company HTTPS origin or loopback address") from None
 
 
@@ -107,7 +107,7 @@ def store(backend: CredentialStore, host: str, account: str, login: Login) -> No
         raise _error("Cannot save sign-in. Unlock the system credential store.") from None
 
 
-def _tokens(response: httpx.Response, client_id: str) -> Login:
+def _tokens(response: httpx2.Response, client_id: str) -> Login:
     _ = response.raise_for_status()
     token = _Token.model_validate_json(response.content)
     return Login(client_id=client_id, token=token, expires=time.time() + token.expires_in)
@@ -126,16 +126,16 @@ def revoke(backend: CredentialStore, host: str, account: str, directory: Path) -
     try:
         with FileLock(directory / ".oauth.lock", timeout=35):
             login = _saved_login(backend, host, account)
-            response = httpx.post(
+            response = httpx2.post(
                 host + OAUTH_PATH + "/revoke",
                 data={"client_id": login.client_id, "token": login.token.refresh_token},
-                trust_env=not _loopback(host),
+                trust_env=not is_loopback(host),
                 timeout=20,
                 follow_redirects=False,
             )
             _ = response.raise_for_status()
             backend.delete_password(vault_service(host), account)
-    except KeyringError, OSError, Timeout, ValidationError, RuntimeError, httpx.HTTPError:
+    except KeyringError, OSError, Timeout, ValidationError, RuntimeError, httpx2.HTTPError:
         raise _error(
             "Sign-out incomplete. Retry or revoke access from the connections page."
         ) from None
@@ -148,7 +148,7 @@ def access_token(backend: CredentialStore, host: str, account: str, directory: P
         with FileLock(directory / ".oauth.lock", timeout=35):
             login = _saved_login(backend, host, account)
             if login.expires <= time.time() + 45:
-                response = httpx.post(
+                response = httpx2.post(
                     host + OAUTH_PATH + "/token",
                     data={
                         "grant_type": "refresh_token",
@@ -156,14 +156,14 @@ def access_token(backend: CredentialStore, host: str, account: str, directory: P
                         "refresh_token": login.token.refresh_token,
                         "resource": host + RESOURCE_PATH,
                     },
-                    trust_env=not _loopback(host),
+                    trust_env=not is_loopback(host),
                     timeout=20,
                     follow_redirects=False,
                 )
                 login = _tokens(response, login.client_id)
                 store(backend, host, account, login)
             return login.token.access_token
-    except KeyringError, OSError, Timeout, ValidationError, RuntimeError, httpx.HTTPError:
+    except KeyringError, OSError, Timeout, ValidationError, RuntimeError, httpx2.HTTPError:
         raise _error(
             "Cannot refresh access. Check your connection and run platform login again."
         ) from None
@@ -231,8 +231,8 @@ async def authorize(host: str, *, no_browser: bool = False) -> Login:
     try:
         async with (
             asyncio.timeout(300),
-            httpx.AsyncClient(
-                base_url=host, timeout=20, trust_env=not _loopback(host), follow_redirects=False
+            httpx2.AsyncClient(
+                base_url=host, timeout=20, trust_env=not is_loopback(host), follow_redirects=False
             ) as http,
         ):
             server = await asyncio.start_server(
@@ -287,5 +287,5 @@ async def authorize(host: str, *, no_browser: bool = False) -> Login:
                 },
             )
             return _tokens(response, client.client_id)
-    except ValidationError, OSError, httpx.HTTPError, TimeoutError:
+    except ValidationError, OSError, httpx2.HTTPError, TimeoutError:
         raise _error("Sign-in did not complete. Check the company address and retry.") from None

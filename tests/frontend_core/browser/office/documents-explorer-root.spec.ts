@@ -27,7 +27,8 @@ import documentsEn from '../../../../core/i18n/translations/en/documents.json' w
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '../../../../apps/office/ui/pages/documents-explorer-page.js';
 import '../../../../apps/office/ui/components/office-sidebar.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [syncSupportResolveOp, 
     integrationStatusOp,
@@ -92,13 +93,14 @@ function installOfficeFetch() {
         const raw = String(url);
         const pathname = asUrl(raw).pathname;
         if (
-            pathname.startsWith('/api/i18n/')
+            pathname.startsWith('/static/core/assets/')
+            || pathname.startsWith('/api/i18n/')
             || pathname.startsWith('/api/platform/')
             || pathname === '/health'
         ) {
             return prevFetch(url, init);
         }
-        if (raw.includes('/static/core/assets/') || raw.includes('jsdelivr.net') || raw.startsWith('blob:')) {
+        if (raw.includes('jsdelivr.net') || raw.startsWith('blob:')) {
             return new Response('<svg xmlns="http://www.w3.org/2000/svg"></svg>', {
                 status: 200,
                 headers: { 'content-type': 'image/svg+xml' },
@@ -235,6 +237,34 @@ describe('office documents explorer root', () => {
         wsMock.uninstall();
         qsa(document!, 'office-documents-explorer-page, office-sidebar').forEach((node) => node.remove());
         fixtureCleanup();
+    });
+
+    it('leaves room for documents in the root catalog at desktop and phone widths', async function () {
+        this.timeout(15000);
+        await ensureTokensLoaded();
+        const page = await fixture<TestEl>(html`
+            <office-documents-explorer-page style="position:fixed;inset:0;background:var(--island-bg)"></office-documents-explorer-page>
+        `);
+        const root = shadow(page);
+        await waitUntil(() => qsa(root, 'platform-file-row[item-kind="catalog"]').length >= 2);
+        await document.fonts.ready;
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            for (const width of [1120, 390, 320]) {
+                await setViewport({ width, height: 760 });
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const files = qs(root, '.files-area');
+                const bounds = files.getBoundingClientRect();
+                const info = root.querySelector('office-file-details-panel')?.getBoundingClientRect();
+                await executeServerCommand('review-screenshot', { path: `/tmp/office-catalog-${width}.png` });
+                expect(files.scrollWidth).to.be.at.most(files.clientWidth + 1);
+                expect(bounds.width).to.be.at.least(Math.min(files.parentElement!.clientWidth, 320) - 1);
+                expect(bounds.height).to.be.at.least(160);
+                if (info) expect(bounds.right <= info.left + 1 || bounds.bottom <= info.top + 1).to.equal(true);
+            }
+        } finally {
+            await setViewport(viewport);
+        }
     });
 
     it('корень показывает каталоги, без GET /documents; Flows и хлебная крошка корня', async () => {

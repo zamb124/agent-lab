@@ -10,12 +10,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, override
 
-from aiohttp import (
-    ClientConnectionError,
-    ClientSession,
-    WSServerHandshakeError,
-    web,
-)
+from aiohttp import web
+from httpx2 import AsyncClient, TransportError
+from websockets.exceptions import InvalidHandshake
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.fixtures.tcp_proxy import TcpProxy
@@ -160,7 +157,7 @@ async def open_view(device: Device, pid: str, ready: str, view: PageView | None 
                 while not await view.evaluate(condition):
                     await asyncio.sleep(.25)
                 return view
-            except (asyncio.IncompleteReadError, ConnectionError, ClientConnectionError, WSServerHandshakeError, TimeoutError):
+            except (asyncio.IncompleteReadError, ConnectionError, TransportError, InvalidHandshake, TimeoutError):
                 if view:
                     await view.close()
                     view = None
@@ -311,25 +308,24 @@ async def open_session(device: Device, flow_id: str, token: str, *, entry: str =
     return pid, session
 
 
-def native_flows_client(origin: str, token: str) -> ClientSession:
+def native_flows_client(origin: str, token: str) -> AsyncClient:
     base_url, headers = flows_loopback(origin)
-    return ClientSession(
-        base_url, cookies={AUTH_TOKEN_COOKIE: token}, headers=ui_e2e_scope_headers() | headers,
+    return AsyncClient(
+        base_url=base_url, timeout=300, trust_env=False, cookies={AUTH_TOKEN_COOKIE: token}, headers=ui_e2e_scope_headers() | headers,
     )
 
 
 @asynccontextmanager
 async def native_flow(
     device: Device, flows: AppUI, flow_id: str, token: str, *, bundle_id: Literal["policy_reader", "return_support"],
-) -> AsyncGenerator[ClientSession]:
+) -> AsyncGenerator[AsyncClient]:
     origin = flows.origin
     names = {"policy_reader": "Чтение правил", "return_support": "Поддержка по возвратам"}
     bundle = {"bundle_id": bundle_id, "name": names[bundle_id]}
     async with native_flows_client(origin, token) as client:
         try:
-            async with client.post(f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", json=bundle, allow_redirects=False) as response:
-                assert response.status == 200
-                _ = await response.read()
+            response = await client.post(f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", json=bundle)
+            assert response.status_code == 200
             yield client
         finally:
             if isinstance(device, AndroidDevice) and device.port:
@@ -337,6 +333,6 @@ async def native_flow(
             await flows_api_delete_flow(origin, token, flow_id)
 
 
-async def verify_download(client: ClientSession, file_id: str, document: Path) -> None:
-    async with client.get("/flows/api/v1/files/download/" + file_id, allow_redirects=False) as response:
-        assert response.status == 200 and await response.read() == document.read_bytes()
+async def verify_download(client: AsyncClient, file_id: str, document: Path) -> None:
+    response = await client.get("/flows/api/v1/files/download/" + file_id)
+    assert response.status_code == 200 and response.content == document.read_bytes()

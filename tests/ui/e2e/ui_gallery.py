@@ -107,26 +107,35 @@ async def capture_page(page: Page, svc: str, url: str, shell: str, tag: str, the
         if await detail.is_visible():
             assert await detail.evaluate("panel => panel.clientWidth >= 320"), url
     if url == f"{CO}:9008/documents/":
-        files = app.locator("office-documents-explorer-page .files-area")
-        await files.wait_for(state="visible")
-        assert await files.evaluate(
-            """el => {
-                const row = el.parentElement;
-                const info = row.querySelector('office-file-details-panel');
-                const rect = el.getBoundingClientRect();
-                if (el.scrollWidth > el.clientWidth + 1) return false;
-                if (rect.width < Math.min(row.clientWidth, 320) - 1 || rect.height < 160) return false;
-                if (!info) return true;
-                const panel = info.getBoundingClientRect();
-                return rect.right <= panel.left + 1 || rect.bottom <= panel.top + 1;
-            }"""
-        ), url
+        explorer = app.locator("office-documents-explorer-page")
+        files = explorer.locator(".files-area")
+        empty = explorer.locator(".main-content > platform-empty-state[icon=folder]")
+        await files.or_(empty).wait_for(state="visible")
+        if await empty.is_visible():
+            await empty.get_by_role("button").wait_for(state="visible")
+            assert await empty.get_by_role("button").is_enabled(), url
+            assert await empty.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), url
+        else:
+            assert await files.evaluate(
+                """el => {
+                    const row = el.parentElement;
+                    const info = row.querySelector('office-file-details-panel');
+                    const rect = el.getBoundingClientRect();
+                    if (el.scrollWidth > el.clientWidth + 1) return false;
+                    if (rect.width < Math.min(row.clientWidth, 320) - 1 || rect.height < 160) return false;
+                    if (!info) return true;
+                    const panel = info.getBoundingClientRect();
+                    return rect.right <= panel.left + 1 || rect.bottom <= panel.top + 1;
+                }"""
+            ), url
     if url.endswith("/networkle/notes"):
         await app.locator(".cards-scroll .journal-day, .cards-scroll platform-empty-state[icon=book-open]").first.wait_for(
             state="visible", timeout=20_000,
         )
     if url.endswith("/networkle/graph"):
         await app.locator(".loading-overlay").first.wait_for(state="hidden", timeout=20_000)
+    if url.endswith("/flows/skills"):
+        await app.locator("flows-agent-skills-list .list").wait_for(state="visible", timeout=20_000)
     if url.endswith("/flows/example_react/editor"):
         await app.locator("flows-flow-canvas g.node[data-node-id]").first.wait_for(
             state="attached", timeout=20_000,

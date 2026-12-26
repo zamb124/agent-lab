@@ -182,8 +182,8 @@ class TestSettingsAPI:
         assert linnex_item["kind"] == "virtual"
         assert linnex_item["label"] == LINNEX_LLMS_DISPLAY_LABEL
         pool = _rows(linnex_item["models"])
-        assert pool[0]["value"] == pool[0]["label"] == pool[0]["kind"] == "auto"
-        expected_reason = "no_models" if len(pool) == 1 else None
+        assert (pool[0]["value"], pool[0]["label"], pool[0]["kind"]) == ("free", "Free", "free")
+        expected_reason = None if any(not item.get("unavailable_reason") for item in pool[1:]) else "no_models"
         assert pool[0].get("unavailable_reason") == linnex_item.get("unavailable_reason") == expected_reason
         openrouter_item = next(item for item in prov_items if item["value"] == "openrouter")
         assert {"value": openrouter_model_id, "label": openrouter_model_id, "kind": "provider_model"} in _rows(openrouter_item["models"])
@@ -383,7 +383,7 @@ class TestSettingsAPI:
         primary, reserve = ({"provider": f"custom:{item}", "model": item} for item in ids)
         try:
             managed = {"provider": "openrouter", "model": "managed"}
-            for first, other in ((primary, managed), (managed, reserve), ({**managed, "api_key": "own-key"}, managed)):
+            for first, other in ((primary, managed), (managed, reserve), ({**managed, "model": "own", "api_key": "own-key"}, managed)):
                 rejected = await frontend_client.put(
                     task, headers=auth_headers, json={**first, "fallback_models": [other]},
                 )
@@ -446,7 +446,7 @@ class TestSettingsAPI:
             assert missing in _detail(response)
         incomplete = await frontend_client.put(path, headers=auth_headers, json={"provider": "linnex_llm"})
         assert incomplete.status_code == 400
-        assert "Select a free model" in _detail(incomplete)
+        assert "Select Free or a specific model from the free pool." in _detail(incomplete)
 
     async def test_ai_provider_platform_llm_requires_explicit_model(
         self,

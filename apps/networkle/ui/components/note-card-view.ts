@@ -48,7 +48,6 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { selectNetworkleSidebarOrDefaultNamespace } from '../_helpers/networkle-namespace-select.js';
 import '@platform/lib/components/platform-icon.js';
-import { openLinkedTask } from '../modals/linked-task-modal.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-popover.js';
 import '@platform/lib/components/glass-card.js';
@@ -3504,7 +3503,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                                     <button
                                         type="button"
                                         class="task-text"
-                                        @click=${() => workItemId ? openLinkedTask(this, workItemId) : this._emitEntityOpen(entityId)}
+                                        @click=${() => workItemId ? this.openLinkedObject({ kind: 'work_item', id: workItemId, source: 'networkle' }) : this._emitEntityOpen(entityId)}
                                     >${text}</button>
                                     ${workItemId ? html`
                                         <platform-button variant="ghost" icon-only

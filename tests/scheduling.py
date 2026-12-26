@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from itertools import islice
 from pathlib import Path
-from typing import NamedTuple, Protocol, override, runtime_checkable
+from typing import NamedTuple, Protocol, final, override, runtime_checkable
 from uuid import uuid4
 
 import pytest
@@ -18,7 +18,16 @@ from xdist.scheduler.load import LoadScheduling
 from xdist.workermanage import WorkerController
 
 from scripts.testing.paths import UI_WORKERS, call_times
-from scripts.testing.resources import RESOURCE_DIR, startup, startup_status, wait_for_startup
+from scripts.testing.resources import (
+    DEFER_MODELS,
+    REDUCED_DISPATCH,
+    RESOURCE_DIR,
+    SERIAL_DISPATCH,
+    reduced_workers,
+    startup,
+    startup_status,
+    wait_for_startup,
+)
 from scripts.testing.sandbox_kata import guest_slots
 from tests.fixtures.shared_setup import SharedFixture
 
@@ -29,6 +38,7 @@ _EMPTY_INDICES: frozenset[int] = frozenset()
 
 class _DispatchPlan(BaseModel):
     capacities: list[int]
+    taskiq: frozenset[int]
     windows: frozenset[int]
     slow: frozenset[int]
     preparations: dict[str, frozenset[int]]
@@ -266,6 +276,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
             if item.nodeid in history and resources[item] != "inference_cpu"
         ),
         capacities=[codes.get(resources[item], 0) for item in session.items],
+        taskiq=frozenset(i for i, item in enumerate(session.items) if item.get_closest_marker("real_taskiq")),
         # The window mutex applies independently of VM, Geo or other quotas.
         windows=frozenset(i for i, item in enumerate(session.items) if needs_native_window(item)),
         builds=[frozenset(group) for group in builds.values() if len(group) > 1],
@@ -296,6 +307,9 @@ def dispatch(
     *,
     guests: GuestPool | None = None,
     publication: tuple[int, int] | None = None,
+    defer_until_tail: int | None = None,
+    blocked: frozenset[int] = _EMPTY_INDICES,
+    prioritize_exclusive: bool = True,
     ui: frozenset[int] = _EMPTY_INDICES,
     ui_slots: int = 0,
     cold: Sequence[frozenset[int]] = (),
@@ -336,9 +350,11 @@ def dispatch(
 
     def eligible(index: int) -> bool:
         nonlocal writers_pending
-        if publishing and any(index in group for group in publishing):
+        if index in blocked or (publishing and any(index in group for group in publishing)):
             return False
         resource = resources[index]
+        if resource == defer_until_tail and resources[pending[0]] != resource:
+            return False
         if resource == reader:
             if available[reader] <= 0 or available[writer] < limits[writer]:
                 return False
@@ -369,7 +385,7 @@ def dispatch(
     if not assigned:
         # Start a whole-pool request before other workers claim individual slots.
         first = None
-        if guests and available[guests.exclusive]:
+        if guests and prioritize_exclusive and available[guests.exclusive]:
             first = next(
                 (i for i, index in enumerate(pending) if resources[index] == guests.exclusive and eligible(index)),
                 None,
@@ -419,6 +435,7 @@ def dispatch(
     return batch
 
 
+@final
 class CapacityScheduling(LoadScheduling):
     """Keep xdist's collection, crash recovery and accounting. Limit only dispatch."""
 
@@ -428,6 +445,8 @@ class CapacityScheduling(LoadScheduling):
         self.plan: _DispatchPlan | None = None
         self.resources = b""
         self.windows: frozenset[int] = frozenset()
+        self.loads: frozenset[int] = frozenset()
+        self.load_peers: frozenset[int] = frozenset()
         self.ui: frozenset[int] = frozenset()
         self.ui_slots: int = int(os.environ.get(UI_WORKERS, self.numnodes))
         self.preparations: dict[str, frozenset[int]] = {}
@@ -435,11 +454,15 @@ class CapacityScheduling(LoadScheduling):
         self.ready: set[str] = set()
         self.waiting: set[str] = set()
         self.constrained = False
+        self.pressure_marker: Path = self.directory / REDUCED_DISPATCH
+        self.waiting_on_memory: Path | None = None
+        self.models_pending = False
         limits = _limits(config.stash.get(GUEST_BUDGET, None))
         self.limits = (0, *limits.values())
         codes = _codes(limits)
         self.guests = GuestPool(codes["sandbox"], codes["sandbox_pair"], codes["sandbox_exclusive"])
         self.geo = (codes["geo_import"], codes["geo_read"])
+        self.inference = codes["inference_cpu"]
         self.publication: tuple[int, int] | None = None
 
     @override
@@ -461,6 +484,12 @@ class CapacityScheduling(LoadScheduling):
             self.preparations = plan.preparations
             self.resources = resources
             self.windows = plan.windows
+            # A load cohort saturates both the VM pool and Flows workers.
+            # Ordinary broker consumers can still run alongside each other.
+            self.models_pending = self.inference in resources
+            self.loads = frozenset(i for i, code in enumerate(resources) if code == self.guests.exclusive)
+            if self.loads:
+                self.load_peers = plan.taskiq | frozenset(i for i, code in enumerate(resources) if code == self.inference)
             if 0 < self.ui_slots < self.numnodes:
                 # A browser test may also reserve a VM, a window or a publication.
                 self.ui = frozenset(i for i, nodeid in enumerate(collection) if nodeid.startswith("tests/ui/"))
@@ -508,6 +537,8 @@ class CapacityScheduling(LoadScheduling):
             self._wake_idle()
 
     def _releases_capacity(self, index: int) -> bool:
+        if self.loads and index in self.load_peers:
+            return True
         return index in self.windows or index in self.ui or bool(self.resources[index]) or any(
             # A consumer of an already published artifact is ordinary work.
             # Shutting it down as a publisher strands later guests on one worker.
@@ -521,7 +552,10 @@ class CapacityScheduling(LoadScheduling):
         # For short suites xdist distributes singletons round-robin. A limited queue
         # still needs a lookahead when the other workers cannot take those items.
         if not self.constrained:
-            return super()._send_tests(node, num)
+            if not self.pressure_marker.exists():
+                return super()._send_tests(node, num)
+            # Even ordinary suites can come under pressure after collection.
+            self.constrained = True
         if node.shutting_down or not self.pending:
             return
         assigned = self.node2pending[node]
@@ -531,11 +565,26 @@ class CapacityScheduling(LoadScheduling):
             queue for owner, queue in self.node2pending.items()
             if owner is not node and (queue or not owner.shutting_down)
         ]
+        # With one pending item xdist waits for lookahead. Pause there, never
+        # inside a test or while holding a scarce resource for the next call.
+        # Only count runnable peers, so even a permanent warning drains the suite.
+        if self.pressure_marker.exists() and (not assigned or not self._releases_capacity(assigned[0])):
+            serial = self.directory / SERIAL_DISPATCH
+            limit = 1 if serial.exists() else reduced_workers(self.numnodes)
+            if sum(len(queue) >= 2 for queue in others) >= limit:
+                self.waiting_on_memory = serial if limit == 1 else self.pressure_marker
+                return
         # A validation may run inside the test call. Keep other workers off
         # that program until the first invocation completes, including codegen.
         cold = self.builds.copy()
         if self.windows:
             cold.append(self.windows)
+        blocked = _EMPTY_INDICES
+        if self.loads:
+            if any(not self.loads.isdisjoint(queue) for queue in others):
+                blocked = self.load_peers
+            elif any(not self.load_peers.isdisjoint(queue) for queue in others):
+                blocked = self.loads
         preparing: list[frozenset[int]] = []
         for name, group in self.preparations.items():
             if name in self.ready:
@@ -545,12 +594,19 @@ class CapacityScheduling(LoadScheduling):
                 cold.append(group)
             elif any(not group.isdisjoint(queue) for queue in others) and not self._published(name):
                 cold.append(group)
+        # Collection puts inference last. When every VM is busy the scan can
+        # jump over thousands of queued tests and start warming speech models.
+        # Under pressure defer only that first placement, never a running owner.
+        defer = self.models_pending and (self.directory / DEFER_MODELS).exists()
         batch = dispatch(
             self.pending,
             assigned,
             others,
             self.resources,
             self.limits,
+            defer_until_tail=self.inference if defer else None,
+            blocked=blocked,
+            prioritize_exclusive=bool(self.loads),
             guests=self.guests,
             publication=self.publication,
             ui=self.ui,
@@ -561,6 +617,8 @@ class CapacityScheduling(LoadScheduling):
         )
         assigned.extend(batch)
         if batch:
+            if self.models_pending and any(self.resources[index] == self.inference for index in batch):
+                self.models_pending = False
             node.send_runtest_some(batch)
         if len(assigned) != 1:
             return
@@ -590,8 +648,16 @@ class CapacityScheduling(LoadScheduling):
     @override
     def mark_test_complete(self, node: WorkerController, item_index: int, duration: float = 0) -> None:
         if not self.constrained or not self._releases_capacity(item_index):
-            return super().mark_test_complete(node, item_index, duration)
+            super().mark_test_complete(node, item_index, duration)
+            if self.waiting_on_memory and not self.waiting_on_memory.exists():
+                self.waiting_on_memory = None
+                self._wake_idle(exclude=node)
+            return
         self.node2pending[node].remove(item_index)
+        # Once the last cohort completes, stop scanning the full queue for it
+        # on each assignment. Keep reservations until completion, not dispatch.
+        if item_index in self.loads:
+            self.loads = self.loads.difference((item_index,))
         if self.builds:
             self.builds = [group for group in self.builds if item_index not in group]
         # Give newly released capacity to idle workers before reserving the

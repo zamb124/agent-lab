@@ -4,9 +4,12 @@
 Брокеры очередей создаёт ``apps/worker_manifest/runtime.py`` (``create_broker`` на очередь).
 """
 
-from collections.abc import Awaitable, Callable
+import asyncio
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from typing import override
 
-from taskiq import TaskiqState
+from redis.exceptions import TimeoutError as RedisTimeoutError
+from taskiq import AckableMessage, TaskiqState
 from taskiq.events import TaskiqEvents
 from taskiq.middlewares.simple_retry_middleware import SimpleRetryMiddleware
 from taskiq_redis import RedisAsyncResultBackend, RedisStreamBroker
@@ -19,6 +22,29 @@ from core.tasks.registry import TaskSpec, get_task_spec, queue_broker, register_
 from core.types import JsonValue
 
 logger = get_logger(__name__)
+
+
+class RecoveringStreamBroker(RedisStreamBroker):
+    """Reconnect the test consumer on Redis read stalls without restarting active tasks."""
+
+    @override
+    async def listen(self) -> AsyncGenerator[AckableMessage, None]:
+        delays = (0.5, 1.0, 2.0)
+        failures = 0
+        while True:
+            try:
+                async for message in super().listen():
+                    failures = 0
+                    yield message
+                return
+            except RedisTimeoutError:
+                # The broker owns pending delivery recovery. Never retry a
+                # handler, XADD or XACK here, or swallow shutdown/cancellation.
+                failures += 1
+                if failures > len(delays):
+                    raise
+                logger.warning("task.redis_read_timeout", queue=self.queue_name, attempt=failures)
+                await asyncio.sleep(delays[failures - 1])
 
 
 def stream_maxlen_for_queue(queue_name: str) -> int | None:
@@ -77,12 +103,14 @@ def create_broker(
     # прерывать выполняющиеся в том же процессе задачи (в т. ч. стримы ответов).
     # RedisStreamBroker.listen claims stale entries for its own consumer
     # and yields them for execution. A second XAUTOCLAIM would reset their idle time.
-    stream_broker = RedisStreamBroker(
+    broker_type = RecoveringStreamBroker if settings.testing else RedisStreamBroker
+    stream_broker = broker_type(
         url=broker_url,
         queue_name=effective_queue,
         maxlen=stream_maxlen_for_queue(effective_queue),
         approximate=True,
         xread_block=2_000,
+        xread_count=settings.tasks.stream_read_count,
         socket_timeout=30,
     )
 

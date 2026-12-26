@@ -11,7 +11,8 @@ import { platformConfirm } from '@platform/lib/components/platform-confirm-modal
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-work-item-badge.js';
+import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { renderWorkItemLink } from '@platform/lib/components/platform-work-item-badge.js';
 import '@platform/lib/components/platform-spinner.js';
 import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import '../components/editors/flows-code-editor.js';
@@ -253,6 +254,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        surfaceActionStyles,
         css`
             :host {
                 --modal-width: min(1480px, calc(100vw - 24px));
@@ -304,7 +306,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                 min-width: 0;
             }
             article.branch-chip,
-            article.event-row {
+            .event-row {
                 margin: 0;
                 font: inherit;
                 box-sizing: border-box;
@@ -429,6 +431,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                 overflow: auto;
             }
             .event-row {
+                position: relative;
                 width: 100%;
                 display: grid;
                 grid-template-columns: 52px minmax(0, 1fr);
@@ -466,6 +469,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                 flex-direction: column;
                 gap: 2px;
             }
+            .event-main platform-work-item-badge { align-self: flex-start; }
             .event-title-row {
                 display: flex;
                 align-items: baseline;
@@ -1196,13 +1200,13 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                     const phase = durableEventPhase(event.event_type);
                     const titleKey = durableEventTitleKey(event.event_type);
                     return html`
-                        <article
-                            tabindex="0"
-                            role="button"
-                            class=${this._eventClass(event, selectedEventId)}
-                            @click=${() => this._selectEvent(event)}
-                            @keydown=${(eventKey: KeyboardEvent) => this._onSelectableKeydown(eventKey, () => this._selectEvent(event))}
-                        >
+                        <div class=${this._eventClass(event, selectedEventId)}>
+                            <article role="button" tabindex="0" class="surface-action row-action"
+                                aria-label=${`#${event.sequence} · ${this.t(titleKey)}`}
+                                aria-pressed=${String(event.event_id === selectedEventId)}
+                                @click=${() => this._selectEvent(event)}
+                                @keydown=${(key: KeyboardEvent) => this._onSelectableKeydown(key, () => this._selectEvent(event))}
+                            ></article>
                             <div class="event-seq">#${event.sequence}</div>
                             <div class="event-main">
                                 <div class="event-title-row">
@@ -1213,19 +1217,13 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                                     <span class="event-type-tech">${event.event_type}</span>
                                 </div>
                                 ${workItemId.length > 0
-                                    ? html`<platform-work-item-badge
-                                        work-item-id=${workItemId}
-                                        variant="chip"
-                                        size="sm"
-                                        interactive
-                                        ?show-preview=${false}
-                                    ></platform-work-item-badge>`
+                                    ? renderWorkItemLink('flows', workItemId)
                                     : (subtitle.length > 0
                                         ? html`<div class="event-subtitle">${subtitle}</div>`
                                         : nothing)}
                                 <div class="event-created">${this._formatCreatedAt(event)}</div>
                             </div>
-                        </article>
+                        </div>
                     `;
                 })}
             </div>

@@ -17,12 +17,13 @@ import re
 import sys
 import time
 import urllib.parse
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypedDict
 
+import httpx2
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +50,29 @@ class ProbeTarget:
     datasource_uid: str = ""  # non-loki datasources are skipped
 
 
+class _Option(TypedDict, total=False):
+    value: str | list[str]
+
+
+class _Variable(TypedDict, total=False):
+    name: str
+    current: _Option
+    options: list[_Option]
+    includeAll: bool
+    query: str | dict[str, str]
+
+
+class _Series(TypedDict, total=False):
+    value: list[float | str]
+    values: list[list[float | str]]
+
+
+class _QueryResult(TypedDict, total=False):
+    status: str
+    error: str
+    data: dict[str, list[_Series]]
+
+
 @dataclass
 class ProbeResult:
     target: ProbeTarget
@@ -57,10 +81,10 @@ class ProbeResult:
     entries: int = 0
     last_ts: float | None = None
     error: str | None = None
-    detail: dict = field(default_factory=dict)
+    detail: dict[str, str | int] = field(default_factory=dict)
 
 
-def _var_value(var: dict) -> str:
+def _var_value(var: _Variable) -> str:
     current = var.get("current") or {}
     value = current.get("value")
     if isinstance(value, list):
@@ -79,7 +103,7 @@ def _var_value(var: dict) -> str:
     return ".*" if "label_values" in str(query) else ".+"
 
 
-def _resolve_variables(dashboard: dict) -> dict[str, str]:
+def _resolve_variables(dashboard: dict[str, dict[str, list[_Variable]]]) -> dict[str, str]:
     values: dict[str, str] = {}
     for var in (dashboard.get("templating") or {}).get("list") or []:
         name = var.get("name")
@@ -161,14 +185,10 @@ def iter_alert_targets() -> list[ProbeTarget]:
     return targets
 
 
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-
-def _loki_get(base_url: str, path: str, params: dict[str, str], timeout: float = _REQUEST_TIMEOUT) -> dict:
+def _loki_get(base_url: str, path: str, params: dict[str, str], timeout: float = _REQUEST_TIMEOUT) -> _QueryResult:
     url = f"{base_url}{path}?{urllib.parse.urlencode(params)}"
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with _OPENER.open(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+    response = httpx2.get(url, headers={"Accept": "application/json"}, timeout=timeout, trust_env=False, follow_redirects=True)
+    return json.loads(response.raise_for_status().content)
 
 
 def _is_metric_query(expr: str) -> bool:
@@ -182,11 +202,11 @@ def _is_metric_query(expr: str) -> bool:
     )
 
 
-def _series_stats(matrix: list[dict]) -> tuple[int, float | None]:
+def _series_stats(matrix: list[_Series]) -> tuple[int, float | None]:
     series = len(matrix)
     last_ts: float | None = None
     for stream in matrix:
-        points = stream.get("values") or ([stream["value"]] if stream.get("value") else [])
+        points = stream.get("values") or ([point] if (point := stream.get("value")) else [])
         for ts_str, _value in points:
             ts = float(ts_str)
             if last_ts is None or ts > last_ts:
@@ -194,7 +214,7 @@ def _series_stats(matrix: list[dict]) -> tuple[int, float | None]:
     return series, last_ts
 
 
-def _entries_stats(streams: list[dict]) -> tuple[int, float | None]:
+def _entries_stats(streams: list[_Series]) -> tuple[int, float | None]:
     entries = 0
     last_ts: float | None = None
     for stream in streams:
@@ -373,7 +393,7 @@ def _print_report(results: list[ProbeResult], end: float) -> None:
     print(f"  total: {total}")
 
 
-def _serialize(results: list[ProbeResult], end: float) -> dict:
+def _serialize(results: list[ProbeResult], end: float) -> dict[str, str | list[dict[str, str | int | float | None]]]:
     return {
         "generated_at": datetime.fromtimestamp(end, timezone.utc).isoformat(),
         "results": [
@@ -419,9 +439,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        ready_request = urllib.request.Request(f"{args.loki_url}/ready")
-        with _OPENER.open(ready_request, timeout=5.0):
-            pass
+        _ = httpx2.get(f"{args.loki_url}/ready", timeout=5.0, trust_env=False, follow_redirects=True).raise_for_status()
     except Exception as exc:  # noqa: BLE001
         print(
             f"loki at {args.loki_url} unreachable: {exc}\n"

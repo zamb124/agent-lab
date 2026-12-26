@@ -19,7 +19,7 @@ import { html, css, nothing } from 'lit';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import { renderLinkedTask } from '../modals/linked-task-modal.js';
+import { renderWorkItemLink } from '@platform/lib/components/platform-work-item-badge.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
@@ -760,7 +760,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                                     : nothing;
                             })()}
                     </page-header>
-                    ${renderLinkedTask(this, entity.entity_type === 'task' ? entity.work_item_id : null)}
+                    ${renderWorkItemLink('networkle', entity.entity_type === 'task' ? entity.work_item_id : null)}
                 </div>
                 <div class="tabs">
                     <platform-segmented-control density="dense" ?full-width=${this._isMobile || this.embedded}

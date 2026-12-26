@@ -19,6 +19,7 @@ import { isI18nBundleReady } from '@platform/lib/events/effects/i18n.effect.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, sendKeys, sendMouse, setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/platform-modal-stack.js';
+import '@platform/lib/components/platform-work-item-modal.js';
 import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
 import { workItem } from '../../helpers/work-item.js';
 import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
@@ -411,7 +412,7 @@ describe('networkle entities list — agent memory namespace', function () {
         const scroll = list.scrollTop;
         expect(scroll).to.be.greaterThan(0);
         trigger.click();
-        const dialog = () => document.querySelector('networkle-linked-task-modal');
+        const dialog = () => document.querySelector('platform-work-item-modal');
         await waitUntil(() => dialog()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
         await sendKeys({ press: 'Escape' });
         await waitUntil(() => !dialog() && shadow(badge).activeElement === trigger);

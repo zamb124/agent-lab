@@ -23,7 +23,7 @@ from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, model_json_object, require_json_object
 from tests.fixtures.json_fields import integer_value
 from tests.flows._flow_ui_session import a2a_send, text_message
-from tests.sandbox.publication import publish_function
+from tests.sandbox.publication import publish_function, validate_function
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -53,8 +53,8 @@ def _context() -> CapabilityExecutionContext:
     )
 
 
-async def _payload(language: CapabilityLanguage, code: str) -> dict[str, object]:
-    source = CodeValidationRequest(
+def _source(language: CapabilityLanguage, code: str) -> CodeValidationRequest:
+    return CodeValidationRequest(
         kind="node",
         language=language,
         code=code,
@@ -69,8 +69,6 @@ async def _payload(language: CapabilityLanguage, code: str) -> dict[str, object]
         context=_context(),
         capability_manifest=CapabilityManifest(version="test", capabilities=[]),
     )
-    request = await publish_function(source, args={}, state={})
-    return request.model_dump(mode="json")
 
 
 class _HttpObject(BaseModel):
@@ -90,8 +88,11 @@ async def _execute(
     language: CapabilityLanguage,
     code: str,
 ) -> CodeExecutionResponse:
-    async with AsyncClient(timeout=120.0) as client:
-        response = await client.post(f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}", json=await _payload(language, code))
+    request = await publish_function(_source(language, code), args={}, state={})
+    async with AsyncClient(timeout=120.0, trust_env=False) as client:
+        response = await client.post(
+            f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}", json=request.model_dump(mode="json"),
+        )
     _ = response.raise_for_status()
     return _execution(response)
 
@@ -100,10 +101,14 @@ def _result(body: CodeExecutionResponse) -> JsonObject:
     return require_json_object(body.result, "result")
 
 
-def _failed_message(body: CodeExecutionResponse) -> str:
-    assert body.status == "failed", body
-    assert body.error is not None
-    return body.error.message
+async def _assert_publication_denied(language: CapabilityLanguage, code: str) -> None:
+    publication = await validate_function(_source(language, code))
+    assert not publication.valid
+    error = publication.error
+    assert error is not None
+    assert error.service == "sandbox" and error.stage == "security"
+    assert error.exception_type == "SandboxPolicyViolation"
+    assert "not allowed" in error.message
 
 
 _PYTHON_GUARD = """
@@ -254,8 +259,7 @@ async def test_go_xml_decode_and_os_import_blocked(sandbox_services: dict[str, s
     )
     assert ok.status == "completed", ok
     assert ok.result == {"text": "go-xml"}
-    blocked = await _execute(
-        sandbox_services,
+    await _assert_publication_denied(
         "go",
         (
             "package main\n\nimport \"os\"\n\n"
@@ -263,7 +267,6 @@ async def test_go_xml_decode_and_os_import_blocked(sandbox_services: dict[str, s
             "    return os.Getwd()\n}\n"
         ),
     )
-    assert "not allowed" in _failed_message(blocked)
 
 
 @pytest.mark.asyncio
@@ -287,8 +290,7 @@ async def test_csharp_xml_parse_and_load_blocked(sandbox_services: dict[str, str
         "using System.Collections.Generic;\npublic static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state) { return System . IO . File.ReadAllText(\"/etc/hosts\"); }\n",
         "using System.Collections.Generic;\npublic static object Run(Dictionary<string, object?> args, Dictionary<string, object?> state) { return System.Xml.XmlDocument.Parse(\"<r/>\"); }\n",
     ):
-        blocked = await _execute(sandbox_services, "csharp", code)
-        assert "not allowed" in _failed_message(blocked)
+        await _assert_publication_denied("csharp", code)
 
 
 @pytest.mark.asyncio

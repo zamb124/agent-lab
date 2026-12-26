@@ -37,6 +37,11 @@
     "go_to_queues": "Перейти к очередям"
   },
   "my_page": {
+    "overdue": "Просрочены",
+    "today": "Сегодня",
+    "tomorrow": "Завтра",
+    "later": "Позже",
+    "unscheduled": "Без срока",
     "title": "Мои задачи",
     "create_task": "Создать задачу",
     "empty": "Нет открытых задач, назначенных вам."
@@ -80,6 +85,7 @@
     "cancel": "Отменить"
   },
   "detail_page": {
+    "more_properties": "Ещё свойства",
     "open_full": "Открыть полностью",
     "section_activity": "Активность",
     "section_properties": "Свойства",

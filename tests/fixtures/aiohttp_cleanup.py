@@ -13,7 +13,7 @@ async def close_all_open_aiohttp_sessions() -> int:
     closed_count = 0
     for obj in cast(list[object], gc.get_objects()):
         # type(obj) is — без isinstance: gc обходит torch-объекты, isinstance даёт FutureWarning.
-        if type(obj) is aiohttp.ClientSession and not obj.closed:
+        if type(obj) is aiohttp.ClientSession and not obj.closed:  # noqa: TID251 - cleanup of third-party SDK sessions
             await obj.close()
             closed_count += 1
     return closed_count
