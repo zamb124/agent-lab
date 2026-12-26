@@ -8,7 +8,7 @@ import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/ren
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, setViewport, sendKeys } from '@web/test-runner-commands';
 import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import documentsRu from '../../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
@@ -138,6 +138,35 @@ describe('documents explorer title', function () {
         qs(stage, 'office-catalog-semantic-search-results').setAttribute('failed', '');
         await waitUntil(() => !results.querySelector('.result-card'), 'failed search must clear previous hits');
         expect(qs(results, 'platform-empty-state').getAttribute('title')).to.equal(documentsRu.semantic_search.failed);
+    });
+
+    it('keeps the original controls and focus in the compact action list', async () => {
+        seedDocuments('ru');
+        await setViewport({ width: 320, height: 640 });
+        const bar = await fixture<TestEl>(html`
+            <office-file-toolbar style="display:block;margin:10px" page-title="Договоры отдела продаж"></office-file-toolbar>
+        `);
+        const root = shadow(bar);
+        const header = shadow(qs(root, 'page-header'));
+        const more = qs(header, '.more');
+        const create = qs(root, 'platform-button[icon="plus"]');
+        const action = qs(shadow(create), 'button');
+        const label = qs(shadow(create), '.command-label');
+        await waitUntil(() => create.slot === 'overflow');
+        more.focus();
+        more.click();
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'true' && label.offsetWidth > 0);
+        const upload = qs(root, 'platform-button[icon="upload"]');
+        const first = upload.slot === 'overflow' ? upload : create;
+        await waitUntil(() => qs(shadow(first), 'button').matches(':focus'));
+        expect(action.getAttribute('aria-label')).to.equal(documentsRu.list.newEmpty);
+        expect(label.scrollWidth).to.be.at.most(label.clientWidth + 1);
+        await executeServerCommand('review-screenshot', { path: '/tmp/documents-menu-320.png' });
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => more.matches(':focus') && more.getAttribute('aria-expanded') === 'false');
+        await setViewport({ width: 1200, height: 640 });
+        await waitUntil(() => create.slot === 'actions');
+        expect(qs(shadow(create), 'button')).to.equal(action);
     });
 
     it('переключатель вида и все действия помещаются в один ряд на телефоне', async () => {

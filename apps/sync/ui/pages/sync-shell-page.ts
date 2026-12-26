@@ -26,10 +26,11 @@ export class SyncShellPage extends PlatformPage {
     static override styles: CSSResultGroup = css`
         :host { display: block; }
         @media (max-width: 767px) {
-            :host { display: flex; flex: 1; min-height: 0; }
+            :host { display: flex; flex: 1; min-width: 0; min-height: 0; }
         }
         .chat-list-host {
             flex: 1;
+            min-width: 0;
             min-height: 0;
             height: 100%;
             display: flex;

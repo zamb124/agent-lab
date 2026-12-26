@@ -13,6 +13,7 @@ import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/sync/ui/components/sync-channel-picker.js';
+import '../../../../apps/sync/ui/pages/sync-shell-page.js';
 
 function seedChannels(count: any) {
     const items: any[] = [];
@@ -55,6 +56,42 @@ describe('Sync channel list and sidebar', () => {
     });
 
     afterEach(() => fixtureCleanup());
+
+    it('keeps both header commands inside a 320px workspace with larger text', async () => {
+        await ensureTokensLoaded();
+        const root = document.documentElement;
+        const previous = root.style.fontSize;
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            await setViewport({ width: 320, height: 700 });
+            root.style.fontSize = '125%';
+            seedChannels(4);
+            const view = await fixture<TestEl>(html`
+                <div style="display:flex;width:100%;height:100%">
+                    <sync-shell-page></sync-shell-page>
+                </div>
+            `);
+            const shell = qs(view, 'sync-shell-page');
+            await elementUpdated(shell);
+            const list = qs(shadow(shell), 'sync-chat-list');
+            await elementUpdated(list);
+            const header = qs(shadow(list), 'page-header');
+            await waitUntil(() => header.offsetWidth > 0);
+            const actions = qsa(header, 'platform-button');
+            expect(actions.length).to.equal(2);
+            for (const action of actions) {
+                const control = qs(shadow(action), 'button');
+                const rect = control.getBoundingClientRect();
+                expect(rect.width).to.be.greaterThanOrEqual(32);
+                expect(rect.right).to.be.at.most(innerWidth);
+                expect(control.getAttribute('aria-label')).not.to.equal('');
+            }
+            await executeServerCommand('review-screenshot', { path: '/tmp/sync-channel-header-320.png' });
+        } finally {
+            root.style.fontSize = previous;
+            await setViewport(viewport);
+        }
+    });
 
     it('distinguishes a pending channel list from a confirmed empty result', async () => {
         const list = await fixture<TestEl>(html`<sync-chat-list></sync-chat-list>`);

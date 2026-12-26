@@ -1369,10 +1369,10 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         const title = this.t('entities.title');
         const table = this._viewMode === 'table';
         return html`
-            <page-header full-bleed ?inert=${this.open && !mobile} title=${mobile ? title : `${title} (${count})`}>
-                <platform-button slot="actions" class="cta-btn" density="compact" ?icon-only=${mobile}
-                    aria-label=${this.t('create', {}, 'common')} @click=${this._onCreateEntity}>
-                    ${mobile ? html`<platform-icon name="plus" size="18"></platform-icon>` : this.t('create', {}, 'common')}
+            <page-header full-bleed ?inert=${this.open && !mobile} .title=${title} .count=${count}>
+                <platform-button slot="actions" class="cta-btn" icon="plus" variant="primary"
+                    aria-label=${this.t('create', {}, 'common')} @click=${this._onCreateEntity}></platform-button>
+                ${mobile ? html`<platform-icon name="plus" size="18"></platform-icon>` : this.t('create', {}, 'common')}
                 </platform-button>
                 ${mobile ? html`
                     <platform-button slot="actions" icon-only variant="ghost" density="compact"

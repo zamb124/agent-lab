@@ -37,6 +37,7 @@ import {
 } from '@platform/lib/styles/shared/sidebar.styles.js';
 import { resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-button.js';
 import './sync-channel-row.js';
 import './sync-direct-member-row.js';
 import { renderChannelListState } from './_helpers/sync-channel-display.js';
@@ -106,30 +107,6 @@ export class SyncChatList extends PlatformElement {
                 justify-content: flex-end;
                 gap: var(--space-1);
                 padding: 0 var(--space-1);
-            }
-
-            .header-action-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 36px;
-                height: 36px;
-                padding: 0;
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-full);
-                background: var(--glass-tint-subtle);
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro), color var(--motion-duration-micro), border-color var(--motion-duration-micro);
-            }
-            .header-action-btn:hover {
-                color: var(--accent);
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-            }
-            .header-action-btn:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
             }
 
             .search-scope {
@@ -348,25 +325,15 @@ export class SyncChatList extends PlatformElement {
             : '';
         const scope = this._searchScope();
         const actions = html`
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="header-action-btn"
-                        @click=${this._onOpenNamespaceSettings}
-                        title=${this.t('sidebar.sync_defaults_tooltip')}
-                        aria-label=${this.t('sidebar.sync_defaults_aria')}
-                    >
-                        <platform-icon name="settings" size="16"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="header-action-btn"
-                        @click=${this._onAdhocCall}
-                        ?disabled=${this._adhoc.busy || this._callInvite.busy}
-                        title=${this.t('sidebar.create_sync_title')}
-                        aria-label=${this.t('sidebar.namespace_meeting_btn')}
-                    >
-                        <platform-icon name="phone-plus" size="16"></platform-icon>
-                    </button>
+            <platform-button slot="actions" icon-only icon="settings" variant="ghost"
+                class="header-action-btn" @click=${this._onOpenNamespaceSettings}
+                title=${this.t('sidebar.sync_defaults_tooltip')}
+                aria-label=${this.t('sidebar.sync_defaults_aria')}></platform-button>
+            <platform-button slot="actions" icon-only icon="phone-plus" variant="ghost"
+                class="header-action-btn" @click=${this._onAdhocCall}
+                ?disabled=${this._adhoc.busy || this._callInvite.busy}
+                title=${this.t('sidebar.create_sync_title')}
+                aria-label=${this.t('sidebar.namespace_meeting_btn')}></platform-button>
         `;
         return html`
             <div class="header">

@@ -99,6 +99,7 @@ const compactTableStyles = css`
         gap: var(--page-card-gap);
     }
     .records-table tr {
+        container: record-row / inline-size;
         padding: var(--space-2) var(--space-4);
         border: 1px solid var(--border-subtle);
         border-radius: var(--radius-lg);
@@ -121,6 +122,16 @@ const compactTableStyles = css`
         font-weight: var(--font-semibold);
         text-transform: uppercase;
         letter-spacing: var(--tracking-wide);
+    }
+    @container record-row (max-width: 20rem) {
+        .records-table td {
+            grid-template-columns: minmax(0, 1fr);
+            gap: var(--space-1);
+        }
+        .records-table td::before {
+            text-transform: none;
+            letter-spacing: normal;
+        }
     }
     .records-table td[colspan],
     .records-table td.record-controls {

@@ -3,6 +3,7 @@
  */
 import '@platform/lib/components/platform-button.js';
 import { html, css, nothing } from 'lit';
+import { filterGroupStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -17,35 +18,9 @@ export class FrontendNamespacesPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        filterGroupStyles,
         css`
             :host { display: block; }
-            .toolbar {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-                align-items: flex-end;
-                margin-bottom: var(--space-4);
-            }
-            .filters {
-                display: flex;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-                margin-bottom: var(--space-3);
-            }
-            .filter-tag {
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                cursor: pointer;
-            }
-            .filter-tag[aria-pressed="true"] {
-                background: var(--accent-subtle);
-                border-color: var(--accent);
-                color: var(--accent);
-            }
             .grid {
                 display: grid;
                 gap: var(--space-3);
@@ -131,11 +106,11 @@ export class FrontendNamespacesPage extends PlatformPage {
                 <platform-button slot="actions" icon="plus" aria-label=${t('namespaces_page.create')}
                     @click=${() => this.openModal('frontend.namespace_create')}></platform-button>
             </page-header>
-            <div class="filters">
+            <div class="filter-group">
                 ${['all', 'company_workspace', 'personal'].map((kind) => html`
                     <button
                         type="button"
-                        class="filter-tag"
+                        class="filter-tag surface-action"
                         aria-pressed=${this._kindFilter === kind ? 'true' : 'false'}
                         @click=${() => this._setFilter(kind)}
                     >${t(`namespaces_page.filter_${kind}`)}</button>

@@ -18,19 +18,21 @@ import {ensureTokensLoaded, q, qs, qsa, settleAnimations, shadow, type TestEl} f
 describe('platform-button', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
-    it('forwards expanded state only for disclosure controls', async () => {
-        const el = await fixture<TestEl>(html`<platform-button>Branches</platform-button>`);
-        const button = qs(shadow(el), 'button');
-        expect(button.hasAttribute('aria-expanded')).to.equal(false);
-        for (const value of ['false', 'true']) {
-            el.setAttribute('aria-expanded', value);
+    for (const attribute of ['aria-expanded', 'aria-pressed']) {
+        it(`forwards ${attribute} only when provided`, async () => {
+            const el = await fixture<TestEl>(html`<platform-button>Branches</platform-button>`);
+            const button = qs(shadow(el), 'button');
+            expect(button.hasAttribute(attribute)).to.equal(false);
+            for (const value of ['false', 'true']) {
+                el.setAttribute(attribute, value);
+                await el.updateComplete;
+                expect(button.getAttribute(attribute)).to.equal(value);
+            }
+            el.removeAttribute(attribute);
             await el.updateComplete;
-            expect(button.getAttribute('aria-expanded')).to.equal(value);
-        }
-        el.removeAttribute('aria-expanded');
-        await el.updateComplete;
-        expect(button.hasAttribute('aria-expanded')).to.equal(false);
-    });
+            expect(button.hasAttribute(attribute)).to.equal(false);
+        });
+    }
 
     it('updates the actual control when the motion preference changes', async () => {
         await ensureTokensLoaded();

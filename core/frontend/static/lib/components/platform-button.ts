@@ -144,6 +144,7 @@ export class PlatformButton extends PlatformElement {
         /* The header moves the same command between the row and its action list. */
         :host(:is([slot="more"], [slot="overflow"])) button.btn {
             ${menuItem}
+            outline-offset: 0;
             --_hover: var(--glass-tint-medium);
             --_press: var(--glass-tint-strong);
             box-shadow: none;
@@ -196,6 +197,7 @@ export class PlatformButton extends PlatformElement {
         block: { type: Boolean, reflect: true },
         ariaLabel: { type: String, attribute: 'aria-label' },
         expandedState: { type: String, attribute: 'aria-expanded' },
+        pressedState: { type: String, attribute: 'aria-pressed' },
         primary: { type: Boolean, reflect: true },
         accent: { type: Boolean, reflect: true },
         secondary: { type: Boolean, reflect: true },
@@ -213,6 +215,7 @@ export class PlatformButton extends PlatformElement {
     declare block: boolean;
     declare ariaLabel: string;
     declare expandedState: string | null;
+    declare pressedState: string | null;
     declare primary: boolean;
     declare accent: boolean;
     declare secondary: boolean;
@@ -231,6 +234,7 @@ export class PlatformButton extends PlatformElement {
         this.block = false;
         this.ariaLabel = '';
         this.expandedState = null;
+        this.pressedState = null;
         this.primary = false;
         this.accent = false;
         this.secondary = false;
@@ -309,6 +313,7 @@ export class PlatformButton extends PlatformElement {
                 aria-busy=${this.loading ? 'true' : nothing}
                 aria-label=${label.length > 0 ? label : nothing}
                 aria-expanded=${this.expandedState === null ? nothing : this.expandedState}
+                aria-pressed=${this.pressedState === null ? nothing : this.pressedState}
                 title=${label.length > 0 ? label : nothing}
                 ?disabled=${this.disabled || this.loading}
             >

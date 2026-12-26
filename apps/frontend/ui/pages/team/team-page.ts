@@ -14,6 +14,7 @@
  * снимать роль owner; UI скрывает кнопку удаления для строки владельца.
  */
 import { html, css } from 'lit';
+import { filterGroupStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
@@ -61,45 +62,12 @@ function memberRoles(member: Record<string, unknown>): string[] {
 export class FrontendTeamPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        filterGroupStyles,
         css`
             :host { display: block; }
 
-            .role-filters {
-                display: flex;
-                flex-wrap: nowrap;
-                align-items: center;
-                gap: var(--space-2);
-                margin-bottom: var(--space-3);
-                padding-bottom: var(--space-1);
-                overflow-x: auto;
-                -webkit-overflow-scrolling: touch;
-                scrollbar-width: thin;
-            }
-            .role-filters::-webkit-scrollbar { height: 4px; }
-            .filter-tag {
-                flex: 0 0 auto;
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
-                cursor: pointer;
-                white-space: nowrap;
-                transition: background var(--motion-duration-micro), color var(--motion-duration-micro), border-color var(--motion-duration-micro);
-            }
-            .filter-tag:hover {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-            }
-            .filter-tag[aria-pressed="true"] {
-                background: var(--accent-subtle);
-                border-color: var(--accent);
-                color: var(--accent);
-            }
-
             .invite-toolbar {
+                container-type: inline-size;
                 margin-bottom: var(--space-4);
                 padding: var(--space-3);
                 background: var(--glass-solid-subtle);
@@ -108,21 +76,26 @@ export class FrontendTeamPage extends PlatformPage {
             }
             .invite-row {
                 display: flex;
-                flex-direction: row;
+                flex-wrap: wrap;
                 align-items: center;
                 gap: var(--space-2);
                 width: 100%;
                 box-sizing: border-box;
             }
             .invite-row platform-field.invite-role {
-                flex: 1 1 0;
+                flex: 1 1 12rem;
                 min-width: 0;
             }
-            .invite-row .btn { flex: 0 0 auto; white-space: nowrap; }
             .btn-invite {
                 display: inline-flex;
+                flex: 1 0 auto;
                 align-items: center;
+                justify-content: center;
                 gap: var(--space-2);
+                max-width: 100%;
+            }
+            @container (min-width: 34rem) {
+                .btn-invite { flex-grow: 0; }
             }
             .btn-invite platform-icon { color: inherit; flex-shrink: 0; }
 
@@ -270,17 +243,17 @@ export class FrontendTeamPage extends PlatformPage {
 
     _renderRoleFilters() {
         return html`
-            <div class="role-filters" role="tablist" aria-label=${this.t('team_page.col_role')}>
+            <div class="filter-group" role="group" aria-label=${this.t('team_page.col_role')}>
                 <button
                     type="button"
-                    class="filter-tag"
+                    class="filter-tag surface-action"
                     aria-pressed=${this._filterRole === null ? 'true' : 'false'}
                     @click=${() => this._setFilter(null)}
                 >${this.t('team_page.filter_all')}</button>
                 ${ROLE_FILTER_KEYS.map((key) => html`
                     <button
                         type="button"
-                        class="filter-tag"
+                        class="filter-tag surface-action"
                         aria-pressed=${this._filterRole === key ? 'true' : 'false'}
                         @click=${() => this._setFilter(key)}
                     >${this.t(`team_roles.${key}`)}</button>

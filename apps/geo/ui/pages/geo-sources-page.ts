@@ -52,7 +52,8 @@ export class GeoSourcesPage extends PlatformPage {
         geoDirectoryStyles,
         css`
             .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding-bottom: var(--space-4); }
-            .import-status { border-collapse: collapse; }
+            .import-status { border-collapse: collapse; width: 100%; }
+            .import-status td:first-child { width: 40%; }
             .import-status td { padding: var(--space-2); border-top: 1px solid var(--glass-border-subtle); }
             .card-head {
                 flex-wrap: wrap;
@@ -91,6 +92,13 @@ export class GeoSourcesPage extends PlatformPage {
                 .icon-btn { width: var(--platform-bottom-nav-tap-target); height: var(--platform-bottom-nav-tap-target); }
                 .stats-row { flex-wrap: wrap; }
                 .stats-items, .import-status td { overflow-wrap: anywhere; }
+                .import-status, .import-status tbody, .import-status tr { display: block; }
+                .import-status td, .import-status td:first-child {
+                    display: block;
+                    width: auto;
+                    padding: var(--space-2) 0;
+                }
+                .import-status td + td { border-top: 0; padding-top: 0; }
             }
             .stats-grid { display: grid; gap: var(--space-2); }
             .stats-row { display: flex; align-items: baseline; gap: var(--space-3); padding: var(--space-1) 0; border-top: 1px solid var(--glass-border-subtle); }

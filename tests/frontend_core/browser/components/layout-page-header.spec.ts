@@ -227,4 +227,38 @@ describe('page-header', function () {
         expect(label.offsetWidth).to.be.greaterThan(0);
         expect(upload.slot).to.equal('actions');
     });
+
+    it('keeps long commands legible and the title clear when the menu opens', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<TestEl>(html`
+            <page-header style="width:260px" title="Документы отдела продаж">
+                <platform-button slot="actions" icon="plus" aria-label="Создать"></platform-button>
+                <platform-button slot="actions" icon="upload" aria-label="Загрузить"></platform-button>
+                <platform-button slot="actions" icon="settings" disabled aria-label="Права"></platform-button>
+                <platform-button slot="actions" icon="copy" aria-label="Скопировать ссылку для участников пространства"></platform-button>
+                <platform-button slot="more" icon="refresh" aria-label="Обновить"></platform-button>
+            </page-header>
+        `);
+        const root = shadow(el);
+        const trigger = qs(root, '.more');
+        const copy = qs(el, '[icon="copy"]');
+        await waitUntil(() => copy.slot === 'overflow');
+        trigger.click();
+        const command = qs(shadow(copy), 'button');
+        const refresh = qs(shadow(qs(el, '[icon="refresh"]')), 'button');
+        await waitUntil(() => command.offsetWidth > 0 && command.matches(':focus'));
+        await nextFrame();
+        await nextFrame();
+        const rect = command.getBoundingClientRect();
+        const other = refresh.getBoundingClientRect();
+        expect(rect.width).to.be.closeTo(other.width, 1);
+        expect(rect.bottom).to.be.at.most(other.top);
+        expect(qs(root, '.overflow').getBoundingClientRect().top).to.be.at.least(
+            qs(root, '.title').getBoundingClientRect().bottom - 1,
+        );
+        expect(command.scrollWidth).to.be.at.most(command.clientWidth);
+        expect(command.scrollHeight).to.be.at.most(command.clientHeight);
+        expect(qs(shadow(copy), '.command-label').offsetHeight).to.be.greaterThan(0);
+        trigger.click();
+    });
 });

@@ -69,6 +69,34 @@ export const surfaceActionStyles = css`
     }
 `;
 
+export const filterGroupStyles = [surfaceActionStyles, css`
+    .filter-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        margin-bottom: var(--space-3);
+    }
+    .filter-tag {
+        font: inherit;
+        font-size: var(--text-sm);
+        font-weight: var(--font-medium);
+        padding: var(--space-2) var(--space-3);
+        min-height: var(--control-height-compact);
+        border: 1px solid var(--glass-border-subtle);
+        border-radius: var(--radius-full);
+        background: var(--glass-solid-subtle);
+        color: var(--text-secondary);
+        overflow-wrap: anywhere;
+        cursor: pointer;
+        transition: var(--motion-transition-colors);
+    }
+    .filter-tag[aria-pressed="true"] {
+        background: var(--accent-subtle);
+        border-color: var(--accent);
+        color: var(--accent);
+    }
+`];
+
 export const buttonFeedbackStyles = css`
     .btn {
         -webkit-tap-highlight-color: transparent;

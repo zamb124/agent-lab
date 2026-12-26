@@ -1,3 +1,4 @@
+import { DEFAULT_OFFSET } from '../../utils/floating-position.js';
 import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -324,7 +325,12 @@ export class PageHeader extends PlatformElement {
 
     private toggleActions(event: MouseEvent): void {
         const anchor = event.currentTarget;
-        if (anchor instanceof HTMLElement) this.renderRoot.querySelector<PlatformPopover>('platform-popover')?.toggle(anchor);
+        const menu = this.renderRoot.querySelector<PlatformPopover>('platform-popover');
+        const row = this.renderRoot.querySelector<HTMLElement>('.header-left');
+        if (!(anchor instanceof HTMLElement) || !menu || !row) return;
+        // A wrapped title is taller than the trigger. Keep the menu below both.
+        menu.offset = DEFAULT_OFFSET + Math.max(0, row.getBoundingClientRect().bottom - anchor.getBoundingClientRect().bottom);
+        menu.toggle(anchor);
     }
 
     private setExpanded(open: boolean): void {
