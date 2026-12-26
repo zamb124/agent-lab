@@ -8,11 +8,11 @@
  * (`onSuccess` в documentRenameOp).
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { FormController } from '@platform/lib/base/use-resource.js';
 
@@ -35,22 +35,9 @@ export class OfficeDocumentRenameModal extends PlatformFormModal {
     private _form: FormController;
     private _seeded: boolean;
 
-    static override styles: CSSResultGroup = [
-        PlatformFormModal.styles,
-        css`
-            .form-grid { display: grid; gap: var(--space-4); }
-            .footer-actions {
-                display: flex; gap: var(--space-3);
-                justify-content: flex-end;
-                width: 100%;
-            }
-        `,
-    ];
-
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this.fileId = '';
         this.currentTitle = '';
         this._rename = this.useOp(RENAME_OP_NAME);
@@ -87,31 +74,23 @@ export class OfficeDocumentRenameModal extends PlatformFormModal {
         this._form.setField('title', v);
     }
 
-    override async _performSave(): Promise<void> { this._form.submit(); }
-
-    override _saveHeaderTitle() {
-        return this._form.submitting
-            ? this.t('document_rename_modal.saving')
-            : this.t('document_rename_modal.submit');
-    }
+    override async handleSubmit(): Promise<void> { this._form.submit(); }
 
     override renderHeader(): TemplateResult | string { return this.t('document_rename_modal.header'); }
 
-    override renderSaveHeaderButton(): TemplateResult {
-        const draft = this._form.draft;
-        const has_title = typeof draft.title === 'string' && draft.title.trim().length > 0;
-        return this._renderHeaderSaveIcon({
-            onClick: () => { void this._performSave(); },
-            disabled: this._form.submitting || !has_title || !this.isDirty,
-            title: this._saveHeaderTitle(),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t(this._form.submitting ? 'document_rename_modal.saving' : 'document_rename_modal.submit'),
+            disabled: !this.isDirty || !this.hasDraftText(this._form.draft.title),
+            busy: this._form.submitting,
+        };
     }
 
     override renderBody(): TemplateResult {
         const draft = this._form.draft;
         const titleErrorKey = this._form.errors.title;
         return html`
-            <form class="form-grid" @submit=${(e: SubmitEvent) => { e.preventDefault(); void this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 <platform-field
                     type="string"
                     mode="edit"
@@ -122,23 +101,6 @@ export class OfficeDocumentRenameModal extends PlatformFormModal {
                     @change=${this._onTitleChange}
                 ></platform-field>
             </form>
-        `;
-    }
-
-    override renderFooter(): TemplateResult {
-        return html`
-            <div class="footer-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('document_rename_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                        ?disabled=${this._form.submitting}
-                        @click=${() => { void this._performSave(); }}>
-                    ${this._form.submitting
-                        ? this.t('document_rename_modal.saving')
-                        : this.t('document_rename_modal.submit')}
-                </button>
-            </div>
         `;
     }
 }

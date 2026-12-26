@@ -8,6 +8,9 @@ import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
+import { FRONTEND_ROUTES } from '../../../../apps/frontend/ui/app/frontend-routes.js';
+import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '@platform/lib/components/platform-bottom-sheet-stack.js';
 import '@platform/lib/components/sheets/platform-service-switcher-sheet.js';
@@ -43,7 +46,7 @@ describe('service switcher title tracking', function () {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('platform');
-        bootstrapTestBus();
+        bootstrapTestBus({ factories: [syncSupportResolveOp] });
         seedPlatform();
         await ensureTokensLoaded();
         await setViewport({ width: 420, height: 860 });
@@ -94,6 +97,8 @@ describe('service switcher title tracking', function () {
         if (!(panel instanceof HTMLElement) || !(lastLink instanceof HTMLElement)) {
             throw new Error('service switcher panel required');
         }
+        // Measure the settled panel, since the capture command finishes active transitions.
+        await Promise.all(panel.getAnimations().map(animation => animation.finished));
         const panelBox = panel.getBoundingClientRect();
         const lastBox = lastLink.getBoundingClientRect();
         const height = Math.min(
@@ -110,5 +115,28 @@ describe('service switcher title tracking', function () {
             width: panelBox.width,
             height,
         });
+
+        const bus = getPlatformBus();
+        const sheet = sheetRoot();
+        const anchors = [...(sheet.shadowRoot?.querySelectorAll<HTMLAnchorElement>('a.link-btn') ?? [])];
+        const expected = ['dashboard', 'team', 'billing', 'api-keys'].map(key =>
+            '/' + FRONTEND_ROUTES.find(route => route.key === key)?.path);
+        expect(anchors.map(link => new URL(link.href).pathname)).to.deep.equal(expected);
+        const command = getComputedStyle(lastLink);
+        for (const anchor of anchors) {
+            const style = getComputedStyle(anchor);
+            expect(style.color).to.equal(command.color);
+            expect(style.fontSize).to.equal(command.fontSize);
+        }
+        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { platform: platformRu } });
+        bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'platform' });
+        await elementUpdated(sheet);
+        expect(sheet.shadowRoot?.querySelector('.heading')?.textContent).to.equal(platformRu.service_switcher.heading);
+        expect(panel.getAttribute('aria-label')).to.equal(platformRu.service_switcher.heading);
+        expect(sheet.shadowRoot?.querySelector('.user-card platform-notification-manager')).to.exist;
+        await setViewport({width: 320, height: 750});
+        for (const button of sheet.shadowRoot?.querySelectorAll('.link-btn') ?? []) {
+            expect(button.scrollWidth).to.be.at.most(button.clientWidth + 1);
+        }
     });
 });

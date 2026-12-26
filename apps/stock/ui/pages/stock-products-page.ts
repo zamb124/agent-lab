@@ -131,9 +131,9 @@ export class StockProductsPage extends PlatformPage {
                                             ? html`<span class="ptag">${this.t('products.inactive')}</span>`
                                             : nothing}</td>
                                         <td data-label=${this.t('fields.barcodes')}>${Array.isArray(row.barcodes) ? (row.barcodes as string[]).join(', ') : ''}</td>
-                                        <td data-label=${this.t('fields.valuation_method')}>${row.valuation_method}</td>
+                                        <td data-label=${this.t('fields.valuation_method')}>${this.t(`product_options.${row.valuation_method}`)}</td>
                                         <td class="num" data-label=${this.t('fields.standard_price')}>${row.standard_price}</td>
-                                        <td data-label=${this.t('fields.tracking')}>${row.tracking}</td>
+                                        <td data-label=${this.t('fields.tracking')}>${this.t(`product_options.${row.tracking}`)}</td>
                                     </tr>
                                 `)}
                             </tbody>

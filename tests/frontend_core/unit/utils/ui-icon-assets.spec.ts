@@ -9,6 +9,8 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { FRONTEND_ROUTES } from '../../../../apps/frontend/ui/app/frontend-routes.js';
+import { PLATFORM_SERVICES, productLogoSrc, serviceLogoSrc } from '@platform/lib/utils/platform-services-catalog.js';
 import { LIB, ROOT, sourceFiles } from '../canon/sources.js';
 import { listAvailableUiIcons, resolveFileIconBasename, resolveUiIconFile } from '@platform/lib/utils/file-icons.js';
 
@@ -93,6 +95,26 @@ function resolveIconAssetPath(kind: string, name: string) {
 }
 
 describe('UI icons', () => {
+    it('resolves every workspace and public product to a shipped service logo', () => {
+        const products = FRONTEND_ROUTES.filter(route => route.path.startsWith('products/'))
+            .map(route => route.path.slice('products/'.length));
+        const sources = new Set([serviceLogoSrc('rag'), ...products.map(productLogoSrc)]);
+        for (const service of PLATFORM_SERVICES) {
+            const src = serviceLogoSrc(service.id);
+            sources.add(src);
+            if (service.productKey) {
+                expect(products).toContain(service.productKey);
+                expect(src).toBe(productLogoSrc(service.productKey));
+            }
+        }
+        for (const src of sources) {
+            expect(src).toMatch(/^\/static\/core\/assets\/service_logos\/[a-z_]+_logo\.svg$/);
+            const svg = fs.readFileSync(path.join(iconsDir, '../service_logos', path.basename(src)), 'utf8');
+            expect(svg, src).toContain('<svg');
+            if (src !== serviceLogoSrc('frontend')) expect(svg, src).toContain('viewBox="0 0 64 64"');
+        }
+    });
+
     it('resolves every public name directly to a shipped icon', () => {
         for (const name of listAvailableUiIcons()) {
             const file = resolveUiIconFile(name);

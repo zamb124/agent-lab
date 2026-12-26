@@ -17,7 +17,7 @@ from tests.ui.e2e.stock_e2e_helpers import (
     stock_e2e_open,
     stock_e2e_pick_warehouse,
 )
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
@@ -650,7 +650,7 @@ async def test_settings_warehouse(
         ),
     )
 
-    await form.locator(".header-save-btn").click()
+    await ui_form_submit(form).click()
     row = wh_page.locator("tbody tr").filter(
         has_text=f"Склад-филиал {unique_id[:4]}"
     )
@@ -705,7 +705,7 @@ async def test_settings_warehouse(
         ),
     )
 
-    await st_form.locator(".header-save-btn").click()
+    await ui_form_submit(st_form).click()
     st_row = st_page.locator("tbody tr").filter(
         has_text=f"Стеллаж {unique_id[:4]}"
     )
@@ -812,7 +812,7 @@ async def test_settings_uoms(
         ),
     )
 
-    await modal.locator(".header-save-btn").click()
+    await ui_form_submit(modal).click()
     row = uoms_page.locator("tbody tr").filter(has_text=f"Ящик {unique_id[:4]}")
     await expect(row.first).to_be_visible(timeout=15_000)
     await scenario.step(
@@ -840,7 +840,7 @@ async def test_settings_uoms(
     await ui_set_platform_field(pkg_fields.nth(0), product["product_id"])
     await ui_set_platform_field(pkg_fields.nth(1), f"Короб-24 {unique_id[:4]}")
     await ui_set_platform_field(pkg_fields.nth(2), "24")
-    await pkg_modal.locator(".header-save-btn").click()
+    await ui_form_submit(pkg_modal).click()
     pkg_row = uoms_page.locator("tbody tr").filter(has_text=f"Короб-24 {unique_id[:4]}")
     await expect(pkg_row.first).to_be_visible(timeout=15_000)
     await scenario.step(
@@ -956,7 +956,7 @@ async def test_settings_catalogs(
             "load levels it lifts and the weight limit."
         ),
     )
-    await type_modal.locator(".header-save-btn").click()
+    await ui_form_submit(type_modal).click()
     type_row = res_page.locator("tbody tr").filter(
         has_text=f"Погрузчик {unique_id[:4]}"
     )
@@ -983,7 +983,7 @@ async def test_settings_catalogs(
     await ui_set_platform_field(res_fields.nth(1), f"FORK-{unique_id[:4]}")
     await ui_set_platform_field(res_fields.nth(2), type_id)
     await ui_set_platform_field(res_fields.nth(3), f"RES-{unique_id[:6]}")
-    await res_modal.locator(".header-save-btn").click()
+    await ui_form_submit(res_modal).click()
     res_row = res_page.locator("tbody tr").filter(has_text=f"FORK-{unique_id[:4]}")
     await expect(res_row.first).to_be_visible(timeout=15_000)
     await scenario.step(
@@ -1020,8 +1020,8 @@ async def test_settings_catalogs(
     await ui_set_platform_field(put_fields.nth(2), ctx["bin_id"])
     await ui_set_platform_field(put_fields.nth(3), ctx["product_id"])
     await ui_set_platform_field(put_fields.nth(4), "10")
-    await expect(put_modal.locator(".header-save-btn")).to_be_enabled(timeout=10_000)
-    await put_modal.locator(".header-save-btn").click()
+    await expect(ui_form_submit(put_modal)).to_be_enabled(timeout=10_000)
+    await ui_form_submit(put_modal).click()
     await expect(put_modal).to_be_hidden(timeout=15_000)
     put_row = putaway_page.locator("tbody tr").filter(has_text=f"Зона {unique_id[:4]}")
     await expect(put_row.first).to_be_visible(timeout=15_000)
@@ -1068,7 +1068,7 @@ async def test_settings_catalogs(
     await ui_set_platform_field(re_fields.nth(3), "5")
     await ui_set_platform_field(re_fields.nth(4), "20")
     await ui_set_platform_field(re_fields.nth(5), op_in)
-    await re_modal.locator(".header-save-btn").click()
+    await ui_form_submit(re_modal).click()
     re_row = reorder_page.locator("tbody tr").filter(has_text=f"Кофе зерновой {unique_id[:4]}")
     await expect(re_row.first).to_be_visible(timeout=15_000)
     await scenario.step(
@@ -1136,7 +1136,7 @@ async def test_settings_catalogs(
     route_fields = route_modal.locator("platform-field")
     await ui_set_platform_field(route_fields.nth(0), f"Сборка {unique_id[:4]}")
     await ui_set_platform_field(route_fields.nth(1), f"RT-{unique_id[:4]}")
-    await route_modal.locator(".header-save-btn").click()
+    await ui_form_submit(route_modal).click()
     route_row = routes_page.locator("tbody tr").filter(has_text=f"Сборка {unique_id[:4]}")
     await expect(route_row.first).to_be_visible(timeout=15_000)
     await scenario.step(

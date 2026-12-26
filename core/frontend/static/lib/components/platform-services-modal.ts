@@ -6,9 +6,7 @@ import { html, css } from 'lit';
 import type { CSSResultGroup, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
 import { registerModalKind } from '../utils/modal-registry.js';
-import './platform-services-launcher.js';
-import { openUrlSameWindowOrTab } from '../utils/native-app-shell.js';
-import { buildServiceEntryUrl } from '../utils/build-service-entry-url.js';
+import { launchFromSwitcher } from './platform-services-launcher.js';
 
 export class PlatformServicesModal extends PlatformModal {
     static modalKind = 'platform.services';
@@ -18,11 +16,11 @@ export class PlatformServicesModal extends PlatformModal {
         PlatformModal.styles,
         css`
             :host {
-                --modal-width: min(480px, calc(100vw - 24px));
+                --modal-width: min(680px, calc(100vw - var(--space-6)));
             }
             :host .modal.lg,
             :host .modal {
-                max-width: var(--modal-width, min(480px, 100% - 2rem));
+                max-width: var(--modal-width);
             }
             :host .fullscreen-btn {
                 display: none !important;
@@ -33,18 +31,6 @@ export class PlatformServicesModal extends PlatformModal {
     constructor() {
         super();
         this.size = 'lg';
-        this._onServiceLaunch = this._onServiceLaunch.bind(this);
-    }
-
-    _onServiceLaunch(e: CustomEvent<{ serviceId?: unknown }>): void {
-        e.stopPropagation();
-        const d = e.detail;
-        if (!d || typeof d.serviceId !== 'string' || d.serviceId.length === 0) {
-            throw new Error('platform-services-modal: service-launch without serviceId');
-        }
-        const url = buildServiceEntryUrl(d.serviceId);
-        this.close();
-        openUrlSameWindowOrTab(url);
     }
 
     override renderHeader(): unknown {
@@ -57,7 +43,7 @@ export class PlatformServicesModal extends PlatformModal {
                 <platform-services-launcher
                     layout="page"
                     navigate-mode="event-only"
-                    @service-launch=${this._onServiceLaunch}
+                    @service-launch=${(event: CustomEvent<{ serviceId: string }>) => launchFromSwitcher(event, () => this.close())}
                 ></platform-services-launcher>
             </div>
         `;

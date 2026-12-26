@@ -107,6 +107,16 @@
     
     /* ========== АКЦЕНТНЫЕ ЦВЕТА ========== */
     
+    /* Командные пиктограммы в меню профиля и переключателе сервисов. */
+    --icon-tile-ink: #fff;
+    --icon-tile-indigo: #6853E4;
+    --icon-tile-red: #DC3953;
+    --icon-tile-blue: #1672DC;
+    --icon-tile-slate: #50637B;
+    --icon-tile-teal: #008477;
+    --icon-tile-orange: #CB6307;
+    --icon-tile-night: #3F4497;
+
     /* Основной акцент (violet) */
     --accent: #BCC4FF;
     --accent-hover: #D4D9FF;

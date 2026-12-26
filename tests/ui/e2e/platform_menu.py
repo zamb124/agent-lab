@@ -14,9 +14,21 @@ async def open_user_menu(page: Page) -> Locator:
     return menu
 
 
+async def open_mobile_user_menu(page: Page) -> Locator:
+    profile = page.locator("platform-bottom-nav .nav-tab").filter(
+        has=page.locator("platform-icon[name=user]")
+    )
+    await profile.click()
+    menu = page.locator("platform-service-switcher-sheet")
+    await expect(menu).to_be_visible()
+    return menu
+
+
 def language_button(menu: Locator, locale: Literal["ru", "en"]) -> Locator:
     name = {"ru": "Русский", "en": "English"}[locale]
-    return menu.locator('[data-menu-action="language"]').get_by_role("button", name=name, exact=True)
+    return menu.locator('[data-menu-action="language"]').get_by_role(
+        "button", name=name, exact=True
+    )
 
 
 async def select_language(menu: Locator, locale: Literal["ru", "en"]) -> None:

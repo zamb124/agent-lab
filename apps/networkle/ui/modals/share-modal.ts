@@ -88,7 +88,6 @@ function recordList(value: unknown): Record<string, unknown>[] {
     return rows;
 }
 
-
 export class NetworkleShareModal extends PlatformModal {
     static modalKind = 'networkle.share';
     static i18nNamespace = 'networkle';
@@ -277,7 +276,6 @@ export class NetworkleShareModal extends PlatformModal {
     constructor() {
         super();
         this.size = 'md';
-        this.headerSavePrimary = false;
         this.entityId = '';
 
         this._subject = SUBJECT_USER;

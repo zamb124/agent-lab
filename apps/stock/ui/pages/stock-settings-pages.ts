@@ -43,6 +43,7 @@ interface FormField {
     type?: 'string' | 'number' | 'boolean' | 'enum' | 'datetime';
     required?: boolean;
     options?: () => { value: string; label: string }[];
+    optionsFrom?: StockEntityFormField['optionsFrom'];
 }
 
 interface EntityConfig {
@@ -149,7 +150,7 @@ abstract class StockSettingsPageBase extends PlatformPage {
             });
         }
         for (const f of cfg.formFields) {
-            fields.push({ key: f.key, label: this.t(f.labelKey), type: f.type, required: f.required, options: f.options?.() });
+            fields.push({ key: f.key, label: this.t(f.labelKey), type: f.type, required: f.required, options: f.options?.(), optionsFrom: f.optionsFrom });
         }
         this.openModal(StockEntityFormModal, {
             modalTitle: `${this.t('settings.create')} · ${this.t(cfg.titleKey)}`,
@@ -604,7 +605,10 @@ export class StockReorderRulesPage extends StockSettingsPageBase {
             { key: 'location_id', labelKey: 'settings.location', type: 'enum', required: true, options: () => this._options(this._locationsRes, 'location_id') },
             { key: 'min_qty', labelKey: 'settings.min_qty', type: 'number', required: true },
             { key: 'max_qty', labelKey: 'settings.max_qty', type: 'number', required: true },
-            { key: 'operation_type_id', labelKey: 'settings.operation_type', type: 'enum', required: true, options: () => this._opTypeOptions() },
+            {
+                key: 'operation_type_id', labelKey: 'settings.operation_type', type: 'enum', required: true,
+                optionsFrom: { key: 'warehouse_id', load: warehouseId => this._opTypeOptions(warehouseId) },
+            },
         ],
         buildCreatePayload: (d, wh) => ({
             warehouse_id: wh, product_id: d.product_id, location_id: d.location_id,
@@ -626,11 +630,6 @@ export class StockReorderRulesPage extends StockSettingsPageBase {
         super.connectedCallback();
     }
 
-    protected override reload() {
-        super.reload();
-        if (this.warehouseId() !== '') this._opTypes?.run({ warehouse_id: this.warehouseId() });
-    }
-
     private _options(ctl: ResourceController, idField: string): { value: string; label: string }[] {
         return ctl.items.filter(isPlainRecord).map((r) => ({
             value: r[idField] as string,
@@ -643,9 +642,9 @@ export class StockReorderRulesPage extends StockSettingsPageBase {
         return found !== undefined ? found.label : '—';
     }
 
-    private _opTypeOptions(): { value: string; label: string }[] {
-        const result = this._opTypes?.lastResult;
-        if (!isPlainRecord(result) || !Array.isArray(result.items)) return [];
+    private async _opTypeOptions(warehouseId: string) {
+        const result = await this._opTypes.run({ warehouse_id: warehouseId });
+        if (!isPlainRecord(result) || !Array.isArray(result.items)) return null;
         return result.items.filter(isPlainRecord).map((r) => ({ value: r.operation_type_id as string, label: r.name as string }));
     }
 }

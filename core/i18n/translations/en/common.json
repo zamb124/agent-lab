@@ -5,6 +5,10 @@
     "edit": "Edit",
     "create": "Create",
     "close": "Close",
+    "notice_success": "Success",
+    "notice_warning": "Warning",
+    "notice_error": "Error",
+    "notice_info": "Information",
     "loading": "Loading...",
     "refresh": "Refresh",
     "action_failed": "Failed: {detail}"

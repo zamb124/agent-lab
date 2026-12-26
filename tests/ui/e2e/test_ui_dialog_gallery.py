@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from playwright.async_api import Page, expect
+from playwright.async_api import Locator, Page, expect
 
 from tests.fixtures.shop import API_PREFIX as SHOP_API
 from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT, TEST_RAG_PORT
@@ -33,6 +33,7 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
     worktracker_api_create_work_item,
 )
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
+from tests.ui.harness import ui_form_submit
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(90)]
 
@@ -351,6 +352,40 @@ async def test_crawl_dialog(
     )
 
 
+async def _check_form_actions(page: Page, panel: Locator, service: str, kind: str) -> None:
+    await expect(ui_form_submit(panel)).to_be_visible()
+    await expect(panel.locator(".header-buttons platform-icon[name=save]")).to_have_count(0)
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.evaluate("""() => {
+        const root = document.documentElement;
+        root.style.fontSize = '125%';
+        root.removeAttribute('data-platform-theme-lock');
+        root.setAttribute('data-theme', 'dark');
+    }""")
+    await page.evaluate("document.fonts.ready")
+    for mode in ("large", "contrast"):
+        if mode == "contrast":
+            await page.emulate_media(forced_colors="active", reduced_motion="reduce")
+            await panel.locator(".form-footer platform-button button").first.focus()
+        await capture_dialog(page, service, kind, mode)
+        await expect(ui_form_submit(panel)).to_be_visible()
+        content = panel.locator(".modal-content").first
+        assert await content.evaluate("el => el.clientHeight >= 60"), mode
+        areas = [content]
+        if kind == "sync.channel_edit":
+            areas.extend(await panel.locator(".invite-url-text").all())
+        for area in areas:
+            assert await area.evaluate("el => el.scrollWidth <= el.clientWidth + 2"), (mode, area)
+        for button in await panel.locator(".form-footer platform-button button").all():
+            rect = await button.bounding_box()
+            assert rect and 0 <= rect["x"] and rect["x"] + rect["width"] <= 321, (mode, rect)
+            assert 0 <= rect["y"] and rect["y"] + rect["height"] <= 641, (mode, rect)
+            assert await button.evaluate("""el => {
+                const host = el.getRootNode().host;
+                return el.scrollWidth <= el.clientWidth + 1 && el.offsetWidth >= host.clientWidth - 1;
+            }"""), mode
+
+
 async def _inspect_dialog(
     page: Page, service: str, url: str, kind: str, tag: str, token: str, unique_id: str, *, route_tag: str | None,
 ) -> None:
@@ -397,6 +432,8 @@ async def _inspect_dialog(
         await expect(panel.get_by_role("menuitemradio", checked=True)).to_be_visible()
     if kind == "networkle.share":
         await expect(panel.locator(".grant-role").first).to_have_text("Владелец")
+    for icon in await panel.locator(".header-buttons platform-icon[name]:visible").all():
+        await expect(icon.locator("svg")).to_be_visible(timeout=10_000)
     issues: list[str] = []
     for size in (("mobile",) if sheet else ("desktop", "mobile")):
         await page.set_viewport_size(VIEWPORTS[size])
@@ -466,6 +503,25 @@ async def _inspect_dialog(
         await expect(content).to_be_visible(timeout=2_000)
         if await content.evaluate("el => el.scrollWidth > el.clientWidth + 2"):
             issues.append(f"{size} horizontal scroll")
+    if kind in {
+        "flows.agent_skill_create",
+        "flows.branch_create",
+        "frontend.namespace_create",
+        "geo.address_editor",
+        "geo.region_editor",
+        "networkle.activity_task_create",
+        "office.catalog_create",
+        "office.document_rename",
+        "platform.company_create",
+        "rag.namespace_create",
+        "stock.product",
+        "stock.valuation_revalue",
+        "sync.channel_create",
+        "sync.channel_edit",
+        "worktracker.board_create",
+        "worktracker.work_item_create",
+    }:
+        await _check_form_actions(page, panel, service, kind)
     if incoming:
         await page.set_viewport_size({"width": 320, "height": 640})
         await capture_dialog(page, service, kind, "320")

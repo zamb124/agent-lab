@@ -5,7 +5,7 @@
  * `workItemsResource.events.CREATE_REQUESTED`. После CREATED — closeAfterSave.
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -20,7 +20,6 @@ export class WorkItemCreateModal extends PlatformFormModal {
     static i18nNamespace = 'worktracker';
     declare boardId: string;
 
-
     static override properties = {
         ...PlatformFormModal.properties,
         boardId: { type: String },
@@ -29,21 +28,9 @@ export class WorkItemCreateModal extends PlatformFormModal {
     private _workItems: ResourceController;
     private _form: FormController;
 
-    static override styles = [
-        PlatformFormModal.styles,
-        css`
-            .form-grid { display: grid; gap: var(--space-3); }
-            .footer-actions {
-                display: flex; gap: var(--space-3);
-                justify-content: flex-end; width: 100%;
-            }
-        `,
-    ];
-
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this.boardId = '';
         this._workItems = this.useResource(WORK_ITEMS_NAME);
         this._form = this.useForm(FORM_NAME);
@@ -76,28 +63,26 @@ export class WorkItemCreateModal extends PlatformFormModal {
         this._form.setField('description', v);
     }
 
-    override async _performSave(): Promise<void> {
+    override async handleSubmit(): Promise<void> {
         this._form.setField('board_id', this.boardId);
         this._form.submit();
     }
 
     override renderHeader() { return this.t('work_item_create_modal.header'); }
 
-    override renderSaveHeaderButton() {
-        const draft = this._form.draft;
-        const has_title = typeof draft.title === 'string' && draft.title.trim().length > 0;
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._performSave(),
-            disabled: this._form.submitting || !has_title,
-            title: this.t('work_item_create_modal.submit'),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t(this._form.submitting ? 'work_item_create_modal.saving' : 'work_item_create_modal.submit'),
+            disabled: !this.hasDraftText(this._form.draft.title),
+            busy: this._form.submitting,
+        };
     }
 
     override renderBody() {
         const draft = this._form.draft;
         const titleErrorKey = this._form.errors.title;
         return html`
-            <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); void this._performSave(); }}>
+            <form class="form-grid" compact @submit=${this._onSubmit}>
                 <platform-field
                     type="string"
                     mode="edit"
@@ -119,23 +104,6 @@ export class WorkItemCreateModal extends PlatformFormModal {
                     @change=${(e: CustomEvent<{ value?: unknown }>) => this._onDescriptionChange(e)}
                 ></platform-field>
             </form>
-        `;
-    }
-
-    override renderFooter() {
-        return html`
-            <div class="footer-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('work_item_create_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                        ?disabled=${this._form.submitting}
-                        @click=${() => this._performSave()}>
-                    ${this._form.submitting
-                        ? this.t('work_item_create_modal.saving')
-                        : this.t('work_item_create_modal.submit')}
-                </button>
-            </div>
         `;
     }
 }

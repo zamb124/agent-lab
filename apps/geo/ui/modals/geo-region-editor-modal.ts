@@ -186,8 +186,8 @@ export class GeoRegionEditorModal extends PlatformFormModal {
 
     override renderBody(): TemplateResult {
         return html`
-            <form @submit=${this._onSubmit}>
-                <div class="form-row">
+            <form class="form-grid" compact @submit=${this._onSubmit}>
+                <div class="form-grid" compact paired>
                     <platform-field
                         type="string"
                         mode=${this._isCreate ? 'edit' : 'view'}
@@ -201,7 +201,7 @@ export class GeoRegionEditorModal extends PlatformFormModal {
                     ></platform-field>
                     ${this._field('title', this._title, (v) => (this._title = v))}
                 </div>
-                <div class="form-row">
+                <div class="form-grid" compact paired>
                     <platform-field
                         type="enum"
                         mode="edit"
@@ -230,11 +230,11 @@ export class GeoRegionEditorModal extends PlatformFormModal {
                     ></platform-field>
                 </div>
                 <div class="group-title">${this.t('region_editor.bbox_title')}</div>
-                <div class="form-row">
+                <div class="form-grid" compact paired>
                     ${this._numField('south', this._south)}
                     ${this._numField('north', this._north)}
                 </div>
-                <div class="form-row">
+                <div class="form-grid" compact paired>
                     ${this._numField('west', this._west)}
                     ${this._numField('east', this._east)}
                 </div>
@@ -258,48 +258,28 @@ export class GeoRegionEditorModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter(): TemplateResult {
+    protected override footerSubmit() {
         const canSubmit =
             this._name.trim().length > 0 &&
             this._num('south') !== null &&
             this._num('north') !== null &&
             this._num('west') !== null &&
-            this._num('east') !== null &&
-            !this.loading;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('region_editor.cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    ?disabled=${!canSubmit}
-                    @click=${() => this._performSave()}
-                >
-                    ${this.loading
-                        ? this.t('region_editor.saving')
-                        : this.t('region_editor.submit')}
-                </button>
-            </div>
-        `;
+            this._num('east') !== null;
+        return {
+            label: this.t(this.loading ? 'region_editor.saving' : 'region_editor.submit'),
+            disabled: !canSubmit,
+        };
     }
 
     static override styles = [
         PlatformFormModal.styles,
         css`
-            .form-row {
-                display: grid;
-                grid-template-columns: 1fr 1fr;
-                gap: var(--space-3);
-                margin-bottom: var(--space-3);
-            }
             .group-title {
                 font-size: var(--text-xs);
                 font-weight: var(--font-medium);
                 text-transform: uppercase;
                 color: var(--text-tertiary);
-                margin: var(--space-2) 0 var(--space-2);
+                margin-block-start: var(--space-2);
             }
             .hint { font-size: var(--text-xs); color: var(--text-tertiary); margin-top: var(--space-1); }
         `,

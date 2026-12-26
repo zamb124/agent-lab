@@ -87,7 +87,7 @@ export class PageHeader extends PlatformElement {
             }
 
             .description {
-                grid-column: 1;
+                grid-column: 1 / -1;
                 font-size: var(--text-base);
                 color: var(--text-secondary);
                 margin: var(--space-1) 0 0;
@@ -107,14 +107,14 @@ export class PageHeader extends PlatformElement {
                 min-width: 0;
             }
             .actions {
-                grid-area: 1 / 3 / 3;
+                grid-area: 1 / 3;
                 --action-share: 0.55;
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
                 margin-inline-start: var(--space-3);
             }
-            .header:not(:has(.subtitle)) .actions { align-self: center; }
+
             .actions[hidden], .more[hidden] { display: none; }
             .actions > slot::slotted(*) { flex: none; }
             .more {
@@ -138,14 +138,16 @@ export class PageHeader extends PlatformElement {
                 :host { --page-header-action-size: var(--control-min-tap-target); }
             }
             .overflow {
-                max-width: calc(100vw - 2 * var(--space-4));
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2);
+                box-sizing: border-box;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: var(--space-1);
+                min-inline-size: min(13rem, 80vw);
+                max-inline-size: min(21rem, calc(100vw - 2 * var(--space-4)));
+                padding: var(--space-1);
             }
             .overflow ::slotted(*) { max-width: 100%; }
+            .overflow ::slotted(platform-button) { width: 100%; }
             /* На среднем острове поиск получает свою строку, оставляя заголовку место рядом с действиями. */
             @container page-header (min-width: 768px) and (max-width: 1023px) {
                 ::slotted([slot="tools"]) {
@@ -168,7 +170,7 @@ export class PageHeader extends PlatformElement {
                     --platform-button-icon-radius: var(--radius-md);
                 }
                 /* В слоте приоритет внешнего CSS выше. Геометрию задаёт только шапка. */
-                .actions ::slotted(button), .actions ::slotted(platform-button),
+                .actions > slot::slotted(button), .actions > slot::slotted(platform-button),
                 .header-left ::slotted([slot="leading"]:is(button, platform-button)) {
                     box-sizing: border-box;
                     height: var(--page-header-action-size) !important;
@@ -182,7 +184,7 @@ export class PageHeader extends PlatformElement {
                     ${iconCommandStyles}
                 }
                 .actions > slot::slotted(platform-button[icon]),
-                .actions ::slotted(:is(button, platform-button)[icon-only]),
+                .actions > slot::slotted(:is(button, platform-button)[icon-only]),
                 .header-left ::slotted(:is(button, platform-button)[icon-only]) {
                     width: var(--page-header-action-size) !important;
                     min-width: var(--page-header-action-size) !important;
@@ -196,7 +198,7 @@ export class PageHeader extends PlatformElement {
                     overflow: hidden;
                 }
                 ::slotted([slot="tools"]) {
-                    grid-area: 2 / 1 / 3 / -1;
+                    grid-area: 3 / 1 / 4 / -1;
                     width: auto;
                     margin: var(--space-1) 0 0;
                 }
@@ -207,7 +209,7 @@ export class PageHeader extends PlatformElement {
                     margin-inline-start: var(--space-1);
                 }
                 .description {
-                    grid-column: 1 / -1;
+                    grid-row: 2;
                     max-width: 100%;
                     font-size: var(--text-sm);
                     line-height: 1.35;
@@ -360,12 +362,12 @@ export class PageHeader extends PlatformElement {
                     <slot name="tools"></slot>
                     <div class="actions">
                         <slot name="actions"></slot>
-                        <button type="button" class="more surface-action" hidden aria-expanded="false"
+                        <button type="button" class="more surface-action" hidden aria-expanded="false" aria-controls="header-actions"
                             aria-label=${this.t('menu.more_actions', {}, 'platform')}
                             @click=${this.toggleActions}>
                             <platform-icon name="more-vertical" size="16"></platform-icon>
                         </button>
-                        <platform-popover trigger="manual" placement="bottom-end"
+                        <platform-popover id="header-actions" trigger="manual" placement="bottom-end"
                             @popover-open=${() => this.setExpanded(true)}
                             @popover-close=${() => this.setExpanded(false)}
                             @popover-dismiss=${(event: CustomEvent<{ reason: string }>) => {
@@ -374,7 +376,7 @@ export class PageHeader extends PlatformElement {
                             @click=${(event: MouseEvent) => {
                                 if (event.currentTarget instanceof PlatformPopover) event.currentTarget.hide();
                             }}>
-                            <div class="overflow">
+                            <div class="overflow" role="group" aria-label=${this.t('menu.more_actions', {}, 'platform')}>
                                 <slot name="overflow"></slot>
                                 <slot name="more"></slot>
                             </div>

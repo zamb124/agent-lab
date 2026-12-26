@@ -74,13 +74,13 @@
   },
   "agent_skill_create_modal": {
     "field_description": "Описание",
-    "field_description_hint": "Этот текст агент видит в index до загрузки skill.",
-    "field_id": "ID skill",
-    "field_id_hint": "Slug в нижнем регистре: буквы, цифры, дефисы (например review-pr).",
+    "field_description_hint": "Агент читает описание, чтобы понять, когда использовать навык.",
+    "field_id": "ID навыка",
+    "field_id_hint": "Используйте строчные латинские буквы, цифры и дефисы. Например, review-pr.",
     "field_id_placeholder": "my-skill",
     "field_name": "Название",
-    "intro": "Начните с понятного id и описания. Body и tools отредактируете сразу после создания.",
-    "title": "Создать skill"
+    "intro": "Дайте навыку название и опишите, когда он пригодится. Инструкции и инструменты можно добавить позже.",
+    "title": "Создать навык"
   },
   "agent_skill_edit_modal": {
     "error": "Не удалось загрузить skill.",
@@ -132,7 +132,7 @@
     "field_depends_on_placeholder": "Выберите id дочерних skills",
     "field_description": "Описание",
     "field_description_hint": "Видит агент до load (Tier-1 index).",
-    "field_id": "ID skill",
+    "field_id": "ID навыка",
     "field_name": "Название",
     "field_references": "Reference-файлы",
     "field_references_hint": "Tier-3 документы через read_agent_skill_reference после load. Клик — просмотр в file viewer.",
@@ -2899,8 +2899,7 @@
     "section_namespace": "База знаний (Namespace)",
     "section_search": "Поиск",
     "section_test": "Проверка поиска",
-    "test_hits": "{count} фрагментов",
-    "test_page_label": "Страница {label}",
+    "test_hits": "Найдено фрагментов · {count}",
     "test_query_placeholder": "Что искать в базе?",
     "test_query_required": "Введите запрос для проверки поиска",
     "test_results_empty": "По запросу ничего не найдено",

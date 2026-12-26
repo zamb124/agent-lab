@@ -77,6 +77,7 @@ import type { LauncherPosition } from '../flow-ui/shell/drawer-geometry.js';
 
 import '../components/pwa-install-banner.js';
 import '../components/platform-spinner.js';
+import { deepActiveElement } from '../utils/focus.js';
 import '../components/glass-toast.js';
 import '../components/platform-shell-page.js';
 import '../components/platform-modal-stack.js';
@@ -256,17 +257,28 @@ export class PlatformApp extends PlatformElement {
                 z-index: var(--z-fixed);
             }
             .toast-region {
+                --notice-floor: calc(var(--platform-safe-bottom) + var(--control-min-tap-target));
                 position: fixed;
                 z-index: var(--z-toast);
-                inset-block-start: calc(var(--platform-safe-top) + var(--space-3));
-                inset-inline-end: max(var(--space-3), var(--platform-safe-right));
-                width: min(400px, calc(100vw - var(--platform-safe-left) - var(--platform-safe-right) - 2 * var(--space-3)));
-                max-height: calc(var(--app-vh, 100vh) - var(--platform-safe-top) - var(--platform-safe-bottom) - 2 * var(--space-3));
-                display: grid;
+                inset-block-start: calc(var(--vv-offset-top, 0px) + var(--app-vh, 100vh) - var(--notice-floor));
+                translate: 0 -100%;
+                inset-inline: var(--platform-safe-left) var(--platform-safe-right);
+                margin-inline: auto;
+                box-sizing: border-box;
+                width: min(32rem, calc(var(--app-vw, 100vw) - var(--platform-safe-left) - var(--platform-safe-right)));
+                max-height: calc(var(--app-vh, 100vh) * 0.42);
+                display: flex;
+                flex-direction: column;
+                align-items: center;
                 gap: var(--space-2);
-                overflow-y: auto;
+                padding: var(--space-4);
+                overflow: auto;
                 overscroll-behavior: contain;
                 pointer-events: none;
+            }
+            .toast-region[data-upper] {
+                inset-block-start: calc(var(--vv-offset-top, 0px) + var(--platform-safe-top) + var(--platform-top-bar-height));
+                translate: none;
             }
 
             .sidebar {
@@ -321,6 +333,9 @@ export class PlatformApp extends PlatformElement {
                 :host { position: relative; background: var(--bg-primary); }
                 .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
                 platform-bottom-nav { position: absolute; }
+                platform-bottom-nav:not([hidden]) ~ .toast-region {
+                    --notice-floor: var(--app-content-bottom-padding-mobile);
+                }
                 .route-frame[data-workspace]:has(~ platform-bottom-nav:not([hidden])) {
                     height: calc(100% - var(--app-content-bottom-padding-mobile));
                 }
@@ -524,6 +539,8 @@ export class PlatformApp extends PlatformElement {
     override async connectedCallback(): Promise<void> {
         super.connectedCallback();
         this._ensureRouteMotionSubscription();
+        this.useDomEvent(this, 'focusin', () => this.positionToasts());
+        this.useDomEvent(window.visualViewport ?? window, 'resize', () => this.positionToasts());
         if (this._userLoadDispatched) return;
         this._userLoadDispatched = true;
         if (mobileShell && !mobileLauncherTarget(new URL(location.href))) {
@@ -614,6 +631,10 @@ export class PlatformApp extends PlatformElement {
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
         this._handleAuthSideEffects();
+        if (this.lastToasts !== this._toastsSelect.value) {
+            this.lastToasts = this._toastsSelect.value;
+            this.positionToasts();
+        }
         const auth = this._authSelect?.value;
         const route = this._routerSelect?.value;
         const canRender = auth?.status === 'authenticated'
@@ -623,6 +644,19 @@ export class PlatformApp extends PlatformElement {
             || auth?.status === 'error' || (route?.routeKey && canRender)))) {
             reportRenderedRoute();
         }
+    }
+
+    private lastToasts: readonly NotifyToast[] = [];
+
+    private positionToasts(): void {
+        if (!this._toastsSelect.value.length) return;
+        const region = this.renderRoot.querySelector('.toast-region');
+        if (!region || region.matches(':focus-within')) return;
+        const active = deepActiveElement(this.ownerDocument);
+        const viewport = window.visualViewport;
+        const middle = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) / 2;
+        region.toggleAttribute('data-upper', !!active && active !== this.ownerDocument.body
+            && active.getBoundingClientRect().top > middle);
     }
 
     private _renderToasts(): TemplateResult {

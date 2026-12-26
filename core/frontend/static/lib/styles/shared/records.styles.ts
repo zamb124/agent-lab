@@ -49,14 +49,6 @@ export const rowMeta = css`
     font-size: var(--text-xs);
 `;
 
-export const resultCard = css`
-    padding: var(--space-4);
-    background: var(--glass-solid-subtle);
-    border: 1px solid var(--glass-border-subtle);
-    border-radius: var(--radius-lg);
-    transition: var(--motion-transition-interactive);
-`;
-
 export const navigationHeading = css`
     ${sectionCaption}
     margin-bottom: var(--space-3);

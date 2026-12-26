@@ -147,7 +147,7 @@ export class StockSidebar extends PlatformServiceNavigation {
     override render() {
         const routeKey = typeof this._routeKeySel.value === 'string' ? this._routeKeySel.value : '';
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/stock_logo.svg',
+            'stock',
             this.t('sidebar.title'),
             html`
                 <nav>

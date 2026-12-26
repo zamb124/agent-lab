@@ -160,7 +160,6 @@
         "failed": "Search failed. Select Refresh to try again.",
         "counts": "Files checked {{files}} · Matches {{hits}}",
         "partial": "Some files or lines could not be shown. Results are incomplete.",
-        "page": "Page {{page}}",
         "location": "Page {{page}} · line {{line}}",
         "loading": "Searching…",
         "empty_query": "Enter a query for semantic search",

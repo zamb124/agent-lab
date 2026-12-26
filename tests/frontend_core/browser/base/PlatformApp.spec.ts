@@ -6,7 +6,7 @@
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { setViewport } from '@web/test-runner-commands';
 import { html as litHtml } from 'lit';
-import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { fixture, html, expect, elementUpdated, waitUntil, aTimeout } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import type { PlatformAssistantStaticConfig } from '@platform/lib/base/PlatformApp.js';
@@ -90,13 +90,13 @@ describe('PlatformApp: factories', () => {
 describe('PlatformApp: render', () => {
     beforeEach(() => resetPlatformState());
 
-    it('keeps global messages in one region, reconciles dismiss and clear, and preserves focus', async () => {
+    async function toastFixture() {
         class App extends PlatformApp {
             override getBaseUrl() { return '/frontend'; }
             override getRoutes() { return []; }
             override renderRoute() { return litHtml`<div></div>`; }
         }
-        customElements.define('frontend-core-test-toast-app', App);
+        if (!customElements.get('frontend-core-test-toast-app')) customElements.define('frontend-core-test-toast-app', App);
         await ensureTokensLoaded();
         const root = await fixture<TestEl>(html`<div><input><frontend-core-test-toast-app></frontend-core-test-toast-app></div>`);
         const app = qs(root, 'frontend-core-test-toast-app');
@@ -105,7 +105,50 @@ describe('PlatformApp: render', () => {
         const bus = getPlatformBus();
         const locale = bus.getState().i18n.locale;
         bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { platform: {}, common: { close: 'Close' } } });
-        const show = (id: string) => bus.dispatch(CoreEvents.UI_TOAST_SHOW, { id, message: id, duration: 0 });
+        const show = (id: string, duration = 0, message = id) =>
+            bus.dispatch(CoreEvents.UI_TOAST_SHOW, { id, message, duration });
+        await elementUpdated(app);
+        return { bus, input, app, show };
+    }
+
+    it('keeps a replacement alive when the previous deadline passes, then resumes after focus leaves', async () => {
+        const { bus, app, show, input } = await toastFixture();
+        show('save', 150);
+        await elementUpdated(app);
+        const first = qs(shadow(app), 'glass-toast');
+        show('save', 0, 'Saved');
+        show('next', 150);
+        await elementUpdated(app);
+        expect(first.isConnected).to.equal(false);
+        const current = qs(shadow(app), 'glass-toast:last-child');
+        const close = qs(shadow(current), 'button.close');
+        close.focus();
+        await aTimeout(250);
+        expect(bus.getState().notify.toasts.map(item => item.message)).to.deep.equal(['Saved', 'next']);
+        input.focus();
+        await waitUntil(() => bus.getState().notify.toasts.length === 1);
+        expect(bus.getState().notify.toasts[0]?.message).to.equal('Saved');
+    });
+
+    it('wraps long text above a focused lower field without taking focus or covering the header', async () => {
+        const { app, show, input } = await toastFixture();
+        input.style.cssText = 'position:fixed;bottom:15%;left:45%';
+        show('long', 0, 'Документ'.repeat(12));
+        show('short');
+        await elementUpdated(app);
+        const region = qs(shadow(app), '.toast-region');
+        const first = qs(region, 'glass-toast:first-child');
+        const last = qs(region, 'glass-toast:last-child');
+        expect(document.activeElement).to.equal(input);
+        expect(first.getBoundingClientRect().top).to.be.greaterThan(48);
+        expect(last.getBoundingClientRect().bottom).to.be.lessThan(input.getBoundingClientRect().top);
+        expect(last.getBoundingClientRect().width).to.be.lessThan(first.getBoundingClientRect().width);
+        expect(region.scrollWidth).to.equal(region.clientWidth);
+        expect(qs(shadow(last), 'button.close').getBoundingClientRect().height).to.be.at.least(48);
+    });
+
+    it('keeps global messages in one region, reconciles dismiss and clear, and preserves focus', async () => {
+        const { app, show, input, bus } = await toastFixture();
         show('one');
         show('two');
         show('one');

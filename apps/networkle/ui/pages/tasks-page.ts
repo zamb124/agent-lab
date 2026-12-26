@@ -11,8 +11,9 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
-import { renderEmptyWorkItems } from '@platform/lib/components/platform-work-item-row.js';
+import { focusWorkItemRow, renderEmptyWorkItems } from '@platform/lib/components/platform-work-item-row.js';
 import '@platform/lib/components/platform-work-item-board.js';
+import type { PlatformWorkItemBoard } from '@platform/lib/components/platform-work-item-board.js';
 import '@platform/lib/components/platform-work-item-detail.js';
 import '../modals/activity-task-create-modal.js';
 import type {
@@ -155,10 +156,12 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
     }
 
     private async dismissPanel() {
-        const selected = this.renderRoot.querySelector<HTMLElement>('platform-work-item-row[selected]');
+        const id = this._selectedId;
         this._closePanel();
         await this.updateComplete;
-        selected?.focus({ preventScroll: true });
+        const board = this.renderRoot.querySelector<PlatformWorkItemBoard>('platform-work-item-board');
+        if (board) board.focusItem(id);
+        else focusWorkItemRow(this.renderRoot, id);
     }
 
     private readonly navigateRelated: ServiceNavigator = target => {

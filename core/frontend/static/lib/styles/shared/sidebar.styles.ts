@@ -175,6 +175,11 @@ export const sidebarStyles = css`
         transition: var(--motion-transition-colors);
     }
 
+    .sidebar-logo-hit > platform-icon {
+        color: var(--text-secondary);
+        flex-shrink: 0;
+    }
+
     .sidebar-logo > .collapse-btn {
         margin-left: auto;
         flex-shrink: 0;

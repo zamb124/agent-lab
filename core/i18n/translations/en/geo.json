@@ -273,6 +273,8 @@
     "kind_edge_mask": "road"
   },
   "address_editor": {
+    "label_lat": "Latitude",
+    "label_lng": "Longitude",
     "title_create": "New address",
     "title_edit": "Edit address",
     "label_display_name": "Display name",

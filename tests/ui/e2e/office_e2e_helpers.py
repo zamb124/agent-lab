@@ -279,9 +279,7 @@ async def office_e2e_refresh_documents(page: Page) -> None:
     await expect(overflow).to_be_visible(timeout=10_000)
     await _office_e2e_hide_flow_ui_drawer(page)
     await overflow.click()
-    refresh_item = toolbar.locator("button.overflow-item").filter(
-        has_text=re.compile(r"Обновить|Refresh")
-    ).first
+    refresh_item = toolbar.get_by_role("button", name=re.compile(r"Обновить|Refresh"))
     await expect(refresh_item).to_be_visible(timeout=10_000)
     await refresh_item.click()
 

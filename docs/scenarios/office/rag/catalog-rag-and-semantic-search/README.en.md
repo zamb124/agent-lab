@@ -36,10 +36,16 @@ Results are sorted by relevance — the best matching document first. Each shows
 
 ![Semantic search results](catalog-rag-and-semantic-search--05-semantic-search-results.png)
 
-## Step 6. Document opened from search result
+## Step 6. Check the text file encoding
 
-**Result demonstration.** The document opened straight from the search results — no need to go to the catalog and look for it manually. The path from query to file takes two clicks.
+Check the preview in the TXT import dialog. If the text looks garbled, change the encoding. Select OK.
+
+![Check the text file encoding](catalog-rag-and-semantic-search--06-text-import.png)
+
+## Step 7. Document opened from search result
+
+**Result demonstration.** The document opened straight from the search results — no need to go to the catalog and look for it manually.
 
 **Summary.** Compare the open document with the excerpt in the search results.
 
-![Document opened from search result](catalog-rag-and-semantic-search--06-document-opened-from-search-result.png)
+![Document opened from search result](catalog-rag-and-semantic-search--07-document-opened-from-search-result.png)

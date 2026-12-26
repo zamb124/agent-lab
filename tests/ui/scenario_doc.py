@@ -154,27 +154,43 @@ async def show_focus_overlay(page: Page, focus: Locator, step_no: int, label: st
                 width: `${Math.max(1, right - left)}px`,
                 height: `${Math.max(1, bottom - top)}px`,
                 boxSizing: 'border-box',
-                border: '4px solid #00d5ff',
+                border: '2px solid var(--accent, #505CC7)',
                 borderRadius: '12px',
-                boxShadow: '0 0 0 3px rgba(3, 12, 24, 0.9), 0 0 28px rgba(0, 213, 255, 0.75)',
+                boxShadow: '0 0 0 2px var(--bg-primary, white), 0 3px 12px rgba(0, 0, 0, 0.14)',
                 pointerEvents: 'none',
                 zIndex: '2147483647',
             });
             const marker = document.createElement('span');
             marker.textContent = String(stepNo);
+            // Keep the number outside the control, especially for scores and icon buttons.
+            const size = 28;
+            const margin = 4;
+            const clamp = (v, limit) => Math.max(margin, Math.min(v, limit - size - margin));
+            let x = right - size;
+            let y = top - size;
+            if (right + size + margin <= innerWidth) {
+                x = right;
+                y = top;
+            } else if (left >= size + margin) {
+                x = left - size;
+                y = top;
+            } else if (y < margin && bottom + size + margin <= innerHeight) {
+                y = bottom;
+            }
             Object.assign(marker.style, {
-                position: 'absolute',
-                insetInlineEnd: '4px',
-                insetBlockStart: '4px',
+                position: 'fixed',
+                left: `${clamp(x, innerWidth)}px`,
+                top: `${clamp(y, innerHeight)}px`,
                 display: 'grid',
                 placeItems: 'center',
-                width: '28px',
-                height: '28px',
-                border: '3px solid #03101c',
+                boxSizing: 'border-box',
+                width: `${size}px`,
+                height: `${size}px`,
+                border: '2px solid var(--bg-primary, white)',
                 borderRadius: '50%',
-                background: '#00d5ff',
-                color: '#03101c',
-                font: '700 15px/1 system-ui, sans-serif',
+                background: 'var(--accent, #505CC7)',
+                color: 'var(--text-on-accent, white)',
+                font: '700 14px/1 system-ui, sans-serif',
             });
             overlay.append(marker);
             document.documentElement.append(overlay);
@@ -554,12 +570,14 @@ class GuideRecorder:
         details: str | None = None,
         details_en: str | None = None,
         preserve_theme: bool = False,
+        wait_for_toasts: bool = False,
         focus: Locator | None = None,
     ) -> None:
         """Фиксирует шаг; при переданном page ждёт готовность UI и делает скриншот.
 
         preserve_theme=True не светлит DOM перед кадром — для шагов, где
-        демонстрируется сама тёмная тема.
+        демонстрируется сама тёмная тема. wait_for_toasts ждёт исчезновения
+        уведомлений, если они закрывают поля инструкции.
         """
         if full_page is None:
             full_page = self.default_full_page
@@ -578,6 +596,8 @@ class GuideRecorder:
                 screenshot_name=screenshot_name,
             )
             await await_screenshot_ready(page, preserve_theme=preserve_theme)
+            if wait_for_toasts:
+                await page.locator("glass-toast:visible").first.wait_for(state="hidden", timeout=_VISUAL_READY_MS)
             if focus is not None:
                 await show_focus_overlay(page, focus, n, label)
             try:

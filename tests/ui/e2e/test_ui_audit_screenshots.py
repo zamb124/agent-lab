@@ -94,6 +94,77 @@ ROUTES: list[tuple[str, str, str]] = [
     )],
 ]
 
+_WORKSPACE_PATHS = {
+    "team",
+    "api_keys",
+    "networkle_entities",
+    "networkle_tasks",
+    "networkle_namespace_imports",
+    "flows_skills",
+    "rag_search",
+    "sync",
+    "documents",
+    "worktracker_my",
+    "worktracker_queues",
+    "wiki",
+    "stock_products",
+    "stock_transfers",
+    "shop",
+    "geo_addresses",
+    "geo_sources",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(100)
+@pytest.mark.parametrize(
+    "route",
+    [r for r in ROUTES if route_slug(r[1]) in _WORKSPACE_PATHS],
+    ids=lambda r: route_slug(r[1]),
+)
+@pytest.mark.usefixtures("flows_ui")
+async def test_workspace_header(ui_page_system: Page, route: tuple[str, str, str]) -> None:
+    """One mounted workspace across desktop, tablet and narrow enlarged-text layouts."""
+    svc, url, shell = route
+    page = ui_page_system
+    name = route_slug(url)
+    dest = OUT / "workspaces"
+    dest.mkdir(parents=True, exist_ok=True)
+    await page.set_viewport_size(VIEWPORTS["desktop"])
+    await capture_page(page, svc, url, shell, "desktop")
+    for mode in ("desktop", "tablet", "mobile", "large"):
+        if mode == "large":
+            await page.set_viewport_size({"width": 320, "height": 700})
+            await page.evaluate("""() => {
+                const root = document.documentElement;
+                root.style.fontSize = '125%';
+                root.removeAttribute('data-platform-theme-lock');
+                root.setAttribute('data-theme', 'dark');
+            }""")
+        else:
+            await page.set_viewport_size(VIEWPORTS[mode])
+        await capture_screen(page, dest / f"{name}_{mode}.png")
+        if mode in {"large", "mobile"}:
+            debug = await page.locator("page-header:visible").first.evaluate("""el => {
+                let info = []
+                for(let e=el; e; e=e.parentElement || e.getRootNode()?.host){
+                  const b=e.getBoundingClientRect();
+                  info.push([e.localName+'.'+e.className,Math.round(b.x),Math.round(b.width),e.clientWidth,e.scrollWidth])
+                }
+                return info
+            }""", timeout=2500)
+            (dest/f'{name}_{mode}.json').write_text(str(debug))
+        headers = page.locator("page-header:visible")
+        for header in await headers.all():
+            more = header.locator(".more:visible").first
+            if mode in {"large", "mobile"} and await more.count():
+                await more.click(timeout=5_000)
+                await capture_screen(page, dest / f"{name}_{mode}_actions.png")
+                await page.keyboard.press("Escape")
+                await expect(more).to_have_attribute("aria-expanded", "false", timeout=3_000)
+
+
 PUBLIC_ROUTES: list[tuple[str, str, str]] = [
     ("frontend", f"{APEX}/", "frontend-app"),
     ("frontend", f"{APEX}/login", "frontend-app"),

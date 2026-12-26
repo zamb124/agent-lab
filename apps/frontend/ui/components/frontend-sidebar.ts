@@ -65,10 +65,10 @@ export class FrontendSidebar extends PlatformServiceNavigation {
         const auth = this._authSel.value;
         const isSystem = auth.activeCompanyId === 'system';
         const brand = getPlatformBrandBootstrap();
-        const logoText = (brand === undefined || brand === null || typeof brand.platformName !== 'string' ? '' : brand.platformName).toUpperCase();
+        const logoText = brand?.platformName ?? '';
 
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/frontend_logo.svg',
+            'frontend',
             logoText,
             html`
                 ${this.renderRouteMenu(isSystem ? [...COMMON_ROUTES, ...SYSTEM_ROUTES] : COMMON_ROUTES, currentView)}

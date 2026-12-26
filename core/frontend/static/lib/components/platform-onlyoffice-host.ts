@@ -618,6 +618,8 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
             this._startOoLayout(host, placeholder, target);
             this._syncOoLayout();
             const claims = parseJwtPayloadClaims(token);
+            const fileType = documentRecord(claims.document)?.fileType;
+            const needsImportDialog = fileType === 'txt' || fileType === 'csv';
             const onFatal = (code: string, detail: unknown) => {
                 this._clearBootWatch();
                 this._destroyEditor();
@@ -630,6 +632,13 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                 token,
                 type: typeof claims.type === 'string' ? claims.type : 'desktop',
                 events: {
+                    onAppReady: () => {
+                        // TXT and CSV can require user input before onDocumentReady.
+                        // Expose the editor's import dialog without announcing a loaded file.
+                        if (!needsImportDialog || this.config !== config) return;
+                        this._clearBootWatch();
+                        this._initializing = false;
+                    },
                     onDocumentReady: () => {
                         this._clearBootWatch();
                         this._initializing = false;

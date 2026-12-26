@@ -2,6 +2,7 @@
  * Шапка лендинга — шапка лендинга с навигацией
  */
 import { html, css } from 'lit';
+import { productLogoSrc } from '@platform/lib/utils/platform-services-catalog.js';
 import { prefersReducedMotion } from '@platform/lib/utils/motion.js';
 import '@platform/lib/components/platform-icon.js';
 import { classMap } from 'lit/directives/class-map.js';
@@ -14,6 +15,10 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import { solutionLinks } from '../../_helpers/solution-links.js';
 import { FRONTEND_ROUTES } from '../../app/frontend-routes.js';
 
+const PRODUCTS = FRONTEND_ROUTES.filter(({ path }) => path.startsWith('products/')).map(({ path }) => {
+    const product = path.slice('products/'.length);
+    return { path, product, label: product.replaceAll('-', '_') };
+});
 const ROUTE_BY_HREF = new Map(FRONTEND_ROUTES.map(({ path, key }) => [`/${path}`, key]));
 
 export class LandingHeader extends PlatformElement {
@@ -141,11 +146,10 @@ export class LandingHeader extends PlatformElement {
                 margin-top: 16px;
                 width: min(860px, 75vw);
                 max-width: calc(100vw - 48px);
-                background: var(--glass-solid-strong);
-                backdrop-filter: blur(var(--glass-blur-subtle));
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg);
-                padding: 14px;
+                background: var(--bg-surface);
+                border: 1px solid var(--border-subtle);
+                border-radius: var(--radius-xl);
+                padding: var(--space-3);
                 display: grid;
                 visibility: hidden;
                 pointer-events: none;
@@ -190,61 +194,18 @@ export class LandingHeader extends PlatformElement {
                 transition: var(--motion-transition-interactive);
             }
 
-            .product-nav-card::before {
-                content: '';
-                position: absolute;
-                inset: 0;
-                border-radius: inherit;
-                background: radial-gradient(
-                    120px circle at 50% 0%,
-                    color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent),
-                    transparent 70%
-                );
-                opacity: 0;
-                transition: opacity var(--motion-duration-enter) var(--motion-ease-standard);
-                pointer-events: none;
-            }
-
             .product-nav-card:hover,
             .product-nav-card:focus-visible {
-                border-color: color-mix(in srgb, var(--marketing-cosmic-cyan) 42%, transparent);
+                border-color: var(--glass-border-strong);
                 color: var(--marketing-cosmic-text);
-                transform: translateY(-3px);
-                box-shadow:
-                    var(--glass-shadow-medium),
-                    0 0 24px color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent);
-            }
-
-            .product-nav-card:hover::before,
-            .product-nav-card:focus-visible::before {
-                opacity: 1;
+                background: var(--accent-subtle);
             }
 
             .product-nav-card-icon {
-                width: 34px;
-                height: 34px;
+                width: 36px;
+                height: 36px;
                 flex-shrink: 0;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: 10px;
-                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 10%, transparent);
-                border: 1px solid color-mix(in srgb, var(--marketing-cosmic-cyan) 18%, transparent);
-                transition: var(--motion-transition-interactive);
-            }
-
-            .product-nav-card-icon img {
-                width: 22px;
-                height: 22px;
                 object-fit: contain;
-            }
-
-            .product-nav-card:hover .product-nav-card-icon,
-            .product-nav-card:focus-visible .product-nav-card-icon {
-                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 20%, transparent);
-                border-color: color-mix(in srgb, var(--marketing-cosmic-cyan) 45%, transparent);
-                box-shadow: 0 0 16px color-mix(in srgb, var(--marketing-cosmic-cyan) 35%, transparent);
-                transform: scale(1.06);
             }
 
             .product-nav-card-content {
@@ -547,12 +508,6 @@ export class LandingHeader extends PlatformElement {
             .mobile-product-card .product-nav-card-icon {
                 width: 2rem;
                 height: 2rem;
-                border-radius: var(--radius-sm);
-            }
-
-            .mobile-product-card .product-nav-card-icon img {
-                width: 1.25rem;
-                height: 1.25rem;
             }
 
             .mobile-product-card .product-nav-card-content {
@@ -634,7 +589,6 @@ export class LandingHeader extends PlatformElement {
                 .mobile-menu, .nav-dropdown-menu, .nav-dropdown-trigger svg,
                 .product-nav-card,
                 .product-nav-card::before,
-                .product-nav-card-icon,
                 .mobile-primary-link,
                 .mobile-primary-link platform-icon,
                 .mobile-secondary-link {
@@ -997,63 +951,17 @@ export class LandingHeader extends PlatformElement {
 
     private _renderProductNavCards(mobile: boolean) {
         const prefix = this._localeSel.value === 'en' ? '/en' : '';
-        return [
-            this._renderProductNavCard(
-                `${prefix}/products/linnex-agent`, '/static/core/assets/service_logos/linnex_agent_logo.svg',
-                this.t('header.product_linnex_agent_title'), this.t('header.product_linnex_agent_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/agents`, '/static/core/assets/service_logos/agents_logo.svg',
-                this.t('header.product_agents_title'), this.t('header.product_agents_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/ai-router`, '/static/core/assets/service_logos/ai_router_logo.svg',
-                this.t('header.product_ai_router_title'), this.t('header.product_ai_router_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/memory`, '/static/core/assets/service_logos/memory_logo.svg',
-                this.t('header.product_memory_title'), this.t('header.product_memory_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/worktracker`, '/static/core/assets/service_logos/worktracker_logo.svg',
-                this.t('header.product_worktracker_title'), this.t('header.product_worktracker_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/stock`, '/static/core/assets/service_logos/stock_logo.svg',
-                this.t('header.product_stock_title'), this.t('header.product_stock_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/networkle`, '/static/core/assets/service_logos/networkle_logo.svg',
-                this.t('header.product_networkle_title'), this.t('header.product_networkle_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/sync`, '/static/core/assets/service_logos/sync_logo.svg',
-                this.t('header.product_sync_title'), this.t('header.product_sync_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/documents`, '/static/core/assets/service_logos/documents_logo.svg',
-                this.t('header.product_documents_title'), this.t('header.product_documents_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/wiki`, '/static/core/assets/service_logos/wiki_logo.svg',
-                this.t('header.product_wiki_title'), this.t('header.product_wiki_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/shop`, '/static/core/assets/service_logos/shop_logo.svg',
-                this.t('header.product_shop_title'), this.t('header.product_shop_desc'), mobile,
-            ),
-            this._renderProductNavCard(
-                `${prefix}/products/geo`, '/static/core/assets/service_logos/geo_logo.svg',
-                this.t('header.product_geo_title'), this.t('header.product_geo_desc'), mobile,
-            ),
-        ];
+        return PRODUCTS.map(({ path, product, label }) => this._renderProductNavCard(
+            `${prefix}/${path}`, productLogoSrc(product),
+            this.t(`header.product_${label}_title`), this.t(`header.product_${label}_desc`), mobile,
+        ));
     }
 
     private _renderIndustryLinks(mobile: boolean) {
         return html`
             <div class="industry-heading">${this.t('industries', null, 'frontend_products')}</div>
             ${solutionLinks(this, this._localeSel.value).map(({ href, title, description, owner }) =>
-                this._renderProductNavCard(href, `/static/core/assets/service_logos/${owner}_logo.svg`, title, description, mobile),
+                this._renderProductNavCard(href, productLogoSrc(owner), title, description, mobile),
             )}
         `;
     }
@@ -1065,9 +973,7 @@ export class LandingHeader extends PlatformElement {
                 class=${classMap({ 'product-nav-card': true, 'mobile-product-card': mobile })}
                 @click=${this._handleNavClick}
             >
-                <div class="product-nav-card-icon">
-                    <img src=${iconSrc} alt="" aria-hidden="true" />
-                </div>
+                <img class="product-nav-card-icon" src=${iconSrc} alt="" />
                 <div class="product-nav-card-content">
                     <span class="product-nav-card-title">${title}</span>
                     <span class="product-nav-card-desc">${desc}</span>

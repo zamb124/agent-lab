@@ -1,6 +1,7 @@
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { getDefaultI18nNamespace, setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { sendKeys, sendMouse, setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/platform-modal-stack.js';
@@ -16,6 +17,27 @@ describe('platform service-shell', function () {
         resetPlatformState();
         bootstrapTestBus();
         await ensureTokensLoaded();
+    });
+
+    it('marks just the active service and keeps desktop installation after the mobile grid', async () => {
+        const previous = getDefaultI18nNamespace();
+        try {
+            setDefaultI18nNamespace('stock_tsd');
+            const el = await fixture<TestEl>(html`<platform-services-launcher layout="menu" style="width:280px">
+            </platform-services-launcher>`);
+            const root = shadow(el);
+            const current = qsa(root, '[aria-current="true"]');
+            expect(current).to.have.length(1);
+            expect(current[0]?.getAttribute('data-service-id')).to.equal('stock');
+            const desktop = qs(root, '[data-service-id="linnex-agent"]');
+            expect(desktop.nextElementSibling).to.equal(null);
+            expect(desktop.offsetWidth).to.equal(qs(root, '.grid').offsetWidth);
+            el.layout = 'catalog';
+            await elementUpdated(el);
+            expect(qsa(root, '[aria-current]')).to.be.empty;
+        } finally {
+            setDefaultI18nNamespace(previous);
+        }
     });
 
     it('preserves real links, disabled semantics, stable press geometry and a single keyboard activation', async () => {
@@ -69,6 +91,29 @@ describe('platform service-shell', function () {
         expect(qs(root, 'a[data-service-id="flows"]')).to.equal(link);
         expect(qs(root, '.grid').scrollWidth).to.be.at.most(321);
         expect(qsa(root, '[data-service-id]')).to.have.length(3);
+    });
+
+    it('reports observed availability without changing the action name or guessing a status', async () => {
+        const el = await fixture<TestEl>(html`<platform-services-launcher layout="catalog"
+            .includeServiceIds=${['flows', 'wiki', 'documents']}
+            .healthByServiceId=${{ flows: 'healthy', wiki: 'unhealthy' }}
+        ></platform-services-launcher>`);
+        const root = shadow(el);
+        const flows = qs(root, '[data-service-id="flows"]');
+        const wiki = qs(root, '[data-service-id="wiki"]');
+        const docs = qs(root, '[data-service-id="documents"]');
+        expect(qs(flows, 'img').getAttribute('src')).to.equal('/static/core/assets/service_logos/agents_logo.svg');
+        expect(flows.getAttribute('aria-description')).to.be.a('string').and.not.empty;
+        expect(wiki.getAttribute('aria-description')).to.not.equal(flows.getAttribute('aria-description'));
+        expect(qs(wiki, '.health-dot.down').title).to.equal(wiki.getAttribute('aria-description'));
+        expect(docs.hasAttribute('aria-description')).to.equal(false);
+        expect(docs.querySelector('.health-dot')).to.equal(null);
+        const name = wiki.getAttribute('aria-label');
+        el.healthByServiceId = { wiki: 'healthy' };
+        await elementUpdated(el);
+        expect(wiki.getAttribute('aria-label')).to.equal(name);
+        expect(wiki.querySelector('.health-dot.down')).to.equal(null);
+        expect(wiki.hasAttribute('aria-description')).to.equal(true);
     });
 
     it('switches company inside the real catalog and restores the sidebar trigger', async () => {
@@ -153,9 +198,24 @@ describe('platform service-shell', function () {
         let backs = 0;
         el._onBackClick = () => { backs++; };
         const touch = (type: string, clientX: number, clientY = 20) => {
-            const finger = new Touch({ identifier: 1, target: el, clientX, clientY });
-            el.dispatchEvent(new TouchEvent(type, { bubbles: true, changedTouches: [finger],
-                touches: type === 'touchstart' || type === 'touchmove' ? [finger] : [] }));
+            const point = { identifier: 1, target: el, clientX, clientY };
+            const active = type === 'touchstart' || type === 'touchmove';
+            let event: Event;
+            try {
+                const finger = new Touch(point);
+                event = new TouchEvent(type, { bubbles: true, changedTouches: [finger], touches: active ? [finger] : [] });
+            } catch (error) {
+                // WebKit exposes Touch but forbids its construction. Still exercise the document listeners.
+                if (!(error instanceof TypeError)) throw error;
+                const list = (present: boolean) => ({
+                    length: present ? 1 : 0,
+                    item: (i: number) => present && i === 0 ? point : null,
+                });
+                event = Object.assign(new Event(type, { bubbles: true }), {
+                    changedTouches: list(true), touches: list(active),
+                });
+            }
+            el.dispatchEvent(event);
         };
         touch('touchstart', 8);
         touch('touchmove', 110);

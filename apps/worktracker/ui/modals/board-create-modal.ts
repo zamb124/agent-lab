@@ -2,7 +2,7 @@
  * BoardCreateModal — создание канбан-доски.
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -19,17 +19,9 @@ export class WorktrackerBoardCreateModal extends PlatformFormModal {
     private _boards: ResourceController;
     private _form: FormController;
 
-    static override styles = [
-        PlatformFormModal.styles,
-        css`
-            .form-grid { display: grid; gap: var(--space-4); }
-        `,
-    ];
-
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this._boards = this.useResource(BOARDS_NAME);
         this._form = this.useForm(FORM_NAME);
     }
@@ -53,7 +45,7 @@ export class WorktrackerBoardCreateModal extends PlatformFormModal {
         this.isDirty = typeof draft.name === 'string' && draft.name.trim().length > 0;
     }
 
-    override async _performSave(): Promise<void> {
+    override async handleSubmit(): Promise<void> {
         this._form.submit();
     }
 
@@ -61,21 +53,19 @@ export class WorktrackerBoardCreateModal extends PlatformFormModal {
         return this.t('board_create_modal.header');
     }
 
-    override renderSaveHeaderButton() {
-        const draft = this._form.draft;
-        const hasName = typeof draft.name === 'string' && draft.name.trim().length > 0;
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._performSave(),
-            disabled: this._form.submitting || !hasName,
-            title: this.t('board_create_modal.submit'),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t(this._form.submitting ? 'board_create_modal.saving' : 'board_create_modal.submit'),
+            disabled: !this.hasDraftText(this._form.draft.name),
+            busy: this._form.submitting,
+        };
     }
 
     override renderBody() {
         const draft = this._form.draft;
         const nameErrorKey = this._form.errors.name;
         return html`
-            <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); void this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 <platform-field
                     type="string"
                     mode="edit"
@@ -90,23 +80,6 @@ export class WorktrackerBoardCreateModal extends PlatformFormModal {
                     }}
                 ></platform-field>
             </form>
-        `;
-    }
-
-    override renderFooter() {
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('board_create_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                        ?disabled=${this._form.submitting}
-                        @click=${() => this._performSave()}>
-                    ${this._form.submitting
-                        ? this.t('board_create_modal.saving')
-                        : this.t('board_create_modal.submit')}
-                </button>
-            </div>
         `;
     }
 }

@@ -14,7 +14,6 @@ import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
-import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/platform-user-chip.js';
@@ -101,7 +100,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
     declare _placeholderVariantNonce: number;
 
     static override styles: CSSResultGroup = [
-        ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
+        PlatformFormModal.styles,
         css`
             .members-list {
                 max-height: 200px;
@@ -624,9 +623,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 ` : ''}
                 ${this._inviteEnabled && this._inviteUrl !== '' ? html`
                     <div class="toggle-row">
-                        <div class="toggle-label invite-url-row">
-                            <span class="form-hint invite-url-text">${this._inviteUrl}</span>
-                        </div>
+                        <span class="toggle-label form-hint invite-url-text">${this._inviteUrl}</span>
                         <button
                             type="button"
                             class="add-members-icon-btn"
@@ -695,23 +692,11 @@ export class SyncChannelEditModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        const saveBusy =
-            this.loading
-            || this._inviteUpdateOp.busy
-            || this._channelUpdate.busy
-            || this._notificationsOp.busy
-            || this._fileUpload.busy;
-        return html`
-            <div class="form-actions">
-                <platform-button variant="secondary" ?disabled=${saveBusy} @click=${() => this.close()}>
-                    ${this.t('channel_modal.action_cancel')}
-                </platform-button>
-                <platform-button variant="primary" ?disabled=${saveBusy} @click=${this._onSubmit}>
-                    ${this.t('channel_settings.save')}
-                </platform-button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('channel_settings.save'),
+            busy: this._inviteUpdateOp.busy || this._channelUpdate.busy || this._notificationsOp.busy || this._fileUpload.busy,
+        };
     }
 
     _onAddMembers() {
@@ -720,10 +705,6 @@ export class SyncChannelEditModal extends PlatformFormModal {
     }
 
     override async handleSubmit() {
-        await this._onSubmit();
-    }
-
-    override async _onSubmit() {
         if (!this.channelId) return;
         const item = this._currentChannel();
         if (!item) {
@@ -741,31 +722,24 @@ export class SyncChannelEditModal extends PlatformFormModal {
         };
         if (item.type !== 'direct') {
             body.name = trimmed;
-        }
-        if (item.type !== 'direct') {
             if (this._avatarIntent === 'removed') {
                 body.avatar_url = null;
             } else if (this._avatarIntent === 'replaced') {
                 body.avatar_url = this._avatarDraftUrl;
             }
         }
-        this.loading = true;
-        try {
-            if (this._inviteDomainsDirty && !await this._saveInviteSettings(false)) return;
-            const ch = await this._channelUpdate.run({
-                channel_id: this.channelId,
-                body,
-            });
-            if (ch === null) return;
-            const n = await this._notificationsOp.run({
-                channel_id: this.channelId,
-                notifications_muted: this._muted,
-            });
-            if (n === null) return;
-            this.closeAfterSave();
-        } finally {
-            this.loading = false;
-        }
+        if (this._inviteDomainsDirty && !await this._saveInviteSettings(false)) return;
+        const ch = await this._channelUpdate.run({
+            channel_id: this.channelId,
+            body,
+        });
+        if (ch === null) return;
+        const n = await this._notificationsOp.run({
+            channel_id: this.channelId,
+            notifications_muted: this._muted,
+        });
+        if (n === null) return;
+        this.closeAfterSave();
     }
 }
 

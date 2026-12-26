@@ -2,7 +2,6 @@
  * Базовый класс для модальных окон с формой
  * Использует shared form стили (DRY)
  */
-import { MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
@@ -21,11 +20,21 @@ export class PlatformFormModal extends PlatformModal {
         PlatformModal.styles,
         formStyles,
         css`
+            :where(.form-grid) {
+                display: grid;
+                min-width: 0;
+                grid-template-columns: minmax(0, 1fr);
+                gap: var(--space-4);
+            }
+            .form-grid[compact] { gap: var(--space-3); }
+            .form-grid[paired] {
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+            }
             .form-footer {
                 flex-wrap: wrap;
                 align-items: center;
                 display: flex;
-                gap: var(--space-3);
+                gap: var(--space-2);
                 justify-content: flex-end;
                 width: 100%;
             }
@@ -35,7 +44,10 @@ export class PlatformFormModal extends PlatformModal {
                 color: var(--error);
             }
             @media (max-width: 480px) {
-                .form-footer { gap: var(--space-2); }
+                .form-footer > platform-button {
+                    display: grid;
+                    flex: 1 1 auto;
+                }
                 .modal-content:has(+ .modal-actions > .form-footer) {
                     padding-block-end: var(--space-3);
                     scroll-padding-block-end: var(--space-3);
@@ -67,19 +79,14 @@ export class PlatformFormModal extends PlatformModal {
 
     _unsavedCloseDialogActive: boolean;
 
-    private readonly _compact = window.matchMedia(MOBILE_SHELL_MQ);
-
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this.useDomEvent(this._compact, 'change', () => this.requestUpdate());
-    }
-
-    /** Named actions stay in the footer at every width, including after a resize. */
-    protected footerSubmit?(): { label: string; disabled?: boolean; busy?: boolean; busyCancel?: BusyCancel };
-
-    protected override get saveInFooter(): boolean {
-        return this.footerSubmit !== undefined || this._compact.matches;
-    }
+    /** One action in a stable position. A step without a submit action returns null. */
+    protected footerSubmit?(): {
+        label: string;
+        disabled?: boolean;
+        busy?: boolean;
+        busyCancel?: BusyCancel;
+        danger?: boolean;
+    } | null;
 
     constructor() {
         super();
@@ -124,6 +131,10 @@ export class PlatformFormModal extends PlatformModal {
         super.close();
     }
 
+    protected hasDraftText(value: unknown): boolean {
+        return typeof value === 'string' && value.trim().length > 0;
+    }
+
     getFormData(): Record<string, FormDataEntryValue> {
         const form = this.shadowRoot?.querySelector('form');
         if (!form) return {};
@@ -145,12 +156,10 @@ export class PlatformFormModal extends PlatformModal {
     /** Forms with a single submit action opt in. Wizards provide their own step actions. */
     handleSubmit?(data: Record<string, FormDataEntryValue>): Promise<void>;
 
-    _saveHeaderTitle(): string {
-        return this.t('modal.save');
-    }
-
     async _performSave(): Promise<void> {
         if (this.loading) return;
+        const action = this.footerSubmit?.();
+        if (action === null || action?.disabled || action?.busy) return;
         if (!this.handleSubmit) throw new Error('PlatformFormModal: submit handler required');
         const errors = this.validateForm();
         if (Object.keys(errors).length > 0) {
@@ -170,17 +179,6 @@ export class PlatformFormModal extends PlatformModal {
     async _onSubmit(e: SubmitEvent): Promise<void> {
         e.preventDefault();
         await this._performSave();
-    }
-
-    override renderSaveHeaderButton(): TemplateResult {
-        if (!this.handleSubmit) return html``;
-        return this._renderHeaderSaveIcon({
-            onClick: () => void this._performSave(),
-            disabled: this.loading,
-            title: this.loading
-                ? this.t('modal.saving')
-                : this._saveHeaderTitle(),
-        });
     }
 
     resetForm(): void {
@@ -207,6 +205,7 @@ export class PlatformFormModal extends PlatformModal {
         busyCancel?: BusyCancel;
         busy: boolean;
         disabled?: boolean;
+        danger?: boolean;
         error?: string;
         extra?: TemplateResult;
         submit: () => void | Promise<void>;
@@ -220,7 +219,7 @@ export class PlatformFormModal extends PlatformModal {
                     @click=${stop ? stop.run : this.close}>
                     ${stop ? stop.label : options.cancelLabel}
                 </platform-button>
-                <platform-button variant="primary" ?disabled=${options.busy || options.disabled}
+                <platform-button data-form-submit variant="primary" ?danger=${options.danger} ?disabled=${options.busy || options.disabled}
                     ?loading=${options.busy} @click=${options.submit}>
                     ${options.label}
                 </platform-button>
@@ -229,22 +228,20 @@ export class PlatformFormModal extends PlatformModal {
     }
 
     override renderFooter(): TemplateResult {
-        if (this.footerSubmit) {
-            const action = this.footerSubmit();
-            return this.renderSubmitFooter({
-                ...action,
-                cancelLabel: this.t('form_modal.cancel'),
-                busy: this.loading || action.busy === true,
-                submit: () => this._performSave(),
-            });
+        const action = this.footerSubmit ? this.footerSubmit() : this.handleSubmit
+            ? { label: this.t(this.loading ? 'modal.saving' : 'modal.save') }
+            : null;
+        const cancelLabel = this.t('form_modal.cancel');
+        if (action === null) {
+            return html`<div class="form-footer">
+                <platform-button variant="ghost" @click=${this.close}>${cancelLabel}</platform-button>
+            </div>`;
         }
-        return html`
-            <div class="form-footer">
-                <platform-button variant="secondary" @click=${this.close}>
-                    ${this.t('form_modal.cancel')}
-                </platform-button>
-                ${this.saveInFooter ? this.renderSaveHeaderButton() : nothing}
-            </div>
-        `;
+        return this.renderSubmitFooter({
+            ...action,
+            cancelLabel,
+            busy: this.loading || action.busy === true,
+            submit: () => this._performSave(),
+        });
     }
 }

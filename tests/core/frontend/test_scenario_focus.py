@@ -66,6 +66,24 @@ async def test_focus_marks_shadow_dom_target_inside_mobile_viewport(page: Page) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("position", ["right: 0", "left: 0", "left: 0; width: 100vw"])
+async def test_step_number_does_not_cover_short_labels(page: Page, position: str) -> None:
+    await page.set_content(f'<span style="position:fixed;top:8px;{position}">Оценка 0,875</span>')
+    label = page.get_by_text("Оценка 0,875")
+    await show_focus_overlay(page, label, 12)
+    text = await label.bounding_box()
+    badge = await page.locator("#platform-scenario-focus-overlay span").bounding_box()
+    assert text and badge
+    assert 0 <= badge["x"] <= 390 - badge["width"]
+    assert 0 <= badge["y"] <= 844 - badge["height"]
+    assert (
+        badge["x"] + badge["width"] <= text["x"]
+        or badge["x"] >= text["x"] + text["width"]
+        or badge["y"] >= text["y"] + text["height"]
+    )
+
+
+@pytest.mark.asyncio
 async def test_focus_rejects_full_page_capture(page: Page, tmp_path: Path) -> None:
     await page.set_content("<button>Продолжить</button>")
     recorder = ScenarioRecorder(

@@ -21,7 +21,7 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.harness import AppUI, ui_set_platform_field, ui_wait_ws_open
+from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field, ui_wait_ws_open
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _GEO_UI = AppUI(SERVICE_UI_REGISTRY["geo"])
@@ -133,7 +133,7 @@ async def test_sources_hub_and_region_crud(
     await ui_set_platform_field(fields.nth(5), "56.0")
     await ui_set_platform_field(fields.nth(6), "37.0")
     await ui_set_platform_field(fields.nth(7), "38.0")
-    await modal.locator(".btn-primary").click()
+    await ui_form_submit(modal).click()
     await expect(modal).to_be_hidden(timeout=15_000)
     row = page.locator("geo-sources-page tbody tr", has_text="e2e-region")
     await expect(row.first).to_be_visible(timeout=10_000)
@@ -157,7 +157,7 @@ async def test_sources_hub_and_region_crud(
     await row.first.locator(".icon-btn").first.click()
     await expect(modal).to_be_visible(timeout=10_000)
     await ui_set_platform_field(modal.locator("platform-field").nth(1), "E2E регион 2")
-    await modal.locator(".btn-primary").click()
+    await ui_form_submit(modal).click()
     await expect(modal).to_be_hidden(timeout=15_000)
     await expect(
         page.locator("geo-sources-page tbody tr", has_text="E2E регион 2")
@@ -199,6 +199,7 @@ async def test_sources_hub_and_region_crud(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
+@pytest.mark.usefixtures("geo_directory_ready")
 async def test_map_feature_admin_close_road(ui_page_system: Page) -> None:
     """Карточка дороги на map-lab → «Закрыть дорогу» → модалка → override."""
     page = ui_page_system
@@ -207,7 +208,7 @@ async def test_map_feature_admin_close_road(ui_page_system: Page) -> None:
     )
     await _open_map_lab(page)
     main_map = page.locator("platform-map.main-map")
-    await expect(main_map).to_be_visible(timeout=20_000)
+    await expect(main_map.locator(".pm-wrap.ready canvas").first).to_be_visible(timeout=20_000)
     # К дороге micro.osm: ждём фичи слоя roads и кликаем по ней.
     map_centered = cast(
         bool,
@@ -261,7 +262,7 @@ async def test_map_feature_admin_close_road(ui_page_system: Page) -> None:
     await expect(modal).to_be_visible(timeout=10_000)
     chips = modal.locator(".mode-chip")
     await expect(chips).to_have_count(4)
-    await modal.locator(".btn-danger").click()
+    await ui_form_submit(modal).click()
     await expect(modal).to_be_hidden(timeout=15_000)
 
     # Override применён: в аудите страницы «Адреса» появилась запись edge.

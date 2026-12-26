@@ -7,6 +7,7 @@ import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import { publicSiteBundleOp } from '../../../../apps/frontend/ui/events/resources/public-site.resource.js';
 import { cookieConsentSlice } from '../../../../apps/frontend/ui/events/resources/cookie-consent.resource.js';
 import { landingAgentsLoadOp, landingDemoSessionOp } from '../../../../apps/frontend/ui/events/resources/landing-demo.resource.js';
+import { FRONTEND_ROUTES } from '../../../../apps/frontend/ui/app/frontend-routes.js';
 import { demoCards } from '../../../../apps/frontend/ui/components/landing/landing-demo.js';
 import { leadSubmitOp } from '../../../../apps/frontend/ui/events/resources/leads.resource.js';
 import { FrontendLeadFormModal } from '../../../../apps/frontend/ui/modals/lead-form-modal.js';
@@ -62,6 +63,18 @@ describe('Отраслевые решения', function () {
                 await waitUntil(() => burger.getAttribute('aria-expanded') === 'true');
                 await document.fonts.ready;
                 const menu = qs(root, '.mobile-menu');
+                const paths = FRONTEND_ROUTES.map(route => route.path).filter(path => path.startsWith('products/'));
+                for (const section of [menu, qs(root, '#landing-products-menu')]) {
+                    const cards = section.querySelectorAll<HTMLAnchorElement>('.product-nav-card[href*="/products/"]');
+                    expect(cards.length).to.equal(paths.length);
+                    for (const [i, card] of Array.from(cards).entries()) {
+                        expect(card.pathname).to.equal((locale === 'en' ? '/en/' : '/') + paths[i]);
+                        const label = qs(card, '.product-nav-card-title').textContent?.trim();
+                        expect(label).to.be.a('string').and.not.empty;
+                        expect(label).not.to.contain('header.product_');
+                        expect(qs(card, 'img').getAttribute('src')).to.match(/_logo\.svg$/);
+                    }
+                }
                 expect(menu.scrollWidth).to.equal(menu.clientWidth);
                 expect(qs(root, '.login-btn').offsetHeight).to.equal(burger.offsetHeight);
                 for (const link of menu.querySelectorAll('a')) {

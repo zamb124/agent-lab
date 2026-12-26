@@ -109,6 +109,8 @@
         "title": "Plan"
     },
     "service_launcher": {
+        "online": "Service online",
+        "offline": "Service unavailable",
         "about": "About {{name}}"
     },
     "apps": {
@@ -729,6 +731,11 @@
         "failed": "Could not load workspaces",
         "retry": "Retry"
     },
+    "search_passage": {
+        "open": "Open file “{name}”",
+        "page": "Page {page}",
+        "score": "Score {value}"
+    },
     "rag_documents": {
         "previous": "Previous page of documents",
         "next": "Next page of documents",
@@ -1014,6 +1021,7 @@
         "templates_empty": "No templates available"
     },
     "notifications": {
+        "unread": "Notifications, {count} unread",
         "dismiss_all": "Clear all",
         "empty": "No notifications yet",
         "open": "Open",
@@ -1117,12 +1125,7 @@
         "heading": "Menu",
         "logout": "Sign out",
         "no_company": "No workspace selected",
-        "notifications_title": "Notifications",
         "preferences_title": "Preferences",
-        "quick_calendar": "Calendar",
-        "quick_documentation": "Documentation",
-        "quick_mail": "Mail",
-        "quick_profile": "Profile",
         "quick_title": "Quick access",
         "services_title": "Services",
         "settings_api_keys": "API keys",

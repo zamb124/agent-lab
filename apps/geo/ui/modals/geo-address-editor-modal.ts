@@ -239,11 +239,11 @@ export class GeoAddressEditorModal extends PlatformFormModal {
                         <div class="form-group">
                             ${this._field('reason', this._reason, (v) => (this._reason = v))}
                         </div>
-                        <div class="form-row">
+                        <div class="form-grid" compact paired>
                             <platform-field
                                 type="number"
                                 mode="edit"
-                                label="lat"
+                                .label=${this.t('address_editor.label_lat')}
                                 .value=${this._lat === null ? '' : String(this._lat)}
                                 .error=${this.fieldError('lat')}
                                 @change=${(e: CustomEvent) => this._setCoord('lat', String(e.detail?.value ?? ''))}
@@ -251,7 +251,7 @@ export class GeoAddressEditorModal extends PlatformFormModal {
                             <platform-field
                                 type="number"
                                 mode="edit"
-                                label="lng"
+                                .label=${this.t('address_editor.label_lng')}
                                 .value=${this._lng === null ? '' : String(this._lng)}
                                 @change=${(e: CustomEvent) => this._setCoord('lng', String(e.detail?.value ?? ''))}
                             ></platform-field>
@@ -270,29 +270,15 @@ export class GeoAddressEditorModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter(): TemplateResult {
+    protected override footerSubmit() {
         const canSubmit =
             this._displayName.trim().length > 0 &&
             this._lat !== null &&
-            this._lng !== null &&
-            !this.loading;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('address_editor.cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    ?disabled=${!canSubmit}
-                    @click=${() => this._performSave()}
-                >
-                    ${this.loading
-                        ? this.t('address_editor.saving')
-                        : this.t('address_editor.submit')}
-                </button>
-            </div>
-        `;
+            this._lng !== null;
+        return {
+            label: this.t(this.loading ? 'address_editor.saving' : 'address_editor.submit'),
+            disabled: !canSubmit,
+        };
     }
 
     static override styles = [
@@ -302,11 +288,6 @@ export class GeoAddressEditorModal extends PlatformFormModal {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
                 gap: var(--space-4);
-            }
-            .form-row {
-                display: grid;
-                grid-template-columns: 1fr 1fr;
-                gap: var(--space-3);
             }
             .map-col {
                 min-height: 320px;

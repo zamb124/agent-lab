@@ -16,6 +16,15 @@ import { isCalendarDay } from '../utils/instant.js';
 import { renderEmptyCollection } from './platform-empty-state.js';
 import './platform-user-chip.js';
 
+export function focusWorkItemRow(root: ParentNode, id: string): void {
+    for (const row of root.querySelectorAll<PlatformWorkItemRow>('platform-work-item-row')) {
+        if ((row.item?.work_item_id ?? row.workItemId) !== id) continue;
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return;
+    }
+}
+
 export function renderEmptyWorkItems(
     host: PlatformElement,
     state: { readonly loading: boolean; readonly error: string | null },
@@ -55,6 +64,7 @@ export class PlatformWorkItemRow extends PlatformElement {
                 display: block;
                 min-width: 0;
             }
+            :host(:not([snapshot])) { container: task-row / inline-size; }
             :host(:not(:first-child):not([selected])) .row {
                 border-block-start-color: var(--task-row-divider, var(--border-subtle));
             }
@@ -121,6 +131,15 @@ export class PlatformWorkItemRow extends PlatformElement {
                 flex: none;
                 max-width: 35%;
                 overflow-wrap: anywhere;
+            }
+            .side:has(> .meta) { pointer-events: none; }
+            @container task-row (max-width: 22rem) {
+                .row:has(.side) {
+                    display: grid;
+                    grid-template-columns: auto minmax(0, 1fr);
+                    row-gap: var(--space-1);
+                }
+                .side { grid-column: 2; max-width: 100%; }
             }
             .loading {
                 padding: var(--space-3) var(--space-4);

@@ -5,8 +5,8 @@
  * не меняется, дельта суммы обязательна и ненулевая (проверяет backend).
  */
 
-import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues } from 'lit';
+import { html } from 'lit';
+import type { PropertyDeclarations, PropertyValues } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -24,13 +24,6 @@ export class StockValuationRevalueModal extends PlatformFormModal {
     };
     declare productId: string;
 
-    static override styles: CSSResultGroup = [
-        ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
-        css`
-            .form-grid { display: grid; gap: var(--space-3); }
-        `,
-    ];
-
     private _form: FormController;
     private _revalueOp: OpController;
     private _products: ResourceController;
@@ -38,7 +31,6 @@ export class StockValuationRevalueModal extends PlatformFormModal {
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this.productId = '';
         this._form = this.useForm('stock/valuation_revalue_form');
         this._revalueOp = this.useOp('stock/valuation_revalue');
@@ -78,7 +70,7 @@ export class StockValuationRevalueModal extends PlatformFormModal {
         return typeof raw === 'number' && Number.isFinite(raw);
     }
 
-    override async _performSave(): Promise<void> {
+    override async handleSubmit(): Promise<void> {
         if (!this._valid()) return;
         this._form.submit();
     }
@@ -87,12 +79,12 @@ export class StockValuationRevalueModal extends PlatformFormModal {
         return this.t('valuation.modal_revalue_title');
     }
 
-    override renderSaveHeaderButton() {
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._performSave(),
-            disabled: this._form.submitting || !this._valid(),
-            title: this.t('valuation.submit_apply'),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t('valuation.submit_apply'),
+            disabled: !this._valid(),
+            busy: this._form.submitting,
+        };
     }
 
     private _productOptions() {
@@ -118,7 +110,7 @@ export class StockValuationRevalueModal extends PlatformFormModal {
         const draft = this._form.draft;
         const mode = typeof draft.mode === 'string' ? draft.mode : 'delta';
         return html`
-            <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
+            <form class="form-grid" compact @submit=${this._onSubmit}>
                 <platform-field
                     type="enum"
                     mode="edit"

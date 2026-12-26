@@ -3,6 +3,7 @@
  */
 
 import { isCapacitorNativePlatform } from './native-app-shell.js';
+import { getDefaultI18nNamespace } from './i18n-namespace.js';
 import { PLATFORM_SERVICES } from './platform-services-catalog.js';
 
 const SERVICE_DEV_PORTS: Readonly<Record<string, string>> = Object.freeze({
@@ -29,6 +30,10 @@ function isLocalHost(hostname: string): boolean {
     );
 }
 
+export function currentServiceId(): string | undefined {
+    return getDefaultI18nNamespace()?.split('_')[0];
+}
+
 function serviceUrl(serviceId: string, path: string): string {
     const { hostname, port, protocol } = window.location;
     if (isCapacitorNativePlatform() || !isLocalHost(hostname)) return path;
@@ -36,7 +41,7 @@ function serviceUrl(serviceId: string, path: string): string {
     if (!Object.hasOwn(SERVICE_DEV_PORTS, serviceId) || !targetPort) {
         throw new Error(`buildServiceEntryUrl: unknown service id "${serviceId}"`);
     }
-    return port === targetPort ? path : `${protocol}//${hostname}:${targetPort}${path}`;
+    return serviceId === currentServiceId() || port === targetPort ? path : `${protocol}//${hostname}:${targetPort}${path}`;
 }
 
 /**

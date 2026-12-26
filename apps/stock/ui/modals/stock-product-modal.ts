@@ -7,17 +7,15 @@
  * складская политика и набор штрихкодов — `stock/product_update`.
  */
 
-import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
-import { PlatformModal } from '@platform/lib/components/glass-modal.js';
+import { html } from 'lit';
+import type { PropertyDeclarations, TemplateResult } from 'lit';
+import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { StockProductView } from '@platform/lib/events/wire/stock.gen.js';
 import type { CatalogProductPick } from '@platform/lib/catalog/product-picker.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/catalog/product-card.js';
 
 function _str(e: CustomEvent<{ value?: unknown }>): string {
@@ -28,7 +26,7 @@ function _str(e: CustomEvent<{ value?: unknown }>): string {
 const VALUATION_METHODS = ['standard', 'average', 'fifo', 'unvalued'];
 const TRACKING_KINDS = ['none', 'lot', 'serial'];
 
-export class StockProductModal extends PlatformModal {
+export class StockProductModal extends PlatformFormModal {
     static modalKind = 'stock.product';
     static i18nNamespace = 'stock';
 
@@ -56,7 +54,7 @@ export class StockProductModal extends PlatformModal {
     declare _volume: string;
 
     static override properties: PropertyDeclarations = {
-        ...PlatformModal.properties,
+        ...PlatformFormModal.properties,
         product: { attribute: false },
         attachProduct: { attribute: false },
         initialName: { type: String, attribute: 'initial-name' },
@@ -74,14 +72,6 @@ export class StockProductModal extends PlatformModal {
         _weight: { state: true },
         _volume: { state: true },
     };
-
-    static override styles: CSSResultGroup = [
-        ...(PlatformModal.styles ? [PlatformModal.styles] : []),
-        css`
-            .form-grid { display: grid; gap: var(--space-3); }
-            .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-        `,
-    ];
 
     constructor() {
         super();
@@ -142,12 +132,12 @@ export class StockProductModal extends PlatformModal {
         }
     }
 
-    private get _saving(): boolean {
-        return this._createOp.busy || this._updateOp.busy || this._catalogUpdateOp.busy;
-    }
-
-    private _valid(): boolean {
-        return this._name.trim() !== '' && (this._editing || this._uomId !== '');
+    protected override footerSubmit() {
+        return {
+            label: this.t('settings.save'),
+            busy: this._createOp.busy || this._updateOp.busy || this._catalogUpdateOp.busy,
+            disabled: !this.hasDraftText(this._name) || (!this._editing && this._uomId === ''),
+        };
     }
 
     private _uomOptions(): { values: { value: string; label: string }[] } {
@@ -167,8 +157,7 @@ export class StockProductModal extends PlatformModal {
         return value.trim() !== '' && Number.isFinite(n) ? n : null;
     }
 
-    private async _save(): Promise<void> {
-        if (!this._valid() || this._saving) return;
+    override async handleSubmit(): Promise<void> {
         const barcodes = this._barcodes.map((b) => b.trim()).filter((b) => b !== '');
         let ok = true;
         if (this._editing && this.product !== null) {
@@ -215,7 +204,7 @@ export class StockProductModal extends PlatformModal {
         }
         if (!ok) return;
         this.onSaved?.();
-        this.close();
+        this.closeAfterSave();
     }
 
     override renderHeader() {
@@ -224,9 +213,11 @@ export class StockProductModal extends PlatformModal {
 
     override renderBody(): TemplateResult {
         const set = (fn: (v: string) => void) => (e: CustomEvent<{ value?: unknown }>) => fn(_str(e));
-        const enumConfig = (options: string[]) => ({ values: options.map((o) => ({ value: o, label: o })) });
+        const enumConfig = (options: string[]) => ({
+            values: options.map((value) => ({ value, label: this.t(`product_options.${value}`) })),
+        });
         return html`
-            <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); void this._save(); }}>
+            <form class="form-grid" compact @submit=${this._onSubmit}>
                 ${this._attaching && this.attachProduct !== null ? html`
                     <platform-catalog-product-card
                         .name=${this.attachProduct.name}
@@ -235,7 +226,7 @@ export class StockProductModal extends PlatformModal {
                 ` : html`
                     <platform-field type="string" mode="edit" .label=${this.t('fields.name')}
                         .value=${this._name} required @change=${set((v) => { this._name = v; })}></platform-field>
-                    <div class="row2">
+                    <div class="form-grid" compact paired>
                         <platform-field type="string" mode="edit" .label=${this.t('fields.sku')}
                             .value=${this._sku} @change=${set((v) => { this._sku = v; })}></platform-field>
                         <platform-field type="enum" mode="edit" .label=${this.t('fields.uom')}
@@ -249,7 +240,7 @@ export class StockProductModal extends PlatformModal {
                     @change=${(e: CustomEvent<{ value?: unknown }>) => {
                         this._barcodes = Array.isArray(e.detail.value) ? (e.detail.value as string[]) : [];
                     }}></platform-field>
-                <div class="row2">
+                <div class="form-grid" compact paired>
                     <platform-field type="enum" mode="edit" .label=${this.t('fields.valuation_method')}
                         .value=${this._valuationMethod} .config=${enumConfig(VALUATION_METHODS)}
                         @change=${set((v) => { this._valuationMethod = v; })}></platform-field>
@@ -257,13 +248,13 @@ export class StockProductModal extends PlatformModal {
                         .value=${this._tracking} .config=${enumConfig(TRACKING_KINDS)}
                         @change=${set((v) => { this._tracking = v; })}></platform-field>
                 </div>
-                <div class="row2">
+                <div class="form-grid" compact paired>
                     <platform-field type="number" mode="edit" .label=${this.t('fields.standard_price')}
                         .value=${this._standardPrice} @change=${set((v) => { this._standardPrice = v; })}></platform-field>
                     <platform-field type="string" mode="edit" .label=${this.t('fields.category')}
                         .value=${this._category} @change=${set((v) => { this._category = v; })}></platform-field>
                 </div>
-                <div class="row2">
+                <div class="form-grid" compact paired>
                     <platform-field type="number" mode="edit" .label=${this.t('fields.weight')}
                         .value=${this._weight} @change=${set((v) => { this._weight = v; })}></platform-field>
                     <platform-field type="number" mode="edit" .label=${this.t('fields.volume')}
@@ -277,13 +268,6 @@ export class StockProductModal extends PlatformModal {
                         .value=${this._isActive}
                         @change=${(e: CustomEvent<{ value?: unknown }>) => { this._isActive = e.detail.value === true; }}></platform-field>
                 ` : ''}
-                <div style="display:flex; gap: var(--space-2); justify-content: flex-end;">
-                    <platform-button variant="secondary" @click=${() => this.close()}>${this.t('settings.cancel')}</platform-button>
-                    <platform-button variant="primary" ?loading=${this._saving} ?disabled=${!this._valid()}
-                        @click=${() => void this._save()}>
-                        <platform-icon name="check" size="14"></platform-icon> ${this.t('settings.save')}
-                    </platform-button>
-                </div>
             </form>
         `;
     }

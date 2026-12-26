@@ -1003,8 +1003,6 @@ export class PlatformUserInfoModal extends PlatformFormModal {
         });
     }
 
-    protected override get saveInFooter(): boolean { return true; }
-
     override renderHeaderActions(): TemplateResult {
         if (typeof this.userId !== 'string' || this.userId.length === 0) {
             return html``;

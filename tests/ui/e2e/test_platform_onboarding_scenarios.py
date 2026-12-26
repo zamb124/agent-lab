@@ -7,7 +7,13 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.ui.e2e.platform_menu import language_button, open_user_menu
+from tests.ui.e2e.platform_menu import (
+    language_button,
+    open_mobile_user_menu,
+    open_user_menu,
+    select_language,
+)
+from tests.ui.e2e.sync_e2e_helpers import sync_e2e_open
 from tests.ui.e2e_worker import ui_e2e_subdomain_company2
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -59,7 +65,9 @@ async def test_platform_main_dashboard_user_menu_scenario(
     await expect(page.locator("dashboard-page")).to_be_visible(timeout=30000)
     catalog = page.locator("dashboard-page platform-services-launcher")
     for service in ("flows", "networkle", "documents", "sync"):
-        await expect(catalog.locator(f"a.tile[data-service-id='{service}']")).to_be_visible(timeout=30_000)
+        await expect(catalog.locator(f"a.tile[data-service-id='{service}']")).to_be_visible(
+            timeout=30_000
+        )
     for service in ("inference", "grafana"):
         await expect(catalog.locator(f"[data-service-id='{service}']")).to_have_count(0)
     await scenario.step(
@@ -107,11 +115,11 @@ async def test_platform_main_dashboard_user_menu_scenario(
     await expect(services_modal.locator("[data-service-id='flows']")).to_be_visible(timeout=30000)
     await expect(services_modal.locator("[data-service-id='inference']")).to_have_count(0)
     await scenario.step(
-        "Пункт Apps открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, Documents, Sync или Wiki.",
+        "Пункт «Сервисы» открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, Documents, Sync или Wiki.",
         page,
         label_en="Apps opens the service launcher. It is a quick way to go to Flows, NetWorkle, Documents, Sync, or Wiki.",
         screenshot_name="apps-opens-the-service-launcher-it-is-a-quick-way-to-go-to-flows-networkle-documents-sync-or-wiki",
-        details="Пункт Apps открывает витрину всех сервисов платформы. Одно нажатие — и вы в нужном инструменте: документы, чат, база знаний или автоматизации.",
+        details="Пункт «Сервисы» открывает витрину всех сервисов платформы. Одно нажатие — и вы в нужном инструменте: документы, чат, база знаний или автоматизации.",
         details_en="The Apps item opens the showcase of all platform services. One click — and you are in the tool you need: documents, chat, knowledge base or automations.",
         focus=services_modal.locator("[data-service-id='flows']"),
     )
@@ -181,3 +189,49 @@ async def test_platform_main_dashboard_user_menu_scenario(
         ),
         focus=None,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_mobile_company_navigation(frontend_ui: AppUI, ui_page_company2: Page) -> None:
+    page = ui_page_company2
+    await page.set_viewport_size({"width": 320, "height": 750})
+    origin = frontend_ui.company_origin(ui_e2e_subdomain_company2())
+    await page.goto(f"{origin}/dashboard", wait_until="domcontentloaded")
+    await expect(page.locator("dashboard-page")).to_be_visible(timeout=30000)
+    menu = await open_mobile_user_menu(page)
+    await expect(menu.locator(".user-avatar img")).to_be_visible()
+    picker = menu.locator(".company-picker-toggle")
+    await picker.click()
+    await expect(menu.locator(".company-picker-list")).to_be_visible()
+    await picker.click()
+    await expect(menu.locator(".company-picker-list")).not_to_be_visible()
+    await select_language(menu, "en")
+    await expect(menu.locator('[data-menu-action="support"]')).to_have_text("Support")
+    await select_language(menu, "ru")
+    await menu.locator('a[href="/team"]').click()
+    await expect(page.locator("frontend-team-page")).to_be_visible()
+    await expect(menu).to_have_count(0)
+    await expect(page).to_have_url(f"{origin}/team")
+    await page.go_back()
+    await expect(page.locator("dashboard-page")).to_be_visible()
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_profile_support_same_channel(sync_ui: AppUI, ui_page_system: Page) -> None:
+    page = ui_page_system
+    await sync_e2e_open(sync_ui, page)
+    urls = []
+    for width, open_menu in [(1280, open_user_menu), (390, open_mobile_user_menu)]:
+        await page.set_viewport_size({"width": width, "height": 844})
+        menu = await open_menu(page)
+        async with page.context.expect_page(timeout=15000) as opened:
+            await menu.locator('[data-menu-action="support"]').click()
+        support = await opened.value
+        try:
+            await expect(support.locator("sync-message-composer")).to_be_visible(timeout=30000)
+            urls.append(support.url)
+        finally:
+            await support.close()
+    assert urls[0] == urls[1]

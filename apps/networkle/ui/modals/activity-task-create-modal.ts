@@ -2,7 +2,7 @@
  * NetworkleActivityTaskCreateModal — создание пары NetworkleEntity(task) + WorkItem.
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -30,13 +30,6 @@ export class NetworkleActivityTaskCreateModal extends PlatformFormModal {
     };
     declare namespace: string;
 
-    static override styles: CSSResultGroup = [
-        ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
-        css`
-            .form-grid { display: grid; gap: var(--space-3); }
-        `,
-    ];
-
     private _form: FormController;
     private _createOp: OpController;
     private _namespaces: ResourceController;
@@ -44,7 +37,6 @@ export class NetworkleActivityTaskCreateModal extends PlatformFormModal {
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this.namespace = '';
         this._form = this.useForm(FORM_NAME);
         this._createOp = this.useOp(CREATE_OP);
@@ -84,7 +76,7 @@ export class NetworkleActivityTaskCreateModal extends PlatformFormModal {
         return this.namespace || fromDraft;
     }
 
-    override async _performSave() {
+    override async handleSubmit() {
         const draft = this._form.draft;
         const title = typeof draft.title === 'string' ? draft.title.trim() : '';
         const namespace = this._effectiveNamespace();
@@ -99,15 +91,12 @@ export class NetworkleActivityTaskCreateModal extends PlatformFormModal {
         return this.t('tasks_page.create_title');
     }
 
-    override renderSaveHeaderButton() {
-        const draft = this._form.draft;
-        const hasTitle = typeof draft.title === 'string' && draft.title.trim().length > 0;
-        const hasNamespace = this._effectiveNamespace().length > 0;
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._performSave(),
-            disabled: this._form.submitting || !hasTitle || !hasNamespace,
-            title: this.t('tasks_page.create'),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t('tasks_page.create'),
+            disabled: !this.hasDraftText(this._form.draft.title) || !this._effectiveNamespace(),
+            busy: this._form.submitting,
+        };
     }
 
     _namespaceOptions() {
@@ -123,7 +112,7 @@ export class NetworkleActivityTaskCreateModal extends PlatformFormModal {
     override renderBody() {
         const draft = this._form.draft;
         return html`
-            <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
+            <form class="form-grid" compact @submit=${this._onSubmit}>
                 ${this.namespace
                     ? html``
                     : html`

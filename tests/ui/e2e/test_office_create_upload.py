@@ -120,7 +120,7 @@ async def test_office_create_and_upload_documents(
         details_en="The creation form asks only for a name and document type: Word for texts, Sheet for spreadsheets, Slide for presentations. One click — and the file is ready.",
         focus=modal.locator(".type-card").first,
     )
-    await modal.locator("button.btn-secondary").click()
+    await modal.locator(".form-footer platform-button[variant=ghost] button").click()
     await expect(modal).to_be_hidden(timeout=15000)
     await expect(
         explorer.locator("platform-file-row, platform-file-card").filter(has_text=sheet_title).first

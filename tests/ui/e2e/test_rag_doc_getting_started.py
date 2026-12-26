@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.harness import AppUI, rag_nav, ui_set_platform_field
+from tests.ui.harness import AppUI, rag_nav, ui_form_submit, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
@@ -56,7 +56,7 @@ async def test_rag_first_namespace(
     await ui_set_platform_field(
         modal.locator("platform-field[type='string']").first, namespace_name
     )
-    create_btn = modal.locator(".footer-actions .btn-primary")
+    create_btn = ui_form_submit(modal)
     await expect(create_btn).to_be_enabled(timeout=10000)
     await create_btn.click()
     await expect(modal).to_be_hidden(timeout=30000)
@@ -66,6 +66,7 @@ async def test_rag_first_namespace(
         "Создайте пространство знаний",
         page,
         screenshot_name="namespace-created",
+        wait_for_toasts=True,
         label_en="Create a knowledge space",
         details="На странице «Пространства» нажмите «Создать» и дайте пространству имя латиницей — например, `kb-docs` (это техническое имя: только английские буквы, цифры и дефис). Пространство — это отдельная полка для документов: уставы отдельно, инструкции отдельно.",
         details_en="On the «Namespaces» page click «Create» and give the space a latin name — e.g. `kb-docs` (a technical name: English letters, digits and dashes only). A namespace is a separate shelf for documents: charters here, manuals there.",
@@ -96,6 +97,7 @@ async def test_rag_first_namespace(
     doc_path.write_text(_DOC_TEXT, encoding="utf-8")
     await page.locator("rag-namespace-page input[type=file]").set_input_files(str(doc_path))
     await expect(page.locator("rag-namespace-page .document-card")).to_be_visible(timeout=60000)
+    await expect(page.locator("glass-toast")).to_have_count(0, timeout=1000)
     await scenario.step(
         "Загрузите документ в пространство",
         page,

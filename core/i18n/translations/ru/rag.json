@@ -51,8 +51,6 @@
     "searching": "Поиск...",
     "empty_no_results_title": "Совпадений нет",
     "empty_hint": "Задайте вопрос или введите несколько слов.",
-    "result_document_fallback": "Документ",
-    "result_page_meta": "Стр. {{page}}",
     "toggle_advanced": "Настройки поиска",
     "toggle_advanced_hide": "Скрыть настройки",
     "start_title": "Поиск по документам",

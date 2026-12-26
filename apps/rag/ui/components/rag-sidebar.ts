@@ -51,7 +51,7 @@ export class RagSidebar extends PlatformServiceNavigation {
     override render() {
         const current = this.routeKey.value;
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/rag_logo.svg',
+            'rag',
             this.t('sidebar.title'),
             html`
                 ${this.renderRouteMenu(NAV_ITEMS, current === 'namespace_detail' ? 'namespaces' : current)}

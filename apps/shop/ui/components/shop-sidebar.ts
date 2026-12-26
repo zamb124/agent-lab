@@ -52,7 +52,7 @@ export class ShopSidebar extends PlatformServiceNavigation {
             return { ...item, params: { shopId }, count };
         });
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/shop_logo.svg',
+            'shop',
             this.t('sidebar.title'),
             this.renderRouteMenu(items, this.routeKey.value),
         );

@@ -25,7 +25,7 @@ from tests.fixtures.auth import Principal
 from tests.search.builders import ingest_runet_document
 from tests.ui.e2e.platform_menu import open_user_menu, select_language, select_settings_section
 from tests.ui.e2e_worker import ui_e2e_scope_headers
-from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_set_platform_field
+from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_form_submit, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
@@ -571,7 +571,7 @@ async def test_frontend_company_variables(
         details_en="In the window set the key (the technical name, e.g. WORK_HOURS) and the value. «Secret» variables stay hidden even here, kept safe.",
         focus=editor,
     )
-    await editor.locator("button.header-save-btn").click()
+    await ui_form_submit(editor).click()
     await expect(editor).not_to_be_visible(timeout=30000)
     row = panel.locator("tr, .variable-row").filter(has_text=f"DOC_{unique_id[:10].upper()}").first
     await expect(row).to_be_visible(timeout=30000)
@@ -1629,7 +1629,7 @@ async def test_frontend_create_company(
         details_en="Type the name — the address (subdomain) is suggested automatically and can be edited. The Create button provisions the company.",
         focus=slug_input,
     )
-    await modal.locator(".btn.btn-primary").click()
+    await ui_form_submit(modal).click()
     await expect(modal).not_to_be_visible(timeout=60000)
     await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=60000)
     menu = await open_user_menu(page)

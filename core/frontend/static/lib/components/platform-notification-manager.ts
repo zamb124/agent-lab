@@ -1,18 +1,5 @@
-/**
- * Менеджер уведомлений платформы — индикатор inbox-уведомлений в хедере.
- *
- * Полностью event-driven: список приходит из state.notifications.list. WS-канал
- * уведомлений уже обслуживает core/lib/events/effects/ws.effect.js — этот
- * компонент только отображает.
- *
- * Сама панель порталится в `document.body` (а не рендерится в shadow root),
- * чтобы не клиппиться `overflow: hidden`/`backdrop-filter`/`contain` любого
- * родителя — bell обычно живёт в `slot="user-toolbar"` платформенного
- * sidebar или в `<platform-island>`, у которых стек контейнеров может
- * обрезать абсолютно позиционированный dropdown. Portal-узел адаптируется
- * к смене viewport через `window resize` и capture-`scroll`.
- */
-
+/** Общий вход в историю уведомлений из профиля и мобильного меню сервисов. */
+import { formatPlatformDateTime } from '../utils/format-platform-date.js';
 import { html, css, unsafeCSS } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -54,7 +41,7 @@ function presentString(value: string | null): string | undefined {
 }
 
 const PANEL_WIDTH = 360;
-const PANEL_GAP = 8;
+const PANEL_GAP = 12;
 const PANEL_VIEWPORT_PADDING = 8;
 
 interface NotificationAction {
@@ -71,8 +58,15 @@ const NOTIF_PANEL_CSS = `
         .platform-notif-portal {
             width: ${PANEL_WIDTH}px;
             max-width: 90vw;
+            max-height: min(32rem, calc(var(--app-vh, 100vh) * 0.65));
+            overflow: auto;
+            overscroll-behavior: contain;
         }
         .platform-notif-portal__header {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: var(--bg-elevated);
             display: flex; align-items: center; justify-content: space-between;
             padding: var(--space-3) var(--space-4);
             border-bottom: 1px solid var(--glass-border-subtle);
@@ -94,6 +88,15 @@ const NOTIF_PANEL_CSS = `
             padding: var(--space-3) var(--space-4);
             border-bottom: 1px solid var(--glass-border-subtle);
             cursor: pointer;
+        }
+        .platform-notif-portal__item[data-unread] .platform-notif-portal__item-title::before {
+            content: '';
+            display: inline-block;
+            width: var(--space-2);
+            height: var(--space-2);
+            border-radius: var(--radius-full);
+            background: var(--accent);
+            margin-inline-end: var(--space-2);
         }
         .platform-notif-portal__item:hover { background: var(--glass-solid-medium); }
         .platform-notif-portal__item-title {
@@ -136,7 +139,7 @@ const NOTIF_PANEL_CSS = `
             background: var(--glass-tint-medium);
         }
         .platform-notif-portal__item-meta {
-            font-size: 10px;
+            font-size: var(--text-xs);
             color: var(--text-tertiary);
             margin-top: 2px;
         }
@@ -164,28 +167,54 @@ export class PlatformNotificationManager extends PlatformElement {
         PlatformElement.styles,
         unsafeCSS(NOTIF_PANEL_CSS),
         css`
-            :host { display: inline-block; position: relative; }
-
+            :host { display: inline-flex; flex: none; }
             .bell {
                 position: relative;
-                display: inline-flex; align-items: center; justify-content: center;
-                width: 36px; height: 36px;
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                color: var(--text-secondary);
+                display: grid;
+                place-items: center;
+                padding: 0;
                 cursor: pointer;
+                transition: var(--motion-transition-colors);
+                width: var(--control-min-tap-target);
+                height: var(--control-min-tap-target);
+                border-radius: var(--radius-full);
+                background: transparent;
+                border: 0;
+                color: var(--text-secondary);
             }
-            .bell:hover { color: var(--text-primary); }
+            .bell:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--accent); }
+            .bell:focus-visible { outline: none; }
+            .bell:focus-visible::after {
+                content: '';
+                position: absolute;
+                inset-block-end: 2px;
+                width: var(--space-4);
+                height: 3px;
+                background: currentColor;
+                border-radius: var(--radius-full);
+            }
             .badge {
-                position: absolute; top: -2px; right: -2px;
-                min-width: 16px; height: 16px;
-                padding: 0 4px;
-                border-radius: 8px;
-                background: var(--error);
-                color: white;
-                font-size: 10px; font-weight: 700;
-                display: flex; align-items: center; justify-content: center;
+                position: absolute;
+                inset-block-start: 3px;
+                inset-inline-end: 3px;
+                box-sizing: border-box;
+                min-width: 17px;
+                padding-inline: var(--space-1);
+                border-radius: var(--radius-full);
+                background: var(--accent);
+                color: var(--text-on-accent);
+                font-size: 11px;
+                font-weight: var(--font-semibold);
+                font-variant-numeric: tabular-nums;
+                line-height: 17px;
+                pointer-events: none;
+            }
+            .bell:has(.badge) platform-icon { translate: -2px 2px; }
+            .badge[data-wide] { inset-block-start: 0; inset-inline-end: 0; }
+            .bell:has([data-wide]) platform-icon { translate: -3px 4px; }
+            @media (forced-colors: active) {
+                .badge { outline: 1px solid ButtonText; }
+                .bell:focus-visible { outline: var(--focus-outline); }
             }
         `,
     ];
@@ -199,6 +228,16 @@ export class PlatformNotificationManager extends PlatformElement {
         }));
         this._pushPermission = this.select((s) => s.pwa.pushPermission);
         this._i18nSelect = this.select((s) => s.i18n);
+    }
+
+    // Область клика ограничена кнопкой. Окно оставляет место всему профилю,
+    // даже если при сворачивании панели аватар переехал выше колокольчика.
+    private panelGap(): number {
+        const frame = this.parentElement?.closest('[data-notification-frame]');
+        if (!this._panelOpen || !frame) return PANEL_GAP;
+        const bounds = frame.getBoundingClientRect();
+        const bell = this.getBoundingClientRect();
+        return PANEL_GAP + Math.max(0, bell.top - bounds.top, bounds.bottom - bell.bottom);
     }
 
     _togglePanel(e: Event) {
@@ -403,7 +442,7 @@ export class PlatformNotificationManager extends PlatformElement {
                     const actions = this._notificationActions(n);
                     const workItemId = this._workItemIdFromNotification(n);
                     return html`
-                        <div class="platform-notif-portal__item"
+                        <div class="platform-notif-portal__item" ?data-unread=${!n.read}
                              @click=${() => this._onItemClick(n)}>
                             ${titleText ? html`<div class="platform-notif-portal__item-title">${titleText}</div>` : ''}
                             ${workItemId.length > 0
@@ -428,7 +467,7 @@ export class PlatformNotificationManager extends PlatformElement {
                                     `)}
                                 </div>
                             ` : ''}
-                            <div class="platform-notif-portal__item-meta">${n.scope}/${n.kind}</div>
+                            <div class="platform-notif-portal__item-meta">${formatPlatformDateTime(n.ts, this._i18nSelect.value.locale)}</div>
                         </div>
                     `;
                 })}
@@ -439,17 +478,18 @@ export class PlatformNotificationManager extends PlatformElement {
     override render(): TemplateResult {
         const { unread } = this._notifSelect.value;
         return html`
-            <button class="bell" aria-haspopup="dialog" aria-expanded=${this._panelOpen}
+            <button type="button" class="bell" aria-haspopup="dialog"
+                    aria-label=${unread ? this.t('notifications.unread', { count: unread }) : this.t('notifications.title')} aria-expanded=${this._panelOpen}
                     @click=${this._togglePanel}
                     title=${this.t('notifications.title')}>
-                <platform-icon name="bell" size="18"></platform-icon>
-                ${unread > 0 ? html`<span class="badge">${unread > 99 ? '99+' : unread}</span>` : ''}
+                <platform-icon name="bell" size="21" aria-hidden="true"></platform-icon>
+                ${unread > 0 ? html`<span class="badge" ?data-wide=${unread > 9} aria-hidden="true">${unread > 99 ? '99+' : unread}</span>` : ''}
             </button>
             <platform-popover
                 trigger="manual"
                 role="dialog"
-                placement="top-start"
-                offset=${PANEL_GAP}
+                placement="top-end"
+                .offset=${this.panelGap()}
                 viewport-padding=${PANEL_VIEWPORT_PADDING}
                 .anchor=${this._panelOpen ? this.renderRoot.querySelector<HTMLElement>('.bell') : null}
                 ?open=${this._panelOpen}

@@ -19,8 +19,8 @@
 | [sync](#sync) | 54 | 4 | 8 | 0 |
 | [wiki](#wiki) | 21 | 4 | 3 | 4 |
 | [worktracker](#worktracker) | 35 | 6 | 3 | 1 |
-| [core](#core) | 527 | 3 | 12 | 1 |
-| **Всего** | 1247 | 128 | 115 | 12 |
+| [core](#core) | 529 | 3 | 12 | 1 |
+| **Всего** | 1249 | 128 | 115 | 12 |
 
 ## networkle
 
@@ -28,16 +28,16 @@
 |---|---|---|---|
 | BottomSheet | `networkle-workspace-picker-sheet` | `NetworkleWorkspacePickerSheet.bottomSheetKind` | [networkle-workspace-picker-sheet.ts · 12](../../../apps/networkle/ui/components/sheets/networkle-workspace-picker-sheet.ts#L12) |
 | Modal | `networkle-access-request-modal` | `NetworkleAccessRequestModal.modalKind` | [access-request-modal.ts · 392](../../../apps/networkle/ui/modals/access-request-modal.ts#L392) |
-| Modal | `networkle-activity-task-create-modal` | `NetworkleActivityTaskCreateModal.modalKind` | [activity-task-create-modal.ts · 196](../../../apps/networkle/ui/modals/activity-task-create-modal.ts#L196) |
+| Modal | `networkle-activity-task-create-modal` | `NetworkleActivityTaskCreateModal.modalKind` | [activity-task-create-modal.ts · 185](../../../apps/networkle/ui/modals/activity-task-create-modal.ts#L185) |
 | Modal | `networkle-ai-analysis-modal` | `NetworkleAiAnalysisModal.modalKind` | [ai-analysis-modal.ts · 2886](../../../apps/networkle/ui/modals/ai-analysis-modal.ts#L2886) |
 | Modal | `networkle-entity-delete-modal` | `NetworkleEntityDeleteModal.modalKind` | [entity-delete-modal.ts · 189](../../../apps/networkle/ui/modals/entity-delete-modal.ts#L189) |
 | Modal | `networkle-entity-merge-modal` | `NetworkleEntityMergeModal.modalKind` | [entity-merge-modal.ts · 763](../../../apps/networkle/ui/modals/entity-merge-modal.ts#L763) |
 | Modal | `networkle-entity-type-create-mode-modal` | `NetworkleEntityTypeCreateModeModal.modalKind` | [entity-type-create-mode-modal.ts · 129](../../../apps/networkle/ui/modals/entity-type-create-mode-modal.ts#L129) |
 | Modal | `networkle-entity-type-preset-picker-modal` | `NetworkleEntityTypePresetPickerModal.modalKind` | [entity-type-preset-picker-modal.ts · 718](../../../apps/networkle/ui/modals/entity-type-preset-picker-modal.ts#L718) |
 | Modal | `networkle-knowledge-import-modal` | `NetworkleKnowledgeImportModal.modalKind` | [knowledge-import-modal.ts · 876](../../../apps/networkle/ui/modals/knowledge-import-modal.ts#L876) |
-| Modal | `networkle-namespace-modal` | `NetworkleNamespaceModal.modalKind` | [namespace-modal.ts · 1321](../../../apps/networkle/ui/modals/namespace-modal.ts#L1321) |
+| Modal | `networkle-namespace-modal` | `NetworkleNamespaceModal.modalKind` | [namespace-modal.ts · 1309](../../../apps/networkle/ui/modals/namespace-modal.ts#L1309) |
 | Modal | `networkle-note-graph-modal` | `NetworkleNoteGraphModal.modalKind` | [note-graph-modal.ts · 153](../../../apps/networkle/ui/modals/note-graph-modal.ts#L153) |
-| Modal | `networkle-share-modal` | `NetworkleShareModal.modalKind` | [share-modal.ts · 694](../../../apps/networkle/ui/modals/share-modal.ts#L694) |
+| Modal | `networkle-share-modal` | `NetworkleShareModal.modalKind` | [share-modal.ts · 692](../../../apps/networkle/ui/modals/share-modal.ts#L692) |
 | Page | `networkle-access-requests-page` | — | [access-requests-page.ts · 337](../../../apps/networkle/ui/pages/access-requests-page.ts#L337) |
 | Page | `networkle-daily-notes-page` | — | [daily-notes-page.ts · 1667](../../../apps/networkle/ui/pages/daily-notes-page.ts#L1667) |
 | Page | `networkle-entities-page` | — | [entities-page.ts · 1830](../../../apps/networkle/ui/pages/entities-page.ts#L1830) |
@@ -62,7 +62,7 @@
 |---|---|---|---|
 | Modal | `LIB_TAG` | `flows.code_node_templates` | [flows-library-picker-modal.ts · 2271](../../../apps/flows/ui/modals/flows-library-picker-modal.ts#L2271) |
 | Modal | `LIB_TAG` | `flows.tool_picker` | [flows-library-picker-modal.ts · 2270](../../../apps/flows/ui/modals/flows-library-picker-modal.ts#L2270) |
-| Modal | `flows-agent-skill-create-modal` | `FlowsAgentSkillCreateModal.modalKind` | [flows-agent-skill-create-modal.ts · 235](../../../apps/flows/ui/modals/flows-agent-skill-create-modal.ts#L235) |
+| Modal | `flows-agent-skill-create-modal` | `FlowsAgentSkillCreateModal.modalKind` | [flows-agent-skill-create-modal.ts · 228](../../../apps/flows/ui/modals/flows-agent-skill-create-modal.ts#L228) |
 | Modal | `flows-agent-skill-edit-modal` | `FlowsAgentSkillEditModal.modalKind` | [flows-agent-skill-edit-modal.ts · 221](../../../apps/flows/ui/modals/flows-agent-skill-edit-modal.ts#L221) |
 | Modal | `flows-agent-skill-import-modal` | `FlowsAgentSkillImportModal.modalKind` | [flows-agent-skill-import-modal.ts · 325](../../../apps/flows/ui/modals/flows-agent-skill-import-modal.ts#L325) |
 | Modal | `flows-agent-skill-picker-modal` | `FlowsAgentSkillPickerModal.modalKind` | [flows-agent-skill-picker-modal.ts · 271](../../../apps/flows/ui/modals/flows-agent-skill-picker-modal.ts#L271) |
@@ -76,7 +76,7 @@
 | Modal | `flows-code-node-drop-modal` | `FlowsCodeNodeDropModal.modalKind` | [flows-code-node-drop-modal.ts · 93](../../../apps/flows/ui/modals/flows-code-node-drop-modal.ts#L93) |
 | Modal | `flows-durable-history-modal` | `FlowsDurableHistoryModal.modalKind` | [flows-durable-history-modal.ts · 1525](../../../apps/flows/ui/modals/flows-durable-history-modal.ts#L1525) |
 | Modal | `flows-edge-condition-modal` | `FlowsEdgeConditionModal.modalKind` | [flows-edge-condition-modal.ts · 555](../../../apps/flows/ui/modals/flows-edge-condition-modal.ts#L555) |
-| Modal | `flows-embedded-tool-config-modal` | `FlowsEmbeddedToolConfigModal.modalKind` | [flows-embedded-tool-config-modal.ts · 536](../../../apps/flows/ui/modals/flows-embedded-tool-config-modal.ts#L536) |
+| Modal | `flows-embedded-tool-config-modal` | `FlowsEmbeddedToolConfigModal.modalKind` | [flows-embedded-tool-config-modal.ts · 526](../../../apps/flows/ui/modals/flows-embedded-tool-config-modal.ts#L526) |
 | Modal | `flows-employee-settings-modal` | `FlowsEmployeeSettingsModal.modalKind` | [flows-employee-settings-modal.ts · 560](../../../apps/flows/ui/modals/flows-employee-settings-modal.ts#L560) |
 | Modal | `flows-flow-create-modal` | `FlowsFlowCreateModal.modalKind` | [flows-flow-create-modal.ts · 563](../../../apps/flows/ui/modals/flows-flow-create-modal.ts#L563) |
 | Modal | `flows-flow-edit-modal` | `FlowsFlowEditModal.modalKind` | [flows-flow-edit-modal.ts · 241](../../../apps/flows/ui/modals/flows-flow-edit-modal.ts#L241) |
@@ -177,9 +177,9 @@
 
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
-| Modal | `geo-address-editor-modal` | `GeoAddressEditorModal.modalKind` | [geo-address-editor-modal.ts · 335](../../../apps/geo/ui/modals/geo-address-editor-modal.ts#L335) |
-| Modal | `geo-feature-admin-modal` | `GeoFeatureAdminModal.modalKind` | [geo-feature-admin-modal.ts · 236](../../../apps/geo/ui/modals/geo-feature-admin-modal.ts#L236) |
-| Modal | `geo-region-editor-modal` | `GeoRegionEditorModal.modalKind` | [geo-region-editor-modal.ts · 310](../../../apps/geo/ui/modals/geo-region-editor-modal.ts#L310) |
+| Modal | `geo-address-editor-modal` | `GeoAddressEditorModal.modalKind` | [geo-address-editor-modal.ts · 316](../../../apps/geo/ui/modals/geo-address-editor-modal.ts#L316) |
+| Modal | `geo-feature-admin-modal` | `GeoFeatureAdminModal.modalKind` | [geo-feature-admin-modal.ts · 221](../../../apps/geo/ui/modals/geo-feature-admin-modal.ts#L221) |
+| Modal | `geo-region-editor-modal` | `GeoRegionEditorModal.modalKind` | [geo-region-editor-modal.ts · 290](../../../apps/geo/ui/modals/geo-region-editor-modal.ts#L290) |
 | Page | `geo-addresses-page` | — | [geo-addresses-page.ts · 326](../../../apps/geo/ui/pages/geo-addresses-page.ts#L326) |
 | Page | `geo-map-lab-page` | — | [geo-map-lab-page.ts · 195](../../../apps/geo/ui/pages/geo-map-lab-page.ts#L195) |
 | Page | `geo-overview-page` | — | [geo-overview-page.ts · 127](../../../apps/geo/ui/pages/geo-overview-page.ts#L127) |
@@ -193,12 +193,12 @@
 | BottomSheet | `office-catalog-picker-sheet` | `OfficeCatalogPickerSheet.bottomSheetKind` | [office-catalog-picker-sheet.ts · 129](../../../apps/office/ui/components/sheets/office-catalog-picker-sheet.ts#L129) |
 | BottomSheet | `office-workspace-picker-sheet` | `OfficeWorkspacePickerSheet.bottomSheetKind` | [office-workspace-picker-sheet.ts · 11](../../../apps/office/ui/components/sheets/office-workspace-picker-sheet.ts#L11) |
 | Modal | `office-access-modal` | `OfficeAccessModal.modalKind` | [office-access-modal.ts · 540](../../../apps/office/ui/modals/office-access-modal.ts#L540) |
-| Modal | `office-catalog-create-modal` | `OfficeCatalogCreateModal.modalKind` | [catalog-create-modal.ts · 159](../../../apps/office/ui/modals/catalog-create-modal.ts#L159) |
-| Modal | `office-catalog-edit-modal` | `OfficeCatalogEditModal.modalKind` | [catalog-edit-modal.ts · 177](../../../apps/office/ui/modals/catalog-edit-modal.ts#L177) |
+| Modal | `office-catalog-create-modal` | `OfficeCatalogCreateModal.modalKind` | [catalog-create-modal.ts · 127](../../../apps/office/ui/modals/catalog-create-modal.ts#L127) |
+| Modal | `office-catalog-edit-modal` | `OfficeCatalogEditModal.modalKind` | [catalog-edit-modal.ts · 143](../../../apps/office/ui/modals/catalog-edit-modal.ts#L143) |
 | Modal | `office-catalog-members-modal` | `OfficeCatalogMembersModal.modalKind` | [catalog-members-modal.ts · 288](../../../apps/office/ui/modals/catalog-members-modal.ts#L288) |
 | Modal | `office-catalog-rag-modal` | `OfficeCatalogRagModal.modalKind` | [catalog-rag-modal.ts · 364](../../../apps/office/ui/modals/catalog-rag-modal.ts#L364) |
-| Modal | `office-document-create-empty-modal` | `OfficeDocumentCreateEmptyModal.modalKind` | [document-create-empty-modal.ts · 197](../../../apps/office/ui/modals/document-create-empty-modal.ts#L197) |
-| Modal | `office-document-rename-modal` | `OfficeDocumentRenameModal.modalKind` | [document-rename-modal.ts · 147](../../../apps/office/ui/modals/document-rename-modal.ts#L147) |
+| Modal | `office-document-create-empty-modal` | `OfficeDocumentCreateEmptyModal.modalKind` | [document-create-empty-modal.ts · 167](../../../apps/office/ui/modals/document-create-empty-modal.ts#L167) |
+| Modal | `office-document-rename-modal` | `OfficeDocumentRenameModal.modalKind` | [document-rename-modal.ts · 109](../../../apps/office/ui/modals/document-rename-modal.ts#L109) |
 | Modal | `office-document-upload-modal` | `OfficeDocumentUploadModal.modalKind` | [document-upload-modal.ts · 308](../../../apps/office/ui/modals/document-upload-modal.ts#L308) |
 | Modal | `office-namespace-create-modal` | `OfficeNamespaceCreateModal.modalKind` | [namespace-create-modal.ts · 31](../../../apps/office/ui/modals/namespace-create-modal.ts#L31) |
 | Page | `office-document-editor-page` | — | [document-editor-page.ts · 304](../../../apps/office/ui/pages/document-editor-page.ts#L304) |
@@ -212,7 +212,7 @@
 | Modal | `rag-namespace-create-modal` | `RagNamespaceCreateModal.modalKind` | [namespace-create-modal.ts · 27](../../../apps/rag/ui/modals/namespace-create-modal.ts#L27) |
 | Page | `rag-namespace-page` | — | [namespace-page.ts · 60](../../../apps/rag/ui/pages/namespace-page.ts#L60) |
 | Page | `rag-namespaces-page` | — | [namespaces-page.ts · 82](../../../apps/rag/ui/pages/namespaces-page.ts#L82) |
-| Page | `rag-search-page` | — | [search-page.ts · 321](../../../apps/rag/ui/pages/search-page.ts#L321) |
+| Page | `rag-search-page` | — | [search-page.ts · 261](../../../apps/rag/ui/pages/search-page.ts#L261) |
 | Page | `rag-settings-page` | — | [settings-page.ts · 68](../../../apps/rag/ui/pages/settings-page.ts#L68) |
 
 ## shop
@@ -236,11 +236,11 @@
 |---|---|---|---|
 | BottomSheet | `stock-tsd-entity-sheet` | `StockTsdEntitySheet.bottomSheetKind` | [tsd-entity-sheet.ts · 699](../../../apps/stock/ui/pages/tsd/tsd-entity-sheet.ts#L699) |
 | BottomSheet | `stock-tsd-exception-sheet` | `StockTsdExceptionSheet.bottomSheetKind` | [tsd-exception-sheet.ts · 381](../../../apps/stock/ui/pages/tsd/tsd-exception-sheet.ts#L381) |
-| Modal | `stock-entity-form-modal` | `StockEntityFormModal.modalKind` | [stock-entity-form-modal.ts · 134](../../../apps/stock/ui/modals/stock-entity-form-modal.ts#L134) |
-| Modal | `stock-location-modal` | `StockLocationModal.modalKind` | [stock-location-modal.ts · 276](../../../apps/stock/ui/modals/stock-location-modal.ts#L276) |
-| Modal | `stock-product-modal` | `StockProductModal.modalKind` | [stock-product-modal.ts · 293](../../../apps/stock/ui/modals/stock-product-modal.ts#L293) |
-| Modal | `stock-valuation-correction-modal` | `StockValuationCorrectionModal.modalKind` | [stock-valuation-correction-modal.ts · 164](../../../apps/stock/ui/modals/stock-valuation-correction-modal.ts#L164) |
-| Modal | `stock-valuation-revalue-modal` | `StockValuationRevalueModal.modalKind` | [stock-valuation-revalue-modal.ts · 179](../../../apps/stock/ui/modals/stock-valuation-revalue-modal.ts#L179) |
+| Modal | `stock-entity-form-modal` | `StockEntityFormModal.modalKind` | [stock-entity-form-modal.ts · 173](../../../apps/stock/ui/modals/stock-entity-form-modal.ts#L173) |
+| Modal | `stock-location-modal` | `StockLocationModal.modalKind` | [stock-location-modal.ts · 274](../../../apps/stock/ui/modals/stock-location-modal.ts#L274) |
+| Modal | `stock-product-modal` | `StockProductModal.modalKind` | [stock-product-modal.ts · 277](../../../apps/stock/ui/modals/stock-product-modal.ts#L277) |
+| Modal | `stock-valuation-correction-modal` | `StockValuationCorrectionModal.modalKind` | [stock-valuation-correction-modal.ts · 162](../../../apps/stock/ui/modals/stock-valuation-correction-modal.ts#L162) |
+| Modal | `stock-valuation-revalue-modal` | `StockValuationRevalueModal.modalKind` | [stock-valuation-revalue-modal.ts · 171](../../../apps/stock/ui/modals/stock-valuation-revalue-modal.ts#L171) |
 | Page | `stock-container-types-page` | — | [stock-settings-pages.ts · 400](../../../apps/stock/ui/pages/stock-settings-pages.ts#L400) |
 | Page | `stock-decisions-page` | — | [stock-settings-pages.ts · 1182](../../../apps/stock/ui/pages/stock-settings-pages.ts#L1182) |
 | Page | `stock-home-page` | — | [stock-home-page.ts · 160](../../../apps/stock/ui/pages/stock-home-page.ts#L160) |
@@ -274,8 +274,8 @@
 |---|---|---|---|
 | Modal | `sync-call-incoming-modal` | `SyncCallIncomingModal.modalKind` | [sync-call-incoming-modal.ts · 159](../../../apps/sync/ui/modals/sync-call-incoming-modal.ts#L159) |
 | Modal | `sync-call-overlay-modal` | `SyncCallOverlayModal.modalKind` | [sync-call-overlay-modal.ts · 2998](../../../apps/sync/ui/modals/sync-call-overlay-modal.ts#L2998) |
-| Modal | `sync-channel-create-modal` | `SyncChannelCreateModal.modalKind` | [sync-channel-create-modal.ts · 309](../../../apps/sync/ui/modals/sync-channel-create-modal.ts#L309) |
-| Modal | `sync-channel-edit-modal` | `SyncChannelEditModal.modalKind` | [sync-channel-edit-modal.ts · 773](../../../apps/sync/ui/modals/sync-channel-edit-modal.ts#L773) |
+| Modal | `sync-channel-create-modal` | `SyncChannelCreateModal.modalKind` | [sync-channel-create-modal.ts · 299](../../../apps/sync/ui/modals/sync-channel-create-modal.ts#L299) |
+| Modal | `sync-channel-edit-modal` | `SyncChannelEditModal.modalKind` | [sync-channel-edit-modal.ts · 747](../../../apps/sync/ui/modals/sync-channel-edit-modal.ts#L747) |
 | Modal | `sync-channel-members-add-modal` | `SyncChannelMembersAddModal.modalKind` | [sync-channel-members-add-modal.ts · 129](../../../apps/sync/ui/modals/sync-channel-members-add-modal.ts#L129) |
 | Modal | `sync-channel-notifications-modal` | `SyncChannelNotificationsModal.modalKind` | [sync-channel-notifications-modal.ts · 88](../../../apps/sync/ui/modals/sync-channel-notifications-modal.ts#L88) |
 | Modal | `sync-forward-modal` | `SyncForwardModal.modalKind` | [sync-forward-modal.ts · 181](../../../apps/sync/ui/modals/sync-forward-modal.ts#L181) |
@@ -306,9 +306,9 @@
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
 | BottomSheet | `worktracker-task-properties-sheet` | `WorktrackerTaskPropertiesSheet.bottomSheetKind` | [worktracker-task-properties-sheet.ts · 58](../../../apps/worktracker/ui/components/sheets/worktracker-task-properties-sheet.ts#L58) |
-| Modal | `worktracker-board-create-modal` | `WorktrackerBoardCreateModal.modalKind` | [board-create-modal.ts · 115](../../../apps/worktracker/ui/modals/board-create-modal.ts#L115) |
-| Modal | `worktracker-board-settings-modal` | `WorktrackerBoardSettingsModal.modalKind` | [board-settings-modal.ts · 561](../../../apps/worktracker/ui/modals/board-settings-modal.ts#L561) |
-| Modal | `worktracker-work-item-create-modal` | `WorkItemCreateModal.modalKind` | [work-item-create-modal.ts · 144](../../../apps/worktracker/ui/modals/work-item-create-modal.ts#L144) |
+| Modal | `worktracker-board-create-modal` | `WorktrackerBoardCreateModal.modalKind` | [board-create-modal.ts · 88](../../../apps/worktracker/ui/modals/board-create-modal.ts#L88) |
+| Modal | `worktracker-board-settings-modal` | `WorktrackerBoardSettingsModal.modalKind` | [board-settings-modal.ts · 540](../../../apps/worktracker/ui/modals/board-settings-modal.ts#L540) |
+| Modal | `worktracker-work-item-create-modal` | `WorkItemCreateModal.modalKind` | [work-item-create-modal.ts · 112](../../../apps/worktracker/ui/modals/work-item-create-modal.ts#L112) |
 | Page | `worktracker-board-page` | — | [board-page.ts · 600](../../../apps/worktracker/ui/pages/board-page.ts#L600) |
 | Page | `worktracker-inbox-page` | — | [inbox-page.ts · 378](../../../apps/worktracker/ui/pages/inbox-page.ts#L378) |
 | Page | `worktracker-my-tasks-page` | — | [my-tasks-page.ts · 149](../../../apps/worktracker/ui/pages/my-tasks-page.ts#L149) |
@@ -320,17 +320,17 @@
 
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
-| BottomSheet | `platform-service-switcher-sheet` | `PlatformServiceSwitcherSheet.bottomSheetKind` | [platform-service-switcher-sheet.ts · 708](../../../core/frontend/static/lib/components/sheets/platform-service-switcher-sheet.ts#L708) |
+| BottomSheet | `platform-service-switcher-sheet` | `PlatformServiceSwitcherSheet.bottomSheetKind` | [platform-service-switcher-sheet.ts · 495](../../../core/frontend/static/lib/components/sheets/platform-service-switcher-sheet.ts#L495) |
 | Modal | `auth-modal` | `AuthModal.modalKind` | [auth-modal.ts · 334](../../../core/frontend/static/lib/components/auth-modal.ts#L334) |
-| Modal | `company-modal` | `CompanyModal.modalKind` | [company-modal.ts · 293](../../../core/frontend/static/lib/components/company-modal.ts#L293) |
+| Modal | `company-modal` | `CompanyModal.modalKind` | [company-modal.ts · 279](../../../core/frontend/static/lib/components/company-modal.ts#L279) |
 | Modal | `platform-calendar-modal` | `PlatformCalendarModal.modalKind` | [platform-calendar-modal.ts · 26](../../../core/frontend/static/lib/components/platform-calendar-modal.ts#L26) |
 | Modal | `platform-catalog-product-picker` | `PlatformCatalogProductPicker.modalKind` | [product-picker.ts · 178](../../../core/frontend/static/lib/catalog/product-picker.ts#L178) |
 | Modal | `platform-company-variable-editor-modal` | `PlatformCompanyVariableEditorModal.modalKind` | [platform-company-variable-editor-modal.ts · 386](../../../core/frontend/static/lib/components/variables/platform-company-variable-editor-modal.ts#L386) |
 | Modal | `platform-file-picker-modal` | `PlatformFilePickerModal.modalKind` | [platform-file-picker-modal.ts · 685](../../../core/frontend/static/lib/components/platform-file-picker-modal.ts#L685) |
 | Modal | `platform-file-viewer-modal` | `PlatformFileViewerModal.modalKind` | [platform-file-viewer-modal.ts · 633](../../../core/frontend/static/lib/components/platform-file-viewer-modal.ts#L633) |
 | Modal | `platform-mail-modal` | `PlatformMailModal.modalKind` | [platform-mail-modal.ts · 4803](../../../core/frontend/static/lib/components/platform-mail-modal.ts#L4803) |
-| Modal | `platform-services-modal` | `PlatformServicesModal.modalKind` | [platform-services-modal.ts · 68](../../../core/frontend/static/lib/components/platform-services-modal.ts#L68) |
-| Modal | `platform-user-info-modal` | `PlatformUserInfoModal.modalKind` | [platform-user-info-modal.ts · 1109](../../../core/frontend/static/lib/components/platform-user-info-modal.ts#L1109) |
+| Modal | `platform-services-modal` | `PlatformServicesModal.modalKind` | [platform-services-modal.ts · 54](../../../core/frontend/static/lib/components/platform-services-modal.ts#L54) |
+| Modal | `platform-user-info-modal` | `PlatformUserInfoModal.modalKind` | [platform-user-info-modal.ts · 1107](../../../core/frontend/static/lib/components/platform-user-info-modal.ts#L1107) |
 | Modal | `platform-work-item-modal` | `PlatformWorkItemModal.modalKind` | [platform-work-item-modal.ts · 59](../../../core/frontend/static/lib/components/platform-work-item-modal.ts#L59) |
 | Modal | `platform-zone-editor-modal` | `PlatformZoneEditorModal.modalKind` | [platform-zone-editor-modal.ts · 444](../../../core/frontend/static/lib/modals/platform-zone-editor-modal.ts#L444) |
 | Page | `flow-ui-page` | — | [flow-ui-page.ts · 174](../../../core/frontend/static/lib/flow-ui/components/flow-ui-page.ts#L174) |

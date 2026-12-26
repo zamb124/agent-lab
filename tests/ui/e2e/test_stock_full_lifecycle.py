@@ -39,17 +39,17 @@ from tests.ui.e2e.stock_e2e_helpers import (
     tsd_seed_stock,
     tsd_wait_step,
 )
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
 
 
 async def _save_entity_modal(page: Page) -> None:
-    """Сабмит модалки `stock-entity-form-modal` по header-кнопке сохранения."""
+    """Сохранение формы настроек склада."""
     modal = page.locator("stock-entity-form-modal")
-    await expect(modal.locator(".header-save-btn")).to_be_enabled(timeout=10_000)
-    await modal.locator(".header-save-btn").click()
+    await expect(ui_form_submit(modal)).to_be_enabled(timeout=10_000)
+    await ui_form_submit(modal).click()
     await expect(modal).to_be_hidden(timeout=15_000)
 
 
@@ -60,7 +60,12 @@ async def _create_via_entity_modal(page: Page, create_button: Any, values: list[
     await expect(modal.locator("platform-field").first).to_be_visible(timeout=15_000)
     fields = modal.locator("platform-field")
     for i, value in enumerate(values):
-        await ui_set_platform_field(fields.nth(i), value)
+        field = fields.nth(i)
+        if await field.get_attribute("type") == "enum":
+            await field.get_by_role("combobox").click()
+            await page.locator(f'[data-enum-value="{value}"]:visible').click(timeout=10_000)
+        else:
+            await ui_set_platform_field(field, value)
     return modal
 
 
@@ -89,9 +94,8 @@ async def _tsd_product_create(
         }""",
         [barcode],
     )
-    save = modal.locator("platform-button").nth(1)
-    await expect(save).to_be_enabled(timeout=10_000)
-    await save.locator("button").click()
+    await expect(ui_form_submit(modal)).to_be_enabled(timeout=10_000)
+    await ui_form_submit(modal).click()
     await expect(modal).to_be_hidden(timeout=15_000)
 
 
@@ -369,7 +373,7 @@ async def test_stock_full_lifecycle(
     await ui_set_platform_field(
         loc_modal.locator("[data-location-storage-type]"), storage_type_id
     )
-    await loc_modal.locator(".header-save-btn").click()
+    await ui_form_submit(loc_modal).click()
     await expect(loc_modal).to_be_hidden(timeout=15_000)
 
     # Вторая ячейка — приёмник перемещений
@@ -384,7 +388,7 @@ async def test_stock_full_lifecycle(
     await ui_set_platform_field(
         loc_modal.locator("[data-location-storage-type]"), storage_type_id
     )
-    await loc_modal.locator(".header-save-btn").click()
+    await ui_form_submit(loc_modal).click()
     await expect(loc_modal).to_be_hidden(timeout=15_000)
 
     # Паллета — контейнерная локация внутри той же зоны
@@ -401,7 +405,7 @@ async def test_stock_full_lifecycle(
     await ui_set_platform_field(
         loc_modal.locator("[data-location-container-type]"), container_type_id
     )
-    await loc_modal.locator(".header-save-btn").click()
+    await ui_form_submit(loc_modal).click()
     await expect(loc_modal).to_be_hidden(timeout=15_000)
     locations = await stock_rest(page, "GET", f"/locations?warehouse_id={wh_id}&limit=500")
     bin_a = next(

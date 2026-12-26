@@ -51,7 +51,7 @@ describe('PlatformFormModal', () => {
         }
     });
 
-    it('moves one submit action on resize without losing input or submitting twice', async () => {
+    it('keeps one submit action and input on resize, including keyboard submission', async () => {
         const viewport = { width: innerWidth, height: innerHeight };
         try {
             await setViewport({ width: 1024, height: 768 });
@@ -68,28 +68,30 @@ describe('PlatformFormModal', () => {
             modal.requestUpdate();
             await elementUpdated(modal);
             const root = shadow(modal);
-            expect(root.querySelectorAll('.header-save-btn')).to.have.length(1);
-            await setViewport({ width: 320, height: 640 });
-            await waitUntil(() => !!root.querySelector('.form-footer platform-button[variant="primary"]'));
-            expect(root.querySelector('.header-save-btn')).to.equal(null);
-            const submit = qs(root, '.form-footer platform-button[variant="primary"]');
+            const submit = qs(root, '.form-footer [data-form-submit]');
             expect(submit.textContent?.trim()).to.not.equal('');
-            submit.click();
+            for (const width of [320, 768, 1024]) {
+                await setViewport({ width, height: 640 });
+                expect(root.querySelectorAll('[data-form-submit]')).to.have.length(1);
+                expect(root.querySelector('[data-form-submit]')).to.equal(submit);
+                expect(root.querySelector('.header-buttons platform-icon[name="save"]')).to.equal(null);
+                expect(qs<HTMLInputElement>(modal, 'input').value).to.equal('Новая задача');
+            }
+            qs(shadow(submit), 'button').click();
             await elementUpdated(modal);
             expect(saves).to.equal(1);
-            await setViewport({ width: 1024, height: 768 });
-            await waitUntil(() => !!root.querySelector('.header-save-btn'));
-            expect(root.querySelector('.form-footer platform-button[variant="primary"]')).to.equal(null);
-            expect(qs<HTMLInputElement>(modal, 'input').value).to.equal('Новая задача');
             Object.defineProperty(modal, 'footerSubmit', {
                 value: () => ({ label: 'Создать', disabled: true }),
             });
             modal.requestUpdate();
             await elementUpdated(modal);
-            expect(root.querySelector('.header-save-btn')).to.equal(null);
             const create = qs(root, '.form-footer platform-button[variant="primary"]');
             expect(create.textContent?.trim()).to.equal('Создать');
             expect(create.hasAttribute('disabled')).to.equal(true);
+            const event = new SubmitEvent('submit', { cancelable: true });
+            await modal._onSubmit(event);
+            expect(event.defaultPrevented).to.equal(true);
+            expect(saves).to.equal(1);
             modal.closeAfterSave();
             await waitUntil(() => !modal.isConnected, 'closed');
         } finally {
@@ -102,7 +104,7 @@ describe('PlatformFormModal', () => {
         getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.form_test', props: {} });
         await elementUpdated(stack);
         const modal = qs<TestFormModal>(document, 'frontend-core-form-modal');
-        expect(shadow(modal).querySelector('platform-icon[name="save"]')).to.equal(null);
+        expect(shadow(modal).querySelector('[data-form-submit]')).to.equal(null);
         let attempts = 0;
         modal.handleSubmit = async () => {
             attempts++;
@@ -110,7 +112,7 @@ describe('PlatformFormModal', () => {
         };
         modal.requestUpdate();
         await elementUpdated(modal);
-        expect(shadow(modal).querySelector('platform-icon[name="save"]')).to.exist;
+        expect(shadow(modal).querySelector('[data-form-submit]')).to.exist;
         const pending = modal._performSave();
         await modal._performSave();
         const failure = await pending.catch((error: unknown) => error);

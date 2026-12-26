@@ -271,7 +271,7 @@ describe('Office upload via Files', function () {
         expect(created).to.have.length(1);
     });
 
-    it('gives the picker a raised edge, hover and inset press without moving', async () => {
+    it('shows picker hover only on fine pointing devices and inset press without moving', async () => {
         await emulateMedia({ reducedMotion: 'reduce' });
         try {
             await sendMouse({ type: 'move', position: [0, 0] });
@@ -280,13 +280,20 @@ describe('Office upload via Files', function () {
             qs(root, 'input[type="file"]').addEventListener('click', (event: Event) => event.preventDefault());
             const trigger = qs(root, '.drop-zone');
             await document.fonts.ready;
+            // Measure after the opening transition and the first layout with loaded fonts.
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            await Promise.all(qs(root, '.modal').getAnimations().map(animation => animation.finished));
             const bounds = trigger.getBoundingClientRect();
             const style = getComputedStyle(trigger);
             const rest = style.backgroundColor;
             const edge = style.boxShadow;
             expect(edge).to.include('inset');
             await sendMouse({ type: 'move', position: [Math.round(bounds.x + 12), Math.round(bounds.y + 12)] });
-            expect(style.backgroundColor).not.to.equal(rest);
+            if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+                expect(style.backgroundColor).not.to.equal(rest);
+            } else {
+                expect(style.backgroundColor).to.equal(rest);
+            }
             await sendMouse({ type: 'down' });
             try {
                 expect(style.boxShadow).not.to.equal(edge);

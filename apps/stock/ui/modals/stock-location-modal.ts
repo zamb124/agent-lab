@@ -34,7 +34,6 @@ export class StockLocationModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
         css`
-            .form-grid { display: grid; gap: var(--space-3); }
             .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
         `,
     ];
@@ -50,7 +49,6 @@ export class StockLocationModal extends PlatformFormModal {
     constructor() {
         super();
         this.size = 'md';
-        this.headerSavePrimary = true;
         this.locationId = '';
         this.parentId = '';
         this.warehouseId = '';
@@ -136,7 +134,7 @@ export class StockLocationModal extends PlatformFormModal {
         return typeof draft.name === 'string' && draft.name.trim() !== '';
     }
 
-    override async _performSave(): Promise<void> {
+    override async handleSubmit(): Promise<void> {
         if (!this._valid()) return;
         this._activeForm.submit();
     }
@@ -145,12 +143,12 @@ export class StockLocationModal extends PlatformFormModal {
         return this.t(this._editing ? 'modal.location_edit' : this.parentId !== '' ? 'modal.location_create_child' : 'modal.location_create');
     }
 
-    override renderSaveHeaderButton() {
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._performSave(),
-            disabled: this._activeForm.submitting || !this._valid(),
-            title: this.t('settings.save'),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t('settings.save'),
+            disabled: !this._valid(),
+            busy: this._activeForm.submitting,
+        };
     }
 
     private _usageItems(): Array<Partial<SegmentItem>> {
@@ -209,7 +207,7 @@ export class StockLocationModal extends PlatformFormModal {
         `;
         if (this._editing) {
             return html`
-                <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
+                <form class="form-grid" compact @submit=${this._onSubmit}>
                     ${fields}
                     <platform-field
                         type="boolean" mode="edit"
@@ -237,7 +235,7 @@ export class StockLocationModal extends PlatformFormModal {
         }
         const usage = typeof draft.usage === 'string' ? draft.usage : 'bin';
         return html`
-            <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
+            <form class="form-grid" compact @submit=${this._onSubmit}>
                 ${fields}
                 <platform-segmented-control
                     full-width density="compact"

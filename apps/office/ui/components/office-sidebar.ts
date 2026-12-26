@@ -308,7 +308,7 @@ export class OfficeSidebar extends PlatformServiceNavigation {
         const selected = this.workspace.value;
         const isEditor = this._isEditor();
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/documents_logo.svg',
+            'documents',
             this.t('sidebar.title'),
             html`
                 <div slot="header">

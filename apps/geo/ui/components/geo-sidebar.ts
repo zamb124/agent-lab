@@ -22,7 +22,7 @@ export class GeoSidebar extends PlatformServiceNavigation {
 
     override render() {
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/geo_logo.svg',
+            'geo',
             this.t('sidebar.title'),
             this.renderRouteMenu(NAV_ITEMS, this.routeKey.value ?? 'overview'),
         );

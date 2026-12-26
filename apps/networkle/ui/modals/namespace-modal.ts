@@ -142,7 +142,6 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
         accessGrantStyles,
         css`
-            .form-grid { display: grid; gap: var(--space-4); }
 
             /* Строка только для раскладки: без наложения pill chrome .form-group и inner .field-pill из platform-field. */
             .networkle-namespace-field-row {
@@ -222,7 +221,6 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
             .meta { ${metadataPanel} }
             .meta-row { ${metaRow} }
             .meta-row strong { color: var(--text-primary); font-weight: 600; }
-
 
             .namespace-integrations {
                 display: flex;
@@ -441,7 +439,6 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
     constructor() {
         super();
         this.size = 'xl';
-        this.headerSavePrimary = true;
         this.mode = '';
         this.name = '';
 
@@ -787,11 +784,11 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
         this.close();
     }
 
-    override async _performSave() {
+    override async handleSubmit() {
         if (!this.createdBank) this._activeForm().submit();
     }
 
-    override _saveHeaderTitle() {
+    private submitLabel() {
         const submitting = this._isCreate() ? this._createForm.submitting : this._update.busy;
         if (submitting) return this.t('namespace_modal.action_saving');
         if (this.templateId === createMemoryBank.templateId) return this.t('sidebar.create_memory_bank');
@@ -831,26 +828,18 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
         `;
     }
 
-    override renderSaveHeaderButton(): TemplateResult {
-        if (this.createdBank) return html``;
-        if (this._isCreate()) {
-            const draft = this._createForm.draft;
-            const has_name = typeof draft.name === 'string' && draft.name.trim().length > 0;
-            const has_template = typeof draft.template_id === 'string' && draft.template_id.length > 0;
-            const disabled = this._createForm.submitting || !has_name || !has_template;
-            return this._renderHeaderSaveIcon({
-                onClick: () => this._performSave(),
-                disabled,
-                title: this._saveHeaderTitle(),
-            });
+    protected override footerSubmit() {
+        if (this.createdBank || (!this._isCreate() && this._activeTab !== TAB_INFO)) return null;
+        const label = this.submitLabel();
+        if (!this._isCreate()) {
+            return { label, busy: this._update.busy, disabled: !this._editSeedAttempted || !this.isDirty };
         }
-        if (this._activeTab !== TAB_INFO) return html``;
-        const disabled = this._update.busy || !this._editSeedAttempted || !this.isDirty;
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._performSave(),
-            disabled,
-            title: this._saveHeaderTitle(),
-        });
+        const { name, template_id } = this._createForm.draft;
+        return {
+            label,
+            busy: this._createForm.submitting,
+            disabled: typeof name !== 'string' || !name.trim() || typeof template_id !== 'string' || !template_id,
+        };
     }
 
     _renderTemplates() {
@@ -1038,7 +1027,7 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
     _renderCreateFormInner() {
         const draft = this._createForm.draft;
         return html`
-            <form class="form-grid" @submit=${(event: Event) => { event.preventDefault(); this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 ${this.templateId === createMemoryBank.templateId && draft.template_id
                     ? html`<div class="hint">${this.t('namespace_modal.bank_hint')}</div>`
                     : html`<div class="form-group">
@@ -1101,7 +1090,7 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
         const draft = this._editForm.draft;
         const nsItem = this._namespaceItemForEdit();
         return html`
-            <form class="form-grid" @submit=${(event: Event) => { event.preventDefault(); this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 <div class="networkle-namespace-field-row">
                     <platform-field
                         type="string"
@@ -1314,7 +1303,6 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
             ></platform-field>
         `;
     }
-
 }
 
 customElements.define('networkle-namespace-modal', NetworkleNamespaceModal);

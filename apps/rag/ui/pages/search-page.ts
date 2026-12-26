@@ -2,10 +2,10 @@
  * SearchPage — семантический поиск по выбранному namespace.
  */
 
-import { resultCard } from '@platform/lib/styles/shared/records.styles.js';
+import { renderRagSearchHit, searchPassageStyles } from '@platform/lib/components/search-passage.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor, OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import {
@@ -16,29 +16,6 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/rag/platform-rag-retrieval-panel.js';
 import '@platform/lib/components/platform-empty-state.js';
-
-interface RagSearchResultItem {
-    document_name?: unknown;
-    page?: unknown;
-    score?: number;
-    content?: unknown;
-    [key: string]: unknown;
-}
-
-interface RagSearchResult {
-    results?: RagSearchResultItem[];
-    [key: string]: unknown;
-}
-
-function isRagSearchResult(value: unknown): value is RagSearchResult {
-    return isPlainRecord(value);
-}
-
-function searchItems(value: unknown): RagSearchResultItem[] {
-    if (!isRagSearchResult(value)) return [];
-    const items = value.results;
-    return Array.isArray(items) ? items : [];
-}
 
 const LIMIT_OPTIONS = [3, 5, 10, 20];
 
@@ -51,7 +28,7 @@ export class SearchPage extends PlatformPage {
     declare _showAdvanced: boolean;
     declare _retrievalPanel: Record<string, unknown>;
     private _namespaces: ResourceController;
-    private _search: OpController;
+    private _search: ControllerFor<'rag/search'>;
     private _searchDefaults: OpController;
 
     static override properties = {
@@ -65,6 +42,7 @@ export class SearchPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         buttonStyles,
+        searchPassageStyles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
             .search-form { display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: var(--space-6); }
@@ -90,18 +68,6 @@ export class SearchPage extends PlatformPage {
                 border-radius: var(--radius-lg);
             }
             .results { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); }
-            .result-card { ${resultCard} }
-            .result-card:hover { background: var(--glass-solid-medium); border-color: var(--glass-border-medium); }
-            .result-header { display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--space-3); }
-            .result-title { font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--text-primary); margin-bottom: var(--space-1); }
-            .result-meta { font-size: var(--text-sm); color: var(--text-tertiary); }
-            .result-score {
-                padding: var(--space-1) var(--space-2);
-                background: var(--accent-subtle); color: var(--accent);
-                border-radius: var(--radius-sm);
-                font-size: var(--text-xs); font-weight: var(--font-semibold);
-            }
-            .result-content { font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.6; }
             platform-empty-state { flex: 1; }
         `,
     ];
@@ -198,40 +164,12 @@ export class SearchPage extends PlatformPage {
         };
     }
 
-    private _renderResults() {
-        const items = searchItems(this._search.lastResult);
-        if (items.length === 0) return null;
-        return html`
-            <div class="results">
-                ${items.map((r: RagSearchResultItem) => html`
-                    <div class="result-card">
-                        <div class="result-header">
-                            <div>
-                                <div class="result-title">
-                                    ${typeof r.document_name === 'string' && r.document_name.length > 0
-                                        ? r.document_name
-                                        : this.t('search_view.result_document_fallback')}
-                                </div>
-                                <div class="result-meta">
-                                    ${typeof r.page === 'number'
-                                        ? this.t('search_view.result_page_meta', { page: String(r.page) })
-                                        : ''}
-                                </div>
-                            </div>
-                            <div class="result-score">${(Number(r.score === undefined || r.score === null ? 0 : r.score) * 100).toFixed(1)}%</div>
-                        </div>
-                        <div class="result-content">${r.content}</div>
-                    </div>
-                `)}
-            </div>
-        `;
-    }
-
     override render() {
         const namespaces = this._namespaces.items;
         const loading = this._search.busy;
         const result = this._search.lastResult;
-        const hasSearched = isRagSearchResult(result) && Array.isArray(result.results);
+        const hits = result?.namespace_id === this._selectedNamespace && result.query === this._query.trim()
+            ? result.results : null;
         const failed = Boolean(this._search.error);
 
         return html`
@@ -309,10 +247,12 @@ export class SearchPage extends PlatformPage {
                     <platform-empty-state icon="alert-circle"
                         title=${this.t('toast.search_failed')} hint=${this.t('search_view.error_hint')}
                     ></platform-empty-state>`
-                : this._renderResults() ?? html`
+                : hits?.length ? html`
+                    <div class="results">${hits.map(hit => renderRagSearchHit(this, hit))}</div>`
+                : html`
                     <platform-empty-state icon="search"
-                        title=${hasSearched ? this.t('search_view.empty_no_results_title') : this.t('search_view.start_title')}
-                        hint=${hasSearched ? this.t('search_view.retry_hint') : this.t('search_view.empty_hint')}
+                        title=${hits ? this.t('search_view.empty_no_results_title') : this.t('search_view.start_title')}
+                        hint=${hits ? this.t('search_view.retry_hint') : this.t('search_view.empty_hint')}
                     ></platform-empty-state>`}
         `;
     }

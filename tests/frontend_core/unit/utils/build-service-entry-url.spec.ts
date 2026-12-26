@@ -1,3 +1,4 @@
+import { getDefaultI18nNamespace, setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { describe, it, expect } from 'vitest';
 import {
     buildDocumentsCatalogEntryUrl,
@@ -64,6 +65,19 @@ describe('buildFrontendPublicPath', () => {
                 expect(buildFrontendPublicPath('/agent')).toBe('/agent');
             },
         );
+    });
+
+    it('keeps links inside the running app on a non-standard port', () => {
+        const previous = getDefaultI18nNamespace();
+        try {
+            setDefaultI18nNamespace('sync');
+            withWindow({ hostname: 'system.lvh.me', port: '9005', protocol: 'http:' }, () => {
+                expect(buildServiceEntryUrl('sync')).toBe('/sync');
+                expect(buildFrontendPublicPath('/team')).toBe('http://system.lvh.me:8002/team');
+            });
+        } finally {
+            setDefaultI18nNamespace(previous);
+        }
     });
 
     it('adds frontend port for flows dev host', () => {

@@ -9,7 +9,8 @@ import { PlatformElement } from '../platform-element/index.js';
 import type { OpController } from '../base/use-resource.js';
 import { requireWorkItemMoveRecords } from '../events/resources/work-items.resource.js';
 import type { WorkItemMoveFailure, WorkItemMoveIntent } from '../events/resources/work-items.resource.js';
-import './platform-work-item-row.js';
+import { focusWorkItemRow } from './platform-work-item-row.js';
+import { workItemStateStyles } from '../styles/shared/work-item-state.styles.js';
 
 type WorkItemState = 'open' | 'in_progress' | 'blocked' | 'done';
 
@@ -55,6 +56,7 @@ export class PlatformWorkItemBoard extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        workItemStateStyles,
         css`
             :host {
                 display: block;
@@ -87,7 +89,7 @@ export class PlatformWorkItemBoard extends PlatformElement {
             .column-title {
                 display: flex;
                 align-items: center;
-                justify-content: space-between;
+                gap: var(--space-2);
                 font-size: var(--text-sm);
                 font-weight: var(--font-semibold);
                 color: var(--text-secondary);
@@ -95,7 +97,12 @@ export class PlatformWorkItemBoard extends PlatformElement {
             }
             .count {
                 font-weight: var(--font-medium);
-                color: var(--text-tertiary);
+                color: var(--text-secondary);
+                background: var(--glass-tint-medium);
+                border-radius: var(--radius-sm);
+                padding-inline: var(--space-2);
+                font-variant-numeric: tabular-nums;
+                margin-inline-start: auto;
             }
             .list {
                 display: flex;
@@ -256,6 +263,10 @@ export class PlatformWorkItemBoard extends PlatformElement {
         this.emit('work-item-changed', { work_item_id: workItemId, state });
     }
 
+    focusItem(id: string): void {
+        focusWorkItemRow(this.renderRoot, id);
+    }
+
     override render(): TemplateResult {
         const moves = this._moveOp === null ? null : this._moveRecords();
         return html`
@@ -272,6 +283,7 @@ export class PlatformWorkItemBoard extends PlatformElement {
                             @drop=${(e: DragEvent) => this._onDrop(e, col.state)}
                         >
                             <div class="column-title">
+                                <span class="state-dot" data-state=${col.state} aria-hidden="true"></span>
                                 <span>${this.t(col.labelKey)}</span>
                                 <span class="count">${colItems.length}</span>
                             </div>

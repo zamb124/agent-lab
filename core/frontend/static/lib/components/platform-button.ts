@@ -1,4 +1,5 @@
 /** Команда платформы. Ссылка и нативная кнопка формы используют те же buttonStyles. */
+import { menuItem } from '../styles/shared/action-menu.styles.js';
 import { buttonStyles } from '../styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -140,6 +141,33 @@ export class PlatformButton extends PlatformElement {
             --platform-button-icon-size: 28px;
         }
         
+        /* The header moves the same command between the row and its action list. */
+        :host(:is([slot="more"], [slot="overflow"])) button.btn {
+            ${menuItem}
+            --_hover: var(--glass-tint-medium);
+            --_press: var(--glass-tint-strong);
+            box-shadow: none;
+            height: auto;
+            min-width: 0;
+            min-height: max(var(--control-height), var(--page-header-action-size));
+            justify-content: flex-start;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            line-height: var(--leading-normal);
+        }
+        :host(:is([slot="more"], [slot="overflow"])) .command-label {
+            display: block;
+            overflow: visible;
+            min-width: 0;
+        }
+        :host(:is([slot="more"], [slot="overflow"])[icon-only]) button::after {
+            content: attr(aria-label);
+        }
+        :host(:is([slot="more"], [slot="overflow"])[danger]) button.btn {
+            color: var(--error);
+            --_hover: var(--error-bg);
+        }
+
         ::slotted(*) {
             -webkit-text-fill-color: currentColor;
         }

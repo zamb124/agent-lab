@@ -61,6 +61,8 @@ alwaysApply: false
 
 Списком документов в RAG и редакторе Flows управляет `RagDocuments` (`core/frontend/static/lib/components/rag/rag-documents.ts`). Данные и запросы разделены по пространствам в `documentsResource` (`core/frontend/static/lib/events/resources/rag-documents.resource.ts`). Локальные копии списка в представлениях запрещены. `[без гейта]`
 
+Общий вид отрывков в RAG, Flows и «Документах» задаёт `core/frontend/static/lib/components/search-passage.ts`. Для RAG и Flows используйте `renderRagSearchHit`. Открывать оригинал через `openLinkedObject` можно по `ref.file_id`, полученному после проверки прав. У внешнего источника `document_id` может обозначать запись провайдера. `score` — оценка провайдера для текущей выдачи, её показывают без перевода в проценты.
+
 ## Запреты
 
 1. Свой векторный пайплайн или парсер вне `core/rag` и `FileReader`.

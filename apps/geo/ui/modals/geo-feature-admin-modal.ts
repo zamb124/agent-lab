@@ -153,30 +153,15 @@ export class GeoFeatureAdminModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter(): TemplateResult {
+    protected override footerSubmit() {
         const canSubmit =
-            (this.action !== 'edge-close' || this._modes.size > 0) && !this.loading;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('feature_admin.cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-danger"
-                    ?disabled=${!canSubmit}
-                    @click=${() => this._performSave()}
-                >
-                    ${this.loading
-                        ? this.t('feature_admin.applying')
-                        : this.t(
-                              this.action === 'edge-close'
-                                  ? 'feature_admin.submit_close'
-                                  : 'feature_admin.submit_hide',
-                          )}
-                </button>
-            </div>
-        `;
+            (this.action !== 'edge-close' || this._modes.size > 0);
+        return {
+            label: this.loading ? this.t('feature_admin.applying')
+                : this.t(this.action === 'edge-close' ? 'feature_admin.submit_close' : 'feature_admin.submit_hide'),
+            disabled: !canSubmit,
+            danger: true,
+        };
     }
 
     static override styles = [

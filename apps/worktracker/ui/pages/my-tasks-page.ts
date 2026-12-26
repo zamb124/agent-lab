@@ -12,7 +12,7 @@ import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/layout/page-header.js';
-import { renderEmptyWorkItems } from '@platform/lib/components/platform-work-item-row.js';
+import { focusWorkItemRow, renderEmptyWorkItems } from '@platform/lib/components/platform-work-item-row.js';
 
 const sections = ['overdue', 'today', 'tomorrow', 'later', 'unscheduled'] as const;
 
@@ -82,12 +82,7 @@ export class WorktrackerMyTasksPage extends PlatformPage {
     protected override updated(changed: PropertyValues<this>) {
         super.updated(changed);
         const previous = changed.get('selectedId');
-        if (previous && !this.selectedId) {
-            const rows = this.renderRoot.querySelectorAll<HTMLElement>('platform-work-item-row');
-            for (const row of rows) {
-                if (row.dataset.id === previous) row.focus({ preventScroll: true });
-            }
-        }
+        if (previous && !this.selectedId) focusWorkItemRow(this.renderRoot, previous);
     }
 
     private renderSections(items: readonly Record<string, unknown>[]) {
@@ -109,7 +104,7 @@ export class WorktrackerMyTasksPage extends PlatformPage {
                 ${repeat(rows, item => item.work_item_id, item => html`
                     <platform-work-item-row .item=${item} hide-assignee
                         ?relative-day=${key === 'today' || key === 'tomorrow'}
-                        data-id=${item.work_item_id} ?selected=${item.work_item_id === this.selectedId}
+                        ?selected=${item.work_item_id === this.selectedId}
                     ></platform-work-item-row>
                 `)}
             </section>

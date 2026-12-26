@@ -267,25 +267,11 @@ export class CompanyModal extends PlatformFormModal {
         `;
     }
 
-    protected override get saveInFooter(): boolean { return true; }
-
-    override renderFooter(): TemplateResult {
-        const t = (key: string) => this.t(key) || key;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${this.close}>
-                    ${t('form_modal.cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    @click=${() => this._performSave()}
-                    ?disabled=${this.loading || this.slugChecking || !this._isAvailable()}
-                >
-                    ${this.loading ? t('company.creating') : t('company.submit')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t(this.loading ? 'company.creating' : 'company.submit'),
+            disabled: this.slugChecking || !this._isAvailable(),
+        };
     }
 }
 

@@ -2,6 +2,7 @@ import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { sidebarNavItemStyles } from '../../styles/shared/sidebar.styles.js';
 import { PlatformElement } from '../../platform-element/index.js';
+import { serviceLogoSrc, type PlatformServiceId } from '../../utils/platform-services-catalog.js';
 import { readShellSidebarCollapsed } from '../../utils/shell-sidebar-preference.js';
 import './platform-service-sidebar.js';
 import '../platform-icon.js';
@@ -71,10 +72,10 @@ export abstract class PlatformServiceNavigation extends PlatformElement {
         </nav>`;
     }
 
-    protected renderServiceSidebar(logoSrc: string, logoText: string, content: TemplateResult): TemplateResult {
+    protected renderServiceSidebar(service: PlatformServiceId, logoText: string, content: TemplateResult): TemplateResult {
         return html`
             <platform-service-sidebar
-                logo-src=${logoSrc}
+                logo-src=${serviceLogoSrc(service)}
                 logo-text=${logoText}
                 logo-opens-services
                 ?collapsed=${this.collapsed}
@@ -82,7 +83,7 @@ export abstract class PlatformServiceNavigation extends PlatformElement {
             >
                 ${content}
                 <div slot="footer" class="service-profile">
-                    <platform-user block>
+                    <platform-user block data-notification-frame>
                         <platform-notification-manager slot="user-toolbar"></platform-notification-manager>
                     </platform-user>
                     <platform-deployment-version footer></platform-deployment-version>

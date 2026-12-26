@@ -2,9 +2,9 @@
 
 **Purpose:** Compare a passage with your question and interpret the similarity score.
 
-**Problems solved:** you rarely remember the exact wording. Semantic search finds the right passage and shows a match percentage.
+**Problems solved:** you rarely remember the exact wording. Semantic search finds the right passage and shows a similarity score.
 
-**Result:** a result card with a match percentage and the document excerpt.
+**Result:** a result card with a similarity score and the document excerpt.
 
 ## Step 1. Ask in your own words
 
@@ -28,6 +28,6 @@ A higher score means a closer match. Read the passage before replying to the cus
 
 **Result demonstration.** Look for the reference to bubble wrap in the passage about packing fragile goods.
 
-**Summary.** The percentage measures similarity to your question. Open the source document to verify the answer.
+**Summary.** Compare scores within the same search. Open the source document to verify the answer.
 
 ![Check the packing instructions](semantic-search-demo--04-search-result.png)

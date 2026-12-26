@@ -5,6 +5,7 @@ import {bootstrapTestBus, resetPlatformState} from '../../../../frontend_core/br
 import {CoreEvents, getPlatformBus} from '@platform/lib/events/index.js';
 import {syncSupportResolveOp} from '@platform/lib/events/resources/sync-support.resource.js';
 import '@platform/lib/components/platform-user.js';
+import '@platform/lib/components/platform-notification-manager.js';
 
 describe('platform-user', () => {
     beforeEach(async () => {
@@ -36,6 +37,8 @@ describe('platform-user', () => {
         await sendKeys({press:'Space'});
         await elementUpdated(el);
         expect(profile.getAttribute('aria-expanded')).to.equal('true');
+        expect(root.querySelectorAll('.user-menu platform-icon[tile]').length).to.equal(10);
+        expect(qs(root, '.user-menu platform-icon[tile]').getBoundingClientRect().width).to.equal(26);
         const language = qs(root, 'platform-segmented-control');
         const segment = qs(shadow(language), 'button[aria-pressed="true"]');
         segment.focus();
@@ -44,6 +47,41 @@ describe('platform-user', () => {
         await elementUpdated(el);
         expect(profile.getAttribute('aria-expanded')).to.equal('false');
         expect(root.activeElement).to.equal(profile);
+    });
+
+    it('keeps the inbox reachable in the rail, with a large unread count and no second menu', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {id:'a', name:'Alice', raw:{user_id:'a'}}});
+        const el = await fixture<TestEl>(html`
+            <platform-user block style="width:288px">
+                <platform-notification-manager slot="user-toolbar"></platform-notification-manager>
+            </platform-user>`);
+        const user = qs(shadow(el), '.user-button');
+        const manager = qs(el, 'platform-notification-manager');
+        const bell = qs(shadow(manager), 'button.bell');
+        const before = bell.getBoundingClientRect();
+        for (let i = 0; i < 105; i++) bus.dispatch('notify/platform/generic', { title: String(i) });
+        await elementUpdated(manager);
+        expect(qs(shadow(manager), '.badge').textContent).to.equal('99+');
+        expect(bell.getBoundingClientRect().x).to.equal(before.x);
+        expect(before.width).to.be.at.least(48);
+        expect(user.getBoundingClientRect().right).to.be.at.most(before.x);
+        el.style.width = '72px';
+        const rail = bell.getBoundingClientRect();
+        expect(rail.width).to.equal(before.width);
+        expect(rail.top).to.be.at.least(user.getBoundingClientRect().bottom);
+        expect(el.scrollWidth).to.be.at.most(72);
+        bell.focus();
+        await sendKeys({press:'Enter'});
+        await elementUpdated(manager);
+        expect(bell.getAttribute('aria-expanded')).to.equal('true');
+        expect(user.getAttribute('aria-expanded')).to.equal('false');
+        expect(qs(shadow(manager), '.platform-notif-portal__item-meta').textContent).not.to.include('platform/generic');
+        expect(getComputedStyle(bell).backgroundColor).to.equal('rgba(0, 0, 0, 0)');
+        expect(getComputedStyle(user).backgroundColor).to.equal('rgba(0, 0, 0, 0)');
+        await sendKeys({press:'Escape'});
+        await elementUpdated(manager);
+        expect(bell.getAttribute('aria-expanded')).to.equal('false');
     });
 
     it('isolates late image errors when switching accounts and keeps the avatar size', async () => {

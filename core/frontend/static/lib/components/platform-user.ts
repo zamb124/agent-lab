@@ -24,47 +24,22 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { classMap } from 'lit/directives/class-map.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { CoreEvents } from '../events/contract.js';
-import type { ControllerFor } from '../base/use-resource.js';
-import type { AuthUser } from '../events/reducers/auth.js';
+import { accountCompanyId, accountProfile } from '../utils/account-profile.js';
+import type { AuthState } from '../events/reducers/auth.js';
 import { COMPANIES_EVENTS } from '../events/reducers/companies.js';
 import type { CompanyRecord } from '../events/reducers/companies.js';
 import { buildCompanySubdomainUrl } from '../utils/company-url.js';
 import { COMPANY_SWITCH_STORAGE_KEY } from '../events/effects/auth-company-navigation.effect.js';
-import '../events/resources/sync-support.resource.js';
-import { buildScenarioDocumentationUrl } from '../utils/documentation-url.js';
-import { UserAvatar } from './user-avatar.js';
+import { buildServiceEntryUrl } from '../utils/build-service-entry-url.js';
+import { accountAvatarStyles, UserAvatar } from './user-avatar.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
-import { isPlainRecord } from '../events/payload.js';
 import './platform-popover.js';
-import './platform-segmented-control.js';
 import type { SelectController } from '../events/select-controller.js';
-import './platform-icon.js';
-import './platform-calendar-modal.js';
-import './platform-mail-modal.js';
-
-const LANGUAGES = [
-    {value: 'en', label: 'EN', title: 'English'},
-    {value: 'ru', label: 'RU', title: 'Русский'},
-];
-
-function hasOwnerRole(role: unknown): boolean {
-    if (!Array.isArray(role)) return false;
-    for (const item of role) {
-        if (item === 'owner') return true;
-    }
-    return false;
-}
-
-interface AuthSliceView {
-    status?: string;
-    user?: AuthUser | undefined;
-    activeCompanyId?: string | null;
-}
+import { AccountMenu, accountMenuStyles } from './account-menu.js';
+import { renderMenuIcon } from './platform-icon.js';
 
 export class PlatformUser extends PlatformElement {
     static i18nNamespace = 'platform';
-
-    private _supportResolveOp: ControllerFor<'sync/support_resolve'>;
 
     static override properties: PropertyDeclarations = {
         block: { type: Boolean, reflect: true },
@@ -80,18 +55,12 @@ export class PlatformUser extends PlatformElement {
         this._menuOpen = false;
         this._companySelectorOpen = false;
 
-        this._authSelect = this.select((s): AuthSliceView => ({
-            status: s.auth.status,
-            user: s.auth.user === null ? undefined : s.auth.user,
-            activeCompanyId: s.auth.activeCompanyId,
-        }));
+        this._authSelect = this.select(s => s.auth);
         this._companiesSelect = this.select((s) => s.companies.list);
         this._themeSelect = this.select((s) => s.theme.mode);
         this._localeSelect = this.select((s) => s.i18n.locale);
 
         this._companiesLoaded = false;
-
-        this._supportResolveOp = this.useOp('sync/support_resolve');
     }
 
     override connectedCallback(): void {
@@ -142,7 +111,7 @@ export class PlatformUser extends PlatformElement {
     _switchCompany(companyId: string | undefined, e: Event): void {
         e.stopPropagation();
         const auth = this._authSelect.value;
-        const currentCompanyId = this._currentCompanyId(auth);
+        const currentCompanyId = accountCompanyId(auth);
         if (!companyId || companyId === currentCompanyId) {
             this._companySelectorOpen = false;
             return;
@@ -166,63 +135,9 @@ export class PlatformUser extends PlatformElement {
         window.location.href = targetUrl;
     }
 
-    _setLocale(event: CustomEvent<{ value: string }>): void {
-        event.stopPropagation();
-        this.setLocale(event.detail.value);
-    }
-
-    _openUserInfo(): void {
-        this._menuOpen = false;
-        const auth = this._authSelect.value;
-        const user = auth.user;
-        if (!user) return;
-        const userId = (user.raw && user.raw.user_id as string | undefined) || user.id;
-        if (typeof userId !== 'string' || !userId.trim()) return;
-        this.openLinkedObject({ kind: 'user', id: userId });
-    }
-
-    _openCalendar(): void {
-        this._menuOpen = false;
-        this.openModal('platform.calendar', {});
-    }
-
-    _openMail(): void {
-        this._menuOpen = false;
-        this.openModal('platform.mail', {});
-    }
-
-    async _openSupport(): Promise<void> {
-        this._menuOpen = false;
-        // Ленивый resolve support-канала (sync.mdc): команда идемпотентна,
-        // канал открывается в соседней вкладке deep-link'ом.
-        const result = await this._supportResolveOp.run({});
-        if (!isPlainRecord(result)) {
-            this.toast('menu.support_failed', { type: 'error' });
-            return;
-        }
-        const channelId = typeof result.channel_id === 'string' ? result.channel_id : '';
-        if (channelId === '') {
-            this.toast('menu.support_failed', { type: 'error' });
-            return;
-        }
-        window.open(`/sync/c/${channelId}`, '_blank', 'noopener');
-    }
-
-    _openDocumentation(): void {
-        this._menuOpen = false;
-        const tag = (typeof this.documentationTag === 'string' && this.documentationTag.trim())
-            ? this.documentationTag.trim()
-            : null;
-        const url = buildScenarioDocumentationUrl({
-            tag,
-            locale: this._localeSelect.value,
-        });
-        window.open(url, '_blank', 'noopener,noreferrer');
-    }
-
     _openAgentDownload(): void {
         this._closeMenu();
-        window.location.href = '/products/linnex-agent';
+        window.location.href = buildServiceEntryUrl('linnex-agent');
     }
 
     _openServicesHub(e: Event): void {
@@ -238,53 +153,9 @@ export class PlatformUser extends PlatformElement {
         this.openModal('platform.company_create', null);
     }
 
-    _isOwnerOfCompany(companyRecord: CompanyRecord | undefined): boolean {
-        if (!companyRecord) return false;
-        return hasOwnerRole(companyRecord.role);
-    }
-
     _logout(): void {
         this._menuOpen = false;
         this.dispatch(CoreEvents.AUTH_LOGOUT_REQUESTED, null);
-    }
-
-    _currentCompanyId(auth: AuthSliceView): string | null {
-        if (auth.activeCompanyId) return auth.activeCompanyId;
-        const raw = auth.user && auth.user.raw;
-        if (raw) {
-            if (typeof raw.active_company_id === 'string' && raw.active_company_id) return raw.active_company_id;
-            if (typeof raw.company_id === 'string' && raw.company_id) return raw.company_id;
-        }
-        return auth.user && auth.user.company_id ? auth.user.company_id : null;
-    }
-
-    _companyName(companyId: string | null): string {
-        if (!companyId) return '';
-        const company = this._companiesSelect.value.find((c) => c.company_id === companyId);
-        return company && company.name ? company.name : '';
-    }
-
-    _displayName(user: AuthUser): string {
-        if (user.name) return user.name;
-        const raw = user.raw;
-        if (raw && typeof raw.name === 'string' && raw.name) return raw.name;
-        return this.t('menu.user_fallback');
-    }
-
-    _displayEmail(user: AuthUser): string {
-        const raw = user.raw;
-        if (!raw) return '';
-        if (Array.isArray(raw.emails) && raw.emails.length > 0 && typeof raw.emails[0] === 'string') {
-            return raw.emails[0];
-        }
-        return '';
-    }
-
-    _avatarUrl(user: AuthUser): string | null {
-        const raw = user.raw;
-        if (!raw || typeof raw.avatar_url !== 'string') return null;
-        const trimmed = raw.avatar_url.trim();
-        return trimmed === '' ? null : trimmed;
     }
 
     override render(): TemplateResult {
@@ -293,41 +164,30 @@ export class PlatformUser extends PlatformElement {
         if (!user) return html``;
 
         const companies = this._companiesSelect.value;
-        const currentCompanyId = this._currentCompanyId(auth);
-        const currentCompanyName = this._companyName(currentCompanyId);
-        const hasCompaniesMenu = companies.length >= 1;
-        const activeCompanyRecord = currentCompanyId
-            ? companies.find((c) => c.company_id === currentCompanyId)
-            : undefined;
-        const canCreateCompany = this._isOwnerOfCompany(activeCompanyRecord);
+        const { currentCompanyId, companyName: currentCompanyName, canCreateCompany, email, avatar, name: displayName } =
+            accountProfile(auth, companies);
+        const hasCompaniesMenu = companies.length > 0;
         const themeMode = this._themeSelect.value;
-        const locale = this._localeSelect.value;
-        const avatarUrl = this._avatarUrl(user);
-        const raw = user.raw;
-        if (!raw || typeof raw.user_id !== 'string' || raw.user_id === '') {
-            throw new Error('platform-user: auth.user.raw.user_id required');
-        }
-        const name = this._displayName(user);
+        const actions = this.menu.render(auth, this._localeSelect.value, 'surface-action menu-item', this.documentationTag);
+        if (!avatar.user_id) throw new Error('platform-user: missing user id');
+        const name = displayName || this.t('menu.user_fallback');
         return html`
             <div class="user-actions">
             <button
-                type="button" class="user-button surface-action" aria-haspopup="dialog" aria-expanded=${this._menuOpen}
+                type="button" class="user-button" aria-haspopup="dialog" aria-expanded=${this._menuOpen}
                 @click=${this._toggleMenu}
-                title=${this.t('menu.user_button_title')}
+                title=${[this.t('menu.user_button_title'), name, email].filter(Boolean).join(' · ')}
                 aria-label=${name}
             >
-                <span class="user-avatar" aria-hidden="true">
-                    ${this.avatar.render({user_id: raw.user_id, name, avatar_url: avatarUrl})}
-                </span>
+                ${this.avatar.renderAccount(avatar)}
                 <span class="user-info">
-                    <span class="user-name">${name}</span>
-                    <span class="user-email">${this._displayEmail(user)}</span>
+                    <span class="user-heading">
+                        <span class="user-name">${name}</span>
+                        <platform-icon class=${classMap({ chevron: true, open: this._menuOpen })}
+                            name="chevron-down" size="13" aria-hidden="true"></platform-icon>
+                    </span>
+                    ${email ? html`<span class="user-email">${email}</span>` : ''}
                 </span>
-                <platform-icon
-                    class=${classMap({ chevron: true, open: this._menuOpen })}
-                    name="chevron-down"
-                    size="14"
-                ></platform-icon>
             </button>
             <slot class="toolbar-slot" name="user-toolbar"></slot>
             </div>
@@ -337,7 +197,7 @@ export class PlatformUser extends PlatformElement {
                 role="dialog"
                 aria-label=${this.t('menu.user_button_title')}
                 placement="top-start"
-                offset="8"
+                offset="16"
                 .anchor=${this._menuOpen ? this.renderRoot.querySelector<HTMLElement>('.user-button') : null}
                 ?open=${this._menuOpen}
                 @popover-dismiss=${this._dismissMenu}
@@ -348,25 +208,22 @@ export class PlatformUser extends PlatformElement {
                     @click=${(e: Event) => e.stopPropagation()}
                 >
                     <button class="surface-action menu-item" type="button" data-menu-action="apps" @click=${this._openServicesHub}>
-                        <platform-icon class="menu-icon" name="apps" size="18"></platform-icon>
+                        ${renderMenuIcon('apps')}
                         <span class="menu-item-label">${this.t('menu.apps')}</span>
                     </button>
 
                     <button class="surface-action menu-item menu-item-agent" type="button" data-menu-action="agent-download" @click=${this._openAgentDownload}>
-                        <platform-icon class="menu-icon" name="download" size="18"></platform-icon>
+                        ${renderMenuIcon('download')}
                         <span class="menu-item-label">${this.t('menu.agent_download')}</span>
                     </button>
 
                     <div class="menu-divider"></div>
 
-                    <button class="surface-action menu-item" data-menu-action="profile" @click=${this._openUserInfo}>
-                        <platform-icon class="menu-icon" name="user" size="18"></platform-icon>
-                        <span class="menu-item-label">${this.t('menu.profile')}</span>
-                    </button>
+                    ${actions.profile}
 
                     ${hasCompaniesMenu ? html`
                         <button class="surface-action menu-item company-selector" data-menu-action="company-selector" @click=${this._toggleCompanySelector}>
-                            <platform-icon class="menu-icon" name="building-one" size="18"></platform-icon>
+                            ${renderMenuIcon('building-one')}
                             <span class="menu-item-label">${currentCompanyName}</span>
                             <platform-icon
                                 class=${classMap({ 'expand-icon': true, open: this._companySelectorOpen })}
@@ -410,38 +267,14 @@ export class PlatformUser extends PlatformElement {
 
                     <div class="menu-divider"></div>
 
-                    <button class="surface-action menu-item" data-menu-action="calendar" @click=${this._openCalendar}>
-                        <platform-icon class="menu-icon" name="calendar" size="18"></platform-icon>
-                        <span class="menu-item-label">${this.t('menu.calendar')}</span>
-                    </button>
-
-                    <button class="surface-action menu-item" data-menu-action="mail" @click=${this._openMail}>
-                        <platform-icon class="menu-icon" name="mail" size="18"></platform-icon>
-                        <span class="menu-item-label">${this.t('menu.mail')}</span>
-                    </button>
-
-                    <button class="surface-action menu-item" data-menu-action="support" @click=${this._openSupport}>
-                        <platform-icon class="menu-icon" name="help" size="18"></platform-icon>
-                        <span class="menu-item-label">${this.t('menu.support')}</span>
-                    </button>
-
-                    <button class="surface-action menu-item" data-menu-action="documentation" @click=${this._openDocumentation}>
-                        <platform-icon class="menu-icon" name="book-open" size="18"></platform-icon>
-                        <span class="menu-item-label">${this.t('menu.documentation')}</span>
-                    </button>
-
-                    <div class="lang-row" data-menu-action="language">
-                        <platform-icon class="menu-icon" name="globe" size="18"></platform-icon>
-                        <span class="menu-item-label">${this.t('menu.language')}</span>
-                        <platform-segmented-control density="compact"
-                            aria-label=${this.t('menu.language')}
-                            .items=${LANGUAGES} .value=${locale}
-                            @change=${this._setLocale}
-                        ></platform-segmented-control>
-                    </div>
+                    ${actions.calendar}
+                    ${actions.mail}
+                    ${actions.support}
+                    ${actions.documentation}
+                    ${actions.language}
 
                     <button class="surface-action menu-item" data-menu-action="theme" @click=${this.toggleTheme}>
-                        <platform-icon class="menu-icon" name=${themeMode === 'dark' ? 'sun' : 'moon'} size="18"></platform-icon>
+                        ${renderMenuIcon(themeMode === 'dark' ? 'sun' : 'moon')}
                         <span class="menu-item-label">
                             ${themeMode === 'dark' ? this.t('menu.theme_light') : this.t('menu.theme_dark')}
                         </span>
@@ -450,7 +283,7 @@ export class PlatformUser extends PlatformElement {
                     <div class="menu-divider"></div>
 
                     <button class="surface-action menu-item danger" data-menu-action="logout" @click=${this._logout}>
-                        <platform-icon class="menu-icon" name="logout" size="18"></platform-icon>
+                        ${renderMenuIcon('logout')}
                         <span class="menu-item-label">${this.t('menu.logout')}</span>
                     </button>
                 </div>
@@ -462,8 +295,9 @@ export class PlatformUser extends PlatformElement {
     declare documentationTag: string | null;
     declare _menuOpen: boolean;
     declare _companySelectorOpen: boolean;
+    private readonly menu = new AccountMenu(this, () => this._closeMenu());
     private readonly avatar = new UserAvatar(this);
-    private _authSelect: SelectController<AuthSliceView>;
+    private _authSelect: SelectController<AuthState>;
     private _companiesSelect: SelectController<CompanyRecord[]>;
     private _themeSelect: SelectController<'dark' | 'light'>;
     private _localeSelect: SelectController<string>;
@@ -472,83 +306,65 @@ export class PlatformUser extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         surfaceActionStyles,
+        accountAvatarStyles,
+        accountMenuStyles,
         css`
             :host { display: inline-block; position: relative; }
-            :host([block]) { display: block; width: 100%; }
-            .user-actions { display: flex; align-items: center; min-width: 0; max-width: 100%; }
-            .user-button { min-width: 0; flex: 1 1 auto; }
-            .toolbar-slot::slotted(*) { margin-inline-start: var(--space-1); }
+            :host([block]) { display: block; width: 100%; container: profile / inline-size; }
 
-            :host-context(platform-sidebar[collapsed]):host([block]),
-            :host-context(platform-service-sidebar[collapsed]):host([block]) {
+            .user-actions {
                 display: flex;
-                justify-content: center;
-                width: 100%;
+                align-items: center;
+                box-sizing: border-box;
+                min-width: 0;
+                padding: var(--space-1);
+                border-radius: var(--radius-lg);
+                background: var(--glass-solid-subtle);
+                transition: var(--motion-transition-colors);
             }
-
-            :host-context(platform-sidebar[collapsed]) .user-info,
-            :host-context(platform-sidebar[collapsed]) .chevron,
-            :host-context(platform-sidebar[collapsed]) .toolbar-slot,
-            :host-context(platform-service-sidebar[collapsed]) .user-info,
-            :host-context(platform-service-sidebar[collapsed]) .chevron,
-            :host-context(platform-service-sidebar[collapsed]) .toolbar-slot {
-                display: none;
+            .user-actions:focus-within { background: var(--bg-elevated); }
+            @media (hover: hover) and (pointer: fine) {
+                .user-actions:hover { background: var(--bg-elevated); }
+                .user-button:hover .chevron { color: var(--accent); }
             }
-
-            :host-context(platform-sidebar[collapsed]) .user-button,
-            :host-context(platform-service-sidebar[collapsed]) .user-button {
-                justify-content: center;
-                width: 40px;
-                height: 40px;
-                min-width: 40px;
-                min-height: 40px;
-                margin: 0 auto;
-                gap: 0;
-                padding: 0;
-                background: transparent;
-                border: none;
-                border-radius: var(--radius-full);
-                box-shadow: none;
-            }
-
             .user-button {
                 display: flex;
                 align-items: center;
+                flex: 1;
+                min-width: 0;
                 gap: var(--space-3);
-                padding: var(--space-3);
-                width: 100%;
-                box-sizing: border-box;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
+                padding: var(--space-2);
+                background: transparent;
+                border: 0;
                 border-radius: var(--radius-lg);
-                box-shadow: var(--glass-shadow-subtle);
                 cursor: pointer;
                 color: var(--text-primary);
                 transition: var(--motion-transition-colors);
-                text-align: left;
+                text-align: start;
             }
-            .user-avatar {
-                width: 40px;
-                height: 40px;
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-full);
-                background: var(--accent-gradient);
-                color: white;
-                font-weight: var(--font-bold);
-                font-size: var(--text-base);
-                overflow: hidden;
+            .user-button[aria-expanded="true"] .chevron { color: var(--accent); }
+            .user-button:focus-visible { outline: none; }
+            .user-button:focus-visible .user-avatar {
+                outline: var(--focus-outline);
+                outline-offset: 2px;
             }
-            .user-avatar:has(img) { background: var(--glass-solid-subtle); }
-            .user-avatar img {
-                width: 100%;
-                height: 100%;
-                object-fit: cover;
-                display: block;
+            .toolbar-slot { display: flex; flex: none; align-items: center; }
+            .user-heading { display: flex; align-items: center; gap: var(--space-1); }
+            .chevron { flex: none; }
+            @container profile (max-width: 10rem) {
+                .user-actions {
+                    flex-direction: column;
+                    width: fit-content;
+                    margin-inline: auto;
+                    border-radius: var(--radius-full);
+                }
+                .user-button .user-info { display: none; }
+                .user-button {
+                    padding: 6px;
+                    flex: none;
+                    border-radius: var(--radius-full);
+                }
             }
-
             .user-info {
                 flex: 1;
                 min-width: 0;
@@ -556,7 +372,7 @@ export class PlatformUser extends PlatformElement {
                 flex-direction: column;
             }
             .user-name {
-                font-size: var(--text-base);
+                font-size: var(--text-ui);
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
                 white-space: nowrap;
@@ -564,15 +380,13 @@ export class PlatformUser extends PlatformElement {
                 text-overflow: ellipsis;
             }
             .user-email {
-                font-size: var(--text-sm);
+                font-size: var(--text-xs);
                 color: var(--text-tertiary);
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
                 margin-top: 2px;
             }
-
-            .toolbar-slot { display: inline-flex; align-items: center; }
 
             .chevron {
                 color: var(--text-tertiary);
@@ -582,7 +396,8 @@ export class PlatformUser extends PlatformElement {
 
             .user-menu {
                 padding: var(--space-1) 0;
-                min-width: min(280px, calc(100vw - 16px));
+                width: min(280px, calc(100vw - var(--space-4)));
+                box-sizing: border-box;
                 max-height: calc(100dvh - var(--space-4));
                 overflow: auto;
                 overscroll-behavior: contain;
@@ -599,20 +414,11 @@ export class PlatformUser extends PlatformElement {
                 cursor: pointer;
                 font-size: var(--text-base);
                 color: var(--text-primary);
-                text-align: left;
+                text-align: start;
             }
             .menu-item.danger { color: var(--error); --_surface-hover: var(--error-bg); }
             .menu-item.company-selector { justify-content: space-between; }
 
-            .menu-icon {
-                min-width: 20px;
-                color: var(--text-secondary);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-            }
-
-            .menu-item-label { flex: 1; min-width: 0; }
             .expand-icon {
                 color: var(--text-tertiary);
                 transition: transform var(--motion-duration-micro);
@@ -679,15 +485,6 @@ export class PlatformUser extends PlatformElement {
                 text-align: left;
             }
             .company-create-item { --_surface-hover-border: var(--accent); }
-
-            .lang-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-2) var(--space-3);
-                font-size: var(--text-base);
-                color: var(--text-primary);
-            }
         `,
     ];
 }

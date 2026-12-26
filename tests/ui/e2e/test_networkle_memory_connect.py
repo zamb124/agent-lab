@@ -13,7 +13,7 @@ from tests.ui.e2e.networkle_activity_tasks_helpers import (
     networkle_api_create_entity,
 )
 from tests.ui.e2e.ui_gallery import OUT
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field
 
 
 @pytest.mark.no_test_doubles
@@ -33,10 +33,10 @@ async def test_networkle_memory_connect(
     await expect(page).to_have_url(f"{networkle_ui.origin}/networkle/namespaces")
     name = modal.locator("platform-field").first
     await ui_set_platform_field(name, "invalid bank")
-    await modal.locator(".header-save-btn").click()
+    await ui_form_submit(modal).click()
     await expect(name.get_by_role("alert")).to_contain_text("64")
     await ui_set_platform_field(name, bank)
-    await modal.locator(".header-save-btn").click()
+    await ui_form_submit(modal).click()
     ready = modal.locator("networkle-memory-connect")
     await expect(ready).to_be_visible(timeout=30_000)
     await ready.locator('[data-protocol="api"]').click()

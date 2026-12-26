@@ -210,8 +210,8 @@ describe('namespace create wizard — agent memory bank birth', () => {
             });
         }
 
-        // Пользователь нажимает Create — иконка сохранения в шапке мастера
-        const createBtn = modalRoot().shadowRoot!.querySelector('button.header-save-btn');
+        // Пользователь подтверждает создание внизу мастера
+        const createBtn = modalRoot().shadowRoot!.querySelector('[data-form-submit]')?.shadowRoot?.querySelector('button');
         if (!(createBtn instanceof HTMLElement)) throw new Error('create button required');
         createBtn.click();
 

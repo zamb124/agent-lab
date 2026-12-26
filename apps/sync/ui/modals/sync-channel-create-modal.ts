@@ -20,7 +20,6 @@ import type {CSSResultGroup, PropertyDeclarations} from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { TEAM_EVENTS } from '@platform/lib/events/index.js';
-import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-user-chip.js';
@@ -168,10 +167,6 @@ export class SyncChannelCreateModal extends PlatformFormModal {
         this.isDirty = true;
     }
 
-    _isSubmittable() {
-        return this._name.trim().length > 0;
-    }
-
     override renderHeader() {
         return this.t('channel_modal.title_create');
     }
@@ -274,19 +269,14 @@ export class SyncChannelCreateModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        return html`
-            <div class="form-actions">
-                <platform-button variant="secondary" @click=${() => this.close()}>${this.t('channel_modal.action_cancel')}</platform-button>
-                <platform-button variant="primary" @click=${this._onSubmit} ?disabled=${!this._isSubmittable()}>
-                    ${this.t('channel_modal.action_create')}
-                </platform-button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('channel_modal.action_create'),
+            disabled: !this.hasDraftText(this._name),
+        };
     }
 
-    override async _onSubmit(): Promise<void> {
-        if (!this._isSubmittable()) return;
+    override async handleSubmit(): Promise<void> {
         const body: Record<string, unknown> = {
             type: 'group',
             name: this._name.trim(),

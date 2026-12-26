@@ -90,6 +90,8 @@ const formAuxStyles = css`
         margin-left: var(--space-2);
     }
 
+    .form-hint, .form-error { overflow-wrap: anywhere; }
+
     .form-hint {
         font-size: var(--text-xs);
         color: var(--text-tertiary);

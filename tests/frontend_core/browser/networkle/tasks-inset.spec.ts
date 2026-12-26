@@ -132,6 +132,25 @@ describe('networkle tasks inset', function () {
         await executeServerCommand('review-screenshot', { path: '/tmp/networkle-task-wide.png' });
         qs(detail, '.head button:last-child').click();
         await waitUntil(() => !root.querySelector('.panel') && shadow(row).activeElement === trigger);
+
+        qs(root, 'platform-button[aria-pressed]:last-child').click();
+        await waitUntil(() => root.querySelector('platform-work-item-board')?.shadowRoot?.querySelector('platform-work-item-row'));
+        const board = qs(root, 'platform-work-item-board');
+        const card = qs(shadow(board), 'platform-work-item-row');
+        const action = qs(shadow(card), '.row-action');
+        action.focus();
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-board-start.png' });
+        action.click();
+        await waitUntil(() => root.querySelector('.panel'));
+        const boardPanel = qs(root, '.panel');
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-board-panel.png' });
+        boardPanel.focus();
+        boardPanel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await waitUntil(() => !root.querySelector('.panel'));
+        await executeServerCommand('review-screenshot', { path: '/tmp/networkle-board-return.png' });
+        expect(shadow(card).activeElement === action).to.equal(true);
+        expect(qs(shadow(card), '.side').getBoundingClientRect().top)
+            .to.be.at.least(qs(shadow(card), '.title').getBoundingClientRect().bottom);
     });
 
     it('по прямой ссылке открывает задачу через Worktracker без запроса списка', async () => {

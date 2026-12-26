@@ -382,7 +382,7 @@ export class NetworkleSidebar extends PlatformServiceNavigation {
                 : '';
 
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/networkle_logo.svg',
+            'networkle',
             'NetWorkle',
             html`
                 <div slot="header">

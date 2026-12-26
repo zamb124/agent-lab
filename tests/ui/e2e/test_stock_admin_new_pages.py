@@ -20,7 +20,7 @@ from tests.ui.e2e.stock_e2e_helpers import (
     tsd_seed_stock,
     tsd_seed_warehouse,
 )
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -381,7 +381,7 @@ async def test_stock_admin_lots(
         details="Заполните номер партии и дату с упаковки. Сверьте их перед сохранением.",
         details_en="Enter the lot number and expiry date from the packaging and check both before saving.",
     )
-    await modal.locator(".header-save-btn").click()
+    await ui_form_submit(modal).click()
     new2_row = lots_page.locator("tr", has_text=f"LOT-NEW2-{unique_id[:6]}")
     await expect(new2_row).to_be_visible(timeout=20_000)
     lots = await stock_rest(page, "GET", f"/lots?product_id={product['product_id']}")
@@ -533,13 +533,13 @@ async def test_stock_admin_operation_types(
     await scenario.step(
         "Сохраните настройки",
         page,
-        focus=modal.locator(".header-save-btn"),
+        focus=ui_form_submit(modal),
         screenshot_name="save-operation",
         label_en="Save the settings",
         details="Отключите создание партий, если эта операция использует только существующие партии. Сохраните изменения.",
         details_en="Turn off lot creation if the operation should use only existing lots. Save the changes.",
     )
-    await modal.locator(".header-save-btn").click()
+    await ui_form_submit(modal).click()
     await expect(modal).to_have_count(0, timeout=15_000)
 
     op_types = await stock_rest(

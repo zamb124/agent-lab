@@ -283,7 +283,7 @@ async def test_cross_company_invite_join_bidirectional_messaging(
     )
     # Канон закрытия edit-модалки — кнопка «Сохранить» (test_sync_channel_edit):
     # Escape оставляет confirm-discard, который перехватывает клики композитора.
-    await sync_e2e_click_platform_button(edit.locator(".form-actions"), "Сохранить", "Save")
+    await sync_e2e_click_platform_button(edit.locator(".form-footer"), "Сохранить", "Save")
     await expect(edit).to_be_hidden(timeout=30_000)
 
     # ── Сторона B: переход по ссылке, preview, join ──

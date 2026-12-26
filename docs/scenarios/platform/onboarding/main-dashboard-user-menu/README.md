@@ -24,11 +24,11 @@
 
 ![Пункт с названием компании раскрывает список компаний. Галочка показывает текущую компанию, а Create company создает новую компанию.](main-dashboard-user-menu--03-the-company-row-opens-the-company-list-the-checkmark-shows.png)
 
-## Шаг 4. Пункт Apps открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, Documents, Sync или Wiki.
+## Шаг 4. Пункт «Сервисы» открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, Documents, Sync или Wiki.
 
-Пункт Apps открывает витрину всех сервисов платформы. Одно нажатие — и вы в нужном инструменте: документы, чат, база знаний или автоматизации.
+Пункт «Сервисы» открывает витрину всех сервисов платформы. Одно нажатие — и вы в нужном инструменте: документы, чат, база знаний или автоматизации.
 
-![Пункт Apps открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, Documents, Sync или Wiki.](main-dashboard-user-menu--04-apps-opens-the-service-launcher-it-is-a-quick-way-to-go-to-flows.png)
+![Пункт «Сервисы» открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, Documents, Sync или Wiki.](main-dashboard-user-menu--04-apps-opens-the-service-launcher-it-is-a-quick-way-to-go-to-flows.png)
 
 ## Шаг 5. Пункт Profile открывает карточку пользователя: имя, email, роли и действия с аккаунтом.
 

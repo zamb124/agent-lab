@@ -10,18 +10,22 @@ import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
-import { PLATFORM_SERVICES } from '../utils/platform-services-catalog.js';
+import { PLATFORM_SERVICES, serviceLogoSrc } from '../utils/platform-services-catalog.js';
 import type { PlatformServiceEntry } from '../utils/platform-services-catalog.js';
 import type { SelectController } from '../events/select-controller.js';
 import { isStandaloneOrNativeAppShell, openUrlSameWindowOrTab } from '../utils/native-app-shell.js';
-import { buildServiceEntryUrl } from '../utils/build-service-entry-url.js';
+import { buildServiceEntryUrl, currentServiceId } from '../utils/build-service-entry-url.js';
 
-const HEALTH_DOT: Readonly<Record<string, string>> = {
-    healthy: 'var(--success)',
-    unhealthy: 'var(--error)',
-    loading: 'var(--text-tertiary)',
-};
 const SYSTEM_ONLY_SERVICE_IDS = new Set(['grafana']);
+
+export function launchFromSwitcher(event: CustomEvent<{ serviceId: string }>, close: () => void): void {
+    event.stopPropagation();
+    const entry = PLATFORM_SERVICES.find(service => service.id === event.detail?.serviceId);
+    if (!entry) throw new Error('Unknown service in launcher');
+    const url = buildServiceEntryUrl(entry.id);
+    close();
+    openUrlSameWindowOrTab(url);
+}
 
 export class PlatformServicesLauncher extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -50,21 +54,18 @@ export class PlatformServicesLauncher extends PlatformElement {
         css`
             :host {
                 display: block;
+                container: services / inline-size;
                 min-width: 0;
                 max-width: 100%;
                 box-sizing: border-box;
             }
-            :host([layout="catalog"]) { container: services / inline-size; }
+
             .catalog-item {
                 position: relative;
                 display: grid;
                 min-width: 0;
             }
             .catalog-info, .description { display: none; }
-            :host([layout="catalog"]) .icon-wrap {
-                width: 3.5rem;
-                border-radius: var(--radius-xl);
-            }
             @container services (min-width: 34rem) {
                 :host([layout="catalog"]) .grid {
                     grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
@@ -124,14 +125,6 @@ export class PlatformServicesLauncher extends PlatformElement {
                 min-width: 0;
                 width: 100%;
             }
-            :host([layout="page"]) .grid {
-                gap: var(--space-3);
-            }
-            @media (min-width: 900px) {
-                :host([layout="page"]) .grid {
-                    grid-template-columns: repeat(4, minmax(0, 1fr));
-                }
-            }
             .tile {
                 min-width: 0;
                 overflow-wrap: anywhere;
@@ -153,47 +146,55 @@ export class PlatformServicesLauncher extends PlatformElement {
             }
             .icon-wrap {
                 position: relative;
-                width: 64px;
-                border-radius: var(--radius-2xl);
-                background: linear-gradient(
-                    145deg,
-                    color-mix(in srgb, var(--brand-from) 35%, var(--glass-solid-medium)) 0%,
-                    color-mix(in srgb, var(--brand-to) 28%, var(--glass-solid-medium)) 100%
-                );
-                border: 1px solid var(--glass-border-medium);
+                width: 56px;
+                border-radius: 26%;
                 box-shadow: var(--platform-btn-edge);
                 flex-shrink: 0;
                 max-width: 100%;
                 aspect-ratio: 1;
                 box-sizing: border-box;
             }
-            .hero-tile .icon-wrap,
+            [data-service-id="frontend"] .icon-wrap,
             .tile:enabled:active .icon-wrap,
             a.tile:active .icon-wrap,
             .tile:disabled .icon-wrap {
                 box-shadow: none;
             }
-            :host([layout="menu"]) .icon-wrap,
-            :host([layout="compact"]) .icon-wrap {
-                width: 56px;
-            }
             .icon-wrap img {
-                position: absolute;
-                inset: var(--space-2);
-                width: calc(100% - 2 * var(--space-2));
-                height: calc(100% - 2 * var(--space-2));
+                display: block;
+                width: 100%;
+                height: 100%;
                 object-fit: contain;
+            }
+            [data-service-id="frontend"] .icon-wrap, [data-service-id="grafana"] .icon-wrap {
+                padding: var(--space-1);
+                background: var(--bg-surface);
             }
             .health-dot {
                 position: absolute;
-                z-index: 1;
-                top: 4px;
-                right: 4px;
-                width: 10px;
-                height: 10px;
-                border-radius: 50%;
-                background: var(--health-dot-color);
-                border: 2px solid var(--glass-solid-medium);
+                top: calc(-1 * var(--space-1));
+                right: calc(-1 * var(--space-1));
+                box-sizing: border-box;
+                width: 14px;
+                height: 14px;
+                border-radius: var(--radius-full);
+                background: var(--success);
+                border: 2px solid var(--bg-primary);
+            }
+            .health-dot.down {
+                display: grid;
+                place-items: center;
+                width: 18px;
+                height: 18px;
+                background: var(--error);
+                color: var(--bg-surface);
+            }
+            .health-dot.down::before {
+                content: '';
+                width: 60%;
+                height: 2px;
+                background: currentColor;
+                border-radius: var(--radius-full);
             }
             .label {
                 font-size: var(--text-xs);
@@ -206,58 +207,74 @@ export class PlatformServicesLauncher extends PlatformElement {
                 -webkit-line-clamp: 2;
                 -webkit-box-orient: vertical;
             }
-            /* Featured — сервис «над продуктами»: hero-плитка на всю ширину
-               сетки с brand-градиентом, увеличенной иконкой и теглайном. */
             .hero-tile {
                 grid-column: 1 / -1;
                 flex-direction: row;
                 gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                text-align: left;
-                border-radius: var(--radius-2xl);
-                border: 1px solid color-mix(in srgb, var(--brand-from) 32%, var(--glass-border-medium));
-                background: linear-gradient(
-                    120deg,
-                    color-mix(in srgb, var(--brand-from) 20%, transparent) 0%,
-                    color-mix(in srgb, var(--brand-to) 12%, transparent) 55%,
-                    color-mix(in srgb, var(--glass-solid-medium) 55%, transparent) 100%
-                );
-                box-shadow: var(--platform-btn-edge);
+                padding: var(--space-3);
+                text-align: start;
+                background: var(--glass-tint-subtle);
+                border-color: var(--border-subtle);
             }
             .hero-text {
-                display: flex;
-                flex-direction: column;
-                gap: 2px;
-                min-width: 0;
+                display: grid;
                 flex: 1;
+                min-width: 0;
+                gap: var(--space-1);
             }
-            .hero-tagline {
-                font-size: var(--text-xs);
+            .hero-text .label { font-size: var(--text-base); }
+            .hero-tagline, .description {
+                font-size: var(--text-sm);
+                line-height: 1.35;
                 color: var(--text-secondary);
-                line-height: 1.3;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
+                text-wrap: pretty;
             }
-            .hero-arrow {
-                flex-shrink: 0;
-                color: var(--text-tertiary);
+            .hero-arrow { flex: none; color: var(--text-tertiary); }
+            .tile[aria-current] {
+                background: var(--accent-subtle);
+                border-color: color-mix(in srgb, var(--accent) 25%, transparent);
             }
-            :host([layout="page"]) .hero-tile .icon-wrap {
-                width: 72px;
+            .tile[aria-current] .label { color: var(--accent); }
+            .current {
+                position: absolute;
+                inset-block-end: -3px;
+                inset-inline-end: -3px;
+                display: grid;
+                place-items: center;
+                width: 18px;
+                height: 18px;
+                border-radius: var(--radius-full);
+                background: var(--accent);
+                color: var(--text-on-accent);
+                box-shadow: 0 0 0 2px var(--accent-subtle);
             }
-            @media (max-width: 600px) {
-                :host([layout="page"]) .grid { gap: var(--space-2); }
+            @container services (max-width: 33.99rem) {
                 .tile:not(.hero-tile) { padding-inline: var(--space-1); }
                 .label { font-size: var(--text-sm); }
-                .hero-tagline {
-                    white-space: normal;
-                    text-wrap: pretty;
+                .tile .icon-wrap { width: var(--space-12); }
+            }
+            @container services (max-width: 19rem) {
+                .grid { gap: var(--space-1); }
+                .tile:not(.hero-tile) { gap: var(--space-1); }
+            }
+            @container services (min-width: 34rem) {
+                :host([layout="page"]) .grid {
+                    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
                 }
-                .hero-tile { padding: var(--space-3); }
-                :host([layout="page"]) .hero-tile .icon-wrap {
-                    width: 56px;
+                :host([layout="page"]) .tile:not(.hero-tile) {
+                    display: grid;
+                    grid-template-columns: auto minmax(0, 1fr);
+                    align-content: center;
+                    gap: var(--space-1) var(--space-3);
+                    padding: var(--space-3);
+                    text-align: start;
                 }
+                :host([layout="page"]) .tile .icon-wrap {
+                    grid-row: span 2;
+                    width: var(--space-12);
+                }
+                :host([layout="page"]) .tile .label { font-size: var(--text-base); }
+                :host([layout="page"]) .description { display: block; }
             }
             .tile:disabled {
                 box-shadow: none;
@@ -349,37 +366,39 @@ export class PlatformServicesLauncher extends PlatformElement {
         const id = svc.id;
         const disabled = this._disabledForItem(id);
         const healthState = this._healthForItem(id);
-        const showDot = healthState === 'healthy' || healthState === 'unhealthy';
-        const mapped = HEALTH_DOT[healthState];
-        const dotColor = mapped === undefined ? 'var(--text-tertiary)' : mapped;
-        const brandStyle = `--brand-from: ${svc.brandFrom}; --brand-to: ${svc.brandTo}; --health-dot-color: ${dotColor};`;
+        const healthLabel = healthState === 'healthy' ? this.t('service_launcher.online')
+            : healthState === 'unhealthy' ? this.t('service_launcher.offline') : nothing;
         const title = this.t(svc.nameKey, null, 'platform');
-        const featured = this.layout !== 'catalog' && svc.featured === true;
+        const featured = this.layout !== 'catalog' && (svc.featured || (this.layout === 'menu' && svc.entryPath));
+        const current = this.layout !== 'catalog' && id === currentServiceId() ? 'true' : nothing;
         const tileClass = featured ? 'tile surface-action hero-tile' : 'tile surface-action';
         const iconBlock = html`
             <div class="icon-wrap">
-                ${showDot ? html`<span class="health-dot" aria-hidden="true"></span>` : nothing}
-                <img src=${svc.logoSrc} alt="" />
+                <img src=${serviceLogoSrc(svc.id)} alt="" />
+                ${current === nothing ? nothing : html`
+                    <span class="current" aria-hidden="true"><platform-icon name="check" size="13"></platform-icon></span>
+                `}
+                ${healthLabel === nothing ? nothing : html`
+                    <span class=${healthState === 'healthy' ? 'health-dot' : 'health-dot down'}
+                        aria-hidden="true" title=${healthLabel}></span>
+                `}
             </div>
         `;
-        const taglineKey = svc.taglineKey;
+        const description = this.t(svc.nameKey.replace(/\.name$/, '.menu_description'), null, 'platform');
         const inner = featured
             ? html`
                 ${iconBlock}
                 <span class="hero-text">
                     <span class="label">${title}</span>
-                    ${taglineKey === undefined
-                        ? nothing
-                        : html`<span class="hero-tagline">${this.t(taglineKey, null, 'platform')}</span>`}
+                    <span class="hero-tagline">${description}</span>
                 </span>
                 <platform-icon class="hero-arrow" name="chevron-right" size="20"></platform-icon>
             `
             : html`
                 ${iconBlock}
                 <span class="label">${title}</span>
-                ${this.layout === 'catalog' ? html`
-                    <span class="description">${this.t(svc.nameKey.replace(/\.name$/, '.menu_description'))}</span>
-                ` : nothing}
+                ${this.layout === 'catalog' || this.layout === 'page'
+                    ? html`<span class="description">${description}</span>` : nothing}
             `;
         if (disabled || this.navigateMode === 'event-only') {
             return html`
@@ -388,7 +407,8 @@ export class PlatformServicesLauncher extends PlatformElement {
                     ?disabled=${disabled}
                     class=${tileClass}
                     data-service-id=${id}
-                    style=${brandStyle}
+                    aria-current=${current}
+                    aria-description=${healthLabel}
                     aria-label=${title}
                     @click=${(e: Event) => this._onTileClick(e, id)}
                 >
@@ -402,8 +422,9 @@ export class PlatformServicesLauncher extends PlatformElement {
                 class=${tileClass}
                 data-service-id=${id}
                 href=${href}
+                aria-current=${current}
                 aria-label=${title}
-                style=${brandStyle}
+                aria-description=${healthLabel}
                 @click=${(e: Event) => {
                     e.stopPropagation();
                     if (isStandaloneOrNativeAppShell()) {
@@ -418,12 +439,11 @@ export class PlatformServicesLauncher extends PlatformElement {
 
     override render(): TemplateResult {
         const rows = this._servicesToRender();
-        const featured = rows.filter((s) => s.featured === true);
-        const regular = rows.filter((s) => s.featured !== true);
+        const rank = (svc: PlatformServiceEntry) => svc.featured ? -1 : Number(this.layout === 'menu' && !!svc.entryPath);
+        const ordered = [...rows].sort((a, b) => rank(a) - rank(b));
         return html`
             <div class="grid" part="grid">
-                ${repeat(featured, (svc) => svc.id, (svc) => this._renderService(svc))}
-                ${repeat(regular, (svc) => svc.id, (svc) => this._renderService(svc))}
+                ${repeat(ordered, (svc) => svc.id, (svc) => this._renderService(svc))}
             </div>
         `;
     }

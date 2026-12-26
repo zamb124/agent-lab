@@ -5,7 +5,7 @@
  *
  * На телефоне навигацию обеспечивают platform-bottom-nav и platform-bottom-sheet.
  */
-import { html } from 'lit';
+import { html, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { CoreEvents } from '../../events/contract.js';
@@ -110,9 +110,14 @@ export class PlatformSidebar extends PlatformElement {
                         type="button"
                         class="sidebar-logo-hit surface-action"
                         aria-label=${ariaLabel}
+                        aria-haspopup="dialog"
+                        title=${ariaLabel}
                         @click=${this._onLogoServicesClick}
                     >
                         ${logoBody}
+                        ${!this.collapsed && this.logoText
+                            ? html`<platform-icon name="chevron-down" size="14" aria-hidden="true"></platform-icon>`
+                            : nothing}
                     </button>
                     ${this._renderCollapseControl()}
                 </div>

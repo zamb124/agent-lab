@@ -44,27 +44,16 @@ export const baseStyles = css`
         display: none !important;
     }
 
-    /*
-     * Ссылки внутри Shadow DOM не наследуют reset.css у document.
-     * Исключаем .btn и marketing-download-* — иначе accent-текст сливается с primary-фоном CTA.
-     */
-    :host a:any-link:not(.btn):not([class*='marketing-download-']) {
+    /* Ссылки в Shadow DOM получают базовый цвет. Компонент задаёт свой вид
+       обычным классом независимо от состояния ссылки. */
+    :where(a:any-link) {
         color: var(--accent);
         text-decoration: none;
         transition: color var(--motion-duration-micro) var(--motion-ease-standard);
     }
 
-    :host a:any-link:not(.btn):not([class*='marketing-download-']):hover {
-        color: var(--accent-hover);
-    }
-
-    :host a:any-link:not(.btn):not([class*='marketing-download-']):visited {
-        color: var(--accent);
-    }
-
-    :host a:any-link:not(.btn):not([class*='marketing-download-']):active {
-        color: var(--accent-active);
-    }
+    :where(a:any-link:hover) { color: var(--accent-hover); }
+    :where(a:any-link:active) { color: var(--accent-active); }
 `;
 
 export { formStyles } from '../styles/shared/form.styles.js';

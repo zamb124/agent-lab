@@ -27,7 +27,6 @@ export class GlassModal extends PlatformElement {
         _position: { type: Object, state: true },
         _fullscreenMotionActive: { type: Boolean, state: true },
         hideHeaderClose: { type: Boolean },
-        headerSavePrimary: { type: Boolean },
         skipEnterMotion: { type: Boolean, reflect: true, attribute: 'skip-enter-motion' },
     };
 
@@ -112,6 +111,15 @@ export class GlassModal extends PlatformElement {
 
                 transform: translate(-50%, var(--panel-shift-y));
                 contain: layout paint style;
+            }
+
+            /* The panel receives focus on open. Controls retain their own focus rings. */
+            .modal:focus-visible {
+                outline: 1px solid var(--glass-border-strong);
+                outline-offset: -1px;
+            }
+            @media (forced-colors: active) {
+                .modal:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
             }
 
             /* Reverse an interrupted entrance from its current position. */
@@ -265,19 +273,12 @@ export class GlassModal extends PlatformElement {
                 }
             }
             .header-btn platform-icon { display: flex; }
-            .header-btn.header-save-btn--primary {
-                background: var(--platform-btn-primary-bg);
-                color: var(--platform-btn-primary-text);
-                box-shadow: var(--platform-btn-edge);
-            }
+            .header-btn.fullscreen-btn { background: transparent; }
+            .header-btn.fullscreen-btn[aria-pressed="true"] { color: var(--accent); }
             @media (hover: hover) and (pointer: fine) {
                 .header-btn:enabled:hover {
                     background-color: var(--glass-tint-strong);
                     color: var(--text-primary);
-                }
-                .header-btn.header-save-btn--primary:enabled:hover {
-                    background-color: var(--platform-btn-primary-bg-hover);
-                    color: var(--platform-btn-primary-text);
                 }
             }
             .header-btn:enabled:active { ${surfacePressStyles} }
@@ -530,7 +531,6 @@ export class GlassModal extends PlatformElement {
     declare heading: string;
     declare title: string;
     declare hideHeaderClose: boolean;
-    declare headerSavePrimary: boolean;
     declare skipEnterMotion: boolean;
     declare _modalId: string | null;
     declare _modalKind: string | null;
@@ -911,37 +911,6 @@ export class GlassModal extends PlatformElement {
         return '';
     }
 
-    protected get saveInFooter(): boolean { return false; }
-
-    renderSaveHeaderButton(): TemplateResult | string {
-        return html``;
-    }
-
-    _renderHeaderSaveIcon(options: { onClick: () => void; disabled?: boolean; title: string }): TemplateResult {
-        const { onClick, disabled = false, title } = options;
-        if (!title) {
-            throw new Error('GlassModal._renderHeaderSaveIcon: title is required');
-        }
-        if (this.saveInFooter) {
-            return html`<platform-button variant="primary" ?disabled=${disabled} @click=${onClick}>
-                ${title}
-            </platform-button>`;
-        }
-        const saveClass = this.headerSavePrimary ? 'header-save-btn--primary' : '';
-        return html`
-            <button
-                type="button"
-                class="header-btn header-save-btn ${saveClass}"
-                title=${title}
-                aria-label=${title}
-                ?disabled=${disabled}
-                @click=${onClick}
-            >
-                <platform-icon name="save" size="16"></platform-icon>
-            </button>
-        `;
-    }
-
     renderBody(): unknown {
         return html`<slot name="content"></slot>`;
     }
@@ -986,14 +955,14 @@ export class GlassModal extends PlatformElement {
                         <h2 class="modal-title" id="modal-title">${this.renderHeader()}</h2>
                         <div class="header-buttons">
                             ${this.renderHeaderActions()}
-                            ${this.saveInFooter ? '' : this.renderSaveHeaderButton()}
                             <button
                                 class="header-btn fullscreen-btn"
+                                type="button" aria-pressed=${this._isFullscreen ? 'true' : 'false'}
                                 @click=${this.toggleFullscreen}
                                 title="${this._isFullscreen ? tm('modal.fullscreen_exit') : tm('modal.fullscreen_enter')}"
                             >
                                 <platform-icon
-                                    name="${this._isFullscreen ? 'collapse' : 'maximize'}"
+                                    name="${this._isFullscreen ? 'collapse' : 'expand'}"
                                     size="16"
                                 ></platform-icon>
                             </button>
@@ -1001,7 +970,7 @@ export class GlassModal extends PlatformElement {
                                 ? ''
                                 : html`
                                       <button
-                                          class="header-btn"
+                                          type="button" class="header-btn"
                                           @click=${() => this.close()}
                                           title=${tm('modal.close')}
                                       >

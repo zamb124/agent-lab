@@ -16,7 +16,7 @@ import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
 from tests.ui.e2e_worker import ui_e2e_scope_headers
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field
 
 _DESKTOP = ViewportSize(width=1440, height=900)
 
@@ -76,7 +76,7 @@ async def _fill_and_save(page: Page, *, key: str, value: str, card_index: int) -
         if await value_field.count() > 0:
             await ui_set_platform_field(value_field, value)
     # submit — иконка сохранения в хедере glass-form-modal
-    save_btn = modal.locator("button.header-save-btn").first
+    save_btn = ui_form_submit(modal).first
     await expect(save_btn).to_be_visible(timeout=5_000)
     await save_btn.click()
     await expect(modal).not_to_be_visible(timeout=15_000)

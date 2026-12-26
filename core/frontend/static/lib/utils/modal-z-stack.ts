@@ -44,9 +44,13 @@ class DocumentLayers {
         this.doc = doc;
     }
 
+    get active(): boolean {
+        return this.layers.length > 0;
+    }
+
     observe(listener: (open: boolean) => void): () => void {
         this.observers.add(listener);
-        listener(this.layers.length > 0);
+        listener(this.active);
         return () => this.observers.delete(listener);
     }
 
@@ -155,6 +159,11 @@ function layersFor(doc: Document): DocumentLayers {
         documents.set(doc, layers);
     }
     return layers;
+}
+
+/** Document shortcuts must yield to the top dialog or popover, regardless of listener order. */
+export function hasOpenModalLayer(doc: Document): boolean {
+    return layersFor(doc).active;
 }
 
 export function observeModalLayers(doc: Document, listener: (open: boolean) => void): () => void {

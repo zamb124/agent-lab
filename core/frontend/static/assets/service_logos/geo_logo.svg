@@ -1,19 +1,15 @@
-<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<!-- Карта -->
-<path d="M6 8L18 4L30 8L42 4V38L30 42L18 38L6 42V8Z" fill="url(#geo_gradient)"/>
-<!-- Складки карты -->
-<path d="M18 4V38" stroke="white" stroke-opacity="0.35" stroke-width="2"/>
-<path d="M30 8V42" stroke="white" stroke-opacity="0.35" stroke-width="2"/>
-<!-- Маршрут -->
-<path d="M12 30C16 24 20 28 24 22C28 16 32 20 36 14" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 5"/>
-<!-- Пин -->
-<circle cx="36" cy="14" r="6" fill="white"/>
-<circle cx="36" cy="14" r="3" fill="url(#geo_gradient)"/>
-<circle cx="12" cy="30" r="4" fill="white" fill-opacity="0.9"/>
-<defs>
-<linearGradient id="geo_gradient" x1="6" y1="4" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-<stop stop-color="#0EA5E9"/>
-<stop offset="1" stop-color="#22C55E"/>
-</linearGradient>
-</defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="tint" x1=".16" y1="0" x2=".82" y2="1">
+      <stop stop-color="#4EDAC2"/>
+      <stop offset=".54" stop-color="#13A6BE"/>
+      <stop offset="1" stop-color="#126B9F"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="url(#tint)"/>
+  <path d="M2 19Q2 2 19 2H45Q60 2 62 16C44 13 13 24 2 43Z" fill="white" opacity=".065"/>
+  <path d="m9 24 15-6v29l-15 6Z" fill="#B2FFDF"/><path d="m24 18 16 6v29l-16-6Z" fill="white"/><path d="m40 24 15-6v29l-15 6Z" fill="#9AF3FC"/>
+  <path d="m12 43 12-9 15 8 13-9" fill="none" stroke="#0A9FA9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M34 38S21 27 21 19a13 13 0 1 1 26 0c0 8-13 19-13 19Z" fill="#1958B6"/>
+  <circle cx="34" cy="19" r="5.4" fill="white"/>
 </svg>

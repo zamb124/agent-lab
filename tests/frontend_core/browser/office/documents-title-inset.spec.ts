@@ -9,6 +9,8 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
+import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import documentsRu from '../../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
 import documentsEn from '../../../../core/i18n/translations/en/documents.json' with { type: 'json' };
 import { documentsExplorerStyles } from '../../../../apps/office/ui/styles/documents-explorer.styles.js';
@@ -38,7 +40,7 @@ function seedDocuments(locale: 'en' | 'ru' = 'en') {
     const documents = locale === 'ru' ? documentsRu : documentsEn;
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale, bundle: { ...previous, documents } },
+        { locale, bundle: { ...previous, documents, platform: locale === 'ru' ? platformRu : platformEn } },
         { source: 'system' },
     );
     bus.dispatch(
@@ -103,8 +105,8 @@ describe('documents explorer title', function () {
         const modes = shadow(qs(root, '.search-mode-segment'));
         expect(qsa(modes, '.segment').length).to.equal(2);
         expect(qs(modes, '.segment[aria-pressed=true]').textContent.trim()).to.equal(documentsRu.toolbar.searchModeLiteral);
-        expect(qs(results, '.result-score').textContent).to.include('12');
-        expect(qs(results, '.result-score').textContent).to.include('48');
+        expect(qs(results, '.result-card .result-meta').textContent).to.include('12');
+        expect(qs(results, '.result-card .result-meta').textContent).to.include('48');
         expect(qs(results, 'mark').textContent).to.equal('Порядок оплаты');
         expect(qs(results, '[role="status"]').textContent).to.include('2');
         expect(Reflect.get(qs(root, '.search-field'), 'placeholder')).to.equal(documentsRu.toolbar.selectionPlaceholder);
@@ -130,7 +132,8 @@ describe('documents explorer title', function () {
             page: 12, score: 0.7, snippet: '4.2. Покупатель оплачивает товар в течение 10 рабочих дней после приёмки.',
         }]);
         await waitUntil(() => Reflect.get(qs(root, '.search-field'), 'placeholder') === documentsRu.toolbar.semanticSelectionPlaceholder, 'selected files in semantic mode');
-        expect(qs(results, '.result-score').textContent.trim()).to.equal('Стр. 12');
+        expect(qs(results, '.result-card .result-meta').textContent.trim()).to.equal('Договоры · Стр. 12');
+        expect(qs(results, '.result-score').textContent.trim()).to.equal('Оценка 0,700');
         await reviewWidths('semantic');
         qs(stage, 'office-catalog-semantic-search-results').setAttribute('failed', '');
         await waitUntil(() => !results.querySelector('.result-card'), 'failed search must clear previous hits');
@@ -148,12 +151,12 @@ describe('documents explorer title', function () {
         const root = shadow(toolbar);
         const header = shadow(qs(root, 'page-header'));
         const trigger = qs(header, '.more');
-        expect(qs(root, '.btn-primary').textContent.trim()).to.equal(documentsRu.list.upload);
+        expect(qs(root, 'platform-button[icon=upload]').getAttribute('aria-label')).to.equal(documentsRu.list.upload);
         for (const width of [320, 375, 390, 430]) {
             await setViewport({ width, height: 700 });
-            await waitUntil(() => !trigger.hidden && qs(root, '.command:not(.btn-primary)').slot === (width < 375 ? 'overflow' : 'actions'), 'actions fit');
+            await waitUntil(() => !trigger.hidden && qs(root, 'platform-button[icon=plus]').slot === (width < 375 ? 'overflow' : 'actions'), 'actions fit');
             const views = shadow(qs(root, '.view-toggle'));
-            const controls = [...qsa(views, '.segment'), ...qsa(root, '.command[slot="actions"]'), trigger];
+            const controls = [...qsa(views, '.segment'), ...qsa(root, 'platform-button[slot="actions"]'), trigger];
             const bounds = toolbar.getBoundingClientRect();
             const first = qs(views, '.segment').getBoundingClientRect();
             let right = bounds.left + bounds.width / 2;

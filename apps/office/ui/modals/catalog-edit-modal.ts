@@ -12,7 +12,7 @@ import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js'
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/fields/platform-field.js';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues } from 'lit';
 import type { FormController, ResourceController } from '@platform/lib/base/use-resource.js';
 
 const FORM_NAME = 'office/catalog_edit_form';
@@ -32,11 +32,9 @@ export class OfficeCatalogEditModal extends PlatformFormModal {
     declare title: string;
     declare companyVisible: boolean;
 
-
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .form-grid { display: grid; gap: var(--space-4); }
             .switch-row {
                 display: flex; align-items: center; justify-content: space-between;
                 gap: var(--space-3);
@@ -47,18 +45,12 @@ export class OfficeCatalogEditModal extends PlatformFormModal {
                 color: var(--text-tertiary);
                 margin-top: var(--space-1);
             }
-            .footer-actions {
-                display: flex; gap: var(--space-3);
-                justify-content: flex-end;
-                width: 100%;
-            }
         `,
     ];
 
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this.catalogId = '';
         this.title = '';
         this.companyVisible = false;
@@ -69,7 +61,6 @@ export class OfficeCatalogEditModal extends PlatformFormModal {
     private _catalogs: ResourceController;
     private _form: FormController;
     private _seeded: boolean;
-
 
     override connectedCallback(): void {
         super.connectedCallback();
@@ -103,31 +94,23 @@ export class OfficeCatalogEditModal extends PlatformFormModal {
     }
     _onCompanyVisibleChange(e: CustomEvent<{ value?: unknown }>) { this._form.setField('company_visible', Boolean(e.detail.value)); }
 
-    override async _performSave() { this._form.submit(); }
-
-    override _saveHeaderTitle() {
-        return this._form.submitting
-            ? this.t('catalog_edit_modal.saving')
-            : this.t('catalog_edit_modal.submit');
-    }
+    override async handleSubmit() { this._form.submit(); }
 
     override renderHeader() { return this.t('catalog_edit_modal.header'); }
 
-    override renderSaveHeaderButton() {
-        const draft = this._form.draft;
-        const has_title = typeof draft.title === 'string' && draft.title.trim().length > 0;
-        return this._renderHeaderSaveIcon({
-            onClick: () => { void this._performSave(); },
-            disabled: this._form.submitting || !has_title || !this.isDirty,
-            title: this._saveHeaderTitle(),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t(this._form.submitting ? 'catalog_edit_modal.saving' : 'catalog_edit_modal.submit'),
+            disabled: !this.isDirty || !this.hasDraftText(this._form.draft.title),
+            busy: this._form.submitting,
+        };
     }
 
     override renderBody() {
         const draft = this._form.draft;
         const titleErrorKey = this._form.errors.title;
         return html`
-            <form class="form-grid" @submit=${(e: SubmitEvent) => { e.preventDefault(); void this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 <platform-field
                     type="string"
                     mode="edit"
@@ -152,23 +135,6 @@ export class OfficeCatalogEditModal extends PlatformFormModal {
                     </div>
                 </div>
             </form>
-        `;
-    }
-
-    override renderFooter() {
-        return html`
-            <div class="footer-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('catalog_edit_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                        ?disabled=${this._form.submitting}
-                        @click=${() => { void this._performSave(); }}>
-                    ${this._form.submitting
-                        ? this.t('catalog_edit_modal.saving')
-                        : this.t('catalog_edit_modal.submit')}
-                </button>
-            </div>
         `;
     }
 }

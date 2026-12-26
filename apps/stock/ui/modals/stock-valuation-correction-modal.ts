@@ -29,7 +29,6 @@ export class StockValuationCorrectionModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
         css`
-            .form-grid { display: grid; gap: var(--space-3); }
             .origin {
                 padding: var(--space-3);
                 border-radius: var(--radius-md);
@@ -48,7 +47,6 @@ export class StockValuationCorrectionModal extends PlatformFormModal {
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this.layer = null;
         this.productName = '';
         this._form = this.useForm('stock/valuation_correction_form');
@@ -97,7 +95,7 @@ export class StockValuationCorrectionModal extends PlatformFormModal {
         return draft.quantity_delta === null || typeof draft.quantity_delta === 'number';
     }
 
-    override async _performSave(): Promise<void> {
+    override async handleSubmit(): Promise<void> {
         if (!this._valid()) return;
         this._form.submit();
     }
@@ -106,12 +104,12 @@ export class StockValuationCorrectionModal extends PlatformFormModal {
         return this.t('valuation.modal_correction_title');
     }
 
-    override renderSaveHeaderButton() {
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._performSave(),
-            disabled: this._form.submitting || !this._valid(),
-            title: this.t('valuation.submit_apply'),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t('valuation.submit_apply'),
+            disabled: !this._valid(),
+            busy: this._form.submitting,
+        };
     }
 
     private _originSummary(): string {
@@ -128,7 +126,7 @@ export class StockValuationCorrectionModal extends PlatformFormModal {
     override renderBody() {
         const draft = this._form.draft;
         return html`
-            <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
+            <form class="form-grid" compact @submit=${this._onSubmit}>
                 <div class="origin">
                     ${this._originSummary()}${this.productName !== '' ? ` · ${this.productName}` : ''}
                 </div>

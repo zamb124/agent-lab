@@ -7,10 +7,12 @@ L2-маршруты поверх getting-started: отдельно показы�
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.harness import AppUI, rag_nav, ui_set_platform_field
+from tests.ui.harness import AppUI, rag_nav, ui_form_submit, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
@@ -24,7 +26,7 @@ async def _rag_create_namespace(page: Page, name: str) -> None:
     modal = page.locator("rag-namespace-create-modal")
     await expect(modal).to_be_visible(timeout=15000)
     await ui_set_platform_field(modal.locator("platform-field[type='string']").first, name)
-    create_btn = modal.locator(".footer-actions .btn-primary")
+    create_btn = ui_form_submit(modal)
     await expect(create_btn).to_be_enabled(timeout=10000)
     await create_btn.click()
     await expect(modal).to_be_hidden(timeout=30000)
@@ -145,16 +147,16 @@ async def test_rag_upload_and_index(
     title="Ищем документ по смыслу: оценка совпадения и фрагмент",
     title_en="Find a document by meaning: match score and excerpt",
     description=(
-        "**Для чего:** Сравните найденный отрывок с вопросом и научитесь читать процент совпадения.\n\n"
+        "**Для чего:** Сравните найденный отрывок с вопросом и научитесь понимать оценку поиска.\n\n"
         "**Какие проблемы решает:** точные слова из документа не вспомнить. Поиск по смыслу находит "
-        "нужный фрагмент и показывает процент совпадения.\n\n"
-        "**Результат:** карточка результата с процентом совпадения и фрагментом текста документа."
+        "нужный фрагмент и показывает оценку сходства.\n\n"
+        "**Результат:** карточка результата с оценкой сходства и фрагментом текста документа."
     ),
     description_en=(
         "**Purpose:** Compare a passage with your question and interpret the similarity score.\n\n"
         "**Problems solved:** you rarely remember the exact wording. Semantic search finds the right "
-        "passage and shows a match percentage.\n\n"
-        "**Result:** a result card with a match percentage and the document excerpt."
+        "passage and shows a similarity score.\n\n"
+        "**Result:** a result card with a similarity score and the document excerpt."
     ),
 )
 @pytest.mark.asyncio
@@ -184,6 +186,7 @@ async def test_rag_semantic_search(
         "Задайте вопрос своими словами",
         page,
         screenshot_name="search-query",
+        wait_for_toasts=True,
         label_en="Ask in your own words",
         details="Откройте «Поиск» в меню слева, выберите пространство и напишите вопрос как спросили бы коллегу — например, «как упаковывают бьющийся товар». Точных слов «пупырчатая плёнка» в запросе нет — умный поиск ищет по смыслу.",
         details_en="Open «Search» in the left menu, pick the space and type the question as you would ask a colleague — e.g. «how do they pack fragile goods». The exact words «bubble wrap» are not in the query — semantic search works by meaning.",
@@ -207,10 +210,12 @@ async def test_rag_semantic_search(
         details_en="Select Search and look for the card with a passage from the delivery policy.",
         focus=result_card,
     )
+    await expect(result_card.locator(".result-meta")).to_contain_text(re.compile(r"(Стр\.|Page) 1"))
+    await expect(result_card.locator("button.result-title")).to_contain_text("reglament.txt")
     score = result_card.locator(".result-score")
-    await expect(score).to_contain_text("%")
+    await expect(score).to_have_text(re.compile(r"^(?:Оценка|Score) -?\d+[.,]\d{3}$"))
     await scenario.step(
-        "Посмотрите процент совпадения",
+        "Посмотрите оценку сходства",
         page,
         label_en="Read the similarity score",
         screenshot_name="similarity-score",
@@ -227,14 +232,16 @@ async def test_rag_semantic_search(
         details=(
             "**Демонстрация результата.** Найдите в отрывке слова «пупырчатой плёнкой» и сравните их с "
             "вопросом об упаковке хрупкого товара.\n\n"
-            "**Итог.** Процент показывает сходство текста с вопросом. Чтобы проверить ответ, откройте "
+            "**Итог.** Сравнивайте оценки в пределах одного запроса. Для проверки откройте "
             "исходную инструкцию."
         ),
         details_en=(
             "**Result demonstration.** Look for the reference to bubble wrap in the passage about packing "
             "fragile goods.\n\n"
-            "**Summary.** The percentage measures similarity to your question. Open the source document "
+            "**Summary.** Compare scores within the same search. Open the source document "
             "to verify the answer."
         ),
         focus=None,
     )
+    await result_card.locator("button.result-title").click()
+    await expect(page.locator("platform-file-viewer-modal")).to_be_visible(timeout=15000)

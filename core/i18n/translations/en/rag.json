@@ -51,8 +51,6 @@
     "searching": "Searching...",
     "empty_no_results_title": "No results",
     "empty_hint": "Enter a query to start searching",
-    "result_document_fallback": "Document",
-    "result_page_meta": "Page {{page}}",
     "toggle_advanced": "Search options",
     "toggle_advanced_hide": "Hide options",
     "start_title": "Search documents",

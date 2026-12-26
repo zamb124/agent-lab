@@ -21,24 +21,18 @@ import { PlatformBottomSheet } from '../layout/platform-bottom-sheet.js';
 import { registerBottomSheetKind } from '../../utils/bottom-sheet-registry.js';
 import { CoreEvents } from '../../events/contract.js';
 import { COMPANIES_EVENTS } from '../../events/reducers/companies.js';
-import { openUrlSameWindowOrTab } from '../../utils/native-app-shell.js';
-import { buildServiceEntryUrl } from '../../utils/build-service-entry-url.js';
-import { buildScenarioDocumentationUrl } from '../../utils/documentation-url.js';
-import '../platform-icon.js';
-import '../platform-services-launcher.js';
+import { buildFrontendPublicPath, currentServiceId } from '../../utils/build-service-entry-url.js';
+import { I18nNs } from '../../utils/i18n-namespace.js';
+import { UserAvatar, accountAvatarStyles } from '../user-avatar.js';
+import { AccountMenu, accountMenuStyles } from '../account-menu.js';
+import { renderMenuIcon } from '../platform-icon.js';
+import { launchFromSwitcher } from '../platform-services-launcher.js';
 import '../platform-notification-manager.js';
-import '../platform-calendar-modal.js';
-import '../platform-mail-modal.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { SelectController } from '../../events/select-controller.js';
-import type { AuthUser } from '../../events/reducers/auth.js';
+import { accountCompanyId, accountProfile } from '../../utils/account-profile.js';
+import type { AuthState } from '../../events/reducers/auth.js';
 import type { CompanyRecord } from '../../events/reducers/companies.js';
-
-interface AuthSliceView {
-    status?: string;
-    user?: AuthUser | undefined;
-    activeCompanyId?: string | null;
-}
 
 export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
     static bottomSheetKind = 'platform.service_switcher';
@@ -50,14 +44,18 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
     };
     declare _companyPickerOpen: boolean;
 
+    private readonly menu = new AccountMenu(this, () => this._requestClose());
+    private readonly avatar = new UserAvatar(this);
     private _companiesBootstrapDispatched: boolean;
-    private _authSelect: SelectController<AuthSliceView>;
+    private _authSelect: SelectController<AuthState>;
     private _companiesSelect: SelectController<CompanyRecord[]>;
     private _themeSelect: SelectController<'dark' | 'light'>;
     private _localeSelect: SelectController<string>;
 
     static override styles: CSSResultGroup = [
         PlatformBottomSheet.styles,
+        accountAvatarStyles,
+        accountMenuStyles,
         css`
             :host([open]) {
                 --service-switcher-section-gap: var(--space-5);
@@ -70,84 +68,43 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
             }
 
             .user-card {
-                display: flex;
-                flex-direction: column;
-                align-items: stretch;
-                gap: 0;
-                padding: var(--space-3);
+                padding: var(--space-2) var(--space-3);
                 border-radius: var(--radius-xl);
                 background: var(--glass-tint-medium);
                 border: 1px solid var(--glass-border-subtle);
             }
-
-            .user-card-info {
-                display: flex;
-                flex-direction: column;
-                min-width: 0;
-                width: 100%;
-            }
-
-            .user-card-name {
-                font-size: var(--text-base);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-
-            .user-card-meta {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-
-            .user-card-meta--muted {
-                font-style: italic;
-            }
-
-            .user-card-company-row {
+            .user-card-heading, .user-card-info, .user-card-company-row {
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
                 min-width: 0;
             }
-
-            .user-card-company-row > :first-child {
-                flex: 1 1 auto;
-                min-width: 0;
-                margin: 0;
-            }
-
-            .user-card-account-line {
-                margin-top: var(--space-1);
-            }
-
-            .company-picker-toggle {
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 36px;
-                height: 36px;
-                margin: 0;
+            .user-card-info {
+                flex: 1;
+                min-height: var(--control-min-tap-target);
                 padding: 0;
-                border: none;
-                border-radius: var(--radius-lg);
+                text-align: start;
                 background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro), color var(--motion-duration-micro);
-            }
-
-            .company-picker-toggle:hover {
-                background: var(--glass-tint-medium);
+                border: none;
+                font: inherit;
                 color: var(--text-primary);
+                border-radius: var(--radius-lg);
             }
+            .company-picker-toggle { cursor: pointer; }
+            .company-picker-toggle:focus-visible { outline: var(--focus-outline); }
+            .company-picker-toggle:hover .picker-chevron { color: var(--accent); }
+            .user-card-text { display: grid; min-width: 0; gap: var(--space-1); }
+            .user-card-name, .user-card-meta {
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .user-card-name { font-size: var(--text-base); font-weight: var(--font-semibold); }
+            .user-card-meta { font-size: var(--text-sm); color: var(--text-secondary); }
 
             .picker-chevron {
+                flex: none;
+                color: var(--text-secondary);
                 transition: transform var(--motion-duration-micro) var(--motion-ease-standard);
             }
 
@@ -221,11 +178,13 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
 
             .links {
                 display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
                 gap: var(--space-2);
             }
 
-            .link-btn {
+            :host .link-btn {
+                text-decoration: none;
+                overflow-wrap: anywhere;
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
@@ -241,6 +200,9 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                 transition: var(--motion-transition-interactive);
             }
 
+            [data-menu-action="support"] { grid-column: 1 / -1; }
+            .lang-row { margin-bottom: var(--space-2); }
+
             .link-btn:hover {
                 background: var(--glass-tint-medium);
                 border-color: var(--glass-border-medium);
@@ -255,7 +217,9 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                 gap: var(--space-2);
             }
 
-            .theme-pill {
+            :host .theme-pill {
+                min-width: 0;
+                overflow-wrap: anywhere;
                 flex: 1;
                 display: flex;
                 align-items: center;
@@ -305,22 +269,6 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                 background: color-mix(in srgb, var(--error-bg) 80%, transparent);
             }
 
-            .notifications-host {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                background: var(--glass-tint-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-            }
-
-            .notifications-label {
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-                font-weight: var(--font-medium);
-            }
         `,
     ];
 
@@ -329,23 +277,15 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
         this.snap = 'full';
         this._companyPickerOpen = false;
         this._companiesBootstrapDispatched = false;
-        this._authSelect = this.select((s): AuthSliceView => ({
-            status: s.auth.status,
-            user: s.auth.user === null ? undefined : s.auth.user,
-            activeCompanyId: s.auth.activeCompanyId,
-        }));
+        this._authSelect = this.select(s => s.auth);
         this._companiesSelect = this.select((s) => s.companies.list);
         this._themeSelect = this.select((s) => s.theme.mode);
         this._localeSelect = this.select((s) => s.i18n.locale);
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this.heading = this.t('service_switcher.heading');
-    }
-
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
+        this.heading = this.t('service_switcher.heading');
         if (!changed.has('open')) {
             return;
         }
@@ -364,138 +304,30 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
         }
     }
 
-    _onServiceLaunch(e: CustomEvent<{ serviceId?: unknown }>): void {
-        e.stopPropagation();
-        const d = e.detail;
-        if (!d || typeof d.serviceId !== 'string' || d.serviceId.length === 0) {
-            throw new Error('platform-service-switcher-sheet: service-launch without serviceId');
-        }
-        const url = buildServiceEntryUrl(d.serviceId);
-        this._requestClose();
-        openUrlSameWindowOrTab(url);
-    }
-
-    _onConsoleLink(routeKey: string): void {
-        this._requestClose();
-        // Консольные маршруты живут в сервисе frontend. Если мы уже там — внутренняя
-        // навигация. Иначе — переход на frontend сервис с deep-link path.
-        const frontendUrl = buildServiceEntryUrl('frontend');
-        const path = this._routePathFor(routeKey);
-        if (typeof location !== 'undefined' && location.pathname.startsWith('/dashboard') === false
-            && !frontendUrl.startsWith('/')) {
-            window.location.href = `${frontendUrl.replace(/\/dashboard$/, '')}${path}`;
-            return;
-        }
-        // На самой консоли — обычная маршрутизация.
-        this.dispatch(CoreEvents.ROUTER_NAVIGATE_REQUESTED, { routeKey, params: {} });
-    }
-
-    _routePathFor(routeKey: string): string {
-        // Стабильные публичные маршруты консоли (frontend-app.js FRONTEND_ROUTES).
-        switch (routeKey) {
-            case 'dashboard': return '/dashboard';
-            case 'team': return '/dashboard/team';
-            case 'billing': return '/dashboard/billing';
-            case 'api-keys': return '/dashboard/api-keys';
-            case 'settings': return '/dashboard/settings';
-            default: return '/dashboard';
-        }
+    private consoleLink(route: 'dashboard' | 'team' | 'billing' | 'api-keys', icon: string, label: string) {
+        const local = currentServiceId() === I18nNs.FRONTEND;
+        const path = '/' + route;
+        return html`<a class="link-btn" href=${buildFrontendPublicPath(path)}
+            @click=${(event: MouseEvent) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
+                this._requestClose();
+                if (local) {
+                    event.preventDefault();
+                    this.navigate(route);
+                }
+            }}>
+            ${renderMenuIcon(icon)}
+            <span>${label}</span>
+        </a>`;
     }
 
     _onThemeSelect(mode: string): void {
         this.setTheme(mode);
     }
 
-    _openCalendar() {
-        this._requestClose();
-        this.openModal('platform.calendar', {});
-    }
-
-    _openMail() {
-        this._requestClose();
-        this.openModal('platform.mail', {});
-    }
-
-    _openDocumentation() {
-        this._requestClose();
-        const url = buildScenarioDocumentationUrl({
-            tag: null,
-            locale: this._localeSelect.value,
-        });
-        window.open(url, '_blank', 'noopener,noreferrer');
-    }
-
-    _openUserProfile() {
-        this._requestClose();
-        const auth = this._authSelect.value;
-        const user = auth.user;
-        if (!user) return;
-        const rawId =
-            user.raw && typeof user.raw.user_id === 'string'
-                ? user.raw.user_id.trim()
-                : '';
-        const fallbackId = typeof user.id === 'string' ? user.id.trim() : '';
-        const userId = rawId !== '' ? rawId : fallbackId;
-        if (typeof userId !== 'string' || userId === '') return;
-        this.openLinkedObject({ kind: 'user', id: userId });
-    }
-
     _onLogout() {
         this._requestClose();
         this.dispatch(CoreEvents.AUTH_LOGOUT_REQUESTED, null);
-    }
-
-    _currentCompanyId(auth: AuthSliceView): string | null {
-        if (auth.activeCompanyId) return auth.activeCompanyId;
-        const raw = auth.user && auth.user.raw;
-        if (raw) {
-            if (typeof raw.active_company_id === 'string' && raw.active_company_id) return raw.active_company_id;
-            if (typeof raw.company_id === 'string' && raw.company_id) return raw.company_id;
-        }
-        return auth.user && auth.user.company_id ? auth.user.company_id : null;
-    }
-
-    _companyRecordById(companyId: string | null | undefined): CompanyRecord | undefined {
-        if (!companyId) return undefined;
-        const companies = this._companiesSelect.value;
-        return companies.find((c) => c && c.company_id === companyId);
-    }
-
-    _companyNameForId(companyId: string | null | undefined): string {
-        const company = this._companyRecordById(companyId);
-        return company && typeof company.name === 'string' ? company.name : '';
-    }
-
-    _isOwnerOfCompany(companyRecord: CompanyRecord | undefined): boolean {
-        if (!companyRecord || !Array.isArray(companyRecord.role)) {
-            return false;
-        }
-        return companyRecord.role.includes('owner');
-    }
-
-    _resolveSwitchCardTitle(user: AuthUser | null | undefined): string {
-        if (!user) return '';
-        if (typeof user.name === 'string' && user.name.trim() !== '') return user.name.trim();
-        const raw = user.raw;
-        if (raw && typeof raw.name === 'string' && raw.name.trim() !== '') return raw.name.trim();
-        if (raw && Array.isArray(raw.emails) && raw.emails.length > 0) {
-            const em = raw.emails[0];
-            if (typeof em === 'string' && em.trim() !== '') return em.trim();
-        }
-        if (raw) {
-            const first = typeof raw.first_name === 'string' ? raw.first_name.trim() : '';
-            const last = typeof raw.last_name === 'string' ? raw.last_name.trim() : '';
-            const duo = `${first} ${last}`.trim();
-            if (duo !== '') return duo;
-        }
-        return this.t('menu.user_fallback');
-    }
-
-    _resolveCompanyName() {
-        const auth = this._authSelect.value;
-        const currentId = this._currentCompanyId(auth);
-        const name = this._companyNameForId(currentId);
-        return typeof name === 'string' ? name : '';
     }
 
     _toggleCompanyPicker(e: Event): void {
@@ -506,7 +338,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
     _switchCompanyFromPicker(companyId: string | undefined, e: Event): void {
         e.stopPropagation();
         const auth = this._authSelect.value;
-        const currentId = this._currentCompanyId(auth);
+        const currentId = accountCompanyId(auth);
         if (companyId === currentId || typeof companyId !== 'string') {
             this._companyPickerOpen = false;
             return;
@@ -523,52 +355,36 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
 
     override renderBody(): TemplateResult {
         const auth = this._authSelect.value;
-        const user = auth.user === undefined ? null : auth.user;
-        const themeMode = this._themeSelect.value || 'dark';
+        const themeMode = this._themeSelect.value;
         const companies = this._companiesSelect.value;
-        const cardTitle = this._resolveSwitchCardTitle(user);
-        const companyName = this._resolveCompanyName();
-        const currentCompanyId = this._currentCompanyId(auth);
-        const hasCompaniesMenu = companies.length >= 1;
-        const activeCompanyRecord = currentCompanyId
-            ? this._companyRecordById(currentCompanyId)
-            : undefined;
-        const canCreateCompany = this._isOwnerOfCompany(activeCompanyRecord);
+        const { currentCompanyId, companyName, canCreateCompany, name, email, avatar } = accountProfile(auth, companies);
+        const cardTitle = auth.user ? name || email || this.t('menu.user_fallback') : '';
+        const hasCompaniesMenu = companies.length > 0;
+        const actions = this.menu.render(auth, this._localeSelect.value, 'link-btn');
+        const identity = html`
+            ${avatar.user_id ? this.avatar.renderAccount(avatar) : ''}
+            <span class="user-card-text">
+                <span class="user-card-company-row">
+                    <span class="user-card-name">${companyName || this.t('service_switcher.no_company')}</span>
+                    ${hasCompaniesMenu ? html`
+                        <platform-icon class=${classMap({ 'picker-chevron': true, open: this._companyPickerOpen })}
+                            name="chevron-down" size="14" aria-hidden="true"></platform-icon>` : ''}
+                </span>
+                ${cardTitle ? html`<span class="user-card-meta">${cardTitle}</span>` : ''}
+            </span>
+        `;
         return html`
             <div class="switcher-body">
-                <div class="user-card">
-                    <div class="user-card-info">
-                        <div class="user-card-company-row">
-                            ${companyName
-                                ? html`<span class="user-card-name">${companyName}</span>`
-                                : html`<span class="user-card-meta user-card-meta--muted">${this.t('service_switcher.no_company')}</span>`
-                            }
-                            ${hasCompaniesMenu
-                                ? html`
-                                    <button
-                                        type="button"
-                                        class="company-picker-toggle"
-                                        aria-expanded=${this._companyPickerOpen ? 'true' : 'false'}
-                                        aria-label=${this.t('service_switcher.company_list_aria')}
-                                        title=${this.t('service_switcher.company_list_aria')}
-                                        @click=${this._toggleCompanyPicker}
-                                    >
-                                        <platform-icon
-                                            class=${classMap({ 'picker-chevron': true, open: this._companyPickerOpen })}
-                                            name="chevron-down"
-                                            size="18"
-                                        ></platform-icon>
-                                    </button>
-                                `
-                                : ''}
-                        </div>
-                        ${cardTitle
-                            ? html`
-                                <div class="user-card-account-line">
-                                    <span class="user-card-meta">${cardTitle}</span>
-                                </div>
-                            `
-                            : ''}
+                <div class="user-card" data-notification-frame>
+                    <div class="user-card-heading">
+                        ${hasCompaniesMenu ? html`
+                            <button type="button" class="user-card-info company-picker-toggle"
+                                aria-expanded=${this._companyPickerOpen ? 'true' : 'false'}
+                                aria-description=${this.t('service_switcher.company_list_aria')}
+                                title=${this.t('service_switcher.company_list_aria')}
+                                @click=${this._toggleCompanyPicker}>${identity}</button>`
+                            : html`<div class="user-card-info">${identity}</div>`}
+                        <platform-notification-manager></platform-notification-manager>
                     </div>
                     ${hasCompaniesMenu && this._companyPickerOpen
                         ? html`
@@ -616,71 +432,41 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                     <platform-services-launcher
                         layout="menu"
                         navigate-mode="event-only"
-                        @service-launch=${(e: CustomEvent<{ serviceId?: unknown }>) => this._onServiceLaunch(e)}
+                        @service-launch=${(event: CustomEvent<{ serviceId: string }>) => launchFromSwitcher(event, () => this._requestClose())}
                     ></platform-services-launcher>
                 </section>
 
                 <section>
                     <h3 class="section-title">${this.t('service_switcher.quick_title')}</h3>
                     <div class="links">
-                        <button type="button" class="link-btn" @click=${() => this._openUserProfile()}>
-                            <platform-icon name="user" size="20"></platform-icon>
-                            <span>${this.t('service_switcher.quick_profile')}</span>
-                        </button>
-                        <button type="button" class="link-btn" @click=${() => this._openCalendar()}>
-                            <platform-icon name="calendar" size="20"></platform-icon>
-                            <span>${this.t('service_switcher.quick_calendar')}</span>
-                        </button>
-                        <button type="button" class="link-btn" @click=${() => this._openMail()}>
-                            <platform-icon name="mail" size="20"></platform-icon>
-                            <span>${this.t('service_switcher.quick_mail')}</span>
-                        </button>
-                        <button type="button" class="link-btn" @click=${() => this._openDocumentation()}>
-                            <platform-icon name="book-open" size="20"></platform-icon>
-                            <span>${this.t('service_switcher.quick_documentation')}</span>
-                        </button>
+                        ${actions.profile}
+                        ${actions.calendar}
+                        ${actions.mail}
+                        ${actions.documentation}
+                        ${actions.support}
                     </div>
                 </section>
 
                 <section>
                     <h3 class="section-title">${this.t('service_switcher.settings_title')}</h3>
                     <div class="links">
-                        <button type="button" class="link-btn" @click=${() => this._onConsoleLink('dashboard')}>
-                            <platform-icon name="building-one" size="20"></platform-icon>
-                            <span>${this.t('service_switcher.settings_console')}</span>
-                        </button>
-                        <button type="button" class="link-btn" @click=${() => this._onConsoleLink('team')}>
-                            <platform-icon name="users" size="20"></platform-icon>
-                            <span>${this.t('service_switcher.settings_team')}</span>
-                        </button>
-                        <button type="button" class="link-btn" @click=${() => this._onConsoleLink('billing')}>
-                            <platform-icon name="chart" size="20"></platform-icon>
-                            <span>${this.t('service_switcher.settings_billing')}</span>
-                        </button>
-                        <button type="button" class="link-btn" @click=${() => this._onConsoleLink('api-keys')}>
-                            <platform-icon name="key" size="20"></platform-icon>
-                            <span>${this.t('service_switcher.settings_api_keys')}</span>
-                        </button>
-                    </div>
-                </section>
-
-                <section>
-                    <h3 class="section-title">${this.t('service_switcher.notifications_title')}</h3>
-                    <div class="notifications-host">
-                        <span class="notifications-label">${this.t('notifications.title')}</span>
-                        <platform-notification-manager></platform-notification-manager>
+                        ${this.consoleLink('dashboard', 'building-one', this.t('service_switcher.settings_console'))}
+                        ${this.consoleLink('team', 'users', this.t('service_switcher.settings_team'))}
+                        ${this.consoleLink('billing', 'chart', this.t('service_switcher.settings_billing'))}
+                        ${this.consoleLink('api-keys', 'key', this.t('service_switcher.settings_api_keys'))}
                     </div>
                 </section>
 
                 <section>
                     <h3 class="section-title">${this.t('service_switcher.preferences_title')}</h3>
+                    ${actions.language}
                     <div class="theme-row">
                         <button
                             type="button"
                             class="theme-pill ${themeMode === 'light' ? 'active' : ''}"
                             @click=${() => this._onThemeSelect('light')}
                         >
-                            <platform-icon name="sun" size="18"></platform-icon>
+                            ${renderMenuIcon('sun')}
                             <span>${this.t('service_switcher.theme_light')}</span>
                         </button>
                         <button
@@ -688,7 +474,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                             class="theme-pill ${themeMode === 'dark' ? 'active' : ''}"
                             @click=${() => this._onThemeSelect('dark')}
                         >
-                            <platform-icon name="moon" size="18"></platform-icon>
+                            ${renderMenuIcon('moon')}
                             <span>${this.t('service_switcher.theme_dark')}</span>
                         </button>
                     </div>
@@ -696,7 +482,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
 
                 <div class="logout-row">
                     <button type="button" class="logout-btn" @click=${() => this._onLogout()}>
-                        <platform-icon name="logout" size="18"></platform-icon>
+                        ${renderMenuIcon('logout')}
                         <span>${this.t('service_switcher.logout')}</span>
                     </button>
                 </div>

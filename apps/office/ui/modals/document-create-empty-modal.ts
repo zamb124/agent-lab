@@ -48,7 +48,6 @@ export class OfficeDocumentCreateEmptyModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .form-grid { display: grid; gap: var(--space-4); }
             .type-grid {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -72,18 +71,12 @@ export class OfficeDocumentCreateEmptyModal extends PlatformFormModal {
                 color: var(--text-secondary);
             }
             .type-card.active .label { color: var(--accent); }
-            .footer-actions {
-                display: flex; gap: var(--space-3);
-                justify-content: flex-end;
-                width: 100%;
-            }
         `,
     ];
 
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this.catalogId = '';
         this.openAfterCreate = true;
         this._title = '';
@@ -107,7 +100,7 @@ export class OfficeDocumentCreateEmptyModal extends PlatformFormModal {
     }
     private _onTypeSelect(id: string) { this._typeId = id; }
 
-    override async _performSave(): Promise<void> {
+    override async handleSubmit(): Promise<void> {
         const opt = TYPE_OPTIONS.find((t) => t.id === this._typeId);
         if (!opt) {
             throw new Error(`OfficeDocumentCreateEmptyModal: unknown type "${this._typeId}"`);
@@ -130,25 +123,19 @@ export class OfficeDocumentCreateEmptyModal extends PlatformFormModal {
         }
     }
 
-    override _saveHeaderTitle() {
-        return this._create.busy
-            ? this.t('document_create_empty_modal.saving')
-            : this.t('document_create_empty_modal.submit');
-    }
-
     override renderHeader(): TemplateResult | string { return this.t('document_create_empty_modal.header'); }
 
-    override renderSaveHeaderButton(): TemplateResult {
-        return this._renderHeaderSaveIcon({
-            onClick: () => { void this._performSave(); },
-            disabled: this._create.busy || this._title.trim().length === 0,
-            title: this._saveHeaderTitle(),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t(this._create.busy ? 'document_create_empty_modal.saving' : 'document_create_empty_modal.submit'),
+            disabled: !this._title.trim(),
+            busy: this._create.busy,
+        };
     }
 
     override renderBody(): TemplateResult {
         return html`
-            <form class="form-grid" @submit=${(e: SubmitEvent) => { e.preventDefault(); void this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 <platform-field
                     type="string"
                     mode="edit"
@@ -172,23 +159,6 @@ export class OfficeDocumentCreateEmptyModal extends PlatformFormModal {
                     </div>
                 </div>
             </form>
-        `;
-    }
-
-    override renderFooter(): TemplateResult {
-        return html`
-            <div class="footer-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('document_create_empty_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                        ?disabled=${this._create.busy || this._title.trim().length === 0}
-                        @click=${() => { void this._performSave(); }}>
-                    ${this._create.busy
-                        ? this.t('document_create_empty_modal.saving')
-                        : this.t('document_create_empty_modal.submit')}
-                </button>
-            </div>
         `;
     }
 }

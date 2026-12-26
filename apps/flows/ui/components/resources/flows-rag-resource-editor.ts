@@ -5,6 +5,7 @@
  * field-pill (suffix +), без отдельной громоздкой формы.
  */
 
+import { renderRagSearchHit, searchPassageStyles } from '@platform/lib/components/search-passage.js';
 import { RagDocuments, ragDocumentStyles } from '@platform/lib/components/rag/rag-documents.js';
 import { editorSummary } from '../../styles/flows-shared.styles.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -64,6 +65,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         ragDocumentStyles,
+        searchPassageStyles,
         css`
             :host { display: block; }
             .hint {
@@ -101,42 +103,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
                 align-items: center;
                 justify-content: space-between;
                 gap: var(--space-2);
-            }
-            .result-card {
-                padding: var(--space-3);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-medium);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-            }
-            .result-header {
-                display: flex;
-                justify-content: space-between;
-                gap: var(--space-2);
-                align-items: flex-start;
-            }
-            .result-title {
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-            }
-            .result-meta {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-            .result-score {
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--accent);
-                flex: 0 0 auto;
-            }
-            .result-content {
-                font-size: var(--text-sm);
-                color: var(--text-secondary);
-                white-space: pre-wrap;
-                word-break: break-word;
             }
         `,
     ];
@@ -527,39 +493,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
                     ? nothing
                     : hits.length === 0
                         ? html`<p class="hint">${this.t('rag_resource_editor.test_results_empty')}</p>`
-                        : hits.map(hit => this._renderSearchHit(hit))}
-            </div>
-        `;
-    }
-
-    _renderSearchHit(hit: unknown) {
-        if (!isPlainObject(hit)) {
-            throw new Error('flows-rag-resource-editor: search hit object required');
-        }
-        if (typeof hit.document_name !== 'string' || hit.document_name.length === 0) {
-            throw new Error('flows-rag-resource-editor: hit.document_name required');
-        }
-        if (typeof hit.content !== 'string') {
-            throw new Error('flows-rag-resource-editor: hit.content required');
-        }
-        if (typeof hit.score !== 'number' || !Number.isFinite(hit.score)) {
-            throw new Error('flows-rag-resource-editor: hit.score number required');
-        }
-        const pageLabel = typeof hit.page_label === 'string' && hit.page_label.length > 0
-            ? hit.page_label
-            : '';
-        return html`
-            <div class="result-card">
-                <div class="result-header">
-                    <div>
-                        <div class="result-title">${hit.document_name}</div>
-                        ${pageLabel.length > 0
-                            ? html`<div class="result-meta">${this.t('rag_resource_editor.test_page_label', { label: pageLabel })}</div>`
-                            : nothing}
-                    </div>
-                    <div class="result-score">${(hit.score * 100).toFixed(1)}%</div>
-                </div>
-                <div class="result-content">${hit.content}</div>
+                        : hits.map(hit => renderRagSearchHit(this, hit))}
             </div>
         `;
     }

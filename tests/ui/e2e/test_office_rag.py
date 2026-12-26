@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.async_api import Page, expect
 
@@ -9,6 +11,7 @@ from tests.ui.e2e.office_e2e_helpers import (
     office_api_create_catalog,
     office_api_upload_txt,
     office_e2e_catalog_context_action,
+    office_e2e_expect_editor_loaded,
     office_e2e_open_with_namespace,
     office_e2e_search_documents,
     office_e2e_select_catalog,
@@ -127,7 +130,8 @@ async def test_office_catalog_rag_and_semantic_search(
     )
     await office_e2e_search_documents(ui_page_system, query)
     results = ui_page_system.locator("office-catalog-semantic-search-results")
-    await expect(results).to_be_visible(timeout=120000)
+    result_row = results.locator(".result-title").filter(has_text=doc_title).first
+    await expect(result_row).to_be_visible(timeout=120000)
     await scenario.step(
         "Результаты семантического поиска",
         ui_page_system,
@@ -137,12 +141,33 @@ async def test_office_catalog_rag_and_semantic_search(
         details_en="Results are sorted by relevance — the best matching document first. Each shows the fragment where the query meaning matched, so the right file is recognized before opening.",
         focus=results,
     )
-    result_row = results.locator(".result-title").first
-    if await result_row.count() > 0:
-        await result_row.click()
-        await expect(ui_page_system.locator("office-document-editor-page")).to_be_visible(
-            timeout=60000
-        )
+    await result_row.click()
+    await office_e2e_expect_editor_loaded(ui_page_system)
+    editor = ui_page_system.frame_locator('iframe[name="frameEditor"]')
+    confirm = editor.get_by_text("OK", exact=True)
+    await expect(confirm).to_be_visible(timeout=60000)
+    await scenario.step(
+        "Проверьте кодировку текстового файла",
+        ui_page_system,
+        label_en="Check the text file encoding",
+        screenshot_name="text-import",
+        details="В окне импорта TXT проверьте, что текст читается правильно. Если видны незнакомые символы, выберите другую кодировку. Нажмите «ОК».",
+        details_en="Check the preview in the TXT import dialog. If the text looks garbled, change the encoding. Select OK.",
+        focus=None,
+    )
+    await ui_page_system.evaluate(
+        """() => {
+            window.officeDocumentReady = new Promise(resolve => {
+                document.addEventListener('editor-ready', () => resolve(true), { once: true });
+            });
+        }"""
+    )
+    await confirm.click()
+    await ui_page_system.wait_for_function("() => window.officeDocumentReady", timeout=60000)
+    await expect(confirm).to_be_hidden()
+    await expect(
+        editor.get_by_text(re.compile(r"Page \d+ of \d+|Страница \d+ из \d+"))
+    ).to_be_visible(timeout=60000)
     await scenario.step(
         "Документ открыт из результата поиска",
         ui_page_system,
@@ -150,12 +175,12 @@ async def test_office_catalog_rag_and_semantic_search(
         screenshot_name="document-opened-from-search-result",
         details=(
             "**Демонстрация результата.** Документ открылся прямо из результатов поиска — не нужно идти в "
-            "каталог и искать его вручную. Путь от запроса до файла занимает два клика.\n\n"
+            "каталог и искать его вручную.\n\n"
             "**Итог.** Сверьте текст в открытом документе с фрагментом из выдачи."
         ),
         details_en=(
             "**Result demonstration.** The document opened straight from the search results — no need to go "
-            "to the catalog and look for it manually. The path from query to file takes two clicks.\n\n"
+            "to the catalog and look for it manually.\n\n"
             "**Summary.** Compare the open document with the excerpt in the search results."
         ),
         focus=None,

@@ -5,6 +5,10 @@
     "edit": "Редактировать",
     "create": "Создать",
     "close": "Закрыть",
+    "notice_success": "Готово",
+    "notice_warning": "Предупреждение",
+    "notice_error": "Ошибка",
+    "notice_info": "Информация",
     "loading": "Загрузка...",
     "refresh": "Обновить",
     "action_failed": "Не удалось: {detail}"

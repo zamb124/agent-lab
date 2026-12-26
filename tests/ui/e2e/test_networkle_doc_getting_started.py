@@ -11,7 +11,7 @@ import re
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
@@ -105,7 +105,7 @@ async def test_networkle_first_entity(
         ),
     )
 
-    save_btn = modal.locator(".header-save-btn")
+    save_btn = ui_form_submit(modal)
     await expect(save_btn).to_be_enabled(timeout=10_000)
     await save_btn.click()
     await expect(modal).to_be_hidden(timeout=30_000)

@@ -33,7 +33,6 @@ export class OfficeCatalogCreateModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .form-grid { display: grid; gap: var(--space-4); }
             .switch-row {
                 display: flex; align-items: center; justify-content: space-between;
                 gap: var(--space-3);
@@ -44,18 +43,12 @@ export class OfficeCatalogCreateModal extends PlatformFormModal {
                 color: var(--text-tertiary);
                 margin-top: var(--space-1);
             }
-            .footer-actions {
-                display: flex; gap: var(--space-3);
-                justify-content: flex-end;
-                width: 100%;
-            }
         `,
     ];
 
     constructor() {
         super();
         this.size = 'sm';
-        this.headerSavePrimary = true;
         this.parentCatalogId = '';
         this._catalogs = this.useResource(CATALOGS_NAME);
         this._form = this.useForm(FORM_NAME);
@@ -88,31 +81,23 @@ export class OfficeCatalogCreateModal extends PlatformFormModal {
     }
     private _onCompanyVisibleChange(e: CustomEvent<{ value?: unknown }>) { this._form.setField('company_visible', Boolean(e.detail.value)); }
 
-    override async _performSave(): Promise<void> { this._form.submit(); }
-
-    override _saveHeaderTitle() {
-        return this._form.submitting
-            ? this.t('catalog_create_modal.saving')
-            : this.t('catalog_create_modal.submit');
-    }
+    override async handleSubmit(): Promise<void> { this._form.submit(); }
 
     override renderHeader(): TemplateResult | string { return this.t('catalog_create_modal.header'); }
 
-    override renderSaveHeaderButton(): TemplateResult {
-        const draft = this._form.draft;
-        const has_title = typeof draft.title === 'string' && draft.title.trim().length > 0;
-        return this._renderHeaderSaveIcon({
-            onClick: () => { void this._performSave(); },
-            disabled: this._form.submitting || !has_title,
-            title: this._saveHeaderTitle(),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t(this._form.submitting ? 'catalog_create_modal.saving' : 'catalog_create_modal.submit'),
+            disabled: !this.hasDraftText(this._form.draft.title),
+            busy: this._form.submitting,
+        };
     }
 
     override renderBody(): TemplateResult {
         const draft = this._form.draft;
         const titleErrorKey = this._form.errors.title;
         return html`
-            <form class="form-grid" @submit=${(e: SubmitEvent) => { e.preventDefault(); void this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 <platform-field
                     type="string"
                     mode="edit"
@@ -134,23 +119,6 @@ export class OfficeCatalogCreateModal extends PlatformFormModal {
                     <div class="hint">${this.t('catalog_create_modal.create_company_visible_hint')}</div>
                 </div>
             </form>
-        `;
-    }
-
-    override renderFooter(): TemplateResult {
-        return html`
-            <div class="footer-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('catalog_create_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                        ?disabled=${this._form.submitting}
-                        @click=${() => { void this._performSave(); }}>
-                    ${this._form.submitting
-                        ? this.t('catalog_create_modal.saving')
-                        : this.t('catalog_create_modal.submit')}
-                </button>
-            </div>
         `;
     }
 }

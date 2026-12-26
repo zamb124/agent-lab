@@ -7,7 +7,7 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_form_submit
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -104,7 +104,7 @@ async def test_console_namespaces_list_filter_and_create(
     )
     await expect(desc_input).to_be_visible(timeout=15000)
     await desc_input.fill(f"UI workspace {unique_id}")
-    await create_modal.locator(".footer-actions .btn-primary").click()
+    await ui_form_submit(create_modal).click()
     await expect(create_modal).to_be_hidden(timeout=15000)
     await expect(
         page_root.locator(".card-title, .card").filter(has_text=workspace_name)

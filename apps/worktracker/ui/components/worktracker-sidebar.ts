@@ -24,7 +24,7 @@ export class WorktrackerSidebar extends PlatformServiceNavigation {
             ? { ...item, count: total }
             : item);
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/worktracker_logo.svg',
+            'worktracker',
             this.t('sidebar.title'),
             this.renderRouteMenu(items, current === 'queue_detail' ? 'queues' : current),
         );

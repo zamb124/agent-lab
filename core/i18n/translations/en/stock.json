@@ -166,6 +166,15 @@
     "origin_entry": "Correcting entry #{entry_no}: {qty} × {cost}",
     "submit_apply": "Apply"
   },
+  "product_options": {
+    "standard": "Standard price",
+    "average": "Average cost",
+    "fifo": "FIFO",
+    "unvalued": "No valuation",
+    "none": "No tracking",
+    "lot": "By lot",
+    "serial": "By serial number"
+  },
   "fields": {
     "name": "Name",
     "product": "Product",
@@ -435,6 +444,7 @@
     "min_qty": "Min qty",
     "max_qty": "Max qty",
     "route": "Route",
+    "retry_options": "Retry loading {field}",
     "operation_type": "Operation type",
     "company_scope": "Shared",
     "empty": "No records",

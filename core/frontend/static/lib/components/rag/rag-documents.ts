@@ -145,7 +145,7 @@ export class RagDocuments {
         const namespace = this.namespace();
         if (!namespace) throw new Error('RagDocuments: namespace required for upload');
         if (this.uploading || namespace !== this.current || !this.host.isConnected) return;
-        void this.uploadOp.run({ namespace_id: namespace, file, metadata: this.metadata() });
+        void this.uploadOp.run({ namespace_id: namespace, file, metadata: this.metadata(), suppressSuccessToast: true });
     }
 
     private async remove(doc: IndexedDocument) {

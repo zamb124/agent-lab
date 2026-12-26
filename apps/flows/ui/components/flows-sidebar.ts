@@ -69,7 +69,7 @@ export class FlowsSidebar extends PlatformServiceNavigation {
         const routeKey = this._routeKeySel.value;
 
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/agents_logo.svg',
+            'flows',
             'Flows',
             html`
                 <div class="home-nav-row">

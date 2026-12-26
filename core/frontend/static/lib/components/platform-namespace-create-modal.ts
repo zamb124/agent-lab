@@ -35,13 +35,6 @@ export abstract class PlatformNamespaceCreateModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .form-grid { display: grid; gap: var(--space-4); }
-            .footer-actions {
-                display: flex;
-                gap: var(--space-3);
-                justify-content: flex-end;
-                width: 100%;
-            }
             .form-group .form-label {
                 display: block;
                 margin-bottom: var(--space-2);
@@ -108,7 +101,6 @@ export abstract class PlatformNamespaceCreateModal extends PlatformFormModal {
     constructor() {
         super();
         this.size = 'md';
-        this.headerSavePrimary = true;
         this._authSel = this.select((s) => s.auth.user);
     }
 
@@ -210,31 +202,22 @@ export abstract class PlatformNamespaceCreateModal extends PlatformFormModal {
         return errorKey ? this.t(errorKey) : '';
     }
 
-    override async _performSave(): Promise<void> {
+    override async handleSubmit(): Promise<void> {
         this._form.submit();
-    }
-
-    override _saveHeaderTitle(): string {
-        return this._form.submitting
-            ? this.t('namespace_modal.saving')
-            : this.t('namespace_modal.submit');
     }
 
     override renderHeader(): unknown {
         return this.t('namespace_modal.header');
     }
 
-    override renderSaveHeaderButton(): TemplateResult {
-        const draft = this._form.draft;
-        const hasName = typeof draft.name === 'string' && draft.name.trim().length > 0;
-        const needsTemplate = this._templates !== null;
-        const hasTemplate = typeof draft.template_id === 'string' && draft.template_id.length > 0;
-        const disabled = this._form.submitting || !hasName || (needsTemplate && !hasTemplate);
-        return this._renderHeaderSaveIcon({
-            onClick: () => { void this._performSave(); },
-            disabled,
-            title: this._saveHeaderTitle(),
-        });
+    protected override footerSubmit() {
+        const { name, template_id } = this._form.draft;
+        return {
+            label: this.t(this._form.submitting ? 'namespace_modal.saving' : 'namespace_modal.submit'),
+            busy: this._form.submitting,
+            disabled: typeof name !== 'string' || !name.trim()
+                || (this._templates !== null && (typeof template_id !== 'string' || !template_id)),
+        };
     }
 
     private _renderTemplates(): TemplateResult {
@@ -277,7 +260,7 @@ export abstract class PlatformNamespaceCreateModal extends PlatformFormModal {
     override renderBody(): unknown {
         const draft = this._form.draft;
         return html`
-            <form class="form-grid" @submit=${(e: SubmitEvent) => { e.preventDefault(); void this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 ${this._templates === null ? html`` : html`
                     <div class="form-group">
                         <label class="form-label">${this.t('namespace_modal.label_template')}</label>
@@ -315,18 +298,4 @@ export abstract class PlatformNamespaceCreateModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter(): TemplateResult {
-        return html`
-            <div class="footer-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('namespace_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                        ?disabled=${this._form.submitting}
-                        @click=${() => { void this._performSave(); }}>
-                    ${this._saveHeaderTitle()}
-                </button>
-            </div>
-        `;
-    }
 }

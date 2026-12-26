@@ -115,7 +115,7 @@ export class FlowsAgentSkillCreateModal extends PlatformFormModal {
     }
 
     override renderHeader() {
-        return html`<h3>${this.t('agent_skill_create_modal.title')}</h3>`;
+        return this.t('agent_skill_create_modal.title');
     }
 
     _canSubmit() {
@@ -215,19 +215,12 @@ export class FlowsAgentSkillCreateModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        return html`
-            <platform-button variant="ghost" @click=${() => this.close()}>
-                ${this.t('common.action_cancel')}
-            </platform-button>
-            <platform-button
-                variant="primary"
-                ?disabled=${!this._canSubmit()}
-                @click=${() => this.handleSubmit()}
-            >
-                ${this.t('common.action_create')}
-            </platform-button>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('common.action_create'),
+            disabled: !this._canSubmit(),
+            busy: this._skills.createInFlight,
+        };
     }
 }
 

@@ -19,7 +19,6 @@ import { createAuthEffect } from './effects/auth.effect.js';
 import { createAuthCompanyNavigationEffect } from './effects/auth-company-navigation.effect.js';
 import { createThemeEffect } from './effects/theme.effect.js';
 import { createI18nEffect } from './effects/i18n.effect.js';
-import { createNotifyEffect } from './effects/notify.effect.js';
 import { createRouterEffect } from './effects/router.effect.js';
 import { createNetworkEffect } from './effects/network.effect.js';
 import { createPlatformWsEffect } from './effects/ws.effect.js';
@@ -93,7 +92,6 @@ export function bootstrapPlatformBus(options: BootstrapOptions = {}): PlatformBu
     bus.registerEffect(createNetworkEffect());
     bus.registerEffect(createThemeEffect());
     bus.registerEffect(createI18nEffect({ baseUrl, platformApexOrigin: platformApex }));
-    bus.registerEffect(createNotifyEffect());
     bus.registerEffect(createStorageEffect());
     bus.registerEffect(
         createPwaEffect({

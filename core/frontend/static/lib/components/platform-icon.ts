@@ -17,6 +17,11 @@ import type { SelectController } from '../events/select-controller.js';
 import { platformFileImageVariantUrl } from '../utils/platform-files-url.js';
 import { resolveFileIconBasename } from '../utils/file-icons.js';
 
+/** Один и тот же знак команды в меню профиля и в мобильном переключателе. */
+export function renderMenuIcon(name: string): TemplateResult {
+    return html`<platform-icon tile aria-hidden="true" name=${name} size="26"></platform-icon>`;
+}
+
 export class PlatformIcon extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -28,6 +33,26 @@ export class PlatformIcon extends PlatformElement {
                 width: var(--icon-size, 20px);
                 height: var(--icon-size, 20px);
                 color: inherit;
+            }
+            :host([tile]) {
+                flex: none;
+                box-sizing: border-box;
+                padding: var(--space-1);
+                border-radius: var(--radius-sm);
+                color: var(--icon-tile-ink);
+                background: linear-gradient(160deg,
+                    color-mix(in srgb, var(--_tile) 76%, white), var(--_tile) 62%,
+                    color-mix(in srgb, var(--_tile) 88%, black));
+                --_tile: var(--icon-tile-indigo);
+            }
+            :host([tile]:is([name="calendar"], [name="logout"])) { --_tile: var(--icon-tile-red); }
+            :host([tile]:is([name="user"], [name="mail"])) { --_tile: var(--icon-tile-blue); }
+            :host([tile]:is([name="download"], [name="building-one"], [name="key"])) { --_tile: var(--icon-tile-slate); }
+            :host([tile]:is([name="globe"], [name="help"], [name="chart"])) { --_tile: var(--icon-tile-teal); }
+            :host([tile]:is([name="sun"], [name="book-open"])) { --_tile: var(--icon-tile-orange); }
+            :host([tile][name="moon"]) { --_tile: var(--icon-tile-night); }
+            @media (forced-colors: active) {
+                :host([tile]) { background: none; color: ButtonText; }
             }
             svg, img { width: 100%; height: 100%; }
             img { display: block; object-fit: contain; }

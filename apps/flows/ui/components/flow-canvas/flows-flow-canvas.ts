@@ -29,6 +29,7 @@
  *     рендерится оверлеем и эмитит `action`/`close`.
  */
 
+import { hasOpenModalLayer } from '@platform/lib/utils/modal-z-stack.js';
 import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, svg, nothing } from 'lit';
@@ -1625,7 +1626,7 @@ export class FlowsFlowCanvas extends PlatformElement {
 
     /* ===== Document hotkeys ===== */
     _onDocKeyDown(e: KeyboardEvent) {
-        if (e.defaultPrevented || e.isComposing) return;
+        if (e.defaultPrevented || e.isComposing || hasOpenModalLayer(this.ownerDocument)) return;
         const path = e.composedPath();
         const isControl = path.some(el => el instanceof HTMLElement && (
             el.isContentEditable

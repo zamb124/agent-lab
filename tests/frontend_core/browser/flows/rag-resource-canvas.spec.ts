@@ -23,6 +23,8 @@ import {
     documentRemoveOp,
 } from '../../../../core/frontend/static/lib/events/resources/rag-documents.resource.js';
 import { documentStatusResource } from '../../../../core/frontend/static/lib/events/resources/rag-document-status.resource.js';
+import type { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { renderRagSearchHit } from '@platform/lib/components/search-passage.js';
 import { searchOp, searchDefaultsOp } from '../../../../core/frontend/static/lib/events/resources/rag-search.resource.js';
 import { flowsRagNodeTestSlice } from '../../../../apps/flows/ui/events/resources/rag-node-test.resource.js';
 import {
@@ -35,7 +37,9 @@ import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { ty
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '../../../../apps/flows/ui/components/resources/flows-rag-resource-editor.js';
 import '../../../../apps/flows/ui/components/nodes/flows-resource-node-editor.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { setViewport } from '@web/test-runner-commands';
+import { setTestRunRequestClientId } from '../../../../apps/flows/ui/_helpers/flows-test-run-gate.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 import { flowsEditorBus } from '../../helpers/flows-dataflow-fixtures.js';
 
 const RAG_FACTORIES = [
@@ -126,6 +130,42 @@ describe('flows-rag-resource-editor on canvas', () => {
     afterEach(() => {
         clearNodeTestRunHandlersForTests();
         fixtureCleanup();
+    });
+
+    it('anchors the result to the requesting control and opens the full payload once', async () => {
+        await ensureTokensLoaded();
+        await setViewport({ width: 320, height: 480 });
+        const el = await fixture<TestEl>(html`
+            <flows-node-run-control style="position:fixed; right:6px; bottom:6px"></flows-node-run-control>
+        `);
+        const root = shadow(el);
+        const payload = { count: 2 };
+        const opened: unknown[] = [];
+        el.addEventListener('open-full', event => {
+            if (event instanceof CustomEvent) opened.push(event.detail.value);
+        });
+        el.requestClientId = 'current-test';
+        for (const id of ['other-test', 'current-test']) {
+            setTestRunRequestClientId(id);
+            el.busy = true;
+            await elementUpdated(el);
+            el.viewModel = {
+                kind: 'ok', lines: ['test'.repeat(80)], durationMs: 42, canOpenFull: true, fullPayload: payload,
+            };
+            el.busy = false;
+            await elementUpdated(el);
+            if (id === 'other-test') expect(root.querySelector('platform-popover')).to.equal(null);
+        }
+        await waitUntil(() => root.querySelector('platform-popover[data-placement="top"]'), 'flipped above trigger');
+        const result = qs(root, '.flows-node-run-bubble');
+        const rect = result.getBoundingClientRect();
+        expect(rect.left).to.be.at.least(0);
+        expect(rect.right).to.be.at.most(320);
+        expect(result.scrollWidth).to.be.at.most(result.clientWidth + 1);
+        qs(result, 'platform-button').click();
+        await elementUpdated(el);
+        expect(opened).to.deep.equal([payload]);
+        expect(root.querySelector('platform-popover')).to.equal(null);
     });
 
     it('disables documents and hides test query without namespace or nodeId', async () => {
@@ -369,8 +409,9 @@ describe('flows-rag-resource-editor on canvas', () => {
         expect(card).to.not.equal(null);
         expect(card!.textContent).to.include('policy.pdf');
         expect(card!.textContent).to.include('Customers may return goods within 14 days.');
-        expect(card!.textContent).to.include('87.5%');
-        expect(card!.textContent).to.include('2');
+        expect(card!.textContent).to.include('Score 0.875');
+        expect(card!.textContent).to.include('Page 2');
+        expect(card!.querySelector('button')).to.equal(null);
     });
 
     it('shows empty hits copy when search returned no results', async () => {
@@ -390,7 +431,7 @@ describe('flows-rag-resource-editor on canvas', () => {
     });
 
     it('throws when a search hit is missing document_name', async () => {
-        const el = await fixture<TestEl>(html`
+        const el = await fixture<PlatformElement>(html`
             <flows-rag-resource-editor
                 .resourceId=${'r1'}
                 .nodeId=${'rag_node'}
@@ -398,13 +439,13 @@ describe('flows-rag-resource-editor on canvas', () => {
             ></flows-rag-resource-editor>
         `);
         await elementUpdated(el);
-        expect(() => el._renderSearchHit({ content: 'x', score: 0.1 })).to.throw(
+        expect(() => renderRagSearchHit(el, { content: 'x', score: 0.1 })).to.throw(
             /hit.document_name required/,
         );
     });
 
     it('throws when a search hit is missing a finite score', async () => {
-        const el = await fixture<TestEl>(html`
+        const el = await fixture<PlatformElement>(html`
             <flows-rag-resource-editor
                 .resourceId=${'r1'}
                 .nodeId=${'rag_node'}
@@ -412,7 +453,7 @@ describe('flows-rag-resource-editor on canvas', () => {
             ></flows-rag-resource-editor>
         `);
         await elementUpdated(el);
-        expect(() => el._renderSearchHit({
+        expect(() => renderRagSearchHit(el, {
             document_name: 'policy.pdf',
             content: 'x',
         })).to.throw(/hit.score number required/);

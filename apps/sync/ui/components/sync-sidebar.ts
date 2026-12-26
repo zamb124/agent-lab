@@ -25,7 +25,7 @@ export class SyncSidebar extends PlatformServiceNavigation {
 
     override render(): TemplateResult {
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/sync_logo.svg',
+            'sync',
             'Sync',
             html`
                 <sync-chat-list

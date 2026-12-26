@@ -14,7 +14,7 @@ import { ensureTokensLoaded, qs, shadow } from '../../../../frontend_core/browse
 
 class TestNavigation extends PlatformServiceNavigation {
     override render() {
-        return this.renderServiceSidebar('', 'Test', html`<button>Home</button>`);
+        return this.renderServiceSidebar('flows', 'Test', html`<button>Home</button>`);
     }
 }
 customElements.define('test-service-navigation', TestNavigation);
@@ -39,6 +39,8 @@ describe('platform-service-sidebar', () => {
         await setViewport({ width: 1280, height: 800 });
         const nav = await fixture<TestNavigation>(html`<test-service-navigation></test-service-navigation>`);
         const sidebar = qs(shadow(qs(shadow(nav), 'platform-service-sidebar')), 'platform-sidebar');
+        expect(qs(shadow(sidebar), '.sidebar-logo-hit').getAttribute('aria-haspopup')).to.equal('dialog');
+        expect(qs(shadow(sidebar), '.sidebar-logo-icon img').getAttribute('src')).to.equal('/static/core/assets/service_logos/agents_logo.svg');
         const button = qs(shadow(sidebar), '.collapse-btn');
         button.focus();
         for (const width of [72, 320]) {

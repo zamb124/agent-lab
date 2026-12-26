@@ -41,7 +41,7 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
     worktracker_open_queues,
     worktracker_open_task_page,
 )
-from tests.ui.harness import AppUI, ui_create_from_header, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_create_from_header, ui_form_submit, ui_set_platform_field
 from tests.ui.personas import UiTestUser
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -759,7 +759,7 @@ async def test_worktracker_my_tasks(
     fields = create_modal.locator("platform-field")
     await ui_set_platform_field(fields.nth(0), f"Позвонить поставщику удобрений ({unique_id})")
     await ui_set_platform_field(fields.nth(1), "Уточнить сроки поставки и цены на компост")
-    await create_modal.locator(".footer-actions .btn.btn-primary").click()
+    await ui_form_submit(create_modal).click()
     created_row = (
         my_page.locator("platform-work-item-row")
         .filter(has_text="Позвонить поставщику удобрений")

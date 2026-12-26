@@ -108,7 +108,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
     constructor() {
         super();
         this.size = 'full';
-        this.headerSavePrimary = true;
         this.onSave = null;
         this.onSaved = null;
         this.toolRef = null;
@@ -461,7 +460,7 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         this.closeAfterSave();
     }
 
-    async _save() {
+    override async handleSubmit() {
         if (this._isFlowNodeMode()) {
             await this._saveFlowNode();
             return;
@@ -473,20 +472,12 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         return html`<span class="embedded-tool-run-host" aria-hidden="true"></span>`;
     }
 
-    override renderSaveHeaderButton() {
-        const canSave = this._loadPhase === 'ready' && this._node !== null;
-        const busy = this.loading || this._flowUpdate.busy;
-        return this._renderHeaderSaveIcon({
-            onClick: () => { void this._save(); },
-            disabled: busy || !canSave,
-            title: busy
-                ? this.t('modal.saving')
-                : this.t('modal.save'),
-        });
-    }
-
-    override async handleSubmit() {
-        await this._save();
+    protected override footerSubmit() {
+        return {
+            label: this.t(this._flowUpdate.busy ? 'modal.saving' : 'modal.save'),
+            busy: this._flowUpdate.busy,
+            disabled: this._loadPhase !== 'ready' || this._node === null,
+        };
     }
 
     override renderHeader() {
@@ -529,7 +520,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         });
         return html`<div class="body-wrap graph-modal-body">${ed}</div>`;
     }
-
 }
 
 customElements.define('flows-embedded-tool-config-modal', FlowsEmbeddedToolConfigModal);

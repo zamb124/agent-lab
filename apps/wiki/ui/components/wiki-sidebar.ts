@@ -478,7 +478,7 @@ export class WikiSidebar extends PlatformServiceNavigation {
         const nodes = this._nodes();
         const recent = this._recentPages();
         return this.renderServiceSidebar(
-            '/static/core/assets/service_logos/wiki_logo.svg',
+            'wiki',
             this.t('sidebar.title'),
             html`
                 <div slot="header">

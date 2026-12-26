@@ -274,7 +274,7 @@ function installOfficeFetchMock() {
     };
 }
 
-function installDocsApiFake() {
+function installDocsApiFake(autoReady = true) {
     const prevDocsApi = window.DocsAPI;
     const prevOrigin = window.__ooDocsApiOrigin;
     const prevSpecEditors = window.__platformFileViewerSpecEditors;
@@ -302,7 +302,7 @@ function installDocsApiFake() {
             };
             editors.push(editor);
             const events = (config as { events?: Record<string, ((arg?: unknown) => void) | undefined> }).events;
-            setTimeout(() => {
+            if (autoReady) setTimeout(() => {
                 events?.onAppReady?.();
                 events?.onDocumentReady?.();
                 events?.onDocumentStateChange?.({ data: true });
@@ -471,6 +471,33 @@ describe('platform-file-viewer-modal global viewer', () => {
         qsa(document!, 'platform-file-viewer-modal, iframe[name="frameEditor"]').forEach((node) => node.remove());
         qsa(document!, '[data-file-viewer-underlay]').forEach((node) => node.remove());
     });
+
+    for (const fileType of ['txt', 'csv', 'docx']) {
+        it(`exposes import controls at app ready only for delimited text · ${fileType}`, async () => {
+            docsApi.uninstall();
+            docsApi = installDocsApiFake(false);
+            const claims = { document: { key: 'sample', fileType } };
+            const config = { document_server_url: DOC_SERVER_URL, token: `e30.${base64urlJson(claims)}.sig` };
+            const viewer = await fixture<HTMLElement>(html`
+                <platform-onlyoffice-host style="width: 480px; height: 360px" file-id="sample" .config=${config}>
+                </platform-onlyoffice-host>
+            `);
+            let ready = 0;
+            viewer.addEventListener('editor-ready', () => { ready += 1; });
+            await waitUntil(() => docsApi.editors.length === 1, 'editor created');
+            const { events } = docsApi.editors[0].config;
+            const overlay = () => viewer.shadowRoot?.querySelector('.editor-loading-overlay');
+            expect(overlay()).to.exist;
+            events.onAppReady();
+            await elementUpdated(viewer);
+            expect(Boolean(overlay())).to.equal(fileType === 'docx');
+            expect(ready).to.equal(0);
+            events.onDocumentReady();
+            await elementUpdated(viewer);
+            expect(overlay()).to.equal(null);
+            expect(ready).to.equal(1);
+        });
+    }
 
     it('loads text once, cancels a superseded stream and stops when closed', async () => {
         const requests: AbortSignal[] = [];

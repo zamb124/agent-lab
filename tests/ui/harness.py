@@ -162,6 +162,11 @@ async def ui_create_from_header(view: Locator) -> None:
     await button.click()
 
 
+def ui_form_submit(modal: Locator) -> Locator:
+    """The actual button, so checks include disabled and loading states."""
+    return modal.locator(".form-footer [data-form-submit] button")
+
+
 async def ui_set_platform_field(field: Locator, value: str) -> None:
     """Заполняет ``platform-field``: реальный ввод + ``change``-событие компонента.
 

@@ -324,6 +324,7 @@ describe('glass-toast', () => {
         expect(closeButtons).to.have.length(1);
         const icon = qs(root!, '.icon');
         expect(icon).to.exist;
-        expect(icon.textContent).to.equal('!');
+        expect(qs(icon, 'platform-icon').getAttribute('name')).to.equal('error');
+        expect(qs(root, 'button.close platform-icon').getAttribute('name')).to.equal('close');
     });
 });

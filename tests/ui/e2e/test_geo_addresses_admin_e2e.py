@@ -17,8 +17,10 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.harness import AppUI, ui_set_platform_field, ui_wait_ws_open
+from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field, ui_wait_ws_open
 from tests.ui.scenario_doc import ScenarioRecorder
+
+pytestmark = pytest.mark.usefixtures("geo_directory_ready")
 
 _GEO_UI = AppUI(SERVICE_UI_REGISTRY["geo"])
 
@@ -126,7 +128,7 @@ async def test_admin_edit_audit_and_revert_address(
 
     await ui_set_platform_field(modal.locator("platform-field").nth(3), "1Е2А")
     await ui_set_platform_field(modal.locator("platform-field").nth(5), "e2e уточнение")
-    await modal.locator(".btn-primary").click()
+    await ui_form_submit(modal).click()
     await expect(modal).to_be_hidden(timeout=15_000)
     await expect(
         page.locator("geo-addresses-page tbody tr").first
@@ -208,8 +210,8 @@ async def test_admin_creates_and_hides_manual_address(ui_page_system: Page) -> N
     # Холст появляется до загрузки стиля и подключения обработчика выбора точки.
     canvas = modal.locator("platform-map .pm-wrap.ready canvas").first
     await canvas.click(timeout=20_000)
-    await expect(modal.locator(".btn-primary")).to_be_enabled()
-    await modal.locator(".btn-primary").click()
+    await expect(ui_form_submit(modal)).to_be_enabled()
+    await ui_form_submit(modal).click()
     await expect(modal).to_be_hidden(timeout=15_000)
 
     await _search(page, "Тестовая")

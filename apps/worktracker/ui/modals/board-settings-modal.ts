@@ -11,7 +11,7 @@ import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-button.js';
 import { reorderByInsertIndex } from '@platform/lib/utils/reorder-by-insert-index.js';
-import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyValues } from 'lit';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -84,7 +84,6 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
     private _snapshotName: string;
     private _snapshotColumns: BoardColumnDraft[];
 
-
     static override properties = {
         boardId: { type: String },
         _boardName: { state: true },
@@ -96,7 +95,6 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .form-grid { display: grid; gap: var(--space-4); }
             .columns-section {
                 display: grid;
                 gap: var(--space-3);
@@ -183,7 +181,6 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
     constructor() {
         super();
         this.size = 'md';
-        this.headerSavePrimary = true;
         this.boardId = '';
         this._boardName = '';
         this._columns = [];
@@ -467,7 +464,7 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
         `;
     }
 
-    override async _performSave(): Promise<void> {
+    override async handleSubmit(): Promise<void> {
         const name = this._boardName.trim();
         if (name.length === 0) {
             return;
@@ -496,13 +493,12 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
         return this.t('board_settings_modal.header');
     }
 
-    override renderSaveHeaderButton() {
-        const hasName = this._boardName.trim().length > 0;
-        return this._renderHeaderSaveIcon({
-            onClick: () => void this._performSave(),
-            disabled: this._saving || this._loading || !hasName,
-            title: this.t('board_settings_modal.submit'),
-        });
+    protected override footerSubmit() {
+        return {
+            label: this.t(this._saving ? 'board_settings_modal.saving' : 'board_settings_modal.submit'),
+            disabled: this._loading || !this._boardName.trim(),
+            busy: this._saving,
+        };
     }
 
     override renderBody() {
@@ -510,7 +506,7 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
             return html`<div><platform-spinner></platform-spinner></div>`;
         }
         return html`
-            <form class="form-grid" @submit=${(e: SubmitEvent) => { e.preventDefault(); void this._performSave(); }}>
+            <form class="form-grid" @submit=${this._onSubmit}>
                 <platform-field
                     type="string"
                     mode="edit"
@@ -536,23 +532,6 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
                     ${this._renderColumnInsertMarker(this._columns.length)}
                 </div>
             </form>
-        `;
-    }
-
-    override renderFooter(): TemplateResult {
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => void this.close()}>
-                    ${this.t('board_settings_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                        ?disabled=${this._saving || this._loading}
-                        @click=${() => void this._performSave()}>
-                    ${this._saving
-                        ? this.t('board_settings_modal.saving')
-                        : this.t('board_settings_modal.submit')}
-                </button>
-            </div>
         `;
     }
 }

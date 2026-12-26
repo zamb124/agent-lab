@@ -109,6 +109,8 @@
         "title": "План"
     },
     "service_launcher": {
+        "online": "Сервис доступен",
+        "offline": "Сервис недоступен",
         "about": "О продукте {{name}}"
     },
     "apps": {
@@ -729,6 +731,11 @@
         "failed": "Не удалось загрузить пространства",
         "retry": "Повторить"
     },
+    "search_passage": {
+        "open": "Открыть файл «{name}»",
+        "page": "Стр. {page}",
+        "score": "Оценка {value}"
+    },
     "rag_documents": {
         "previous": "Предыдущая страница документов",
         "next": "Следующая страница документов",
@@ -978,7 +985,7 @@
         "hide_description": "Свернуть описание",
         "more_actions": "Ещё действия",
         "agent_download": "Скачать {platformName} Desktop",
-        "apps": "Apps",
+        "apps": "Сервисы",
         "calendar": "Календарь",
         "create_company": "Создать компанию",
         "documentation": "Документация",
@@ -1014,6 +1021,7 @@
         "templates_empty": "Шаблоны не найдены"
     },
     "notifications": {
+        "unread": "Уведомления. Непрочитанных — {count}",
         "dismiss_all": "Очистить все",
         "empty": "Уведомлений пока нет",
         "open": "Открыть",
@@ -1117,12 +1125,7 @@
         "heading": "Меню",
         "logout": "Выйти из аккаунта",
         "no_company": "Компания не выбрана",
-        "notifications_title": "Уведомления",
         "preferences_title": "Настройки",
-        "quick_calendar": "Календарь",
-        "quick_documentation": "Документация",
-        "quick_mail": "Почта",
-        "quick_profile": "Профиль",
         "quick_title": "Быстрый доступ",
         "services_title": "Сервисы",
         "settings_api_keys": "API ключи",
