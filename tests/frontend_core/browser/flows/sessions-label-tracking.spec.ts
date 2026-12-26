@@ -135,11 +135,10 @@ describe('sessions label tracking', function () {
         });
     });
 
-    it('на узком экране подписи строк стоят на общем трекинге', async () => {
+    it('на узком экране подписи строк сохраняют регистр и обычный интервал', async () => {
         await setViewport({ width: 420, height: 1400 });
         const stage = await fixture<TestEl>(html`
             <div>
-                <span id="track" style="display:none;font-size:var(--text-xs);letter-spacing:var(--tracking-wide);"></span>
                 <span id="pad" style="display:block;padding-top:var(--space-2);"></span>
                 <platform-modal-stack></platform-modal-stack>
             </div>
@@ -156,15 +155,15 @@ describe('sessions label tracking', function () {
             return text.includes('sess_support_1') && text.includes('support_desk');
         }, 'narrow sessions ready', { timeout: 4000 });
 
-        const track = document.querySelector('#track');
         const pad = document.querySelector('#pad');
         const cell = modalRoot().shadowRoot?.querySelector('td.flows-sessions-col-session');
-        if (!(track instanceof HTMLElement) || !(pad instanceof HTMLElement) || !(cell instanceof HTMLElement)) {
+        if (!(pad instanceof HTMLElement) || !(cell instanceof HTMLElement)) {
             throw new Error('narrow session cell required');
         }
         const before = getComputedStyle(cell, '::before');
         expect(before.content).to.equal('"Conversation"');
-        expect(before.letterSpacing).to.equal(getComputedStyle(track).letterSpacing);
+        expect(before.letterSpacing).to.equal('normal');
+        expect(before.textTransform).to.equal('none');
         expect(getComputedStyle(cell).paddingTop).to.equal(getComputedStyle(pad).paddingTop);
 
         const row = cell.closest('tr');

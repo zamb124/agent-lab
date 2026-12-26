@@ -315,7 +315,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
         return html`<button type="button" class="btn btn-ghost" data-command=${action}
             @click=${() => this.command(action === 'edit' ? 'edit-request' : 'add-request')}>
             <span class="command-icon" aria-hidden="true">
-                <platform-icon name=${action === 'edit' ? 'edit' : 'plus'} size=${action === 'edit' ? 16 : 20}></platform-icon>
+                <platform-icon name=${action === 'edit' ? 'edit' : 'plus'} size=${action === 'edit' ? 18 : 20}></platform-icon>
             </span>${title}
         </button>`;
     }

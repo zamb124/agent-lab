@@ -274,7 +274,11 @@ describe('Touch controls', () => {
         const header = shadow(qs(root, 'page-header'));
         const more = qs(header, '.more');
         const views = qs(root, '.view-toggle');
-        await waitUntil(() => !more.hidden && qs(root, '.command').slot === 'overflow', 'compact toolbar');
+        const upload = qs(root, 'platform-button[icon="upload"]');
+        const create = qs(root, 'platform-button[icon="plus"]');
+        const refresh = qs(root, 'platform-button[icon="refresh"]');
+        await waitUntil(() => !more.hidden && upload.slot === 'overflow' && create.slot === 'overflow', 'compact toolbar');
+        expect(refresh.slot).to.equal('more');
         expect(views.slot).to.equal('actions');
         const list = qs(shadow(views), 'button[aria-pressed=true]');
         const grid = qs(shadow(views), 'button[aria-pressed=false]');
@@ -285,10 +289,18 @@ describe('Touch controls', () => {
         await tap(more);
         await waitUntil(() => more.getAttribute('aria-expanded') === 'true', 'more actions');
         await settleAnimations(qs(shadow(qs(header, 'platform-popover')), '.surface'));
-        const upload = qs(root, '.btn-primary');
-        expect(qs(upload, 'span').getBoundingClientRect().width).to.be.greaterThan(0);
-        checkTargets(toolbar, upload, qs(root, '.btn-secondary'), qs(root, '.overflow-item'));
-        expect(events).to.deep.equal(['grid']);
+        const commands = [upload, create, refresh].map(host => qs(shadow(host), 'button'));
+        for (const command of commands) {
+            const label = qs(command, '.command-label');
+            expect(label.textContent?.trim()).to.be.ok;
+            expect(label.textContent).to.equal(command.getAttribute('aria-label'));
+            expect(label.getBoundingClientRect().width).to.be.greaterThan(0);
+        }
+        checkTargets(toolbar, ...commands);
+        toolbar.addEventListener('upload', () => events.push('upload'));
+        await tap(commands[0]!);
+        await waitUntil(() => events.includes('upload'), 'upload tap');
+        expect(events).to.deep.equal(['grid', 'upload']);
     });
 
     it('keeps inspector commands independent on a narrow screen', async function () {

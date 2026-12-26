@@ -168,6 +168,7 @@ describe('Platform balances', () => {
             const page = qs<HTMLElement>(tabs, 'provider-balances');
             const root = shadow(page);
             const button = () => qs<HTMLButtonElement>(shadow(qs(root, 'platform-button')), 'button');
+            const refreshBalances = () => executeServerCommand('activate-button', { name: labels.refresh, touch });
             await waitUntil(() => !!root.querySelector('[aria-busy]'));
             expect(button().disabled).to.equal(true);
             if (width === 390) {
@@ -200,7 +201,7 @@ describe('Platform balances', () => {
                 expect(reads).to.equal(1);
             }
             hold = refresh.promise;
-            await activate(button());
+            await refreshBalances();
             await waitUntil(() => reads === 2);
             expect(button().disabled).to.equal(true);
             expect(root.querySelectorAll('li')).to.have.length(items.length);
@@ -218,16 +219,16 @@ describe('Platform balances', () => {
             await waitUntil(() => reads === 3 && !!root.textContent?.includes(labels.checking));
             if (width === 430) await capture('checking');
             result = {items: [], checking: false};
-            await activate(button());
+            await refreshBalances();
             await waitUntil(() => !!root.textContent?.includes(labels.no_keys));
             if (width === 430) await capture('empty');
             fail = true;
-            await activate(button());
+            await refreshBalances();
             await waitUntil(() => !!root.querySelector('[role=alert]'));
             if (width === 390 || width === 1280) await capture('error');
             fail = false;
             result = {items, checking: false};
-            if (touch) await activate(button());
+            if (touch) await refreshBalances();
             else {
                 button().focus();
                 await sendKeys({ press: 'Enter' });
@@ -235,7 +236,7 @@ describe('Platform balances', () => {
             await loaded();
             expect(reads).to.equal(6);
             hold = leaving.promise;
-            await activate(button());
+            await refreshBalances();
             await waitUntil(() => reads === 7);
             await navigate(false);
             await waitUntil(() => !tabs.querySelector('provider-balances'));

@@ -243,7 +243,7 @@ describe('desktop auth page', function () {
                 const form = shadow(create);
                 await waitForPlatformMotion(form.querySelector('.modal'));
                 const name = form.querySelector('platform-field');
-                const submit = form.querySelector('button.btn-primary');
+                const submit = form.querySelector('platform-button[data-form-submit]')?.shadowRoot?.querySelector('button');
                 if (!name || !(submit instanceof HTMLButtonElement)) throw new Error('company form required');
                 name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Lab' } }));
                 await waitUntil(() => !submit.disabled, 'generated company address checked');

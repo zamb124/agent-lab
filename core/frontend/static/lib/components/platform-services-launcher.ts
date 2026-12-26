@@ -146,6 +146,7 @@ export class PlatformServicesLauncher extends PlatformElement {
             }
             .icon-wrap {
                 position: relative;
+                contain: size;
                 width: 56px;
                 border-radius: 26%;
                 box-shadow: var(--platform-btn-edge);
