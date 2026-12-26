@@ -11,7 +11,7 @@ from tests.ui.e2e.networkle_activity_tasks_helpers import (
     networkle_api_create_activity_task,
     networkle_api_list_activity_tasks,
 )
-from tests.ui.e2e.ui_gallery import OUT
+from tests.ui.e2e.ui_gallery import OUT, VIEWPORTS, capture_screen
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -151,7 +151,7 @@ async def test_networkle_tasks_page_lists_activity_task_from_api(
     unique_id: str,
 ) -> None:
     namespace = "default"
-    title = f"E2E task {unique_id}"
+    title = f"Согласовать договор поставки · {unique_id[:6]}"
     created = await networkle_api_create_activity_task(
         networkle_ui.origin,
         auth_token_system,
@@ -179,9 +179,34 @@ async def test_networkle_tasks_page_lists_activity_task_from_api(
     page_root = ui_page_system.locator("networkle-tasks-page")
     await expect(page_root).to_be_visible(timeout=60_000)
     await expect(page_root.get_by_text(title, exact=False)).to_be_visible(timeout=60_000)
-    await expect(page_root.locator("platform-work-item-row").filter(has_text=title)).to_be_visible(
-        timeout=30_000
-    )
+    row = page_root.locator("platform-work-item-row").filter(has_text=title)
+    await expect(row).to_be_visible(timeout=30_000)
+    buttons = page_root.locator("page-header platform-button[aria-pressed] button")
+    await expect(buttons).to_have_count(2)
+    await expect(buttons.first).to_have_attribute("aria-pressed", "true")
+    await buttons.last.click()
+    await expect(buttons.last).to_have_attribute("aria-pressed", "true")
+    board = page_root.locator("platform-work-item-board")
+    action = board.locator("platform-work-item-row").filter(has_text=title).locator(".row-action")
+    await expect(action).to_be_visible()
+    page = ui_page_system
+    output = OUT / "networkle"
+    output.mkdir(parents=True, exist_ok=True)
+    await action.focus()
+    await capture_screen(page, output / "board-start.png")
+    await action.press("Enter")
+    detail = page_root.locator("platform-work-item-detail")
+    await expect(detail.locator(".title-block")).to_be_visible(timeout=15_000)
+    await expect(detail).to_have_attribute("work-item-id", work_item_id)
+    await capture_screen(page, output / "board-detail.png")
+    await page.set_viewport_size(VIEWPORTS["tablet"])
+    await expect(detail).to_be_visible()
+    await capture_screen(page, output / "board-tablet.png")
+    await page.keyboard.press("Escape")
+    await expect(detail).to_be_hidden()
+    await expect(buttons.last).to_have_attribute("aria-pressed", "true")
+    await expect(action).to_be_focused()
+    await capture_screen(page, output / "board-return.png")
 
 
 @pytest.mark.asyncio

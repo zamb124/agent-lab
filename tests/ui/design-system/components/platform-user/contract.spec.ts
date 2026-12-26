@@ -1,4 +1,4 @@
-import {sendKeys} from '@web/test-runner-commands';
+import {executeServerCommand, sendKeys} from '@web/test-runner-commands';
 import {elementUpdated, expect, fixture, html} from '../../../../frontend_core/browser/helpers/render.js';
 import {ensureTokensLoaded, qs, shadow, type TestEl} from '../../../../frontend_core/browser/helpers/dom.js';
 import {bootstrapTestBus, resetPlatformState} from '../../../../frontend_core/browser/helpers/reset.js';
@@ -47,6 +47,52 @@ describe('platform-user', () => {
         await elementUpdated(el);
         expect(profile.getAttribute('aria-expanded')).to.equal('false');
         expect(root.activeElement).to.equal(profile);
+    });
+
+    it('keeps the profile and inbox on one surface in both themes', async function () {
+        this.timeout(15_000);
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, {
+            user: { id: 'a', name: 'Анна Белова', email: 'anna@example.org', raw: { user_id: 'a' } },
+        });
+        const stage = await fixture<TestEl>(html`
+            <div style="width:312px;padding:16px;background:var(--bg-primary)">
+                <platform-user block>
+                    <platform-notification-manager slot="user-toolbar"></platform-notification-manager>
+                </platform-user>
+            </div>`);
+        const user = qs(stage, 'platform-user');
+        const manager = qs(user, 'platform-notification-manager');
+        const profile = qs(shadow(user), '.user-button');
+        const bell = qs(shadow(manager), 'button.bell');
+        const bounds = bell.getBoundingClientRect();
+        for (const title of ['Новая задача', 'Документ согласован', 'Изменения в проекте']) {
+            bus.dispatch('notify/platform/generic', { title });
+        }
+        await elementUpdated(manager);
+        await document.fonts.ready;
+        const root = document.documentElement;
+        const theme = root.getAttribute('data-theme');
+        try {
+            for (const mode of ['light', 'dark']) {
+                root.dataset.theme = mode;
+                await new Promise(requestAnimationFrame);
+                const r = stage.getBoundingClientRect();
+                const icon = bell.getBoundingClientRect();
+                const profileBox = profile.getBoundingClientRect();
+                expect(icon.x).to.equal(bounds.x);
+                expect(profileBox.right).to.be.at.most(icon.left);
+                expect(Math.abs(profileBox.y + profileBox.height / 2 - icon.y - icon.height / 2)).to.be.at.most(1);
+                expect(qs(shadow(manager), '.badge').textContent).to.equal('3');
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/profile-inbox-${mode}.png`,
+                    x: r.x, y: r.y, width: r.width, height: r.height,
+                });
+            }
+        } finally {
+            if (theme === null) root.removeAttribute('data-theme');
+            else root.setAttribute('data-theme', theme);
+        }
     });
 
     it('keeps the inbox reachable in the rail, with a large unread count and no second menu', async () => {

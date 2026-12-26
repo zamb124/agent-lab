@@ -107,7 +107,7 @@ const compactTableStyles = css`
     }
     .records-table td {
         display: grid;
-        grid-template-columns: minmax(5.5rem, 32%) minmax(0, 1fr);
+        grid-template-columns: minmax(7rem, 32%) minmax(0, 1fr);
         gap: var(--space-2);
         padding: var(--space-2) 0;
         align-items: baseline;
@@ -120,17 +120,11 @@ const compactTableStyles = css`
         color: var(--text-secondary);
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
-        text-transform: uppercase;
-        letter-spacing: var(--tracking-wide);
     }
     @container record-row (max-width: 20rem) {
         .records-table td {
             grid-template-columns: minmax(0, 1fr);
             gap: var(--space-1);
-        }
-        .records-table td::before {
-            text-transform: none;
-            letter-spacing: normal;
         }
     }
     .records-table td[colspan],

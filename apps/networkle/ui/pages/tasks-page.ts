@@ -141,8 +141,8 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
         }
         this._selectedId = detail.work_item_id;
         void this.updateComplete.then(() => {
-            const panel = this.renderRoot.querySelector<HTMLElement>('.panel');
-            if (panel && !this.renderRoot.querySelector<HTMLElement>('.main')?.offsetWidth) panel.focus();
+            // The originating row can disappear when the workspace narrows.
+            this.renderRoot.querySelector<HTMLElement>('.panel')?.focus({ preventScroll: true });
         });
     }
 

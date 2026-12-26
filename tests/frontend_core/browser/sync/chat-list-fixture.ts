@@ -1,3 +1,5 @@
+import { PLATFORM_LOCALE_STORAGE_KEY } from '@platform/lib/utils/i18n-initial-locale.js';
+import { storageSet } from '@platform/lib/utils/platform-storage.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { bootstrapPlatformBus, collectFactories } from '@platform/lib/events/index.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
@@ -27,6 +29,7 @@ const FACTORIES = [
 
 export function bootstrapChatList(): void {
     resetPlatformState();
+    storageSet(PLATFORM_LOCALE_STORAGE_KEY, 'en');
     setDefaultI18nNamespace('sync');
     for (const factory of FACTORIES) registerFactory(factory);
     const collected = collectFactories(FACTORIES);

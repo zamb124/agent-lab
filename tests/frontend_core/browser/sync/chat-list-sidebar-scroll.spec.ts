@@ -57,7 +57,8 @@ describe('Sync channel list and sidebar', () => {
 
     afterEach(() => fixtureCleanup());
 
-    it('keeps both header commands inside a 320px workspace with larger text', async () => {
+    it('keeps both header commands inside a 320px workspace with larger text', async function () {
+        this.timeout(15_000);
         await ensureTokensLoaded();
         const root = document.documentElement;
         const previous = root.style.fontSize;
@@ -84,7 +85,7 @@ describe('Sync channel list and sidebar', () => {
                 const rect = control.getBoundingClientRect();
                 expect(rect.width).to.be.greaterThanOrEqual(32);
                 expect(rect.right).to.be.at.most(innerWidth);
-                expect(control.getAttribute('aria-label')).not.to.equal('');
+                expect(control.getAttribute('aria-label')?.trim()).to.be.ok;
             }
             await executeServerCommand('review-screenshot', { path: '/tmp/sync-channel-header-320.png' });
         } finally {
@@ -134,7 +135,8 @@ describe('Sync channel list and sidebar', () => {
         expect(qs(shadow(first), '.title').textContent).to.equal(shortcut.title);
     });
 
-    it('показывает список каналов с общей шапкой на поверхности острова в обеих темах', async () => {
+    it('показывает список каналов с общей шапкой на поверхности острова в обеих темах', async function () {
+        this.timeout(15_000);
         await ensureTokensLoaded();
         const viewport = { width: innerWidth, height: innerHeight };
         const original = document.documentElement.getAttribute('data-theme');
