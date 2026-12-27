@@ -12,6 +12,10 @@ metadata:
     app.kubernetes.io/part-of: agent-lab
 spec:
   replicas: {{ $app.replicas }}
+  {{- if $app.surgeOnUpdate }}
+  # Сохраняем старую реплику ещё один период readiness после первой успешной проверки.
+  minReadySeconds: 10
+  {{- end }}
   {{- if eq (int $app.replicas) 1 }}
   # На одной ноде только приложение с зарезервированной ёмкостью может запускать вторую реплику.
   strategy:
@@ -120,6 +124,13 @@ spec:
             - name: geo-tiles
               mountPath: /app/data/tiles
             {{- end }}
+          {{- if $app.surgeOnUpdate }}
+          # Пока Traefik обновляет список адресов, старая реплика продолжает принимать запросы.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
+          {{- end }}
           livenessProbe:
             httpGet:
               path: {{ if eq $name "sandbox" }}/health/live{{ else }}/health{{ end }}

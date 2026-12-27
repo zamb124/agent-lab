@@ -115,6 +115,11 @@ def check(chart: Path, mode: str, *servers: str, invalid: bool = False, smoke: b
     frontend = specs["Deployment", "frontend"]
     require(section(frontend, "strategy", "rollingUpdate") == {"maxSurge": 1, "maxUnavailable": 0},
             "Frontend должен дождаться готовности новой реплики")
+    (public,) = entries(section(frontend, "template", "spec"), "containers")
+    require(frontend.get("minReadySeconds") == section(public, "readinessProbe").get("periodSeconds"),
+            "Frontend должен оставаться готовым как минимум один период readiness")
+    require(section(public, "lifecycle", "preStop", "sleep").get("seconds") == 10,
+            "Frontend должен принимать запросы во время обновления адресов в ingress")
     sandbox = specs["Deployment", "sandbox"]
     require("prometheus.io/scrape" not in section(sandbox, "template", "metadata", "annotations"),
             "Sandbox не публикует метрики Granian")
