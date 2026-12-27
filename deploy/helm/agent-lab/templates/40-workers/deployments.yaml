@@ -67,6 +67,15 @@ spec:
             {{- end }}
           resources:
             {{- toYaml $worker.resources | nindent 12 }}
+          {{- if eq $name "scheduler" }}
+          # TaskIQ создаёт маркер после запуска источника расписаний, БД и брокера.
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/linnex-scheduler-1.ready"]
+            periodSeconds: 2
+            timeoutSeconds: 3
+            successThreshold: 1
+          {{- end }}
           # Воркеры не слушают HTTP; проверяем, жив ли главный процесс контейнера.
           livenessProbe:
             exec:

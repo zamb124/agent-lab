@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from core.ai.adapters.catalog_base import AIProviderAdapterError
+from core.ai.adapters.catalog_base import AIProviderAdapterError, catalog_error_fields
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
 from core.ai.free_quota import FreeQuotaExceeded, free_quota_wait
@@ -402,7 +402,7 @@ async def fetch_artificial_analysis_indices(
         return await adapter.list_artificial_analysis()
     except (AIProviderAdapterError, TimeoutError, ValueError) as error:
         # Ratings are optional. A failed benchmark never validates a tariff or clears stored scores.
-        logger.warning("platform_free_models.benchmarks_unavailable", error_type=type(error).__name__)
+        logger.warning("platform_free_models.benchmarks_unavailable", **catalog_error_fields(error))
         return {}
 
 

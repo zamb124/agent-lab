@@ -1,6 +1,9 @@
 """Dispatch through Taskiq using a private in-memory queue."""
 
+import asyncio
+import os
 from datetime import timedelta
+from pathlib import Path
 from typing import override
 
 import pytest
@@ -138,3 +141,48 @@ async def test_cron_forecast_respects_taskiq_minimum_gap_after_late_start(unique
     updated = await PlatformScheduledTask.by_schedule_task_id(row.company_id, unique_id)
     assert updated is not None and updated.last_run_at == sent
     assert updated.next_run_at == sent + timedelta(minutes=1)
+
+
+async def test_shutdown_drains_dispatch_before_broker_close(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = ScheduledTask(task_name=TASK_SYNC_LLM_MODELS.name, labels={}, args=[], kwargs={}, interval=60)
+    source = _Schedule(task)
+    broker = InMemoryBroker()
+    broker.is_scheduler_process = True
+    scheduler = scheduler_dispatch.QueueAwareTaskiqScheduler(broker=broker, sources=[source])
+    marker = Path(f"/tmp/linnex-scheduler-{os.getpid()}.ready")
+    sending = asyncio.Event()
+    release = asyncio.Event()
+    events: list[str] = []
+
+    async def dispatch(source: ScheduleSource, task: ScheduledTask) -> None:
+        _ = source, task
+        events.append("send")
+        sending.set()
+        _ = await release.wait()
+        events.append("record")
+
+    async def close() -> None:
+        events.append("close")
+
+    monkeypatch.setattr(scheduler, "_dispatch", dispatch)
+    monkeypatch.setattr(broker, "shutdown", close)
+    await scheduler.startup()
+    try:
+        assert marker.exists()
+        async with asyncio.TaskGroup() as group:
+            _ = group.create_task(scheduler.on_ready(source, task))
+            _ = await sending.wait()
+            closing = group.create_task(scheduler.shutdown())
+            await asyncio.sleep(0)
+            try:
+                assert not marker.exists()
+                assert not closing.done()
+                assert events == ["send"]
+                await scheduler.on_ready(source, task)
+            finally:
+                release.set()
+        assert events == ["send", "record", "close"]
+    finally:
+        release.set()
+        await scheduler.shutdown()
+    assert not marker.exists()

@@ -45,7 +45,12 @@ def test_rollout_real_chart_restarts_each_changed_workload_once() -> None:
     remaining = set(target)
     assert remaining.issuperset({"sync", "wiki", "worktracker", "frontend", "realtime", "rag-worker"})
     assert 'name: RAG__TTL__REEMBED_BATCH_SIZE' in target["rag-worker"].manifest
-    assert 'value: "500"' in target["rag-worker"].manifest
+    assert 'value: "1000"' in target["rag-worker"].manifest
+    scheduler = target["scheduler"]
+    assert "type: Recreate" in scheduler.manifest
+    worker, = entries(section(require_json_object(scheduler.template), "spec"), "containers")
+    assert section(worker, "readinessProbe", "exec")["command"] == ["test", "-f", "/tmp/linnex-scheduler-1.ready"]
+    assert section(worker, "resources", "limits")["cpu"] == "2"
     for name, item in target.items():
         if item.component == "application":
             if name == "sandbox":

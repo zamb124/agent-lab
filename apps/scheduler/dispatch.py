@@ -5,11 +5,16 @@ QueueAwareTaskiqScheduler и dispatch брокеров.
 ``core.tasks.registry``, поэтому живёт в apps/, а не в core/.
 """
 
+import asyncio
+import os
+import signal
 import uuid
 from contextlib import AsyncExitStack
+from pathlib import Path
 from typing import override
 
 from taskiq import TaskiqScheduler
+from taskiq.abc.broker import AsyncBroker
 from taskiq.abc.schedule_source import ScheduleSource
 from taskiq.exceptions import ScheduledTaskCancelledError
 from taskiq.kicker import AsyncKicker
@@ -54,7 +59,29 @@ def require_scheduled_tasks_registered() -> None:
 
 
 class QueueAwareTaskiqScheduler(TaskiqScheduler):
-    _resources: AsyncExitStack | None = None
+    def __init__(self, broker: AsyncBroker, sources: list[ScheduleSource]) -> None:
+        super().__init__(broker, sources)
+        self._resources: AsyncExitStack | None = None
+        self._dispatches: set[asyncio.Future[None]] = set()
+
+    @staticmethod
+    def _bind_process(resources: AsyncExitStack) -> None:
+        # TaskIQ handles cancellation of its main coroutine and then calls shutdown.
+        # PID 1 otherwise ignores SIGTERM and Kubernetes waits for the full grace period.
+        owner = asyncio.current_task()
+        if owner is None:
+            raise RuntimeError("Scheduler startup requires the TaskIQ runner")
+        loop = asyncio.get_running_loop()
+        loop.add_signal_handler(signal.SIGTERM, owner.cancel)
+        _ = resources.callback(loop.remove_signal_handler, signal.SIGTERM)
+        marker = Path(f"/tmp/linnex-scheduler-{os.getpid()}.ready")
+        marker.touch()
+        _ = resources.callback(marker.unlink, missing_ok=True)
+
+    async def _drain(self) -> None:
+        # Keep the broker and database open until the send and its clock update both finish.
+        if self._dispatches:
+            _ = await asyncio.wait(tuple(self._dispatches))
 
     @override
     async def startup(self) -> None:
@@ -63,14 +90,17 @@ class QueueAwareTaskiqScheduler(TaskiqScheduler):
             _ = await resources.enter_async_context(oxyde_databases(default_url=shared, shared_url=shared))
             await super().startup()
             _ = resources.push_async_callback(super().shutdown)
+            _ = resources.push_async_callback(self._drain)
+            if self.broker.is_scheduler_process:
+                self._bind_process(resources)
             self._resources = resources.pop_all()
         logger.info("task.scheduler_ready")
 
     @override
     async def shutdown(self) -> None:
-        if self._resources is not None:
-            await self._resources.aclose()
-            self._resources = None
+        resources, self._resources = self._resources, None
+        if resources is not None:
+            await resources.aclose()
 
     @staticmethod
     async def _binding(task: ScheduledTask) -> PlatformScheduledTask | None:
@@ -88,9 +118,18 @@ class QueueAwareTaskiqScheduler(TaskiqScheduler):
 
     @override
     async def on_ready(self, source: ScheduleSource, task: ScheduledTask) -> None:
-        """
-        Kick через брокер очереди из TaskSpec (не stale Redis label).
-        """
+        if self._resources is None:
+            return
+        dispatch = asyncio.get_running_loop().create_future()
+        self._dispatches.add(dispatch)
+        try:
+            await self._dispatch(source, task)
+        finally:
+            self._dispatches.remove(dispatch)
+            dispatch.set_result(None)
+
+    async def _dispatch(self, source: ScheduleSource, task: ScheduledTask) -> None:
+        """Kick через брокер очереди из TaskSpec."""
         try:
             queue_name = get_task_spec(task.task_name).queue
         except ValueError:

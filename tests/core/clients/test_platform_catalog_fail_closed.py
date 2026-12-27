@@ -6,7 +6,11 @@ import pytest
 from fastapi import FastAPI, Request
 
 from apps.flows.di import FlowsDi
-from core.ai.adapters.catalog_base import AIProviderAdapterError, BaseModelCatalogAdapter
+from core.ai.adapters.catalog_base import (
+    AIProviderAdapterError,
+    BaseModelCatalogAdapter,
+    catalog_error_fields,
+)
 from core.ai.adapters.openai_compatible import OpenAICompatibleModelCatalogAdapter
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
 from core.ai.free_pool import PlatformFreeModelsCache, persist_catalog_artificial_analysis
@@ -282,3 +286,12 @@ def test_interactive_image_catalog(image_catalog: tuple[JsonObject, JsonObject])
         _ = adapter._interactive_records(general, {"data": [
             {"id": "draw", "supported_parameters": {"input_references": {"min": True, "max": 4}}},
         ]})
+
+
+def test_catalog_error_fields_exclude_response_and_connection_details() -> None:
+    error = AIProviderAdapterError("private response", status_code=503)
+    error.__cause__ = TimeoutError("private URL")
+    assert catalog_error_fields(error) == {
+        "error_type": "AIProviderAdapterError", "status_code": 503, "cause_type": "TimeoutError",
+    }
+    assert catalog_error_fields(ValueError("private payload")) == {"error_type": "ValueError"}

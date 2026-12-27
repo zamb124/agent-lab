@@ -68,6 +68,16 @@ class AIProviderAdapterError(RuntimeError):
         self.status_code: int | None = status_code
 
 
+def catalog_error_fields(error: BaseException) -> dict[str, str | int]:
+    """Diagnostics shared by discovery and benchmark sync, without URLs or response bodies."""
+    fields: dict[str, str | int] = {"error_type": type(error).__name__}
+    if isinstance(error, AIProviderAdapterError) and error.status_code is not None:
+        fields["status_code"] = error.status_code
+    if error.__cause__ is not None:
+        fields["cause_type"] = type(error.__cause__).__name__
+    return fields
+
+
 class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
     def __init__(self, settings: AiPlatformConfig) -> None:
         self._settings: AiPlatformConfig = settings
@@ -533,4 +543,5 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
 __all__ = [
     "AIProviderAdapterError",
     "BaseModelCatalogAdapter",
+    "catalog_error_fields",
 ]

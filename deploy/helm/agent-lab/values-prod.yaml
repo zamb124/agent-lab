@@ -29,7 +29,12 @@ observability:
 inference:
   modelCacheSize: 50Gi
 
-# Один отбор из pgvector на десять последовательных запросов Router.
 workers:
+  # Регистрация задач при холодном старте ограничена CPU. Запрос ресурсов не меняется.
+  scheduler:
+    resources:
+      limits:
+        cpu: "2"
+  # Двадцать последовательных партий Router, каждая проходит отдельный допуск.
   rag-worker:
-    reembedBatchSize: 500
+    reembedBatchSize: 1000

@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Sequence
 
 from core.ai.adapters import AIProviderAdapter, create_model_catalog_adapter_registry
+from core.ai.adapters.catalog_base import catalog_error_fields
 from core.ai.company_settings import (
     CUSTOM_PROVIDER_REF_PREFIX,
     CompanyAIProviders,
@@ -192,7 +193,7 @@ class LLMModelsService:
         for provider, outcome in zip(providers, outcomes, strict=True):
             if isinstance(outcome, BaseException):
                 logger.warning(
-                    "ai.provider_sync_failed", provider=provider, error_type=type(outcome).__name__
+                    "ai.provider_sync_failed", provider=provider, **catalog_error_fields(outcome)
                 )
                 continue
             results[provider] = outcome
