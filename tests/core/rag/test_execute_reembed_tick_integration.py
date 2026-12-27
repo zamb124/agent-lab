@@ -29,6 +29,7 @@ from core.models.billing_resource_price import BillingResourcePrice
 from core.models.context_models import Context
 from core.models.embedding_space import EmbeddingSpace
 from core.models.identity_models import Company, User
+from core.models.inference_model import InferenceModel
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
 from core.rag.models import RAGSearchOptions, VectorDocument
@@ -583,3 +584,36 @@ async def test_reembed_preserves_completed_batch_on_invalid_next_response(
         assert [len(batch) for batch in requests] == [limit, 1, 1]
         assert requests[1] == requests[2]
         assert (await _chunk_state(f"{cid}_0000"))[1]
+
+
+@pytest.mark.asyncio
+async def test_local_reembed_yields_to_warmup_and_resumes_next_tick(
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
+) -> None:
+    cid = f"co_warmup_{unique_id}"
+    target = rag_provider_pgvector.embedding_space
+    client = rag_provider_pgvector.embedding_client
+    _ = await _seed_company(frontend_di, cid=cid, balance=50.0)
+    placement = InferenceModel(
+        model_id=unique_id, api_model_id=f"busy-{unique_id}", hf_model_id="fixture/model",
+        kind="tts", status="warming", generation=unique_id,
+    )
+    _ = await InferenceModel.set(placement)
+    try:
+        assert await client.defer_background_batch()
+        await _insert_stale_chunk(
+            chunk_id=unique_id, namespace_id=reembed_namespace, company_id=cid, content="scheduled during warmup",
+        )
+        _, written = await _run_reembed_round(
+            batch_size=2000, target_space=target, schedule_task_id=unique_id,
+            channel="test_worker", billing_service=make_test_billing_service(),
+        )
+        assert cid not in written
+        assert await _chunk_state(unique_id) == (None, False, True)
+        placement.status = "ready"
+        placement.candidate_status = "warming"
+        _ = await InferenceModel.set(placement)
+        assert await client.defer_background_batch()
+    finally:
+        _ = await InferenceModel.delete_by_id(unique_id)
+    await _run_rounds_until_chunk_embedded(chunk_id=unique_id, target=target, schedule_task_id=unique_id)

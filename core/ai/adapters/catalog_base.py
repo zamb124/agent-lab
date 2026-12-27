@@ -21,6 +21,7 @@ from core.ai.providers import (
     PUBLIC_MODEL_CATALOGS,
     ROUTER_CATALOG_METHODS,
     AICapability,
+    provider_supports_capability,
 )
 from core.config.llm_openai_compat import (
     ConfiguredLLMProvider,
@@ -472,6 +473,8 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
 
     @override
     async def probe_embedding_dimension(self, model_id: str) -> int | None:
+        if not provider_supports_capability(self.provider, AICapability.EMBEDDING):
+            return None
         try:
             response = await invoke(
                 "embeddings", dimension_probe(model_id), provider=self.provider,

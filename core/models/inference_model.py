@@ -7,6 +7,7 @@ from typing import ClassVar, Literal, Self, TypeAlias
 from uuid import uuid4
 
 from oxyde import Field as DbField
+from oxyde import Q
 from oxyde.exceptions import UniqueViolationError
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -252,6 +253,14 @@ class InferenceModel(PlatformModel):
     @classmethod
     async def by_api_model_id(cls, api_model_id: str) -> Self | None:
         return await cls.objects.filter(api_model_id=api_model_id).get_or_none()
+
+    @classmethod
+    async def preparing_for_background_work(cls, api_model_id: str) -> bool:
+        """Warmups share the executor. A replacement can warm while its primary is ready."""
+        return await cls.objects.filter(
+            Q(status="warming") | Q(candidate_status="warming")
+            | Q(api_model_id=api_model_id, status__in=["pending", "downloading"]),
+        ).exists()
 
     @classmethod
     async def list_ready_by_created_at_asc(cls) -> list[Self]:

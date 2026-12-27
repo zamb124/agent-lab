@@ -4,8 +4,9 @@ import pytest
 
 from core.ai.adapters.bothub import BotHubModelCatalogAdapter
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
-from core.ai.providers import AICapability
+from core.ai.providers import AICapability, LLM_PROVIDER_DEFAULT_MODELS_URLS
 from core.config import BaseSettings
+from core.config.models import BothubProviderConfig
 from core.types import JsonArray
 
 
@@ -74,3 +75,19 @@ def test_only_exact_chat_offers_without_conflicting_prices_enter_free() -> None:
     assert records[0].free_reason == "zero_price_catalog"
     adapter._apply_chat_tariff(records, {"data": [{"id": "model:free", "free_chat": False}]})
     assert all(not r.is_free and r.free_reason is None for r in records)
+
+
+async def test_family_sync_uses_metadata_without_inference() -> None:
+    settings = BaseSettings(testing=True)
+    settings.llm.bothub = BothubProviderConfig(
+        api_key="fixture", models_url=LLM_PROVIDER_DEFAULT_MODELS_URLS["bothub"],
+    )
+    registry = create_model_catalog_adapter_registry(settings)
+    adapter = registry.get("bothub")
+    assert not adapter.probe_embeddings_on_sync()
+    settings.llm.bothub.models_url = "https://supplier.test/v1/models"
+    assert adapter.probe_embeddings_on_sync()
+    assert registry.get("inference").probe_embeddings_on_sync()
+    yandex = registry.get("yandex")
+    assert not yandex.probe_embeddings_on_sync()
+    assert await yandex.probe_embedding_dimension("emb://fixture/test") is None

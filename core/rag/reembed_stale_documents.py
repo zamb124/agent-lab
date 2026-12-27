@@ -167,6 +167,9 @@ async def _run_reembed_round(
                 # Публикацией полностью подготовленной области управляет VectorDocument.
                 for part in batched(chunks, embedding_client.BATCH_SIZE):
                     texts = [chunk.content for chunk in part if not chunk.ready]
+                    if texts and await embedding_client.defer_background_batch():
+                        logger.info("reembed_stale.deferred_warmup", company_id=cid, chunk_count=len(part))
+                        break
                     if texts and embedding_client.cost_origin == COST_ORIGIN_PLATFORM and not (
                         await billing_service.company_may_incur_billable_operation_charge(cid)
                     ):

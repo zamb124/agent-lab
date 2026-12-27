@@ -3,20 +3,26 @@
 import pytest
 from httpx2 import AsyncClient
 
+from apps.frontend.di import FrontendDi
 from core.ai.providers import OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
 from core.search.providers import SEARCH_ACCOUNTS
+from tests.fixtures.auth import seed_principal
 
 
 @pytest.mark.asyncio
 async def test_system_member_reads_provider_balances(
-    frontend_client: AsyncClient, auth_headers_company2, auth_headers_system_user2, auth_headers_company2_user2,
+    frontend_client: AsyncClient, frontend_di: FrontendDi, auth_headers_system_user2: dict[str, str], unique_id: str,
 ) -> None:
+    owner = await seed_principal(frontend_di, unique_id=unique_id)
+    member = await seed_principal(
+        frontend_di, unique_id=f"member-{unique_id}", company_id=owner.company_id, roles=["member"],
+    )
     path = "/frontend/api/settings/provider-balances"
-    denied = await frontend_client.get(path, headers=auth_headers_company2_user2, params={"company_id": "system"})
+    denied = await frontend_client.get(path, headers=member.headers, params={"company_id": "system"})
     assert denied.status_code == 403
-    own = await frontend_client.get(path, headers=auth_headers_company2, params={"company_id": "system"})
+    own = await frontend_client.get(path, headers=owner.headers, params={"company_id": "system"})
     assert own.status_code == 200 and own.json()["items"] == []
-    for headers, allowed in ((auth_headers_company2, True), (auth_headers_company2_user2, False)):
+    for headers, allowed in ((owner.headers, True), (member.headers, False)):
         settings = await frontend_client.get("/frontend/api/settings/company", headers=headers)
         assert settings.json()["can_view_provider_balances"] is allowed
     response = await frontend_client.get(path, headers=auth_headers_system_user2)

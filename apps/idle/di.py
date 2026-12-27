@@ -8,7 +8,7 @@ from core.ai.llm_models_service import LLMModelsService
 from core.billing.span_billing_settlement import SpanBillingSettlement
 from core.clients.redis_client import BrokerRedisClient
 from core.clients.service_client import ServiceClient
-from core.config.models import LLMConfig, TasksConfig
+from core.config.models import LLMConfig, ProxyConfig, TasksConfig
 from core.di import recipe
 from core.di.boundary import http_di, task_di
 from core.di.platform import PlatformDi
@@ -33,6 +33,7 @@ async def broker_redis_client(tasks: TasksConfig) -> AsyncIterator[BrokerRedisCl
 class IdleDi(PlatformDi, recipes=(broker_redis_client,)):
     provider_balance_store: ProviderBalanceStore
     llm: LLMConfig
+    proxy: ProxyConfig
     file_purge_service: FilePurgeService
     file_retention_backfill_service: FileRetentionBackfillService
     payment_sync_service: PaymentSyncService

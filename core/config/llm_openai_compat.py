@@ -10,6 +10,7 @@ from core.ai.providers import (
     ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
     LINNEX_LLM_PROVIDER,
     LLM_PROVIDER_DEFAULT_BASE_URLS,
+    LLM_PROVIDER_DEFAULT_MODELS_URLS,
     OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
 )
@@ -236,6 +237,16 @@ def yandex_llm_openai_root_from_provider_cfg(cfg: YandexLLMProviderConfig) -> st
     if not raw:
         raw = "https://llm.api.cloud.yandex.net/v1"
     return normalize_openai_v1_base_url(raw)
+
+
+def provider_catalog_urls(provider: str, cfg: ConfiguredLLMProvider) -> tuple[str, str]:
+    """The API base and discovery URL used by both scheduling and Router admission."""
+    base = (yandex_llm_openai_root_from_provider_cfg(cfg) if isinstance(cfg, YandexLLMProviderConfig)
+            else (cfg.base_url or "").strip().rstrip("/"))
+    models = (cfg.models_url or "").strip() or (
+        f"{base}/models" if base else LLM_PROVIDER_DEFAULT_MODELS_URLS[provider]
+    )
+    return base, models
 
 
 def yandex_llm_http_headers(llm: LLMConfig) -> dict[str, str]:

@@ -8,7 +8,7 @@ from core.ai.company_settings import CompanyAIProviders, encrypt_secret
 from core.ai.inference import invoke
 from core.ai.provider_balances import ai_sources, company_ai_accounts
 from core.ai.providers.specs import BALANCE_ENDPOINTS
-from core.config import BaseSettings
+from core.config import BaseSettings, ProxyConfig
 from core.config.models import (
     AITunnelProviderConfig,
     BothubProviderConfig,
@@ -21,7 +21,8 @@ from core.config.models import (
     YandexLLMProviderConfig,
     ZAIProviderConfig,
 )
-from core.provider_balances import BalanceSource
+from core.config.router_egress import RouterEgressPolicy
+from core.provider_balances import BalanceSource, BlockedBalanceSource
 from core.request_scope import CompanyScope
 from core.types import JsonObject
 from tests.fixtures.auth import seed_principal
@@ -72,7 +73,7 @@ async def test_balance_grants_are_account_bound_and_project_only_amounts(
     with emulator_server.serve(supplier) as origin:
         for provider in BALANCE_ENDPOINTS:
             monkeypatch.setitem(BALANCE_ENDPOINTS, provider, f"{origin}/{provider}")
-        sources = ai_sources(llm)
+        sources = ai_sources(llm, catalog_router.proxy)
         for provider, amount, unit in (
             ("openrouter", "0.2", "USD"), ("deepinfra", "6.75", "USD"),
             ("aitunnel", "0", "RUB"), ("bothub", "-28", "caps"), ("requesty", "12.7500", "USD"),
@@ -124,7 +125,9 @@ async def test_byok_rechecks_admin_and_current_key(
         monkeypatch.setitem(BALANCE_ENDPOINTS, "openrouter", f"{origin}/credits")
         for user, expected in (("not-a-member", 403), (owner.user_id, 200)):
             scope = CompanyScope(company_id=owner.company_id, user_id=user)
-            accounts = company_ai_accounts(profile, scope)
+            restricted = company_ai_accounts(profile, scope, ProxyConfig())
+            assert any(isinstance(item.source, BlockedBalanceSource) for item in restricted.values())
+            accounts = company_ai_accounts(profile, scope, catalog_router.proxy)
             sources = {item.capability: item.source for item in accounts.values()}
             assert sources["llm_codegen"] == "unsupported"
             source = sources["llm_chat"]
@@ -133,3 +136,23 @@ async def test_byok_rechecks_admin_and_current_key(
         await company.replace_ai_providers({})
         assert (await source.read()).status_code == 403
         assert calls == ["Bearer tenant-only"]
+
+
+def test_blocked_routes_have_no_request_and_keep_the_connection_revision() -> None:
+    settings = BaseSettings(testing=True)
+    llm = settings.llm
+    llm.openrouter = OpenRouterProviderConfig(api_key="test-key")
+    proxy = ProxyConfig(enabled=True, proxies=["http://proxy.test:8080"])
+    blocked = ai_sources(llm, proxy)["openrouter"]
+    assert isinstance(blocked, BlockedBalanceSource) and blocked.status == "denied"
+    proxy.router = RouterEgressPolicy(providers={"openrouter": "proxy"})
+    unavailable = ai_sources(llm, proxy)["openrouter"]
+    assert isinstance(unavailable, BlockedBalanceSource) and unavailable.status == "unavailable"
+    proxy.proxies = ["https://proxy.test:8443"]
+    connected = ai_sources(llm, proxy)["openrouter"]
+    assert isinstance(connected, BalanceSource)
+    assert connected.revision == blocked.revision == unavailable.revision
+    llm.openrouter.api_key = "new-key"
+    proxy.enabled = False
+    rotated = ai_sources(llm, proxy)["openrouter"]
+    assert isinstance(rotated, BlockedBalanceSource) and rotated.revision != connected.revision

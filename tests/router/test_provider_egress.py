@@ -12,7 +12,7 @@ from core.ai.inference import invoke
 from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS, LLM_PROVIDER_DEFAULT_MODELS_URLS
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
-from core.ai.router_network import network_policy
+from core.ai.router_network import available_route, network_policy, scoped_proxy
 from core.ai.router_routes import RouterDeployment
 from core.authz import AuthzService
 from core.config import ProxyConfig, get_settings
@@ -212,3 +212,27 @@ async def test_common_pool_auth_is_confined_to_https_tunnels(
                 assert b"proxy-authorization: basic " + b64encode(f"user:{password}".encode()).lower() in connect.lower()
                 assert b"provider-fixture" not in connect
             assert password not in reply.text
+
+
+async def test_background_routes_use_inherited_policy_and_first_permitted_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def overrides(company_id: str) -> dict[str, dict[str, str]]:
+        return {SYSTEM_COMPANY_ID: {"openrouter": "proxy"}, company_id: {"openai": "blocked"}}
+
+    monkeypatch.setattr(Company, "router_overrides", staticmethod(overrides))
+    proxy = ProxyConfig(
+        enabled=True, proxies=["http://proxy.test:8080"],
+        router=RouterEgressPolicy(providers={
+            "openrouter": "direct_then_proxy", "deepinfra": "proxy_then_direct",
+            "openai": "direct", "bothub": "direct_then_proxy",
+        }),
+    )
+    scoped = await scoped_proxy(proxy, "team")
+    assert available_route(scoped, "openrouter", LLM_PROVIDER_DEFAULT_MODELS_URLS["openrouter"]) == "no_proxy"
+    assert available_route(scoped, "deepinfra", LLM_PROVIDER_DEFAULT_MODELS_URLS["deepinfra"]) == "no_proxy"
+    assert available_route(scoped, "openai", LLM_PROVIDER_DEFAULT_MODELS_URLS["openai"]) == "blocked"
+    assert available_route(scoped, "bothub", LLM_PROVIDER_DEFAULT_MODELS_URLS["bothub"]) == "direct"
+    assert proxy.router.mode_for("openai") == "direct"
+    scoped.proxies = ["https://proxy.test:8443"]
+    assert available_route(scoped, "openrouter", LLM_PROVIDER_DEFAULT_MODELS_URLS["openrouter"]) == "proxy"

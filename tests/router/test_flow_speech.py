@@ -44,6 +44,7 @@ from core.ai.router_control import RouterControl
 from core.ai.router_routes import RouterDeployment
 from core.ai.runtime import synthesize_speech_audio, transcribe_audio_bytes
 from core.api.router_control import RouterControlHttp
+from core.app.health_payload import build_health_payload
 from core.authz import AuthzService
 from core.authz.company_sync import sync_company_member_roles
 from core.capabilities import CapabilityCallRequest
@@ -779,6 +780,10 @@ async def test_router_speech_snapshots(
     async def dispatch(method: str, request: Request) -> Response:
         requests.append(method)
         return await execute(method, request, runtime)
+
+    @app.get("/health")
+    async def replica_health() -> dict[str, str]:
+        return build_health_payload(settings)
 
     app.add_api_route("/v1/{method:path}", dispatch, methods=["POST"])
     app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])

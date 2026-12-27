@@ -1,5 +1,7 @@
 """Company and System network rules projected onto the deployment's transport envelope."""
 
+from typing import Literal
+
 from pydantic import TypeAdapter
 
 from core.ai.providers.specs import CUSTOM_PROVIDER_REF_PREFIX
@@ -29,3 +31,20 @@ async def network_policy(
         defaults = _MODES.validate_python(rules.get(SYSTEM_COMPANY_ID, {}))
         policy = policy.scoped({k: v for k, v in defaults.items() if not k.startswith(CUSTOM_PROVIDER_REF_PREFIX)})
     return policy if inherited else policy.scoped(_MODES.validate_python(rules.get(company_id, {})))
+
+
+type RouteAvailability = ProviderEgress | Literal["no_proxy"]
+
+
+async def scoped_proxy(proxy: ProxyConfig, company_id: str = SYSTEM_COMPANY_ID) -> ProxyConfig:
+    policy = await network_policy(proxy.router, company_id)
+    return proxy.model_copy(update={"router": policy})
+
+
+def available_route(proxy: ProxyConfig, provider: str, endpoint: str) -> RouteAvailability:
+    """Check the first permitted transport. Only Router can authorize a request."""
+    mode = proxy.router.egress_for(provider, endpoint)
+    if mode in ("proxy", "direct_then_proxy", "proxy_then_direct"):
+        if not has_permitted_proxy(proxy, proxy.router, secure_destination=endpoint.startswith("https:")):
+            return "direct" if mode == "direct_then_proxy" else "no_proxy"
+    return mode

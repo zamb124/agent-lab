@@ -31,7 +31,7 @@ from core.ai.providers import (
     provider_display_name,
 )
 from core.ai.providers.specs import PROVIDER_OPENROUTER
-from core.ai.router_network import has_permitted_proxy, network_policy
+from core.ai.router_network import RouteAvailability, available_route, scoped_proxy
 from core.ai.scoring import (
     PlatformModelScoreOverlay,
     attach_artificial_analysis,
@@ -50,7 +50,6 @@ from core.config.llm_openai_compat import (
     provider_is_configured_for_free_pool as llm_provider_is_configured_for_free_pool,
 )
 from core.config.models import LLMConfig, PlatformFreePoolConfig, ProxyConfig
-from core.config.router_egress import ProviderEgress
 from core.context import get_context
 from core.logging import get_logger
 from core.models.identity_models import SYSTEM_COMPANY_ID
@@ -151,7 +150,7 @@ def _catalog_record_map(
     }
 
 
-type FreeRoute = ProviderEgress | Literal["not_configured", "no_proxy"]
+type FreeRoute = RouteAvailability | Literal["not_configured"]
 
 
 type SpendStatus = Literal["unconfirmed", "expired", "changed", "quota_missing", "confirmed"]
@@ -194,20 +193,11 @@ class FreeProviderDiagnostics(BaseModel):
     quota_wait_seconds: int
 
 
-async def _pool_network(proxy: ProxyConfig, company_id: str = SYSTEM_COMPANY_ID) -> ProxyConfig:
-    policy = await network_policy(proxy.router, company_id)
-    return proxy.model_copy(update={"router": policy})
-
-
 def _pool_route(llm: LLMConfig, proxy: ProxyConfig, provider: str) -> FreeRoute:
     if not llm_provider_is_configured_for_free_pool(llm, provider):
         return "not_configured"
     endpoint = resolve_provider_openai_v1_base_url(llm, provider)
-    mode = proxy.router.egress_for(provider, endpoint)
-    if mode in ("proxy", "direct_then_proxy", "proxy_then_direct"):
-        if not has_permitted_proxy(proxy, proxy.router, secure_destination=endpoint.startswith("https:")):
-            return "direct" if mode == "direct_then_proxy" else "no_proxy"
-    return mode
+    return available_route(proxy, provider, endpoint)
 
 
 def eligible_for_free_pool(llm: LLMConfig, proxy: ProxyConfig, provider: str) -> bool:
@@ -396,13 +386,15 @@ def platform_free_records_from_model_records(
 async def fetch_artificial_analysis_indices(
     settings: BaseSettings,
 ) -> dict[str, ArtificialAnalysisIndices]:
-    if (await _pool_network(settings.proxy)).router.mode_for(PROVIDER_OPENROUTER) == "blocked":
-        return {}
     registry = create_model_catalog_adapter_registry(settings)
     if not registry.has(PROVIDER_OPENROUTER):
         raise ValueError('openrouter adapter is missing from the registry')
     adapter = registry.get(PROVIDER_OPENROUTER)
     if not adapter.is_configured():
+        return {}
+    proxy = await scoped_proxy(settings.proxy)
+    endpoint = resolve_provider_openai_v1_base_url(settings.llm, PROVIDER_OPENROUTER)
+    if available_route(proxy, PROVIDER_OPENROUTER, endpoint) in ("blocked", "no_proxy"):
         return {}
     if not isinstance(adapter, OpenRouterModelCatalogAdapter):
         raise TypeError("openrouter registry entry must be OpenRouterModelCatalogAdapter")
@@ -441,7 +433,7 @@ async def fetch_platform_free_pool(
     catalog: dict[tuple[str, str], AIModelRecord] = {}
     pool_config = settings.llm.platform_free_pool
     all_records: list[PlatformFreeModelRecord] = []
-    proxy = await _pool_network(settings.proxy)
+    proxy = await scoped_proxy(settings.proxy)
     for provider_slug in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
         active = eligible_for_free_pool(settings.llm, proxy, provider_slug)
         if not active and not include_inactive_catalog:
@@ -682,7 +674,7 @@ class PlatformFreeModelsCache:
         pool = llm.platform_free_pool
         now = utcnow()
         result: dict[str, FreeProviderDiagnostics] = {}
-        proxy = await _pool_network(self._settings.proxy)
+        proxy = await scoped_proxy(self._settings.proxy)
         for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
             route = _pool_route(llm, proxy, provider)
             quota = pool.quotas.get(provider)
@@ -712,7 +704,7 @@ class PlatformFreeModelsCache:
         if proxy is None:
             context = get_context()
             company_id = context.active_company.company_id if context and context.active_company else SYSTEM_COMPANY_ID
-            proxy = await _pool_network(self._settings.proxy, company_id)
+            proxy = await scoped_proxy(self._settings.proxy, company_id)
         active = {
             provider for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
             if eligible_for_free_pool(llm, proxy, provider)

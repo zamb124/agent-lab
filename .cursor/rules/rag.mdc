@@ -25,6 +25,8 @@ alwaysApply: false
 
 ## Инварианты
 
+- Перед отправкой каждой фоновой партии перевекторизации проверяй `AIEmbeddingClient.defer_background_batch`. Во время прогрева на общем исполнителе оставляй локальные фрагменты до следующего планового запуска без резервирования и смены модели. Готовые партии сохраняются. См. `tests/core/rag/test_execute_reembed_tick_integration.py`.
+
 1. Байты — только chunked Files API; индексация — `POST /rag/api/v1/namespaces/{namespace_id}/documents/index-file` `{file_id, metadata?}` → 202 → `DocumentProcessingStatus` `pending` → TaskIQ `rag_index_file` по ID файла и контрольной сумме через `FileGate` → `completed`/`failed`; multipart в RAG запрещён.
 2. Мутации индекса — только воркер `rag_worker` (`apps/rag/tasks/indexing_tasks.py`); синхронный парсинг в API запрещён; в индекс — только `RAG_INDEXABLE_FILE_CATEGORIES` (`core/rag/indexable.py`), остальное — skip, не `failed`.
 3. Доступ — `require_registered_rag_namespace` (`apps/rag/namespace_access.py`): Check `platform_namespace` (нет tuples — 403), затем существование (404); глобальный поиск — Check каждого `namespace_ids[i]`; CRUD namespace — `require_company_admin`/tenancy.

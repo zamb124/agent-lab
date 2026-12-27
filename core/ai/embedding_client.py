@@ -22,6 +22,7 @@ from core.context import get_context
 from core.errors.boundary import PlatformUnavailableError
 from core.logging import get_logger
 from core.models.billing_models import UsageType
+from core.models.inference_model import InferenceModel
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject
 
@@ -101,6 +102,9 @@ class AIEmbeddingClient:
     def model(self) -> str:
         """Модель embeddings."""
         return self.model_name
+
+    async def defer_background_batch(self) -> bool:
+        return self.provider == PROVIDER_INFERENCE and await InferenceModel.preparing_for_background_work(self.model)
 
     def count_tokens(self, texts: list[str]) -> int:
         return count_input_tokens(texts)

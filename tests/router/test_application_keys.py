@@ -52,7 +52,7 @@ from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.utils.time import utcnow
 from scripts.testing.router_console import project_pair
-from tests.fixtures.auth import AccountCompany, Principal, set_test_company_member_roles
+from tests.fixtures.auth import AccountCompany, Principal, seed_principal, set_test_company_member_roles
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import (
     CONTROL,
@@ -99,12 +99,12 @@ def test_admission_requires_the_exact_published_binding() -> None:
 
 
 async def test_project_models_are_isolated_across_companies(
-    frontend_client: AsyncClient, auth_principal: Principal, auth_headers_company2: dict[str, str],
+    frontend_client: AsyncClient, auth_principal: Principal, unique_id: str,
     frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, control: RouterControl,
     application_url: str, router_control_url: Router,
 ) -> None:
     origin, sends, _ = router_control_url
-    peer = Principal(auth_headers_company2["Authorization"].removeprefix("Bearer "))
+    peer = await seed_principal(frontend_di, unique_id=unique_id)
     first, paid = project_pair(auth_principal.company_id, auth_principal.user_id, origin + "/v1")
     other, other_paid = project_pair(peer.company_id, peer.user_id, origin + "/v1")
     other = other.model_copy(update={"provider": "custom:busy"})

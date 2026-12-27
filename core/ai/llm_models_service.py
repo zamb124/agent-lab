@@ -20,10 +20,11 @@ from core.ai.providers import (
     AICapability,
     platform_provider_specs_for_capability,
 )
-from core.ai.router_network import has_permitted_proxy
+from core.ai.router_network import available_route, scoped_proxy
 from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS, TASK_SYNC_LLM_MODELS
 from core.clients.scheduler_client import SchedulerClient
 from core.config.base import BaseSettings
+from core.config.llm_openai_compat import llm_provider_block, provider_catalog_urls
 from core.context import require_active_company
 from core.db.advisory_lock import try_session_advisory_lock
 from core.logging import get_logger
@@ -118,7 +119,7 @@ class LLMModelsService:
         async with try_session_advisory_lock(self._settings.database.shared_url, "ai_models", provider) as acquired:
             if not acquired:
                 raise RuntimeError(f"catalog sync already running for {provider}")
-            records = await adapter.list_models(probe_embeddings=True)
+            records = await adapter.list_models(probe_embeddings=adapter.probe_embeddings_on_sync())
             count = await AIModelRecord.publish_catalog(
                 provider, records, authoritative=adapter.authoritative_catalog,
             )
@@ -135,8 +136,7 @@ class LLMModelsService:
         A failing provider is logged and skipped so one dead endpoint cannot
         block the scheduled sync of the remaining providers.
         """
-        proxy = self._settings.proxy
-        available = has_permitted_proxy(proxy, proxy.router, secure_destination=True)
+        proxy = await scoped_proxy(self._settings.proxy)
         providers: list[str] = []
         unavailable: list[str] = []
         for adapter in self._registry().all():
@@ -144,10 +144,18 @@ class LLMModelsService:
                 continue
             provider = adapter.provider
             if provider != PROVIDER_INFERENCE:
-                route = proxy.router.mode_for(provider)
+                cfg = llm_provider_block(self._settings.llm, provider)
+                if cfg is None:
+                    continue
+                try:
+                    _, endpoint = provider_catalog_urls(provider, cfg)
+                    route = available_route(proxy, provider, endpoint)
+                except ValueError:
+                    logger.warning("ai.catalog.invalid_endpoint", provider=provider)
+                    continue
                 if route == "blocked":
                     continue
-                if route == "proxy" and not available:
+                if route == "no_proxy":
                     unavailable.append(provider)
                     continue
             providers.append(provider)

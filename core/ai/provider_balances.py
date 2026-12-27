@@ -21,6 +21,7 @@ from core.ai.providers import (
     provider_display_name,
 )
 from core.ai.providers.specs import BALANCE_ENDPOINTS, CUSTOM_PROVIDER_REF_PREFIX
+from core.ai.router_network import available_route
 from core.config.llm_openai_compat import (
     collect_provider_api_keys,
     llm_provider_block,
@@ -32,6 +33,7 @@ from core.config.models import (
     HuggingFaceProviderConfig,
     LLMConfig,
     OpenRouterProviderConfig,
+    ProxyConfig,
     RequestyProviderConfig,
     YandexLLMProviderConfig,
 )
@@ -40,6 +42,7 @@ from core.provider_balances import (
     BalanceAccount,
     BalanceAmount,
     BalanceSource,
+    BlockedBalanceSource,
     InactiveSource,
     Source,
     decimal_amount,
@@ -119,7 +122,16 @@ def _amount(provider: str, body: bytes) -> BalanceAmount:
     )
 
 
-def _source(provider: str, revision: str, scope: CompanyScope | None = None) -> BalanceSource:
+def _source(
+    proxy: ProxyConfig, provider: str, endpoint: str | None, revision: str, scope: CompanyScope | None = None,
+) -> Source:
+    if not endpoint:
+        return "unsupported"
+    route = available_route(proxy, provider, endpoint)
+    if route == "blocked":
+        return BlockedBalanceSource(revision, "denied")
+    if route == "no_proxy":
+        return BlockedBalanceSource(revision, "unavailable")
     return BalanceSource(
         revision,
         partial(invoke, "balance", {"model": revision}, purpose="balance", provider=provider,
@@ -128,14 +140,14 @@ def _source(provider: str, revision: str, scope: CompanyScope | None = None) -> 
     )
 
 
-def ai_sources(llm: LLMConfig) -> dict[str, Source]:
+def ai_sources(llm: LLMConfig, proxy: ProxyConfig) -> dict[str, Source]:
     sources: dict[str, Source] = {}
     for provider in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER:
         connection = balance_connection(llm, provider)
         if isinstance(connection, str):
             sources[provider] = connection
             continue
-        sources[provider] = _source(provider, connection.revision)
+        sources[provider] = _source(proxy, provider, connection.endpoint, connection.revision)
     return sources
 
 
@@ -177,10 +189,10 @@ def _company_connections(profile: CompanyAIProviders) -> dict[str, _CompanyConne
     return accounts
 
 
-def company_ai_accounts(profile: CompanyAIProviders, scope: CompanyScope) -> dict[str, BalanceAccount]:
+def company_ai_accounts(profile: CompanyAIProviders, scope: CompanyScope, proxy: ProxyConfig) -> dict[str, BalanceAccount]:
     return {
         revision: BalanceAccount(
-            item.provider, item.label, _source(item.provider, revision, scope) if item.endpoint else "unsupported",
+            item.provider, item.label, _source(proxy, item.provider, item.endpoint, revision, scope),
             item.capability,
         )
         for revision, item in _company_connections(profile).items()

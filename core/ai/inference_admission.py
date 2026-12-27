@@ -46,9 +46,9 @@ from core.config.llm_openai_compat import (
     first_provider_api_key,
     llm_provider_block,
     normalize_openai_v1_base_url,
+    provider_catalog_urls,
     resolve_provider_api_key_for_openai_compatible_calls,
     resolve_provider_openai_v1_base_url,
-    yandex_llm_openai_root_from_provider_cfg,
     yandex_provider_http_headers,
 )
 from core.config.models import LLMConfig, YandexLLMProviderConfig
@@ -148,15 +148,10 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
         if isinstance(cfg, YandexLLMProviderConfig):
             for name, value in yandex_provider_http_headers(cfg).items():
                 headers[name.lower()] = value
-            base = yandex_llm_openai_root_from_provider_cfg(cfg)
-        else:
-            if provider not in PUBLIC_MODEL_CATALOGS:
-                headers["authorization"] = _bearer(first_provider_api_key(cfg))
-            base = (cfg.base_url or "").strip().rstrip("/")
+        elif provider not in PUBLIC_MODEL_CATALOGS:
+            headers["authorization"] = _bearer(first_provider_api_key(cfg))
         _attribution(llm, provider, headers)
-        models = (cfg.models_url or "").strip() or (
-            f"{base}/models" if base else LLM_PROVIDER_DEFAULT_MODELS_URLS[provider]
-        )
+        base, models = provider_catalog_urls(provider, cfg)
         params: dict[str, str] = {}
         match provider, section:
             case "bothub", "pricing" if models == LLM_PROVIDER_DEFAULT_MODELS_URLS[provider]:

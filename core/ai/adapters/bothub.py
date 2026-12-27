@@ -22,10 +22,18 @@ class BotHubModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
     def __init__(self, settings: AiPlatformConfig) -> None:
         super().__init__("bothub", settings)
 
+    def _uses_family_catalog(self) -> bool:
+        cfg = self._configured_llm_provider()
+        return cfg is not None and cfg.models_url == LLM_PROVIDER_DEFAULT_MODELS_URLS[self.provider]
+
+    @override
+    def probe_embeddings_on_sync(self) -> bool:
+        # A family listing is not a grant to run the first five models on the account.
+        return not self._uses_family_catalog() and super().probe_embeddings_on_sync()
+
     @override
     async def _discover_records(self) -> list[AIModelRecord]:
-        cfg = self._configured_llm_provider()
-        if cfg is None or cfg.models_url != LLM_PROVIDER_DEFAULT_MODELS_URLS[self.provider]:
+        if not self._uses_family_catalog():
             return await super()._discover_records()
         records, tariff = await asyncio.gather(
             super()._discover_records(),

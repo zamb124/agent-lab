@@ -100,7 +100,15 @@ class BalanceSource:
 
 
 type InactiveSource = Literal["not_configured", "unsupported", "billing_required"]
-type Source = BalanceSource | InactiveSource
+
+
+@dataclass(frozen=True)
+class BlockedBalanceSource:
+    revision: str
+    status: Literal["denied", "unavailable"]
+
+
+type Source = BalanceSource | BlockedBalanceSource | InactiveSource
 
 
 @dataclass(frozen=True)
@@ -129,7 +137,22 @@ async def balance_company(authz: AuthzService, company_id: str, user_id: str) ->
     return company if company and company.status == "active" else None
 
 
-async def _observe(row: ProviderBalance, source: BalanceSource, previous: _Observation | None) -> _Observation:
+async def _observe(
+    row: ProviderBalance, source: BalanceSource | BlockedBalanceSource, previous: _Observation | None,
+) -> _Observation:
+    if isinstance(source, BlockedBalanceSource):
+        row.status = source.status
+    else:
+        await _read_balance(row, source)
+    row.checked_at = utcnow()
+    if (row.status != "ok" and previous and previous.revision == source.revision
+            and previous.row.measured_at and row.checked_at - previous.row.measured_at < _RETENTION):
+        row.measured_at = previous.row.measured_at
+        row.balance = previous.row.balance
+    return _Observation(revision=source.revision, row=row)
+
+
+async def _read_balance(row: ProviderBalance, source: BalanceSource) -> None:
     try:
         async with asyncio.timeout(100):
             response = await source.read()
@@ -146,12 +169,6 @@ async def _observe(row: ProviderBalance, source: BalanceSource, previous: _Obser
     except (httpx2.HTTPError, OSError, ValueError, ArithmeticError) as exc:
         logger.warning("provider_balance.read_failed", provider=row.provider, reason=type(exc).__name__)
         row.status = "unavailable"
-    row.checked_at = utcnow()
-    if (row.status != "ok" and previous and previous.revision == source.revision
-            and previous.row.measured_at and row.checked_at - previous.row.measured_at < _RETENTION):
-        row.measured_at = previous.row.measured_at
-        row.balance = previous.row.balance
-    return _Observation(revision=source.revision, row=row)
 
 
 class ProviderBalanceStore:
