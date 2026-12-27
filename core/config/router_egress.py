@@ -31,6 +31,7 @@ class RouterEgressPolicy(StrictBaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
 
     allow_http_connect: StrictBool = False
+    http_connect_catalogs: list[str] = Field(default_factory=list)
     providers: dict[str, ProviderEgress] = Field(default_factory=dict)
     flexible_providers: list[str] = Field(default_factory=list)
     proxy_origins: list[str] = Field(default_factory=list)
@@ -38,6 +39,13 @@ class RouterEgressPolicy(StrictBaseModel):
 
     def mode_for(self, provider: str) -> ProviderEgress:
         return self.providers.get(provider, "blocked")
+
+    def permits_http_connect(self, catalog_provider: str | None = None) -> bool:
+        """Only system model discovery can name a catalog. Other operations retain the deployment default."""
+        return self.allow_http_connect or (
+            catalog_provider is not None and catalog_provider in self.http_connect_catalogs
+            and self.mode_for(catalog_provider) == "proxy"
+        )
 
     def choices(self, provider: str) -> tuple[ProviderEgress, ...]:
         """Only deployment-approved destinations allow choosing both transports."""
@@ -82,6 +90,10 @@ class RouterEgressPolicy(StrictBaseModel):
         if (len(set(self.flexible_providers)) != len(self.flexible_providers)
                 or any(key not in self.providers for key in self.flexible_providers)):
             raise ValueError("Flexible Router providers must be unique configured destinations")
+        if (len(set(self.http_connect_catalogs)) != len(self.http_connect_catalogs)
+                or any(name not in LLM_PROVIDER_DEFAULT_MODELS_URLS or self.mode_for(name) != "proxy"
+                       for name in self.http_connect_catalogs)):
+            raise ValueError("HTTP CONNECT catalogs must be unique proxy-only built-in providers")
         self._proxy_origins = set()
         for origin in self.proxy_origins:
             if not trusted_router_url(origin) or origin != normalized_http_origin(origin):

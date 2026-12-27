@@ -830,6 +830,10 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- $providers = list "requesty" "aitunnel" "cloud_ru" -}}
 {{- end -}}
 {{- if has $service (list "frontend" "idle-worker") }}
+{{- with $root.Values.router.httpConnectCatalogs }}
+- name: PROXY__ROUTER__HTTP_CONNECT_CATALOGS
+  value: {{ . | toJson | quote }}
+{{- end }}
 {{- range $field := list "OPENROUTER__BILLING_API_KEY" "DEEPINFRA__BILLING_API_KEY" "REQUESTY__BILLING_API_KEY" "HUGGINGFACE__BILLING_API_KEY" "CAILA__BILLING_ACCOUNT_ID" "YANDEX__BILLING_ACCOUNT_ID" "YANDEX__BILLING_IAM_TOKEN" }}
 - name: LLM__{{ $field }}
   valueFrom:

@@ -234,6 +234,29 @@ body:has(.docs-continue) .md-footer__inner { display: none; }
 .docs-filter output { color: var(--docs-muted); font-size: 14px; }
 .docs-link-grid[hidden], .docs-link-grid .docs-link-card[hidden], .md-nav__link[hidden] { display: none; }
 
+.docs-tools :is(table, tr)[hidden] { display: none; }
+.docs-tools table code { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .docs-tools .md-typeset__table, .docs-tools table:not([class]), .docs-tools tbody {
+    display: block;
+    width: 100%;
+  }
+  .docs-tools table:not([class]) thead { position: absolute; clip-path: inset(50%); }
+  .docs-tools table:not([class]) tbody tr:not([hidden]) {
+    display: grid;
+    gap: .4rem;
+    padding: .8rem;
+    border-bottom: 1px solid var(--docs-line);
+  }
+  .docs-tools table:not([class]) tbody td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    font-size: .73rem;
+  }
+  .docs-tools table:not([class]) tbody td:first-child { color: var(--docs-muted); font-weight: 600; }
+}
+
 /* Documentation home */
 body:has(.docs-welcome) :is(.md-main__inner, .md-header__inner, .md-footer-meta__inner) {
   max-width: calc(var(--docs-width) + 2 * var(--docs-edge));

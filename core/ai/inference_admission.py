@@ -114,6 +114,7 @@ def _attribution(llm: LLMConfig, provider: str, headers: JsonObject) -> None:
 
 async def _external_path(
     access: RouterApplicationAccess, provider: str, target: JsonObject, company_id: str,
+    *, catalog: bool = False,
 ) -> tuple[NetworkPath, ProviderEgress]:
     endpoint = target.pop("endpoint")
     if not isinstance(endpoint, str):
@@ -123,11 +124,14 @@ async def _external_path(
     if network == "blocked":
         raise RouterAccessDenied
     approved = access.proxy.proxies if access.proxy.enabled else []
-    path, egress = await access.control.egress.plan(endpoint, network, approved)
+    catalog_provider = provider if catalog else None
+    path, egress = await access.control.egress.plan(endpoint, network, approved, catalog_provider=catalog_provider)
     # Never serialize a bare URL that an older, direct-only executor could use.
     target["destination"] = {"endpoint": endpoint, "egress": egress}
     if path.can_replace:
-        alternate, target["alternate"] = await access.control.egress.plan(endpoint, network, approved, previous=path)
+        alternate, target["alternate"] = await access.control.egress.plan(
+            endpoint, network, approved, previous=path, catalog_provider=catalog_provider,
+        )
         path.alternate_proxy = alternate.proxy
         if path.alternate_direct:
             target["direct_backup"] = True
@@ -184,7 +188,7 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
         target["catalog_profile"] = "bothub_pricing"
     elif provider in ROUTER_CATALOG_METHODS:
         target["catalog_profile"] = provider
-    path, _ = await _external_path(access, provider, target, intent.company)
+    path, _ = await _external_path(access, provider, target, intent.company, catalog=True)
     backup = await access.control.egress.catalog_connect_backup(endpoint, access.proxy.proxies, path)
     if backup is not None:
         target["connect_backup"] = backup

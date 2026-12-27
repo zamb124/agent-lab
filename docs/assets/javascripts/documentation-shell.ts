@@ -20,8 +20,9 @@ export {};
     return isRu
       ? {
           filter: "Найти инструкцию в разделе",
+          tools: "Найти инструмент или набор прав",
           matches: "Найдено",
-          empty: "По этому запросу инструкций нет. Попробуйте другое слово.",
+          empty: "Ничего не найдено. Попробуйте другое слово.",
           copy: "Копировать ссылку",
           copied: "Скопировано",
           failed: "Не удалось",
@@ -29,8 +30,9 @@ export {};
         }
       : {
           filter: "Find a guide in this section",
+          tools: "Find a tool or permission preset",
           matches: "Matches",
-          empty: "No guides found. Try another keyword.",
+          empty: "No matches. Try another keyword.",
           copy: "Copy link",
           copied: "Copied",
           failed: "Copy failed",
@@ -278,35 +280,43 @@ export {};
     find.onclick = () => trigger.click();
   };
 
-  const bindGuideFilter = () => {
+  const bindDirectoryFilter = () => {
     const article = document.querySelector(".md-content__inner");
     if (!article || article.querySelector(".docs-filter")) return;
-    const links = article.querySelectorAll<HTMLAnchorElement>(".docs-link-card");
-    const heading = article.querySelector("h2");
-    if (!heading || links.length < 10) return;
+    const catalog = article.querySelector('a[href$="mcp-tools.json"]')?.closest("p");
+    const heading = catalog ?? article.querySelector("h2");
+    const entries = article.querySelectorAll<HTMLElement>(catalog ? "table tbody tr" : ".docs-link-card");
+    if (!heading || entries.length < 10) return;
+    if (catalog) article.classList.add("docs-tools");
 
     const text = labels();
+    const placeholder = catalog ? text.tools : text.filter;
     const bar = document.createElement("div");
     bar.className = "docs-filter";
     const field = document.createElement("input");
     field.type = "search";
-    field.placeholder = text.filter;
-    field.setAttribute("aria-label", text.filter);
+    field.placeholder = placeholder;
+    field.setAttribute("aria-label", placeholder);
     const status = document.createElement("output");
     bar.append(field, status);
-    heading.before(bar);
+    if (catalog) heading.after(bar);
+    else heading.before(bar);
 
-    const groups = article.querySelectorAll<HTMLElement>(".docs-link-grid");
+    const groups = article.querySelectorAll<HTMLElement>(catalog ? "table" : ".docs-link-grid");
     const normalize = (value: string) => value.toLowerCase().replaceAll("ё", "е");
     const update = () => {
       const terms = normalize(field.value.trim()).split(/\s+/);
       let count = 0;
-      for (const link of links) {
-        const title = normalize(link.textContent);
-        link.hidden = !terms.every((term) => title.includes(term));
-        if (!link.hidden) count++;
+      for (const entry of entries) {
+        const title = normalize(entry.textContent);
+        entry.hidden = !terms.every((term) => title.includes(term));
+        if (!entry.hidden) count++;
       }
       for (const group of groups) {
+        if (catalog) {
+          group.hidden = !group.querySelector("tbody tr:not([hidden])");
+          continue;
+        }
         const section = group.previousElementSibling;
         if (!(section instanceof HTMLHeadingElement)) continue;
         group.hidden = !group.querySelector("a:not([hidden])");
@@ -337,7 +347,7 @@ export {};
         }
       };
     });
-    bindGuideFilter();
+    bindDirectoryFilter();
     bindHomeSearch();
     enhanceCopyPage();
     markExternalLinks();

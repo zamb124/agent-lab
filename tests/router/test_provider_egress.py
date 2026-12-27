@@ -146,6 +146,7 @@ def test_deployment_covers_every_builtin_and_protects_catalog_origins() -> None:
     proxy = require_json_object(config["proxy"], "proxy")
     policy = RouterEgressPolicy.model_validate(proxy["router"])
     assert not policy.allow_http_connect
+    assert not policy.http_connect_catalogs
     assert policy.providers.keys() == LLM_PROVIDER_DEFAULT_BASE_URLS.keys()
     assert policy.providers.keys() == LLM_PROVIDER_DEFAULT_MODELS_URLS.keys()
     russian = {"bothub", "caila", "cloud_ru", "aitunnel", "yandex"}
@@ -162,6 +163,22 @@ def test_deployment_covers_every_builtin_and_protects_catalog_origins() -> None:
             assert policy.egress_for("custom:approved", url) == "blocked"
     assert policy.egress_for("custom:approved", "https://huggingface.co/api/models") == "blocked"
     assert policy.egress_for("custom:undeclared", "https://new.test") == "blocked"
+
+
+def test_http_connect_exception_is_limited_to_selected_proxy_catalogs() -> None:
+    policy = RouterEgressPolicy(
+        providers={"groq": "proxy", "mistral": "proxy"}, http_connect_catalogs=["groq"],
+    )
+    proxy = ProxyConfig(enabled=True, proxies=["http://proxy.test:8080"], router=policy)
+    endpoint = LLM_PROVIDER_DEFAULT_MODELS_URLS["groq"]
+    assert available_route(proxy, "groq", endpoint, catalog=True) == "proxy"
+    assert available_route(proxy, "groq", endpoint) == "no_proxy"
+    assert available_route(proxy, "groq", "http://provider.test/models", catalog=True) == "no_proxy"
+    assert available_route(proxy, "mistral", LLM_PROVIDER_DEFAULT_MODELS_URLS["mistral"], catalog=True) == "no_proxy"
+    assert not policy.scoped({"groq": "blocked"}).permits_http_connect("groq")
+    for invalid in (["groq", "groq"], ["mistral"], ["unknown"]):
+        with pytest.raises(ValueError, match="HTTP CONNECT catalogs"):
+            _ = RouterEgressPolicy(providers={"groq": "proxy", "mistral": "direct"}, http_connect_catalogs=invalid)
 
 
 async def test_common_pool_auth_is_confined_to_https_tunnels(
@@ -195,7 +212,9 @@ async def test_common_pool_auth_is_confined_to_https_tunnels(
         service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="metadata",
     )
     llm = LLMConfig(openrouter=OpenRouterProviderConfig(api_key="provider-fixture", models_url=endpoint))
-    control.egress.policy.providers["openrouter"] = "proxy"
+    control.egress.policy = RouterEgressPolicy(providers={"openrouter": "proxy"}, http_connect_catalogs=["openrouter"])
+    assert not control.egress.candidates(endpoint, pool)
+    assert not control.egress.candidates("http://127.0.0.1:8000", pool, catalog_provider="openrouter")
     access = RouterApplicationAccess(authz_service, control, deployment, llm, ProxyConfig(enabled=True))
     async with serve_router_control(router_executable, emulator_server, access) as url, (
         await asyncio.start_server(proxy, "127.0.0.1", 0)

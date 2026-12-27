@@ -149,7 +149,7 @@ class LLMModelsService:
                     continue
                 try:
                     _, endpoint = provider_catalog_urls(provider, cfg)
-                    route = available_route(proxy, provider, endpoint)
+                    route = available_route(proxy, provider, endpoint, catalog=True)
                 except ValueError:
                     logger.warning("ai.catalog.invalid_endpoint", provider=provider)
                     continue

@@ -50,10 +50,12 @@ class RouterEgress:
         self.pool: ProxyPool = pool
         self.preference: EgressRoutePreference = preference
 
-    def candidates(self, endpoint: str, approved: Sequence[str]) -> dict[str, JsonObject]:
+    def candidates(
+        self, endpoint: str, approved: Sequence[str], *, catalog_provider: str | None = None,
+    ) -> dict[str, JsonObject]:
         routes = approved_proxies(
             approved, secure_destination=urlsplit(endpoint).scheme == "https",
-            allow_http_connect=self.policy.allow_http_connect,
+            allow_http_connect=self.policy.permits_http_connect(catalog_provider),
         )
         result: dict[str, JsonObject] = {}
         for route_id, route in routes.items():
@@ -70,17 +72,21 @@ class RouterEgress:
 
     async def plan(
         self, endpoint: str, mode: ProviderEgress, pool: Sequence[str], *, previous: NetworkPath | None = None,
+        catalog_provider: str | None = None,
     ) -> tuple[NetworkPath, JsonObject]:
         """Bind at most one replacement to the initially authorized transport order."""
         if mode == "blocked":
             raise NoRouterProxy("Destination is blocked")
+        if mode != "proxy":
+            catalog_provider = None
         direct_first = mode in ("direct", "direct_then_proxy")
         if previous is not None:
             if (mode == "direct" or (previous.proxy is None) != direct_first
                     or previous.alternate_direct != (mode == "proxy_then_direct")):
                 raise ValueError("Router network order changed")
-            return await self.select(endpoint, None if previous.alternate_direct else pool, previous=previous)
-        path, grant = await self.select(endpoint, None if direct_first else pool)
+            return await self.select(endpoint, None if previous.alternate_direct else pool, previous=previous,
+                                     catalog_provider=catalog_provider)
+        path, grant = await self.select(endpoint, None if direct_first else pool, catalog_provider=catalog_provider)
         if mode == "direct_then_proxy":
             path.can_replace = bool(self.candidates(endpoint, pool))
         elif mode == "proxy_then_direct":
@@ -89,6 +95,7 @@ class RouterEgress:
 
     async def select(
         self, endpoint: str, approved: Sequence[str] | None, *, previous: NetworkPath | None = None,
+        catalog_provider: str | None = None,
     ) -> tuple[NetworkPath, JsonObject]:
         if not trusted_router_url(endpoint):
             raise ValueError("Invalid Router origin")
@@ -101,7 +108,7 @@ class RouterEgress:
             path.failed_direct = previous.proxy is None
         if approved is None:
             return path, {"kind": "direct"}
-        candidates = self.candidates(endpoint, approved)
+        candidates = self.candidates(endpoint, approved, catalog_provider=catalog_provider)
         if path.failed_proxy:
             _ = candidates.pop(path.failed_proxy, None)
         if not candidates:

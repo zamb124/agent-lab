@@ -13,9 +13,11 @@ from core.models.identity_models import SYSTEM_COMPANY_ID, Company
 _MODES = TypeAdapter(dict[str, ProviderEgress])
 
 
-def has_permitted_proxy(proxy: ProxyConfig, policy: RouterEgressPolicy, *, secure_destination: bool) -> bool:
+def has_permitted_proxy(
+    proxy: ProxyConfig, policy: RouterEgressPolicy, *, secure_destination: bool, catalog_provider: str | None = None,
+) -> bool:
     return proxy.enabled and bool(approved_proxies(
-        proxy.proxies, secure_destination=secure_destination, allow_http_connect=policy.allow_http_connect,
+        proxy.proxies, secure_destination=secure_destination, allow_http_connect=policy.permits_http_connect(catalog_provider),
     ))
 
 
@@ -41,10 +43,13 @@ async def scoped_proxy(proxy: ProxyConfig, company_id: str = SYSTEM_COMPANY_ID) 
     return proxy.model_copy(update={"router": policy})
 
 
-def available_route(proxy: ProxyConfig, provider: str, endpoint: str) -> RouteAvailability:
+def available_route(proxy: ProxyConfig, provider: str, endpoint: str, *, catalog: bool = False) -> RouteAvailability:
     """Check the first permitted transport. Only Router can authorize a request."""
     mode = proxy.router.egress_for(provider, endpoint)
     if mode in ("proxy", "direct_then_proxy", "proxy_then_direct"):
-        if not has_permitted_proxy(proxy, proxy.router, secure_destination=endpoint.startswith("https:")):
+        if not has_permitted_proxy(
+            proxy, proxy.router, secure_destination=endpoint.startswith("https:"),
+            catalog_provider=provider if catalog else None,
+        ):
             return "direct" if mode == "direct_then_proxy" else "no_proxy"
     return mode
