@@ -98,6 +98,7 @@ async def test_removed_schedule_cannot_dispatch_from_redis_queue_label(monkeypat
     assert source.events == []
     assert source.messages == []
 
+
 async def test_replaced_binding_cannot_dispatch_or_rewind_clock(
     monkeypatch: pytest.MonkeyPatch, unique_id: str,
 ) -> None:
@@ -123,3 +124,17 @@ async def test_replaced_binding_cannot_dispatch_or_rewind_clock(
     current = await PlatformScheduledTask.by_schedule_task_id(row.company_id, unique_id)
     assert current is not None and current.schedule_id == "new"
     assert current.last_run_at == sent and current.next_run_at == updated.next_run_at
+
+
+async def test_cron_forecast_respects_taskiq_minimum_gap_after_late_start(unique_id: str) -> None:
+    row = PlatformScheduledTask(
+        company_id="system", schedule_task_id=unique_id, schedule_id="late-start",
+        task_name=TASK_SYNC_LLM_MODELS.name, target_service="idle", schedule_type=PlatformScheduleType.CRON,
+        cron="* * * * *", timezone="UTC",
+    )
+    row = await PlatformScheduledTask.upsert_by_schedule_task_id(row)
+    sent = utcnow().replace(hour=23, minute=59, second=54, microsecond=0)
+    await SchedulerService.record_scheduled_dispatch(row, sent)
+    updated = await PlatformScheduledTask.by_schedule_task_id(row.company_id, unique_id)
+    assert updated is not None and updated.last_run_at == sent
+    assert updated.next_run_at == sent + timedelta(minutes=1)

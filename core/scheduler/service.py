@@ -69,6 +69,9 @@ class SchedulerService:
         next_run = None
         if task.schedule_type != PlatformScheduleType.ONE_TIME:
             next_run = cls._calculate_next_run_at(task, base_time_utc=sent_at)
+            if task.schedule_type == PlatformScheduleType.CRON and next_run is not None:
+                # TaskIQ checks the minute boundary and a minimum one-minute gap since the last dispatch.
+                next_run = max(next_run, sent_at + timedelta(minutes=1))
         _ = await PlatformScheduledTask.record_dispatch(task, sent_at, next_run_at=next_run)
 
     @classmethod
