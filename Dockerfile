@@ -134,23 +134,14 @@ COPY zensical.ru.toml zensical.en.toml ./
 # conf.json — канонический домен/имя бренда для SEO-скриптов (seo_config.py)
 COPY conf.json ./
 COPY docs ./docs
-COPY core/__init__.py ./core/__init__.py
-COPY core/types.py ./core/types.py
-COPY --from=ui-builder /app/core/ai/router_quickstart.json ./core/ai/
-COPY core/utils/__init__.py ./core/utils/__init__.py
-COPY core/utils/slug.py ./core/utils/slug.py
-COPY core/utils/time.py ./core/utils/time.py
-COPY core/i18n/translations/ru/landing.json ./core/i18n/translations/ru/landing.json
-COPY core/i18n/translations/ru/frontend_products.json ./core/i18n/translations/ru/frontend_products.json
-COPY core/i18n/translations/en/landing.json ./core/i18n/translations/en/landing.json
-COPY core/i18n/translations/en/frontend_products.json ./core/i18n/translations/en/frontend_products.json
-COPY core/frontend/static/assets/service_logos ./core/frontend/static/assets/service_logos
 COPY scripts/__init__.py ./scripts/__init__.py
 COPY scripts/docs ./scripts/docs
 COPY scripts/seo ./scripts/seo
 COPY blog ./blog
 COPY apps/frontend/ui/assets/images/blog ./apps/frontend/ui/assets/images/blog
-RUN python -m scripts.docs.prepare && \
+# MCP: каталог и подписи формируются из тех же модулей core, что и в приложении.
+RUN --mount=type=bind,source=core,target=/app/core \
+    python -m scripts.docs.prepare && \
     zensical build --clean --config-file build-zensical.ru.toml && \
     zensical build --clean --config-file build-zensical.en.toml && \
     python -m scripts.seo.blog_build && \
