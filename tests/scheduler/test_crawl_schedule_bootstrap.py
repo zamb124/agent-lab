@@ -13,6 +13,7 @@ from apps.scheduler.crawl_schedule_bootstrap import (
     ensure_search_crawl_schedules,
 )
 from apps.search.tasks.task_names import CRAWL_ORCHESTRATOR_TICK
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.scheduler.models import (
     PlatformRedisScheduleSnapshot,
     PlatformScheduleCreateRequest,
@@ -21,8 +22,6 @@ from core.scheduler.models import (
     PlatformScheduleType,
     ScheduledTaskStatus,
 )
-
-SYSTEM_SCHEDULER_COMPANY_ID = "system"
 
 
 class _InMemorySchedulerService:
@@ -140,7 +139,7 @@ class _InMemorySchedulerService:
 def _orchestrator_task(*, cron: str) -> PlatformScheduledTask:
     return PlatformScheduledTask(
         schedule_task_id="crawl-tick-old",
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
+        company_id=SYSTEM_COMPANY_ID,
         schedule_id="redis-crawl-tick-old",
         target_service="search",
         task_name=CRAWL_ORCHESTRATOR_TICK.name,
@@ -151,7 +150,7 @@ def _orchestrator_task(*, cron: str) -> PlatformScheduledTask:
         payload={
             "crawl_profile_id": CRAWL_ORCHESTRATOR_DEFAULT_PROFILE_ID,
             "schedule_task_id": "crawl-tick-old",
-            "company_id": SYSTEM_SCHEDULER_COMPANY_ID,
+            "company_id": SYSTEM_COMPANY_ID,
         },
         status=ScheduledTaskStatus.PENDING,
         created_at=datetime.now(timezone.utc),

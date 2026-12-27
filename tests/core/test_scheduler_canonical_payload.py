@@ -4,7 +4,7 @@ from core.scheduler.service import SchedulerService
 
 
 def test_canonical_payload_sets_authoritative_schedule_task_id_and_company() -> None:
-    payload = SchedulerService._canonical_payload(
+    payload = SchedulerService.canonical_payload(
         {
             "schedule_task_id": "stale-id",
             "company_id": "wrong-company",

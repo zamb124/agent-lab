@@ -15,6 +15,7 @@ from apps.flows.src.models.scheduled_task import ContentType, ScheduledTaskInfo
 from apps.flows.src.models.scheduled_task_payload import FlowScheduledTaskPayload
 from apps.flows.src.services.schedule_service import ScheduleService
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.tasks.scheduled_tasks import schedule_run
 from apps.flows.src.tasks.task_names import TASK_EXECUTE_SCHEDULED
 from apps.frontend.di import FrontendDi
 from core.a2a import extract_text_from_task_json, task_to_json_dict
@@ -25,7 +26,7 @@ from core.context import get_context, reset_context, set_context
 from core.context.job_context import build_job_context
 from core.identity.flow_employee import flow_employee_user_id
 from core.models.identity_models import Company, User
-from core.scheduler.models import PlatformScheduledTask, ScheduledTaskStatus
+from core.scheduler.models import PlatformScheduledTask, PlatformScheduleType, ScheduledTaskStatus
 from core.tasks import enqueue
 from core.types import require_json_object
 from tests.fixtures.auth import seed_principal, service_client_asgi_auth_context
@@ -625,3 +626,29 @@ class TestScheduledTaskExecution:
         result = require_json_object(delivery.return_value, "scheduled delivery")
         assert result["tool"] == "calculator"
         assert "15" in str(result["result"])
+
+@pytest.mark.parametrize("final_status", [ScheduledTaskStatus.CANCELLED, ScheduledTaskStatus.PAUSED])
+@pytest.mark.parametrize("fails", [False, True])
+async def test_flow_completion_preserves_concurrent_stop(
+    unique_id: str, final_status: ScheduledTaskStatus, fails: bool,
+) -> None:
+    task = await PlatformScheduledTask.upsert_by_schedule_task_id(PlatformScheduledTask(
+        schedule_task_id=unique_id, company_id="system", schedule_id=f"binding-{unique_id}",
+        target_service="flows", task_name=TASK_EXECUTE_SCHEDULED.name,
+        schedule_type=PlatformScheduleType.ONE_TIME, run_at=datetime.datetime.now(datetime.UTC),
+    ))
+
+    async def finish() -> None:
+        async with schedule_run(task.company_id, task.schedule_task_id):
+            assert await PlatformScheduledTask.change_schedule_status(task, final_status)
+            if fails:
+                raise RuntimeError("execution stopped")
+
+    if fails:
+        with pytest.raises(RuntimeError, match="execution stopped"):
+            await finish()
+    else:
+        await finish()
+    saved = await PlatformScheduledTask.by_schedule_task_id(task.company_id, unique_id)
+    assert saved is not None and saved.status == final_status
+    assert saved.schedule_id is None and saved.next_run_at is None and saved.error_message is None

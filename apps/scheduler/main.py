@@ -40,6 +40,7 @@ from apps.rag.tasks.task_names import (
     RAG_REEMBED_STALE_DOCUMENTS_TICK,
 )
 from apps.scheduler.api.v1 import api_v1_router
+from apps.scheduler.bootstrap import ensure_cron_schedule, ensure_interval_schedule
 from apps.scheduler.config import SchedulerSettings, get_scheduler_settings
 from apps.scheduler.crawl_schedule_bootstrap import ensure_search_crawl_schedules
 from apps.scheduler.di import SchedulerDi
@@ -65,395 +66,20 @@ from core.di import recipe
 from core.identity.system_bootstrap import (
     ensure_system_company_exists,
 )
-from core.logging import get_logger
 from core.mail.task_names import MAIL_IDLE_SUPERVISOR, MAIL_SYNC_TICK
 from core.scheduler import SchedulerService
-from core.scheduler.models import (
-    PlatformRedisScheduleSnapshot,
-    PlatformScheduleCreateRequest,
-    PlatformScheduledTask,
-    PlatformScheduleFilter,
-    PlatformScheduleType,
-    ScheduledTaskStatus,
-)
-from core.tasks import get_task_spec
-from core.types import JsonObject
-from core.utils.time import utcnow
-
-logger = get_logger(__name__)
 
 NETWORKLE_RECONCILE_DAILY_SUMMARY_CRON = "0 * * * *"
 TOOL_TAG_GROUPS_DESCRIBE_CRON = "0 3 * * *"
-SYSTEM_SCHEDULER_COMPANY_ID = "system"
 LLM_MODELS_SYNC_PAYLOAD_MARKER = "llm_models_background_sync"
 PLATFORM_FREE_MODELS_SYNC_PAYLOAD_MARKER = "platform_free_models_background_sync"
-
-
-def _canonical_system_payload(schedule_task_id: str, payload: JsonObject) -> JsonObject:
-    canonical_payload = dict(payload)
-    canonical_payload["schedule_task_id"] = schedule_task_id
-    canonical_payload["company_id"] = SYSTEM_SCHEDULER_COMPANY_ID
-    return canonical_payload
-
-
-def _is_redis_interval_snapshot_current(
-    snapshot: PlatformRedisScheduleSnapshot,
-    *,
-    task_name: str,
-    interval_seconds: int,
-    expected_payload: JsonObject,
-) -> bool:
-    return (
-        snapshot.exists_in_redis
-        and snapshot.task_name == task_name
-        and snapshot.interval_seconds == interval_seconds
-        and snapshot.kwargs == expected_payload
-    )
-
-
-async def _reconcile_idle_interval_payload(
-    *,
-    scheduler_service: SchedulerService,
-    task: PlatformScheduledTask,
-    task_name: str,
-    interval_seconds: int,
-    payload: JsonObject,
-    log_label: str,
-) -> PlatformScheduledTask:
-    expected_payload = _canonical_system_payload(task.schedule_task_id, payload)
-    recreate_schedule = False
-    if task.status == ScheduledTaskStatus.PENDING:
-        snapshot = await scheduler_service.get_redis_snapshot(
-            company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-            schedule_task_id=task.schedule_task_id,
-        )
-        recreate_schedule = not _is_redis_interval_snapshot_current(
-            snapshot,
-            task_name=task_name,
-            interval_seconds=interval_seconds,
-            expected_payload=expected_payload,
-        )
-    if task.payload == expected_payload and not recreate_schedule:
-        return task
-
-    repaired = await scheduler_service.reconcile_payload(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        schedule_task_id=task.schedule_task_id,
-        payload=payload,
-        recreate_schedule=recreate_schedule,
-    )
-    logger.warning(
-        "scheduler.interval.schedule.reconciled.schedule_task_id.recreate_schedule",
-        log_label=log_label,
-        schedule_task_id=repaired.schedule_task_id,
-        recreate_schedule=recreate_schedule,
-    )
-    return repaired
-
-
-def _is_redis_cron_snapshot_current(
-    snapshot: PlatformRedisScheduleSnapshot,
-    *,
-    task_name: str,
-    cron: str,
-    expected_payload: JsonObject,
-) -> bool:
-    return (
-        snapshot.exists_in_redis
-        and snapshot.task_name == task_name
-        and snapshot.cron == cron
-        and snapshot.kwargs == expected_payload
-    )
-
-
-async def _reconcile_cron_payload(
-    *,
-    scheduler_service: SchedulerService,
-    task: PlatformScheduledTask,
-    task_name: str,
-    cron: str,
-    log_label: str,
-) -> PlatformScheduledTask:
-    expected_payload = _canonical_system_payload(task.schedule_task_id, {})
-    recreate_schedule = False
-    if task.status == ScheduledTaskStatus.PENDING:
-        snapshot = await scheduler_service.get_redis_snapshot(
-            company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-            schedule_task_id=task.schedule_task_id,
-        )
-        recreate_schedule = not _is_redis_cron_snapshot_current(
-            snapshot,
-            task_name=task_name,
-            cron=cron,
-            expected_payload=expected_payload,
-        )
-    if (
-        task.cron == cron
-        and task.payload == expected_payload
-        and not recreate_schedule
-    ):
-        return task
-
-    repaired = await scheduler_service.reconcile_cron(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        schedule_task_id=task.schedule_task_id,
-        cron=cron,
-        payload={},
-        recreate_schedule=recreate_schedule,
-    )
-    logger.warning(
-        "scheduler.cron.schedule.reconciled.schedule_task_id.recreate_schedule",
-        log_label=log_label,
-        schedule_task_id=repaired.schedule_task_id,
-        recreate_schedule=recreate_schedule,
-        cron=cron,
-    )
-    return repaired
-
-
-async def ensure_cron_schedule(
-    *,
-    target_service: str = "flows",
-    scheduler_service: SchedulerService,
-    config_enabled: bool,
-    task_name: str,
-    cron: str,
-    log_label: str,
-    run_now_on_start: bool = False,
-) -> None:
-    if not config_enabled:
-        logger.info("scheduler.disabled.config", log_label=log_label)
-        return
-    tasks = await scheduler_service.list(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        filters=PlatformScheduleFilter(
-            task_name=task_name,
-            limit=200,
-            offset=0,
-        ),
-    )
-    pending = [task for task in tasks if task.status == ScheduledTaskStatus.PENDING]
-    paused = [task for task in tasks if task.status == ScheduledTaskStatus.PAUSED]
-    created = not pending and not paused
-    if created:
-        request = PlatformScheduleCreateRequest(
-            target_service=target_service,
-            task_name=task_name,
-            queue_name=get_task_spec(task_name).queue,
-            schedule_type=PlatformScheduleType.CRON,
-            cron=cron,
-            timezone="UTC",
-            payload={},
-        )
-        task = await scheduler_service.create(
-            company_id=SYSTEM_SCHEDULER_COMPANY_ID, user_id=None, request=request
-        )
-        logger.info(
-            "scheduler.schedule.created.schedule_task_id.schedule_id",
-            log_label=log_label,
-            schedule_task_id=task.schedule_task_id,
-            schedule_id=task.schedule_id,
-        )
-    else:
-        if pending:
-            task = pending[0]
-            logger.info("scheduler.schedule.exists.count", log_label=log_label, count=len(pending))
-        else:
-            task = await scheduler_service.resume(
-                company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-                schedule_task_id=paused[0].schedule_task_id,
-            )
-            logger.info(
-                "scheduler.schedule.resumed.schedule_task_id.schedule_id",
-                log_label=log_label,
-                schedule_task_id=task.schedule_task_id,
-                schedule_id=task.schedule_id,
-            )
-        task = await _reconcile_cron_payload(
-            scheduler_service=scheduler_service,
-            task=task,
-            task_name=task_name,
-            cron=cron,
-            log_label=log_label,
-        )
-    if run_now_on_start:
-        _ = await scheduler_service.run_now(
-            company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-            schedule_task_id=task.schedule_task_id,
-        )
-        logger.info("scheduler.cron.schedule.kicked.immediately.schedule_task_id", log_label=log_label, schedule_task_id=task.schedule_task_id)
-
-
-async def _ensure_idle_interval_schedule(
-    *,
-    scheduler_service: SchedulerService,
-    config_enabled: bool,
-    task_name: str,
-    interval_seconds: int,
-    payload: JsonObject,
-    log_label: str,
-    run_now_on_start: bool = False,
-) -> None:
-    if not config_enabled:
-        logger.info("scheduler.disabled.config", log_label=log_label)
-        return
-    tasks = await scheduler_service.list(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        filters=PlatformScheduleFilter(
-            task_name=task_name,
-            limit=200,
-            offset=0,
-        ),
-    )
-    compatible_tasks = [
-        task
-        for task in tasks
-        if task.schedule_type == PlatformScheduleType.INTERVAL
-        and task.interval_seconds == interval_seconds
-    ]
-    incompatible_pending = [
-        task
-        for task in tasks
-        if task.status == ScheduledTaskStatus.PENDING and task not in compatible_tasks
-    ]
-    if incompatible_pending:
-        logger.warning(
-            "scheduler.incompatible.pending.schedules.leaving.them",
-            log_label=log_label,
-            value_1=[task.schedule_task_id for task in incompatible_pending],
-        )
-    pending_tasks = [task for task in compatible_tasks if task.status == ScheduledTaskStatus.PENDING]
-    if pending_tasks:
-        task = pending_tasks[0]
-        logger.info("scheduler.interval.schedule.exists.count", log_label=log_label, count=len(pending_tasks))
-    else:
-        paused_tasks = [task for task in compatible_tasks if task.status == ScheduledTaskStatus.PAUSED]
-        if paused_tasks:
-            task = await scheduler_service.resume(
-                company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-                schedule_task_id=paused_tasks[0].schedule_task_id,
-            )
-            logger.info(
-                "scheduler.interval.schedule.resumed.schedule_task_id.schedule_id",
-                log_label=log_label,
-                schedule_task_id=task.schedule_task_id,
-                schedule_id=task.schedule_id,
-            )
-        else:
-            request = PlatformScheduleCreateRequest(
-                target_service="flows",
-                task_name=task_name,
-                queue_name="idle",
-                schedule_type=PlatformScheduleType.INTERVAL,
-                interval_seconds=interval_seconds,
-                timezone="UTC",
-                payload=dict(payload),
-                run_at=utcnow(),
-            )
-            task = await scheduler_service.create(
-                company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-                user_id=None,
-                request=request,
-            )
-            logger.info(
-                "scheduler.interval.schedule.created.schedule_task_id.schedule_id",
-                log_label=log_label,
-                schedule_task_id=task.schedule_task_id,
-                schedule_id=task.schedule_id,
-            )
-    task = await _reconcile_idle_interval_payload(
-        scheduler_service=scheduler_service,
-        task=task,
-        task_name=task_name,
-        interval_seconds=interval_seconds,
-        payload=payload,
-        log_label=log_label,
-    )
-    if run_now_on_start:
-        _ = await scheduler_service.run_now(
-            company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-            schedule_task_id=task.schedule_task_id,
-        )
-        logger.info("scheduler.interval.schedule.kicked.immediately.schedule_task_id", log_label=log_label, schedule_task_id=task.schedule_task_id)
-
-
-async def _ensure_stock_interval_schedule(
-    *,
-    scheduler_service: SchedulerService,
-    config_enabled: bool,
-    task_name: str,
-    interval_seconds: int,
-    log_label: str,
-) -> None:
-    """Интервальный тик stock-очереди — как idle-вариант, но в свою очередь."""
-    if not config_enabled:
-        logger.info("scheduler.disabled.config", log_label=log_label)
-        return
-    tasks = await scheduler_service.list(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        filters=PlatformScheduleFilter(
-            task_name=task_name,
-            limit=200,
-            offset=0,
-        ),
-    )
-    compatible_tasks = [
-        task
-        for task in tasks
-        if task.schedule_type == PlatformScheduleType.INTERVAL
-        and task.interval_seconds == interval_seconds
-    ]
-    payload: JsonObject = {}
-    pending_tasks = [task for task in compatible_tasks if task.status == ScheduledTaskStatus.PENDING]
-    task: PlatformScheduledTask
-    if pending_tasks:
-        task = pending_tasks[0]
-        logger.info("scheduler.stock.schedule.exists.count", log_label=log_label, count=len(pending_tasks))
-    else:
-        paused_tasks = [task for task in compatible_tasks if task.status == ScheduledTaskStatus.PAUSED]
-        if paused_tasks:
-            task = await scheduler_service.resume(
-                company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-                schedule_task_id=paused_tasks[0].schedule_task_id,
-            )
-        else:
-            request = PlatformScheduleCreateRequest(
-                target_service="stock",
-                task_name=task_name,
-                queue_name=get_task_spec(task_name).queue,
-                schedule_type=PlatformScheduleType.INTERVAL,
-                interval_seconds=interval_seconds,
-                timezone="UTC",
-                payload={},
-                run_at=utcnow(),
-            )
-            task = await scheduler_service.create(
-                company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-                user_id=None,
-                request=request,
-            )
-            logger.info(
-                "scheduler.stock.schedule.created.schedule_task_id.schedule_id",
-                log_label=log_label,
-                schedule_task_id=task.schedule_task_id,
-                schedule_id=task.schedule_id,
-            )
-    _ = await _reconcile_idle_interval_payload(
-        scheduler_service=scheduler_service,
-        task=task,
-        task_name=task_name,
-        interval_seconds=interval_seconds,
-        payload=payload,
-        log_label=log_label,
-    )
 
 
 async def ensure_platform_schedules(
     scheduler_service: SchedulerService, settings: SchedulerSettings
 ) -> None:
     if not is_testing():
-        _ = await ensure_system_company_exists(
-        )
+        _ = await ensure_system_company_exists()
     config = settings.calendar_sync
     await ensure_cron_schedule(
         scheduler_service=scheduler_service,
@@ -524,7 +150,7 @@ async def ensure_platform_schedules(
         cron=payment_cfg.sync_cron,
         log_label="Payment sync",
     )
-    await _ensure_idle_interval_schedule(
+    await ensure_interval_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=TASK_SYNC_LLM_MODELS.name,
@@ -533,7 +159,7 @@ async def ensure_platform_schedules(
         log_label="LLM models sync",
         run_now_on_start=True,
     )
-    await _ensure_idle_interval_schedule(
+    await ensure_interval_schedule(
         scheduler_service=scheduler_service,
         config_enabled=(not is_testing()) and settings.llm.platform_free_pool.enabled,
         task_name=TASK_REFRESH_PLATFORM_FREE_MODELS.name,
@@ -564,42 +190,54 @@ async def ensure_platform_schedules(
         log_label="Platform schedules Redis GC",
     )
     # Тики склада: сверка леджера, GC захватов, min/max, плановый пересчёт.
-    await _ensure_stock_interval_schedule(
+    await ensure_interval_schedule(
+        target_service="stock",
+        payload={},
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=STOCK_RECONCILE_TICK.name,
         interval_seconds=3600,
         log_label="Stock reconcile",
     )
-    await _ensure_stock_interval_schedule(
+    await ensure_interval_schedule(
+        target_service="stock",
+        payload={},
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=STOCK_CLAIMS_GC_TICK.name,
         interval_seconds=900,
         log_label="Stock claims GC",
     )
-    await _ensure_stock_interval_schedule(
+    await ensure_interval_schedule(
+        target_service="stock",
+        payload={},
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=STOCK_REORDER_TICK.name,
         interval_seconds=3600,
         log_label="Stock reorder",
     )
-    await _ensure_stock_interval_schedule(
+    await ensure_interval_schedule(
+        target_service="stock",
+        payload={},
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=STOCK_CYCLE_COUNT_TICK.name,
         interval_seconds=21600,
         log_label="Stock cycle count",
     )
-    await _ensure_stock_interval_schedule(
+    await ensure_interval_schedule(
+        target_service="stock",
+        payload={},
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=STOCK_LANE_RELAY_TICK.name,
         interval_seconds=60,
         log_label="Stock lane relay",
     )
-    await _ensure_stock_interval_schedule(
+    await ensure_interval_schedule(
+        target_service="stock",
+        payload={},
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=STOCK_LANE_GC_TICK.name,
@@ -607,7 +245,7 @@ async def ensure_platform_schedules(
         log_label="Stock lane commit GC",
     )
     if not is_testing():
-        await _ensure_idle_interval_schedule(
+        await ensure_interval_schedule(
             scheduler_service=scheduler_service,
             config_enabled=True,
             task_name=TASK_REDIS_INVENTORY_TICK.name,
@@ -616,7 +254,7 @@ async def ensure_platform_schedules(
             log_label="Redis inventory metrics",
             run_now_on_start=True,
         )
-        await _ensure_idle_interval_schedule(
+        await ensure_interval_schedule(
             scheduler_service=scheduler_service,
             config_enabled=True,
             task_name=TASK_REALTIME_PRESENCE_TICK.name,
@@ -625,7 +263,7 @@ async def ensure_platform_schedules(
             log_label="WebSocket presence metrics",
             run_now_on_start=True,
         )
-    await _ensure_idle_interval_schedule(
+    await ensure_interval_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=TASK_A2A_PENDING_SWEEP_TICK.name,
@@ -633,7 +271,7 @@ async def ensure_platform_schedules(
         payload={},
         log_label="A2A pending calls sweep",
     )
-    await _ensure_idle_interval_schedule(
+    await ensure_interval_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=TASK_CLIENT_TOOLS_DEADLINE_TICK.name,

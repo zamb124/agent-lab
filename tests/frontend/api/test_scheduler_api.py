@@ -24,7 +24,6 @@ from apps.rag.tasks.task_names import (
 from apps.scheduler.config import SchedulerSettings
 from apps.scheduler.main import (
     NETWORKLE_RECONCILE_DAILY_SUMMARY_CRON,
-    SYSTEM_SCHEDULER_COMPANY_ID,
     ensure_platform_schedules,
 )
 from core.config.models import (
@@ -38,6 +37,7 @@ from core.config.models import (
     PaymentProvidersConfig,
     RAGConfig,
 )
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.scheduler.models import (
     PlatformRedisScheduleSnapshot,
     PlatformScheduleCreateRequest,
@@ -73,7 +73,7 @@ class _RecordingScheduler(SchedulerService):
     async def create(
         self, company_id: str, user_id: str | None, request: PlatformScheduleCreateRequest,
     ) -> PlatformScheduledTask:
-        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID and user_id is None
+        assert company_id == SYSTEM_COMPANY_ID and user_id is None
         self.created_requests.append(request)
         n = len(self.created_requests)
         return PlatformScheduledTask(
@@ -84,7 +84,7 @@ class _RecordingScheduler(SchedulerService):
 
     @override
     async def list(self, company_id: str, filters: PlatformScheduleFilter) -> list[PlatformScheduledTask]:
-        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
+        assert company_id == SYSTEM_COMPANY_ID
         if not self.paused_calendar or filters.task_name != TASK_CALENDAR_SYNC_TICK.name:
             return []
         return [self._calendar(ScheduledTaskStatus.PAUSED)]
@@ -92,22 +92,22 @@ class _RecordingScheduler(SchedulerService):
     @staticmethod
     def _calendar(status: ScheduledTaskStatus) -> PlatformScheduledTask:
         return PlatformScheduledTask(
-            schedule_task_id="paused-1", company_id=SYSTEM_SCHEDULER_COMPANY_ID, target_service="flows",
+            schedule_task_id="paused-1", company_id=SYSTEM_COMPANY_ID, target_service="flows",
             schedule_id="schedule-2" if status == ScheduledTaskStatus.PENDING else None,
             task_name=TASK_CALENDAR_SYNC_TICK.name, status=status,
             schedule_type=PlatformScheduleType.CRON, cron="*/15 * * * *",
-            payload={"schedule_task_id": "paused-1", "company_id": SYSTEM_SCHEDULER_COMPANY_ID},
+            payload={"schedule_task_id": "paused-1", "company_id": SYSTEM_COMPANY_ID},
         )
 
     @override
     async def resume(self, company_id: str, schedule_task_id: str) -> PlatformScheduledTask:
-        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
+        assert company_id == SYSTEM_COMPANY_ID
         self.resumed_schedule_task_id = schedule_task_id
         return self._calendar(ScheduledTaskStatus.PENDING)
 
     @override
     async def get_redis_snapshot(self, company_id: str, schedule_task_id: str) -> PlatformRedisScheduleSnapshot:
-        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
+        assert company_id == SYSTEM_COMPANY_ID
         return PlatformRedisScheduleSnapshot(
             schedule_task_id=schedule_task_id, company_id=company_id, schedule_id="schedule-2",
             exists_in_redis=True, status=ScheduledTaskStatus.PENDING, task_name=TASK_CALENDAR_SYNC_TICK.name,

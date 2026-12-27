@@ -5,7 +5,7 @@ from enum import Enum
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
-from oxyde import Index
+from oxyde import Index, Q
 from pydantic import Field, model_validator
 
 from core.models import FlexibleBaseModel
@@ -126,11 +126,6 @@ class PlatformScheduledTask(PlatformModel):
             raise ValueError("schedule_task_id and company_id are required")
         self.updated_at = utcnow()
 
-    def next_run_for_interval(self) -> datetime:
-        if self.interval_seconds is None:
-            raise ValueError("interval_seconds is required for interval schedules")
-        return utcnow() + timedelta(seconds=self.interval_seconds)
-
     @classmethod
     async def upsert_by_schedule_task_id(cls, task: Self) -> Self:
         existing = await cls.by_schedule_task_id(task.company_id, task.schedule_task_id)
@@ -180,33 +175,64 @@ class PlatformScheduledTask(PlatformModel):
         return frozenset(schedule_ids)
 
     @classmethod
-    async def update_status_schedule_runs_and_error(
-        cls,
-        company_id: str,
-        schedule_task_id: str,
-        status: ScheduledTaskStatus | str,
-        *,
-        schedule_id: str | None = None,
-        last_run_at: datetime | None = None,
-        next_run_at: datetime | None = None,
+    def _current_schedule(cls, task: Self):
+        return cls.objects.filter(
+            company_id=_required_schedule_field(task.company_id, "company_id"),
+            schedule_task_id=_required_schedule_field(task.schedule_task_id, "schedule_task_id"),
+            schedule_id=task.schedule_id,
+            status=task.status,
+        )
+
+    @classmethod
+    async def record_dispatch(
+        cls, task: Self, sent_at: datetime, *, next_run_at: datetime | None = None,
+    ) -> bool:
+        """A manual kick records delivery without shifting the periodic clock."""
+        query = cls._current_schedule(task).filter(
+            Q(last_run_at__isnull=True) | Q(last_run_at__lt=sent_at)
+        )
+        if next_run_at is None and task.schedule_type != PlatformScheduleType.ONE_TIME:
+            return await query.update(last_run_at=sent_at, updated_at=utcnow()) == 1
+        return await query.update(last_run_at=sent_at, next_run_at=next_run_at, updated_at=utcnow()) == 1
+
+    @classmethod
+    async def refresh_overdue_cron(cls, task: Self, now: datetime, next_run_at: datetime) -> bool:
+        return await cls._current_schedule(task).filter(
+            Q(next_run_at__isnull=True) | Q(next_run_at__lte=now),
+            schedule_type=PlatformScheduleType.CRON,
+        ).update(next_run_at=next_run_at, updated_at=utcnow()) == 1
+
+    @classmethod
+    async def replace_schedule(cls, current: Self, replacement: Self) -> bool:
+        """Publish the new binding without overwriting dispatches or concurrent control operations."""
+        return await cls._current_schedule(current).update(
+            schedule_id=replacement.schedule_id, queue_name=replacement.queue_name, cron=replacement.cron,
+            payload=replacement.payload, next_run_at=replacement.next_run_at, error_message=None, updated_at=utcnow(),
+        ) == 1
+
+    @classmethod
+    async def change_schedule_status(
+        cls, task: Self, status: ScheduledTaskStatus, *,
+        schedule_id: str | None = None, next_run_at: datetime | None = None,
         error_message: str | None = None,
     ) -> bool:
-        """Пишет status и updated_at. schedule_id, last_run_at, next_run_at и error_message пишутся только если не None. Нет строки — False."""
-        task = await cls.by_schedule_task_id(company_id, schedule_task_id)
-        if task is None:
-            return False
-        task.status = _schedule_status(status)
-        if schedule_id is not None:
-            task.schedule_id = schedule_id
-        if last_run_at is not None:
-            task.last_run_at = last_run_at
-        if next_run_at is not None:
-            task.next_run_at = next_run_at
-        if error_message is not None:
-            task.error_message = error_message
-        task.updated_at = utcnow()
-        _ = await task.save()
-        return True
+        """Switch only the selected binding. Inactive schedules have no future delivery."""
+        return await cls._current_schedule(task).update(
+            status=status, schedule_id=schedule_id, next_run_at=next_run_at,
+            error_message=error_message, updated_at=utcnow(),
+        ) == 1
+
+    @classmethod
+    async def complete_one_time(cls, company_id: str, schedule_task_id: str) -> bool:
+        return await cls.objects.filter(
+            company_id=_required_schedule_field(company_id, "company_id"),
+            schedule_task_id=_required_schedule_field(schedule_task_id, "schedule_task_id"),
+            status=ScheduledTaskStatus.PENDING,
+            schedule_type=PlatformScheduleType.ONE_TIME,
+        ).update(
+            status=ScheduledTaskStatus.EXECUTED, schedule_id=None, next_run_at=None,
+            last_run_at=utcnow(), updated_at=utcnow(), error_message=None,
+        ) == 1
 
     @classmethod
     def _filtered_schedule_tasks(cls, company_id: str, filters: PlatformScheduleFilter):
@@ -226,12 +252,6 @@ def _required_schedule_field(value: str, field_name: str) -> str:
     if value == "":
         raise ValueError(f"{field_name} cannot be empty.")
     return value
-
-
-def _schedule_status(status: ScheduledTaskStatus | str) -> ScheduledTaskStatus:
-    if isinstance(status, ScheduledTaskStatus):
-        return status
-    return ScheduledTaskStatus(status)
 
 
 class PlatformRedisScheduleSnapshot(FlexibleBaseModel):

@@ -28,12 +28,10 @@ from core.push.presentation import PushPresentation
 from core.scheduler import get_schedule_source
 from core.scheduler.models import (
     PlatformScheduledTask,
-    PlatformScheduleType,
     ScheduledTaskStatus,
 )
 from core.tasks import platform_task
 from core.types import JsonObject, require_json_value
-from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
@@ -170,23 +168,8 @@ async def execute_scheduled_task(
 async def schedule_run(company_id: str, schedule_task_id: str) -> AsyncGenerator[None, None]:
     try:
         yield
-        scheduler_task = await PlatformScheduledTask.by_schedule_task_id(
-            company_id=company_id,
-            schedule_task_id=schedule_task_id,
-        )
-        logger.info(
-            "flows.scheduled.task.executed.schedule_task_id", schedule_task_id=schedule_task_id
-        )
-        scheduler_status = ScheduledTaskStatus.PENDING
-        if scheduler_task and scheduler_task.schedule_type == PlatformScheduleType.ONE_TIME:
-            scheduler_status = ScheduledTaskStatus.EXECUTED
-        _ = await PlatformScheduledTask.update_status_schedule_runs_and_error(
-            company_id=company_id,
-            schedule_task_id=schedule_task_id,
-            status=scheduler_status,
-            last_run_at=utcnow(),
-            error_message=None,
-        )
+        _ = await PlatformScheduledTask.complete_one_time(company_id, schedule_task_id)
+        logger.info("flows.scheduled.task.executed.schedule_task_id", schedule_task_id=schedule_task_id)
     except Exception as exc:
         await _fail_schedule(company_id, schedule_task_id, exc)
         raise
@@ -202,16 +185,16 @@ async def _fail_schedule(company_id: str, schedule_task_id: str, e: Exception) -
         schedule_task_id=schedule_task_id,
         error=e,
     )
-    _ = await PlatformScheduledTask.update_status_schedule_runs_and_error(
-        company_id=company_id,
-        schedule_task_id=schedule_task_id,
-        status=ScheduledTaskStatus.FAILED,
-        error_message=str(e),
-    )
-    if scheduler_task and scheduler_task.schedule_id:
+    if scheduler_task is None or scheduler_task.status != ScheduledTaskStatus.PENDING:
+        return
+    if not await PlatformScheduledTask.change_schedule_status(
+        scheduler_task, ScheduledTaskStatus.FAILED, error_message=str(e),
+    ):
+        return
+    if scheduler_task.schedule_id:
         try:
             settings = get_settings()
-            source = get_schedule_source(settings.database.redis_url)
+            source = get_schedule_source(settings.tasks.broker_url)
             await source.startup()
             _ = await source.delete_schedule(scheduler_task.schedule_id)
             logger.info("flows.schedule.failed_deleted", schedule_id=scheduler_task.schedule_id)

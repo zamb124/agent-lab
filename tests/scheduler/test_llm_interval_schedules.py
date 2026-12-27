@@ -7,12 +7,12 @@ from typing import Any
 
 import pytest
 
+from apps.scheduler.bootstrap import ensure_interval_schedule
 from apps.scheduler.main import (
     PLATFORM_FREE_MODELS_SYNC_PAYLOAD_MARKER,
-    SYSTEM_SCHEDULER_COMPANY_ID,
-    _ensure_idle_interval_schedule,
 )
 from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.scheduler.models import (
     PlatformRedisScheduleSnapshot,
     PlatformScheduleCreateRequest,
@@ -152,7 +152,7 @@ class _InMemorySchedulerService:
         company_id: str,
         schedule_task_id: str,
     ) -> None:
-        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
+        assert company_id == SYSTEM_COMPANY_ID
         self.run_now_ids.append(schedule_task_id)
 
 
@@ -166,7 +166,7 @@ def _task(
 ) -> PlatformScheduledTask:
     return PlatformScheduledTask(
         schedule_task_id=schedule_task_id,
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
+        company_id=SYSTEM_COMPANY_ID,
         schedule_id=f"redis-{schedule_task_id}",
         target_service="flows",
         task_name=task_name,
@@ -181,9 +181,9 @@ def _task(
 
 
 @pytest.mark.asyncio
-async def test_ensure_idle_interval_schedule_creates_idle_schedule_and_kicks_it() -> None:
+async def test_ensure_interval_schedule_creates_idle_schedule_and_kicks_it() -> None:
     service = _InMemorySchedulerService()
-    await _ensure_idle_interval_schedule(
+    await ensure_interval_schedule(
         scheduler_service=service,
         config_enabled=True,
         task_name=TASK_REFRESH_PLATFORM_FREE_MODELS.name,
@@ -205,7 +205,7 @@ async def test_ensure_idle_interval_schedule_creates_idle_schedule_and_kicks_it(
 
 
 @pytest.mark.asyncio
-async def test_ensure_idle_interval_schedule_resumes_compatible_paused_schedule() -> None:
+async def test_ensure_interval_schedule_resumes_compatible_paused_schedule() -> None:
     service = _InMemorySchedulerService(
         [
             _task(
@@ -215,7 +215,7 @@ async def test_ensure_idle_interval_schedule_resumes_compatible_paused_schedule(
             )
         ]
     )
-    await _ensure_idle_interval_schedule(
+    await ensure_interval_schedule(
         scheduler_service=service,
         config_enabled=True,
         task_name=TASK_REFRESH_PLATFORM_FREE_MODELS.name,
@@ -232,7 +232,7 @@ async def test_ensure_idle_interval_schedule_resumes_compatible_paused_schedule(
 
 
 @pytest.mark.asyncio
-async def test_ensure_idle_interval_schedule_leaves_incompatible_pending_and_creates_current_one() -> None:
+async def test_ensure_interval_schedule_leaves_incompatible_pending_and_creates_current_one() -> None:
     service = _InMemorySchedulerService(
         [
             _task(
@@ -242,7 +242,7 @@ async def test_ensure_idle_interval_schedule_leaves_incompatible_pending_and_cre
             )
         ]
     )
-    await _ensure_idle_interval_schedule(
+    await ensure_interval_schedule(
         scheduler_service=service,
         config_enabled=True,
         task_name=TASK_REFRESH_PLATFORM_FREE_MODELS.name,
@@ -259,7 +259,7 @@ async def test_ensure_idle_interval_schedule_leaves_incompatible_pending_and_cre
 
 
 @pytest.mark.asyncio
-async def test_ensure_idle_interval_schedule_reconciles_payload_without_task_fallback() -> None:
+async def test_ensure_interval_schedule_reconciles_payload_without_task_fallback() -> None:
     service = _InMemorySchedulerService(
         [
             _task(
@@ -268,12 +268,12 @@ async def test_ensure_idle_interval_schedule_reconciles_payload_without_task_fal
                 interval_seconds=3300,
                 payload={
                     "system_task": PLATFORM_FREE_MODELS_SYNC_PAYLOAD_MARKER,
-                    "company_id": SYSTEM_SCHEDULER_COMPANY_ID,
+                    "company_id": SYSTEM_COMPANY_ID,
                 },
             )
         ]
     )
-    await _ensure_idle_interval_schedule(
+    await ensure_interval_schedule(
         scheduler_service=service,
         config_enabled=True,
         task_name=TASK_REFRESH_PLATFORM_FREE_MODELS.name,
@@ -289,5 +289,5 @@ async def test_ensure_idle_interval_schedule_reconciles_payload_without_task_fal
     assert service.tasks[0].payload == {
         "system_task": PLATFORM_FREE_MODELS_SYNC_PAYLOAD_MARKER,
         "schedule_task_id": "old-interval",
-        "company_id": SYSTEM_SCHEDULER_COMPANY_ID,
+        "company_id": SYSTEM_COMPANY_ID,
     }

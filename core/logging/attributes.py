@@ -254,10 +254,6 @@ EVENT_CRAWL_RECLAIM_COMPLETED = "crawl.reclaim.completed"
 EVENT_CRAWL_DOMAIN_SCHEDULED = "crawl.domain.scheduled"
 EVENT_BROWSER_CRAWL_FETCH_COMPLETED = "browser.crawl_fetch.completed"
 EVENT_BROWSER_CRAWL_FETCH_FAILED = "browser.crawl_fetch.failed"
-EVENT_CRAWL_SCHEDULE_EXISTS = "crawl.schedule.exists"
-EVENT_CRAWL_SCHEDULE_CREATED = "crawl.schedule.created"
-EVENT_CRAWL_SCHEDULE_RESUMED = "crawl.schedule.resumed"
-EVENT_CRAWL_SCHEDULE_RECONCILED = "crawl.schedule.reconciled"
 
 # SERP quality (flat snake_case keys for Loki LogQL)
 LOG_SERP_CACHE_KEY = "serp_cache_key"
@@ -300,4 +296,3 @@ LOG_REDIS_INVENTORY_DURATION_MS = "redis_inventory_duration_ms"
 
 LOG_SCHEDULE_TASK_ID = "schedule_task_id"
 LOG_SCHEDULE_ID = "schedule_id"
-LOG_CRAWL_SCHEDULE_RECREATE = "recreate_schedule"

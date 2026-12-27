@@ -278,7 +278,9 @@ async def test_run_now_adds_required_logging_labels(monkeypatch: pytest.MonkeyPa
         },
     )
 
-    _ = await service.run_now(company_id="system", schedule_task_id="task-run-now")
+    sent = await service.run_now(company_id="system", schedule_task_id="task-run-now")
+    assert sent.last_run_at is not None
+    assert sent.next_run_at == task.next_run_at
 
     assert captured_labels["queue_name"] == "idle"
     assert captured_labels["request_id"] == "req-1"

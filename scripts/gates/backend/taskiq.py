@@ -66,6 +66,7 @@ SCHEDULE_LITERAL_SCAN_PATHS: frozenset[str] = frozenset(
     {
         "apps/scheduler/main.py",
         "apps/scheduler/crawl_schedule_bootstrap.py",
+        "apps/scheduler/bootstrap.py",
         "apps/flows/src/services/schedule_service.py",
         "core/ai/llm_models_service.py",
         "apps/networkle/services/integration_auto_sync_service.py",

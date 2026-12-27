@@ -44,8 +44,8 @@ class SchedulerService:
     def _status_value(status: ScheduledTaskStatus | str) -> str:
         return status.value if isinstance(status, ScheduledTaskStatus) else str(status)
 
+    @staticmethod
     def _calculate_next_run_at(
-        self,
         task: PlatformScheduledTask,
         *,
         base_time_utc: datetime | None = None,
@@ -63,6 +63,23 @@ class SchedulerService:
             now_in_task_tz = now_utc.astimezone(time_zone(task.timezone))
             return parse_instant(croniter(task.cron, now_in_task_tz).get_next(datetime))
         raise ValueError(f"unsupported schedule_type: {task.schedule_type}")
+
+    @classmethod
+    async def record_scheduled_dispatch(cls, task: PlatformScheduledTask, sent_at: datetime) -> None:
+        next_run = None
+        if task.schedule_type != PlatformScheduleType.ONE_TIME:
+            next_run = cls._calculate_next_run_at(task, base_time_utc=sent_at)
+        _ = await PlatformScheduledTask.record_dispatch(task, sent_at, next_run_at=next_run)
+
+    @classmethod
+    async def reconcile_cron_clock(cls, task: PlatformScheduledTask) -> PlatformScheduledTask:
+        """Repair an expired forecast only after matching the active Redis binding."""
+        now = utcnow()
+        if task.status == ScheduledTaskStatus.PENDING and (task.next_run_at is None or task.next_run_at <= now):
+            next_run = cls._calculate_next_run_at(task, base_time_utc=now)
+            if next_run is not None and await PlatformScheduledTask.refresh_overdue_cron(task, now, next_run):
+                task.next_run_at = next_run
+        return task
 
     def _enrich_next_run_at(self, task: PlatformScheduledTask) -> PlatformScheduledTask:
         if task.status != ScheduledTaskStatus.PENDING:
@@ -89,7 +106,7 @@ class SchedulerService:
         return {"queue_name": task.queue_name}
 
     @staticmethod
-    def _canonical_payload(
+    def canonical_payload(
         payload: JsonObject,
         *,
         company_id: str,
@@ -103,11 +120,8 @@ class SchedulerService:
     async def _create_schedule(self, task: PlatformScheduledTask) -> str:
         source = get_schedule_source(self._redis_url)
         await source.startup()
-        queue_name = task.queue_name
-        if not queue_name:
-            raise ValueError(f"queue_name is required for scheduled task: {task.task_name}")
-        labels = {"queue_name": queue_name}
-        broker = self._broker_for_queue(queue_name)
+        labels = self._build_task_labels(task)
+        broker = self._broker_for_queue(labels["queue_name"])
         kicker: AsyncKicker[..., str] = AsyncKicker(
             task_name=task.task_name,
             broker=broker,
@@ -163,7 +177,7 @@ class SchedulerService:
             interval_seconds=request.interval_seconds,
             run_at=request.run_at,
             timezone=request.timezone,
-            payload=self._canonical_payload(
+            payload=self.canonical_payload(
                 request.payload,
                 company_id=company_id,
                 schedule_task_id=schedule_task_id,
@@ -186,33 +200,9 @@ class SchedulerService:
         *,
         recreate_schedule: bool = False,
     ) -> PlatformScheduledTask:
-        task = await self.get(company_id=company_id, schedule_task_id=schedule_task_id)
-        if task.status not in (ScheduledTaskStatus.PENDING, ScheduledTaskStatus.PAUSED):
-            raise ValueError(
-                f"cannot reconcile task payload with status={self._status_value(task.status)}"
-            )
-
-        canonical_payload = self._canonical_payload(
-            payload,
-            company_id=company_id,
-            schedule_task_id=schedule_task_id,
+        return await self._reconcile(
+            company_id, schedule_task_id, payload, cron=None, recreate_schedule=recreate_schedule,
         )
-        if task.payload == canonical_payload and not recreate_schedule:
-            return task
-
-        if task.schedule_id:
-            source = get_schedule_source(self._redis_url)
-            await source.startup()
-            _ = await source.delete_schedule(task.schedule_id)
-            task.schedule_id = None
-
-        task.payload = canonical_payload
-        task.updated_at = utcnow()
-        task.error_message = None
-        if task.status == ScheduledTaskStatus.PENDING:
-            task.schedule_id = await self._create_schedule(task)
-            task.next_run_at = self._calculate_next_run_at(task)
-        return await PlatformScheduledTask.upsert_by_schedule_task_id(task)
 
     async def reconcile_cron(
         self,
@@ -223,36 +213,49 @@ class SchedulerService:
         payload: JsonObject,
         recreate_schedule: bool = False,
     ) -> PlatformScheduledTask:
+        return await self._reconcile(
+            company_id, schedule_task_id, payload, cron=cron, recreate_schedule=recreate_schedule,
+        )
+
+    async def _reconcile(
+        self, company_id: str, schedule_task_id: str, payload: JsonObject, *,
+        cron: str | None, recreate_schedule: bool,
+    ) -> PlatformScheduledTask:
         task = await self.get(company_id=company_id, schedule_task_id=schedule_task_id)
         if task.status not in (ScheduledTaskStatus.PENDING, ScheduledTaskStatus.PAUSED):
             raise ValueError(
-                f"cannot reconcile task cron with status={self._status_value(task.status)}"
+                f"cannot reconcile task with status={self._status_value(task.status)}"
             )
 
-        canonical_payload = self._canonical_payload(
+        canonical_payload = self.canonical_payload(
             payload,
             company_id=company_id,
             schedule_task_id=schedule_task_id,
         )
-        if task.cron == cron and task.payload == canonical_payload and not recreate_schedule:
+        if (cron is None or task.cron == cron) and task.payload == canonical_payload and not recreate_schedule:
             return task
 
-        if task.schedule_id:
+        replacement = task.model_copy()
+        if cron is not None:
+            replacement.cron = cron
+        replacement.payload = canonical_payload
+        replacement.queue_name = get_task_spec(task.task_name).queue
+        replacement.schedule_id = None
+        replacement.next_run_at = None
+        if task.status == ScheduledTaskStatus.PENDING:
+            replacement.next_run_at = self._calculate_next_run_at(replacement)
+            replacement.schedule_id = await self._create_schedule(replacement)
+        if not await PlatformScheduledTask.replace_schedule(task, replacement):
+            await self._delete_schedule(replacement.schedule_id)
+            raise ValueError("schedule changed during reconciliation")
+        await self._delete_schedule(task.schedule_id)
+        return await self.get(company_id, schedule_task_id)
+
+    async def _delete_schedule(self, schedule_id: str | None) -> None:
+        if schedule_id:
             source = get_schedule_source(self._redis_url)
             await source.startup()
-            _ = await source.delete_schedule(task.schedule_id)
-            task.schedule_id = None
-
-        task.cron = cron
-        task.payload = canonical_payload
-        if not task.queue_name:
-            task.queue_name = get_task_spec(task.task_name).queue
-        task.updated_at = utcnow()
-        task.error_message = None
-        if task.status == ScheduledTaskStatus.PENDING:
-            task.schedule_id = await self._create_schedule(task)
-            task.next_run_at = self._calculate_next_run_at(task)
-        return await PlatformScheduledTask.upsert_by_schedule_task_id(task)
+            _ = await source.delete_schedule(schedule_id)
 
     async def get(self, company_id: str, schedule_task_id: str) -> PlatformScheduledTask:
         task = await PlatformScheduledTask.by_schedule_task_id(
@@ -322,16 +325,15 @@ class SchedulerService:
             raise ValueError(f"task status must be pending, got {self._status_value(task.status)}")
         if not task.schedule_id:
             raise ValueError(f"schedule_id is required for task {schedule_task_id}")
-        source = get_schedule_source(self._redis_url)
-        await source.startup()
-        _ = await source.delete_schedule(task.schedule_id)
-        _ = await PlatformScheduledTask.update_status_schedule_runs_and_error(
-            company_id=company_id,
-            schedule_task_id=schedule_task_id,
-            status=ScheduledTaskStatus.PAUSED,
-            schedule_id=None,
-        )
-        return await self.get(company_id, schedule_task_id)
+        return await self._deactivate(task, ScheduledTaskStatus.PAUSED)
+
+    async def _deactivate(
+        self, task: PlatformScheduledTask, status: ScheduledTaskStatus,
+    ) -> PlatformScheduledTask:
+        if not await PlatformScheduledTask.change_schedule_status(task, status):
+            raise ValueError("schedule changed during update")
+        await self._delete_schedule(task.schedule_id)
+        return await self.get(task.company_id, task.schedule_task_id)
 
     async def resume(self, company_id: str, schedule_task_id: str) -> PlatformScheduledTask:
         task = await self.get(company_id, schedule_task_id)
@@ -339,41 +341,25 @@ class SchedulerService:
             raise ValueError(f"task status must be paused, got {self._status_value(task.status)}")
         schedule_id = await self._create_schedule(task)
         next_run_at = self._calculate_next_run_at(task)
-        _ = await PlatformScheduledTask.update_status_schedule_runs_and_error(
-            company_id=company_id,
-            schedule_task_id=schedule_task_id,
-            status=ScheduledTaskStatus.PENDING,
-            schedule_id=schedule_id,
-            next_run_at=next_run_at,
-            error_message=None,
-        )
+        if not await PlatformScheduledTask.change_schedule_status(
+            task, ScheduledTaskStatus.PENDING, schedule_id=schedule_id, next_run_at=next_run_at,
+        ):
+            await self._delete_schedule(schedule_id)
+            raise ValueError("schedule changed during resume")
         return await self.get(company_id, schedule_task_id)
 
     async def cancel(self, company_id: str, schedule_task_id: str) -> PlatformScheduledTask:
         task = await self.get(company_id, schedule_task_id)
         if task.status not in (ScheduledTaskStatus.PENDING, ScheduledTaskStatus.PAUSED):
             raise ValueError(f"cannot cancel task with status={self._status_value(task.status)}")
-        if task.schedule_id:
-            source = get_schedule_source(self._redis_url)
-            await source.startup()
-            _ = await source.delete_schedule(task.schedule_id)
-        _ = await PlatformScheduledTask.update_status_schedule_runs_and_error(
-            company_id=company_id,
-            schedule_task_id=schedule_task_id,
-            status=ScheduledTaskStatus.CANCELLED,
-            schedule_id=None,
-        )
-        return await self.get(company_id, schedule_task_id)
+        return await self._deactivate(task, ScheduledTaskStatus.CANCELLED)
 
     async def run_now(self, company_id: str, schedule_task_id: str) -> PlatformScheduledTask:
         task = await self.get(company_id, schedule_task_id)
         if task.status not in (ScheduledTaskStatus.PENDING, ScheduledTaskStatus.PAUSED):
             raise ValueError(f"cannot run-now task with status={self._status_value(task.status)}")
-        queue_name = task.queue_name
-        if not queue_name:
-            raise ValueError(f"queue_name is required for scheduled task: {task.task_name}")
-        labels = {"queue_name": queue_name}
-        broker = self._broker_for_queue(queue_name)
+        labels = self._build_task_labels(task)
+        broker = self._broker_for_queue(labels["queue_name"])
         labels.update(build_log_labels(background_kind="sched"))
         kicker: AsyncKicker[..., str] = AsyncKicker(
             task_name=task.task_name,
@@ -381,23 +367,5 @@ class SchedulerService:
             labels=labels,
         )
         _ = await kicker.kiq(**task.payload)
-        next_run_at = task.next_run_at
-        if task.schedule_type in (PlatformScheduleType.CRON, PlatformScheduleType.INTERVAL):
-            next_run_at = self._calculate_next_run_at(task)
-        _ = await PlatformScheduledTask.update_status_schedule_runs_and_error(
-            company_id=company_id,
-            schedule_task_id=schedule_task_id,
-            status=task.status,
-            last_run_at=utcnow(),
-            next_run_at=next_run_at,
-            error_message=None,
-        )
+        _ = await PlatformScheduledTask.record_dispatch(task, utcnow())
         return await self.get(company_id, schedule_task_id)
-
-    async def mark_failed(self, company_id: str, schedule_task_id: str, error_message: str) -> None:
-        _ = await PlatformScheduledTask.update_status_schedule_runs_and_error(
-            company_id=company_id,
-            schedule_task_id=schedule_task_id,
-            status=ScheduledTaskStatus.FAILED,
-            error_message=error_message,
-        )
