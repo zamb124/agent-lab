@@ -502,6 +502,9 @@ applications:
         cpu: "1"
         memory: 3Gi
   realtime:
+    # Centrifugo принимает WebSocket и при недоступном обработчике команд.
+    # Сохраняем обработчик до готовности новой реплики, как у frontend.
+    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8025
