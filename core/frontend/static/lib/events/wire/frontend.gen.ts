@@ -1280,7 +1280,7 @@ export interface FreeProviderDiagnostics {
     [key: string]: unknown;
 }
 
-export type FreeRoute = ProviderEgress | "not_configured" | "no_proxy";
+export type FreeRoute = RouteAvailability | "not_configured";
 
 /**
  * InviteGeneratePayload
@@ -2163,6 +2163,8 @@ export interface ProviderBalances {
 }
 
 export type ProviderEgress = "direct" | "proxy" | "direct_then_proxy" | "proxy_then_direct" | "blocked";
+
+export type RouteAvailability = ProviderEgress | "no_proxy";
 
 /**
  * Only display fields. No tariff internals, addresses, credential, caller or content.
