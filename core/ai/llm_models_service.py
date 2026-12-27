@@ -24,7 +24,12 @@ from core.ai.router_network import available_route, scoped_proxy
 from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS, TASK_SYNC_LLM_MODELS
 from core.clients.scheduler_client import SchedulerClient
 from core.config.base import BaseSettings
-from core.config.llm_openai_compat import llm_provider_block, provider_catalog_urls
+from core.config.llm_openai_compat import (
+    embedding_probe_base_url,
+    llm_provider_block,
+    provider_catalog_urls,
+)
+from core.config.models import LLMConfig, ProxyConfig
 from core.context import require_active_company
 from core.db.advisory_lock import try_session_advisory_lock
 from core.logging import get_logger
@@ -58,6 +63,21 @@ def _catalog_model_value(entry: str | JsonObject) -> str:
 
 def selectable_model_ids(entries: Sequence[str | JsonObject]) -> list[str]:
     return [_catalog_model_value(entry) for entry in entries if isinstance(entry, str) or not entry.get("unavailable_reason")]
+
+
+def can_probe_on_sync(adapter: AIProviderAdapter, llm: LLMConfig, proxy: ProxyConfig) -> bool:
+    """A catalog read grant never authorizes an embedding request."""
+    if not adapter.probe_embeddings_on_sync():
+        return False
+    if adapter.provider == PROVIDER_INFERENCE:
+        return True
+    try:
+        base = embedding_probe_base_url(llm, adapter.provider)
+        route = available_route(proxy, adapter.provider, base)
+    except ValueError:
+        logger.warning("ai.catalog.invalid_probe_endpoint", provider=adapter.provider)
+        return False
+    return route not in ("blocked", "no_proxy")
 
 
 class LLMModelsService:
@@ -112,14 +132,17 @@ class LLMModelsService:
 
     async def sync_models_by_provider(self, provider: str) -> int:
         """Sync model records from one provider into the single catalog storage."""
-        adapter = self._adapter(provider)
+        return await self._sync_provider(self._adapter(provider), await scoped_proxy(self._settings.proxy))
+
+    async def _sync_provider(self, adapter: AIProviderAdapter, proxy: ProxyConfig) -> int:
         provider = adapter.provider
         # Coalesce competing schedulers before discovery. Never let a slow old result
         # resurrect a model removed by a newer (possibly empty) catalog.
         async with try_session_advisory_lock(self._settings.database.shared_url, "ai_models", provider) as acquired:
             if not acquired:
                 raise RuntimeError(f"catalog sync already running for {provider}")
-            records = await adapter.list_models(probe_embeddings=adapter.probe_embeddings_on_sync())
+            probes = can_probe_on_sync(adapter, self._settings.llm, proxy)
+            records = await adapter.list_models(probe_embeddings=probes)
             count = await AIModelRecord.publish_catalog(
                 provider, records, authoritative=adapter.authoritative_catalog,
             )
@@ -137,7 +160,7 @@ class LLMModelsService:
         block the scheduled sync of the remaining providers.
         """
         proxy = await scoped_proxy(self._settings.proxy)
-        providers: list[str] = []
+        providers: dict[str, AIProviderAdapter] = {}
         unavailable: list[str] = []
         for adapter in self._registry().all():
             if not adapter.can_discover():
@@ -158,11 +181,11 @@ class LLMModelsService:
                 if route == "no_proxy":
                     unavailable.append(provider)
                     continue
-            providers.append(provider)
+            providers[provider] = adapter
         if unavailable:
             logger.warning("ai.catalog.no_permitted_proxy", providers=unavailable)
         outcomes = await asyncio.gather(
-            *(self.sync_models_by_provider(provider) for provider in providers),
+            *(self._sync_provider(adapter, proxy) for adapter in providers.values()),
             return_exceptions=True,
         )
         results: dict[str, int] = {}

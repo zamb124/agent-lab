@@ -294,3 +294,10 @@ def resolve_provider_openai_v1_base_url(llm: LLMConfig, provider: str) -> str:
     """OpenAI-compatible ``.../v1`` root for an explicit provider slug."""
     p = provider.strip().lower()
     return _provider_openai_v1_base_url(p, llm_provider_block(llm, p))
+
+
+def embedding_probe_base_url(llm: LLMConfig, provider: str) -> str:
+    """Shared origin for scheduled probe routing and Router admission."""
+    if provider == "huggingface":
+        return LLM_PROVIDER_DEFAULT_BASE_URLS[provider].removesuffix("/v1")
+    return resolve_provider_openai_v1_base_url(llm, provider).rstrip("/")

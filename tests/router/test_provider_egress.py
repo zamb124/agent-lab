@@ -8,7 +8,9 @@ import pytest
 from fastapi import FastAPI, Response
 from pydantic import SecretStr
 
+from core.ai.adapters import create_model_catalog_adapter_registry
 from core.ai.inference import invoke
+from core.ai.llm_models_service import can_probe_on_sync
 from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS, LLM_PROVIDER_DEFAULT_MODELS_URLS
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
@@ -179,6 +181,21 @@ def test_http_connect_exception_is_limited_to_selected_proxy_catalogs() -> None:
     for invalid in (["groq", "groq"], ["mistral"], ["unknown"]):
         with pytest.raises(ValueError, match="HTTP CONNECT catalogs"):
             _ = RouterEgressPolicy(providers={"groq": "proxy", "mistral": "direct"}, http_connect_catalogs=invalid)
+
+
+@pytest.mark.parametrize("provider", ["deepinfra", "huggingface"])
+def test_catalog_transport_does_not_enable_embedding_probes(provider: str) -> None:
+    settings = get_settings()
+    adapter = create_model_catalog_adapter_registry(settings).get(provider)
+    policy = RouterEgressPolicy(providers={provider: "proxy"}, http_connect_catalogs=[provider])
+    proxy = ProxyConfig(enabled=True, proxies=["http://proxy.test:8080"], router=policy)
+    endpoint = LLM_PROVIDER_DEFAULT_MODELS_URLS[provider]
+    assert available_route(proxy, provider, endpoint, catalog=True) == "proxy"
+    assert not can_probe_on_sync(adapter, settings.llm, proxy)
+    proxy.proxies = ["https://proxy.test:8443"]
+    assert can_probe_on_sync(adapter, settings.llm, proxy)
+    proxy.router = policy.scoped({provider: "blocked"})
+    assert not can_probe_on_sync(adapter, settings.llm, proxy)
 
 
 async def test_common_pool_auth_is_confined_to_https_tunnels(

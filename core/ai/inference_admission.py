@@ -24,7 +24,6 @@ from core.ai.providers import (
     BOTHUB_PRICING_URL,
     EMBEDDING_PROVIDER_SLUGS,
     HUGGINGFACE_HUB_MODELS_URL,
-    LLM_PROVIDER_DEFAULT_BASE_URLS,
     LLM_PROVIDER_DEFAULT_MODELS_URLS,
     PROVIDER_INFERENCE,
     PUBLIC_MODEL_CATALOGS,
@@ -43,6 +42,7 @@ from core.capabilities.tokens import (
 from core.clients.speech_provider_catalog import cloud_ru_stt_model_ids, cloud_ru_tts_model_ids
 from core.config import get_settings
 from core.config.llm_openai_compat import (
+    embedding_probe_base_url,
     first_provider_api_key,
     llm_provider_block,
     normalize_openai_v1_base_url,
@@ -203,13 +203,12 @@ def _probe_connection(intent: Intent) -> JsonObject:
     feature_extraction = intent.provider == "huggingface"
     try:
         key = resolve_provider_api_key_for_openai_compatible_calls(llm, intent.provider)
+        base = embedding_probe_base_url(llm, intent.provider)
         if feature_extraction:
             model = quote(intent.model, safe="")
-            origin = LLM_PROVIDER_DEFAULT_BASE_URLS["huggingface"].removesuffix("/v1")
-            endpoint = f"{origin}/hf-inference/models/{model}/pipeline/feature-extraction"
+            endpoint = f"{base}/hf-inference/models/{model}/pipeline/feature-extraction"
         else:
-            base = resolve_provider_openai_v1_base_url(llm, intent.provider)
-            endpoint = f"{base.rstrip('/')}/embeddings"
+            endpoint = f"{base}/embeddings"
     except ValueError as exc:
         raise RouterAccessDenied from exc
     if not trusted_router_url(endpoint):
