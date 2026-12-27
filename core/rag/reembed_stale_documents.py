@@ -11,6 +11,7 @@ NULL ``company_id`` строки в reembed НЕ попадают (SQL-филь�
 from __future__ import annotations
 
 from collections import defaultdict
+from itertools import batched
 
 from core.ai.company_settings import METADATA_KEY
 from core.billing.exceptions import BillingBalanceBlockedError
@@ -162,25 +163,27 @@ async def _run_reembed_round(
                     logger.info("reembed_stale.target_changed", company_id=cid)
                     continue
                 embedding_client = active.embedding_client
-                texts = [chunk.content for chunk in chunks if not chunk.ready]
-                if texts and embedding_client.cost_origin == COST_ORIGIN_PLATFORM and not (
-                    await billing_service.company_may_incur_billable_operation_charge(cid)
-                ):
-                    logger.info("reembed_stale.skipped_low_balance", company_id=cid, chunk_count=len(chunks))
-                    continue
-                try:
-                    embeddings = await embedding_client.generate_embeddings(texts) if texts else []
-                except BillingBalanceBlockedError:
-                    # Между проверкой и резервированием в Router баланс мог измениться.
-                    logger.info("reembed_stale.charge_declined", company_id=cid, chunk_count=len(chunks))
-                    continue
-                current = await Company.get(cid)
-                if current is None or current.metadata.get(METADATA_KEY) != company.metadata.get(METADATA_KEY):
-                    logger.info("reembed_stale.connection_changed", company_id=cid)
-                    continue
-                written = await VectorDocument.stage_embeddings(chunks, embeddings, target, company_id=cid)
-                total_written += written
-                by_company_written[cid] += written
+                # Фиксируем каждую успешную отправку до следующего обращения в Router.
+                # Публикацией полностью подготовленной области управляет VectorDocument.
+                for part in batched(chunks, embedding_client.BATCH_SIZE):
+                    texts = [chunk.content for chunk in part if not chunk.ready]
+                    if texts and embedding_client.cost_origin == COST_ORIGIN_PLATFORM and not (
+                        await billing_service.company_may_incur_billable_operation_charge(cid)
+                    ):
+                        logger.info("reembed_stale.skipped_low_balance", company_id=cid, chunk_count=len(part))
+                        break
+                    try:
+                        embeddings = await embedding_client.generate_embeddings(texts) if texts else []
+                    except BillingBalanceBlockedError:
+                        logger.info("reembed_stale.charge_declined", company_id=cid, chunk_count=len(part))
+                        break
+                    current = await Company.get(cid)
+                    if current is None or current.metadata.get(METADATA_KEY) != company.metadata.get(METADATA_KEY):
+                        logger.info("reembed_stale.connection_changed", company_id=cid)
+                        break
+                    written = await VectorDocument.stage_embeddings(list(part), embeddings, target, company_id=cid)
+                    total_written += written
+                    by_company_written[cid] += written
             finally:
                 reset_context(token)
 

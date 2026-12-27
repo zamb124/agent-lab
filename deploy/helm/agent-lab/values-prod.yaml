@@ -28,3 +28,8 @@ observability:
 # После успешной миграции обновить значение до 100Gi и закоммитить.
 inference:
   modelCacheSize: 50Gi
+
+# Один отбор из pgvector на пять последовательных запросов Router.
+workers:
+  rag-worker:
+    reembedBatchSize: 250

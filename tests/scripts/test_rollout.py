@@ -1,0 +1,58 @@
+import json
+import subprocess
+from pathlib import Path
+
+from deploy.scripts.rollout import GROUP_SIZE, Workload, phases, workloads
+
+CHART = Path("deploy/helm/agent-lab")
+
+
+def render(tag: str, held: dict[str, str]) -> dict[str, Workload]:
+    result = subprocess.check_output([
+        "helm", "template", "agent-lab", str(CHART), "--is-upgrade",
+        "-f", str(CHART / "values-prod.yaml"), "--set-string", f"image.tag={tag}", "-f", "-",
+    ], input=json.dumps({"rolloutHold": held}), text=True)
+    return workloads(result)
+
+
+def test_rollout_real_chart_restarts_each_changed_workload_once() -> None:
+    previous = render("abc0123", {})
+    target = render("0000002", {})
+    remaining = set(target)
+    assert remaining.issuperset({"sync", "wiki", "worktracker", "frontend", "realtime", "rag-worker"})
+    assert 'value: "250"' in target["rag-worker"].manifest
+    current = previous
+    for batch, held in phases(previous, target):
+        assert 1 <= len(batch) <= GROUP_SIZE
+        assert set(batch) <= remaining
+        if "inference" in batch:
+            assert "router" not in remaining
+        if "frontend" in batch:
+            assert remaining <= {"frontend", "scheduler"}
+        surge = [name for name in batch if "maxSurge: 1" in target[name].manifest]
+        assert len(surge) <= 2
+        if len(surge) == 2:
+            assert set(surge) == {"wiki", "worktracker"}
+        remaining.difference_update(batch)
+        assert remaining == set(held)
+        staged = render("0000002", held)
+        assert set(staged) == set(target)
+        assert {k for k in staged if current[k] != staged[k]} == set(batch)
+        assert all(staged[k] == previous[k] for k in remaining)
+        assert {k for wave, _ in phases(staged, target) for k in wave} == remaining
+        current = staged
+    assert current == target
+    assert list(phases(target, target)) == [((), {})]
+    assert list(phases({}, target)) == [(tuple(sorted(target)), {})]
+
+
+def test_rollout_new_apis_and_workers_join_their_own_batches() -> None:
+    previous = {"realtime": Workload("old", "old", "application")}
+    target = {"realtime": Workload("new", "new", "application")}
+    target.update({f"api-{i}": Workload("api", "new", "application") for i in range(GROUP_SIZE + 1)})
+    target["worker"] = Workload("worker", "new", "worker")
+    schedule = list(phases(previous, target))
+    assert schedule[0][0] == ("realtime",)
+    assert schedule[0][1]["api-0"] == ""
+    assert schedule[-1] == (("worker",), {})
+    assert all(len(batch) <= GROUP_SIZE for batch, _ in schedule)

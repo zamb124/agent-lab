@@ -56,6 +56,10 @@ spec:
       port: 8014
       targetPort: 8014
 ---
+{{- $held := $.Values.rolloutHold | default dict }}
+{{- if hasKey $held "inference" }}
+{{ index $held "inference" }}
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -161,4 +165,5 @@ spec:
         - name: model-cache
           persistentVolumeClaim:
             claimName: inference-model-cache
+{{- end }}
 {{- end }}

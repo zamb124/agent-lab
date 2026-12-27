@@ -1,6 +1,10 @@
 {{- range $name, $app := .Values.applications }}
 {{- if $app.enabled }}
 ---
+{{- $held := $.Values.rolloutHold | default dict }}
+{{- if hasKey $held $app.serviceName }}
+{{ index $held $app.serviceName }}
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -199,5 +203,6 @@ spec:
           persistentVolumeClaim:
             claimName: geo-tiles
         {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

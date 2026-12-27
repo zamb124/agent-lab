@@ -10,6 +10,10 @@ spec:
   ports:
     - {name: http, port: 8030, targetPort: 8030}
 ---
+{{- $held := $.Values.rolloutHold | default dict }}
+{{- if hasKey $held "router" }}
+{{ index $held "router" }}
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -59,3 +63,4 @@ spec:
             runAsNonRoot: true
             capabilities:
               drop: ["ALL"]
+{{- end }}

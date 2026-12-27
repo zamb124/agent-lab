@@ -286,6 +286,7 @@ applications:
         cpu: "2"
         memory: 2Gi
   sync:
+    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8005
@@ -323,6 +324,7 @@ applications:
         cpu: "2"
         memory: 2Gi
   worktracker:
+    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8021
@@ -360,6 +362,7 @@ applications:
         cpu: "1"
         memory: 1Gi
   wiki:
+    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8023

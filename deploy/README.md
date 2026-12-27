@@ -59,7 +59,13 @@ Router доступен приложениям по `http://router:8030`. При
 
 Полный список секретов: [`deploy/github-actions-secrets-checklist.md`](github-actions-secrets-checklist.md). Для ручного запуска Helm [скрипт размещения](scripts/build_helm_node_sets.sh) принимает `APPS_NODE` для приложений и Router, `INFERENCE_NODE` для локальных моделей. Параметр `SERVICE_OVERRIDES=router=auto,inference=master` имеет приоритет.
 
-**Локальный `make k8s-deploy`** использует pull secret `linnex-cr-pull`, который создаётся скриптами Cloud.ru/прод-деплоя. Обычный релиз ставит `agent-lab`, `agent-lab-router` и `agent-lab-gpu` с одним `image.tag`. `latest` для платформенного образа запрещён. Диск ≥85% включает image GC — **`make k8s-gpu-prune`**.
+**Локальный `make k8s-deploy`** использует pull secret `linnex-cr-pull`, который создаётся скриптами Cloud.ru/прод-деплоя. Обычный релиз ставит `agent-lab`, `agent-lab-router` и `agent-lab-gpu` с одним `image.tag`. `latest` для платформенного образа запрещён. При заполнении диска от 85% включается сборка мусора kubelet.
+
+При обновлении [rollout.py](scripts/rollout.py) сверяет шаблоны подов с установленной ревизией Helm. В одном этапе меняются не более пяти Deployment приложения. Для ожидающих сервисов чарт получает предыдущие манифесты через stdin, в последней ревизии список удерживаемых сервисов пуст. Первичная установка выполняется за один шаг. Общие ресурсы чарта, включая ConfigMap и Secret, применяются на первом этапе. Изменения схемы и контрактов должны быть совместимы со старым кодом на период перехода.
+
+Перед каждым этапом проверяется номер ревизии. После него Helm ждёт готовности, затем проверяются rollout и публичные маршруты frontend и realtime. При ошибке проверок следующие группы не запускаются. Проверьте `helm history agent-lab -n platform`, статус подов и доступность маршрутов. Если ревизия имеет статус deployed, после устранения причины повторите `make prod` на том же коммите. Уже обновлённые шаблоны пропускаются. Для первого запуска после прерванного обновления нельзя брать промежуточную ревизию как завершённый релиз.
+
+Для проверки локальных копий образов на ноде выполните `make k8s-gpu-prune`. После сверки плана и доступности тегов в реестре `make k8s-gpu-prune APPLY=1` освобождает кэш containerd. Хранятся три последних тега каждого репозитория по времени создания локальной ссылки, активные образы и все ссылки на их digest. Команда не изменяет PVC и реестр. После очистки повторите проверку места и `make k8s-health`.
 
 Никакого `docker compose` в проде. Один helm-релиз. Ошибка **`another operation ... is in progress`**: **`make k8s-helm-clear-pending`**.
 
@@ -117,7 +123,7 @@ kubectl delete secret platform-secrets -n platform
 | [`helm_clear_pending_release.sh`](scripts/helm_clear_pending_release.sh) | локально / CI / master при наличии `kubectl` | Удалить Helm Secret с `status=pending-*` (разблокировать **`another operation is in progress`** без **`helm rollback`**) |
 | [`decommission-compose.sh`](scripts/decommission-compose.sh) | локально (SSH на хост) | Полный снос legacy docker compose стека; dry-run по default, `CONFIRM=1` — реально |
 | [`cluster-reset.sh`](scripts/cluster-reset.sh) | локально (SSH master) | Полный reset MicroK8s; `CONFIRM=1` — реально. Не запускать на `84.38.184.105` (ytai). |
-| [`gpu_prune_release_images.sh`](scripts/gpu_prune_release_images.sh) | локально (SSH master) | Снести старые `agent-lab{,-gpu}` теги. `make k8s-gpu-prune` |
+| [`gpu_prune_release_images.sh`](scripts/gpu_prune_release_images.sh) | локально (SSH master) | Проверить кэш образов приложения, Router и GPU. `make k8s-gpu-prune` |
 
 Обёртки в Makefile: `make k8s-deploy` / `k8s-health` / `k8s-gpu-prune` / `k8s-backup` / `k8s-restore` / `k8s-rollback` / `k8s-uninstall`.
 

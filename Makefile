@@ -269,7 +269,7 @@ k8s-template: render-helm-app-conf require-image-tag
 		--namespace $(K8S_NAMESPACE) \
 		--values $(HELM_VALUES) \
 		--values $(HELM_VALUES_PROD) \
-		--set image.tag=$(IMAGE_TAG)
+		--set-string image.tag=$(IMAGE_TAG)
 
 # Собрать отсутствующие образы коммита и выкатить их. Повторный запуск те же теги не собирает.
 prod:
@@ -299,16 +299,15 @@ k8s-deploy: render-helm-app-conf require-image-tag
 	HELM_WILL_CREATE_PLATFORM_SECRET=1 HELM_RELEASE="$(K8S_RELEASE)" HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_precheck_install_secret_conflict.sh; \
 	if [ -n "$${OPENFGA_STORE_ID:-}" ]; then OPENFGA_SET_ARGS+=(--set "openfga.storeId=$${OPENFGA_STORE_ID}"); fi; \
 	if [ -n "$${OPENFGA_AUTHORIZATION_MODEL_ID:-}" ]; then OPENFGA_SET_ARGS+=(--set "openfga.authorizationModelId=$${OPENFGA_AUTHORIZATION_MODEL_ID}"); fi; \
-	helm upgrade --install $(K8S_RELEASE) $(HELM_CHART) \
+	uv run python deploy/scripts/rollout.py $(K8S_RELEASE) $(HELM_CHART) \
 	  --namespace $(K8S_NAMESPACE) \
 	  --create-namespace \
 	  --values $(HELM_VALUES) \
 	  --values $(HELM_VALUES_PROD) \
-	  --set image.tag=$(IMAGE_TAG) \
+	  --set-string image.tag=$(IMAGE_TAG) \
 	  --set inference.image=$(INFERENCE_IMAGE) \
 	  $${OPENFGA_SET_ARGS[@]+"$${OPENFGA_SET_ARGS[@]}"} \
-	  --values - <<< "{\"platformSecrets\":$${PLATFORM_SECRETS}}" \
-	  --wait --timeout $(HELM_WAIT_TIMEOUT); \
+	  --timeout $(HELM_WAIT_TIMEOUT) <<< "{\"platformSecrets\":$${PLATFORM_SECRETS}}"; \
 	PLATFORM_NS="$(K8S_NAMESPACE)" HELM_RELEASE="$(K8S_RELEASE)" HELM_CHART="$(HELM_CHART)" APPLY=1 \
 	  bash deploy/scripts/openfga_bootstrap_cluster.sh \
 	'
@@ -320,7 +319,7 @@ k8s-gpu-sync: require-image-tag
 	IMAGE_GPU=linnex.cr.cloud.ru/agent-lab-gpu:$(IMAGE_TAG) \
 	bash deploy/scripts/gpu_sync_release_images.sh
 
-# Старые agent-lab{,-gpu} теги на master (оставляет in-use + 3 последних).
+# Пробный запуск. APPLY=1 очищает только устаревшие локальные образы релизов.
 k8s-gpu-prune:
 	bash deploy/scripts/gpu_prune_release_images.sh
 
@@ -508,7 +507,7 @@ help:
 	@echo "  make k8s-helm-clear-pending - снять pending-upgrade/install/rollback у Helm (не откат Pod)"
 	@echo "  make k8s-secrets-sync    - Синхронизация секретов Helm, один ключ через ROUTER_PROVIDER=requesty"
 	@echo "  make k8s-uninstall       - helm uninstall (PVC сохраняются)"
-	@echo "  make k8s-gpu-prune         - старые agent-lab теги на master (диск <85%)"
+	@echo "  make k8s-gpu-prune         - проверить кэш релизов master, APPLY=1 для очистки"
 	@echo "  make k8s-openfga-bootstrap [APPLY=0] - Bootstrap OpenFGA (default APPLY=1: Secret openfga-ids + helm pin)"
 	@echo "  make k8s-openfga-backfill - SQL/KV roster → OpenFGA tuples в поде (после wipe store / смены ключей)"
 	@echo "  make k8s-health          - Полная проверка кластера (deploy/scripts/cluster-health.sh)"

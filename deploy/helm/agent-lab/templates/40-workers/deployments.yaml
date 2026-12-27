@@ -1,6 +1,10 @@
 {{- range $name, $worker := .Values.workers }}
 {{- if $worker.enabled }}
 ---
+{{- $held := $.Values.rolloutHold | default dict }}
+{{- if hasKey $held $name }}
+{{ index $held $name }}
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -43,6 +47,10 @@ spec:
             - name: DATABASE__POOL_MAX_CONNECTIONS
               value: "20"
             {{- end }}
+            {{- if $worker.reembedBatchSize }}
+            - name: RAG__TTL__REEMBED_BATCH_SIZE
+              value: {{ $worker.reembedBatchSize | quote }}
+            {{- end }}
             {{- if eq $name "geo-worker" }}
             # НСПД (nspd.gov.ru) блокирует IP ноды: TLS-intercept + HTTP 403 —
             # краул мёртв до настройки RU-прокси; тик no-op, enrich-итемы defer.
@@ -77,5 +85,6 @@ spec:
           persistentVolumeClaim:
             claimName: geo-tiles
         {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

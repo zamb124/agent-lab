@@ -24,6 +24,7 @@ from core.ai.company_settings import (
     encrypt_secret,
 )
 from core.context import get_context, reset_context, set_context
+from core.errors.boundary import PlatformUnavailableError
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.context_models import Context
 from core.models.embedding_space import EmbeddingSpace
@@ -534,3 +535,51 @@ async def test_router_switches_same_model_between_managed_and_company_and_restor
     finally:
         reset_context(token)
         _ = await VectorDocument.delete_by_namespace(namespace)
+
+
+@pytest.mark.asyncio
+async def test_reembed_preserves_completed_batch_on_invalid_next_response(
+    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str,
+    emulator_server: EmulatorServer, reembed_namespace: str,
+) -> None:
+    supplier = FastAPI()
+    requests: list[list[str]] = []
+    limit = rag_provider_pgvector.embedding_client.BATCH_SIZE
+    cid = f"batch_{unique_id}"
+
+    @supplier.post("/embeddings")
+    async def embed(request: Request) -> JsonObject:
+        texts = TypeAdapter(list[str]).validate_python(parse_json_object(await request.body())["input"])
+        requests.append(texts)
+        if len(requests) == 2:
+            return {"data": []}
+        return {"data": [{"index": i, "embedding": [1.0] + [0.0] * 1023} for i in range(len(texts))]}
+
+    async def run() -> None:
+        _ = await _run_reembed_round(
+            batch_size=2000, target_space=rag_provider_pgvector.embedding_space,
+            schedule_task_id=unique_id, channel="test_worker",
+            billing_service=make_test_billing_service(balance_enforcement_enabled=True),
+        )
+
+    with emulator_server.serve(supplier) as origin:
+        _ = await _seed_company(frontend_di, cid=cid, balance=0.0)
+        company = await Company.get(cid)
+        assert company is not None
+        override = CompanyEmbeddingOverride(
+            provider="aitunnel", model="private/batch", dimension=1024, base_url=origin,
+            api_key_encrypted=encrypt_secret("fixture-only"),
+        )
+        company.metadata[METADATA_KEY] = CompanyAIProviders(embedding=override).to_metadata_dict()
+        _ = await Company.set(company)
+        for i in range(limit + 1):
+            await _insert_stale_chunk(
+                chunk_id=f"{cid}_{i:04d}", namespace_id=reembed_namespace, company_id=cid, content=f"text {i}",
+            )
+        with pytest.raises(PlatformUnavailableError):
+            await run()
+        assert await _chunk_state(f"{cid}_0000") == (None, False, True)
+        await run()
+        assert [len(batch) for batch in requests] == [limit, 1, 1]
+        assert requests[1] == requests[2]
+        assert (await _chunk_state(f"{cid}_0000"))[1]
