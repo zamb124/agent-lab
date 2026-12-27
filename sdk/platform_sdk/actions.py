@@ -49,6 +49,82 @@ class MeetingSchedule(TypedDict):
     next_offset: int | None
 
 
+class CatalogSelection(TypedDict):
+    catalog_id: str
+
+
+class IndexCounts(TypedDict):
+    ready: int
+    pending: int
+    failed: int
+    absent: int
+
+
+class CatalogIndex(TypedDict):
+    catalog_id: str
+    enabled: bool
+    include_subcatalogs: bool
+    totals: IndexCounts
+
+
+class EvidenceWindow(TypedDict):
+    file_id: str
+    checksum: str
+    page_start: int
+    page_end: int
+
+
+class CatalogSearch(TypedDict):
+    catalog_id: str
+    query: str
+    mode: NotRequired[Literal['auto', 'semantic', 'lexical']]
+    limit: NotRequired[int]
+    refs: NotRequired[list[EvidenceWindow] | None]
+
+
+class CatalogMatch(TypedDict):
+    file_id: str
+    title: str
+    snippet: NotRequired[str | None]
+    page: NotRequired[int | None]
+    ref: NotRequired[PassageSource | None]
+
+
+class PassageSource(TypedDict):
+    file_id: str
+    checksum: NotRequired[str | None]
+    page_start: int
+    page_end: int
+
+
+class CatalogMatches(TypedDict):
+    catalog_id: str
+    mode_used: Literal['auto', 'semantic', 'lexical']
+    complete: NotRequired[bool | None]
+    items: list[CatalogMatch]
+
+
+class CatalogBrowse(TypedDict):
+    catalog_id: NotRequired[str | None]
+
+
+class CatalogEntry(TypedDict):
+    catalog_id: str
+    title: str
+    rag_index_enabled: NotRequired[bool | None]
+
+
+class DocumentEntry(TypedDict):
+    file_id: str
+    title: str
+
+
+class CatalogContents(TypedDict):
+    catalog_id: str | None
+    catalogs: list[CatalogEntry]
+    documents: list[DocumentEntry]
+
+
 class AssistantRole(TypedDict):
     instructions: str
     name: str
@@ -321,6 +397,27 @@ class MemoryProposal(TypedDict):
     content: str
 
 
+class CollectionQuery(TypedDict):
+    namespace_id: str
+    collection_id: str
+    query: str
+    limit: NotRequired[int]
+
+
+class Passage(TypedDict):
+    document_id: str
+    document_name: str
+    content: str
+    page_index: NotRequired[int | None]
+    page_label: NotRequired[str | None]
+    heading_trail: NotRequired[list[str]]
+    ref: NotRequired[PassageSource | None]
+
+
+class CollectionResults(TypedDict):
+    results: list[Passage]
+
+
 class SyncListChannelsArgs(TypedDict):
     namespace: NotRequired[str | None]
     limit: NotRequired[int]
@@ -518,6 +615,43 @@ class WikiEditProposal(TypedDict):
     expected_updated_at: str
 
 
+class AssignedTaskSelection(TypedDict):
+    work_item_id: str
+
+
+WorkItemPriority = Literal['low', 'normal', 'high', 'urgent']
+
+
+WorkItemState = Literal['open', 'in_progress', 'blocked', 'done', 'cancelled', 'failed']
+
+
+class TaskDetails(TypedDict):
+    work_item_id: str
+    title: str
+    state: WorkItemState
+    priority: WorkItemPriority
+    due_date: NotRequired[str | None]
+    description: str
+
+
+class MyTasksWindow(TypedDict):
+    limit: NotRequired[int]
+    offset: NotRequired[int]
+
+
+class TaskBrief(TypedDict):
+    work_item_id: str
+    title: str
+    state: WorkItemState
+    priority: WorkItemPriority
+    due_date: NotRequired[str | None]
+
+
+class AssignedTaskPage(TypedDict):
+    items: list[TaskBrief]
+    next_offset: int | None
+
+
 @final
 class _Action:
     def __init__(self, session: AgentSession) -> None:
@@ -536,6 +670,24 @@ class _Calendar:
     async def list(self, **kwargs: Unpack[MeetingWindow]) -> MeetingSchedule:
         value = await self._session.call("calendar_list", require_object(kwargs, "calendar.list"))
         return TypeAdapter(MeetingSchedule).validate_python(value, strict=True)
+
+
+@final
+class _Documents:
+    def __init__(self, session: AgentSession) -> None:
+        self._session = session
+
+    async def catalog_rag_status(self, **kwargs: Unpack[CatalogSelection]) -> CatalogIndex:
+        value = await self._session.call("documents_catalog_rag_status", require_object(kwargs, "documents.catalog_rag_status"))
+        return TypeAdapter(CatalogIndex).validate_python(value, strict=True)
+
+    async def find(self, **kwargs: Unpack[CatalogSearch]) -> CatalogMatches:
+        value = await self._session.call("documents_find", require_object(kwargs, "documents.find"))
+        return TypeAdapter(CatalogMatches).validate_python(value, strict=True)
+
+    async def list_catalog(self, **kwargs: Unpack[CatalogBrowse]) -> CatalogContents:
+        value = await self._session.call("documents_list_catalog", require_object(kwargs, "documents.list_catalog"))
+        return TypeAdapter(CatalogContents).validate_python(value, strict=True)
 
 
 @final
@@ -613,6 +765,16 @@ class _Networkle:
 
 
 @final
+class _Rag:
+    def __init__(self, session: AgentSession) -> None:
+        self._session = session
+
+    async def search(self, **kwargs: Unpack[CollectionQuery]) -> CollectionResults:
+        value = await self._session.call("rag_search", require_object(kwargs, "rag.search"))
+        return TypeAdapter(CollectionResults).validate_python(value, strict=True)
+
+
+@final
 class _Sync:
     def __init__(self, session: AgentSession) -> None:
         self._session = session
@@ -669,13 +831,30 @@ class _Wiki:
 
 
 @final
+class _Worktracker:
+    def __init__(self, session: AgentSession) -> None:
+        self._session = session
+
+    async def get(self, **kwargs: Unpack[AssignedTaskSelection]) -> TaskDetails:
+        value = await self._session.call("worktracker_get", require_object(kwargs, "worktracker.get"))
+        return TypeAdapter(TaskDetails).validate_python(value, strict=True)
+
+    async def list(self, **kwargs: Unpack[MyTasksWindow]) -> AssignedTaskPage:
+        value = await self._session.call("worktracker_list", require_object(kwargs, "worktracker.list"))
+        return TypeAdapter(AssignedTaskPage).validate_python(value, strict=True)
+
+
+@final
 class AgentClient:
     def __init__(self, client: PlatformClient) -> None:
         session = AgentSession(client)
         self.action = _Action(session)
         self.calendar = _Calendar(session)
+        self.documents = _Documents(session)
         self.flows = _Flows(session)
         self.mail = _Mail(session)
         self.networkle = _Networkle(session)
+        self.rag = _Rag(session)
         self.sync = _Sync(session)
         self.wiki = _Wiki(session)
+        self.worktracker = _Worktracker(session)

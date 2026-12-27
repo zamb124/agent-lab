@@ -11,14 +11,18 @@ Zensical serve не монтирует /static/core, поэтому Ask AI по�
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 import httpx2
-import uvicorn
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from granian import Granian
+from granian.constants import Interfaces
+
+from core.identity.mcp_access import DISCOVERY_PATHS
+from core.identity.mcp_clients import OAUTH_PATH, RESOURCE_PATH
+from core.types import JsonObject, parse_json_object
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCUMENTATION_DIST = REPO_ROOT / "documentation-dist"
@@ -27,13 +31,11 @@ CONF_PATHS = (REPO_ROOT / "conf.local.json", REPO_ROOT / "conf.json")
 
 
 def _load_server_urls() -> tuple[str, str]:
-    merged: dict[str, object] = {}
+    merged: JsonObject = {}
     for path in CONF_PATHS:
         if not path.is_file():
             continue
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(payload, dict):
-            raise ValueError(f"conf root must be object: {path}")
+        payload = parse_json_object(path.read_bytes(), str(path))
         server = payload.get("server")
         if isinstance(server, dict):
             merged.update(server)
@@ -62,6 +64,10 @@ def build_app() -> FastAPI:
 
     frontend_url, flows_url = _load_server_urls()
     prefixes = _proxy_prefixes(frontend_url, flows_url)
+    exact = {
+        RESOURCE_PATH: flows_url,
+        **dict.fromkeys(DISCOVERY_PATHS, frontend_url),
+    }
     app = FastAPI(title="docs-dev-server")
 
     @app.get("/")
@@ -70,7 +76,7 @@ def build_app() -> FastAPI:
 
     async def proxy_platform(request: Request) -> Response:
         full_path = request.url.path
-        upstream_base: str | None = None
+        upstream_base = exact.get(full_path)
         for prefix, base in prefixes.items():
             if full_path == prefix or full_path.startswith(f"{prefix}/"):
                 upstream_base = base
@@ -87,8 +93,12 @@ def build_app() -> FastAPI:
             for key, value in request.headers.items()
             if key.lower() not in {"host", "content-length"}
         }
+        if full_path in exact or full_path.startswith(OAUTH_PATH + "/"):
+            headers["host"] = request.headers["host"]
+            headers["x-forwarded-proto"] = request.url.scheme
+            _ = headers.pop("x-forwarded-host", None)
         body = await request.body()
-        async with httpx2.AsyncClient(follow_redirects=False, timeout=120.0) as client:
+        async with httpx2.AsyncClient(trust_env=False, follow_redirects=False, timeout=120.0) as client:
             upstream = await client.request(
                 request.method,
                 upstream_url,
@@ -112,6 +122,9 @@ def build_app() -> FastAPI:
             headers=response_headers,
             media_type=upstream.headers.get("content-type"),
         )
+
+    for path in exact:
+        app.add_api_route(path, proxy_platform, methods=["GET", "HEAD", "POST", "DELETE", "OPTIONS"])
 
     for prefix in prefixes:
         app.add_api_route(
@@ -138,20 +151,28 @@ def build_app() -> FastAPI:
     return app
 
 
+class _Options(argparse.Namespace):
+    host: str = "127.0.0.1"
+    port: int = 8000
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Docs preview with /documentation + /static/core + API proxy",
     )
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
-    args = parser.parse_args()
+    _ = parser.add_argument("--host")
+    _ = parser.add_argument("--port", type=int)
+    args = parser.parse_args(namespace=_Options())
     frontend_url, flows_url = _load_server_urls()
     print(f"docs-dev-server: http://{args.host}:{args.port}/documentation/")
     print(f"  static: /static/core → {CORE_STATIC}")
     print(f"  proxy /frontend → {frontend_url}")
     print(f"  proxy /flows → {flows_url}")
     print("  Нужны запущенные frontend и flows (make app).")
-    uvicorn.run(build_app(), host=args.host, port=args.port, log_level="info")
+    Granian(
+        "scripts.docs.dev_server:build_app", factory=True, address=args.host,
+        port=args.port, interface=Interfaces.ASGI,
+    ).serve()
 
 
 if __name__ == "__main__":

@@ -205,11 +205,13 @@ from apps.flows.realtime.observability_operations import (
     op_flows_traces_search,
 )
 from apps.flows.realtime.operations import (
+    AssistantChoicesPayload,
     FlowDataflowInspectRequest,
     FlowsBranchIdPayload,
     FlowsFlowIdPayload,
     FlowsFlowVersionPayload,
     FlowsListPayload,
+    op_flows_assistant_choices,
     op_flows_branch_create,
     op_flows_branch_remove,
     op_flows_branch_update,
@@ -479,6 +481,9 @@ logger = get_logger(__name__)
 FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     "flows/flows/list_requested": Operation(payload_model=FlowsListPayload, fn=op_flows_list),
     "flows/flows/item_requested": Operation(payload_model=FlowsFlowIdPayload, fn=op_flows_item),
+    "flows/flows/assistant_choices_requested": Operation(
+        payload_model=AssistantChoicesPayload, fn=op_flows_assistant_choices
+    ),
     "flows/flows/create_assistant_requested": Operation(
         payload_model=AssistantCreateRequest, fn=op_flows_create_assistant
     ),

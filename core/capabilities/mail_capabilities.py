@@ -62,6 +62,7 @@ MAIL.declare(
     _list_bindings,
     effects=("read",),
     connected=True,
+    public_schema=True,
     response=VisibleMailboxes,
 )
 
@@ -297,6 +298,7 @@ MAIL.declare(
     _list_messages,
     effects=("read",),
     connected=True,
+    public_schema=True,
     response=MailMessageListResult,
 )
 
@@ -320,6 +322,7 @@ MAIL.declare(
     _search_messages,
     effects=("read",),
     connected=True,
+    public_schema=True,
     response=MailMessageListResult,
 )
 
@@ -338,6 +341,7 @@ MAIL.declare(
     _get_message,
     effects=("read",),
     connected=True,
+    public_schema=True,
     response=InboundMailMessage,
 )
 
@@ -356,6 +360,7 @@ MAIL.declare(
     _get_thread,
     effects=("read",),
     connected=True,
+    public_schema=True,
     response=MailThreadResult,
 )
 

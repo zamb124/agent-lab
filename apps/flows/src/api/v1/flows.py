@@ -2,14 +2,16 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 
 from apps.flows.di import Di
 from apps.flows.realtime.operations import (
+    AssistantChoicesPayload,
     FlowDataflowInspectRequest,
     FlowsFlowIdPayload,
     FlowsFlowVersionPayload,
     FlowsListPayload,
+    op_flows_assistant_choices,
     op_flows_create,
     op_flows_create_assistant,
     op_flows_dataflow_inspect,
@@ -52,6 +54,7 @@ from apps.flows.src.models.flow_api import (
     ReloadFlowFromBundleResponse,
 )
 from core.clients.flows_models import (
+    AssistantChoices,
     AssistantRevisionRequest,
     AssistantRevisionResult,
     AssistantTask,
@@ -106,6 +109,16 @@ async def list_store_bundles(di: Di) -> ListResponse[FlowStoreBundleResponse]:
         EmptyPayload(),
         user=require_context().user,
         di=di,
+    )
+
+
+@router.get("/assistants/choices")
+async def assistant_choices(
+    di: Di, response: Response, offset: Annotated[int, Query(ge=0)] = 0,
+) -> AssistantChoices:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_flows_assistant_choices(
+        AssistantChoicesPayload(offset=offset), user=require_context().user, di=di
     )
 
 

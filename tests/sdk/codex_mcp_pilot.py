@@ -120,6 +120,32 @@ async def _check_cli(base: str, credential: str, root: Path, engine: Browser) ->
                 assert await page.locator("html").get_attribute("lang") == "en"
                 assert await page.locator("input:checked").count() == 0
                 assert await page.locator('button[value="allow"]').is_disabled()
+                for name, actions, target in (
+                    ("Check meeting times from an email", ["mail.get_thread", "calendar.list"], "mail"),
+                    ("Compare a contract with project memory", ["networkle.memory_recall", "rag.search"], "networkle"),
+                ):
+                    await page.get_by_role("button", name=name).click()
+                    assert await page.locator("input:checked").count() == len(actions)
+                    for method in actions:
+                        assert await page.locator(f'input[value="{method}"]').is_checked()
+                    assert await page.locator(f'input[name="target.{target}"]').evaluate("el => el === document.activeElement")
+                bank = page.locator('input[name="target.networkle"]')
+                summary = page.locator('[data-scope="networkle"]')
+                assert "All items you can access" in await summary.inner_text()
+                await bank.fill("delivery")
+                assert await summary.locator("dd").inner_text() == "delivery"
+                await page.get_by_role("button", name="Compare Wiki and a Sync thread").click()
+                assert await summary.is_hidden()
+                assert await page.locator("input:checked").count() == 2
+                assert await page.locator('input[value="wiki.get_markdown"]').is_checked()
+                assert await page.locator('input[value="sync.list_thread_messages"]').is_checked()
+                await page.get_by_role("button", name="Find a document quote").click()
+                assert await page.locator("input:checked").count() == 1
+                await page.locator('button[value="allow"]').click()
+                assert page.url == url
+                assert await page.locator('input[name="target.rag"]').evaluate("el => el === document.activeElement")
+                await page.get_by_role("button", name="Recall a project decision").click()
+                assert await page.locator('input[value="networkle.memory_recall"]').is_checked()
                 assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 async with page.expect_response(base + OAUTH_PATH + "/consent") as response:
                     await page.get_by_role(

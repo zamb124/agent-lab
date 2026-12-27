@@ -36,6 +36,8 @@ from starlette.types import ASGIApp as StarletteASGIApp
 from starlette.types import Receive, Scope, Send
 
 from core.config import get_settings
+from core.identity.mcp_access import DISCOVERY_PATHS
+from core.identity.mcp_clients import RESOURCE_PATH
 from core.imports import lazy_module
 from core.logging import get_log_context, get_logger
 from core.types import (
@@ -379,6 +381,10 @@ class DevInterServiceProxyMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         target = parts[0]
+        if path == RESOURCE_PATH:
+            target = "flows"
+        elif path in DISCOVERY_PATHS:
+            target = "frontend"
         if _is_onlyoffice_upstream_path(path):
             ds_config = settings.server.document_server_dev_upstream_url
             if ds_config is None or ds_config.strip() == "":

@@ -128,6 +128,8 @@ class ActionReviews:
         for key, action in list(methods.items()):
             domain = action.definition.sdk_namespace
             if domain is None or domain not in targets:
+                if action.target and action.target.partition_field:
+                    del methods[key]
                 continue
             target = targets[domain]
             scoped = action.restricted(target) if isinstance(target, str) else None
@@ -168,6 +170,12 @@ class ActionReviews:
         grant = await self._access.require_grant(handle, issuer)
         context = require_context()
         target = grant.targets.get(method.definition.sdk_namespace or "")
+        if grant.assistants and method.definition.name == "flows.run_assistant":
+            if not any(
+                item.flow_id == payload.get("flow_id") and item.version == payload.get("version")
+                for item in grant.assistants
+            ):
+                raise PermissionError("Assistant outside grant")
         if (
             grant.company_id != require_active_company().company_id
             or grant.user_id != context.user.user_id

@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(90)]
 def _client(http_client, headers: dict[str, str]) -> PlatformClient:
     token = headers["Authorization"].removeprefix("Bearer ").strip()
     context = PlatformContext(
-        name="test", host="http://test", api_key=token, company_subdomain="system"
+        name="test", host="http://localhost", api_key=token, company_subdomain="system"
     )
     return PlatformClient(context, timeout=60, http=http_client)
 

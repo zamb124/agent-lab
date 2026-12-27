@@ -228,7 +228,7 @@ async def test_one_click_registers_client(
                 text = configs[0].read_text()
                 assert auth_token_system not in text and exchanged.json()["api_key"] not in text
                 config = tomllib.loads(text) if name == "codex" else json.loads(text)
-                expected = {"url": origin + RESOURCE_PATH}
+                expected = {"url": CLIENTS[client].address(origin + RESOURCE_PATH)}
                 if transport:
                     expected["type"] = transport
                 assert config[section]["linnex"] == expected

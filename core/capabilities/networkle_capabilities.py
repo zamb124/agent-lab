@@ -109,6 +109,7 @@ NETWORKLE.declare(
     _memory_catalog,
     response=MemoryCatalog,
     connected=True,
+    public_schema=True,
     effects=("read",),
 )
 NETWORKLE.declare(
@@ -119,6 +120,7 @@ NETWORKLE.declare(
     _memory_read,
     response=MemoryRecallResponse,
     connected=True,
+    public_schema=True,
     effects=("read",),
 )
 
@@ -157,6 +159,7 @@ NETWORKLE.declare(
     NetworkleMemoryRecallArgs,
     NetworkleClient.memory_recall,
     connected=True,
+    public_schema=True,
     effects=("read",),
     response=MemoryRecallResponse,
 )

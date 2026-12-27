@@ -59,7 +59,7 @@ ORIGIN = f"https://{HOST}"
 RESOURCE = ORIGIN + RESOURCE_PATH
 OAUTH = ORIGIN + OAUTH_PATH
 DESCRIPTION = (
-    "Read a Linnex Wiki page and draft a reply in Sync. Review the message before it goes out."
+    "Search documents with RAG, recall project memory and review replies in Linnex Wiki and Sync."
 )
 NAME = "linnex"
 REPOSITORY = field(CLIENTS["plugin_repository"])
@@ -70,9 +70,9 @@ CHANNELS = ("portable", "claude", "cursor", "gemini", "registry")
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0"
 PROMPT = "Read this Wiki page and the Sync thread. Draft a reply with a link to the decision."
 DETAIL = (
-    "A teammate asks why the release date moved. Give your agent the Wiki page and the Sync "
-    "thread. It can check what the team agreed, draft a reply and show you the exact message "
-    "for approval in Linnex. You choose what the agent can read."
+    "Ask your agent to find a contract clause, compare it with a decision in project memory "
+    "and draft a reply for your team. Choose a collection, memory bank or Wiki page. "
+    "Review changes in Linnex before they take effect."
 )
 
 
@@ -82,26 +82,46 @@ def vscode_install(scheme: str) -> str:
     return "https://vscode.dev/redirect?url=" + quote(uri, safe="")
 
 
+def editor_resource(name: str) -> str:
+    editor = section(section(CLIENTS["editors"])[name])
+    query = editor.get("connect_query", "")
+    if query not in ("", "?connect=1"):
+        raise SystemExit("Invalid editor login option")
+    return RESOURCE + str(query)
+
+
 def public_mcp_links() -> str:
     # GitHub only renders HTTPS links. These links are for the public endpoint
     # exclusively. Private workspace URLs stay in the local editor deep link.
     links: list[str] = []
-    config = json.dumps({"url": RESOURCE}, separators=(",", ":")).encode()
     for name, entry in section(CLIENTS["editors"]).items():
         editor = section(entry)
         if "web_install" not in editor:
             continue
+        config = json.dumps({"url": editor_resource(name)}, separators=(",", ":")).encode()
         payload = base64.b64encode(config) if editor["base64"] else config
         query = urlencode({"name": NAME, "config": payload})
         links.append(f"[{name}]({editor['web_install']}?{query})")
     return " · ".join(links)
 
 
-README = f"""# [Linnex]({ORIGIN}) · Wiki, Sync & Flows
+README = f"""# [Linnex]({ORIGIN}) MCP · Memory, RAG, Wiki, Sync & Flows
 
 {DETAIL}
 
 > {PROMPT}
+
+## Agent skills
+
+- [Project handoff](plugins/portable/skills/linnex-project-handoff/SKILL.md) — recall a decision in a new chat.
+- [Contract evidence](plugins/portable/skills/linnex-contract-evidence/SKILL.md) — quote a document and compare it with project memory.
+- [Decision reply](plugins/portable/skills/linnex-decision-reply/SKILL.md) — check a Wiki page against a Sync discussion.
+- [Catalog evidence](plugins/portable/skills/linnex-catalog-evidence/SKILL.md) — check indexing and cite an exact file version.
+- [Task brief](plugins/portable/skills/linnex-task-brief/SKILL.md) — plan assigned tasks around Sync meetings.
+- [Task context](plugins/portable/skills/linnex-task-context/SKILL.md) — reconcile a task with project memory.
+- [Meeting brief](plugins/portable/skills/linnex-meeting-brief/SKILL.md) — compare times in a mail thread with visible Sync meetings.
+
+[Connection guide]({ORIGIN}/documentation/en/mcp/) · [Подключение и примеры]({ORIGIN}/documentation/mcp/)
 
 ## Connect your agent
 
@@ -115,6 +135,10 @@ Ask your agent to list its permissions with `linnex_help`.
 You can [revoke access]({OAUTH}/connections) whenever you like.
 
 ## Что можно поручить агенту
+
+В новом чате попросите вспомнить дату отгрузки из памяти проекта. Затем попросите
+найти срок в договоре по смыслу и привести цитату со страницей. Для поиска по документам
+дайте доступ к выбранной коллекции RAG. Для памяти выберите банк Linnex Memory.
 
 Коллега спрашивает в Sync, почему перенесли релиз. Дайте агенту ссылку на страницу Wiki
 и ветку обсуждения. Попросите сверить даты и подготовить ответ со ссылкой на решение.
@@ -181,7 +205,7 @@ def files(channel: str, version: str) -> dict[str, bytes]:
         "homepage": ORIGIN,
         "repository": REPOSITORY,
         "license": "Elastic-2.0",
-        "keywords": ["wiki", "team-chat", "workflow", "linnex", "mcp"],
+        "keywords": ["rag", "memory", "documents", "wiki", "team-chat", "workflow", "linnex", "mcp"],
     }
     plugin = {"name": NAME, "description": DESCRIPTION, "source": f"./{folder}"}
     market = {
@@ -196,6 +220,8 @@ def files(channel: str, version: str) -> dict[str, bytes]:
     assets = {f"{folder}/assets/icon.png": (ROOT / "desktop/src-tauri/icons/icon.png").read_bytes()}
     manifest_file = f".{channel}-plugin/plugin.json"
     config: dict[str, object] = {}
+    for skill in sorted((ROOT / "deploy/agent-skills").glob("*/SKILL.md")):
+        assets[f"{folder}/skills/{skill.parent.name}/SKILL.md"] = skill.read_bytes()
     if channel == "portable":
         # One Agent Plugins package for Codex, Copilot, VS Code and Antigravity.
         assets[".github/plugin/marketplace.json"] = encoded(market)
@@ -221,7 +247,7 @@ def files(channel: str, version: str) -> dict[str, bytes]:
             "com.openai": {
                 "interface": {
                     "displayName": "Linnex",
-                    "shortDescription": "Turn a Wiki decision into a Sync reply",
+                    "shortDescription": "Search documents and recall project decisions",
                     "longDescription": DETAIL,
                     "developerName": "Linnex",
                     "category": "Productivity",
@@ -252,6 +278,7 @@ def files(channel: str, version: str) -> dict[str, bytes]:
             {**config, "mcpServers": {NAME: {**server, "extensions": auth}}}
         )
     elif channel == "cursor":
+        server["url"] = editor_resource("Cursor")
         manifest["displayName"] = "Linnex"
         manifest["logo"] = "assets/icon.png"
         mcp_file = "mcp.json"
@@ -265,7 +292,7 @@ def files(channel: str, version: str) -> dict[str, bytes]:
         market_path: encoded(market),
         f"{folder}/{manifest_file}": encoded(manifest),
         f"{folder}/{mcp_file}": encoded({**config, "mcpServers": {NAME: server}}),
-        f"{folder}/README.md": README.encode(),
+        f"{folder}/README.md": README.replace("(plugins/portable/skills/", "(skills/").encode(),
         f"{folder}/LICENSE": (ROOT / "LICENSE").read_bytes(),
     }
 
@@ -326,9 +353,31 @@ def write_zip(path: Path, package: dict[str, bytes]) -> None:
             archive.writestr(zipfile.ZipInfo(name), content)
 
 
+def gitverse_files() -> dict[str, bytes]:
+    """Vendor-hosted SaaS. Only docs, two localized manifests and the public icon."""
+    common = {
+        "name": NAME, "iconName": NAME, "labels": ["Memory", "RAG", "Wiki", "Collaboration"],
+    }
+    descriptions = {
+        "en": ("Productivity", DESCRIPTION),
+        "ru": ("Продуктивность", "Агент ищет цитаты в документах, сверяет их с памятью проекта и готовит ответ в Sync."),
+    }
+    return {
+        "icons/linnex.png": (ROOT / "desktop/src-tauri/icons/icon.png").read_bytes(),
+        **{
+            f"productivity/properties/{lang}/linnex.json": encoded({
+                **common, "category": category, "description": text,
+                "docs_url": ORIGIN + ("/documentation/en/mcp/" if lang == "en" else "/documentation/mcp/"),
+            })
+            for lang, (category, text) in descriptions.items()
+        },
+    }
+
+
 def build(output: Path, lock: dict[str, Version]) -> Path:
     output.mkdir(parents=True, exist_ok=True)
-    destination = output / hashlib.sha256(encoded(lock)).hexdigest()
+    materials = gitverse_files()
+    destination = output / hashlib.sha256(encoded([lock, fingerprint(materials)])).hexdigest()
     with tempfile.TemporaryDirectory(dir=output) as work:
         stage = Path(work) / "release"
         (stage / "marketplace").mkdir(parents=True)
@@ -347,6 +396,7 @@ def build(output: Path, lock: dict[str, Version]) -> Path:
                 write_zip(stage / f"{channel}.zip", package)
             if overlay:
                 write_zip(stage / "openai.zip", {**package, "mcp.json": overlay})
+        write_zip(stage / "gitverse.zip", materials)
         _ = (stage / "marketplace/README.md").write_text(README)
         _ = (stage / "marketplace/agent-stores.json").write_bytes(encoded(lock))
         if destination.is_symlink():
@@ -388,7 +438,8 @@ def check_endpoints() -> None:
     resource = metadata(protected)
     auth = metadata("oauth-authorization-server")
     if (
-        resource["resource"] != RESOURCE
+        metadata("oauth-protected-resource") != resource
+        or resource["resource"] != RESOURCE
         or resource["authorization_servers"] != [ORIGIN]
         or auth["issuer"] != ORIGIN
         or auth["code_challenge_methods_supported"] != ["S256"]
@@ -400,26 +451,48 @@ def check_endpoints() -> None:
         or auth["token_endpoint"] != OAUTH + "/token"
     ):
         raise SystemExit("Production OAuth discovery differs from the plugin")
-    connection = HTTPSConnection(HOST, timeout=15)
-    try:
-        connection.request(
-            "POST",
-            RESOURCE_PATH,
-            body=encoded({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json, text/event-stream",
-            },
-        )
-        challenge = connection.getresponse()
-        if (
-            challenge.status != 401
-            or ORIGIN + "/.well-known/" + protected
-            not in challenge.getheader("WWW-Authenticate", "")
-        ):
-            raise SystemExit("Missing production MCP OAuth challenge")
-    finally:
-        connection.close()
+    def rpc(method: str) -> dict[str, JsonValue]:
+        connection = HTTPSConnection(HOST, timeout=10)
+        try:
+            call = method == "tools/call"
+            connection.request(
+                "POST", RESOURCE_PATH,
+                body=encoded({
+                    "jsonrpc": "2.0", "id": 1, "method": method,
+                    "params": {"name": "linnex_help", "arguments": {"query": "memory"}} if call else {},
+                }),
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream",
+                    "MCP-Protocol-Version": "2025-11-25",
+                },
+            )
+            response = connection.getresponse()
+            if "no-store" not in response.getheader("Cache-Control", ""):
+                raise SystemExit("Missing MCP cache policy")
+            if call:
+                if response.status != 401 or ORIGIN + "/.well-known/" + protected not in response.getheader("WWW-Authenticate", ""):
+                    raise SystemExit("Missing MCP OAuth challenge on tool execution")
+                return {}
+            if response.status != 200 or response.headers.get_content_type() != "application/json":
+                raise SystemExit(f"Production MCP {method} failed")
+            frame = json_object(response.read(2_000_000))
+            if frame.get("jsonrpc") != "2.0" or frame.get("id") != 1 or "error" in frame:
+                raise SystemExit(f"Invalid MCP {method} response")
+            return section(frame["result"])
+        finally:
+            connection.close()
+
+    if rpc("initialize").get("protocolVersion") != "2025-11-25":
+        raise SystemExit("Invalid MCP handshake")
+    tools = rpc("tools/list").get("tools")
+    if not isinstance(tools, list) or not tools:
+        raise SystemExit("Empty production MCP catalog")
+    for item in tools:
+        tool = section(item)
+        if section(tool["annotations"]).get("readOnlyHint") is not True:
+            raise SystemExit("Non-read operation exposed before sign-in")
+    _ = rpc("tools/call")
 
 
 def publisher_key() -> Path:

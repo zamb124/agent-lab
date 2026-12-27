@@ -71,4 +71,5 @@ CALENDAR.declare(
     response=MeetingSchedule,
     effects=("read",),
     connected=True,
+    public_schema=True,
 )

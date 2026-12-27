@@ -246,6 +246,39 @@ export interface ArchiveProject {
 }
 
 /**
+ * AssistantChoice
+ */
+export interface AssistantChoice {
+    /**
+     * ID returned after flows.create_assistant approval.
+     */
+    "flow_id": string;
+    /**
+     * Current version from flows.inspect. Stale versions fail.
+     */
+    "version": string;
+    "name": string;
+    [key: string]: unknown;
+}
+
+/**
+ * AssistantChoices
+ */
+export interface AssistantChoices {
+    "items": AssistantChoice[];
+    "next_offset": number | null;
+    [key: string]: unknown;
+}
+
+/**
+ * AssistantChoicesPayload
+ */
+export interface AssistantChoicesPayload {
+    "offset"?: number | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * AssistantCreateRequest
  */
 export interface AssistantCreateRequest {
@@ -8986,6 +9019,7 @@ export interface FlowsCommandMap {
     "flows/flow_ui_shares/create_requested": { payload: FlowUIShareCreatePayload; result: FlowUIShareCreateResponse },
     "flows/flow_ui_shares/list_requested": { payload: FlowUIShareListPayload; result: ListResponse_FlowUIShareGrant_ },
     "flows/flow_ui_shares/remove_requested": { payload: FlowUIShareGrantIdPayload; result: FlowUIShareDeletedResponse },
+    "flows/flows/assistant_choices_requested": { payload: AssistantChoicesPayload; result: AssistantChoices },
     "flows/flows/branch_create_requested": { payload: BranchCreateRequest; result: BranchMutationResponse },
     "flows/flows/branch_remove_requested": { payload: FlowsBranchIdPayload; result: BranchMutationResponse },
     "flows/flows/branch_update_requested": { payload: BranchUpdateRequest; result: BranchMutationResponse },
@@ -9470,6 +9504,9 @@ export interface FlowsEventMap {
     "flows/flow_ui_shares/remove_failed": PlatformCommandEventPayload,
     "flows/flow_ui_shares/remove_requested": PlatformCommandEventPayload,
     "flows/flow_ui_shares/remove_succeeded": PlatformCommandEventPayload,
+    "flows/flows/assistant_choices_failed": PlatformCommandEventPayload,
+    "flows/flows/assistant_choices_requested": PlatformCommandEventPayload,
+    "flows/flows/assistant_choices_succeeded": PlatformCommandEventPayload,
     "flows/flows/branch_create_failed": PlatformCommandEventPayload,
     "flows/flows/branch_create_requested": PlatformCommandEventPayload,
     "flows/flows/branch_create_succeeded": PlatformCommandEventPayload,

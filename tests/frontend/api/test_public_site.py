@@ -279,14 +279,15 @@ async def test_public_page_redirect_normalizes_locale_slash_and_query(frontend_c
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(EDITORS))
-async def test_install_registered_mcp_editor(frontend_app: FastAPI, name: str) -> None:
+@pytest.mark.parametrize("origin", ["https://linnex.io", "https://system.localhost"])
+async def test_install_registered_mcp_editor(frontend_app: FastAPI, name: str, origin: str) -> None:
     # Inspect the response before HTTP redirect resolution. VS Code uses an opaque URI.
-    request = Request("GET", "https://linnex.io/frontend/api/public/mcp/install", params={"editor": name})
+    request = Request("GET", origin + "/frontend/api/public/mcp/install", params={"editor": name})
     async with ASGITransport(app=frontend_app) as transport:
         response = await transport.handle_async_request(request)
         await response.aclose()
     assert response.status_code == 303
-    assert response.headers["location"] == EDITORS[name].link("https://linnex.io" + RESOURCE_PATH)
+    assert response.headers["location"] == EDITORS[name].link(origin + RESOURCE_PATH)
     assert response.headers["cache-control"] == "no-store"
 
 

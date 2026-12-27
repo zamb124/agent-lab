@@ -26,6 +26,7 @@ from core.capabilities.rag_capabilities import RAG
 from core.capabilities.sync_capabilities import SYNC
 from core.capabilities.tables_capabilities import TABLES
 from core.capabilities.wiki_capabilities import WIKI
+from core.capabilities.worktracker_capabilities import WORKTRACKER
 from core.clients.a2a_client import A2AClient
 from core.clients.datasource_client import DatasourceClient
 from core.clients.documents_client import DocumentsClient
@@ -42,12 +43,39 @@ from core.tracing.operation_span import traced_operation
 from core.types import require_json_object
 
 DOMAINS = (CALENDAR, NETWORKLE, DB, DOCUMENTS, FLOWS, MAIL, RAG, SYNC, TABLES, WIKI)
+READ_DOMAINS = (*DOMAINS, WORKTRACKER)
+
+
+def read_definitions(*, public_only: bool = False) -> dict[str, CapabilityDefinition]:
+    """Static schemas only. No clients, callables, granted targets or tenant records."""
+    return {
+        method.read_definition.require_tool_id(): method.read_definition
+        for domain in READ_DOMAINS for method in domain
+        if method.connected and (not public_only or method.public_schema)
+    }
+
+
+def read_kits() -> dict[str, tuple[CapabilityDefinition, ...]]:
+    """One public selection for consent and documentation. No write permission in a preset."""
+    reads = read_definitions(public_only=True)
+    recall = reads["networkle_memory_recall"]
+    search = reads["rag_search"]
+    return {
+        "project_handoff": (recall,),
+        "contract_evidence": (search,),
+        "contract_compare": (recall, search),
+        "catalog_evidence": (reads["documents_catalog_rag_status"], reads["documents_find"]),
+        "task_brief": (reads["worktracker_list"], reads["worktracker_get"], reads["calendar_list"]),
+        "task_context": (reads["worktracker_get"], recall),
+        "decision_reply": (reads["wiki_get_markdown"], reads["sync_list_thread_messages"]),
+        "meeting_brief": (reads["mail_get_thread"], reads["calendar_list"]),
+    }
 
 
 def connected_routes() -> dict[str, ReadRoute]:
     return {
         domain[key].definition.name: domain.read_route(key)
-        for domain in DOMAINS for key in domain.names if domain[key].connected
+        for domain in READ_DOMAINS for key in domain.names if domain[key].connected
     }
 
 
@@ -57,7 +85,7 @@ async def invoke_connected(
     """Recheck the live grant at the recipient and suppress results after revocation."""
     name = request.operation
     domain_name, _, operation = name.partition(".")
-    domain = next((d for d in DOMAINS if d.name == domain_name), None)
+    domain = next((d for d in READ_DOMAINS if d.name == domain_name), None)
     if name != method.definition.name or domain is None or operation not in domain.names:
         raise HTTPException(status_code=403, detail="Unexpected read")
     route = domain.read_route(operation)
@@ -81,6 +109,8 @@ async def invoke_connected(
 
     target = await authorize()
     async with capability_context(request):
+        if method.target and method.target.partition_field and not target:
+            raise HTTPException(status_code=403, detail="A collection grant is required")
         scoped = method.restricted(target) if target is not None else method
         if scoped is None:
             raise HTTPException(status_code=403, detail="Read outside grant")
@@ -139,6 +169,7 @@ class PlatformDomains:
         CALENDAR.bind(
             self.handlers, calendar_service, connected=self.connected, reviewed=self.reviewed
         )
+        WORKTRACKER.bind_reads(service_client, self.connected)
         WIKI.bind(self.handlers, wiki_client, connected=self.connected, reviewed=self.reviewed)
         NETWORKLE.bind(self.handlers, networkle_client, connected=self.connected, reviewed=self.reviewed)
         SYNC.bind(self.handlers, sync_client, connected=self.connected, reviewed=self.reviewed)

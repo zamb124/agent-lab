@@ -39,7 +39,7 @@ def _client(http_client) -> PlatformClient:
     token = str(header).removeprefix("Bearer ").strip()
     context = PlatformContext(
         name="test",
-        host="http://test",
+        host="http://localhost",
         api_key=token,
         company_subdomain="system",
     )
@@ -58,6 +58,7 @@ async def test_push_is_idempotent_until_the_graph_changes(
     assert await cmd_validate(sdk, tmp_path) == 0
     assert await cmd_push(sdk, tmp_path, force_base=False) == 0
     first = read_lock(tmp_path)["base_version"]
+    assert isinstance(first, str)
     external = AgentClient(sdk)
     structure = await external.flows.inspect(flow_id=flow_id, version=first, node_id="main")
     assert structure == {

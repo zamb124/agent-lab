@@ -28,7 +28,7 @@ async def test_created_bank_visible_in_running_mcp_session(
     unique_id: str,
 ) -> None:
     transport = PlatformClient(
-        PlatformContext("test", "http://test", auth_token_system, "system"), http=client, timeout=30,
+        PlatformContext("test", "http://localhost", auth_token_system, "system"), http=client, timeout=30,
     )
     memory = AgentClient(transport).networkle
     bank = f"orders-{unique_id}"

@@ -2,6 +2,7 @@
 
 import base64
 import json
+import shlex
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -11,21 +12,27 @@ from pydantic import BaseModel, Field
 _Word = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")]
 
 
-class ClientCommand(BaseModel, extra="forbid", frozen=True):
+class InstallTarget(BaseModel, extra="forbid", frozen=True):
     binary: _Word
+    connect_query: Literal["", "?connect=1"] = ""
+
+    def address(self, resource: str) -> str:
+        return resource + self.connect_query
+
+
+class ClientCommand(InstallTarget, frozen=True):
     registration: tuple[_Word, ...] = Field(alias="register", min_length=1)
     login: tuple[_Word, ...]
     auto_login: bool
 
     def command(self, resource: str) -> str:
-        install = " ".join([self.binary, *self.registration, resource])
+        install = shlex.join([self.binary, *self.registration, self.address(resource)])
         if self.auto_login or not self.login:
             return install
         return install + " && " + " ".join([self.binary, *self.login])
 
 
-class Editor(BaseModel, extra="forbid", frozen=True):
-    binary: _Word
+class Editor(InstallTarget, frozen=True):
     web_install: Literal["https://cursor.com/install-mcp", "https://kiro.dev/launch/mcp/add"] | None = None
     prefix: str = Field(
         pattern=r"^(?:(?:cursor://anysphere\.cursor-deeplink/mcp/install|lmstudio://add_mcp|kiro://kiro\.mcp/add)\?name=linnex&config=|vscode:mcp/install\?)$"
@@ -34,7 +41,7 @@ class Editor(BaseModel, extra="forbid", frozen=True):
     fields: dict[_Word, _Word]
 
     def link(self, resource: str) -> str:
-        payload = json.dumps({**self.fields, "url": resource}, separators=(",", ":")).encode()
+        payload = json.dumps({**self.fields, "url": self.address(resource)}, separators=(",", ":")).encode()
         return self.prefix + quote(base64.b64encode(payload) if self.base64 else payload, safe="")
 
 
@@ -51,8 +58,8 @@ class ClientSettings(BaseModel, extra="forbid", frozen=True):
 
 
 class _Registry(BaseModel, extra="forbid", frozen=True):
-    resource_path: str = Field(pattern=r"^/[a-z0-9/-]+$")
-    oauth_path: str = Field(pattern=r"^/[a-z0-9/-]+$")
+    resource_path: str = Field(pattern=r"^(?:/[a-z0-9-]+)+$")
+    oauth_path: str = Field(pattern=r"^(?:/[a-z0-9-]+)+$")
     plugin_repository: str = Field(pattern=r"^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_-]+$")
     hosted: dict[Annotated[str, Field(pattern=r"^https://[a-z0-9.-]+/[a-zA-Z0-9_/.-]+$")], _Word]
     editors: dict[str, Editor]

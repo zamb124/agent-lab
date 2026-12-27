@@ -324,6 +324,7 @@ class ReadRoute(BaseModel, extra="forbid", frozen=True):
     owner: str
     fingerprint: str = Field(pattern="^[a-f0-9]{64}$")
     target: str | None = None
+    partition_field: str | None = None
 
 
 class ToolRoutes(BaseModel, extra="forbid"):

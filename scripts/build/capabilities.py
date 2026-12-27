@@ -14,7 +14,13 @@ from apps.flows.tools.builtin_specs import BUILTIN_INDEX
 from apps.worktracker.realtime.command_router import (
     capability_definitions as worktracker_definitions,
 )
-from core.capabilities.catalog import DOMAINS, connected_routes, runtime_definitions
+from core.capabilities.catalog import (
+    DOMAINS,
+    READ_DOMAINS,
+    connected_routes,
+    read_definitions,
+    runtime_definitions,
+)
 from core.capabilities.models import ToolRoutes
 from core.capabilities.reviews import ACTION_STATUS, review_definitions
 from scripts.build.agent_sdk import agent_sources, transport_sources
@@ -76,13 +82,13 @@ def catalog_snapshot() -> dict[Path, str]:
     platform = [method.definition for domain in DOMAINS if domain.tool_only for method in domain]
     modules = discover_tools(_ROOT)
     catalog = assemble_tools(modules, native)
-    connected = [op for domain in DOMAINS for op in domain if op.connected]
+    connected = [op for domain in READ_DOMAINS for op in domain if op.connected]
     if not connected:
         raise ValueError("Empty connected catalog")
     for op in connected:
         if (
             op.response is None
-            or op.response.model_json_schema(mode="serialization") != op.definition.output_schema
+            or op.response.model_json_schema(mode="serialization") != op.read_definition.output_schema
         ):
             raise ValueError(f"Output schema mismatch for {op.definition.name}")
     if not native or not methods or not catalog or any(not domain.names for domain in DOMAINS):
@@ -130,7 +136,7 @@ def catalog_snapshot() -> dict[Path, str]:
         BUILTIN_INDEX: json.dumps(modules, indent=2) + "\n",
         **transport_sources(),
         **agent_sources(
-            [*[op.definition for op in connected], *review_definitions(), ACTION_STATUS]
+            [*read_definitions().values(), *review_definitions(), ACTION_STATUS]
         ),
         _SANDBOX / "capabilities.json": json.dumps(serialized, ensure_ascii=False, indent=2) + "\n",
         _SANDBOX / "tool_routes.json": routes.model_dump_json(indent=2, exclude_none=True) + "\n",

@@ -2,7 +2,7 @@
 title: "How we store, read, and fix agent memory in {platformName}"
 summary: "An engineering walkthrough of agent memory in {platformName}: a graph of typed records in Networkle, consolidation through the note-processing pipeline, hybrid recall over four channels, and supersession without deletion. Real numbers and formulas from the code, screenshots from a live stack."
 date: 2026-02-13
-updated: 2026-12-11
+updated: 2026-12-27
 author: "{platformName} Team"
 tags: [ai-agents, memory, networkle, flows, architecture]
 cover: cover.png
@@ -97,6 +97,12 @@ Memory sits on the flow canvas as an ordinary resource next to the LLM nodes. Co
 ![The 'Sales Assistant' flow canvas: the memory resource next to the intake, search, and draft-reply nodes](memory-resource-canvas.png "Memory on the diagram is the same kind of resource as a model or a knowledge base; the entire configuration is in plain sight")
 
 The fact of recall itself is streamed into the execution's A2A channel: the chat shows a live "agent is recalling" chip with the number of hits, a per-channel breakdown, the three best records, and the duration in milliseconds. There is a less visible detail too. Inside a single node run the agent loop rebuilds the context on every iteration with the same query, so the chip is deduplicated — the user sees one per query rather than a stack of identical ones. Memory writes are visible in the stream just as reads are.
+
+## Check memory from a different client over MCP
+
+Start a fresh chat and [connect your agent via MCP](/documentation/en/mcp/). Choose the project recall preset and restrict access to one bank. Ask who suggested moving the delivery of order 417 and when it should ship. Ask for the note that supports the answer. Starting in a new chat tests whether the agent can find the decision without the previous conversation.
+
+If the date in your task differs, choose **Recall decisions about a task** and provide the ID of the task assigned to you. The agent can compare the current deadline with the recorded decision. This preset cannot change deadlines.
 
 ## The price and the places where it breaks
 

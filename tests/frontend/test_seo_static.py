@@ -154,6 +154,11 @@ def test_llms_txt_points_to_docs() -> None:
     body = build_llms_txt(_seo_base(), _brand())
     assert "documentation/llms.txt" in body
     assert "documentation/llms-full.txt" in body
+    assert f"{_seo_base()}/documentation/mcp/" in body
+    assert f"{_seo_base()}/documentation/en/mcp/" in body
+    assert f"{_seo_base()}/documentation/mcp-tools.json" in body
+    assert f"{_seo_base()}/documentation/en/mcp-tools.json" in body
+    assert f"`{_seo_base()}/mcp`" in body
     assert "## Docs" in body and "## Pages" in body
 
 

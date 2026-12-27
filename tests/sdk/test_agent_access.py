@@ -33,7 +33,7 @@ from core.capabilities.calendar_capabilities import (
     MeetingWindow,
     _schedule,
 )
-from core.capabilities.catalog import DOMAINS
+from core.capabilities.catalog import DOMAINS, read_definitions
 from core.capabilities.domain import CapabilityDomain, contract_fingerprint
 from core.capabilities.models import DelegatedRead
 from core.capabilities.wiki_capabilities import WIKI
@@ -45,6 +45,9 @@ from scripts.build.agent_sdk import agent_sources
 from scripts.build.capabilities import catalog_snapshot, discover_tools
 from scripts.gates.flows.tool_contracts import _required_sources
 from tests.fixtures.wiki import API_PREFIX, PAGES_URL
+from tests.office.access_helpers import create_public_catalog, upload_txt_document
+from tests.office.helpers import enable_catalog_rag_index
+from tests.rag.helpers import wait_rag_document_status
 from tests.sdk.mail_access import verify_mailbox
 from tests.sync.api._helpers import seed_namespace_via_repo
 
@@ -84,7 +87,7 @@ def test_approval_tracks_execution_contract_independently_of_help() -> None:
 
 def test_new_method_needs_no_independent_registration() -> None:
     # Build a fresh copy of a domain without mutating the application singleton.
-    methods = [op.definition for domain in DOMAINS for op in domain if op.connected]
+    methods = list(read_definitions().values())
     before = agent_sources(methods)
     pilot = CapabilityDomain("example", tags=["example"])
     source = CALENDAR["list"]
@@ -129,7 +132,7 @@ async def test_method_lifecycle_across_live_catalog_and_artifacts(
 ):
     """The extra operation exists only for the lifetime of a separate Flows process."""
     before = catalog_snapshot()
-    context = PlatformContext("test", "http://test", auth_token_system, "system")
+    context = PlatformContext("test", "http://localhost", auth_token_system, "system")
     transport = PlatformClient(context, http=client, timeout=30)
     session = AgentSession(transport)
     original = {tool.name for tool in await session.tools()}
@@ -213,10 +216,18 @@ def test_snapshot_has_one_definition_per_binding() -> None:
 
 @pytest.mark.asyncio
 async def test_help_search_pages_in_mcp_and_cli(client, auth_token_system, di) -> None:
-    context = PlatformContext("test", "http://test", auth_token_system, "system")
+    context = PlatformContext("test", "http://localhost", auth_token_system, "system")
     transport = PlatformClient(context, http=client, timeout=30)
     session = AgentSession(transport)
     methods = di.platform_domains.connected
+    for term, tool in (
+        ("память", "networkle_memory_recall"),
+        ("цитату в документах", "rag_search"),
+        ("готовность индекса", "documents_catalog_rag_status"),
+        ("задачи", "worktracker_list"),
+    ):
+        result = await session.call("linnex_help", {"query": term})
+        assert tool in {match["name"] for match in result["matches"]}
     query = " ".join(method.definition.name for method in methods.values())
     page = await session.call("linnex_help", {"query": query})
     cursor = page["nextCursor"]
@@ -266,7 +277,7 @@ async def test_company_catalog_and_help(client, auth_token_system, di) -> None:
     params["cursor"] = "3.expired"
     invalid = await client.post(RESOURCE_PATH, headers=headers, json=rpc)
     assert invalid.json()["error"]["code"] == -32602
-    context = PlatformContext("test", "http://test", auth_token_system, "system")
+    context = PlatformContext("test", "http://localhost", auth_token_system, "system")
     transport = PlatformClient(context, http=client, timeout=30)
     session = AgentSession(transport)
     tools = await session.tools()
@@ -296,7 +307,7 @@ async def test_company_catalog_and_help(client, auth_token_system, di) -> None:
     with pytest.raises(PlatformCliError):
         await session.call("calendar_list", {"company_id": "other"})
     denied = await client.post(
-        "/flows/api/v1/mcp",
+        RESOURCE_PATH,
         headers={"origin": "https://other.invalid"},
         json={"jsonrpc": "2.0", "method": "initialize", "id": 1},
     )
@@ -339,7 +350,7 @@ async def test_targeted_grants_are_isolated(di, wiki_page):
 
 @pytest.mark.asyncio
 async def test_calendar_through_sdk_and_cli(client, auth_token_system, sync_service) -> None:
-    context = PlatformContext("test", "http://test", auth_token_system, "system")
+    context = PlatformContext("test", "http://localhost", auth_token_system, "system")
     transport = PlatformClient(context, http=client, timeout=30)
     sdk = AgentClient(transport)
     start, end = "2025-02-01T08:00:00Z", "2025-02-01T09:00:00Z"
@@ -368,7 +379,7 @@ async def test_calendar_through_sdk_and_cli(client, auth_token_system, sync_serv
 @pytest.mark.asyncio
 async def test_wiki_read_through_mcp(client, auth_token_system, wiki_page, wiki_namespace):
     transport = PlatformClient(
-        PlatformContext("test", "http://test", auth_token_system, "system"),
+        PlatformContext("test", "http://localhost", auth_token_system, "system"),
         namespace=wiki_namespace,
         http=client,
         timeout=30,
@@ -376,7 +387,7 @@ async def test_wiki_read_through_mcp(client, auth_token_system, wiki_page, wiki_
     result = await AgentClient(transport).wiki.get_markdown(wiki_page_id=wiki_page["wiki_page_id"])
     assert result["wiki_page_id"] == wiki_page["wiki_page_id"]
     assert "Заголовок" in result["markdown"]
-    link = f"http://test/wiki/p/{wiki_page['wiki_page_id']}"
+    link = f"http://localhost/wiki/p/{wiki_page['wiki_page_id']}"
     wiki = AgentClient(transport).wiki
     assert await wiki.get_markdown(wiki_page_id=link) == result
     info = await wiki.get_page(wiki_page_id=link)
@@ -390,7 +401,7 @@ async def test_wiki_read_through_mcp(client, auth_token_system, wiki_page, wiki_
         await AgentClient(transport).wiki.get_markdown(wiki_page_id=link + "?token=invalid")
     with pytest.raises(PlatformCliError):
         await AgentClient(transport).wiki.get_markdown(
-            wiki_page_id=link.replace("test", "other.invalid")
+            wiki_page_id=link.replace("localhost", "other.invalid")
         )
 
 
@@ -532,6 +543,11 @@ async def _check_hosted_consent(frontend, url, headers, params, verifier):
         "delegation",
         "transfer",
         "assistant",
+        "rag",
+        "assistant@root",
+        "rag@root",
+        "tasks",
+        pytest.param("documents", marks=[pytest.mark.real_taskiq, pytest.mark.timeout(180)]),
     ],
 )
 @pytest.mark.asyncio
@@ -554,9 +570,13 @@ async def test_browser_grant(
     wiki_client,
     wiki_namespace,
     sync_client,
+    rag_client,
+    office_client,
+    worktracker_client,
 ):
+    origin = "https://system.localhost" if end_session in {"assistant", "rag", "documents", "tasks"} else "https://localhost"
+    end_session = end_session.removesuffix("@root")
     proposal = end_session in {"approve", "reject", "revoke", "expiry", "edit", "assistant"}
-    origin = "https://localhost"
     url = origin + OAUTH_PATH
     resource = origin + RESOURCE_PATH
     local_callback = "http://127.0.0.1:18212/callback"
@@ -692,6 +712,19 @@ async def test_browser_grant(
             "methods": "sync.send_message",
             "target.wiki": "one_page",
         }
+    if end_session == "documents":
+        folder = await create_public_catalog(office_client, headers, unique_id)
+        form["target.documents"] = folder
+        form["methods"] = ["documents.list_catalog", "documents.catalog_rag_status", "documents.find"]
+    if end_session == "tasks":
+        form["methods"] = ["worktracker.list", "worktracker.get"]
+    knowledge = "docs_" + unique_id
+    if end_session == "rag":
+        assert 'name="target.rag"' in page.text and 'name="partition.rag"' in page.text
+        form.update({"methods": "rag.search", "target.rag": knowledge})
+        incomplete = await frontend_client.post(url + "/consent", headers=headers, data=form)
+        assert incomplete.status_code == 400
+        form["partition.rag"] = "contracts"
     mailbox = "inbox_" + unique_id
     if end_session == "mail":
         form["methods"] = ["mail.search_messages", "mail.get_message", "mail.get_thread"]
@@ -766,7 +799,56 @@ async def test_browser_grant(
     assert tokens.json()["access_token"] not in initial.text
     catalog = await client.post(resource, headers=auth, json=rpc)
     assert catalog.status_code == 200
+    other_issuer = "https://localhost" if origin == "https://system.localhost" else "https://system.localhost"
+    crossed = await client.post(other_issuer + RESOURCE_PATH, headers=auth, json=rpc)
+    assert crossed.status_code == 401 and "tools" not in crossed.text
     assert tokens.json()["scope"] == (SCOPES if proposal else SCOPE)
+    if end_session in {"tasks", "documents"}:
+        async def run(name, arguments, *, denied=False):
+            response = await client.post(resource, headers=auth, json={
+                **rpc, "method": "tools/call", "params": {"name": name, "arguments": arguments},
+            })
+            assert response.status_code == 200
+            body = response.json()
+            if denied:
+                assert "error" in body or body["result"]["isError"]
+                return None
+            return body["result"]["structuredContent"]
+
+        if end_session == "tasks":
+            await _assigned_tasks(run, worktracker_client, headers, system_user_id, system_user2_id)
+        else:
+            await _document_evidence(run, office_client, rag_client, headers, folder, unique_id)
+        return
+    if end_session == "rag":
+        tools = {item["name"]: item for item in catalog.json()["result"]["tools"]}
+        assert set(tools) == {"linnex_help", "rag_search"}
+        schema = tools["rag_search"]["inputSchema"]["properties"]
+        assert schema["namespace_id"]["enum"] == [knowledge]
+        assert schema["collection_id"]["enum"] == ["contracts"]
+        created = await rag_client.post("/rag/api/v1/namespaces", headers=headers, json={"name": knowledge})
+        assert created.status_code == 201
+        passage = "Условие договора 417. Отгрузка 12 марта."
+        for source in ("contracts", "restricted"):
+            ingested = await rag_client.post(
+                f"/rag/api/v1/namespaces/{knowledge}/ingest-text", headers=headers,
+                json={"document_name": source + ".txt", "text": passage,
+                      "metadata": {"collection_id": source, "confidential": "private-tag"}},
+            )
+            assert ingested.status_code == 200
+        args = {"namespace_id": knowledge, "collection_id": "contracts", "query": passage}
+        for change in ({}, {"collection_id": "restricted"}, {"filters": {"collection_id": "restricted"}}):
+            reply = await client.post(resource, headers=auth, json={
+                **rpc, "method": "tools/call", "params": {"name": "rag_search", "arguments": {**args, **change}},
+            })
+            assert "private-tag" not in reply.text and "restricted.txt" not in reply.text
+            if change:
+                assert "error" in reply.json() or reply.json()["result"]["isError"]
+            else:
+                rows = reply.json()["result"]["structuredContent"]["results"]
+                assert [hit["document_name"] for hit in rows] == ["contracts.txt"]
+                assert passage in rows[0]["content"] and "metadata" not in rows[0]
+        return
     if end_session == "delegation":
         assert child is not None and trunk is not None
         await _verify_delegation(
@@ -846,6 +928,7 @@ async def test_browser_grant(
                 await mock_llm_redis([{"type": "text", "content": "Trial completed once"}])
                 await _check_assistant(
                     api, frontend_client, client, unique_id, headers, di, origin, tokens.json()["access_token"],
+                    params, exchange,
                 )
                 calls = await mock_llm_capture()
                 assert len(calls) == 1
@@ -938,7 +1021,7 @@ async def test_browser_grant(
             f"vibe mcp add linnex --url {resource}",
             f"codex mcp add linnex --url {resource}",
             f"claude mcp add --transport http --scope user linnex {resource} && claude mcp login linnex",
-            f"opencode mcp add linnex --url {resource} && opencode mcp auth linnex --pure",
+            f"opencode mcp add linnex --url '{resource}?connect=1' && opencode mcp auth linnex --pure",
         }
         for method in ("GET", "DELETE"):
             for headers_for_probe in ({}, auth):
@@ -1070,6 +1153,65 @@ async def test_version_guard_preserves_document_across_history_free_saves(
     assert previous.json()["content"] == response_content
 
 
+async def _assigned_tasks(run, worktracker, headers, actor, other):
+    space = headers["X-Platform-Namespace"]
+    path = "/worktracker/api/v1/work-items"
+
+    async def create(who, namespace, label):
+        result = await worktracker.post(path, headers=headers, json={
+            "title": label, "description": label + "-private", "namespace": namespace,
+            "assignment": {"assignee_kind": "users", "user_ids": [who]},
+        })
+        assert result.status_code == 201, result.text
+        return result.json()["work_item_id"]
+
+    mine = await create(actor, space, "Delivery")
+    theirs = await create(other, space, "Hidden")
+    outside = await create(actor, space + "-elsewhere", "Elsewhere")
+    visible = await run("worktracker_list", {})
+    assert [item["work_item_id"] for item in visible["items"]] == [mine]
+    assert "private" not in str(visible) and "assignment" not in str(visible)
+    details = await run("worktracker_get", {"work_item_id": mine})
+    assert details["description"] == "Delivery-private" and "variables" not in details
+    for target in (theirs, outside):
+        await run("worktracker_get", {"work_item_id": target}, denied=True)
+    await run("worktracker_list", {"assignee_user_id": other}, denied=True)
+    changed = await worktracker.post(path + "/" + mine + "/assign", headers=headers, json={
+        "assignment": {"assignee_kind": "users", "user_ids": [other]},
+    })
+    assert changed.status_code == 200
+    await run("worktracker_get", {"work_item_id": mine}, denied=True)
+
+
+async def _document_evidence(run, office, rag, headers, folder, unique_id):
+    target = {"catalog_id": folder}
+    status = await run("documents_catalog_rag_status", target)
+    assert not status["enabled"] and "platform_defaults" not in status
+    await run("documents_find", {**target, "mode": "semantic", "query": "terms"}, denied=True)
+    index = await enable_catalog_rag_index(office, folder, headers)
+    file_id = await upload_txt_document(
+        office, headers, catalog_id=folder, title="Shipment-" + unique_id,
+        content=b"Shipment due on March 12.", namespace=headers["X-Platform-Namespace"],
+    )
+    await wait_rag_document_status(rag, index["rag_namespace_id"], file_id, headers)
+    contents = await run("documents_list_catalog", target)
+    assert [item["file_id"] for item in contents["documents"]] == [file_id]
+    lexical = await run("documents_find", {**target, "mode": "lexical", "query": "Shipment"})
+    assert lexical["mode_used"] == "lexical" and lexical["items"][0]["file_id"] == file_id
+    question = {**target, "mode": "semantic", "query": "Shipment due"}
+    answer = await run("documents_find", question)
+    hit = answer["items"][0]
+    assert hit["page"] == 1 and "March 12" in hit["snippet"]
+    ref = hit["ref"]
+    assert ref["file_id"] == file_id and ref["checksum"]
+    assert "path" not in ref and "catalog_ids" not in answer
+    exact = await run("documents_find", {**question, "refs": [ref]})
+    assert exact["items"][0]["ref"] == ref
+    await run("documents_list_catalog", {}, denied=True)
+    await run("documents_find", {**question, "catalog_id": "elsewhere"}, denied=True)
+    await run("documents_find", {**question, "refs": [{**ref, "path": ["x"]}]}, denied=True)
+
+
 def _review_headers(headers):
     return {
         "Cookie": "auth_token=" + headers["Authorization"].split()[1],
@@ -1078,7 +1220,79 @@ def _review_headers(headers):
     }
 
 
-async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer, token):
+async def _pin_assistants(frontend, flows, headers, params, exchange, ref, name, second):
+    origin = headers["Origin"]
+    url = origin + OAUTH_PATH
+    page = await frontend.get(url + "/authorize", headers=headers, params=params)
+    assert 'class="assistants"' in page.text
+    options = await flows.get(origin + "/flows/api/v1/flows/assistants/choices", headers=headers)
+    assert options.status_code == 200 and "no-store" in options.headers["cache-control"]
+    choices = {item["flow_id"]: item for item in options.json()["items"]}
+    assert choices[ref["flow_id"]] == {**ref, "name": name}
+    assert choices[second["flow_id"]] == {**second, "name": name + " B"}
+    ticket = re.search(r'name="ticket" value="([^"]+)"', page.text)
+    assert ticket
+    consent = await frontend.post(url + "/consent", headers=headers, follow_redirects=False, data={
+        "ticket": ticket[1], "only": "flows.run_assistant",
+        "assistant": [json.dumps(ref), json.dumps(second)],
+    })
+    assert consent.status_code == 303
+    code = parse_qs(urlsplit(consent.headers["location"]).query)["code"][0]
+    tokens = await frontend.post(url + "/token", data={**exchange, "code": code})
+    auth = {
+        "Authorization": "Bearer " + tokens.json()["access_token"],
+        "X-Platform-Namespace": headers["X-Platform-Namespace"],
+        "MCP-Protocol-Version": "2025-11-25",
+    }
+    resource = origin + RESOURCE_PATH
+    rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    tool_id = "company_" + ref["flow_id"]
+    public_request = flows.build_request("POST", resource, json=rpc)
+    public_request.headers.pop("authorization", None)
+    public = await flows.send(public_request)
+    assert public.status_code == 200 and "rag_search" in public.text
+    assert ref["flow_id"] not in public.text and second["flow_id"] not in public.text and name not in public.text
+
+    async def tools():
+        result = await flows.post(resource, headers=auth, json=rpc)
+        assert result.status_code == 200
+        return {tool["name"]: tool for tool in result.json()["result"]["tools"]}
+
+    catalog = await tools()
+    second_id = "company_" + second["flow_id"]
+    assert set(catalog) == {tool_id, second_id, "action_status", "linnex_help"}
+    help_request = {**rpc, "method": "tools/call"}
+    search = await flows.post(resource, headers=auth, json={
+        **help_request, "params": {"name": "linnex_help", "arguments": {"query": name}},
+    })
+    found = search.json()["result"]["structuredContent"]["matches"]
+    assert {row["method"]: row["title"] for row in found} == {tool_id: name, second_id: name + " B"}
+    for query in ("flows.run_assistant", second_id):
+        detail = await flows.post(resource, headers=auth, json={
+            **help_request, "params": {"name": "linnex_help", "arguments": {"method": query}},
+        })
+        if query == second_id:
+            assert detail.json()["result"]["structuredContent"]["tool"]["name"] == second_id
+        else:
+            assert detail.json()["error"]["code"] == -32602
+    assert catalog[second_id]["title"] == name + " B"
+    assert catalog[tool_id]["title"] == name
+    assert set(catalog[tool_id]["inputSchema"]["properties"]) == {"message"}
+    guest = await frontend.get(url + "/connections", headers=headers)
+    assert ref["version"] in guest.text
+    for tool, kwargs in (("flows_run_assistant", ref), (tool_id, ref), (tool_id, {})):
+        response = await flows.post(resource, headers=auth, json={
+            **rpc, "method": "tools/call",
+            "params": {"name": tool, "arguments": {"message": "Pinned trial", **kwargs}},
+        })
+        if kwargs:
+            assert response.json()["error"]["code"] == -32602
+        else:
+            assert response.json()["result"]["structuredContent"]["status"] == "pending_approval"
+    return tools
+
+
+async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer, token, params, exchange):
     name = "Analyst " + unique_id
     role = {"name": name, "instructions": "Compare metrics for the last two weeks."}
     for extra in ({"tools": ["shell"]}, {"request_id": unique_id}, {"flow_id": "lara"}):
@@ -1109,6 +1323,7 @@ async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer,
     assert receipt["status"] == "applied"
     ref = receipt["result"]
     assert set(ref) == {"flow_id", "version"} and ref["flow_id"].startswith("agent_")
+    second = None
     try:
         graph = await api.flows.inspect(**ref)
         assert graph["entry"] == "main" and len(graph["nodes"]) == 1
@@ -1117,6 +1332,12 @@ async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer,
             await api.flows.inspect(flow_id=ref["flow_id"], version="obsolete")
         visible = (await api.flows.list(limit=5))["items"]
         assert [row["flow_id"] for row in visible if row["name"] == name] == [ref["flow_id"]]
+        extra_role = await flows.post("/flows/api/v1/flows/assistants", headers=headers, json={
+            **role, "name": name + " B", "request_id": str(uuid4()),
+        })
+        assert extra_role.status_code == 200
+        second = {key: extra_role.json()[key] for key in ("flow_id", "version")}
+        tools = await _pin_assistants(frontend, flows, headers, params, exchange, ref, name, second)
         changed = "Compare income this month."
         with pytest.raises(PlatformCliError):
             await api.flows.revise_assistant(**ref, instructions=changed, preview=False)
@@ -1130,6 +1351,9 @@ async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer,
         assert await api.flows.inspect(**ref) == graph
         assert (await approve(edit, changed)).status_code == 303
         assert (await approve(competing, "Independent edit")).status_code == 409
+        current = await tools()
+        assert "company_" + ref["flow_id"] not in current
+        assert "company_" + second["flow_id"] in current and "flows_run_assistant" not in current
         status = await api.action.status(pending_action_id=edit["pending_action_id"])
         assert status["status"] == "applied"
         saved = status["result"]
@@ -1182,8 +1406,10 @@ async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer,
         with pytest.raises(PlatformCliError):
             await api.action.status(**lookup)
     finally:
-        removed = await flows.delete("/flows/api/v1/flows/" + ref["flow_id"], headers=headers)
-        assert removed.status_code in (200, 204)
+        for selection in (ref, second):
+            if selection is not None:
+                removed = await flows.delete("/flows/api/v1/flows/" + selection["flow_id"], headers=headers)
+                assert removed.status_code in (200, 204)
 
 
 async def _check_edits(api, frontend, wiki, page_id, headers):

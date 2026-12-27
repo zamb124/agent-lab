@@ -11,15 +11,18 @@ from starlette.datastructures import QueryParams
 
 from apps.frontend.di import Di
 from core.app_state import get_request_token_data
-from core.capabilities.catalog import DOMAINS
+from core.capabilities.catalog import READ_DOMAINS, read_definitions, read_kits
 from core.capabilities.models import CapabilityDefinition
 from core.capabilities.reviews import REVIEW_SECONDS, review_definitions
+from core.clients.flows_models import ASSISTANT_LIMIT, AssistantVersion
 from core.clients.service_client import ServiceClientError
 from core.context import require_active_company, require_context
 from core.i18n import t
 from core.identity.mcp_access import (
+    AUTHORIZATION_METADATA,
     PROPOSE_SCOPE,
     PROTECTED_METADATA,
+    PROTECTED_ROOT,
     REVIEW_PATH,
     SCOPE,
     SCOPES,
@@ -29,7 +32,7 @@ from core.identity.mcp_access import (
     review_path,
 )
 from core.identity.mcp_clients import CLIENTS, EDITORS, HOSTED, OAUTH_PATH, RESOURCE_PATH, SETTINGS
-from core.middleware.auth.company_resolver import mcp_issuer
+from core.middleware.auth.company_resolver import mcp_issuer, public_mcp_issuer
 from core.platform_brand import resolve_brand, supported_domains
 from core.request_scope import require_company_viewer
 from core.utils.tokens import TokenType
@@ -67,7 +70,7 @@ async def _form(request: Request) -> dict[str, list[str]]:
     if len(data) > 16384:
         raise ValueError("Form too large")
     fields = parse_qs(data.decode(), max_num_fields=128, keep_blank_values=True)
-    if any(len(values) != 1 for key, values in fields.items() if key != "methods"):
+    if any(len(values) != 1 for key, values in fields.items() if key not in {"methods", "assistant"}):
         raise ValueError("Duplicate parameter")
     return fields
 
@@ -81,18 +84,148 @@ def _page(content: str) -> HTMLResponse:
     # Keep Origin on the same-origin form POST, suppress referrers off site.
     headers["Referrer-Policy"] = "same-origin"
     nonce = secrets.token_hex(16)
-    headers["Content-Security-Policy"] += f"; script-src 'nonce-{nonce}'"
+    headers["Content-Security-Policy"] += f"; script-src 'nonce-{nonce}'; connect-src 'self'"
     script = f"""<script nonce="{nonce}">
 const approve=document.querySelector('button[value="allow"]');
 if(approve) {{
+  const picker=approve.form.querySelector('.assistants');
+  const trial=approve.form.querySelector('input[value="flows.run_assistant"]');
+  const pins=()=>Array.from(approve.form.querySelectorAll('input[name=assistant]:checked'));
   const sync=()=>{{
+    if(picker) {{
+      if(!trial.checked) for(const field of pins()) field.checked=false;
+      const chosen=pins();
+      for(const field of picker.querySelectorAll('input')) {{
+        field.disabled=!field.checked && chosen.length>=Number(picker.dataset.limit);
+      }}
+    }}
     for(const row of document.querySelectorAll('[data-inventory]')) {{
       const field=document.getElementsByName('target.' + row.dataset.inventory)[0];
       row.hidden=!!field?.value.trim();
       if(row.hidden) row.querySelector('input').checked=false;
     }}
-    approve.disabled=!document.querySelector('input[name="methods"]:checked');
+    const selected=document.querySelectorAll('input[name="methods"]:checked');
+    for(const row of approve.form.querySelectorAll('[data-scope]')) {{
+      const domain=row.dataset.scope;
+      const active=Array.from(selected).some(box=>box.value.startsWith(domain+'.'));
+      row.hidden=!active;
+      if(!active) continue;
+      const fields=approve.form.elements;
+      const objectId=fields.namedItem('target.'+domain).value.trim();
+      const partition=fields.namedItem('partition.'+domain);
+      const value=partition ? (objectId && partition.value.trim() ? [objectId,partition.value.trim()].join(' / ') : '') : objectId;
+      const chosen=domain==='flows' && trial?.checked ? pins().map(field=>field.dataset.name) : [];
+      const trialOnly=chosen.length && !Array.from(selected).some(box=>box!==trial && box.value.startsWith('flows.'));
+      const grant=trialOnly ? [] : [value || row.dataset.empty];
+      row.querySelector('dd').textContent=[...grant,...chosen].join(' · ');
+    }}
+    approve.disabled=selected.length===0;
+    document.getElementById('count').textContent=String(selected.length);
+    for(const preset of document.querySelectorAll('[data-preset]')) {{
+      const names=preset.dataset.preset.split(' ');
+      preset.setAttribute('aria-pressed',String(selected.length===names.length &&
+        Array.from(selected).every(input=>names.includes(input.value))));
+    }}
   }};
+  for(const preset of document.querySelectorAll('[data-preset]')) {{
+    preset.addEventListener('click',()=>{{
+      const names=preset.dataset.preset.split(' ');
+      for(const field of approve.form.elements.namedItem('methods')) {{
+        field.checked=names.includes(field.value) && !field.closest('[hidden]');
+      }}
+      sync();
+      const targets=names.map(name=>approve.form.elements.namedItem('target.'+name.split('.')[0]));
+      const first=targets.find(input=>input);
+      if(first) {{
+        const limits=first.closest('details');
+        if(limits) limits.open=true;
+        first.focus();
+      }} else {{
+        approve.form.querySelector('input[name=methods]:checked')?.focus();
+      }}
+    }});
+  }}
+  if(picker && trial) {{
+    const options=picker.querySelector('[data-options]');
+    const load=picker.querySelector('[data-load]');
+    const info=picker.querySelector('[data-info]');
+    let offset=0;
+    async function more() {{
+      if(load.disabled || offset===null) return;
+      load.disabled=true;
+      picker.setAttribute('aria-busy','true');
+      try {{
+        const response=await fetch('/flows/api/v1/flows/assistants/choices?offset='+offset,{{
+          headers:{{'X-Platform-Namespace':picker.dataset.space}},cache:'no-store',referrerPolicy:'no-referrer'
+        }});
+        if(!response.ok) throw new Error();
+        const page=await response.json();
+        for(const item of page.items) {{
+          if(Array.from(options.querySelectorAll('input')).some(field=>field.dataset.id===item.flow_id)) continue;
+          const input=document.createElement('input');
+          input.type='checkbox';
+          input.name='assistant';
+          input.dataset.id=item.flow_id;
+          input.dataset.name=item.name;
+          input.value=JSON.stringify({{flow_id:item.flow_id,version:item.version}});
+          const label=document.createElement('label');
+          const caption=document.createElement('span');
+          const version=document.createElement('small');
+          caption.textContent=item.name;
+          version.textContent=item.flow_id+' · '+item.version;
+          caption.append(version);
+          label.append(input,caption);
+          options.append(label);
+        }}
+        offset=page.next_offset;
+        load.hidden=offset===null;
+        info.textContent=load.hidden && !options.children.length ? info.dataset.empty : '';
+        sync();
+      }} catch {{
+        info.textContent=info.dataset.error;
+      }} finally {{
+        picker.removeAttribute('aria-busy');
+        load.disabled=false;
+      }}
+    }}
+    picker.addEventListener('toggle',()=>{{ if(picker.open && offset===0) more(); }});
+    load.addEventListener('click',more);
+    options.addEventListener('input',()=>{{
+      trial.checked=pins().length>0;
+      sync();
+    }});
+  }}
+  approve.form.addEventListener('submit',event=>{{
+    const submitter=event.submitter;
+    if(!submitter || submitter.value==='deny') return;
+    if(trial && (submitter.value==='flows.run_assistant' || (submitter===approve && trial.checked))) {{
+      const source=approve.form.elements.namedItem('target.flows');
+      const chosen=pins();
+      const conflict=source.value.trim() && chosen.some(input=>input.dataset.id!==source.value.trim());
+      source.setCustomValidity(conflict ? picker.dataset.conflict : '');
+      if(conflict) {{
+        source.closest('details').open=true;
+        source.reportValidity();
+        event.preventDefault();
+        return;
+      }}
+    }}
+    for(const group of approve.form.querySelectorAll('[data-bound]')) {{
+      const active=submitter===approve ? group.querySelector('input[name=methods]:checked') :
+        group.contains(submitter);
+      if(!active) continue;
+      for(const input of group.querySelectorAll('input[type=text]')) {{
+        input.value=input.value.trim();
+        input.required=true;
+        const valid=input.reportValidity();
+        input.required=false;
+        if(!valid) {{
+          event.preventDefault();
+          return;
+        }}
+      }}
+    }}
+  }});
   document.addEventListener('input',sync);
   document.addEventListener('change',sync);
   window.addEventListener('pageshow',sync);
@@ -142,6 +275,28 @@ summary{{cursor:pointer;padding:.7rem 0}}
 article{{border-top:1px solid var(--line);padding-block:1rem}}
 .disconnect{{margin-top:.6rem}}
 .copy{{margin:.6rem 0}}
+.presets{{display:flex;flex-wrap:wrap;gap:.45rem;margin:.75rem 0}}
+.presets button{{font-size:.92rem;border:1px solid var(--line);text-align:left}}
+.presets button[aria-pressed=true]{{border-color:var(--accent);color:var(--accent);font-weight:600}}
+.presets button[aria-pressed=true]::before{{content:"✓" / "";margin-inline-end:.4rem}}
+.scopes{{margin:0;font-size:.88rem}}
+.scopes div:not([hidden]){{display:flex;justify-content:space-between;align-items:baseline;gap:.2rem 1rem;
+ flex-wrap:wrap;border-bottom:1px solid var(--line);padding:.5rem 0}}
+.scopes dt{{color:var(--muted)}}
+.scopes dd{{margin:0;font-weight:600;unicode-bidi:plaintext}}
+section:has(input:checked){{border-color:var(--accent)}}
+.assistants [data-options]{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(19rem,100%),1fr));gap:.5rem;margin:.75rem 0}}
+.assistants [data-options] label{{display:flex;padding:.7rem;border:1px solid var(--line);border-radius:.7rem}}
+.assistants label:has(:checked){{border-color:var(--accent);color:var(--accent)}}
+.assistants input[type=checkbox]{{width:1.15rem}}
+.assistants label span{{min-width:0}}
+.assistants label small{{font-size:.76rem}}
+section[data-bound] > label{{display:grid;gap:.3rem;font-size:.88rem;padding:.3rem 0}}
+section[data-bound] > small{{margin:.45rem 0 .85rem}}
+section[data-bound] input[type=text]{{width:100%;font-size:1rem}}
+input{{scroll-margin-block:6rem}}
+details label{{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);padding:.45rem 0}}
+details input{{width:100%}}
 .choices{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(22rem,100%),1fr));gap:1rem;margin-block:1.2rem;align-items:start}}
 section{{min-width:0;border:1px solid var(--line);border-radius:1rem;padding:0 .9rem}}
 section header{{display:flex;align-items:center;justify-content:space-between;gap:.4rem;min-height:3.5rem}}
@@ -157,6 +312,7 @@ main:has(pre) footer{{position:static}}
 @media(max-width:30rem){{
  body{{padding:0}}
  main{{border:0;border-radius:0}}
+ details label{{grid-template-columns:1fr;gap:.25rem}}
  .permission button{{max-width:6.4rem}}
  footer{{padding-bottom:max(.65rem,env(safe-area-inset-bottom))}}
 }}
@@ -168,7 +324,7 @@ main:has(pre) footer{{position:static}}
 
 _INVENTORIES = {
     op.definition.name: domain.name
-    for domain in DOMAINS
+    for domain in READ_DOMAINS
     if domain.target is not None
     for op in domain
     if (op.review_payload is not None or op.connected)
@@ -240,7 +396,8 @@ async def connections(request: Request, di: Di) -> Response:
                 time=last.completed_at.strftime("%Y-%m-%d %H:%M UTC"),
             )
         limits = " · ".join(
-            f"{service} → {value}" for service, value in entry.grant.targets.items()
+            [f"{service} → {value}" for service, value in entry.grant.targets.items()]
+            + [f"{item.flow_id} · {item.version}" for item in entry.grant.assistants]
         )
         rows.append(f"""<article><bdi>{escape(entry.client_name)}</bdi><small>{status} · {_label("until")} {entry.grant.expires:%Y-%m-%d}</small>
 <small>{activity}</small><small>{escape(", ".join(entry.grant.methods))}</small><small>{escape(limits)}</small>
@@ -289,10 +446,11 @@ async def registry_proof(request: Request) -> Response:
     return Response(f"{proof}\n", media_type="text/plain")
 
 
+@router.get(PROTECTED_ROOT)
 @router.get(PROTECTED_METADATA)
 async def protected_resource(request: Request) -> Response:
     try:
-        issuer = mcp_issuer(request)
+        issuer = await public_mcp_issuer(request)
     except ValueError:
         return _error()
     return JSONResponse(
@@ -305,10 +463,10 @@ async def protected_resource(request: Request) -> Response:
     )
 
 
-@router.get("/.well-known/oauth-authorization-server")
+@router.get(AUTHORIZATION_METADATA)
 async def authorization_server(request: Request) -> Response:
     try:
-        issuer = mcp_issuer(request)
+        issuer = await public_mcp_issuer(request)
     except ValueError:
         return _error()
     base = issuer + OAUTH_PATH
@@ -359,7 +517,7 @@ async def register_client(request: Request, registration: Registration, di: Di) 
             break
     try:
         registered = RegisteredClient(
-            issuer=mcp_issuer(request),
+            issuer=await public_mcp_issuer(request),
             name=registration.client_name,
             redirects=registration.redirect_uris,
         )
@@ -402,7 +560,7 @@ async def authorize(request: Request, di: Di) -> Response:
         return Response(status_code=403)
     scope = await require_company_viewer(di.authz_service)
     query = request.query_params
-    methods = [method.definition for domain in DOMAINS for method in domain if method.connected]
+    methods = list(read_definitions().values())
     try:
         issuer = mcp_issuer(request)
         if "resume" in query:
@@ -420,6 +578,7 @@ async def authorize(request: Request, di: Di) -> Response:
         if propose:
             methods.extend(review_definitions())
         auth = Authorization(
+            resource=query["resource"],
             scope=SCOPES if propose else SCOPE,
             issuer=issuer,
             client_id=query["client_id"],
@@ -441,7 +600,7 @@ async def authorize(request: Request, di: Di) -> Response:
 def _read_group(name: str) -> list[str]:
     return [
         op.definition.name
-        for domain in DOMAINS
+        for domain in READ_DOMAINS
         if domain.name == name
         for op in domain
         if op.connected
@@ -453,9 +612,16 @@ def _consent_page(
 ) -> HTMLResponse:
     limits = "".join(
         f'<label>{_label(domain.target.label_key or domain.target.field)}<input type="text" name="target.{escape(domain.name)}" maxlength="1024" autocomplete="off"></label>'
-        for domain in DOMAINS
-        if domain.target is not None
+        for domain in READ_DOMAINS
+        if domain.target is not None and not domain.target.partition_field
     )
+    picker = ""
+    if "flows.run_assistant" in auth.contracts:
+        picker = f"""<details class="assistants" data-conflict="{_label("assistant_conflict")}" data-limit="{ASSISTANT_LIMIT}" data-space="{escape(auth.namespace)}">
+<summary>{_label("assistant_choices")}</summary>
+<small>{_label("assistant_pin", limit=str(ASSISTANT_LIMIT))}</small>
+<div data-options></div><small role="status" data-info data-empty="{_label("assistant_empty")}" data-error="{_label("assistant_error")}"></small>
+<button type="button" data-load>{_label("assistant_more")}</button></details>"""
     checks: dict[str, list[str]] = {}
     for item in methods:
         key = item.require_tool_id()
@@ -468,25 +634,50 @@ def _consent_page(
             + f"<span>{escape(title)}<small>{escape(item.name)}</small></span></label>"
             + f'<button name="only" value="{escape(item.name)}" aria-label="{_label("only_label", action=title)}">{_label("only")}</button></div>'
         )
+    presets = "".join(
+        f'<button type="button" aria-pressed="false" data-preset="{" ".join(op.name for op in kit)}">{_label(key)}</button>'
+        for key, kit in read_kits().items()
+        if all(op.name in auth.contracts for op in kit)
+    )
     groups: list[str] = []
+    scopes: list[str] = []
     for name, rows in checks.items():
         label = _label("domain_" + name)
         shortcut = ""
         if len(_read_group(name)) > 1:
             shortcut = f'<button name="read_group" value="{escape(name)}" aria-label="{_label("read_service", service=label)}">{_label("read_only")}</button>'
+        limit = ""
+        target = next(domain.target for domain in READ_DOMAINS if domain.name == name)
+        if target:
+            empty = _label("collection_required" if target.partition_field else "all_visible")
+            scopes.append(
+                f'<div hidden data-scope="{escape(name)}" data-empty="{empty}"><dt>{label}</dt><dd></dd></div>'
+            )
+        if target and target.partition_field:
+            limit = (
+                f'<label>{_label(target.label_key or target.field)}'
+                f'<input type="text" name="target.{escape(name)}" maxlength="256" pattern="[\\p{{L}}\\p{{N}}_\\-]+" autocomplete="off"></label>'
+                f'<label>{_label(target.partition_field)}'
+                f'<input type="text" name="partition.{escape(name)}" maxlength="256" pattern="[\\p{{L}}\\p{{N}}_\\-]+" autocomplete="off"></label>'
+                f'<small>{_label("collection_hint")}</small>'
+            )
         groups.append(
-            f"<section><header><h2>{label}</h2>{shortcut}</header>{''.join(rows)}</section>"
+            f"<section{' data-bound' if limit else ''}><header><h2>{label}</h2>{shortcut}</header>{limit}{''.join(rows)}</section>"
         )
     return _page(f"""<h1>{_label("question")} <bdi>{escape(client_name)}</bdi>?</h1>
 <p>{_label("hosted_warning" if auth.redirect_uri in HOSTED else "warning")}</p>
 <small>{_label("return")} {escape(auth.redirect_uri)}</small>
-<form action="{OAUTH_PATH}/consent" method="post"><button type="submit" hidden disabled></button><input type="hidden" name="ticket" value="{ticket}">
+<form action="{OAUTH_PATH}/consent" method="post" novalidate><button type="submit" hidden disabled></button><input type="hidden" name="ticket" value="{ticket}">
 <p>{_label("policy")} {_label("namespace")} <bdi>{escape(auth.namespace)}</bdi>. {_label("scope")}</p>
+<h2>{_label("kits")}</h2><small>{_label("kits_hint")}</small>
+<div class="presets">{presets}</div>
+<dl class="scopes">{"".join(scopes)}</dl>
 <details><summary>{_label("narrow")}</summary>
 <small>{_label("explain")}</small>{limits}</details>
+{picker}
 <div class="choices">{"".join(groups)}</div>
 <small>{_label("read")} <a href="{OAUTH_PATH}/connections" target="_blank" rel="noreferrer">{_label("portal")}</a>.</small>
-<footer><button name="decision" value="deny">{_label("cancel")}</button><button name="decision" value="allow">{_label("allow")}</button></footer></form>""")
+<footer><small aria-live="polite">{_label("selected")} <span id="count">0</span></small><button name="decision" value="deny">{_label("cancel")}</button><button name="decision" value="allow">{_label("allow")}</button></footer></form>""")
 
 
 @router.post(OAUTH_PATH + "/consent")
@@ -516,14 +707,25 @@ async def consent(request: Request, di: Di) -> Response:
         else:
             return _error()
         targets: dict[str, str] = {}
-        for domain in DOMAINS:
+        for domain in READ_DOMAINS:
             if domain.target is None:
                 continue
             raw = fields.get("target." + domain.name, [""])[0].strip()
-            if not raw or not any(name.startswith(domain.name + ".") for name in choices):
+            if not any(name.startswith(domain.name + ".") for name in choices):
                 continue
-            targets[domain.name] = domain.target.parse(raw)
+            if domain.target.partition_field:
+                part = fields.get("partition." + domain.name, [""])[0]
+                targets[domain.name] = domain.target.parse(raw) + "/" + domain.target.parse(part)
+            elif raw:
+                targets[domain.name] = domain.target.parse(raw)
+            else:
+                continue
             choices = [name for name in choices if _INVENTORIES.get(name) != domain.name]
+        assistants: list[AssistantVersion] = []
+        if "flows.run_assistant" in choices:
+            if "assistant_version" in fields:
+                return _error()
+            assistants = [AssistantVersion.model_validate_json(raw) for raw in fields.get("assistant", [])]
         auth, code = await di.mcp_access.consent(
             fields["ticket"][0],
             issuer=issuer,
@@ -532,6 +734,7 @@ async def consent(request: Request, di: Di) -> Response:
             selected=choices,
             propose=any(method.name in choices for method in review_definitions()),
             targets=targets,
+            assistants=assistants,
         )
     except ValueError, KeyError:
         return _error()

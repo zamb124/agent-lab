@@ -87,6 +87,13 @@ spec:
       http:
         paths:
           {{- if $.Values.applications.flows.enabled }}
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: {{ $.Values.applications.flows.serviceName }}
+                port:
+                  number: {{ $.Values.applications.flows.port }}
           - path: /flows
             pathType: Prefix
             backend:

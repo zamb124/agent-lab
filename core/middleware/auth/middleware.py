@@ -33,7 +33,6 @@ from core.di.platform import PlatformDi
 from core.frontend.mobile_discovery import guest_destination
 from core.identity.mcp_access import (
     ACCESS_PREFIX,
-    PROTECTED_METADATA,
     REVIEW_PATH,
     review_path,
 )
@@ -61,7 +60,7 @@ from .company_access_error_page import (
     build_company_access_error_response,
     http_exception_detail_to_str,
 )
-from .company_resolver import CompanyResolver, mcp_issuer
+from .company_resolver import CompanyResolver, mcp_challenge, mcp_issuer
 from .context_factory import ContextFactory
 from .platform_handlers import get_platform_handler
 from .route_config import (
@@ -109,8 +108,9 @@ async def _mcp_login(request: Request, path: str) -> Response:
 class AuthMiddleware(BaseHTTPMiddleware):
     """Middleware для создания контекста запроса"""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, service_name: str) -> None:
         super().__init__(app)
+        self._service_name: str = service_name
         self.route_matcher: RouteMatcher = RouteMatcher()
         self.company_resolver: CompanyResolver = CompanyResolver()
 
@@ -126,17 +126,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
         trace_id = self._trace_id_from_state(request)
 
         if path == RESOURCE_PATH:
-            origins = request.headers.getlist("origin")
-            if origins:
-                try:
-                    if origins != [mcp_issuer(request)]:
-                        return Response(status_code=403)
-                except ValueError:
-                    return Response(status_code=403)
-            # Stateless Streamable HTTP has no SSE stream or session to close.
-            # Returning an OAuth challenge here makes clients rotate valid tokens.
-            if request.method != "POST":
-                return Response(status_code=405, headers={"Allow": "POST"})
+            if self._service_name != "flows":
+                return Response(status_code=404)
+            # No ambient session, internal context or dev auto-login for guest discovery.
+            credentials = request.headers.getlist("authorization")
+            if not credentials:
+                return await call_next(request)
+            if len(credentials) != 1 or not credentials[0].startswith("Bearer ") or not credentials[0][7:].strip():
+                return mcp_challenge(request)
 
         if self.route_matcher.should_skip(path):
             return await call_next(request)
@@ -219,13 +216,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return RedirectResponse(url="/select-company", status_code=307)
         except HTTPException as e:
             accept = request.headers.get("accept", "")
-            if e.status_code == 401 and path == RESOURCE_PATH:
-                try:
-                    metadata = mcp_issuer(request) + PROTECTED_METADATA
-                except ValueError:
-                    return Response(status_code=400)
-                return JSONResponse(status_code=401, content={"detail": "Unauthorized"},
-                                    headers={"WWW-Authenticate": f'Bearer resource_metadata="{metadata}"'})
+            if path == RESOURCE_PATH:
+                if e.status_code == 401:
+                    return mcp_challenge(request)
+                return JSONResponse(status_code=e.status_code, content={"detail": "Access denied"})
             if e.status_code == 401 and "text/html" in accept:
                 if request.method == "GET" and (path in {
                     OAUTH_PATH + "/authorize",
@@ -257,7 +251,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
     ) -> Context:
         """Создает контекст на основе правила маршрутизации"""
 
-        if self._auth_disabled_auto_context_allowed(request, rule):
+        if request.url.path != RESOURCE_PATH and self._auth_disabled_auto_context_allowed(request, rule):
             return await self._create_auth_disabled_auto_context(
                 request,
                 authz,
@@ -336,6 +330,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
             host=request.headers.get("host"),
         )
 
+        if request.url.path == RESOURCE_PATH and (
+            company is None or company.status != "active" or not token_data
+            or token_data.company_id != company.company_id
+        ):
+            raise HTTPException(status_code=403, detail="Invalid MCP company")
+
         if rule.context_type == "frontend" and not company:
             if not self.route_matcher.allows_no_subdomain(request.url.path):
                 logger.info(
@@ -385,7 +385,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
 
         # Opening a widget must not switch the user's interactive workspace.
-        if user and company and token_type != TokenType.EMBED_SESSION:
+        if user and company and token_type != TokenType.EMBED_SESSION and request.url.path != RESOURCE_PATH:
             await self._sync_active_company(user, company)
 
         return await context_factory.create(

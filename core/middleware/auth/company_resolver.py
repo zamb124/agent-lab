@@ -6,13 +6,21 @@
 import re
 from urllib.parse import urlsplit
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 
 from core.config import settings
+from core.identity.mcp_access import PROTECTED_METADATA
+from core.identity.mcp_clients import OAUTH_PATH, RESOURCE_PATH
 from core.identity.membership_revocation import get_membership_revocation_registry
 from core.logging import get_logger
 from core.models.identity_models import Company, User
-from core.utils.domain import extract_company_subdomain, extract_subdomain, is_supported_domain
+from core.utils.domain import (
+    extract_company_subdomain,
+    extract_subdomain,
+    is_supported_domain,
+    local_base_domain,
+)
 from core.utils.tokens import TokenData, TokenType
 
 from .route_config import RouteContextType
@@ -161,6 +169,8 @@ class CompanyResolver:
         if subdomain:
             company = await Company.by_subdomain(subdomain)
             if company is not None:
+                if company.status != "active" and request.url.path.startswith(OAUTH_PATH + "/"):
+                    raise HTTPException(status_code=404, detail="Not Found")
                 company_id = company.company_id
                 self._x_company_id_must_match_company_subdomain(request, company_id)
                 await self._assert_company_membership(
@@ -168,7 +178,7 @@ class CompanyResolver:
                 )
                 logger.debug("auth.company.from_subdomain", subdomain=subdomain, company_id=company_id)
                 return company
-            if settings.server.env == "production":
+            if settings.server.env == "production" or request.url.path == RESOURCE_PATH or request.url.path.startswith(OAUTH_PATH + "/"):
                 raise HTTPException(
                     status_code=404,
                     detail=f"Company not found for subdomain: {subdomain}",
@@ -253,14 +263,45 @@ def build_service_base_url(request: Request, *, include_default_port: bool = Fal
 def mcp_issuer(request: Request) -> str:
     origin = build_service_base_url(request)
     url = urlsplit(origin)
+    subdomain = extract_subdomain(url.netloc)
     if (
-        not url.hostname
+        len(request.headers.getlist("host")) != 1
+        or len(request.headers.getlist("x-forwarded-host")) > 1
+        or len(request.headers.getlist("x-forwarded-proto")) > 1
+        or request.headers.get("x-forwarded-proto", url.scheme) != url.scheme
+        or (subdomain and ("." in subdomain or not extract_company_subdomain(url.netloc)))
+        or not url.hostname
         or url.netloc != request.headers.get("host")
         or url.username is not None
         or origin != f"{url.scheme}://{url.netloc}"
         or not re.fullmatch(r"[a-z0-9.-]+(?::\d{1,5})?", url.netloc)
         or not is_supported_domain(url.hostname)
+        or (settings.server.env == "production" and (local_base_domain(url.hostname) or url.port is not None))
+        or url.port == 0
         or (url.scheme != "https" and (settings.server.env == "production" or url.hostname not in {"localhost","127.0.0.1"}))
     ):
         raise ValueError("Invalid issuer")
     return origin
+
+
+def mcp_challenge(request: Request) -> Response:
+    try:
+        metadata = mcp_issuer(request) + PROTECTED_METADATA
+    except ValueError:
+        return Response(status_code=400)
+    return JSONResponse(
+        status_code=401,
+        content={"detail": "Unauthorized"},
+        headers={"WWW-Authenticate": f'Bearer resource_metadata="{metadata}"'},
+    )
+
+
+async def public_mcp_issuer(request: Request) -> str:
+    """Resolve a public tenant using the issuer host alone."""
+    issuer = mcp_issuer(request)
+    subdomain = extract_company_subdomain(request.headers["host"])
+    if subdomain:
+        company = await Company.by_subdomain(subdomain)
+        if company is None or company.status != "active":
+            raise HTTPException(status_code=404, detail="Not Found")
+    return issuer

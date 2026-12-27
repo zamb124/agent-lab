@@ -136,6 +136,10 @@ _SLICES = {
     "sandbox": _SANDBOX,
     "agent-access": (
         "tests/sdk",
+        "tests/core/test_dev_inter_service_proxy.py",
+        "tests/frontend/api/test_public_site.py",
+        "tests/frontend/test_seo_static.py",
+        "tests/ui/e2e/test_networkle_memory_connect.py",
         "tests/ui/e2e/test_desktop_download.py",
         "tests/capabilities/test_action_engine.py",
         "tests/capabilities/test_wiki_capabilities.py",
@@ -149,6 +153,7 @@ _SLICES = {
         "tests/realtime/test_worktracker_commands.py",
         "tests/flows/tools/test_capability_routed_tools.py::test_codegen_only_delegates_reviewed_wave_tools",
         "tests/realtime/test_flows_commands.py::test_every_flows_operation_has_live_case",
+        "tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/assistant_choices_requested]",
         "tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/create_assistant_requested]",
         "tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/run_assistant_requested]",
         "tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/revise_assistant_requested]",

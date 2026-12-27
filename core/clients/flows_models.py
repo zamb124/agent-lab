@@ -33,6 +33,18 @@ class AssistantVersion(StrictBaseModel):
     )
 
 
+ASSISTANT_LIMIT = 12
+
+
+class AssistantChoice(AssistantVersion):
+    name: str
+
+
+class AssistantChoices(StrictBaseModel):
+    items: list[AssistantChoice]
+    next_offset: int | None
+
+
 class AssistantRevision(AssistantVersion, _Instructions):
     """Change the instructions on one version of a template assistant."""
 
@@ -51,10 +63,12 @@ TRIAL_MAX_TOKENS = 1024
 TRIAL_TIMEOUT_SECONDS = 60
 
 
-class AssistantTrial(AssistantVersion):
-    """Test the published role with one text input, without tools or company memory. After approval use action.status to check result.state and read result.response on completion."""
-
+class AssistantMessage(StrictBaseModel):
     message: str = Field(min_length=1, max_length=4000, description="One message for the assistant.")
+
+
+class AssistantTrial(AssistantMessage, AssistantVersion):
+    """Test the published role with one text input, without tools or company memory. After approval use action.status to check result.state and read result.response on completion."""
 
 
 class AssistantTrialRequest(AssistantTrial):

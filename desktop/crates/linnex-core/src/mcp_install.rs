@@ -207,6 +207,8 @@ struct Editor<'a> {
     binary: &'a str,
     #[serde(rename = "web_install")]
     _web_install: Option<&'a str>,
+    #[serde(default)]
+    connect_query: &'a str,
     prefix: &'a str,
     base64: bool,
     fields: BTreeMap<String, String>,
@@ -222,7 +224,8 @@ fn editor(client: McpClient) -> CoreResult<Editor<'static>> {
 
 impl Editor<'_> {
     fn link(mut self, url: &str) -> CoreResult<String> {
-        self.fields.insert("url".to_owned(), url.to_owned());
+        self.fields
+            .insert("url".to_owned(), format!("{url}{}", self.connect_query));
         let payload = serde_json::to_string(&self.fields)?;
         let config = if self.base64 {
             STANDARD.encode(payload)
@@ -255,6 +258,8 @@ struct Registration<'a> {
     #[serde(borrow)]
     login: Vec<&'a str>,
     auto_login: bool,
+    #[serde(default)]
+    connect_query: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -588,12 +593,13 @@ async fn opencode_ready(path: &std::path::Path) -> CoreResult<bool> {
 }
 
 pub async fn install(client: McpClient, connection: &PlatformConnection) -> CoreResult<McpNext> {
-    let url = endpoint(connection)?;
+    let mut url = endpoint(connection)?;
     let path = binary(client).ok_or_else(|| invalid("Client is not installed"))?;
     if client.is_editor() {
         register(client, &path, &url, false).await?;
         return Ok(McpNext::ConfirmInEditor);
     }
+    url.push_str(registration(client)?.connect_query);
     if client == McpClient::Copilot {
         register(client, &path, &url, false).await?;
         return Ok(McpNext::CopilotLogin);
@@ -647,7 +653,7 @@ mod tests {
             assert!(args.contains(&"linnex"));
         }
         let endpoint = endpoint(&PlatformConnection::new("https://example.org/", "secret"))?;
-        assert_eq!(endpoint, "https://example.org/flows/api/v1/mcp");
+        assert_eq!(endpoint, "https://example.org/mcp");
         let link = editor(McpClient::VsCode)?.link(&endpoint)?;
         let config = link
             .strip_prefix("vscode:mcp/install?")
@@ -684,7 +690,11 @@ mod tests {
                 .map_err(|_| invalid("Invalid config"))?;
             assert_eq!(
                 serde_json::from_slice::<serde_json::Value>(&bytes)?,
-                serde_json::json!({"url":endpoint})
+                serde_json::json!({"url":if client == McpClient::Cursor {
+                    format!("{endpoint}?connect=1")
+                } else {
+                    endpoint.clone()
+                }})
             );
         }
         Ok(())

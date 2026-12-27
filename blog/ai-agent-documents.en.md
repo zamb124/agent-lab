@@ -2,7 +2,7 @@
 title: "A Document Edited by Both Human and Agent"
 summary: "How Documents works in {platformName}: one file_id instead of attachments, agent edits serialized through forcesave of the live editor, catalog-wide RAG indexing across all file types, and an audit journal that shows who changed what. A look at the mechanics with screenshots from a live deployment."
 date: 2026-02-12
-updated: 2026-02-12
+updated: 2026-12-27
 author: "{platformName} Team"
 tags: [ai-agents, documents, office, rag, collaboration]
 cover: cover.png
@@ -65,6 +65,12 @@ Externally, a document is released through a public link of the form `/documents
 ## Data tables — same SQL for human and agent
 
 A special case of a document is the DataTable: a SQLite file in S3 under a Redis mutation lock. Both the human in the UI and the agent in tools go through one whitelist: a single SELECT or DML against user tables, `ATTACH` and `PRAGMA` forbidden, column DDL only through the typed API. When the agent writes "update the status in row 42", it executes the same dialect the interface shows you — not a private SQL with extended rights.
+
+## Verify a quote from a folder over MCP
+
+To check the wording of a contract, [connect your agent via MCP](/documentation/en/mcp/) and choose **Find evidence in a document folder**. Limit access to the contracts folder. Check whether indexing covers subfolders and how many files are ready. A title like “Contract 417” can identify a file. Confirming the terms requires a passage.
+
+Ask for the return clause, file version and page. The agent can pass a reference to that same version to `documents_find` for verification. A search with no results while indexing is in progress leaves the question open.
 
 ## The honest cost
 

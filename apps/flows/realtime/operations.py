@@ -89,6 +89,9 @@ from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.types import AuthzRelation
 from core.capabilities import match_capability_language
 from core.clients.flows_models import (
+    ASSISTANT_LIMIT,
+    AssistantChoice,
+    AssistantChoices,
     AssistantRevisionRequest,
     AssistantRevisionResult,
     AssistantTask,
@@ -99,7 +102,7 @@ from core.clients.flows_models import (
 from core.clients.speech_override import VoiceSessionQuery
 from core.context import require_context
 from core.datasources.models import DatasourceConnectorSpec
-from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
+from core.errors.boundary import PlatformBoundaryError, PlatformConflictError, PlatformNotFoundError
 from core.events import publish_event_to_user
 from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
 from core.identity.flow_preview_handoff import store_flow_preview_handoff
@@ -132,10 +135,15 @@ from core.websocket import (
     raise_invalid,
     raise_not_found,
 )
+from core.websocket.command_router import WsCommandError
 
 _FLOW_PREVIEW_SHARE_TTL_SECONDS = 86400
 
 logger = get_logger(__name__)
+
+
+class AssistantChoicesPayload(StrictBaseModel):
+    offset: int = Field(default=0, ge=0)
 
 
 class FlowsListPayload(StrictBaseModel):
@@ -810,6 +818,47 @@ async def _verified_assistant(
     if candidate.content_signature() != current.content_signature():
         raise ValueError("Assistant differs from the platform template")
     return current, candidate, before
+
+
+async def company_assistant_name(payload: AssistantVersion, di: Di) -> str | None:
+    """Both the consent picker and connected catalog omit ineligible or stale templates."""
+    try:
+        _ = await require_edit_flow(di, payload.flow_id)
+        current, _, _ = await _verified_assistant(payload, di)
+    except ValueError, PermissionError, WsCommandError, PlatformBoundaryError:
+        return None
+    return current.name
+
+
+async def op_flows_assistant_choices(
+    payload: AssistantChoicesPayload, *, user: User, di: Di
+) -> AssistantChoices:
+    _ = user
+    offset = payload.offset
+    scope = company_scope()
+    index = await FlowConfig.list_current_flow_index_by_created_at_desc()
+    page = await di.flow_access_service.page_viewable_flow_ids(
+        [row.flow_id for row in index if row.flow_id.startswith("agent_")],
+        user_id=scope.user_id, company_id=scope.company_id,
+        offset=offset, limit=ASSISTANT_LIMIT + 1,
+    )
+    ids = page[:ASSISTANT_LIMIT]
+    versions = await FlowConfig.found_current_by_flow_ids(ids)
+    items: list[AssistantChoice] = []
+    for flow_id in ids:
+        config = versions.get(flow_id)
+        if config is None:
+            continue
+        try:
+            binding = AssistantVersion(flow_id=flow_id, version=config.version)
+        except ValueError:
+            continue
+        name = await company_assistant_name(binding, di)
+        if name is not None:
+            items.append(AssistantChoice(flow_id=flow_id, name=name, version=binding.version))
+    return AssistantChoices(
+        items=items, next_offset=offset + ASSISTANT_LIMIT if len(page) > ASSISTANT_LIMIT else None
+    )
 
 
 async def op_flows_run_assistant(

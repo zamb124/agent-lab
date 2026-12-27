@@ -128,6 +128,7 @@ WIKI.declare(
     WikiClient.list_tree,
     response=WikiTree,
     connected=True,
+    public_schema=True,
     effects=("read",),
 )
 WIKI.declare(
@@ -147,6 +148,7 @@ WIKI.declare(
     response=WikiPageAccess,
     codegen=True,
     connected=True,
+    public_schema=True,
     effects=("read",),
 )
 WIKI.declare(
@@ -159,6 +161,7 @@ WIKI.declare(
     codegen=True,
     native=True,
     connected=True,
+    public_schema=True,
     effects=("read",),
 )
 WIKI.declare(
@@ -342,6 +345,7 @@ WIKI.declare(
     WikiClient.search,
     response=WikiSearchResults,
     connected=True,
+    public_schema=True,
     effects=("read",),)
 WIKI.declare(
     "list_backlinks",

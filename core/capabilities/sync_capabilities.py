@@ -99,6 +99,7 @@ SYNC.declare(
     response=ChannelMessages,
     effects=("read",),
     connected=True,
+    public_schema=True,
 )
 SYNC.declare(
     "send_message",
@@ -149,6 +150,7 @@ SYNC.declare(
     response=ChannelPage,
     effects=("read",),
     connected=True,
+    public_schema=True,
 )
 SYNC.declare(
     "list_channel_members",
@@ -201,6 +203,7 @@ SYNC.declare(
     response=ThreadPage,
     effects=("read",),
     connected=True,
+    public_schema=True,
 )
 SYNC.declare(
     "get_thread",
@@ -225,4 +228,5 @@ SYNC.declare(
     response=ThreadMessages,
     effects=("read",),
     connected=True,
+    public_schema=True,
 )

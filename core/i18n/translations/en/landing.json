@@ -409,6 +409,7 @@
     "embed_voice_message": "{{detail}}"
   },
   "footer": {
+    "mcp": "Connect an agent via MCP",
     "docs": "Documentation",
     "privacy": "Privacy Policy",
     "terms": "Terms of Service",

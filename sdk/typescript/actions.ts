@@ -42,6 +42,81 @@ export type MeetingSchedule = {
     "limit_reached": boolean;
     "next_offset": number | null;
 }
+export type CatalogSelection = {
+    "catalog_id": string;
+}
+export type IndexCounts = {
+    "ready": number;
+    "pending": number;
+    "failed": number;
+    "absent": number;
+    [key: string]: unknown;
+}
+export type CatalogIndex = {
+    "catalog_id": string;
+    "enabled": boolean;
+    "include_subcatalogs": boolean;
+    "totals": IndexCounts;
+    [key: string]: unknown;
+}
+export type EvidenceWindow = {
+    "file_id": string;
+    /**
+     * Exact version from a prior hit
+     */
+    "checksum": string;
+    "page_start": number;
+    "page_end": number;
+}
+export type CatalogSearch = {
+    "catalog_id": string;
+    "query": string;
+    "mode"?: "auto" | "semantic" | "lexical" | undefined;
+    "limit"?: number | undefined;
+    "refs"?: EvidenceWindow[] | null | undefined;
+}
+export type CatalogMatch = {
+    "file_id": string;
+    "title": string;
+    "snippet"?: string | null | undefined;
+    "page"?: number | null | undefined;
+    "ref"?: PassageSource | null | undefined;
+    [key: string]: unknown;
+}
+export type PassageSource = {
+    "file_id": string;
+    "checksum"?: string | null | undefined;
+    "page_start": number;
+    "page_end": number;
+    [key: string]: unknown;
+}
+export type CatalogMatches = {
+    "catalog_id": string;
+    "mode_used": "auto" | "semantic" | "lexical";
+    "complete"?: boolean | null | undefined;
+    "items": CatalogMatch[];
+    [key: string]: unknown;
+}
+export type CatalogBrowse = {
+    "catalog_id"?: string | null | undefined;
+}
+export type CatalogEntry = {
+    "catalog_id": string;
+    "title": string;
+    "rag_index_enabled"?: boolean | null | undefined;
+    [key: string]: unknown;
+}
+export type DocumentEntry = {
+    "file_id": string;
+    "title": string;
+    [key: string]: unknown;
+}
+export type CatalogContents = {
+    "catalog_id": string | null;
+    "catalogs": CatalogEntry[];
+    "documents": DocumentEntry[];
+    [key: string]: unknown;
+}
 export type AssistantRole = {
     /**
      * Complete role instructions. The first 240 characters are visible in the catalog.
@@ -385,6 +460,38 @@ export type MemoryProposal = {
     "namespace": string;
     "content": string;
 }
+export type CollectionQuery = {
+    /**
+     * RAG namespace
+     */
+    "namespace_id": string;
+    /**
+     * Approved collection
+     */
+    "collection_id": string;
+    /**
+     * Question about the indexed documents
+     */
+    "query": string;
+    "limit"?: number | undefined;
+}
+export type Passage = {
+    "document_id": string;
+    "document_name": string;
+    "content": string;
+    /**
+     * Zero-based page index, when available
+     */
+    "page_index"?: number | null | undefined;
+    "page_label"?: string | null | undefined;
+    "heading_trail"?: string[] | undefined;
+    "ref"?: PassageSource | null | undefined;
+    [key: string]: unknown;
+}
+export type CollectionResults = {
+    "results": Passage[];
+    [key: string]: unknown;
+}
 export type SyncListChannelsArgs = {
     /**
      * Filter by company_workspace namespace. Omit — all membership channels.
@@ -655,6 +762,39 @@ export type WikiEditProposal = {
      */
     "expected_updated_at": string;
 }
+export type AssignedTaskSelection = {
+    /**
+     * ID of a task assigned to you.
+     */
+    "work_item_id": string;
+}
+export type WorkItemPriority = "low" | "normal" | "high" | "urgent"
+export type WorkItemState = "open" | "in_progress" | "blocked" | "done" | "cancelled" | "failed"
+export type TaskDetails = {
+    "work_item_id": string;
+    "title": string;
+    "state": WorkItemState;
+    "priority": WorkItemPriority;
+    "due_date"?: string | null | undefined;
+    "description": string;
+    [key: string]: unknown;
+}
+export type MyTasksWindow = {
+    "limit"?: number | undefined;
+    "offset"?: number | undefined;
+}
+export type TaskBrief = {
+    "work_item_id": string;
+    "title": string;
+    "state": WorkItemState;
+    "priority": WorkItemPriority;
+    "due_date"?: string | null | undefined;
+    [key: string]: unknown;
+}
+export type AssignedTaskPage = {
+    "items": TaskBrief[];
+    "next_offset": number | null;
+}
 export function actions(session: AgentSession) {
   return {
     action: {
@@ -662,6 +802,11 @@ export function actions(session: AgentSession) {
     },
     calendar: {
       list: (args: MeetingWindow) => session.call<MeetingSchedule>("calendar_list", args),
+    },
+    documents: {
+      catalog_rag_status: (args: CatalogSelection) => session.call<CatalogIndex>("documents_catalog_rag_status", args),
+      find: (args: CatalogSearch) => session.call<CatalogMatches>("documents_find", args),
+      list_catalog: (args: CatalogBrowse = {}) => session.call<CatalogContents>("documents_list_catalog", args),
     },
     flows: {
       create_assistant: (args: AssistantRole) => session.call<ActionReceipt>("flows_create_assistant", args),
@@ -683,6 +828,9 @@ export function actions(session: AgentSession) {
       memory_recall: (args: NetworkleMemoryRecallArgs) => session.call<MemoryRecallResponse>("networkle_memory_recall", args),
       memory_retain: (args: MemoryProposal) => session.call<ActionReceipt>("networkle_memory_retain", args),
     },
+    rag: {
+      search: (args: CollectionQuery) => session.call<CollectionResults>("rag_search", args),
+    },
     sync: {
       list_channels: (args: SyncListChannelsArgs = {}) => session.call<ChannelPage>("sync_list_channels", args),
       list_messages: (args: SyncListMessagesArgs) => session.call<ChannelMessages>("sync_list_messages", args),
@@ -697,6 +845,10 @@ export function actions(session: AgentSession) {
       list_tree: (args: WikiTreeArgs = {}) => session.call<WikiTree>("wiki_list_tree", args),
       search: (args: WikiSearchArgs) => session.call<WikiSearchResults>("wiki_search", args),
       update_markdown: (args: WikiEditProposal) => session.call<ActionReceipt>("wiki_update_markdown", args),
+    },
+    worktracker: {
+      get: (args: AssignedTaskSelection) => session.call<TaskDetails>("worktracker_get", args),
+      list: (args: MyTasksWindow = {}) => session.call<AssignedTaskPage>("worktracker_list", args),
     },
   }
 }

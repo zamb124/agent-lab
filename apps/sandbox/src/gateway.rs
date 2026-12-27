@@ -59,6 +59,7 @@ struct ReadRoute {
     owner: String,
     fingerprint: String,
     target: Option<String>,
+    partition_field: Option<String>,
 }
 
 pub struct Gateway {
@@ -414,9 +415,21 @@ impl Gateway {
         }
         if let Some(target) = grant["targets"].get(domain) {
             let field = route.target.as_deref().ok_or_else(denied)?;
-            if request["kwargs"][field] != *target {
+            let value = target.as_str().ok_or_else(denied)?;
+            let primary = if let Some(partition) = &route.partition_field {
+                let (primary, part) = value.split_once('/').ok_or_else(denied)?;
+                if part.is_empty() || part.contains('/') || request["kwargs"][partition] != part {
+                    return Err(denied().into());
+                }
+                primary
+            } else {
+                value
+            };
+            if primary.is_empty() || request["kwargs"][field] != primary {
                 return Err(denied().into());
             }
+        } else if route.partition_field.is_some() {
+            return Err(denied().into());
         }
         Ok(())
     }

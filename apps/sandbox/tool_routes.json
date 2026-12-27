@@ -89,6 +89,21 @@
       "owner": "frontend",
       "fingerprint": "fcd89335d404dbfaaf4b87f8b1b720b0202797a49964ac5a7d746ffc02ab985d"
     },
+    "documents.catalog_rag_status": {
+      "owner": "frontend",
+      "fingerprint": "edb8c8d02ef7ef561a89a48c12b288b296ba63c8ccaa3c1c470b069661297d95",
+      "target": "catalog_id"
+    },
+    "documents.find": {
+      "owner": "frontend",
+      "fingerprint": "cb247ea6afdf64c2cfc54bccc38d523d68e2d3728bf0fda180a197689ac1fbde",
+      "target": "catalog_id"
+    },
+    "documents.list_catalog": {
+      "owner": "frontend",
+      "fingerprint": "922ccdafd520c4d6d4057d942faca681c39abdd2f1e5e04a0594d224c96850e8",
+      "target": "catalog_id"
+    },
     "flows.inspect": {
       "owner": "frontend",
       "fingerprint": "c80ddb71a3b54394dc4d7ac5b74971075828e0189068d7eb3d6b407a9b6ca451",
@@ -139,6 +154,12 @@
       "fingerprint": "2a2c1464e66d29f895bab95f644d2b49f66ac706bd531f2e72f91bef11c2a91c",
       "target": "namespace"
     },
+    "rag.search": {
+      "owner": "frontend",
+      "fingerprint": "e312ef709ff82efe4f24f597e4d52b58aee5b8cd385e5a26197d13b6e61ad88b",
+      "target": "namespace_id",
+      "partition_field": "collection_id"
+    },
     "sync.list_channels": {
       "owner": "frontend",
       "fingerprint": "9d6cd921d6ed13fc428fb02f3e06c871ce4261c0a7fda77b7c8006919f766a5b",
@@ -178,6 +199,16 @@
       "owner": "frontend",
       "fingerprint": "8ce8814ed89531de5e931d7e231d0433716fc57989ec1a5a0c65f672372a8df6",
       "target": "wiki_page_id"
+    },
+    "worktracker.get": {
+      "owner": "frontend",
+      "fingerprint": "70644e77982d45a793d00b3f2dd348f4c7f7611eb98da0a0afbc32b9353505f9",
+      "target": "work_item_id"
+    },
+    "worktracker.list": {
+      "owner": "frontend",
+      "fingerprint": "828e9979d8d8ac19c7cbcf2b735436c19d4dc3268359ae27d7f88842776dc61b",
+      "target": "work_item_id"
     }
   },
   "aliases": {

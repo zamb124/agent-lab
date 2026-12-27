@@ -6,6 +6,14 @@ from typing import ClassVar, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+# Public citation fields only. Paths and provider-specific IDs stay with the owner.
+class PassageSource(BaseModel):
+    file_id: str
+    checksum: str | None = None
+    page_start: int
+    page_end: int
+
+
 class FileSelection(BaseModel):
     """Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля."""
 

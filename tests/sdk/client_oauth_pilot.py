@@ -60,7 +60,7 @@ async def test_cli_oauth(unused_tcp_port, name, app, frontend_app, auth_token_sy
         if claude:
             await asyncio.to_thread(prepare_keychain, home)
         base = f"http://127.0.0.1:{unused_tcp_port}"
-        async with client_process(home, binary, *install, base + RESOURCE_PATH) as setup:
+        async with client_process(home, binary, *install, CLIENTS[name].address(base + RESOURCE_PATH)) as setup:
             await setup.communicate()
             assert setup.returncode == 0
         async with serve_platform(app, frontend_app, unused_tcp_port) as statuses:
@@ -107,7 +107,7 @@ async def test_cursor_agent_from_install_link(
             query = parse_qs(urlsplit(html.unescape(link[1])).query)
             assert query["name"] == ["linnex"]
             config = json.loads(base64.b64decode(query["config"][0], validate=True))
-            assert config == {"url": base + RESOURCE_PATH}
+            assert config == {"url": base + RESOURCE_PATH + "?connect=1"}
             profile = home / ".cursor"
             profile.mkdir()
             (profile / "mcp.json").write_text(

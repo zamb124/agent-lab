@@ -7,9 +7,7 @@ description: "Connect Linnex Memory to an external AI client, limit retrieval to
 
 All banks share one Linnex endpoint.
 
-```text
-https://linnex.io/flows/api/v1/mcp
-```
+[All Linnex MCP tools and per-company setup](../mcp.md)
 
 ## Connection
 
@@ -17,7 +15,7 @@ Open [Linnex Memory](/en/products/memory) and select **Connect MCP / API**. Unde
 
 The same controls appear in the NetWorkle sidebar and on each bank in Flows. The URL is shared. Choose the bank again during consent to restrict the connection.
 
-1. Add a remote MCP server in a client that supports HTTP and OAuth. Enter the URL above and sign in to Linnex.
+1. Add a remote MCP server in a client that supports HTTP and OAuth. Enter the copied URL and sign in to Linnex.
 2. Check the app, company and workspace. Grant the required Linnex Memory operations. For a single project, enter a bank name such as `sales_demo` and allow search.
 3. Refresh the tool list. For help call `linnex_help` with `{"method":"networkle.memory_recall"}`. The client lists operations available to this connection.
 

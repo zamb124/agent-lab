@@ -35,7 +35,7 @@ from scripts.docs.scenario_taxonomy import (
 from scripts.seo.seo_config import platform_name, seo_base_url
 
 SCENARIOS_ROOT = "scenarios"
-ROOT_MARKDOWN_PAGES = ("quickstart.md", "ai-router.md")
+ROOT_MARKDOWN_PAGES = ("quickstart.md", "ai-router.md", "mcp.md")
 PLATFORM_LOGO_SVG = Path("core/frontend/static/assets/service_logos/frontend_logo.svg")
 SERVICE_LOGOS_SRC = Path("core/frontend/static/assets/service_logos")
 
@@ -588,12 +588,70 @@ def _router_model_examples() -> str:
     return "\n\n".join(tabs)
 
 
+def _mcp_catalog(language: str, dst_root: Path) -> str:
+    """Use the consent labels and the exact public read selection, never tenant data."""
+    from core.capabilities.catalog import read_definitions, read_kits
+    from core.capabilities.reviews import review_definitions
+    from core.identity.mcp_clients import RESOURCE_PATH
+
+    labels = parse_json_object(
+        (Path("core/i18n/translations") / language / "agent_access.json").read_text(encoding="utf-8")
+    )
+    header = ("Раздел", "Инструмент", "Действие") if language == "ru" else ("Service", "Tool", "Action")
+    kits_header = "| Задача | Права чтения |" if language == "ru" else "| Task | Read permissions |"
+    lines = [kits_header, "|---|---|"]
+    kits = read_kits()
+    for key, kit in kits.items():
+        tools = ", ".join(f"`{item.require_tool_id()}`" for item in kit)
+        lines.append(f"| {labels[key]} | {tools} |")
+    lines.extend(["", "| " + " | ".join(header) + " |", "|---|---|---|"])
+    reads = read_definitions(public_only=True)
+    proposals = review_definitions()
+    catalog = {
+        "language": language,
+        "endpoint": seo_base_url().rstrip("/") + RESOURCE_PATH,
+        "authRequiredForCalls": True,
+        "kits": [
+            {"id": key, "title": labels[key], "tools": [item.require_tool_id() for item in kit]}
+            for key, kit in kits.items()
+        ],
+        "reads": [
+            {
+                "name": tool,
+                "title": labels[tool],
+                "description": op.description,
+                "inputSchema": op.input_schema,
+                "outputSchema": op.output_schema,
+            }
+            for tool, op in sorted(reads.items())
+        ],
+        "proposals": [
+            {"name": op.require_tool_id(), "title": labels[op.require_tool_id()]}
+            for op in proposals
+        ],
+    }
+    _ = (dst_root / "mcp-tools.json").write_text(
+        json.dumps(catalog, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
+    for op in sorted([*reads.values(), *proposals], key=lambda item: item.name):
+        tool = op.require_tool_id()
+        group = labels["domain_" + str(op.sdk_namespace)]
+        lines.append(f"| {group} | `{tool}` | {labels[tool]} |")
+    return "\n".join(lines)
+
+
 def _copy_root_markdown_pages(src_root: Path, dst_root: Path) -> None:
     _copy_optional_subdir(src_root, "memory", dst_root)
     for page in ROOT_MARKDOWN_PAGES:
         src = src_root / page
         if src.is_file():
             text = src.read_text(encoding="utf-8")
+            if page == "mcp.md":
+                from core.identity.mcp_clients import RESOURCE_PATH
+
+                language = "en" if src_root.name == "en" else "ru"
+                text = text.replace("<!-- mcp-catalog -->", _mcp_catalog(language, dst_root))
+                text = text.replace("{{MCP_PATH}}", RESOURCE_PATH)
             if "<!-- router-models-examples -->" in text:
                 text = text.replace("<!-- router-models-examples -->", _router_model_examples())
             _ = (dst_root / page).write_text(text, encoding="utf-8")
@@ -848,6 +906,7 @@ def _render_zensical_configs(root: Path, menus: dict[str, list[str]]) -> None:
             '"index.md"',
             '"start-here.md"',
             guides,
+            '"mcp.md"',
             _nav_section("Linnex Memory", ['"memory/index.md"', '"memory/api.md"', '"memory/mcp.md"']),
             '"ai-router.md"',
             '"quickstart.md"',

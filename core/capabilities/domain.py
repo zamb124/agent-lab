@@ -35,6 +35,13 @@ class AccessTarget:
     # При ограничении подключения одним объектом нельзя расширить поиск параметром метода.
     scoped_fields: tuple[tuple[str, str], ...] = ()
     label_key: str | None = None
+    partition_field: str | None = None
+
+    def scope(self, value: str) -> dict[str, str]:
+        if self.partition_field is None:
+            return {self.field: self.parse(value)}
+        first, _, second = value.partition("/")
+        return {self.field: self.parse(first), self.partition_field: self.parse(second)}
 
     def parse(self, raw: str) -> str:
         value = self.normalize(raw)
@@ -61,8 +68,9 @@ class ConnectedMethod:
         if target.field not in properties:
             return None
         fixed = {key: item for key, item in target.scoped_fields if key in properties}
+        scope = target.scope(value)
         fields = dict(properties)
-        for key, item in {target.field: value, **fixed}.items():
+        for key, item in {**scope, **fixed}.items():
             field = require_json_object(properties[key], self.definition.name)
             narrowed_field: JsonObject = {**field, "enum": [item]}
             if "default" in field:
@@ -71,12 +79,13 @@ class ConnectedMethod:
         narrowed: JsonObject = {**schema, "properties": fields}
 
         async def invoke(args: JsonObject) -> JsonValue:
-            requested = args.get(target.field)
-            if not isinstance(requested, str) or target.parse(requested) != value:
-                raise PermissionError("Object outside grant")
+            for key, bound in scope.items():
+                requested = args.get(key)
+                if not isinstance(requested, str) or target.parse(requested) != bound:
+                    raise PermissionError("Object outside grant")
             if any(args.get(key, item) != item for key, item in fixed.items()):
                 raise PermissionError("Scope outside grant")
-            return await self.call({**args, **fixed, target.field: value})
+            return await self.call({**args, **fixed, **scope})
 
         return ConnectedMethod(
             self.definition.model_copy(update={"input_schema": narrowed}),
@@ -108,6 +117,9 @@ class DomainMethod[Client]:
     standard_groups: bool
     codegen: bool
     connected: bool
+    public_schema: bool
+    read_definition: CapabilityDefinition
+    read_payload: type[BaseModel] | None
     native: bool
     review_payload: type[BaseModel] | None
     describe: Callable[[Client, JsonObject], Awaitable[JsonObject]] | None
@@ -119,6 +131,8 @@ class DomainMethod[Client]:
     async def external_call(self, client: Client, args: JsonObject) -> JsonObject:
         if not self.connected or self.response is None:
             raise ValueError("Missing external response")
+        if self.read_payload is not None:
+            args = require_json_object(self.read_payload.model_validate(args).model_dump(mode="json"))
         value = await self.call(client, args)
         return require_json_object(
             self.response.model_validate(value).model_dump(mode="json"), self.definition.name
@@ -162,6 +176,8 @@ class CapabilityDomain[Client]:
         tool_tags: tuple[str, ...] | None = None,
         codegen: bool = False,
         connected: bool = False,
+        public_schema: bool = False,
+        read_payload: type[BaseModel] | None = None,
         native: bool = False,
         review_payload: type[Payload] | None = None,
         describe: Callable[[Client, Payload], Awaitable[JsonObject]] | None = None,
@@ -179,6 +195,8 @@ class CapabilityDomain[Client]:
         tool_id = tool if isinstance(tool, str) else canonical if tool else None
         if (self.tool_only or connected) and tool_id != canonical:
             raise ValueError(f"Expected a canonical tool id for {name}")
+        if (public_schema or read_payload) and not connected:
+            raise ValueError(f"{name}: discovery requires a connected read")
         if native and not connected:
             raise ValueError(f"{name}: native read requires a connected contract")
         if connected and (effects != ("read",) or response is None or confirmation_floor != "none"):
@@ -215,7 +233,7 @@ class CapabilityDomain[Client]:
 
         schema = (
             self._output
-            if response is None
+            if response is None or read_payload is not None
             else require_json_object(response.model_json_schema(mode="serialization"), name)
         )
         if not schema:
@@ -232,7 +250,19 @@ class CapabilityDomain[Client]:
             sdk_method=method,
             tool_id=tool_id,
         )
+        read_definition = definition
+        if read_payload is not None and response is not None:
+            if not read_payload.model_fields.keys() <= payload.model_fields.keys():
+                raise ValueError(f"{name}: read projection must narrow the original inputs")
+            read_definition = definition.model_copy(update={
+                "input_schema": read_payload.model_json_schema(),
+                "output_schema": response.model_json_schema(mode="serialization"),
+                "description": read_payload.__doc__ or description,
+            })
         self._methods[method] = DomainMethod(
+            public_schema=public_schema,
+            read_payload=read_payload,
+            read_definition=read_definition,
             definition=definition,
             payload=payload,
             response=response,
@@ -266,9 +296,11 @@ class CapabilityDomain[Client]:
             raise ValueError("Operation is not a connected read")
         owner = self.name if operation.native else "frontend"
         target = self.target.field if self.target else None
+        partition = self.target.partition_field if self.target else None
+        binding = f"{target}/{partition}" if partition else target
         return ReadRoute(
-            owner=owner, target=target,
-            fingerprint=contract_fingerprint(operation.definition, owner, target, operation.effects),
+            owner=owner, target=target, partition_field=partition,
+            fingerprint=contract_fingerprint(operation.read_definition, owner, binding, operation.effects),
         )
 
     def bind(
@@ -311,11 +343,15 @@ class CapabilityDomain[Client]:
                     operation.effects,
                     partial(operation.observe, client) if operation.observe is not None else None,
                 )
+        self.bind_reads(client, connected)
+
+    def bind_reads(self, client: Client, connected: dict[str, ConnectedMethod] | None) -> None:
+        for operation in self:
             if operation.connected:
                 key = operation.definition.require_tool_id()
                 if connected is None or key in connected or key == "linnex_help":
                     raise ValueError(f"Invalid external binding: {key}")
                 connected[key] = ConnectedMethod(
-                    operation.definition, partial(operation.external_call, client), self.target,
+                    operation.read_definition, partial(operation.external_call, client), self.target,
                     api_key_scope=self._api_key_read_scope,
                 )

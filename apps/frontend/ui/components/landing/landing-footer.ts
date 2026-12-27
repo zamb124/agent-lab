@@ -3,6 +3,7 @@
  */
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 import type { ControllerFor, OpController } from '@platform/lib/base/use-resource.js';
@@ -297,6 +298,7 @@ export class LandingFooter extends PlatformElement {
             }
         }
 
+        const docs = resolveDocumentationHref('/documentation/', { locale: this._localeSel.value });
         const t = (key: string, params?: Record<string, string | number>) => this.t(key, params);
         const year = new Date().getFullYear();
         const brand = getPlatformBrandBootstrap();
@@ -330,7 +332,8 @@ export class LandingFooter extends PlatformElement {
                     </div>
                     
                     <div class="footer-right">
-                        <a href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'} class="footer-link">${t('footer.docs')}</a>
+                        <a href=${docs} class="footer-link">${t('footer.docs')}</a>
+                        <a href=${docs + 'mcp/'} class="footer-link">${t('footer.mcp')}</a>
                         ${telegramUrl !== ''
                             ? html`<a href=${telegramUrl} class="footer-link" target="_blank" rel="noopener noreferrer"
                                   >${t('footer.telegram')}</a

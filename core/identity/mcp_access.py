@@ -7,8 +7,9 @@ from datetime import timedelta
 from typing import Self
 from urllib.parse import urlencode, urlsplit
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
+from core.clients.flows_models import ASSISTANT_LIMIT, AssistantVersion
 from core.clients.redis_client import RedisClient
 from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH
 from core.identity.pkce import verify_pkce_s256
@@ -18,7 +19,10 @@ from core.types import JsonObject
 from core.utils.time import Instant, utcnow
 from core.utils.tokens import TokenData, TokenType
 
-PROTECTED_METADATA = "/.well-known/oauth-protected-resource" + RESOURCE_PATH
+PROTECTED_ROOT = "/.well-known/oauth-protected-resource"
+PROTECTED_METADATA = PROTECTED_ROOT + RESOURCE_PATH
+AUTHORIZATION_METADATA = "/.well-known/oauth-authorization-server"
+DISCOVERY_PATHS = (PROTECTED_ROOT, PROTECTED_METADATA, AUTHORIZATION_METADATA)
 SCOPE = "mcp:read"
 PROPOSE_SCOPE = "mcp:propose"
 SCOPES = SCOPE + " " + PROPOSE_SCOPE
@@ -82,6 +86,7 @@ class RegisteredClient(StrictBaseModel):
 
 class _Permission(StrictBaseModel):
     scope: str = SCOPE
+    resource: str
     issuer: str
     client_id: str
     company_id: str
@@ -89,6 +94,23 @@ class _Permission(StrictBaseModel):
     namespace: str
     contracts: dict[str, str]
     targets: dict[str, str]
+    assistants: list[AssistantVersion] = Field(default_factory=list, max_length=ASSISTANT_LIMIT)
+
+    @model_validator(mode="after")
+    def check_resource(self) -> Self:
+        if self.resource != self.issuer + RESOURCE_PATH:
+            raise ValueError("Invalid MCP resource")
+        if self.assistants:
+            ids = {binding.flow_id for binding in self.assistants}
+            target = self.targets.get("flows")
+            if (
+                len(ids) != len(self.assistants)
+                or "flows.run_assistant" not in self.contracts
+                or self.scope != SCOPES
+                or (target is not None and ids != {target})
+            ):
+                raise ValueError("Invalid assistant grant")
+        return self
 
     @property
     def methods(self) -> list[str]:
@@ -145,6 +167,9 @@ class McpAccess:
             raise ValueError("Invalid or expired login")
         return raw.split("\n", 1)[1]
 
+    async def allow_discovery(self, issuer: str, peer: str) -> bool:
+        return await self._within_limit(_key("discovery", issuer + "\x00" + peer), 120)
+
     async def allow_registration(self, host: str) -> bool:
         return await self._within_limit(_key("limit", host), 30)
 
@@ -187,6 +212,7 @@ class McpAccess:
         user_id: str,
         selected: list[str],
         targets: dict[str, str],
+        assistants: list[AssistantVersion],
         propose: bool = False,
     ) -> tuple[Authorization, str | None]:
         raw = await self._redis.getdel(_key("pending", ticket))
@@ -206,6 +232,7 @@ class McpAccess:
             auth.scope = SCOPE
         auth.targets = targets
         auth.contracts = {name: auth.contracts[name] for name in sorted(set(selected))}
+        auth.assistants = assistants
         return auth, await self._save("code", auth.model_dump_json(), 60)
 
     async def exchange(
@@ -232,6 +259,7 @@ class McpAccess:
         ):
             raise ValueError("Invalid exchange")
         grant = Grant(
+            resource=auth.resource,
             issuer=issuer,
             client_id=client_id,
             company_id=auth.company_id,
@@ -240,6 +268,7 @@ class McpAccess:
             contracts=auth.contracts,
             scope=auth.scope,
             targets=auth.targets,
+            assistants=auth.assistants,
             expires=utcnow() + timedelta(seconds=_GRANT_TTL),
         )
         handle = await self._save("grant", grant.model_dump_json(), _GRANT_TTL)
@@ -394,5 +423,6 @@ class McpAccess:
                 "mcp_contracts": dict(grant.contracts),
                 "mcp_namespace": grant.namespace,
                 "mcp_targets": dict(grant.targets),
+                "mcp_assistants": [item.model_dump(mode="json") for item in grant.assistants],
             },
         )

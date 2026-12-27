@@ -295,6 +295,11 @@ async def _setup_assistant_version(ctx: LiveCtx) -> JsonObject:
     }
 
 
+async def _setup_assistant_choices(ctx: LiveCtx) -> JsonObject:
+    await _setup_assistant_version(ctx)
+    return {"offset": 0}
+
+
 async def _setup_assistant_trial(ctx: LiveCtx) -> JsonObject:
     return {**await _setup_assistant_version(ctx), "message": "What should I report?"}
 
@@ -1453,6 +1458,9 @@ _CASES: dict[str, OpCase[LiveCtx]] = {
         "GET", f"{_API}/flows/", "query", _setup_flows_list, same=True, compare="marker_row",
     ),
     "flows/flows/item_requested": _op("GET", f"{_API}/flows/{{flow_id}}", "none", _setup_flow_id, same=True),
+    "flows/flows/assistant_choices_requested": _op(
+        "GET", f"{_API}/flows/assistants/choices", "query", _setup_assistant_choices, same=True,
+    ),
     "flows/flows/create_assistant_requested": _op(
         "POST", f"{_API}/flows/assistants", "body", _setup_assistant_create, same=False,
         compare="succeeded_only",

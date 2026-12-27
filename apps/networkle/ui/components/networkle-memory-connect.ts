@@ -84,7 +84,7 @@ export class NetworkleMemoryConnect extends PlatformElement {
         const docs = getDocumentationBasePath({ locale: this.locale.value });
         const destination = this.publication ?? { namespace: this.bank };
         const search = api && scoped ? this.request ?? memorySearch(destination, this.t('memory_connect.query')) : undefined;
-        const value = api ? memoryCurl(origin, search) : new URL(clients.resource_path, origin).href;
+        const value = api ? memoryCurl(origin, search) : new URL(clients.resource_path, location.origin).href;
         const hint = this.request ? 'replay' : scoped ? 'search' : 'catalog';
         return html`<section aria-label=${this.t('memory_connect.title')}>
             <nav aria-label=${this.t('memory_connect.title')}>

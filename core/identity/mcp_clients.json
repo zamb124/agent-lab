@@ -1,5 +1,5 @@
 {
-  "resource_path": "/flows/api/v1/mcp",
+  "resource_path": "/mcp",
   "oauth_path": "/frontend/api/mcp-oauth",
   "plugin_repository": "https://github.com/zamb124/linnex-plugins",
   "hosted": {
@@ -9,6 +9,7 @@
   "editors": {
     "Cursor": {
       "binary": "cursor",
+      "connect_query": "?connect=1",
       "web_install": "https://cursor.com/install-mcp",
       "prefix": "cursor://anysphere.cursor-deeplink/mcp/install?name=linnex&config=",
       "base64": true,
@@ -56,6 +57,7 @@
     },
     "OpenCode": {
       "binary": "opencode",
+      "connect_query": "?connect=1",
       "register": ["mcp", "add", "linnex", "--url"],
       "login": ["mcp", "auth", "linnex", "--pure"],
       "auto_login": false

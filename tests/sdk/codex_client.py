@@ -119,7 +119,7 @@ async def serve_platform(
                     statuses.append((method, path, message["status"]))
             await send(message)
 
-        target = app if path.startswith("/flows/") else frontend_app
+        target = app if path == RESOURCE_PATH or path.startswith("/flows/") else frontend_app
         await target(scope, receive, trace)
 
     async with serve_http(ingress, port, lifespan=False):

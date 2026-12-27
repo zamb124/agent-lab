@@ -9,6 +9,7 @@ from typing import Literal
 from starlette.requests import Request
 
 from core.api.router_protocol import ROUTER_CONTROL_ACTIONS, ROUTER_CONTROL_PATH
+from core.identity.mcp_clients import RESOURCE_PATH
 
 RouteContextType = Literal["frontend", "api", "webhook", "anonymous", "a2a", "session"]
 WebhookPlatform = Literal["telegram"]
@@ -21,6 +22,7 @@ SPA_FALLBACK_EXCLUDED_PREFIXES: tuple[str, ...] = (
     "/flow-session-share",
     "/flow-embed-page",
     "/flows/",
+    RESOURCE_PATH + "/",
     "/networkle/",
     "/rag/",
     "/sync/",
@@ -41,6 +43,7 @@ SPA_FALLBACK_EXCLUDED_PREFIXES: tuple[str, ...] = (
 
 SPA_FALLBACK_EXCLUDED_EXACT: frozenset[str] = frozenset(
     {
+        RESOURCE_PATH,
         "/health",
         "/openapi.json",
         "/redoc",
@@ -296,6 +299,7 @@ ROUTE_RULES: list[RouteRule] = [
     # Страница подтверждения подключения Linnex Desktop — публичная входная
     # точка: JS сам проверяет авторизацию и открывает auth modal с returnPath,
     # approve API остаётся защищённым (паттерн страницы /join)
+    RouteRule(RESOURCE_PATH, context_type="api", auth_required=True),
     RouteRule("/frontend/api/mcp-oauth/register", skip=True),
     RouteRule("/frontend/api/mcp-oauth/token", skip=True),
     RouteRule("/frontend/api/mcp-oauth/revoke", skip=True),

@@ -560,7 +560,7 @@ def assemble_service_app(
 
     # Auth middleware (внутренний слой: bind user/company/session, set_context)
     if include_auth_middleware:
-        app.add_middleware(AuthMiddleware)
+        app.add_middleware(AuthMiddleware, service_name=service_name)
 
     # Access log (внешний слой: вход в request-скоуп — request_id/trace_id;
     # видит финальный status_code и duration_ms; снимает скоуп в finally).

@@ -227,6 +227,7 @@ FLOWS.declare(
     response=AgentPage,
     effects=("read",),
     connected=True,
+    public_schema=True,
 )
 
 FLOWS.declare(
@@ -238,6 +239,7 @@ FLOWS.declare(
     response=FlowStructure,
     effects=("read",),
     connected=True,
+    public_schema=True,
 )
 
 FLOWS.declare(

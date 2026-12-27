@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx2
 import pytest
 
+from core.capabilities.catalog import read_kits
 from deploy.scripts import agent_stores as stores
 
 
@@ -24,6 +25,7 @@ def test_store_release(tmp_path: Path) -> None:
         stores.LOCK,
         Path(stores.__file__),
         stores.ROOT / "LICENSE",
+        *sorted((stores.ROOT / "deploy/agent-skills").glob("*/SKILL.md")),
         stores.ROOT / "desktop/src-tauri/icons/icon.png",
         stores.ROOT / "core/identity/mcp_clients.json",
         stores.ROOT / "deploy/helm/agent-lab/values-prod.yaml",
@@ -61,7 +63,8 @@ def test_store_release(tmp_path: Path) -> None:
         assert parameters["name"] == ["linnex"]
         (encoded,) = parameters["config"]
         payload = base64.b64decode(encoded, validate=True) if name == "Cursor" else encoded
-        assert json.loads(payload) == {"url": stores.RESOURCE}
+        suffix = "?connect=1" if name == "Cursor" else ""
+        assert json.loads(payload) == {"url": stores.RESOURCE + suffix}
     links = re.findall(r"\((https://vscode\.dev/redirect\?[^)]+)\)", readme)
     assert len(links) == 2
     for scheme, link in zip(("vscode", "vscode-insiders"), links, strict=True):
@@ -78,17 +81,41 @@ def test_store_release(tmp_path: Path) -> None:
         dict[str, object], json.loads((first / "marketplace/gemini-extension.json").read_bytes())
     )
     assert gemini["mcpServers"] == {"linnex": {"type": "http", "url": stores.RESOURCE}}
+    skills = {
+        path.relative_to(stores.ROOT / "deploy/agent-skills"): path.read_bytes()
+        for path in (stores.ROOT / "deploy/agent-skills").glob("*/SKILL.md")
+    }
+    expected: set[Path] = set()
+    for name, kit in read_kits().items():
+        # Comparing a contract uses the optional Memory step in the same skill.
+        skill = "contract_evidence" if name == "contract_compare" else name
+        relative = Path("linnex-" + skill.replace("_", "-")) / "SKILL.md"
+        expected.add(relative)
+        assert f"(plugins/portable/skills/{relative.as_posix()})" in stores.README
+        content = skills[relative]
+        for method in kit:
+            assert f"`{method.require_tool_id()}`".encode() in content
+    assert set(skills) == expected
+    with zipfile.ZipFile(first / "gitverse.zip") as cards:
+        assert len(cards.namelist()) == 3 and "icons/linnex.png" in cards.namelist()
+        for locale, prefix in (("ru", ""), ("en", "en/")):
+            card = json.loads(cards.read(f"productivity/properties/{locale}/linnex.json"))
+            assert card["docs_url"] == f"https://linnex.io/documentation/{prefix}mcp/"
     for channel in ("portable", "claude", "cursor"):
         with zipfile.ZipFile(first / (channel + ".zip")) as archive:
             path = ".mcp.json" if channel == "claude" else "mcp.json"
             config = cast(dict[str, dict[str, dict[str, object]]], json.loads(archive.read(path)))
             server = config["mcpServers"]["linnex"]
             assert b"https://linnex.io" in archive.read("README.md")
+            for relative, content in skills.items():
+                entry = "skills/" + relative.as_posix()
+                assert archive.read(entry) == content
+                assert entry.encode() in archive.read("README.md")
             if channel == "portable":
                 assert server["type"] == "streamable-http"
                 assert "plugin.json" in archive.namelist()
                 assert ".mcp.json" not in archive.namelist()
-            assert server["url"] == stores.RESOURCE
+            assert server["url"] == stores.RESOURCE + ("?connect=1" if channel == "cursor" else "")
             assert server.keys() <= {"type", "url", "extensions"}
             assert all(
                 archive.read(f) == (first / "marketplace/plugins" / channel / f).read_bytes()

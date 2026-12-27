@@ -6,18 +6,7 @@
 
 ## Продукты
 
-Десять публичных продуктов:
-
-- AI Studio — конструктор ИИ-агентов
-- NetWorkle — граф связей и умная записная книжка
-- Sync — корпоративный чат и видеозвонки
-- Документы — совместное редактирование Office
-- Wiki — база знаний компании
-- Shop — онлайн-витрина и заказы
-- Задачи — единая очередь работы команды и агентов
-- Склад — WMS с ячейками, партиями и журналом стоимости
-- Geo — маршруты и зоны доставки
-- Linnex Desktop — цифровой сотрудник на компьютере
+Актуальный список — в [публичной карточке Linnex](https://linnex.io/api/public/startup-card). Описания для анкеты берём из [общего комплекта](kit/texts.md). Для публикации MCP берём [тексты и примеры для заявок](kit/mcp.md), отдельно сверяем [доступность инструментов каждого продукта](../research/linnex-agent-access/mcp-toolsets.md) и [условия площадок Рунета](../research/linnex-agent-access/mcp-runet.md).
 
 ## Заявки
 
@@ -34,7 +23,8 @@
 | 1 | приглашение запрошено 2026-11-30 | [platforms.su](platforms-su/README.md) | https://platforms.su/registration/vendor |
 | 1 | пропущено 2026-11-30 | [Хабр Карьера](habr-career/README.md) | https://career.habr.com/ |
 | 1 | обновлено до 0.4.0, ждёт ревью 2026-12-21 | [ACP Registry](acp-registry/README.md) | https://github.com/agentclientprotocol/registry/pull/823 |
-| 1 | пройдена автоматическая проверка, ждёт ревью 2026-12-21 | [Awesome Copilot](awesome-copilot/README.md) | https://github.com/github/awesome-copilot/issues/7388 |
+| 1 | отклонено 2026-12-21, нужен отдельный сценарий Copilot | [Awesome Copilot](awesome-copilot/README.md) | https://github.com/github/awesome-copilot/issues/7388 |
+| 1 | собран локальный пакет RU и EN, не отправлено | [GitVerse Marketplace MCP](../research/linnex-agent-access/mcp-runet.md#gitverse--конкретный-состав-pr) | https://gitverse.ru/marketplace/mcp |
 | 1 | история на GitVerse, push в оба | [GitVerse](gitverse/README.md) | https://gitverse.ru/zambas/agent-lab |
 | 2 | не начато | [Реестр российского ПО](reestr-po/README.md) | https://reestr.digital.gov.ru/ |
 | 2 | не начато | [Аккредитация ИТ-компании](it-accreditation/README.md) | https://www.gosuslugi.ru/ |

@@ -2,7 +2,15 @@
 
 from pathlib import Path
 
+import httpx2
 import pytest
+
+
+@pytest.fixture
+def client(client: httpx2.AsyncClient) -> httpx2.AsyncClient:
+    """Every SDK call uses a supported OAuth issuer on the real ASGI client."""
+    client.base_url = httpx2.URL("http://localhost")
+    return client
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
