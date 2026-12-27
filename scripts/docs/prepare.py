@@ -36,7 +36,8 @@ from scripts.docs.scenario_taxonomy import (
 from scripts.seo.seo_config import platform_name, seo_base_url
 
 SCENARIOS_ROOT = "scenarios"
-ROOT_MARKDOWN_PAGES = ("quickstart.md", "ai-router.md", "mcp.md")
+MEMORY_PAGES = ("memory/index.md", "memory/api.md", "memory/mcp.md")
+ROOT_MARKDOWN_PAGES = ("quickstart.md", "ai-router.md", "mcp.md", *MEMORY_PAGES)
 PLATFORM_LOGO_SVG = Path("core/frontend/static/assets/service_logos/frontend_logo.svg")
 SERVICE_LOGOS_SRC = Path("core/frontend/static/assets/service_logos")
 
@@ -589,6 +590,10 @@ def _router_model_examples() -> str:
     return "\n\n".join(tabs)
 
 
+def _mcp_endpoint() -> str:
+    return seo_base_url() + RESOURCE_PATH
+
+
 def build_mcp_catalog(language: str, dst_root: Path) -> str:
     """Use the consent labels and the exact public read selection, never tenant data."""
     from core.capabilities.catalog import read_definitions, read_kits
@@ -609,7 +614,7 @@ def build_mcp_catalog(language: str, dst_root: Path) -> str:
     proposals = review_definitions()
     catalog = {
         "language": language,
-        "endpoint": seo_base_url().rstrip("/") + RESOURCE_PATH,
+        "endpoint": _mcp_endpoint(),
         "authRequiredForCalls": True,
         "registry": {"name": REGISTRY_NAME, "url": REGISTRY_URL},
         "pluginRepository": PLUGIN_REPOSITORY,
@@ -643,20 +648,23 @@ def build_mcp_catalog(language: str, dst_root: Path) -> str:
 
 
 def _copy_root_markdown_pages(src_root: Path, dst_root: Path) -> None:
-    _copy_optional_subdir(src_root, "memory", dst_root)
     for page in ROOT_MARKDOWN_PAGES:
         src = src_root / page
         if src.is_file():
             text = src.read_text(encoding="utf-8")
+            if src.name == "mcp.md":
+                text = text.replace("{{MCP_ENDPOINT}}", _mcp_endpoint())
+                text = text.replace("{{MCP_PATH}}", RESOURCE_PATH)
             if page == "mcp.md":
                 language = "en" if src_root.name == "en" else "ru"
                 text = text.replace("<!-- mcp-catalog -->", build_mcp_catalog(language, dst_root))
-                text = text.replace("{{MCP_PATH}}", RESOURCE_PATH)
                 text = text.replace("{{MCP_REGISTRY}}", f"[{REGISTRY_NAME}]({REGISTRY_URL})")
                 text = text.replace("{{MCP_PLUGINS}}", PLUGIN_REPOSITORY)
             if "<!-- router-models-examples -->" in text:
                 text = text.replace("<!-- router-models-examples -->", _router_model_examples())
-            _ = (dst_root / page).write_text(text, encoding="utf-8")
+            target = dst_root / page
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _ = target.write_text(text, encoding="utf-8")
 
 
 def _prepare_assets(docs_dir: Path, build_dir: Path) -> None:
@@ -909,7 +917,7 @@ def _render_zensical_configs(root: Path, menus: dict[str, list[str]]) -> None:
             '"start-here.md"',
             guides,
             '"mcp.md"',
-            _nav_section("Linnex Memory", ['"memory/index.md"', '"memory/api.md"', '"memory/mcp.md"']),
+            _nav_section("Linnex Memory", [json.dumps(path) for path in MEMORY_PAGES]),
             '"ai-router.md"',
             '"quickstart.md"',
             _nav_section("API", api),

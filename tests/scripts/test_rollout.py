@@ -1,9 +1,12 @@
 import json
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
+import yaml
 
+from core.types import require_json_object
 from deploy.scripts.rollout import (
     GROUP_SIZE,
     SURGE_CPU_M,
@@ -12,16 +15,28 @@ from deploy.scripts.rollout import (
     phases,
     workloads,
 )
+from scripts.gates.repo.router_chart import entries, identifier, section
 
 CHART = Path("deploy/helm/agent-lab")
 
 
 def render(tag: str, held: dict[str, str]) -> dict[str, Workload]:
-    result = subprocess.check_output([
+    manifest = subprocess.check_output([
         "helm", "template", "agent-lab", str(CHART), "--is-upgrade",
         "-f", str(CHART / "values-prod.yaml"), "--set-string", f"image.tag={tag}", "-f", "-",
     ], input=json.dumps({"rolloutHold": held}), text=True)
-    return workloads(result)
+    items = workloads(manifest)
+    frontend, = entries(section(require_json_object(items["frontend"].template), "spec"), "containers")
+    jobs: set[str] = set()
+    for doc in manifest.split("\n---"):
+        if "# Source: agent-lab/templates/70-observability/seo-synth.yaml" not in doc or "kind: CronJob" not in doc:
+            continue
+        job = require_json_object(cast(object, yaml.safe_load(doc)))
+        jobs.add(identifier(section(job, "metadata")))
+        container, = entries(section(job, "spec", "jobTemplate", "spec", "template", "spec"), "containers")
+        assert container["image"] == frontend["image"]
+    assert jobs == {"seo-synth", "seo-indexnow", "seo-report", "mobile-stores"}
+    return items
 
 
 def test_rollout_real_chart_restarts_each_changed_workload_once() -> None:

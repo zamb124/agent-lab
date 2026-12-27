@@ -8,7 +8,7 @@ description: "Connect your agent to project memory, cite documents with RAG and 
 Use a remote server in a client that supports **Streamable HTTP** and **OAuth**.
 
 ```text
-https://linnex.io{{MCP_PATH}}
+{{MCP_ENDPOINT}}
 ```
 
 If you work on a company subdomain, copy the address from [Your agents](/frontend/api/mcp-oauth/connections). Use `https://{subdomain}.linnex.io{{MCP_PATH}}` with an active company subdomain. An unknown subdomain returns 404. Each address requires its own login. Remove the old Linnex registration when switching addresses.

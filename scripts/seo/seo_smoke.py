@@ -111,7 +111,8 @@ def check_documentation(
             url = base + path
             status, headers, body = _get(client, path, host_header, timeout=12.0)
             if (
-                status == 200 and f"<loc>{url}</loc>" in sitemap
+                status == 200 and f"<loc>{url}</loc>" in sitemap and url in llms
+                and re.search(r">" + re.escape(base + RESOURCE_PATH) + r"\s*</code>", body)
                 and f'rel="canonical" href="{url}"' in body
                 and 'type="application/ld+json"' in body
                 and "noindex" not in headers.get("x-robots-tag", "").lower()
@@ -119,7 +120,7 @@ def check_documentation(
             ):
                 check.ok(path)
             else:
-                check.fail(path, f"status={status}, check sitemap, canonical, JSON-LD and robots")
+                check.fail(path, f"status={status}, check sitemap, llms.txt, MCP address, canonical, JSON-LD and robots")
 
         path = root + "mcp-tools.json"
         status, headers, body = _get(client, path, host_header, timeout=12.0)

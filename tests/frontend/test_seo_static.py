@@ -29,7 +29,7 @@ from apps.frontend.seo.sitemap import (
 )
 from apps.frontend.seo.validate_page import page_errors
 from core.config.models import PlatformBrandConfig
-from core.identity.mcp_clients import REGISTRY_URL
+from core.identity.mcp_clients import REGISTRY_URL, RESOURCE_PATH
 from core.platform_brand.resolver import resolve_brand_or_primary, resolve_seo_base_url
 from core.types import JsonObject, parse_json_object
 from scripts.docs.prepare import build_mcp_catalog
@@ -175,6 +175,7 @@ def test_llms_txt_points_to_docs() -> None:
     [
         ("ok", 0), ("canonical", 1), ("index", 1), ("noindex", 1), ("header", 1),
         ("registry", 1), ("tools", 1), ("fallback", 1), ("locale", 1), ("sitemap", 1),
+        ("memory-guide", 1), ("old-url", 1),
     ],
 )
 def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
@@ -188,6 +189,8 @@ def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
         llms = llms.replace(REGISTRY_URL, "")
     if defect == "tools":
         llms = llms.replace(base + "/documentation/en/mcp-tools.json", "")
+    if defect == "memory-guide":
+        llms = llms.replace(base + "/documentation/en/memory/mcp/", "")
     pages: dict[str, httpx2.Response] = {}
     for language, prefix in (("ru", "/documentation/"), ("en", "/documentation/en/")):
         _ = build_mcp_catalog(language, tmp_path)
@@ -205,6 +208,8 @@ def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
             canonical = base if broken and defect == "canonical" else url
             blocked = '<meta content="noindex" name="robots">' if broken and defect == "noindex" else ""
             page = f'<link rel="canonical" href="{canonical}"><script type="application/ld+json">{{}}</script>{blocked}'
+            endpoint = base + RESOURCE_PATH + ("/old" if broken and defect == "old-url" else "")
+            page += f"<pre><code>{endpoint}\n</code></pre>"
             headers = {"X-Robots-Tag": "noindex"} if broken and defect == "header" else {}
             pages[path] = httpx2.Response(200, text=page, headers=headers)
         pages[prefix + "sitemap.xml"] = httpx2.Response(200, text="<urlset>" + "".join(locations) + "</urlset>")

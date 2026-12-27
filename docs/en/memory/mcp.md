@@ -1,11 +1,17 @@
 ---
-title: "MCP"
+title: "AI agent memory over MCP with Linnex Memory"
 description: "Connect Linnex Memory to an external AI client, limit retrieval to one bank and verify writes."
 ---
 
 # Linnex Memory over MCP
 
-All banks share one Linnex endpoint.
+To recall a decision from an earlier chat, connect your agent to Linnex using Streamable HTTP and OAuth.
+
+```text
+{{MCP_ENDPOINT}}
+```
+
+Choose the bank when you grant access. If you sign in on a company subdomain, copy the company address from [Your agents](/frontend/api/mcp-oauth/connections).
 
 [All Linnex MCP tools and per-company setup](../mcp.md)
 
@@ -16,10 +22,12 @@ Open [Linnex Memory](/en/products/memory) and select **Connect MCP / API**. Unde
 The same controls appear in the NetWorkle sidebar and on each bank in Flows. The URL is shared. Choose the bank again during consent to restrict the connection.
 
 1. Add a remote MCP server in a client that supports HTTP and OAuth. Enter the copied URL and sign in to Linnex.
-2. Check the app, company and workspace. Grant the required Linnex Memory operations. For a single project, enter a bank name such as `sales_demo` and allow search.
+2. Check the app, company and workspace. Grant the required Linnex Memory operations. For a single project, select **Choose a memory bank**, find the bank by name and allow search.
 3. Refresh the tool list. For help call `linnex_help` with `{"method":"networkle.memory_recall"}`. The client lists operations available to this connection.
 
 With a single-bank grant, only authorized actions on that bank are available. Catalog and publication search are hidden. A request for another bank or a wider scope is rejected. Authorize again to expand access.
+
+With one authorized bank, `networkle_memory_recall` only needs a question such as `{"query":"When will order 417 ship?"}`. For writes, always specify the bank and review the proposal before confirming.
 
 | Tool | Sample arguments |
 | --- | --- |

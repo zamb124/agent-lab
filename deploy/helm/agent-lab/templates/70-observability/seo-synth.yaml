@@ -1,3 +1,9 @@
+{{- /* Проверки, отчёты и кэш магазинов используют контракт обслуживающего запросы Frontend. */ -}}
+{{- $image := include "agentlab.image" . -}}
+{{- with get (.Values.rolloutHold | default dict) "frontend" -}}
+  {{- $frontend := fromYaml . -}}
+  {{- $image = required "Missing held frontend image" (first $frontend.spec.template.spec.containers).image -}}
+{{- end -}}
 # Синтетический SEO-мониторинг: каждые 15 минут scripts.seo.seo_smoke
 # прогоняет публичную поверхность (robots/sitemap/llms/canonical/снапшоты/
 # блог/docs/noindex/зеркала) по canonical origin — тот же путь, что видят
@@ -36,7 +42,7 @@ spec:
           {{- include "agentlab.nodeSchedule" (list . "master") | nindent 10 }}
           containers:
             - name: seo-synth
-              image: {{ include "agentlab.image" . }}
+              image: {{ $image }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               command:
                 - python
@@ -102,7 +108,7 @@ spec:
           {{- include "agentlab.nodeSchedule" (list . "master") | nindent 10 }}
           containers:
             - name: seo-indexnow
-              image: {{ include "agentlab.image" . }}
+              image: {{ $image }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               command:
                 - python
@@ -162,7 +168,7 @@ spec:
           {{- include "agentlab.nodeSchedule" (list . "master") | nindent 10 }}
           containers:
             - name: seo-report
-              image: {{ include "agentlab.image" . }}
+              image: {{ $image }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               command:
                 - python
@@ -237,7 +243,7 @@ spec:
           {{- include "agentlab.nodeSchedule" (list . "master") | nindent 10 }}
           containers:
             - name: mobile-stores
-              image: {{ include "agentlab.image" . }}
+              image: {{ $image }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               command:
                 - python
