@@ -402,8 +402,8 @@ async def test_codegen_only_delegates_reviewed_wave_tools(builtin_tool: BuiltinT
         ),
     ):
         assert await _codegen_grants(state) == [
-            "files.read", "flow.ask_user", "tools.browser_page_markdown", "tools.calculator",
-            "tools.rag_search", "tools.web_search", "wiki.get_markdown", "wiki.get_page",
+            "files.read", "flow.ask_user", "rag.search", "tools.browser_page_markdown",
+            "tools.calculator", "tools.web_search", "wiki.get_markdown", "wiki.get_page",
         ]
         assert await _codegen_grants(state.model_copy()) == []
     assert await _codegen_grants(state) == []

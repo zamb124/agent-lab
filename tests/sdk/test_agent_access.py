@@ -578,6 +578,7 @@ async def _assistant_grant(frontend, headers, page, exchange, bindings):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("networkle_companies_initialized")
 async def test_two_companies_publish_independent_tools(
     frontend_client, client, auth_headers_system, auth_headers_company2, unique_id, registered_apps,
 ) -> None:

@@ -265,6 +265,85 @@ if(approve) {{
       }}
     }});
   }}
+  for(const panel of approve.form.querySelectorAll('[data-source]')) {{
+    const domain=panel.dataset.source;
+    const bank=domain==='networkle';
+    const target=approve.form.elements.namedItem('target.'+domain);
+    const status=panel.querySelector('[role=status]');
+    const queryInput=panel.querySelector('input');
+    const list=panel.querySelector('[data-list]');
+    const load=panel.querySelector('button[data-next]');
+    const options=new Map();
+    let offset=0, pending=false, done=false;
+    const render=()=>{{
+      const query=queryInput.value.trim().toLowerCase();
+      for(const [name,option] of options) {{
+        option.hidden=!name.toLowerCase().includes(query);
+        option.setAttribute('aria-pressed',String(name===target.value.trim()));
+      }}
+      status.textContent=list.querySelector('button:not([hidden])') ? '' : status.dataset.empty;
+      queryInput.hidden=options.size===0;
+      load.hidden=done;
+    }};
+    const fetchPage=async()=>{{
+      if(pending || done) return;
+      pending=true;
+      load.disabled=true;
+      status.textContent=status.dataset.loading;
+      try {{
+        const response=await fetch(bank ? '/networkle/api/v1/memory/catalog' :
+          '/rag/api/v1/namespaces?limit=100&offset='+offset, {{
+          ...(bank ? {{method:'POST',body:'{{}}'}} : {{}}),
+          headers:{{'X-Platform-Namespace':panel.dataset.space,'Content-Type':'application/json'}},
+          redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)
+        }});
+        if(!response.ok) throw new Error();
+        const data=await response.json();
+        const rows=bank ? data.banks : data.items;
+        if(!Array.isArray(rows) || (!bank && data.offset!==offset)) throw new Error();
+        for(const row of rows) {{
+          const name=bank ? row.namespace : row.name;
+          if(typeof name!=='string' || options.has(name) || !/^[\\p{{L}}\\p{{N}}_-]{{1,256}}$/u.test(name)) continue;
+          const option=document.createElement('button');
+          option.type='button';
+          option.textContent=name;
+          if(bank && row.read_only) {{
+            const badge=document.createElement('small');
+            badge.textContent=panel.dataset.readonly;
+            option.append(badge);
+          }}
+          option.onclick=()=>{{
+            const partition=approve.form.elements.namedItem('partition.'+domain);
+            if(partition && name!==target.value.trim()) partition.value='';
+            target.value=name;
+            target.dispatchEvent(new Event('input',{{bubbles:true}}));
+            panel.open=false;
+            (partition || target).focus();
+          }};
+          options.set(name,option);
+          list.append(option);
+        }}
+        offset+=rows.length;
+        done=bank || !rows.length || offset>=data.total;
+        render();
+      }} catch {{
+        status.textContent=status.dataset.error;
+        load.hidden=false;
+      }} finally {{
+        pending=false;
+        load.disabled=false;
+      }}
+    }};
+    panel.addEventListener('toggle',()=>{{
+      if(!panel.open) return;
+      if(offset===0 && !done) fetchPage();
+      else render();
+    }});
+    load.onclick=fetchPage;
+    queryInput.oninput=render;
+    queryInput.onkeydown=event=>{{ if(event.key==='Enter') event.preventDefault(); }};
+    target.addEventListener('input',()=>{{ if(panel.open && !pending) render(); }});
+  }}
   if(picker && trial) {{
     const options=picker.querySelector('[data-options]');
     const load=picker.querySelector('[data-load]');
@@ -384,6 +463,14 @@ label{{display:flex;align-items:center;gap:.7rem;cursor:pointer;min-width:0;padd
 [hidden]{{display:none!important}}
 #kit-query{{width:100%;margin-top:.7rem}}
 #kit-more{{background:transparent;color:var(--accent);border-style:dashed;font-weight:600}}
+[data-source]{{margin:.2rem 0 .6rem;font-size:.92rem}}
+[data-source] summary{{padding:.45rem 0}}
+[data-source] input{{width:100%;font-size:1rem}}
+[data-list]{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr));gap:.4rem;max-height:14rem;overflow:auto}}
+[data-list]:not(:empty){{padding:.25rem;margin:.5rem -.25rem}}
+[data-list] button{{text-align:start;overflow-wrap:anywhere;unicode-bidi:plaintext}}
+[data-list] [aria-pressed=true]{{box-shadow:inset 0 0 0 2px var(--accent);color:var(--accent);font-weight:600}}
+[data-source] [role=status]:not(:empty){{margin-block:.45rem}}
 [data-audience]{{margin:1rem 0;padding:.85rem;border:1px solid var(--line);border-radius:1rem}}
 [data-audience] label{{display:grid;grid-template-columns:1fr;gap:.3rem}}
 [data-audience] select{{width:100%;max-width:100%}}
@@ -747,11 +834,22 @@ def _read_group(name: str) -> list[str]:
     ]
 
 
+def _source_picker(domain: str, namespace: str) -> str:
+    if domain not in {"networkle", "rag"}:
+        return ""
+    return f"""<details data-source="{domain}" data-space="{escape(namespace)}" data-readonly="{_label("bank_readonly")}">
+<summary>{_label("pick_" + domain)}</summary>
+<input hidden type="search" autocomplete="off" aria-label="{_label("source_filter")}" placeholder="{_label("source_filter")}">
+<div data-list></div><small role="status" data-loading="{_label("source_loading")}" data-empty="{_label("source_empty")}" data-error="{_label("source_error")}"></small>
+<button type="button" hidden data-next>{_label("source_load")}</button></details>"""
+
+
 def _consent_page(
     methods: list[CapabilityDefinition], auth: Authorization, client_name: str, ticket: str
 ) -> HTMLResponse:
     limits = "".join(
         f'<label>{_label(domain.target.label_key or domain.target.field)}<input type="text" name="target.{escape(domain.name)}" maxlength="1024" autocomplete="off"></label>'
+        + _source_picker(domain.name, auth.namespace)
         for domain in READ_DOMAINS
         if domain.target is not None and not domain.target.partition_field
     )
@@ -797,6 +895,7 @@ def _consent_page(
             limit = (
                 f'<label>{_label(target.label_key or target.field)}'
                 f'<input type="text" name="target.{escape(name)}" maxlength="256" pattern="[\\p{{L}}\\p{{N}}_\\-]+" autocomplete="off"></label>'
+                f'{_source_picker(name, auth.namespace)}'
                 f'<label>{_label(target.partition_field)}'
                 f'<input type="text" name="partition.{escape(name)}" maxlength="256" pattern="[\\p{{L}}\\p{{N}}_\\-]+" autocomplete="off"></label>'
                 f'<small>{_label("collection_hint")}</small>'

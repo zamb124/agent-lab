@@ -25,13 +25,13 @@ Use the provided installer or command for Cursor and OpenCode. The `?connect=1` 
 
 > When are we now shipping order 417? Find the latest agreement and cite the source.
 
-Choose a project bank in [Linnex Memory](memory/mcp.md). Enter the bank name when granting search access. Verify the answer against the note. Published reference material requires a separate permission.
+Open the restrictions on the consent screen and select **Choose a memory bank**. Find your project bank by name and check the permission summary before you approve. Start a new chat, ask for the decision and compare the answer with the note in [Linnex Memory](memory/mcp.md). Published reference material requires a separate permission.
 
 ### Find a shipping deadline in a contract
 
 > Find the shipping clause. Quote a short passage with the section and page. Tell me if the documents do not give a deadline.
 
-[Index the documents](/documentation/en/scenarios/office/catalog-rag-and-semantic-search/) first. For `rag_search`, enter the namespace and collection identifiers from the source settings. Here is a sample query for a test collection.
+[Index the documents](/documentation/en/scenarios/office/catalog-rag-and-semantic-search/) first. Under RAG, select **Choose a workspace** and enter the collection ID from the source settings. If you choose a different workspace from the list, enter the collection again. Here is a sample `rag_search` query for a test collection.
 
 ```json
 {"namespace_id":"sales","collection_id":"contracts","query":"When is the shipment due?","limit":5}

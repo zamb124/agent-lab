@@ -18,7 +18,7 @@ from platform_sdk.actions import ActionReceipt, AgentClient, MeetingSchedule, Me
 from platform_sdk.context_store import ContextsFile, PlatformContext
 from platform_sdk.errors import EXIT_INVALID, PlatformCliError
 from platform_sdk.http import PlatformClient
-from playwright.async_api import Browser
+from playwright.async_api import Browser, Page, Route
 from pydantic import TypeAdapter
 from starlette.types import ASGIApp
 
@@ -106,6 +106,55 @@ async def _agent_browser(credential: str, engine: Browser):
         await context.close()
 
 
+async def _check_sources(page: Page) -> None:
+    requests: list[str] = []
+
+    async def sources(route: Route) -> None:
+        request = route.request
+        assert request.headers.get("x-platform-namespace")
+        assert "referer" not in request.headers
+        requests.append(request.method)
+        if request.method == "POST":
+            assert request.post_data_json == {}
+            await route.fulfill(json={"banks": [
+                {"namespace": "archive", "read_only": True},
+                {"namespace": "delivery", "read_only": False},
+            ]})
+        else:
+            assert request.method == "GET"
+            await route.fulfill(json={
+                "offset": 0, "total": 1,
+                "items": [{"name": "sales", "namespace_id": "test:sales"}],
+            })
+
+    await page.route("**/networkle/api/v1/memory/catalog", sources)
+    await page.route("**/rag/api/v1/namespaces?*", sources)
+    bank = page.locator('input[name="target.networkle"]')
+    summary = page.locator('[data-scope="networkle"]')
+    assert "All items you can access" in await summary.inner_text()
+    panel = page.locator('[data-source="networkle"]')
+    await panel.locator("summary").click()
+    await panel.get_by_role("button", name="archive Read only").wait_for()
+    assert await bank.input_value() == ""
+    await panel.get_by_role("searchbox").fill("Del")
+    assert await panel.locator("button:visible").count() == 1
+    await panel.get_by_role("button", name="delivery").click()
+    assert await bank.input_value() == "delivery"
+    assert await summary.locator("dd").inner_text() == "delivery"
+    collection = page.locator('input[name="partition.rag"]')
+    workspace = page.locator('input[name="target.rag"]')
+    await workspace.fill("legal")
+    await collection.fill("contracts")
+    panel = page.locator('[data-source="rag"]')
+    await panel.locator("summary").click()
+    await panel.get_by_role("button", name="sales", exact=True).click()
+    assert await workspace.input_value() == "sales" and not await collection.input_value()
+    assert await collection.evaluate("el => el === document.activeElement")
+    assert await page.locator("input:checked").count() == 2
+    assert requests == ["POST", "GET"]
+    await workspace.fill("")
+
+
 async def _check_cli(base: str, credential: str, root: Path, engine: Browser) -> None:
     async with httpx2.AsyncClient(
         base_url=base, trust_env=False, timeout=15, cookies={"auth_token": credential}
@@ -135,11 +184,8 @@ async def _check_cli(base: str, credential: str, root: Path, engine: Browser) ->
                     for method in actions:
                         assert await page.locator(f'input[value="{method}"]').is_checked()
                     assert await page.locator(f'input[name="target.{target}"]').evaluate("el => el === document.activeElement")
-                bank = page.locator('input[name="target.networkle"]')
+                await _check_sources(page)
                 summary = page.locator('[data-scope="networkle"]')
-                assert "All items you can access" in await summary.inner_text()
-                await bank.fill("delivery")
-                assert await summary.locator("dd").inner_text() == "delivery"
                 await page.get_by_role("button", name="Compare Wiki and a Sync thread").click()
                 assert await summary.is_hidden()
                 assert await page.locator("input:checked").count() == 2

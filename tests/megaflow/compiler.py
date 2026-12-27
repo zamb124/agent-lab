@@ -239,7 +239,6 @@ ARG_OVERRIDES["tools.calendar_list"] = ARG_OVERRIDES["calendar.list"]
 ARG_OVERRIDES["tools.compare_files"] = ARG_OVERRIDES["files.compare"]
 ARG_OVERRIDES["tools.images_edit"] = ARG_OVERRIDES["images.edit"]
 ARG_OVERRIDES["tools.sandbox_codegen"] = ARG_OVERRIDES["sandbox.codegen"]
-ARG_OVERRIDES["tools.rag_search"] = ARG_OVERRIDES["rag.search"]
 ARG_OVERRIDES["tools.sync_create_channel"] = ARG_OVERRIDES["sync.create_channel"]
 ARG_OVERRIDES["tools.sync_update_channel"] = ARG_OVERRIDES["sync.update_channel"]
 
