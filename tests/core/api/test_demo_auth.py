@@ -4,6 +4,7 @@
 
 import pytest
 
+from apps.networkle.models.company_mapping import CompanyMapping
 from core.config import get_settings, set_settings
 from core.config.models import DemoAuthConfig
 from core.identity.demo_bootstrap import ensure_demo_company_and_user
@@ -79,6 +80,7 @@ class TestDemoAuth:
                 authz=frontend_di.authz_service,
             )
 
+            assert await CompanyMapping.get(demo_cfg.company_id) is not None
             response = await frontend_client.post(
                 "/frontend/api/auth/login/demo",
                 json={

@@ -17,12 +17,21 @@ from apps.flows.src.tasks.flow_tasks import process_flow_task
 from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW
 from core.clients.llm import setup_mock_responses
 from core.context import set_context
-from core.logging.attributes import LOG_TASK_NAME, LOG_TASK_QUEUE_WAIT_MS
+from core.logging import get_log_context
+from core.logging.attributes import (
+    EVENT_TASK_FAILED,
+    EVENT_TASK_FINISHED,
+    LOG_EXCEPTION_TYPE,
+    LOG_TASK_NAME,
+    LOG_TASK_QUEUE_WAIT_MS,
+    LOG_TASK_RETRY,
+)
 from core.tasks.logging_middleware import LoggingMiddleware
 from core.tasks.message_contract import set_task_message_string_label
 from core.types import JsonValue
 from tests.fixtures.observability_log_capture import (
     find_caplog_record,
+    find_caplog_records,
     require_log_fields,
     require_numeric_field,
 )
@@ -30,6 +39,47 @@ from tests.flows.fixtures.state import workflow_state
 from tests.observability.contracts import FLOW_TERMINAL, TASK_STARTED_PICKUP
 
 pytestmark = [pytest.mark.usefixtures("taskiq_worker"), pytest.mark.real_taskiq, pytest.mark.timeout(180, func_only=False)]
+
+
+@pytest.mark.asyncio
+async def test_failed_attempt_logs_once_and_restores_parent_context(
+    observability_caplog: pytest.LogCaptureFixture,
+    unique_id: str,
+) -> None:
+    parent = dict(get_log_context())
+    message = TaskiqMessage(
+        task_id=unique_id,
+        task_name=TASK_PROCESS_FLOW.name,
+        labels={
+            "request_id": f"req-{unique_id}",
+            "trace_id": f"trace-{unique_id}",
+            "service_name": "flows_worker",
+            "_taskiq_retry_count": 2,
+        },
+        labels_types={},
+        args=[],
+        kwargs={},
+    )
+    middleware = LoggingMiddleware(queue_name="flows_worker", service_name="flows_worker")
+    _ = await middleware.pre_execute(message)
+    error = ValueError("invalid flow")
+    result = TaskiqResult[JsonValue](
+        is_err=True, error=error, return_value=None, execution_time=0.01, labels=message.labels,
+    )
+    await middleware.on_error(message, result, error)
+    await middleware.post_execute(message, result)
+
+    assert get_log_context() == parent
+    failures = find_caplog_records(
+        observability_caplog, message=EVENT_TASK_FAILED, logger_name="platform.task",
+    )
+    assert len(failures) == 1
+    fields = require_log_fields(failures[0], required={LOG_EXCEPTION_TYPE: str, LOG_TASK_RETRY: int})
+    assert fields[LOG_EXCEPTION_TYPE] == "ValueError"
+    assert fields[LOG_TASK_RETRY] == 2
+    assert not find_caplog_records(
+        observability_caplog, message=EVENT_TASK_FINISHED, logger_name="platform.task",
+    )
 
 
 @pytest.mark.asyncio

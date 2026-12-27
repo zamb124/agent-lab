@@ -9,12 +9,9 @@ from core.authz.company_sync import sync_company_member_roles
 from core.authz.service import AuthzService
 from core.clients.service_client import ServiceClient
 from core.config import get_settings
-from core.context import reset_context, set_context
+from core.identity.company_resources import initialize_company_resources
 from core.logging import get_logger
-from core.models.context_models import Context
-from core.models.i18n_models import Language
 from core.models.identity_models import Company, User, UserStatus
-from core.utils.tokens import get_token_service
 
 logger = get_logger(__name__)
 
@@ -117,50 +114,11 @@ async def ensure_demo_company_and_user(
         roles=merged_member,
     )
 
-    roles = user.companies.get(company_id, [])
-    auth_token = get_token_service().create_token(
-        user_id=user.user_id,
+    task_id = await initialize_company_resources(
+        ServiceClient(),
         company_id=company_id,
-        roles=roles,
-        email=user.email,
+        company_name=company_name,
+        subdomain=subdomain,
+        owner_user_id=user.user_id,
     )
-    init_context = Context(
-        user=User(
-            user_id=user.user_id,
-            name=user.name or user.user_id,
-            groups=user.groups,
-        ),
-        host="internal",
-        session_id="demo-bootstrap",
-        channel="system",
-        language=Language.RU,
-        active_company=Company(
-            company_id=company.company_id,
-            name=company.name,
-            subdomain=company.subdomain,
-        ),
-        user_companies=[],
-        trace_id=f"frontend:demo-bootstrap:{uuid.uuid4()}",
-        auth_token=auth_token,
-    )
-
-    service_client = ServiceClient()
-    init_context_token = set_context(init_context)
-    try:
-        init_response = await service_client.post(
-            "flows",
-            "/flows/api/v1/internal/company/init",
-            json={
-                "company_id": company_id,
-                "company_name": company_name,
-                "subdomain": subdomain,
-            },
-        )
-        if not isinstance(init_response, dict):
-            raise ValueError("flows company/init response must be JSON object")
-        task_id = init_response.get("task_id")
-        if not isinstance(task_id, str) or task_id == "":
-            raise ValueError("flows company/init response.task_id required")
-        logger.info("identity.demo.bootstrap.flows.company.init", company_id=company_id, task_id=task_id)
-    finally:
-        reset_context(init_context_token)
+    logger.info("identity.demo.bootstrap.flows.company.init", company_id=company_id, task_id=task_id)

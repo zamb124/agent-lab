@@ -25,6 +25,7 @@ from apps.idle.tasks.task_names import (
     TASK_INIT_SYSTEM_COMPANY,
 )
 from core.clients.service_client import NAMESPACE_HEADER, ServiceClient, ServiceClientError
+from core.identity.company_resources import enqueue_company_flows, initialize_company_resources
 from core.internal_context_headers import build_internal_context_headers
 from core.logging import get_logger
 from core.models.identity_models import Company
@@ -99,8 +100,8 @@ async def initialize_new_company_task(
     Инициализирует только что созданную компанию.
 
     Шаги:
-    1. flows: `/flows/api/v1/internal/company/init` — заводит дефолтных агентов / тулы.
-    2. networkle: `/networkle/api/v1/internal/company/init` — системные типы, шаблоны, personal namespace.
+    1. networkle: системные типы, шаблоны, personal namespace.
+    2. flows: постановка задачи создания агентов и инструментов.
     3. sync: `/sync/api/v1/internal/company/init` — создаёт дефолтный topic-канал.
     4. wiki: стартовая страница и примеры в общем пространстве.
     5. stock: `/stock/api/v1/internal/company/init` — виртуальные локации и ЕИ.
@@ -114,45 +115,14 @@ async def initialize_new_company_task(
     await _set_company_initialization_status(company_id=company_id, status="in_progress")
 
     try:
-        flows_response = await service_client.post(
-            "flows",
-            "/flows/api/v1/internal/company/init",
-            json={
-                "company_id": company_id,
-                "company_name": company_name,
-                "subdomain": subdomain,
-            },
-            headers=build_internal_context_headers(
-                company_id=company_id,
-                user_id=owner_user_id,
-            ),
-        )
-        flows_init_payload = require_json_object(
-            flows_response, "flows /flows/api/v1/company/init response"
-        )
-        logger.info(
-            "company_init.flows_init_done",
+        flows_task_id = await initialize_company_resources(
+            service_client,
             company_id=company_id,
-            flows_task_id=flows_init_payload.get("task_id"),
+            company_name=company_name,
+            subdomain=subdomain,
+            owner_user_id=owner_user_id,
         )
-
-        networkle_response = await service_client.post(
-            "networkle",
-            "/networkle/api/v1/internal/company/init",
-            json={"company_id": company_id},
-            headers=build_internal_context_headers(
-                company_id=company_id,
-                user_id=owner_user_id,
-            ),
-        )
-        networkle_init_payload = require_json_object(
-            networkle_response, "networkle /networkle/api/v1/internal/company/init response"
-        )
-        logger.info(
-            "company_init.networkle_init_done",
-            company_id=company_id,
-            result=networkle_init_payload.get("result"),
-        )
+        logger.info("company_init.flows_init_done", company_id=company_id, flows_task_id=flows_task_id)
 
         channel_response = await service_client.post(
             "sync",
@@ -248,18 +218,12 @@ async def initialize_system_company_task(*, di: Di) -> JsonObject:
     service_client = di.service_client
 
     try:
-        flows_response = await service_client.post(
-            "flows",
-            "/flows/api/v1/internal/company/init",
-            json={
-                "company_id": _SYSTEM_COMPANY_ID,
-                "company_name": _SYSTEM_COMPANY_NAME,
-                "subdomain": _SYSTEM_COMPANY_SUBDOMAIN,
-            },
-            headers=build_internal_context_headers(
-                company_id=_SYSTEM_COMPANY_ID,
-                user_id=_SYSTEM_USER_ID,
-            ),
+        flows_task_id = await enqueue_company_flows(
+            service_client,
+            company_id=_SYSTEM_COMPANY_ID,
+            company_name=_SYSTEM_COMPANY_NAME,
+            subdomain=_SYSTEM_COMPANY_SUBDOMAIN,
+            owner_user_id=_SYSTEM_USER_ID,
         )
     except ServiceClientError as service_error:
         logger.error(
@@ -270,16 +234,13 @@ async def initialize_system_company_task(*, di: Di) -> JsonObject:
         )
         raise
 
-    flows_init_payload = require_json_object(
-        flows_response, "flows /flows/api/v1/internal/company/init response"
-    )
     logger.info(
         "company_init.system_done",
         company_id=_SYSTEM_COMPANY_ID,
-        flows_task_id=flows_init_payload.get("task_id"),
+        flows_task_id=flows_task_id,
     )
     return {
         "company_id": _SYSTEM_COMPANY_ID,
-        "flows_task_id": flows_init_payload.get("task_id"),
+        "flows_task_id": flows_task_id,
         "initialization_status": "enqueued",
     }

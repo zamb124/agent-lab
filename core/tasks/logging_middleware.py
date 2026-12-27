@@ -89,7 +89,6 @@ _LOG_LABEL_KEYS = frozenset(
 )
 
 _START_TIME_LABEL = "_logging_start_perf"
-_SCOPE_TOKEN_LABEL = "_logging_scope_token"
 _LABEL_ENQUEUED_AT = "enqueued_at"
 
 
@@ -202,21 +201,8 @@ class LoggingMiddleware(TaskiqMiddleware):
             company_id=self._optional_label(labels, _LABEL_COMPANY_ID),
         )
         bind_log_context(**scope_extra)
-        labels[_START_TIME_LABEL] = str(time.perf_counter())
-        labels[_SCOPE_TOKEN_LABEL] = str(id(token))
-        set_task_message_string_label(
-            message,
-            _START_TIME_LABEL,
-            labels[_START_TIME_LABEL],
-        )
-        set_task_message_string_label(
-            message,
-            _SCOPE_TOKEN_LABEL,
-            labels[_SCOPE_TOKEN_LABEL],
-        )
-        # Сохраняем токен в attribute словаря: TaskiqMessage не позволяет
-        # хранить объекты в labels (str-only сериализация), поэтому держим
-        # в side-канале по message id.
+        set_task_message_string_label(message, _START_TIME_LABEL, str(time.perf_counter()))
+        # В сериализуемые метки задачи токен локального контекста не попадает.
         _scope_tokens[id(message)] = token
 
         task_started_fields: dict[str, str | float] = {
@@ -240,28 +226,21 @@ class LoggingMiddleware(TaskiqMiddleware):
         message: TaskiqMessage,
         result: TaskiqResult[JsonValue],
     ) -> None:
-        duration_ms = self._duration_ms(message)
+        # TaskIQ вызывает post_execute и после on_error, где ошибка уже записана.
         if result.is_err:
-            self._logger.error(
-                EVENT_TASK_FAILED,
-                **{
-                    LOG_TASK_ID: message.task_id,
-                    LOG_TASK_NAME: message.task_name,
-                    LOG_TASK_QUEUE: self._queue_name,
-                    LOG_TASK_DURATION_MS: duration_ms,
-                },
-            )
-        else:
+            return
+        try:
             self._logger.info(
                 EVENT_TASK_FINISHED,
                 **{
                     LOG_TASK_ID: message.task_id,
                     LOG_TASK_NAME: message.task_name,
                     LOG_TASK_QUEUE: self._queue_name,
-                    LOG_TASK_DURATION_MS: duration_ms,
+                    LOG_TASK_DURATION_MS: self._duration_ms(message),
                 },
             )
-        self._exit_scope(message)
+        finally:
+            self._exit_scope(message)
 
     @override
     async def on_error(
@@ -276,19 +255,21 @@ class LoggingMiddleware(TaskiqMiddleware):
         if retry_value is None:
             retry_value = task_message_int_label(message, "_retries")
 
-        self._logger.exception(
-            EVENT_TASK_FAILED,
-            **{
-                LOG_TASK_ID: message.task_id,
-                LOG_TASK_NAME: message.task_name,
-                LOG_TASK_QUEUE: self._queue_name,
-                LOG_TASK_DURATION_MS: duration_ms,
-                LOG_TASK_RETRY: retry_value,
-                LOG_EXCEPTION_TYPE: type(exception).__name__,
-                LOG_EXCEPTION_MESSAGE: str(exception)[:500],
-            },
-        )
-        self._exit_scope(message)
+        try:
+            self._logger.exception(
+                EVENT_TASK_FAILED,
+                **{
+                    LOG_TASK_ID: message.task_id,
+                    LOG_TASK_NAME: message.task_name,
+                    LOG_TASK_QUEUE: self._queue_name,
+                    LOG_TASK_DURATION_MS: duration_ms,
+                    LOG_TASK_RETRY: retry_value,
+                    LOG_EXCEPTION_TYPE: type(exception).__name__,
+                    LOG_EXCEPTION_MESSAGE: str(exception)[:500],
+                },
+            )
+        finally:
+            self._exit_scope(message)
 
     def _exit_scope(self, message: TaskiqMessage) -> None:
         token = _scope_tokens.pop(id(message), None)
