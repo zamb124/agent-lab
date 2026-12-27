@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 from http.client import HTTPException, HTTPSConnection  # noqa: TID251 - Python 3.9 release host, stdlib only
 from pathlib import Path
@@ -48,6 +49,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Options(argparse.Namespace):
     action: str = "build"
+    company: str = ""
     output: Path = ROOT / ".cache/agent-stores"
 
 
@@ -56,6 +58,8 @@ CLIENTS = json_object((ROOT / "core/identity/mcp_clients.json").read_bytes())
 RESOURCE_PATH = field(CLIENTS["resource_path"])
 OAUTH_PATH = field(CLIENTS["oauth_path"])
 HOST = "linnex.io"
+AUDIT_SECONDS = 5.5
+PROTOCOL = "2025-11-25"
 ORIGIN = f"https://{HOST}"
 RESOURCE = ORIGIN + RESOURCE_PATH
 OAUTH = ORIGIN + OAUTH_PATH
@@ -192,7 +196,7 @@ def files(channel: str, version: str) -> dict[str, bytes]:
             "server.json": encoded(
                 {
                     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-                    "name": "io.linnex/linnex",
+                    "name": field(CLIENTS["registry_name"]),
                     "title": "Linnex",
                     "description": DESCRIPTION,
                     "version": version,
@@ -426,7 +430,7 @@ def tree_digest(path: Path) -> str:
     return fingerprint(data)
 
 
-def _public_connection(host: str, *, timeout: int) -> HTTPSConnection:
+def _public_connection(host: str, *, timeout: float) -> HTTPSConnection:
     """Use HTTPS through the configured CONNECT proxy, with end-to-end TLS to the publisher."""
     proxy = getproxies().get("https")
     if not proxy or proxy_bypass(host):
@@ -443,14 +447,31 @@ def _public_connection(host: str, *, timeout: int) -> HTTPSConnection:
     return connection
 
 
-def _public_json(path: str, *, size: int = 65536) -> dict[str, JsonValue]:
-    connection = _public_connection(HOST, timeout=15)
+class EndpointAudit:
+    """Measurements for one public origin. Do not retain response bodies or credentials."""
+
+    def __init__(self) -> None:
+        self.observations: dict[str, dict[str, int]] = {}
+
+    def record(self, method: str, elapsed: float, status: int) -> None:
+        self.observations[method] = {"status": status, "ms": round(elapsed * 1000)}
+        if elapsed > AUDIT_SECONDS:
+            raise SystemExit(f"{method} exceeded {AUDIT_SECONDS}s")
+
+
+def _public_json(
+    path: str, *, size: int = 65536, host: str = HOST, audit: EndpointAudit | None = None,
+) -> dict[str, JsonValue]:
+    started = time.monotonic()
+    connection = _public_connection(host, timeout=AUDIT_SECONDS if audit else 15)
     try:
         connection.request("GET", path, headers={"Cache-Control": "no-cache"})
         response = connection.getresponse()
+        body = response.read(size + 1)
+        if audit:
+            audit.record(path, time.monotonic() - started, response.status)
         if response.status != 200 or response.headers.get_content_type() != "application/json":
             raise SystemExit(f"Expected published JSON at {path}, got HTTP {response.status}")
-        body = response.read(size + 1)
         if len(body) > size:
             raise SystemExit(f"Oversized JSON at {path}")
         return json_object(body)
@@ -490,62 +511,97 @@ def check_published_catalog(
         raise SystemExit(f"Unpublished {language} kits: {', '.join(sorted(missing))}")
 
 
-def check_endpoints() -> dict[str, dict[str, JsonValue]]:
+def check_endpoints(
+    host: str = HOST, *, audit: EndpointAudit | None = None,
+) -> dict[str, dict[str, JsonValue]]:
+    origin = f"https://{host}"
+    oauth = origin + OAUTH_PATH
+
     def metadata(path: str) -> dict[str, JsonValue]:
-        return _public_json("/.well-known/" + path)
+        return _public_json("/.well-known/" + path, host=host, audit=audit)
 
     protected = "oauth-protected-resource" + RESOURCE_PATH
     resource = metadata(protected)
     auth = metadata("oauth-authorization-server")
     if (
         metadata("oauth-protected-resource") != resource
-        or resource["resource"] != RESOURCE
-        or resource["authorization_servers"] != [ORIGIN]
-        or auth["issuer"] != ORIGIN
+        or resource["resource"] != origin + RESOURCE_PATH
+        or resource["authorization_servers"] != [origin]
+        or auth["issuer"] != origin
         or auth["code_challenge_methods_supported"] != ["S256"]
         or auth["token_endpoint_auth_methods_supported"] != ["none"]
         or auth["authorization_response_iss_parameter_supported"] is not True
-        or auth["revocation_endpoint"] != OAUTH + "/revoke"
-        or auth["registration_endpoint"] != OAUTH + "/register"
-        or auth["authorization_endpoint"] != OAUTH + "/authorize"
-        or auth["token_endpoint"] != OAUTH + "/token"
+        or auth["revocation_endpoint"] != oauth + "/revoke"
+        or auth["registration_endpoint"] != oauth + "/register"
+        or auth["authorization_endpoint"] != oauth + "/authorize"
+        or auth["token_endpoint"] != oauth + "/token"
     ):
         raise SystemExit("Production OAuth discovery differs from the plugin")
+
     def rpc(method: str) -> dict[str, JsonValue]:
-        connection = _public_connection(HOST, timeout=10)
+        started = time.monotonic()
+        connection = _public_connection(host, timeout=AUDIT_SECONDS if audit else 10)
         try:
             call = method == "tools/call"
-            connection.request(
-                "POST", RESOURCE_PATH,
-                body=encoded({
-                    "jsonrpc": "2.0", "id": 1, "method": method,
-                    "params": {"name": "linnex_help", "arguments": {"query": "memory"}} if call else {},
-                }),
-                headers={
-                    "Content-Type": "application/json",
-                    "Accept": "application/json, text/event-stream",
-                    "MCP-Protocol-Version": "2025-11-25",
-                },
-            )
+            if method == "OPTIONS":
+                connection.request("OPTIONS", RESOURCE_PATH, headers={
+                    "Origin": origin, "Access-Control-Request-Method": "POST",
+                })
+            else:
+                params: dict[str, JsonValue] = {}
+                if call:
+                    params = {"name": "linnex_help", "arguments": {"query": "memory"}}
+                if method == "initialize":
+                    params = {
+                        "protocolVersion": PROTOCOL, "capabilities": {},
+                        "clientInfo": {"name": "linnex-release-check", "version": "1"},
+                    }
+                connection.request(
+                    "POST", RESOURCE_PATH,
+                    body=encoded({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json, text/event-stream",
+                        "MCP-Protocol-Version": PROTOCOL,
+                    },
+                )
             response = connection.getresponse()
-            if "no-store" not in response.getheader("Cache-Control", ""):
-                raise SystemExit("Missing MCP cache policy")
+            body = response.read(2_000_001)
+            if audit:
+                audit.record(method, time.monotonic() - started, response.status)
+                hsts = response.getheader("Strict-Transport-Security", "")
+                if not re.search(r"(?i)(?:^|;)\s*max-age=[1-9]\d*(?:;|$)", hsts):
+                    raise SystemExit(f"Missing MCP HSTS on {method}")
+            if len(body) > 2_000_000 or "no-store" not in response.getheader("Cache-Control", ""):
+                raise SystemExit(f"Unexpected MCP size or cache policy on {method}")
+            if method == "OPTIONS":
+                if (
+                    response.status != 204 or response.getheader("Access-Control-Allow-Origin") != origin
+                    or "POST" not in response.getheader("Access-Control-Allow-Methods", "").replace(" ", "").split(",")
+                ):
+                    raise SystemExit("Incorrect same-origin MCP preflight")
+                return {}
             if call:
-                if response.status != 401 or ORIGIN + "/.well-known/" + protected not in response.getheader("WWW-Authenticate", ""):
+                if response.status != 401 or origin + "/.well-known/" + protected not in response.getheader("WWW-Authenticate", ""):
                     raise SystemExit("Missing MCP OAuth challenge on tool execution")
                 return {}
             if response.status != 200 or response.headers.get_content_type() != "application/json":
                 raise SystemExit(f"Production MCP {method} failed")
-            frame = json_object(response.read(2_000_000))
+            frame = json_object(body)
             if frame.get("jsonrpc") != "2.0" or frame.get("id") != 1 or "error" in frame:
                 raise SystemExit(f"Invalid MCP {method} response")
             return section(frame["result"])
         finally:
             connection.close()
 
-    if rpc("initialize").get("protocolVersion") != "2025-11-25":
+    if rpc("initialize").get("protocolVersion") != PROTOCOL:
         raise SystemExit("Invalid MCP handshake")
-    tools = rpc("tools/list").get("tools")
+    if audit:
+        _ = rpc("OPTIONS")
+    catalog = rpc("tools/list")
+    if catalog.get("nextCursor"):
+        raise SystemExit("Public catalog is incomplete on its first page")
+    tools = catalog.get("tools")
     if not isinstance(tools, list) or not tools:
         raise SystemExit("Empty production MCP catalog")
     for item in tools:
@@ -554,6 +610,37 @@ def check_endpoints() -> dict[str, dict[str, JsonValue]]:
             raise SystemExit("Non-read operation exposed before sign-in")
     _ = rpc("tools/call")
     return _named(tools, "name")
+
+
+def audit_endpoints(company: str) -> None:
+    """Collect a release-independent public check for the root and one authorized tenant."""
+    hosts = [HOST]
+    if company:
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", company):
+            raise SystemExit("Expected a single company subdomain label")
+        hosts.append(f"{company}.{HOST}")
+    failed = False
+    baseline: dict[str, dict[str, JsonValue]] | None = None
+    for host in hosts:
+        audit = EndpointAudit()
+        status = "ok"
+        count = 0
+        try:
+            tools = check_endpoints(host, audit=audit)
+            count = len(tools)
+            if host == HOST:
+                baseline = tools
+            elif baseline is not None and tools != baseline:
+                raise SystemExit("Company and root public catalogs differ")
+        except (SystemExit, OSError, HTTPException, ValueError, KeyError, TypeError) as exc:
+            failed = True
+            status = str(exc) if isinstance(exc, SystemExit) else type(exc).__name__
+        print(json.dumps({
+            "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "host": host,
+            "result": status, "tools": count, "requests": audit.observations,
+        }), flush=True)
+    if failed:
+        raise SystemExit("MCP public audit failed")
 
 
 def publisher_key() -> Path:
@@ -742,9 +829,13 @@ def verify_public(marketplace: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    _ = parser.add_argument("action", choices=("build", "update", "check", "verify", "release"))
+    _ = parser.add_argument("action", choices=("build", "update", "check", "verify", "release", "audit"))
     _ = parser.add_argument("--output", type=Path)
+    _ = parser.add_argument("--company", help="Single active company subdomain for audit")
     args = parser.parse_args(namespace=Options())
+    if args.action == "audit":
+        audit_endpoints(args.company or os.getenv("MCP_AUDIT_COMPANY", ""))
+        return
     lock = versions(args.action == "update")
     remote = os.getenv("LINNEX_PLUGIN_REPOSITORY", "")
     registry = os.getenv("LINNEX_MCP_REGISTRY", "0")

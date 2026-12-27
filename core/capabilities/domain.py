@@ -69,18 +69,30 @@ class ConnectedMethod:
             return None
         fixed = {key: item for key, item in target.scoped_fields if key in properties}
         scope = target.scope(value)
+        # An absent optional ID can mean "browse the root". Never reinterpret that request.
+        # Only reads with mandatory targets may infer them. Proposals name their destination.
+        required = schema.get("required", [])
+        if not isinstance(required, list):
+            raise ValueError("Invalid required fields in connected method")
+        bound_read = self.effects == ("read",) and all(key in required for key in scope)
         fields = dict(properties)
         for key, item in {**scope, **fixed}.items():
             field = require_json_object(properties[key], self.definition.name)
             narrowed_field: JsonObject = {**field, "enum": [item]}
-            if "default" in field:
+            if bound_read or key in fixed:
                 narrowed_field["default"] = item
+            else:
+                _ = narrowed_field.pop("default", None)
             fields[key] = narrowed_field
         narrowed: JsonObject = {**schema, "properties": fields}
+        if bound_read:
+            narrowed["required"] = [name for name in required if name not in scope and name not in fixed]
+        else:
+            narrowed["required"] = [*required, *(key for key in scope if key not in required)]
 
         async def invoke(args: JsonObject) -> JsonValue:
             for key, bound in scope.items():
-                requested = args.get(key)
+                requested = args.get(key, bound) if bound_read else args.get(key)
                 if not isinstance(requested, str) or target.parse(requested) != bound:
                     raise PermissionError("Object outside grant")
             if any(args.get(key, item) != item for key, item in fixed.items()):

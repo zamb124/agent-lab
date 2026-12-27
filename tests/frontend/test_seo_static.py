@@ -159,6 +159,10 @@ def test_llms_txt_points_to_docs() -> None:
     assert f"{_seo_base()}/documentation/mcp-tools.json" in body
     assert f"{_seo_base()}/documentation/en/mcp-tools.json" in body
     assert f"`{_seo_base()}/mcp`" in body
+    assert "io.linnex%2Flinnex/versions/latest" in body
+    assert "io.linnex/linnex" in body
+    other = build_llms_txt("https://example.org", _brand().model_copy(update={"mcp_registry_auth": ""}))
+    assert "io.linnex" not in other and "github.com/zamb124" not in other
     assert "## Docs" in body and "## Pages" in body
 
 

@@ -28,7 +28,7 @@ from core.clients.documents_models import (
     DocumentsUpdateCellsMutationArgs,
     FindMode,
 )
-from core.files.selection import PassageSource, QuoteRange
+from core.files.selection import EvidenceWindow, PassageSource, QuoteRange
 from core.models.base import StrictBaseModel
 from core.types import JsonObject
 
@@ -79,13 +79,6 @@ class CatalogIndex(BaseModel):
     enabled: bool
     include_subcatalogs: bool
     totals: IndexCounts
-
-
-class EvidenceWindow(StrictBaseModel):
-    file_id: str = Field(min_length=1, max_length=256)
-    checksum: str = Field(min_length=1, max_length=256, description="Exact version from a prior hit")
-    page_start: int = Field(ge=0)
-    page_end: int = Field(ge=0)
 
 
 class CatalogSearch(CatalogSelection):

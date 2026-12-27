@@ -114,7 +114,17 @@ async def _check_sources(page: Page) -> None:
         assert request.headers.get("x-platform-namespace")
         assert "referer" not in request.headers
         requests.append(request.method)
-        if request.method == "POST":
+        if request.url.endswith("/documents/api/v1/catalogs"):
+            assert request.method == "GET"
+            await route.fulfill(json={"items": [
+                *({"catalog_id": f"box_{n}", "title": f"Folder {n}"} for n in range(55)),
+                {"catalog_id": "orders", "title": "Orders"},
+                {"catalog_id": "legal", "title": "Legal"},
+                {"catalog_id": "a", "parent_catalog_id": "orders", "title": "2026", "rag_index_enabled": True},
+                {"catalog_id": "b", "parent_catalog_id": "legal", "title": "2026"},
+                {"catalog_id": "c", "parent_catalog_id": "c", "title": "<img src=x>"},
+            ]})
+        elif request.method == "POST":
             assert request.post_data_json == {}
             await route.fulfill(json={"banks": [
                 {"namespace": "archive", "read_only": True},
@@ -129,6 +139,7 @@ async def _check_sources(page: Page) -> None:
 
     await page.route("**/networkle/api/v1/memory/catalog", sources)
     await page.route("**/rag/api/v1/namespaces?*", sources)
+    await page.route("**/documents/api/v1/catalogs", sources)
     bank = page.locator('input[name="target.networkle"]')
     summary = page.locator('[data-scope="networkle"]')
     assert "All items you can access" in await summary.inner_text()
@@ -153,6 +164,29 @@ async def _check_sources(page: Page) -> None:
     assert await page.locator("input:checked").count() == 2
     assert requests == ["POST", "GET"]
     await workspace.fill("")
+    await page.get_by_role("button", name="Compare a file with project memory").click()
+    assert await page.locator('[data-limit-for]:visible').count() == 2
+    mail = page.locator('input[name="target.mail"]')
+    assert await mail.is_hidden()
+    await page.get_by_role("button", name="Show limits for other services").click()
+    assert await mail.is_visible()
+    assert await page.locator("input:checked").count() == 3
+    await page.get_by_role("button", name="Compare a file with project memory").click()
+    assert await mail.is_hidden()
+    panel = page.locator('[data-source="documents"]')
+    await panel.locator("summary").click()
+    await panel.get_by_role("button", name="Folder 0", exact=False).wait_for()
+    assert await panel.locator("[data-list] button").count() == 40
+    await panel.get_by_role("button", name="Load more").click()
+    assert await panel.locator("[data-list] button").count() == 60
+    assert await panel.locator("img").count() == 0
+    await panel.get_by_role("searchbox").fill("2026")
+    assert await panel.locator("[data-list] button").count() == 2
+    await panel.get_by_role("button", name="Orders / 2026 Semantic search enabled").click()
+    assert await page.locator('input[name="target.documents"]').input_value() == "a"
+    assert await page.locator('[data-scope="documents"] dd').inner_text() == "Orders / 2026 · a"
+    assert await page.locator("input:checked").count() == 3
+    assert requests == ["POST", "GET", "GET"]
 
 
 async def _check_cli(base: str, credential: str, root: Path, engine: Browser) -> None:
@@ -171,7 +205,11 @@ async def _check_cli(base: str, credential: str, root: Path, engine: Browser) ->
                 assert await page.locator('button[value="allow"]').is_disabled()
                 search = page.get_by_role("searchbox", name="Find tasks and tools")
                 await search.fill("stock_availability")
-                assert await page.locator("[data-preset]:visible").count() == 1
+                matches = page.locator("[data-preset]:visible")
+                assert await matches.count() == 2
+                assert await page.get_by_role("button", name="Check stock across warehouses").is_visible()
+                await search.fill("stock_availability shop_offers")
+                assert await matches.count() == 1
                 assert await page.locator("input:checked").count() == 0
                 await search.fill("")
                 await page.get_by_role("button", name="All tasks").click()

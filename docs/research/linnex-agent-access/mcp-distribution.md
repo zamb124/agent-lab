@@ -10,18 +10,32 @@
 
 ## 1. Что уже есть у Linnex
 
-Повторная сверка около 21:09 UTC. [Основной адрес](https://linnex.io/mcp) отдаёт каталог при POST. [Документация](https://linnex.io/documentation/mcp/) доступна по GET. Реестр и Git по-прежнему указывают на прежний выпуск. Сверять [таблицу версий](mcp-acceptance.md#матрица-выпуска) перед отправкой материалов. В таблице ниже сохранены результаты исследования до обновления сервера.
+Повторная сверка после публикации, 22:00 UTC. Совпадают [сервер](https://linnex.io/mcp), [документация](https://linnex.io/documentation/mcp/), [GitHub v1.0.4](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.4) и [MCP Registry 1.0.3](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions/1.0.3). Сверять [таблицу версий](mcp-acceptance.md#матрица-выпуска) перед отправкой материалов. Результаты для сторонних зеркал относятся к моменту их проверки.
 
 | Канал и свидетельство | Результат проверки | Следующий шаг |
 |---|---|---|
-| [Официальный MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions) | Активна запись `io.linnex/linnex` версии `1.0.1` от 20.12, адрес `https://linnex.io/flows/api/v1/mcp` | Сохранить имя и издателя. По готовности выпустить следующую вычисленную версию через штатный сборщик. Сверить `isLatest`, `active`, адрес, транспорт и инструкцию |
-| [GitHub Linnex Plugins](https://github.com/zamb124/linnex-plugins) и [релиз v1.0.2](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.2) | Публичный репозиторий установки. Версия пакета отличается от версии MCP Registry | В исходном сборщике обновить URL, обе инструкции, фрагмент схем и сценарий. Сверить тег и SHA с загруженным файлом. Пакеты подключения не подтверждают открытость серверного кода |
-| [Glama Connectors](https://glama.ai/mcp/connectors/io.linnex/linnex) и [выдача по Linnex](https://glama.ai/mcp/connectors?query=linnex) | **Карточка найдена**. На срезе указаны Unhealthy, две последние проверки не прошли, за 24 часа показано 0,0%. Последний тест на карточке — 27.12 в 17:22. URL ещё длинный | Проверить причину и восстановить существующую запись. Значение на карточке относится к тестам Glama. По нему нельзя судить о доступности сервиса для пользователей РФ |
+| [Официальный MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions/latest) | 27 декабря, 22:00 UTC. Обновлена та же запись `io.linnex/linnex`, версия `1.0.3`, `active`, `isLatest=true`, Streamable HTTP, `https://linnex.io/mcp` | Сверять копии после импорта, сохранить имя и издателя |
+| [GitHub Linnex Plugins](https://github.com/zamb124/linnex-plugins) и [релиз v1.0.4](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.4) | Тег и main при выпуске совпали. 13 навыков. Проверена установка из анонимно скачанного тега в чистых профилях Codex, Claude Code, Copilot, Gemini CLI и Antigravity | Адрес сервера и описание содержат сведения о Memory и RAG. Полный комплект из 19 навыков требует совпадения сервера и документации |
+| [Glama Connectors](https://glama.ai/mcp/connectors/io.linnex/linnex) и [выдача по Linnex](https://glama.ai/mcp/connectors?query=linnex) | **Карточка обновлена**. В HTML новый адрес, описание с товарами и остатками и ссылка на репозиторий. На странице Unhealthy, последняя проверка 27.12 в 20:32, до выпуска | Дождаться новой проверки. Владелец может настроить отдельный тестовый профиль после подтверждения прав в Glama. Не выдавать доступ к рабочей компании |
 | [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) | При проверке 21.12 указан ответ 401, инструментов не видно | После переиндексации проверить новый адрес, дату проверки и ненулевой список. При задержке проверить первоисточник, затем канал корректировки |
 | [AI Models Info](https://ai.tn/mcp/io-linnex--linnex) | Представляет Linnex и команду с прежним URL | Сверить URL в тексте и скопированной команде. При расхождении запросить обновление существующей карточки |
 | [IdeaCard](https://ideacard.app/2026-12-21/mcp.html) и [INITE Atlas](https://inite.ai/en/atlas/linnex.io) | Историческая подборка MCP и справочник компании соответственно | Использовать для контроля упоминаний. Не учитывать как два подтверждённых способа установки |
 | [Awesome Copilot №7388](https://github.com/github/awesome-copilot/issues/7388#issuecomment-7928892696) | Автоматическая проверка пройдена, **заявка отклонена**. Сценарий из README уже доступен через прямое подключение | [История решения](../../publications/awesome-copilot/README.md). Не подавать повторно после одной замены URL. Сначала сделать самостоятельный полезный сценарий для Copilot |
 | [ACP Registry №823](https://github.com/agentclientprotocol/registry/pull/823) | Заявка Linnex Agent открыта. Это распространение клиента ACP | Вести в [существующей карточке](../../publications/acp-registry/README.md). Отдельно проверять MCP-сервер |
+
+### Проверка импорта после обновления
+
+В 22:00 UTC 27 декабря 2026 года получены открытые страницы перечисленных каталогов. Проверялись точные адреса в HTML. Учитывать кэш площадки и возможную загрузку данных браузером после получения HTML.
+
+| Где проверено | Что обнаружено | Критерий обновления |
+|---|---|---|
+| [GitHub Releases](https://github.com/zamb124/linnex-plugins/releases/latest) | Текущая версия ведёт на `/mcp`, ссылки на старый адрес отсутствуют | Публичный тег и активный манифест проверены независимо |
+| [Glama](https://glama.ai/mcp/connectors/io.linnex/linnex) | Новый путь с описанием из 1.0.3. Сохранилась отметка Unhealthy | Два успешных теста самой площадки |
+| [NexIP](https://nexip.ru/mcp-servers/linnex-9e6c6e317e3f), [AI Models Info](https://ai.tn/mcp/io-linnex--linnex) | В обеих карточках прежний путь | В тексте и копируемой конфигурации указан `https://linnex.io/mcp` |
+| [APIs.io](https://apis.io/providers/linnex-io/) | Найдена отдельная карточка поставщика. В HTML остался старый адрес | Сверить адрес и [файл поставщика](https://artifacts.apis.io/linnex-io/apis.yml) после повторного импорта. Обновлять карточку `linnex-io` |
+| [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/), [N2J](https://n2j.ru/mcphub?q=linnex) | По HTML определить адрес не удалось | Проверить переход из интерфейса и версию первоисточника. Наличие нового адреса не подтверждено |
+
+Для исправления прежней записи использовать один и тот же идентификатор `io.linnex/linnex`, ссылку на [активную версию](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions/latest) и [публичные схемы](https://linnex.io/documentation/mcp-tools.json). Не прикладывать персональные адреса, заголовки входа и полные ответы авторизованного инструмента.
 
 ### Восстановление Glama
 

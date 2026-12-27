@@ -473,6 +473,7 @@ class CollectionQuery(TypedDict):
     collection_id: str
     query: str
     limit: NotRequired[int]
+    refs: NotRequired[list[EvidenceWindow] | None]
 
 
 class Passage(TypedDict):

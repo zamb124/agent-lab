@@ -551,6 +551,7 @@ export type CollectionQuery = {
      */
     "query": string;
     "limit"?: number | undefined;
+    "refs"?: EvidenceWindow[] | null | undefined;
 }
 export type Passage = {
     "document_id": string;

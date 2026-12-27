@@ -1,6 +1,7 @@
 {
   "resource_path": "/mcp",
   "oauth_path": "/frontend/api/mcp-oauth",
+  "registry_name": "io.linnex/linnex",
   "plugin_repository": "https://github.com/zamb124/linnex-plugins",
   "hosted": {
     "https://chatgpt.com/connector_platform_oauth_redirect": "ChatGPT",

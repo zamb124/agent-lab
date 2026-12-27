@@ -19,6 +19,14 @@ from core.capabilities.catalog import read_kits
 from deploy.scripts import agent_stores as stores
 
 
+def test_audit_rejects_late_success() -> None:
+    audit = stores.EndpointAudit()
+    with pytest.raises(SystemExit, match="tools/list exceeded 5.5s"):
+        audit.record("tools/list", 5.501, 200)
+    assert audit.observations["tools/list"]["status"] == 200
+    assert audit.observations["tools/list"]["ms"] == 5501
+
+
 def test_store_release(tmp_path: Path) -> None:
     root = tmp_path / "source"
     for src in (
@@ -48,6 +56,7 @@ def test_store_release(tmp_path: Path) -> None:
 
     script = (sys.executable, "deploy/scripts/agent_stores.py")
     _ = run(*script, "check")
+    assert "single company" in run(*script, "audit", "--company", "outside.example", ok=False)
     initial = run(*script, "release")
     assert "MCP Registry disabled" in initial and "Git marketplace disabled" in initial
     (first,) = (root / ".cache/agent-stores").iterdir()
@@ -76,6 +85,7 @@ def test_store_release(tmp_path: Path) -> None:
         assert f"{client} plugin marketplace add" in readme
     assert f"gemini extensions install {stores.REPOSITORY}" in readme
     manifest = cast(dict[str, object], json.loads((first / "marketplace/server.json").read_bytes()))
+    assert manifest["name"] == stores.CLIENTS["registry_name"] == "io.linnex/linnex"
     assert manifest["remotes"] == [{"type": "streamable-http", "url": stores.RESOURCE}]
     gemini = cast(
         dict[str, object], json.loads((first / "marketplace/gemini-extension.json").read_bytes())

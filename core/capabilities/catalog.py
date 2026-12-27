@@ -79,6 +79,21 @@ def read_kits() -> dict[str, tuple[CapabilityDefinition, ...]]:
         "pickup_route": (reads["shop_store"], reads["geo_suggest"], reads["geo_route"]),
         "decision_reply": (reads["wiki_get_markdown"], reads["sync_list_thread_messages"]),
         "meeting_brief": (reads["mail_get_thread"], reads["calendar_list"]),
+        "document_memory": (reads["documents_list_catalog"], reads["documents_find"], recall),
+        "policy_review": (
+            reads["wiki_list_tree"], reads["wiki_get_page"], reads["wiki_get_markdown"], search,
+        ),
+        "inbox_triage": (
+            reads["mail_list_bindings"], reads["mail_list_messages"], reads["mail_get_message"],
+        ),
+        "mail_commitments": (
+            reads["mail_search_messages"], reads["mail_get_thread"], reads["worktracker_list"],
+        ),
+        "channel_brief": (
+            reads["sync_list_channels"], reads["sync_list_messages"],
+            reads["sync_list_threads"], reads["sync_list_thread_messages"],
+        ),
+        "warehouse_lookup": (reads["stock_warehouses"], reads["stock_availability"]),
     }
 
 

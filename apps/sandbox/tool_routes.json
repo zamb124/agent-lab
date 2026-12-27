@@ -169,7 +169,7 @@
     },
     "rag.search": {
       "owner": "frontend",
-      "fingerprint": "e312ef709ff82efe4f24f597e4d52b58aee5b8cd385e5a26197d13b6e61ad88b",
+      "fingerprint": "d23fbeb37cae408cb5291934f2c627e11a691cf2a300e84ce30510c0c80a7b45",
       "target": "namespace_id",
       "partition_field": "collection_id"
     },

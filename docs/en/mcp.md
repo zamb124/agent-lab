@@ -25,19 +25,21 @@ Use the provided installer or command for Cursor and OpenCode. The `?connect=1` 
 
 > When are we now shipping order 417? Find the latest agreement and cite the source.
 
-Open the restrictions on the consent screen and select **Choose a memory bank**. Find your project bank by name and check the permission summary before you approve. Start a new chat, ask for the decision and compare the answer with the note in [Linnex Memory](memory/mcp.md). Published reference material requires a separate permission.
+Open the restrictions on the consent screen and select **Choose a memory bank**. Find your project bank by name and check the permission summary before you approve. Start a new chat, ask for the decision and compare the answer with the note in [Linnex Memory](memory/mcp.md). When access is limited to one bank, `networkle_memory_recall` can use just the question. Linnex supplies the bank and restricts search to it. Published reference material requires separate permission. Proposals to save data still require an explicit destination and approval.
 
 ### Find a shipping deadline in a contract
 
 > Find the shipping clause. Quote a short passage with the section and page. Tell me if the documents do not give a deadline.
 
-[Index the documents](/documentation/en/scenarios/office/catalog-rag-and-semantic-search/) first. Under RAG, select **Choose a workspace** and enter the collection ID from the source settings. If you choose a different workspace from the list, enter the collection again. Here is a sample `rag_search` query for a test collection.
+[Index the documents](/documentation/en/scenarios/office/catalog-rag-and-semantic-search/) first. Under RAG, select **Choose a workspace** and enter the collection ID from the source settings. If you choose a different workspace from the list, enter the collection again. After sign-in, `rag_search` uses the approved workspace and collection. The agent can omit both IDs. A conflicting ID is rejected.
 
 ```json
-{"namespace_id":"sales","collection_id":"contracts","query":"When is the shipment due?","limit":5}
+{"query":"When is the shipment due?","limit":5}
 ```
 
 Search returns up to ten passages per request. Page numbers and file versions are included when available. `page_index` starts at zero. Source permissions apply. Queries may count against the company's usage limits.
+
+To verify a quote, repeat `rag_search` in the same workspace and collection. Pass one to ten `ref` objects from the results in `refs`. Each needs `file_id`, `checksum`, `page_start` and `page_end`. Both page bounds are zero-based and inclusive. If the version changes or the source lacks a checksum or page bounds, get a fresh result before citing it.
 
 ### Compare a contract with project memory
 
@@ -61,11 +63,20 @@ Provide the page and thread links in the client. To send a reply, allow the prop
 
 > What return conditions are in the Supply folder? Cite the file and version.
 
-Choose **Find evidence in a document folder**. Restrict access to a folder ID. Search includes nested folders if the index covers them. Browsing available folders and titles with `documents_list_catalog` requires separate permission.
+Choose **Find evidence in a document folder**. Click **Choose a document folder**. Search by name or ID. For folders with matching names, check their parent paths and confirm the selected ID. The semantic search badge describes the setting. Check indexing progress separately. Search includes nested folders if the index covers them. Browsing available folders and titles with `documents_list_catalog` requires separate permission.
 
 1. Use `documents_catalog_rag_status` to check index coverage. Flag any files still pending.
 2. Pass `catalog_id` and `query` to `documents_find`. Use `lexical` for titles or `semantic` for meaning. The default chooses automatically. A file name alone cannot establish the contract terms.
 3. To verify a passage again, pass its returned `ref` with checksum and page range in `refs`. Report missing evidence if the version or passage is unavailable.
+
+### Pick a task and grant only the access it needs
+
+- **Compare a file with project memory**. Choose a folder and a memory bank. Ask for the due date in the file and the latest team decision.
+- **Check a Wiki policy against a contract**. Select the Wiki page and RAG collection. Ask for quotes from both and flag any disagreement.
+- **Review the inbox without marking mail as read**. Choose a mailbox and ask which messages need an answer today.
+- **Compare email commitments with my tasks**. Match a conversation to your open tasks by order number. Check uncertain matches yourself.
+- **Summarize channel conversations**. Choose a Sync channel and date range. Ask for decisions and open questions, with links to the discussion.
+- **Check stock across warehouses**. Provide a product ID. Compare on-hand and reserved quantities in the same units.
 
 ### Plan tasks and meetings
 
@@ -118,4 +129,4 @@ Before sign-in, clients can inspect read schemas. After sign-in, only granted ac
 
 In [Your agents](/frontend/api/mcp-oauth/connections), select the client and revoke access. Verify revocation by repeating a previously allowed read. Public schemas can remain visible.
 
-[Linnex plugins and skills](https://github.com/zamb124/linnex-plugins)
+[Linnex plugins and skills]({{MCP_PLUGINS}}) · MCP Registry {{MCP_REGISTRY}}

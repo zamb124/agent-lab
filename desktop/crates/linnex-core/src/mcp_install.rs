@@ -270,6 +270,8 @@ struct Registry<'a> {
     _hosted: serde::de::IgnoredAny,
     #[serde(rename = "settings")]
     _settings: serde::de::IgnoredAny,
+    #[serde(rename = "registry_name")]
+    _registry_name: serde::de::IgnoredAny,
     #[serde(rename = "plugin_repository")]
     _plugin_repository: serde::de::IgnoredAny,
     resource_path: &'a str,

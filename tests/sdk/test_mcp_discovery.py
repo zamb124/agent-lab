@@ -47,7 +47,13 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
             with pytest.raises(SystemExit, match="differ"):
                 check_published_catalog(catalog, {**live, "extra": {}}, language, set())
             assert catalog["authRequiredForCalls"] is True
+            assert catalog["registry"]["name"] == "io.linnex/linnex"
+            assert catalog["registry"]["url"].endswith("/io.linnex%2Flinnex/versions/latest")
+            assert catalog["pluginRepository"] == "https://github.com/zamb124/linnex-plugins"
             assert {kit["id"] for kit in catalog["kits"]} == set(read_kits())
+            presets = [frozenset(kit["tools"]) for kit in catalog["kits"]]
+            assert len(presets) == len(set(presets))
+            assert set().union(*presets) == set(live) - {"linnex_help"}
             assert {row["name"]: row["inputSchema"] for row in catalog["reads"]} == {
                 tool["name"]: tool["inputSchema"] for tool in tools if tool["name"] != "linnex_help"
             }
@@ -114,19 +120,36 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
 
 @pytest.mark.asyncio
 async def test_bound_collection_and_projection(di):
+    browse = di.platform_domains.connected["documents_list_catalog"].restricted("folder")
+    assert browse is not None
+    scoped = browse.definition.input_schema
+    assert scoped["required"] == ["catalog_id"]
+    assert scoped["properties"]["catalog_id"]["enum"] == ["folder"]
+    assert "default" not in scoped["properties"]["catalog_id"]
+    with pytest.raises(PermissionError):
+        await browse.call({})
     rag = di.platform_domains.connected["rag_search"]
     assert rag.api_key_scope == "rag:read"
     collection = rag.restricted("sales/contracts")
     assert collection is not None
+    assert collection.definition.input_schema["required"] == ["query"]
+    assert set(rag.definition.input_schema["required"]) == {"namespace_id", "collection_id", "query"}
     schema = collection.definition.input_schema["properties"]
-    assert set(schema) == {"namespace_id", "collection_id", "query", "limit"}
+    assert set(schema) == {"namespace_id", "collection_id", "query", "limit", "refs"}
     assert schema["collection_id"]["enum"] == ["contracts"]
     assert schema["namespace_id"]["enum"] == ["sales"]
     args = {"namespace_id": "sales", "collection_id": "contracts", "query": "Delivery date?"}
-    for change in ({"collection_id": "other"}, {"namespace_id": "other"}):
+    for change in ({"collection_id": "other"}, {"namespace_id": "other"}, {"namespace_id": None}):
         with pytest.raises(PermissionError):
             await collection.call({**args, **change})
-    for change in ({"filters": {}}, {"provider": "other"}, {"refs": []}, {"limit": 11}):
+    ref = {"file_id": "id", "checksum": "version", "page_start": 1, "page_end": 1}
+    for change in (
+        {"collection_id": ""}, {"filters": {}}, {"provider": "other"}, {"refs": []}, {"limit": 11},
+        {"refs": [ref] * 11}, {"refs": [{**ref, "page_start": 2}]},
+        {"refs": [{**ref, "page_end": -1}]}, {"refs": [{**ref, "page_end": True}]},
+        {"refs": [{**ref, "path": ["x"]}]}, {"refs": [{**ref, "ocr_id": "a" * 64}]},
+        {"refs": [{**ref, "checksum": ""}]}, {"refs": [{"file_id": "id"}]},
+    ):
         with pytest.raises(ValueError):
             await collection.call({**args, **change})
     assert "enum" not in rag.definition.input_schema["properties"]["collection_id"]

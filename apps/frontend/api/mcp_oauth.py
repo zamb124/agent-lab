@@ -210,6 +210,9 @@ if(approve) {{
     filter();
   }};
   search.addEventListener('keydown',event=>{{if(event.key==='Enter') event.preventDefault()}});
+  const reveal=approve.form.querySelector('#show-limits');
+  let showAll=false;
+  const limits=approve.form.querySelectorAll('[data-limit-for]');
   const sync=()=>{{
     if(picker) {{
       if(!trial.checked) for(const field of pins()) field.checked=false;
@@ -224,18 +227,29 @@ if(approve) {{
       if(row.hidden) row.querySelector('input').checked=false;
     }}
     const selected=document.querySelectorAll('input[name="methods"]:checked');
+    const domains=new Set(Array.from(selected,box=>box.value.split('.')[0]));
+    let hidden=0;
+    for(const limit of limits) {{
+      const field=limit.querySelector('input[type=text]');
+      limit.hidden=domains.size>0 && !domains.has(limit.dataset.limitFor) &&
+        !field.value.trim() && !limit.contains(document.activeElement) && !showAll;
+      if(limit.hidden) hidden++;
+    }}
+    reveal.hidden=hidden===0;
     for(const row of approve.form.querySelectorAll('[data-scope]')) {{
       const domain=row.dataset.scope;
-      const active=Array.from(selected).some(box=>box.value.startsWith(domain+'.'));
+      const active=domains.has(domain);
       row.hidden=!active;
       if(!active) continue;
       const fields=approve.form.elements;
-      const objectId=fields.namedItem('target.'+domain).value.trim();
+      const field=fields.namedItem('target.'+domain);
+      const objectId=field.value.trim();
       const partition=fields.namedItem('partition.'+domain);
       const value=partition ? (objectId && partition.value.trim() ? [objectId,partition.value.trim()].join(' / ') : '') : objectId;
       const chosen=domain==='flows' && trial?.checked ? pins().map(field=>field.dataset.name) : [];
       const trialOnly=chosen.length && !Array.from(selected).some(box=>box!==trial && box.value.startsWith('flows.'));
-      const grant=trialOnly ? [] : [value || row.dataset.empty];
+      const folder=field.dataset.folder;
+      const grant=trialOnly ? [] : [folder && value ? folder+' · '+value : value || row.dataset.empty];
       row.querySelector('dd').textContent=[...grant,...chosen].join(' · ');
     }}
     approve.disabled=selected.length===0;
@@ -247,8 +261,15 @@ if(approve) {{
     }}
     filter();
   }};
+  reveal.addEventListener('click',()=>{{
+    const first=Array.from(limits).find(limit=>limit.hidden);
+    showAll=true;
+    sync();
+    first?.querySelector('input[type=text]').focus();
+  }});
   for(const preset of document.querySelectorAll('[data-preset]')) {{
     preset.addEventListener('click',()=>{{
+      showAll=false;
       const names=preset.dataset.preset.split(' ');
       for(const field of approve.form.elements.namedItem('methods')) {{
         field.checked=names.includes(field.value) && !field.closest('[hidden]');
@@ -257,8 +278,8 @@ if(approve) {{
       const targets=names.map(name=>approve.form.elements.namedItem('target.'+name.split('.')[0]));
       const first=targets.find(input=>input);
       if(first) {{
-        const limits=first.closest('details');
-        if(limits) limits.open=true;
+        const section=first.closest('details');
+        if(section) section.open=true;
         first.focus();
       }} else {{
         approve.form.querySelector('input[name=methods]:checked')?.focus();
@@ -267,23 +288,47 @@ if(approve) {{
   }}
   for(const panel of approve.form.querySelectorAll('[data-source]')) {{
     const domain=panel.dataset.source;
-    const bank=domain==='networkle';
+    const bank=domain==='networkle', folders=domain==='documents';
     const target=approve.form.elements.namedItem('target.'+domain);
     const status=panel.querySelector('[role=status]');
     const queryInput=panel.querySelector('input');
     const list=panel.querySelector('[data-list]');
-    const load=panel.querySelector('button[data-next]');
+    const load=panel.querySelector('[data-next]');
     const options=new Map();
-    let offset=0, pending=false, done=false;
+    const pageSize=40;
+    let offset=0, pending=false, done=false, visible=pageSize, remaining=false;
     const render=()=>{{
       const query=queryInput.value.trim().toLowerCase();
-      for(const [name,option] of options) {{
-        option.hidden=!name.toLowerCase().includes(query);
-        option.setAttribute('aria-pressed',String(name===target.value.trim()));
+      const items=document.createDocumentFragment();
+      let count=0;
+      remaining=false;
+      for(const [id,entry] of options) {{
+        if(!entry.search.includes(query)) continue;
+        if(count===visible) {{ remaining=true; break; }}
+        const option=document.createElement('button');
+        option.type='button';
+        option.textContent=entry.title;
+        option.setAttribute('aria-pressed',String(id===target.value.trim()));
+        if(entry.detail) {{
+          const badge=document.createElement('small');
+          badge.textContent=entry.detail;
+          option.append(badge);
+        }}
+        option.onclick=()=>{{
+          const partition=approve.form.elements.namedItem('partition.'+domain);
+          if(partition && id!==target.value.trim()) partition.value='';
+          panel.open=false;
+          target.value=id;
+          target.dispatchEvent(new Event('input',{{bubbles:true}}));
+          (partition || target).focus();
+        }};
+        items.append(option);
+        count++;
       }}
-      status.textContent=list.querySelector('button:not([hidden])') ? '' : status.dataset.empty;
+      list.replaceChildren(items);
+      status.textContent=count ? '' : status.dataset.empty;
       queryInput.hidden=options.size===0;
-      load.hidden=done;
+      load.hidden=done && !remaining;
     }};
     const fetchPage=async()=>{{
       if(pending || done) return;
@@ -291,8 +336,9 @@ if(approve) {{
       load.disabled=true;
       status.textContent=status.dataset.loading;
       try {{
-        const response=await fetch(bank ? '/networkle/api/v1/memory/catalog' :
-          '/rag/api/v1/namespaces?limit=100&offset='+offset, {{
+        const path=folders ? '/documents/api/v1/catalogs' : bank ? '/networkle/api/v1/memory/catalog' :
+          '/rag/api/v1/namespaces?limit=100&offset='+offset;
+        const response=await fetch(path,{{
           ...(bank ? {{method:'POST',body:'{{}}'}} : {{}}),
           headers:{{'X-Platform-Namespace':panel.dataset.space,'Content-Type':'application/json'}},
           redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)
@@ -300,31 +346,28 @@ if(approve) {{
         if(!response.ok) throw new Error();
         const data=await response.json();
         const rows=bank ? data.banks : data.items;
-        if(!Array.isArray(rows) || (!bank && data.offset!==offset)) throw new Error();
+        if(!Array.isArray(rows) || (domain==='rag' && data.offset!==offset)) throw new Error();
+        const parents=new Map(folders ? rows.map(row=>[row.catalog_id,row]) : []);
         for(const row of rows) {{
-          const name=bank ? row.namespace : row.name;
-          if(typeof name!=='string' || options.has(name) || !/^[\\p{{L}}\\p{{N}}_-]{{1,256}}$/u.test(name)) continue;
-          const option=document.createElement('button');
-          option.type='button';
-          option.textContent=name;
-          if(bank && row.read_only) {{
-            const badge=document.createElement('small');
-            badge.textContent=panel.dataset.readonly;
-            option.append(badge);
+          const id=folders ? row.catalog_id : bank ? row.namespace : row.name;
+          if(typeof id!=='string' || options.has(id) || !/^[\\p{{L}}\\p{{N}}_-]{{1,256}}$/u.test(id)) continue;
+          let title=id, detail=bank && row.read_only ? panel.dataset.readonly : '';
+          if(folders) {{
+            const names=[row.title], seen=new Set([id]);
+            let parent=parents.get(row.parent_catalog_id);
+            while(parent && !seen.has(parent.catalog_id) && names.length<8) {{
+              seen.add(parent.catalog_id);
+              names.unshift(parent.title);
+              parent=parents.get(parent.parent_catalog_id);
+            }}
+            if(parent) names.unshift('…');
+            title=names.join(' / ');
+            detail=(row.rag_index_enabled ? panel.dataset.indexed : panel.dataset.basic)+' · '+id;
           }}
-          option.onclick=()=>{{
-            const partition=approve.form.elements.namedItem('partition.'+domain);
-            if(partition && name!==target.value.trim()) partition.value='';
-            target.value=name;
-            target.dispatchEvent(new Event('input',{{bubbles:true}}));
-            panel.open=false;
-            (partition || target).focus();
-          }};
-          options.set(name,option);
-          list.append(option);
+          options.set(id,{{title,detail,search:(title+' '+id).toLowerCase()}});
         }}
         offset+=rows.length;
-        done=bank || !rows.length || offset>=data.total;
+        done=folders || bank || !rows.length || offset>=data.total;
         render();
       }} catch {{
         status.textContent=status.dataset.error;
@@ -339,10 +382,17 @@ if(approve) {{
       if(offset===0 && !done) fetchPage();
       else render();
     }});
-    load.onclick=fetchPage;
-    queryInput.oninput=render;
+    load.onclick=()=>{{
+      visible+=pageSize;
+      if(remaining) render();
+      else fetchPage();
+    }};
+    queryInput.oninput=()=>{{ visible=pageSize; list.scrollTop=0; render(); }};
     queryInput.onkeydown=event=>{{ if(event.key==='Enter') event.preventDefault(); }};
-    target.addEventListener('input',()=>{{ if(panel.open && !pending) render(); }});
+    target.addEventListener('input',()=>{{
+      if(folders) target.dataset.folder=options.get(target.value.trim())?.title || '';
+      if(panel.open && !pending) render();
+    }});
   }}
   if(picker && trial) {{
     const options=picker.querySelector('[data-options]');
@@ -462,7 +512,7 @@ main>small:first-child{{font-weight:650;color:var(--accent)}}
 label{{display:flex;align-items:center;gap:.7rem;cursor:pointer;min-width:0;padding:.8rem 0}}
 [hidden]{{display:none!important}}
 #kit-query{{width:100%;margin-top:.7rem}}
-#kit-more{{background:transparent;color:var(--accent);border-style:dashed;font-weight:600}}
+#kit-more,#show-limits{{background:transparent;color:var(--accent);border-style:dashed;font-weight:600}}
 [data-source]{{margin:.2rem 0 .6rem;font-size:.92rem}}
 [data-source] summary{{padding:.45rem 0}}
 [data-source] input{{width:100%;font-size:1rem}}
@@ -835,9 +885,9 @@ def _read_group(name: str) -> list[str]:
 
 
 def _source_picker(domain: str, namespace: str) -> str:
-    if domain not in {"networkle", "rag"}:
+    if domain not in {"networkle", "rag", "documents"}:
         return ""
-    return f"""<details data-source="{domain}" data-space="{escape(namespace)}" data-readonly="{_label("bank_readonly")}">
+    return f"""<details data-source="{domain}" data-indexed="{_label("folder_indexed")}" data-basic="{_label("folder_basic")}" data-space="{escape(namespace)}" data-readonly="{_label("bank_readonly")}">
 <summary>{_label("pick_" + domain)}</summary>
 <input hidden type="search" autocomplete="off" aria-label="{_label("source_filter")}" placeholder="{_label("source_filter")}">
 <div data-list></div><small role="status" data-loading="{_label("source_loading")}" data-empty="{_label("source_empty")}" data-error="{_label("source_error")}"></small>
@@ -848,8 +898,11 @@ def _consent_page(
     methods: list[CapabilityDefinition], auth: Authorization, client_name: str, ticket: str
 ) -> HTMLResponse:
     limits = "".join(
-        f'<label>{_label(domain.target.label_key or domain.target.field)}<input type="text" name="target.{escape(domain.name)}" maxlength="1024" autocomplete="off"></label>'
-        + _source_picker(domain.name, auth.namespace)
+        (
+            f'<div data-limit-for="{escape(domain.name)}"><label>{_label(domain.target.label_key or domain.target.field)}'
+            f'<input type="text" name="target.{escape(domain.name)}" maxlength="1024" autocomplete="off"></label>'
+            f'{_source_picker(domain.name, auth.namespace)}</div>'
+        )
         for domain in READ_DOMAINS
         if domain.target is not None and not domain.target.partition_field
     )
@@ -914,7 +967,8 @@ def _consent_page(
 <small hidden id="kit-none" role="status">{_label("kit_none")}</small>
 <dl class="scopes">{"".join(scopes)}</dl>
 <details><summary>{_label("narrow")}</summary>
-<small>{_label("explain")}</small>{limits}</details>
+<small>{_label("explain")}</small>{limits}
+<button hidden type="button" id="show-limits">{_label("all_limits")}</button></details>
 {picker}
 <div class="choices">{"".join(groups)}</div>
 <small>{_label("read")} <a href="{OAUTH_PATH}/connections" target="_blank" rel="noreferrer">{_label("portal")}</a>.</small>

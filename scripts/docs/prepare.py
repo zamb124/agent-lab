@@ -592,7 +592,12 @@ def _mcp_catalog(language: str, dst_root: Path) -> str:
     """Use the consent labels and the exact public read selection, never tenant data."""
     from core.capabilities.catalog import read_definitions, read_kits
     from core.capabilities.reviews import review_definitions
-    from core.identity.mcp_clients import RESOURCE_PATH
+    from core.identity.mcp_clients import (
+        PLUGIN_REPOSITORY,
+        REGISTRY_NAME,
+        REGISTRY_URL,
+        RESOURCE_PATH,
+    )
 
     labels = parse_json_object(
         (Path("core/i18n/translations") / language / "agent_access.json").read_text(encoding="utf-8")
@@ -611,6 +616,8 @@ def _mcp_catalog(language: str, dst_root: Path) -> str:
         "language": language,
         "endpoint": seo_base_url().rstrip("/") + RESOURCE_PATH,
         "authRequiredForCalls": True,
+        "registry": {"name": REGISTRY_NAME, "url": REGISTRY_URL},
+        "pluginRepository": PLUGIN_REPOSITORY,
         "kits": [
             {"id": key, "title": labels[key], "tools": [item.require_tool_id() for item in kit]}
             for key, kit in kits.items()
@@ -647,11 +654,18 @@ def _copy_root_markdown_pages(src_root: Path, dst_root: Path) -> None:
         if src.is_file():
             text = src.read_text(encoding="utf-8")
             if page == "mcp.md":
-                from core.identity.mcp_clients import RESOURCE_PATH
+                from core.identity.mcp_clients import (
+                    PLUGIN_REPOSITORY,
+                    REGISTRY_NAME,
+                    REGISTRY_URL,
+                    RESOURCE_PATH,
+                )
 
                 language = "en" if src_root.name == "en" else "ru"
                 text = text.replace("<!-- mcp-catalog -->", _mcp_catalog(language, dst_root))
                 text = text.replace("{{MCP_PATH}}", RESOURCE_PATH)
+                text = text.replace("{{MCP_REGISTRY}}", f"[{REGISTRY_NAME}]({REGISTRY_URL})")
+                text = text.replace("{{MCP_PLUGINS}}", PLUGIN_REPOSITORY)
             if "<!-- router-models-examples -->" in text:
                 text = text.replace("<!-- router-models-examples -->", _router_model_examples())
             _ = (dst_root / page).write_text(text, encoding="utf-8")

@@ -5,6 +5,21 @@ from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.models.base import StrictBaseModel
+
+
+class EvidenceWindow(StrictBaseModel):
+    file_id: str = Field(min_length=1, max_length=256)
+    checksum: str = Field(min_length=1, max_length=256, description="Exact version from a prior hit")
+    page_start: int = Field(ge=0, strict=True)
+    page_end: int = Field(ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def ordered(self) -> Self:
+        if self.page_end < self.page_start:
+            raise ValueError("Invalid evidence page range")
+        return self
+
 
 # Public citation fields only. Paths and provider-specific IDs stay with the owner.
 class PassageSource(BaseModel):

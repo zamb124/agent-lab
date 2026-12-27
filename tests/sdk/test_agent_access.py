@@ -38,6 +38,7 @@ from core.capabilities.domain import CapabilityDomain, contract_fingerprint
 from core.capabilities.models import DelegatedRead
 from core.capabilities.wiki_capabilities import WIKI
 from core.clients.service_client import ServiceClientError
+from core.files.checksum import compute_content_checksum_sha256
 from core.files.selection import QuoteRange
 from core.identity.mcp_access import PROTECTED_METADATA, SCOPE, SCOPES, grant_key
 from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH
@@ -49,7 +50,7 @@ from tests.fixtures.wiki import API_PREFIX, PAGES_URL
 from tests.networkle.memory_test_helpers import ensure_memory_namespace
 from tests.office.access_helpers import create_public_catalog, upload_txt_document
 from tests.office.helpers import enable_catalog_rag_index
-from tests.rag.helpers import wait_rag_document_status
+from tests.rag.helpers import upload_rag_document_bytes, wait_rag_document_status
 from tests.sdk.mail_access import verify_mailbox
 from tests.stock.test_stock_api import _done_inbound, _make_product, _make_warehouse
 from tests.sync.api._helpers import seed_namespace_via_repo
@@ -968,7 +969,10 @@ async def test_browser_grant(
     if end_session == "rag":
         tools = {item["name"]: item for item in catalog.json()["result"]["tools"]}
         assert set(tools) == {"linnex_help", "rag_search"}
+        assert tools["rag_search"]["inputSchema"]["required"] == ["query"]
         schema = tools["rag_search"]["inputSchema"]["properties"]
+        assert schema["namespace_id"]["default"] == knowledge
+        assert schema["collection_id"]["default"] == "contracts"
         assert schema["namespace_id"]["enum"] == [knowledge]
         assert schema["collection_id"]["enum"] == ["contracts"]
         created = await rag_client.post("/rag/api/v1/namespaces", headers=headers, json={"name": knowledge})
@@ -981,8 +985,11 @@ async def test_browser_grant(
                       "metadata": {"collection_id": source, "confidential": "private-tag"}},
             )
             assert ingested.status_code == 200
-        args = {"namespace_id": knowledge, "collection_id": "contracts", "query": passage}
-        for change in ({}, {"collection_id": "restricted"}, {"filters": {"collection_id": "restricted"}}):
+        args = {"query": passage}
+        for change in (
+            {}, {"collection_id": "restricted"}, {"namespace_id": "unapproved"},
+            {"namespace_id": None}, {"collection_id": ""}, {"filters": {"collection_id": "restricted"}},
+        ):
             reply = await client.post(resource, headers=auth, json={
                 **rpc, "method": "tools/call", "params": {"name": "rag_search", "arguments": {**args, **change}},
             })
@@ -993,6 +1000,43 @@ async def test_browser_grant(
                 rows = reply.json()["result"]["structuredContent"]["results"]
                 assert [hit["document_name"] for hit in rows] == ["contracts.txt"]
                 assert passage in rows[0]["content"] and "metadata" not in rows[0]
+        async def find_ref(ref):
+            return await client.post(resource, headers=auth, json={
+                **rpc, "method": "tools/call",
+                "params": {"name": "rag_search", "arguments": {**args, "refs": [ref]}},
+            })
+
+        selected = {}
+        for source in ("contracts", "restricted"):
+            content = (passage + " " + source).encode()
+            uploaded = await upload_rag_document_bytes(
+                rag_client, headers, namespace_id=knowledge, filename=source + "-file.txt",
+                content=content, metadata={"collection_id": source},
+            )
+            file_id = uploaded["file_id"]
+            await wait_rag_document_status(rag_client, knowledge, file_id, headers)
+            selected[source] = {
+                "file_id": file_id, "checksum": compute_content_checksum_sha256(content),
+                "page_start": 0, "page_end": 0,
+            }
+        result = await client.post(resource, headers=auth, json={
+            **rpc, "method": "tools/call", "params": {
+                "name": "rag_search", "arguments": {**args, "namespace_id": knowledge, "collection_id": "contracts"},
+            },
+        })
+        found = result.json()["result"]["structuredContent"]["results"]
+        ref = next(hit["ref"] for hit in found if hit.get("ref"))
+        assert ref == selected["contracts"]
+        repeated = await find_ref(ref)
+        exact = repeated.json()["result"]["structuredContent"]["results"]
+        assert [hit["ref"] for hit in exact] == [ref]
+        assert passage in exact[0]["content"] and "source_checksum" not in repeated.text
+        for other in (selected["restricted"], {**ref, "page_start": 1, "page_end": 1}):
+            outside = await find_ref(other)
+            assert outside.json()["result"]["structuredContent"]["results"] == []
+        stale = await find_ref({**ref, "checksum": "b" * 64})
+        assert "error" in stale.json() or stale.json()["result"]["isError"]
+        assert passage not in stale.text
         return
     if end_session == "delegation":
         assert child is not None and trunk is not None
@@ -1306,13 +1350,13 @@ async def _commerce(run, stock, shop, warehouse, shop_id, unique_id):
         "product_id": product_id, "name": product["name"], "price_minor": 12500,
     })
     assert linked.status_code == 200, linked.text
-    details = await run("shop_store", {"shop_id": shop_id})
+    details = await run("shop_store", {})
     assert details["name"] == "Corner " + unique_id and "phone" not in details
     offers = await run("shop_offers", {"shop_id": shop_id, "query": product_id})
     offer, = offers["items"]
     assert offer["price_minor"] == 12500 and offer["product_id"] == product_id
     target = {"warehouse_id": warehouse["warehouse_id"], "product_id": offer["product_id"]}
-    levels = await run("stock_availability", target)
+    levels = await run("stock_availability", {"product_id": offer["product_id"]})
     row, = levels["quants"]
     assert float(row["available_quantity"]) == 1
     assert "value" not in row and "avg_cost" not in row and "transfers" not in levels
@@ -1332,13 +1376,14 @@ async def _verified_evidence(run, frontend, office, memory, rag, headers, bank, 
         namespace=headers["X-Platform-Namespace"],
     )
     await wait_rag_document_status(rag, index["rag_namespace_id"], file_id, headers)
-    question = {"catalog_id": folder, "mode": "semantic", "query": "Payment"}
+    question = {"mode": "semantic", "query": "Payment"}
     result = (await run("documents_find", question))["items"][0]
     assert not result.get("quote_range")
     hit = (await run("documents_find", {**question, "refs": [result["ref"]]}))["items"][0]
     assert hit["snippet"] == text and hit["quote_range"] == {"start": 0, "end": len(text)}
     selection = {"subject": "Payment", "ref": hit["ref"], **hit["quote_range"]}
     args = {"namespace": bank, "selections": [selection]}
+    await run("networkle_memory_import", {"selections": [selection]}, denied=True)
     await run("networkle_memory_import", {**args, "preview_digest": "0" * 64}, denied=True)
     await run("networkle_memory_import", {**args, "namespace": "other"}, denied=True)
     await run("networkle_memory_import", {**args, "selections": [selection, selection]}, denied=True)
@@ -1363,7 +1408,9 @@ async def _verified_evidence(run, frontend, office, memory, rag, headers, bank, 
     assert any(hit["entity_id"] == status["result"]["fact_id"] for hit in found["hits"])
     assert all(hit["namespace"] == bank for hit in found["hits"])
     await run("networkle_search_entities", {**search, "namespace": "other"}, denied=True)
-    retrieved = await run("networkle_memory_recall", search)
+    retrieved = await run("networkle_memory_recall", {"query": selection["subject"]})
+    assert retrieved["namespaces"] == [bank]
+    await run("networkle_memory_recall", {**search, "read_scope": "company"}, denied=True)
     assert any(text in item["content"] for item in retrieved["items"])
 
 
