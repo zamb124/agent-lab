@@ -10,14 +10,14 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from itertools import batched
 from typing import TypedDict, cast
 
 import yaml
 
-# A single node can accommodate 1 GiB of extra requests. Keep the 512 MiB
-# Sync and frontend rollouts separate from each other and the two 256 MiB UIs.
+# Bound the total requests of temporary replicas on the production node.
 GROUP_SIZE = 5
+SURGE_MEMORY_MI = 1024
+SURGE_CPU_M = 500
 
 
 class Options(argparse.Namespace):
@@ -33,6 +33,14 @@ class Metadata(TypedDict, total=False):
     labels: dict[str, str]
 
 
+class Container(TypedDict):
+    resources: dict[str, dict[str, str]]
+
+
+class PodTemplate(TypedDict):
+    spec: dict[str, list[Container]]
+
+
 class Deployment(TypedDict):
     kind: str
     metadata: Metadata
@@ -44,6 +52,45 @@ class Workload:
     manifest: str
     template: object
     component: str
+    memory_mi: int = 0
+    cpu_m: int = 0
+
+
+def surge_requests(spec: dict[str, object]) -> tuple[int, int]:
+    """The application chart deploys one container and one temporary replica."""
+    strategy = cast(dict[str, dict[str, int]], spec["strategy"])
+    surge = strategy["rollingUpdate"]["maxSurge"]
+    if surge not in (0, 1):
+        raise ValueError(f"Expected 0 or 1 temporary replica, got {surge}")
+    if not surge:
+        return 0, 0
+    template = cast(PodTemplate, spec["template"])
+    container, = template["spec"]["containers"]
+    requests = container["resources"]["requests"]
+    memory = requests["memory"]
+    cpu = requests["cpu"]
+    if not re.fullmatch(r"[1-9]\d*(Mi|Gi)", memory) or not re.fullmatch(r"[1-9]\d*m", cpu):
+        raise ValueError(f"Expected whole Mi/Gi and millicores in application requests: {requests}")
+    return int(memory[:-2]) * (1024 if memory.endswith("Gi") else 1), int(cpu[:-1])
+
+
+def batches(names: set[str], target: dict[str, Workload]) -> Iterator[tuple[str, ...]]:
+    batch: list[str] = []
+    memory = cpu = 0
+    for name in sorted(names):
+        item = target[name]
+        if item.memory_mi > SURGE_MEMORY_MI or item.cpu_m > SURGE_CPU_M:
+            raise ValueError(f"Rollout budget exceeded by {name}")
+        if (len(batch) == GROUP_SIZE or memory + item.memory_mi > SURGE_MEMORY_MI
+                or cpu + item.cpu_m > SURGE_CPU_M):
+            yield tuple(batch)
+            batch = []
+            memory = cpu = 0
+        batch.append(name)
+        memory += item.memory_mi
+        cpu += item.cpu_m
+    if batch:
+        yield tuple(batch)
 
 
 def workloads(manifest: str) -> dict[str, Workload]:
@@ -64,7 +111,8 @@ def workloads(manifest: str) -> dict[str, Workload]:
             raise ValueError(f"Duplicate deployment: {name}")
         # Helm prepends a Source comment on every render. Never accumulate it on resume.
         body = document[document.index("apiVersion:"):].strip()
-        result[name] = Workload(body, obj["spec"]["template"], component or name)
+        memory, cpu = surge_requests(obj["spec"]) if component == "application" else (0, 0)
+        result[name] = Workload(body, obj["spec"]["template"], component or name, memory, cpu)
     return result
 
 
@@ -84,7 +132,7 @@ def groups(current: dict[str, Workload], target: dict[str, Workload]) -> Iterato
         workers - {"scheduler"},
         {"frontend", "scheduler"},
     ):
-        for batch in batched(sorted(group & pending), GROUP_SIZE):
+        for batch in batches(group & pending, target):
             pending.difference_update(batch)
             yield batch
     if pending:

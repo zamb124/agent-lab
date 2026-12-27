@@ -2,7 +2,16 @@ import json
 import subprocess
 from pathlib import Path
 
-from deploy.scripts.rollout import GROUP_SIZE, Workload, phases, workloads
+import pytest
+
+from deploy.scripts.rollout import (
+    GROUP_SIZE,
+    SURGE_CPU_M,
+    SURGE_MEMORY_MI,
+    Workload,
+    phases,
+    workloads,
+)
 
 CHART = Path("deploy/helm/agent-lab")
 
@@ -20,7 +29,17 @@ def test_rollout_real_chart_restarts_each_changed_workload_once() -> None:
     target = render("0000002", {})
     remaining = set(target)
     assert remaining.issuperset({"sync", "wiki", "worktracker", "frontend", "realtime", "rag-worker"})
-    assert 'value: "250"' in target["rag-worker"].manifest
+    assert 'name: RAG__TTL__REEMBED_BATCH_SIZE' in target["rag-worker"].manifest
+    assert 'value: "500"' in target["rag-worker"].manifest
+    for name, item in target.items():
+        if item.component == "application":
+            if name == "sandbox":
+                assert "maxSurge: 0" in item.manifest
+                continue
+            assert "maxUnavailable: 0" in item.manifest
+            assert "minReadySeconds: 10" in item.manifest
+            assert "preStop:" in item.manifest
+            assert item.memory_mi and item.cpu_m
     current = previous
     for batch, held in phases(previous, target):
         assert 1 <= len(batch) <= GROUP_SIZE
@@ -29,10 +48,8 @@ def test_rollout_real_chart_restarts_each_changed_workload_once() -> None:
             assert "router" not in remaining
         if "frontend" in batch:
             assert remaining <= {"frontend", "scheduler"}
-        surge = [name for name in batch if "maxSurge: 1" in target[name].manifest]
-        assert len(surge) <= 2
-        if len(surge) == 2:
-            assert set(surge) == {"wiki", "worktracker"}
+        assert sum(target[name].memory_mi for name in batch) <= SURGE_MEMORY_MI
+        assert sum(target[name].cpu_m for name in batch) <= SURGE_CPU_M
         remaining.difference_update(batch)
         assert remaining == set(held)
         staged = render("0000002", held)
@@ -56,3 +73,14 @@ def test_rollout_new_apis_and_workers_join_their_own_batches() -> None:
     assert schedule[0][1]["api-0"] == ""
     assert schedule[-1] == (("worker",), {})
     assert all(len(batch) <= GROUP_SIZE for batch, _ in schedule)
+
+
+@pytest.mark.parametrize(("memory", "cpu"), [(SURGE_MEMORY_MI, 1), (1, SURGE_CPU_M)])
+def test_each_resource_bounds_surge_and_oversize_stops_before_upgrade(memory: int, cpu: int) -> None:
+    previous = {"realtime": Workload("old", "old", "application")}
+    item = Workload("new", "new", "application", memory, cpu)
+    target = {"realtime": item, "voice": item}
+    assert [group for group, _ in phases(previous, target)] == [("realtime",), ("voice",)]
+    target["frontend"] = Workload("large", "new", "application", memory + 1, cpu + 1)
+    with pytest.raises(ValueError, match="frontend"):
+        _ = next(phases(previous, target))

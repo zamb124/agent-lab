@@ -174,7 +174,6 @@ applications:
         cpu: "2"
         memory: 2Gi
   frontend:
-    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8002
@@ -286,7 +285,6 @@ applications:
         cpu: "2"
         memory: 2Gi
   sync:
-    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8005
@@ -324,7 +322,6 @@ applications:
         cpu: "2"
         memory: 2Gi
   worktracker:
-    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8021
@@ -362,7 +359,6 @@ applications:
         cpu: "1"
         memory: 1Gi
   wiki:
-    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8023
@@ -505,9 +501,6 @@ applications:
         cpu: "1"
         memory: 3Gi
   realtime:
-    # Centrifugo принимает WebSocket и при недоступном обработчике команд.
-    # Сохраняем обработчик до готовности новой реплики, как у frontend.
-    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8025
@@ -707,6 +700,8 @@ applications:
         cpu: "1"
         memory: 1Gi
   sandbox:
+    # Вторая реплика с запросом 2 GiB превышает бюджет обновления единственной ноды.
+    surgeOnUpdate: false
     # Локальные PVC и сокет оператора привязывают Sandbox к узлу Kata.
     nodeName: master
     enabled: true

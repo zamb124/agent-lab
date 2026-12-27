@@ -1,5 +1,6 @@
 {{- range $name, $app := .Values.applications }}
 {{- if $app.enabled }}
+{{- $surge := dig "surgeOnUpdate" true $app }}
 ---
 {{- $held := $.Values.rolloutHold | default dict }}
 {{- if hasKey $held $app.serviceName }}
@@ -16,7 +17,7 @@ metadata:
     app.kubernetes.io/part-of: agent-lab
 spec:
   replicas: {{ $app.replicas }}
-  {{- if $app.surgeOnUpdate }}
+  {{- if $surge }}
   # Сохраняем старую реплику ещё один период readiness после первой успешной проверки.
   minReadySeconds: 10
   {{- end }}
@@ -25,8 +26,8 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: {{ ternary 1 0 ($app.surgeOnUpdate | default false) }}
-      maxUnavailable: {{ ternary 0 1 ($app.surgeOnUpdate | default false) }}
+      maxSurge: {{ ternary 1 0 $surge }}
+      maxUnavailable: {{ ternary 0 1 $surge }}
   {{- end }}
   selector:
     matchLabels:
@@ -128,7 +129,7 @@ spec:
             - name: geo-tiles
               mountPath: /app/data/tiles
             {{- end }}
-          {{- if $app.surgeOnUpdate }}
+          {{- if $surge }}
           # Пока Traefik обновляет список адресов, старая реплика продолжает принимать запросы.
           lifecycle:
             preStop:

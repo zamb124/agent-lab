@@ -29,7 +29,7 @@ observability:
 inference:
   modelCacheSize: 50Gi
 
-# Один отбор из pgvector на пять последовательных запросов Router.
+# Один отбор из pgvector на десять последовательных запросов Router.
 workers:
   rag-worker:
-    reembedBatchSize: 250
+    reembedBatchSize: 500
