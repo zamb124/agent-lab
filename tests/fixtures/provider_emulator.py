@@ -139,14 +139,7 @@ def local_providers(
         # Both HF discovery and the probe have a separate, fixed upstream.
         hf = origin + "/huggingface/v1"
         monkeypatch.setattr(inference_admission, "HUGGINGFACE_HUB_MODELS_URL", hf + "/features")
-        monkeypatch.setattr(
-            inference_admission,
-            "LLM_PROVIDER_DEFAULT_BASE_URLS",
-            {
-                **LLM_PROVIDER_DEFAULT_BASE_URLS,
-                "huggingface": hf,
-            },
-        )
+        monkeypatch.setitem(LLM_PROVIDER_DEFAULT_BASE_URLS, "huggingface", hf)
         providers = {
             provider: {
                 "api_key": "catalog-fixture",
