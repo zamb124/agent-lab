@@ -20,6 +20,7 @@ from core.ai.providers import (
     AICapability,
     platform_provider_specs_for_capability,
 )
+from core.ai.router_network import has_permitted_proxy
 from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS, TASK_SYNC_LLM_MODELS
 from core.clients.scheduler_client import SchedulerClient
 from core.config.base import BaseSettings
@@ -134,12 +135,24 @@ class LLMModelsService:
         A failing provider is logged and skipped so one dead endpoint cannot
         block the scheduled sync of the remaining providers.
         """
-        providers = [
-            adapter.provider
-            for adapter in self._registry().all()
-            if adapter.can_discover()
-            and (adapter.provider == PROVIDER_INFERENCE or self._settings.proxy.router.mode_for(adapter.provider) != "blocked")
-        ]
+        proxy = self._settings.proxy
+        available = has_permitted_proxy(proxy, proxy.router, secure_destination=True)
+        providers: list[str] = []
+        unavailable: list[str] = []
+        for adapter in self._registry().all():
+            if not adapter.can_discover():
+                continue
+            provider = adapter.provider
+            if provider != PROVIDER_INFERENCE:
+                route = proxy.router.mode_for(provider)
+                if route == "blocked":
+                    continue
+                if route == "proxy" and not available:
+                    unavailable.append(provider)
+                    continue
+            providers.append(provider)
+        if unavailable:
+            logger.warning("ai.catalog.no_permitted_proxy", providers=unavailable)
         outcomes = await asyncio.gather(
             *(self.sync_models_by_provider(provider) for provider in providers),
             return_exceptions=True,

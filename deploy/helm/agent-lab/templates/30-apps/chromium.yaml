@@ -70,6 +70,15 @@ spec:
               - 224.0.0.0/4
               - 240.0.0.0/4
       ports: [{protocol: TCP, port: 80}, {protocol: TCP, port: 443}]
+    # На той же ноде CNI преобразует публичный HTTPS в адрес websecure до проверки egress.
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-ingress
+      ports: [{protocol: TCP, port: 8443}]
   {{- else if eq $mode "proxy" }}
   egress:
     {{- range $dest := $destinations }}

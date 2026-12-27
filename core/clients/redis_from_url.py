@@ -16,6 +16,7 @@ class _RedisFromUrl[T](Protocol):
         decode_responses: bool = ...,
         socket_connect_timeout: int = ...,
         socket_timeout: int = ...,
+        health_check_interval: int = ...,
     ) -> T: ...
 
 
@@ -26,11 +27,12 @@ def redis_client_from_url[T](
     decode_responses: bool,
     socket_connect_timeout: int | None = None,
     socket_timeout: int | None = None,
+    health_check_interval: int = 0,
 ) -> T:
     _ = client_type
     from_url = cast(_RedisFromUrl[T], Redis.from_url)
     if socket_connect_timeout is None and socket_timeout is None:
-        return from_url(url, decode_responses=decode_responses)
+        return from_url(url, decode_responses=decode_responses, health_check_interval=health_check_interval)
     if socket_connect_timeout is None or socket_timeout is None:
         raise ValueError("Redis socket timeouts are set together")
     return from_url(
@@ -38,4 +40,5 @@ def redis_client_from_url[T](
         decode_responses=decode_responses,
         socket_connect_timeout=socket_connect_timeout,
         socket_timeout=socket_timeout,
+        health_check_interval=health_check_interval,
     )

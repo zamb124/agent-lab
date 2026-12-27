@@ -14,6 +14,8 @@ GeoIP-база прогревается в ``frontend_startup`` (точно до
 
 from __future__ import annotations
 
+from time import perf_counter
+
 from apps.frontend.config import FrontendSettings, get_frontend_settings
 from apps.frontend.seo.analytics import (
     classify_ua,
@@ -25,7 +27,7 @@ from apps.frontend.seo.analytics import (
 )
 from core.geoip import GeoIpResolver, get_geoip_resolver
 from core.logging import get_logger
-from core.types import ASGIApp, ASGIReceive, ASGIScope, ASGISend
+from core.types import ASGIApp, ASGIReceive, ASGIScope, ASGISend, ASGISendMessage
 
 logger = get_logger(__name__)
 
@@ -74,6 +76,7 @@ class SeoAnalyticsMiddleware:
         if b"spa_shell=1" in scope.get("query_string", b""):
             await self._app(scope, receive, send)
             return
+        started = perf_counter()
         ua = _header(scope, b"user-agent")
         family, is_bot = classify_ua(ua)
         if family == "internal-renderer":
@@ -90,21 +93,28 @@ class SeoAnalyticsMiddleware:
         else:
             visitor = visitor_id(ip, ua, salt)
         utm = utm_of(scope.get("query_string", b""))
-        logger.info(
-            "seo.visit",
-            surface=surface,
-            path=path,
-            locale=locale_of(path),
-            host=_header(scope, b"host").split(":", 1)[0],
-            country=self._resolver.country_of(ip) if self._resolver and ip else "",
-            ua_family=family,
-            bot=is_bot,
-            referer=referer_host(_header(scope, b"referer")),
-            visitor=visitor,
-            utm_source=utm.get("utm_source", ""),
-            utm_medium=utm.get("utm_medium", ""),
-            utm_campaign=utm.get("utm_campaign", ""),
-            utm_term=utm.get("utm_term", ""),
-            utm_content=utm.get("utm_content", ""),
-        )
-        await self._app(scope, receive, send)
+
+        async def send_with_metrics(message: ASGISendMessage) -> None:
+            await send(message)
+            if message["type"] == "http.response.start":
+                logger.info(
+                    "seo.visit",
+                    server_ttfb_ms=round((perf_counter() - started) * 1000, 2),
+                    status=message.get("status"),
+                    surface=surface,
+                    path=path,
+                    locale=locale_of(path),
+                    host=_header(scope, b"host").split(":", 1)[0],
+                    country=self._resolver.country_of(ip) if self._resolver and ip else "",
+                    ua_family=family,
+                    bot=is_bot,
+                    referer=referer_host(_header(scope, b"referer")),
+                    visitor=visitor,
+                    utm_source=utm.get("utm_source", ""),
+                    utm_medium=utm.get("utm_medium", ""),
+                    utm_campaign=utm.get("utm_campaign", ""),
+                    utm_term=utm.get("utm_term", ""),
+                    utm_content=utm.get("utm_content", ""),
+                )
+
+        await self._app(scope, receive, send_with_metrics)

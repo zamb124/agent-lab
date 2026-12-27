@@ -7,7 +7,6 @@ from typing import ClassVar, Literal
 
 from oxyde import Field as DbField
 from oxyde import Index, Query, execute_raw
-from oxyde.exceptions import IntegrityError
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 import core.tracing.attributes as trace_attr
@@ -342,9 +341,10 @@ class Span(PlatformModel):
             raise ValueError(f"span {self.span_id}: {trace_attr.ATTR_BILLING_CUSTOM_PROVIDER_ID} must be a string")
         return value
 
-    @classmethod
-    async def insert_span_once(cls, span: Span) -> None:
-        """Пустой service_name — ValueError. Повтор того же span_id ничего не делает. IntegrityError без строки пробрасывается."""
+    @staticmethod
+    def _storage_json(span: Span) -> str:
+        """Подготовка одной строки для PostgreSQL без вычисляемых полей API."""
+        span.check_stored_instants()
         if span.service_name == "":
             raise ValueError("span.service_name is required to persist the span")
         _require_company_for_pending_settlement(span)
@@ -361,67 +361,41 @@ class Span(PlatformModel):
         stored = span.model_copy(
             update={"attributes": attributes, "status_message": status_message}
         )
-        try:
-            _ = await Span.objects.create(instance=stored)
-        except IntegrityError:
-            existing = await Span.objects.filter(span_id=span.span_id).first()
-            if existing is None:
-                raise
+        return stored.model_dump_json(exclude_computed_fields=True)
+
+    @classmethod
+    async def insert_span_once(cls, span: Span) -> None:
+        """Первое наблюдение сохраняется без изменения уже записанного спана."""
+        _ = await execute_raw(
+            """
+            INSERT INTO spans SELECT * FROM jsonb_populate_record(NULL::spans, $1::jsonb)
+            ON CONFLICT (span_id) DO NOTHING
+            """,
+            [cls._storage_json(span)], using="tracing",
+        )
 
     @classmethod
     async def upsert_span(cls, span: Span) -> None:
-        """Вставка спана; при существующей строке span_id — обновление финальных полей.
-
-        Используется для «горячих» спанов: строка создаётся при открытии спана
-        (status RUNNING, end_time NULL) и обновляется при закрытии. Пустой
-        service_name — ValueError.
-        """
-        if span.service_name == "":
-            raise ValueError("span.service_name is required to persist the span")
-        _require_company_for_pending_settlement(span)
-        attributes: JsonObject = dict(span.attributes)
-        if span.event_type is not None and trace_attr.ATTR_EVENT_TYPE not in attributes:
-            attributes[trace_attr.ATTR_EVENT_TYPE] = span.event_type
-        if span.resource_type is not None and trace_attr.ATTR_RESOURCE_TYPE not in attributes:
-            attributes[trace_attr.ATTR_RESOURCE_TYPE] = span.resource_type
-        if span.resource_id is not None and trace_attr.ATTR_RESOURCE_ID not in attributes:
-            attributes[trace_attr.ATTR_RESOURCE_ID] = span.resource_id
-        status_message = span.status_message
-        if status_message is not None and len(status_message) > _STATUS_MESSAGE_MAX_LEN:
-            status_message = status_message[: _STATUS_MESSAGE_MAX_LEN]
-        stored = span.model_copy(
-            update={"attributes": attributes, "status_message": status_message}
+        """Открытие и завершение могут прийти в любом порядке. Финал неизменяем."""
+        _ = await execute_raw(
+            """
+            INSERT INTO spans SELECT * FROM jsonb_populate_record(NULL::spans, $1::jsonb)
+            ON CONFLICT (span_id) DO UPDATE SET
+                operation_name = EXCLUDED.operation_name, kind = EXCLUDED.kind,
+                end_time = EXCLUDED.end_time, duration_ms = EXCLUDED.duration_ms,
+                status = EXCLUDED.status, status_message = EXCLUDED.status_message,
+                company_id = EXCLUDED.company_id, namespace = EXCLUDED.namespace,
+                user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name,
+                user_groups = EXCLUDED.user_groups, session_auth = EXCLUDED.session_auth,
+                session_agent = EXCLUDED.session_agent, channel = EXCLUDED.channel,
+                event_type = EXCLUDED.event_type, resource_type = EXCLUDED.resource_type,
+                resource_id = EXCLUDED.resource_id, attributes = EXCLUDED.attributes, events = EXCLUDED.events
+            WHERE spans.end_time IS NULL AND EXCLUDED.end_time IS NOT NULL
+              AND spans.trace_id = EXCLUDED.trace_id AND spans.service_name = EXCLUDED.service_name
+              AND spans.company_id IS NOT DISTINCT FROM EXCLUDED.company_id
+            """,
+            [cls._storage_json(span)], using="tracing",
         )
-        try:
-            _ = await Span.objects.create(instance=stored)
-        except IntegrityError:
-            existing = await Span.objects.filter(span_id=stored.span_id).first()
-            if existing is None:
-                raise
-            merged = existing.model_copy(
-                update={
-                    "operation_name": stored.operation_name,
-                    "kind": stored.kind,
-                    "end_time": stored.end_time,
-                    "duration_ms": stored.duration_ms,
-                    "status": stored.status,
-                    "status_message": stored.status_message,
-                    "company_id": stored.company_id,
-                    "namespace": stored.namespace,
-                    "user_id": stored.user_id,
-                    "user_name": stored.user_name,
-                    "user_groups": stored.user_groups,
-                    "session_auth": stored.session_auth,
-                    "session_agent": stored.session_agent,
-                    "channel": stored.channel,
-                    "event_type": stored.event_type,
-                    "resource_type": stored.resource_type,
-                    "resource_id": stored.resource_id,
-                    "attributes": stored.attributes,
-                    "events": stored.events,
-                }
-            )
-            _ = await merged.save()
 
     @classmethod
     async def span_page_and_cursor_for_service_by_start_time_and_span_id_desc(

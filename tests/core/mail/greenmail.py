@@ -24,7 +24,7 @@ import aioimaplib
 import aiosmtplib
 from httpx2 import AsyncClient
 
-from core.mail.transport.imap_smtp import close_imap
+from core.mail.transport.imap_connection import close_imap
 
 GREENMAIL_IMAP_HOST = "127.0.0.1"
 GREENMAIL_IMAP_PORT = 33993

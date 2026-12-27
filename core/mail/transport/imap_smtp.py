@@ -8,13 +8,11 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
-from typing import Final, Protocol, final
+from typing import Final, final
 
 import aioimaplib
 import aiosmtplib
 
-from core.imports import typed_view
-from core.logging import get_logger
 from core.mail.exceptions import (
     MailFolderCreateError,
     MailMailboxNotFoundError,
@@ -49,119 +47,14 @@ from core.mail.models import (
 )
 from core.mail.threads import message_belongs_to_thread_ids
 from core.mail.transport.idle_session import MailIdleSession
-
-
-class _ImapCommandResponse(Protocol):
-    result: str
-    lines: list[ImapResponseLine]
-
-
-class _ImapProtocol(Protocol):
-    transport: asyncio.BaseTransport | None
-    conn_lost_cb: Callable[[Exception | None], None] | None
-    capabilities: set[str] | frozenset[str] | list[str] | tuple[str, ...]
-
-
-class _ImapSdk(Protocol):
-    """Методы aioimaplib, которых нет в stub IMAP4_SSL."""
-
-    timeout: float
-
-    def has_capability(self, capability: str) -> bool: ...
-
-    @property
-    def protocol(self) -> _ImapProtocol: ...
-
-    def namespace(self) -> Awaitable[_ImapCommandResponse]: ...
-
-    def list(self, reference_name: str, mailbox_pattern: str) -> Awaitable[_ImapCommandResponse]: ...
-
-    def status(self, mailbox: str, names: str) -> Awaitable[_ImapCommandResponse]: ...
-
-    def create(self, mailbox_name: str) -> Awaitable[_ImapCommandResponse]: ...
-
-    def append(
-        self,
-        message_bytes: bytes,
-        mailbox: str = "INBOX",
-        flags: str | None = None,
-    ) -> Awaitable[_ImapCommandResponse]: ...
-
-    def select(self, mailbox: str) -> Awaitable[_ImapCommandResponse]: ...
-
-    def expunge(self) -> Awaitable[_ImapCommandResponse]: ...
-
-
-def _imap_sdk(client: aioimaplib.IMAP4_SSL) -> _ImapSdk:
-    return typed_view(client, aioimaplib.IMAP4_SSL, _ImapSdk)
-
-
-_logger = get_logger(__name__)
-_LOGOUT_TIMEOUT_SECONDS = 2.0
-
-
-@asynccontextmanager
-async def _imap_exchange(client: aioimaplib.IMAP4_SSL, *, timeout: float | None = None) -> AsyncGenerator[None]:
-    """Wake the waiting command on EOF. aioimaplib only notifies its callback."""
-    protocol = _imap_sdk(client).protocol
-    previous = protocol.conn_lost_cb
-    deadline = asyncio.timeout(timeout)
-    disconnected = False
-
-    def on_close(error: Exception | None) -> None:
-        nonlocal disconnected
-        disconnected = True
-        if not deadline.expired():
-            deadline.reschedule(0)
-        if previous is not None:
-            previous(error)
-
-    try:
-        async with deadline:
-            protocol.conn_lost_cb = on_close
-            yield
-    except TimeoutError as exc:
-        if disconnected:
-            raise ConnectionError("IMAP connection closed") from exc
-        raise
-    finally:
-        protocol.conn_lost_cb = previous
-
-
-async def close_imap(client: aioimaplib.IMAP4_SSL) -> None:
-    """LOGOUT после уже завершённой IMAP-операции.
-
-    GreenMail и часть серверов не отвечают на LOGOUT или закрывают сокет
-    первыми. Таймаут и обрыв — конец сессии, не ошибка уже выполненной
-    операции. Любая другая ошибка протокола всплывает.
-    """
-    protocol = _imap_sdk(client).protocol
-    transport = protocol.transport
-    if transport is None or transport.is_closing():
-        return
-    try:
-        async with _imap_exchange(client, timeout=_LOGOUT_TIMEOUT_SECONDS):
-            _ = await client.logout()
-    except ConnectionError:
-        return
-    except (TimeoutError, OSError) as exc:
-        _logger.info(
-            "imap.logout_closed",
-            error_type=type(exc).__name__,
-            detail=_io_error_detail(exc),
-        )
-    finally:
-        transport.close()
-
-
-def _io_error_detail(exc: Exception) -> str:
-    # TimeoutError/OSError без сообщения дают пустой str(exc) — лог должен назвать причину.
-    if str(exc):
-        return str(exc)
-    if isinstance(exc, TimeoutError):
-        return "timeout"
-    return type(exc).__name__
-
+from core.mail.transport.imap_connection import (
+    ImapCommandResponse,
+    abort_imap,
+    close_imap,
+    imap_exchange,
+    imap_sdk,
+    io_error_detail,
+)
 
 _HEADER_FETCH = (
     "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID TO DATE IN-REPLY-TO REFERENCES)] UID)"
@@ -386,7 +279,7 @@ def _quote_mailbox_name(name: str) -> str:
 
 
 def _client_capabilities(client: aioimaplib.IMAP4_SSL) -> list[str]:
-    raw_caps = _imap_sdk(client).protocol.capabilities
+    raw_caps = imap_sdk(client).protocol.capabilities
     return sorted(str(item) for item in raw_caps)
 
 def _decode_imap_line(line: ImapResponseLine) -> str:
@@ -478,13 +371,7 @@ async def _connect_with_retry[T](protocol: str, connect: Callable[[], Awaitable[
                     last_error = exc
     except TimeoutError as exc:
         last_error = exc
-    raise MailTransportError(f"{protocol} connect failed: {_io_error_detail(last_error)}") from last_error
-
-
-def _abort_imap(client: aioimaplib.IMAP4_SSL) -> None:
-    transport = _imap_sdk(client).protocol.transport
-    if transport is not None:
-        transport.close()
+    raise MailTransportError(f"{protocol} connect failed: {io_error_detail(last_error)}") from last_error
 
 
 @final
@@ -525,12 +412,12 @@ class ImapSmtpTransport:
             client = aioimaplib.IMAP4_SSL(
                 host=self._imap_host, port=self._imap_port, ssl_context=self._imap_ssl_context,
             )
-            _imap_sdk(client).timeout = timeout
+            imap_sdk(client).timeout = timeout
             try:
-                async with _imap_exchange(client):
+                async with imap_exchange(client):
                     await client.wait_hello_from_server()
             except (OSError, asyncio.CancelledError):
-                _abort_imap(client)
+                abort_imap(client)
                 raise
             return client
 
@@ -539,15 +426,15 @@ class ImapSmtpTransport:
     async def _login_imap(self, binding_secret: MailboxSecret) -> aioimaplib.IMAP4_SSL:
         client = await self._connect_imap()
         try:
-            async with _imap_exchange(client):
+            async with imap_exchange(client):
                 login_response = await client.login(binding_secret.email_address, binding_secret.password)
         except asyncio.CancelledError:
-            _abort_imap(client)
+            abort_imap(client)
             raise
         except OSError as exc:
-            _abort_imap(client)
+            abort_imap(client)
             raise MailTransportError(
-                f"IMAP login failed for {binding_secret.email_address}: {_io_error_detail(exc)}"
+                f"IMAP login failed for {binding_secret.email_address}: {io_error_detail(exc)}"
             ) from exc
         if login_response.result != "OK":
             await close_imap(client)
@@ -664,7 +551,7 @@ class ImapSmtpTransport:
         client = await self._login_imap(binding_secret)
         try:
             sent_name = await self._resolve_sent_mailbox_name(client)
-            append_response = await _imap_sdk(client).append(
+            append_response = await imap_sdk(client).append(
                 raw_message,
                 mailbox=_quote_mailbox_name(sent_name),
                 flags=r"(\Seen)",
@@ -680,14 +567,14 @@ class ImapSmtpTransport:
         self,
         client: aioimaplib.IMAP4_SSL,
         mailbox_name: str,
-    ) -> _ImapCommandResponse:
-        select_response = await _imap_sdk(client).select(_quote_mailbox_name(mailbox_name))
+    ) -> ImapCommandResponse:
+        select_response = await imap_sdk(client).select(_quote_mailbox_name(mailbox_name))
         if select_response.result != "OK":
             raise MailMailboxNotFoundError(folder_name=mailbox_name)
         return select_response
 
     async def _list_folders_on_client(self, client: aioimaplib.IMAP4_SSL) -> MailFolderListResult:
-        sdk = _imap_sdk(client)
+        sdk = imap_sdk(client)
         capabilities = _client_capabilities(client)
         namespace_prefix = ""
         namespace_delimiter: str | None = None
@@ -718,7 +605,7 @@ class ImapSmtpTransport:
         client: aioimaplib.IMAP4_SSL,
         mailbox_name: str,
     ) -> tuple[int, int]:
-        status_response = await _imap_sdk(client).status(
+        status_response = await imap_sdk(client).status(
             _quote_mailbox_name(mailbox_name),
             "(MESSAGES UNSEEN)",
         )
@@ -761,7 +648,7 @@ class ImapSmtpTransport:
         name: str,
         role: MailFolderRole | None,
     ) -> None:
-        sdk = _imap_sdk(client)
+        sdk = imap_sdk(client)
         quoted = _quote_mailbox_name(name)
         create_arg = quoted
         if role is not None and sdk.has_capability("SPECIAL-USE"):
@@ -1145,7 +1032,7 @@ class ImapSmtpTransport:
         client = await self._login_imap(binding_secret)
         try:
             _ = await self._select_exact(client, mailbox)
-            sdk = _imap_sdk(client)
+            sdk = imap_sdk(client)
             dest_quoted = _quote_mailbox_name(destination_folder)
             destination_uid: str | None = None
             if sdk.has_capability("MOVE"):
@@ -1210,13 +1097,13 @@ class ImapSmtpTransport:
                     )
                 expunge_response = await client.uid("expunge", uid)
                 if expunge_response.result != "OK":
-                    expunge_all = await _imap_sdk(client).expunge()
+                    expunge_all = await imap_sdk(client).expunge()
                     if expunge_all.result != "OK":
                         raise MailTransportError(
                             f"IMAP EXPUNGE failed uid={uid}: {expunge_all}"
                         )
                 return
-            expunge_all = await _imap_sdk(client).expunge()
+            expunge_all = await imap_sdk(client).expunge()
             if expunge_all.result != "OK":
                 raise MailTransportError(f"IMAP EXPUNGE failed: {expunge_all}")
         finally:
@@ -1236,7 +1123,7 @@ class ImapSmtpTransport:
             raise ValueError("raw_message is required")
         client = await self._login_imap(binding_secret)
         try:
-            append_response = await _imap_sdk(client).append(
+            append_response = await imap_sdk(client).append(
                 raw_message,
                 mailbox=_quote_mailbox_name(mailbox),
                 flags=flags,

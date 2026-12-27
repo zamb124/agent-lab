@@ -11,7 +11,7 @@
 # ENV:
 #   PLATFORM_NS=platform                — namespace с подами платформы
 #   APEX_HOST=linnex.io              — legacy single apex (если PLATFORM_APEX_HOSTS пуст)
-#   PLATFORM_APEX_HOSTS="linnex.io linnex.io" — все brand apex для public checks
+#   PLATFORM_APEX_HOSTS="linnex.io" — все brand apex для public checks
 #   GRAFANA_HOST=grafana.linnex.io   — Grafana (PUBLIC)
 #   ONLYOFFICE_HOST=onlyoffice.linnex.io
 #   LIVEKIT_HOST=livekit.linnex.io

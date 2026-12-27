@@ -18,6 +18,10 @@ from core.types import require_json_object
 from core.utils.time import Instant, utcnow
 
 
+class DocumentIdentityConflict(PlatformConflictError):
+    """The source key now points to a different title or issue date."""
+
+
 class DocumentHit(BaseModel):
     document_id: str
     title: str
@@ -99,7 +103,7 @@ class MemoryDocument(PlatformModel):
                 head = heads.get(item.source_key)
                 if head is not None:
                     if item.title != head.title or item.issued != head.issued:
-                        raise PlatformConflictError("Document identity changed")
+                        raise DocumentIdentityConflict(f"Document identity changed: {item.source_key}")
                     same = (head.source_hash, head.state, head.summary, head.active) == (
                         item.source_hash,
                         item.state,

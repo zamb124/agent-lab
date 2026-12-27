@@ -9,11 +9,14 @@ from typing import Final, Protocol, final
 import aioimaplib
 
 from core.imports import typed_view
-from core.logging import get_logger
 from core.mail.exceptions import MailTransportError
 from core.mail.models import MailIdleWake, MailIdleWakeKind
-
-logger = get_logger(__name__)
+from core.mail.transport.imap_connection import (
+    abort_imap,
+    close_imap,
+    imap_exchange,
+    io_error_detail,
+)
 
 ImapIdlePush = list[bytes] | bytes | bytearray | str
 
@@ -28,19 +31,17 @@ class _ImapIdleOps(Protocol):
 
     def idle_done(self) -> None: ...
 
-    def logout(self) -> Awaitable[aioimaplib.Response]: ...
-
 
 def classify_idle_push(raw: str) -> MailIdleWakeKind:
     upper = raw.upper()
+    if "BYE" in upper:
+        return MailIdleWakeKind.BYE
     if "EXISTS" in upper:
         return MailIdleWakeKind.EXISTS
     if "RECENT" in upper:
         return MailIdleWakeKind.RECENT
     if "EXPUNGE" in upper:
         return MailIdleWakeKind.EXPUNGE
-    if "BYE" in upper:
-        return MailIdleWakeKind.BYE
     return MailIdleWakeKind.OTHER
 
 
@@ -51,13 +52,13 @@ class MailIdleSession:
     ``idle_start`` возвращает future pending IDLE-команды: она завершается
     только после DONE и ответа сервера. LOGOUT при живой IDLE-команде —
     protocol abort с пустым текстом, поэтому каждый выход из IDLE ждёт
-    завершения команды, а ``aclose`` завершает незакрытый IDLE до logout.
+    завершения команды, а при обрыве сокет закрывается без повторного LOGOUT.
     """
 
     def __init__(self, client: aioimaplib.IMAP4_SSL, *, mailbox: str) -> None:
+        self._connection = client
         self._client: Final[_ImapIdleOps] = typed_view(client, aioimaplib.IMAP4_SSL, _ImapIdleOps)
         self._mailbox: Final[str] = mailbox
-        self._idle_future: asyncio.Future[aioimaplib.Response] | None = None
         self._closed: bool = False
 
     @property
@@ -69,70 +70,61 @@ class MailIdleSession:
             raise MailTransportError("MailIdleSession already closed")
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be > 0")
+        phase = "start"
+        idle: asyncio.Future[aioimaplib.Response] | None = None
+        wake: MailIdleWake | None = None
         try:
-            self._idle_future = await self._client.idle_start(timeout=timeout_seconds)
-        except Exception as exc:
-            raise MailTransportError(f"IMAP IDLE start failed: {exc}") from exc
-        try:
-            push = await asyncio.wait_for(
-                self._client.wait_server_push(),
-                timeout=timeout_seconds,
-            )
-        except TimeoutError:
+            async with imap_exchange(self._connection, timeout=_IDLE_FINISH_TIMEOUT_S):
+                # Один таймер ожидания push. Таймер SDK не должен оставить STOP в очереди.
+                idle = await self._client.idle_start(timeout=timeout_seconds + _IDLE_FINISH_TIMEOUT_S)
+            phase = "wait"
             try:
-                await self._finish_idle()
-            except Exception as exc:
-                raise MailTransportError(f"IMAP IDLE done after timeout failed: {exc}") from exc
-            return MailIdleWake(kind=MailIdleWakeKind.TIMEOUT, raw="")
+                async with imap_exchange(self._connection, timeout=timeout_seconds):
+                    push = await self._client.wait_server_push()
+            except TimeoutError:
+                wake = MailIdleWake(kind=MailIdleWakeKind.TIMEOUT, raw="")
+            else:
+                if isinstance(push, list):
+                    raw = " ".join(item.decode("utf-8", errors="replace") for item in push)
+                elif isinstance(push, str):
+                    raw = push
+                else:
+                    raw = bytes(push).decode("utf-8", errors="replace")
+                wake = MailIdleWake(kind=classify_idle_push(raw), raw=raw)
+                if wake.kind == MailIdleWakeKind.BYE:
+                    self._abort(idle)
+                    return wake
+            phase = "done"
+            async with imap_exchange(self._connection, timeout=_IDLE_FINISH_TIMEOUT_S):
+                if not idle.done():
+                    self._client.idle_done()
+                _ = await idle
+        except asyncio.CancelledError:
+            self._abort(idle)
+            raise
         except Exception as exc:
-            await self._finish_idle_after_wait_error()
-            raise MailTransportError(f"IMAP IDLE wait failed: {exc}") from exc
-        try:
-            await self._finish_idle()
-        except Exception as exc:
-            raise MailTransportError(f"IMAP IDLE done failed: {exc}") from exc
-        if isinstance(push, list):
-            raw = " ".join(item.decode("utf-8", errors="replace") for item in push)
-        elif isinstance(push, str):
-            raw = push
-        else:
-            raw = bytes(push).decode("utf-8", errors="replace")
-        return MailIdleWake(kind=classify_idle_push(raw), raw=raw)
+            self._abort(idle)
+            if wake is not None and wake.kind in {
+                MailIdleWakeKind.EXISTS, MailIdleWakeKind.RECENT, MailIdleWakeKind.EXPUNGE
+            }:
+                return wake
+            raise MailTransportError(f"IMAP IDLE {phase} failed: {io_error_detail(exc)}") from exc
+        return wake
+
+    def _abort(self, idle: asyncio.Future[aioimaplib.Response] | None) -> None:
+        self._closed = True
+        if idle is not None:
+            if not idle.done():
+                _ = idle.cancel()
+            elif not idle.cancelled():
+                _ = idle.exception()
+        abort_imap(self._connection)
 
     async def aclose(self) -> None:
         if self._closed:
             return
         self._closed = True
         try:
-            await self._finish_idle()
+            await close_imap(self._connection)
         except Exception as exc:
-            logger.warning(
-                "mail_idle_done_on_close_failed",
-                mailbox=self._mailbox,
-                error=str(exc),
-            )
-        try:
-            _ = await asyncio.wait_for(self._client.logout(), timeout=_IDLE_FINISH_TIMEOUT_S)
-        except Exception as exc:
-            raise MailTransportError(
-                f"IMAP IDLE logout failed: {type(exc).__name__}: {exc}"
-            ) from exc
-
-    async def _finish_idle(self) -> None:
-        """DONE + дождаться завершения pending IDLE-команды (bounded)."""
-        idle_future = self._idle_future
-        if idle_future is None:
-            return
-        self._idle_future = None
-        self._client.idle_done()
-        _ = await asyncio.wait_for(idle_future, timeout=_IDLE_FINISH_TIMEOUT_S)
-
-    async def _finish_idle_after_wait_error(self) -> None:
-        try:
-            await self._finish_idle()
-        except Exception as exc:
-            logger.info(
-                "mail_idle_done_after_wait_failed",
-                mailbox=self._mailbox,
-                error=str(exc),
-            )
+            raise MailTransportError(f"IMAP IDLE logout failed: {io_error_detail(exc)}") from exc

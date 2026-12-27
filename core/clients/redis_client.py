@@ -8,11 +8,11 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol, TypedDict
 from typing import cast as type_cast
-from urllib.parse import urlparse
 
 from redis.asyncio.client import PubSub, Redis
 from redis.exceptions import RedisError
 
+from core.clients.redis_from_url import redis_client_from_url
 from core.logging import get_logger
 from core.types import JsonValue, require_json_value
 
@@ -302,14 +302,10 @@ class RedisClient:
         """Подключается к Redis"""
         self._rebind_if_event_loop_changed()
         try:
-            parsed = urlparse(self.redis_url)
-            db = int(parsed.path.lstrip("/")) if parsed.path else 0
-
             self._client = _RedisSdkConnection(
-                Redis(
-                    host=parsed.hostname or "localhost",
-                    port=parsed.port or 6379,
-                    db=db,
+                redis_client_from_url(
+                    Redis,
+                    self.redis_url,
                     decode_responses=True,
                     socket_connect_timeout=5,
                     socket_timeout=5,

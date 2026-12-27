@@ -292,7 +292,11 @@ class MemoryBankService:
             if previous is not None and any(
                 catalog.get(number) != card for number, card in previous.catalog.items()
             ):
-                raise ValueError(f"Previously collected publications changed on {day}")
+                # Preserve the last verified snapshot. One revised day cannot block later days.
+                logger.warning("networkle.memory_bank.source_day_changed", source=source, day=day.isoformat())
+                counts[day.isoformat()] = "changed"
+                day += timedelta(days=1)
+                continue
             _ = await MemorySourceDay.set(
                 MemorySourceDay(snapshot_id=key, source=source, day=day, catalog=catalog)
             )

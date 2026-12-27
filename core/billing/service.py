@@ -579,7 +579,14 @@ class BillingService:
                 raise ValueError("Missing applicable Managed tariff")
             if held is None:
                 raise ValueError("Missing Managed admission snapshot")
-            if maximum + held > Decimal(str(company.balance)):
+            if (
+                request.inference_units is not None
+                and request.unit_provider == PROVIDER_INFERENCE
+                and operation.tariff is not None
+                and self._system_embedding(operation)
+            ):
+                operation.tariff["balance_exempt"] = True
+            elif maximum + held > Decimal(str(company.balance)):
                 raise BillingBalanceBlockedError("insufficient_balance")
             spent = Decimal(str(company.current_month_spent))
             if company.monthly_budget > 0 and spent + held + maximum > Decimal(str(company.monthly_budget)):
@@ -713,13 +720,27 @@ class BillingService:
                 return
             await self._confirm_router_charge(company, operation, charge, decision)
 
+    def _system_embedding(self, operation: RouterOperation) -> bool:
+        return (
+            operation.company_id == SYSTEM_COMPANY_ID
+            and operation.company_id in self._balance_enforcement_exempt_company_ids
+            and operation.endpoint == "embeddings"
+            and operation.principal_id == f"inference:{operation.user_id}"
+            and operation.cost_origin == COST_ORIGIN_PLATFORM
+        )
+
     async def _confirm_router_charge(
         self, company: Company, operation: RouterOperation, charge: Decimal, decision: RouterReconciliation | None,
     ) -> None:
         within_budget = company.monthly_budget <= 0 or (
             Decimal(str(company.current_month_spent)) + charge <= Decimal(str(company.monthly_budget))
         )
-        if within_budget and await self.available_balance(company) >= 0:
+        exempt = (
+            operation.tariff is not None
+            and operation.tariff.get("balance_exempt") is True
+            and self._system_embedding(operation)
+        )
+        if within_budget and (exempt or await self.available_balance(company) >= 0):
             await self._settle_router_charge(company, operation, charge, COST_ORIGIN_PLATFORM, decision)
 
     async def _inference_price(self, company: Company, request: RouterAdmission) -> tuple[str, Decimal]:

@@ -54,6 +54,8 @@ async def _run(scope: ASGIScope) -> list[ASGIScope]:
 
     async def app(inner_scope: ASGIScope, _receive: ASGIReceive, _send: ASGISend) -> None:
         calls.append(inner_scope)
+        await _send({"type": "http.response.start", "status": 200})
+        await _send({"type": "http.response.body", "body": b"ok"})
 
     async def receive() -> ASGIReceiveMessage:
         return {"type": "http.request", "body": b"", "more_body": False}
@@ -80,6 +82,8 @@ async def test_visit_logged_with_dimensions(caplog: pytest.LogCaptureFixture) ->
     fields_list = _visit_fields(caplog)
     assert len(fields_list) == 1
     fields = fields_list[0]
+    assert fields["server_ttfb_ms"] >= 0
+    assert fields["status"] == 200
     assert fields["surface"] == "page"
     assert fields["path"] == "/products/documents"
     assert fields["ua_family"] == "chrome"

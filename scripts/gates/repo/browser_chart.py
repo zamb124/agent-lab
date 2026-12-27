@@ -112,6 +112,12 @@ def check(chart: Path, mode: str, *servers: str, invalid: bool = False, smoke: b
         if item.get("image") == container["image"] or item.get("name") == name
     ]
     require(owners == [name], "Образ Chromium должен запускаться только в chromium-cdp")
+    frontend = specs["Deployment", "frontend"]
+    require(section(frontend, "strategy", "rollingUpdate") == {"maxSurge": 1, "maxUnavailable": 0},
+            "Frontend должен дождаться готовности новой реплики")
+    sandbox = specs["Deployment", "sandbox"]
+    require("prometheus.io/scrape" not in section(sandbox, "template", "metadata", "annotations"),
+            "Sandbox не публикует метрики Granian")
     deployment = specs["Deployment", "browser"]
     require(section(deployment, "strategy", "rollingUpdate").get("maxSurge") == 0,
             "При обновлении Browser нет резерва для дополнительной реплики")
@@ -133,7 +139,17 @@ def check(chart: Path, mode: str, *servers: str, invalid: bool = False, smoke: b
     }], "CDP разрешён посторонним")
     rules = entries(policy, "egress")
     if mode == "direct":
-        dns, web = rules
+        dns, web, public_ingress = rules
+        require(public_ingress == {
+            "to": [{
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "ingress"}},
+                "podSelector": {"matchLabels": {
+                    "app.kubernetes.io/name": "traefik",
+                    "app.kubernetes.io/instance": "traefik-ingress",
+                }},
+            }],
+            "ports": [{"protocol": "TCP", "port": 8443}],
+        }, "Для локального HTTPS разрешён только публичный вход Traefik после DNAT")
         require(dns == {
             "to": [{
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},

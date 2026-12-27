@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from apps.networkle.di import NetworkleDi
-from apps.networkle.models.memory_document import MemoryDocument
+from apps.networkle.models.memory_document import DocumentIdentityConflict, MemoryDocument
 from apps.networkle.models.memory_feed import MemoryFeed
 from apps.networkle.models.memory_release import MemoryRelease
 from apps.networkle.services.memory_index import MemoryIndexPlan
@@ -74,7 +74,7 @@ async def test_indexed_publication_history(networkle_di: NetworkleDi) -> None:
     assert current is not None and not (await recall_release(current, request)).items
     conflict = plan.document(record.model_copy(update={"adoption": "Другая публикация"}))
     feed.page = 10
-    with pytest.raises(PlatformConflictError):
+    with pytest.raises(DocumentIdentityConflict):
         _ = await plan.commit([conflict], feed)
     stored = await MemoryFeed.get(feed.feed_id)
     assert stored is not None and stored.page == 2

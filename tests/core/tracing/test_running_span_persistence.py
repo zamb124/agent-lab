@@ -121,6 +121,9 @@ async def test_upsert_span_updates_existing_row_in_place(
         }
     )
     await Span.upsert_span(finished)
+    await Span.upsert_span(running)
+    await Span.insert_span_once(running)
+    await Span.upsert_span(finished.model_copy(update={"status": "ERROR"}))
 
     rows = await Span.list_for_trace_by_start_time_asc(trace_id)
     assert len(rows) == 1

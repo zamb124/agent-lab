@@ -276,7 +276,7 @@ class VectorDocument(PlatformModel):
         rows = await execute_raw(
             """
             WITH targets AS (
-                SELECT vector_document_id, namespace_id, company_id, content, xmin::text AS revision,
+                SELECT vector_document_id, namespace_id, company_id,
                        alternate_embedding_space IS NOT DISTINCT FROM COALESCE($3::jsonb ->> company_id, $1) AS prepared
                 FROM vector_documents
                 WHERE (embedding IS NULL OR embedding_space IS DISTINCT FROM COALESCE($3::jsonb ->> company_id, $1))
@@ -288,9 +288,14 @@ class VectorDocument(PlatformModel):
             ), ranked AS (
                 SELECT *, row_number() OVER (PARTITION BY company_id ORDER BY vector_document_id) AS company_rank
                 FROM pending WHERE NOT prepared OR (ready AND position = 1)
+            ), batch AS MATERIALIZED (
+                SELECT vector_document_id, company_rank, company_id, ready
+                FROM ranked ORDER BY company_rank, company_id, vector_document_id LIMIT $2
             )
-            SELECT vector_document_id, namespace_id, company_id, content, revision, ready
-            FROM ranked ORDER BY company_rank, company_id, vector_document_id LIMIT $2
+            SELECT v.vector_document_id, v.namespace_id, v.company_id, v.content,
+                   v.xmin::text AS revision, b.ready
+            FROM batch b JOIN vector_documents v USING (vector_document_id)
+            ORDER BY b.company_rank, b.company_id, b.vector_document_id
             """,
             [target_space, limit, json.dumps(company_spaces)], using="rag",
         )

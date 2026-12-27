@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import final
 
 import aioimaplib
 import pytest
@@ -15,13 +16,17 @@ from core.mail.transport.idle_session import MailIdleSession
 _OK_RESPONSE = aioimaplib.Response("OK", [])  # pyright: ignore[reportCallIssue]
 
 
+@final
 class _FakeIdleClient:
     """Минимальный фейк aioimaplib: idle_start отдаёт pending-задачу IDLE."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
         self._idle_future: asyncio.Future[aioimaplib.Response] | None = None
-        self.hold_idle: bool = False
+        self.protocol = self
+        self.transport = self
+        self.conn_lost_cb = None
+        self.closed = False
         self.push: list[bytes] | None = None
         self.push_exc: Exception | None = None
         self.done_exc: Exception | None = None
@@ -31,8 +36,6 @@ class _FakeIdleClient:
         self.calls.append("idle_start")
         loop = asyncio.get_running_loop()
         self._idle_future = loop.create_future()
-        if not self.hold_idle:
-            self._idle_future.set_result(_OK_RESPONSE)
         return self._idle_future
 
     async def wait_server_push(self) -> list[bytes]:
@@ -51,6 +54,12 @@ class _FakeIdleClient:
         if self._idle_future is not None and not self._idle_future.done():
             self._idle_future.set_result(_OK_RESPONSE)
 
+    def close(self) -> None:
+        self.closed = True
+
+    def is_closing(self) -> bool:
+        return self.closed
+
     async def logout(self) -> aioimaplib.Response:
         self.calls.append("logout")
         return _OK_RESPONSE
@@ -68,7 +77,6 @@ async def test_aclose_finishes_pending_idle_before_logout() -> None:
     """Pending IDLE-команда завершается через idle_done + await до logout."""
     client = _FakeIdleClient()
     session = _session(client)
-    client.hold_idle = True
     _ = await session.wait_wake(timeout_seconds=0.05)
     await session.aclose()
     assert client.calls[-2:] == ["idle_done", "logout"]
@@ -103,19 +111,29 @@ async def test_wait_wake_wait_error_finishes_idle() -> None:
     session = _session(client)
     with pytest.raises(MailTransportError, match="IMAP IDLE wait failed"):
         _ = await session.wait_wake(timeout_seconds=1)
-    assert client.calls == ["idle_start", "wait_server_push", "idle_done"]
+    await session.aclose()
+    assert client.closed and client.calls == ["idle_start", "wait_server_push"]
 
 
 @pytest.mark.asyncio
-async def test_wait_wake_wait_error_survives_idle_done_failure() -> None:
-    """Сбой idle_done после ошибки wait не подменяет исходную ошибку ожидания."""
+async def test_push_is_not_lost_when_done_fails() -> None:
     client = _FakeIdleClient()
-    client.push_exc = ConnectionError("conn reset")
-    client.done_exc = RuntimeError("done failed")
+    client.push = [b"* 5 EXISTS"]
+    client.done_exc = ConnectionError("conn reset")
     session = _session(client)
-    with pytest.raises(MailTransportError, match="IMAP IDLE wait failed"):
-        _ = await session.wait_wake(timeout_seconds=1)
-    assert client.calls == ["idle_start", "wait_server_push", "idle_done"]
+    assert (await session.wait_wake(timeout_seconds=1)).kind == MailIdleWakeKind.EXISTS
+    await session.aclose()
+    assert client.closed and "logout" not in client.calls
+
+
+@pytest.mark.asyncio
+async def test_bye_aborts_without_done_or_logout() -> None:
+    client = _FakeIdleClient()
+    client.push = [b"* BYE"]
+    session = _session(client)
+    assert (await session.wait_wake(timeout_seconds=1)).kind == MailIdleWakeKind.BYE
+    await session.aclose()
+    assert client.closed and client.calls == ["idle_start", "wait_server_push"]
 
 
 @pytest.mark.asyncio

@@ -9,7 +9,8 @@ from core.mail.exceptions import MailTransportError
 from core.mail.models import MailboxSecret, MailProvider
 from core.mail.providers.generic_imap_smtp import GenericImapSmtpMailServerPort
 from core.mail.providers.health import mail_health
-from core.mail.transport.imap_smtp import ImapSmtpTransport, _imap_exchange
+from core.mail.transport.imap_connection import imap_exchange
+from core.mail.transport.imap_smtp import ImapSmtpTransport
 from tests.core.mail.greenmail import (
     GREENMAIL_IMAP_HOST,
     GREENMAIL_IMAP_PORT,
@@ -79,7 +80,7 @@ async def test_imap_disconnect_wakes_pending_command(connections: Connections) -
     client = await transport._connect_imap()
     async with asyncio.timeout(2):
         with pytest.raises(ConnectionError, match="IMAP connection closed"):
-            async with _imap_exchange(client):
+            async with imap_exchange(client):
                 imap.break_network()
                 _ = await client.login("probe", "unused")
     assert imap.connections == 1

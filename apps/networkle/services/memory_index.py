@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import httpx2
 from pydantic import Field
 
-from apps.networkle.models.memory_document import MemoryDocument
+from apps.networkle.models.memory_document import DocumentIdentityConflict, MemoryDocument
 from apps.networkle.models.memory_feed import MemoryFeed
 from apps.networkle.models.memory_release import MemoryRelease
 from core.clients.pravo import PravoClient, PravoClientError
@@ -180,7 +180,7 @@ class MemoryIndexPlan(StrictBaseModel):
             try:
                 async with asyncio.timeout(50):
                     changed += await self.scan_register(client, base)
-            except (TimeoutError, httpx2.HTTPError, PravoClientError, ValueError) as exc:
+            except (TimeoutError, httpx2.HTTPError, PravoClientError, ValueError, DocumentIdentityConflict) as exc:
                 logger.warning("networkle.memory_bank.register_pending", base=base, reason=str(exc)[:180])
             cursor.page = cursor.page % len(self.registers) + 1
             cursor.checked_at = utcnow()

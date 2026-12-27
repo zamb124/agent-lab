@@ -546,3 +546,20 @@ async def test_model_attempt_freezes_price_and_only_one_child_can_win(
     winner, = [item for item in attempts if isinstance(item, RouterOperation)]
     assert winner.model_attempt == 1 and winner.held_rub == original_hold and winner.tariff == original_tariff
     assert await RouterOperation.held_for_company(request.company_id) == original_hold
+
+
+async def test_local_embeddings_cannot_overdraw_an_exempt_customer(system_user_id: str) -> None:
+    account = await admission(system_user_id, balance=0)
+    billing = BillingService(
+        tariff_prices={TariffPlan.BASIC: {"billing": {"rub": 1}}},
+        resource_base_prices={"embedding": {"*": 1}},
+        balance_enforcement_exempt_company_ids=[account.company_id],
+    )
+    request = RouterAdmission(
+        operation_id=uuid4(), request_digest="e" * 64, company_id=account.company_id,
+        user_id=system_user_id, project_id="inference", principal_id=f"inference:{system_user_id}",
+        connection_revision="g1", cost_origin="platform", inference_units=4, endpoint="embeddings",
+        model_id="local",
+    )
+    with pytest.raises(BillingBalanceBlockedError, match="insufficient_balance"):
+        _ = await admit(billing, request, max_age=AGE)

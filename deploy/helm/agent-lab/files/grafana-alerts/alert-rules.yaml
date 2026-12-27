@@ -1290,8 +1290,7 @@ groups:
       model:
         # Периодический warmup (раз в час + на старте) закрывает каждый
         # цикл терминальным событием warmup_ok|warmup_failed|warmup_cycle_failed. Три часа
-        # без события — таск мёртв: кэш протухает, ленивые хиты ждут
-        # рендер, краулер видит shell. Фейлы цикла ловит seo-snapshot-failures.
+        # без события означают остановку прогрева. Сбои цикла ловит seo-snapshot-failures.
         expr: sum(count_over_time({namespace="platform", service="frontend"} | json | message=~"seo[.]snapshot[.]warmup_(ok|failed|cycle_failed)" [3h]))
         refId: A
     - refId: B
@@ -1319,7 +1318,7 @@ groups:
     for: 30m
     annotations:
       summary: SEO snapshot warmup not running on frontend
-      description: No seo.snapshot.warmup_ok|warmup_failed events in 3h — warmup task dead or frontend not emitting; snapshot cache goes stale, lazy hits wait full render, crawlers may see SPA shell
+      description: No seo.snapshot.warmup_ok|warmup_failed events in 3h — warmup task dead or frontend not emitting; snapshot cache goes stale and crawlers may see SPA shell
     labels:
       severity: warning
       service: frontend
@@ -1429,12 +1428,9 @@ groups:
         to: 0
       datasourceUid: loki
       model:
-        # browser: render-латентность — сам продукт (nav до 30s), покрыт
-        # отдельными алертами (CDP, fetch failures). /{full_path:path} —
-        # SPA catch-all frontend: лидер-снапшот ждёт рендер до 45s by design
-        # (stale-while-revalidate обслуживает остальных мгновенно).
-        expr: quantile_over_time(0.99, {namespace="platform", service!="browser"} | json | message="http_request" | http_route!~"/[{]full_path:path[}]$|/health$"
-          | unwrap http_duration_ms [5m]) by (service)
+        # Browser navigation has dedicated alerts. Include HTML routes in the frontend SLO.
+        expr: quantile_over_time(0.99, {namespace="platform", service!="browser"} | json | message="http_request" | http_route!~"/health$"
+          | unwrap http_duration_ms | __error__="" [5m]) by (service)
         refId: A
     - refId: D
       queryType: instant
@@ -1443,7 +1439,7 @@ groups:
         to: 0
       datasourceUid: loki
       model:
-        expr: sum by (service) (rate({namespace="platform", service!="browser"} | json | message="http_request" | http_route!~"/[{]full_path:path[}]$|/health$" [5m]))
+        expr: sum by (service) (rate({namespace="platform", service!="browser"} | json | message="http_request" | http_route!~"/health$" [5m]))
         refId: D
     - refId: B
       relativeTimeRange:

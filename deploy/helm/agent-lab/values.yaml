@@ -174,6 +174,7 @@ applications:
         cpu: "2"
         memory: 2Gi
   frontend:
+    surgeOnUpdate: true
     nodeName: master
     enabled: true
     port: 8002
@@ -205,7 +206,7 @@ applications:
       - apps/frontend/ui-dist
     resources:
       requests:
-        cpu: 200m
+        cpu: 150m
         memory: 512Mi
       limits:
         cpu: "2"
@@ -733,7 +734,7 @@ workers:
       ]
     resources:
       requests:
-        cpu: 500m
+        cpu: 250m
         memory: 1Gi
       limits:
         cpu: "3"
@@ -804,7 +805,7 @@ workers:
       ]
     resources:
       requests:
-        cpu: 200m
+        cpu: 100m
         memory: 512Mi
       limits:
         cpu: "2"
@@ -823,7 +824,7 @@ workers:
       ]
     resources:
       requests:
-        cpu: 200m
+        cpu: 100m
         memory: 512Mi
       limits:
         cpu: "2"
@@ -1088,8 +1089,6 @@ ingress:
   # Аддон ingress в MicroK8s = traefik, IngressClass "public".
   className: public
   platformDomains:
-    - apexHost: linnex.io
-      wildcardHost: "*.linnex.io"
     - apexHost: linnex.io
       wildcardHost: "*.linnex.io"
   dedicatedSubdomains:
