@@ -59,7 +59,10 @@ async def test_create_with_assignment_publishes_assigned_event(
             kind=WorkItemKind.AGENT_JOB,
             assignment=UsersAssignment(user_ids=[flow_employee_user_id(flow_id)]),
         )
-        events = await platform_events_listener(WORK_ITEM_ASSIGNED, None, 3.0)
+        events = await platform_events_listener(
+            WORK_ITEM_ASSIGNED, None, 3.0,
+            match=lambda payload: payload["work_item"]["work_item_id"] == item.work_item_id,
+        )
         matched = _assigned_events_for_item(events, item.work_item_id)
         assert matched, "ожидалось событие worktracker/work_item/assigned на шине"
         event_payload = matched[0]["payload"]
@@ -99,7 +102,10 @@ async def test_reassign_publishes_assigned_event(
             assignment=UsersAssignment(user_ids=[flow_employee_user_id(flow_id)]),
         )
         assert isinstance(reassigned.assignment, UsersAssignment)
-        events = await platform_events_listener(WORK_ITEM_ASSIGNED, None, 3.0)
+        events = await platform_events_listener(
+            WORK_ITEM_ASSIGNED, None, 3.0,
+            match=lambda payload: payload["work_item"]["work_item_id"] == item.work_item_id,
+        )
         matched = _assigned_events_for_item(events, item.work_item_id)
         assert matched, "ожидалось событие worktracker/work_item/assigned после reassign"
     finally:

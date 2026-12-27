@@ -1,12 +1,15 @@
 """Real Tranco list download and crawl domain seed import."""
 
+import io
+import zipfile
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import pytest
 
 from apps.search.config import get_search_settings
 from apps.search.models import CrawlDomain, CrawlProfileCreateRequest
-from apps.search.services.crawl.seed_loader import import_tranco_domains
+from apps.search.services.crawl.seed_loader import _tranco_rows, import_tranco_domains
 from core.search.index_models import SearchIndexCreateRequest
 from tests.search.conftest import make_search_index_slug
 
@@ -71,3 +74,28 @@ async def test_tranco_import_real_http_inserts_ru_domains(
     assert ru_domains
     assert all(item.category not in crawl_config.skip_categories for item in page.items)
     assert all(item.next_crawl_after >= datetime.now(UTC) for item in page.items)
+
+@pytest.mark.asyncio
+async def test_tranco_reader_stops_on_requested_row() -> None:
+    async def data() -> AsyncIterator[bytes]:
+        yield b"1,example.ru\r\n2,example"
+        raise AssertionError("Downloaded beyond the requested prefix")
+
+    assert await anext(_tranco_rows(data())) == ["1", "example.ru"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("compressed", [False, True])
+async def test_tranco_reader_split_records(compressed: bool) -> None:
+    raw = '1,"example.ru"\r\n2,пример.рф'.encode()
+    if compressed:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("tranco.csv", raw)
+        raw = buffer.getvalue()
+
+    async def data() -> AsyncIterator[bytes]:
+        for index in range(len(raw)):
+            yield raw[index:index + 1]
+
+    assert [row async for row in _tranco_rows(data())] == [["1", "example.ru"], ["2", "пример.рф"]]

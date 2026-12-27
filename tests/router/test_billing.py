@@ -21,8 +21,29 @@ from core.models.billing_resource_price import BillingResourcePrice
 from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company, User
 from core.models.router_operation import RouterOperation
-from tests.fixtures.router_billing import admission
+from core.utils.time import utcnow
+from tests.fixtures.router_billing import AGE, admission, fresh_test_quote
 from tests.router.client import Router, running_router, sdk
+
+
+async def test_long_run_renews_expired_test_quote_once(tmp_path: Path, setup_database_before_tests: None) -> None:
+    rate_id = str(uuid4())
+    expired = utcnow() - AGE
+    lock = tmp_path / "quote.lock"
+    # XTS keeps the expired record out of other workers' USD/RUB lookups.
+    _ = await ExchangeRate.set(ExchangeRate(
+        rate_id=rate_id, base_currency="XTS", quote_currency="RUB", rate=80,
+        effective_on=expired.date(), fetched_at=expired,
+    ))
+    try:
+        before = utcnow()
+        first, second = await asyncio.gather(fresh_test_quote(rate_id, lock), fresh_test_quote(rate_id, lock))
+        stored = await ExchangeRate.get(rate_id)
+        assert stored is not None and stored.rate == 80
+        assert before <= first.fetched_at == second.fetched_at == stored.fetched_at
+        assert stored.effective_on == stored.fetched_at.date()
+    finally:
+        _ = await ExchangeRate.delete_by_id(rate_id)
 
 
 @pytest.mark.parametrize("key", ["openrouter", "managed-openrouter", "wrong-ack"])
@@ -68,7 +89,8 @@ async def test_one_request_one_settlement(
     assert operation.usage_id == duplicate.usage_id
     usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
     assert usage and usage.cost == (0.0001 if managed else 0)
-    assert receipt.usage and receipt.usage.prompt_tokens_details and receipt.usage.prompt_tokens_details.cached_tokens == 80
+    assert isinstance(receipt.usage, RouterUsage)
+    assert receipt.usage.prompt_tokens_details and receipt.usage.prompt_tokens_details.cached_tokens == 80
     company = await Company.get(request.company_id)
     assert company and company.balance == (9.9999 if managed else 0)
 

@@ -1533,14 +1533,19 @@ async def test_guest_agent_plan(call: ToolSession) -> None:
     assert read["agent_plan_id"] == written["agent_plan_id"]
 
 
-async def test_guest_mail_connection_required(call: ToolSession) -> None:
-    company = require_active_company().company_id
-    assert await CompanyMailConnection.for_company(company) is None
-    result = await call.vm.invoke(
-        call.language, call.user_id, "mail_create_mailbox",
-        {"local_part": "sandbox", "provision": False, "sync_enabled": False},
-        execution_id=call.key,
-    )
+async def test_guest_mail_connection_required(call: ToolSession, auth_token_company2: str) -> None:
+    from tests.fixtures.auth import Principal
+
+    # Live mail tests configure the primary company and can run concurrently.
+    owner = Principal(auth_token_company2)
+    company = owner.company_id
+    async with owner.context():
+        assert await CompanyMailConnection.for_company(company) is None
+        result = await call.vm.invoke(
+            call.language, owner.user_id, "mail_create_mailbox",
+            {"local_part": "sandbox", "provision": False, "sync_enabled": False},
+            execution_id=call.key,
+        )
     assert result.status == "failed" and result.error is not None
     assert f"CompanyMailConnection not found for company_id={company}" in result.error.message
     call.vm.confirm_rejection(call.language, "mail_create_mailbox", "missing_connection")
@@ -1572,7 +1577,12 @@ async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
     )
     assert result.status == "failed" and result.error is not None, result.result
     assert "arguments failed validation" not in result.error.message, result.error
-    assert binding_id in result.error.message, result.error
+    if tool == "mail_send":
+        assert result.error.stage == "security"
+        assert "Sender mailbox is unavailable" in result.error.message
+        assert binding_id not in result.error.message
+    else:
+        assert binding_id in result.error.message, result.error
     call.vm.confirm_rejection(call.language, tool, "missing_binding")
 
 

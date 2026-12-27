@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import pytest_asyncio
 import redis.asyncio as redis_async
@@ -24,7 +24,12 @@ import redis.asyncio as redis_async
 from core.config import get_settings
 from core.events import PLATFORM_EVENTS_STREAM
 
-PlatformEventsReceive = Callable[[str, str | None, float], Awaitable[list[dict[str, Any]]]]
+
+class PlatformEventsReceive(Protocol):
+    async def __call__(
+        self, filter_type: str, target_user_id: str | None, timeout: float,
+        *, match: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> list[dict[str, Any]]: ...
 
 
 # Redis XREAD `$` = только сообщения ПОСЛЕ этого вызова. Если стрим пуст и
@@ -49,7 +54,7 @@ def _delivery_matches_user(event: dict[str, Any], target_user_id: str) -> bool:
 
 @asynccontextmanager
 async def platform_events_listener() -> AsyncIterator[PlatformEventsReceive]:
-    """Открыть листенер шины; события до открытия не читаются."""
+    """С match ждём подходящий payload, без него наблюдаем всё окно, включая проверки отсутствия."""
     settings = get_settings()
     if not settings.database.redis_url:
         raise RuntimeError("database.redis_url не задан для platform_events_listener.")
@@ -63,6 +68,7 @@ async def platform_events_listener() -> AsyncIterator[PlatformEventsReceive]:
         filter_type: str,
         target_user_id: str | None,
         timeout: float,
+        *, match: Callable[[dict[str, Any]], bool] | None = None,
     ) -> list[dict[str, Any]]:
         deadline = asyncio.get_event_loop().time() + timeout
         collected: list[dict[str, Any]] = []
@@ -96,7 +102,13 @@ async def platform_events_listener() -> AsyncIterator[PlatformEventsReceive]:
                         event, target_user_id
                     ):
                         continue
+                    if match is not None:
+                        payload = event.get("payload")
+                        if not isinstance(payload, dict) or not match(payload):
+                            continue
                     collected.append(event)
+            if match is not None and collected:
+                break
         return collected
 
     try:
@@ -112,21 +124,11 @@ async def wait_platform_event_payload(
     timeout: float,
     match: Callable[[dict[str, Any]], bool],
 ) -> dict[str, Any]:
-    """Ждёт событие ``event_type``, payload которого удовлетворяет ``match``.
-
-    ``receive`` читает стрим порциями до таймаута; короткие чтения подряд не
-    теряют события (курсор двигается внутри листенера), поэтому выходим сразу
-    по совпадению, а не ждём весь ``timeout``.
-    """
-    deadline = asyncio.get_event_loop().time() + timeout
-    while True:
-        events = await receive(event_type, None, 2.0)
-        for event in events:
-            payload = event.get("payload")
-            if isinstance(payload, dict) and match(payload):
-                return payload
-        if asyncio.get_event_loop().time() >= deadline:
-            raise AssertionError(f"{event_type} не пришёл за {timeout}с")
+    """Вернуть первое событие с подходящим payload, не дожидаясь конца окна."""
+    events = await receive(event_type, None, timeout, match=match)
+    if events:
+        return events[0]["payload"]
+    raise AssertionError(f"{event_type} не пришёл за {timeout}с")
 
 
 @pytest_asyncio.fixture(name="platform_events_listener")

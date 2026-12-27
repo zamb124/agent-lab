@@ -4,7 +4,7 @@ from base64 import b64decode
 
 import pytest
 
-from core.errors.boundary import PlatformAccessDeniedError
+from core.clients.service_client import ServiceClientError
 from core.files.file_ref import FileRef, stored_file_ref
 from core.files.models import FileRecord
 from core.mail.authz.tuples import mailbox_binding_owner_tuple
@@ -57,8 +57,13 @@ async def test_comment_shares_one_attachment_without_the_mailbox(
     read = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user2_id, file_ids=[selected.file_id], context_id=unique_id,
     ))
-    with pytest.raises(PlatformAccessDeniedError):
-        await read("get_bytes", {"file_id": selected.file_id})
+    async def assert_unreadable(file_id: str) -> None:
+        with pytest.raises(ServiceClientError) as denied:
+            _ = await read("get_bytes", {"file_id": file_id})
+        assert denied.value.status_code == 403
+        assert "authz_denied" in (denied.value.response_text or "")
+
+    await assert_unreadable(selected.file_id)
     target = f"/documents/api/v1/documents/{selected.file_id}/access"
     await patch_access_members(
         office_client, auth_headers_system, resource_path=target,
@@ -78,8 +83,7 @@ async def test_comment_shares_one_attachment_without_the_mailbox(
         with pytest.raises(MailPermissionError):
             await mail.get_message(company_id="system", mailbox_binding_id=binding_id, uid=message.uid, mark_seen=True)
     for original in ids.values():
-        with pytest.raises(PlatformAccessDeniedError):
-            await read("get_bytes", {"file_id": original})
+        await assert_unreadable(original)
     report = FileRef.model_validate(await read("create", {
         "parts": ["# Report", {"file_id": attachment.file_id, "checksum": selected.checksum}],
         "original_name": f"report-{unique_id}.md",
@@ -92,5 +96,4 @@ async def test_comment_shares_one_attachment_without_the_mailbox(
     text = b64decode(encoded).decode()
     assert "Delivery by Friday" in text and "Secret budget" not in text
     await patch_access_members(office_client, auth_headers_system, resource_path=target, members=[])
-    with pytest.raises(PlatformAccessDeniedError):
-        await read("get_bytes", {"file_id": selected.file_id})
+    await assert_unreadable(selected.file_id)

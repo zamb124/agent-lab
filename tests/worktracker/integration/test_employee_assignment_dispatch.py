@@ -78,7 +78,10 @@ async def test_human_assignment_notifies(
         created_by=SystemActor(),
         assignment=UsersAssignment(user_ids=[human_id]),
     )
-    events = await platform_events_listener(_NOTIFY_ASSIGNED, human_id, 3.0)
+    events = await platform_events_listener(
+        _NOTIFY_ASSIGNED, human_id, 3.0,
+        match=lambda payload: payload["data"].get("work_item_id") == item.work_item_id,
+    )
     assert any(e["payload"]["data"].get("work_item_id") == item.work_item_id for e in events)
 
 

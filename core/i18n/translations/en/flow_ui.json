@@ -302,6 +302,7 @@
   "turn_toast_working": "Agent is working…",
   "turn_toast_response": "Response",
   "turn_toast_error": "Error",
+  "turn_toast_error_access": "Check your access to this resource and try again.",
   "turn_toast_error_generic": "The request could not be completed",
   "turn_toast_dismiss": "Dismiss",
   "turn_toast_stop": "Stop",

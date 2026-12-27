@@ -15,7 +15,6 @@ from tests.fixtures.auth import set_test_company_member_roles
 from tests.fixtures.test_database_env import (
     TEST_DATABASE_ENV,
     TEST_LIVEKIT_API_SECRET,
-    pop_livekit_proxies,
 )
 
 for _k, _v in TEST_DATABASE_ENV.items():
@@ -61,16 +60,6 @@ from core.models.identity_models import Company, User  # noqa: E402
 from core.utils.tokens import get_token_service  # noqa: E402
 
 _SYNC_REPO_ROOT = Path(__file__).resolve().parents[2]
-
-
-@pytest.fixture
-def local_livekit() -> Iterator[None]:
-    """Scope the client transport to this meeting, including automatic reconnects."""
-    inherited = pop_livekit_proxies(os.environ)
-    try:
-        yield
-    finally:
-        os.environ.update(inherited)
 
 
 def _livekit_cli_test_container_running() -> bool:

@@ -302,6 +302,7 @@
   "turn_toast_working": "Агент работает…",
   "turn_toast_response": "Ответ",
   "turn_toast_error": "Ошибка",
+  "turn_toast_error_access": "Проверьте доступ к ресурсу и повторите запрос.",
   "turn_toast_error_generic": "Не удалось выполнить запрос",
   "turn_toast_dismiss": "Закрыть",
   "turn_toast_stop": "Остановить",

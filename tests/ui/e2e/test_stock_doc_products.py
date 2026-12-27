@@ -134,7 +134,7 @@ async def test_products_catalog(
         ),
     )
 
-    await expect(row).to_contain_text("fifo")
+    await expect(row.get_by_role("cell", name="FIFO", exact=True)).to_be_visible()
     await scenario.step(
         "Проверьте метод оценки товара",
         page,

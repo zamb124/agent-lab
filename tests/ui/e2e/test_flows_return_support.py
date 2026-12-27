@@ -346,7 +346,7 @@ async def test_return_support(
                     const row = [...picker.querySelectorAll('platform-work-item-row')].find(
                         row => row.shadowRoot.querySelector('.title')?.textContent === arguments[0]);
                     if (!row) return false;
-                    row.shadowRoot.querySelector('[role=button]').click();
+                    row.shadowRoot.querySelector('button.row-action').click();
                     return true;
                 """, [title])
                 while not await app.driver.execute(FIND + """

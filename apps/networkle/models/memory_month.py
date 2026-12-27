@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import ClassVar, Self
 
@@ -11,10 +12,12 @@ from oxyde import atomic, execute_raw
 
 from apps.networkle.models.networkle_entity import NetworkleEntity
 from core.clients.networkle_memory import MemoryAllowance
+from core.config import is_testing
 from core.errors.boundary import PlatformConflictError
 from core.models.base import StrictBaseModel
 from core.models.identity_models import Namespace
 from core.models.platform_model import PlatformModel
+from core.test_scope import resolve_test_scope
 from core.utils.time import utcnow
 
 
@@ -56,6 +59,10 @@ class MemoryMonth(PlatformModel):
     def key(company_id: str, at: datetime) -> str:
         if not company_id.strip() or at.tzinfo is None:
             raise ValueError("Company and timezone required")
+        # A test may exercise the real monthly limit across HTTP and worker
+        # processes. Keep other tests of the same company out of that ledger.
+        if is_testing() and (scope := resolve_test_scope()):
+            company_id = "test:" + sha256(f"{scope}\0{company_id}".encode()).hexdigest()
         return f"{at.astimezone(UTC):%Y-%m}:{company_id}"
 
     @classmethod

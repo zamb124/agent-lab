@@ -34,7 +34,10 @@ async def test_page_creation_publishes_event(
     assert response.status_code == 201, response.text
     page_id = response.json()["page"]["wiki_page_id"]
 
-    events = await platform_events_listener(WIKI_PAGE_CREATED, None, EVENT_TIMEOUT)
+    events = await platform_events_listener(
+        WIKI_PAGE_CREATED, None, EVENT_TIMEOUT,
+        match=lambda payload: payload["page"]["wiki_page_id"] == page_id,
+    )
 
     published = [
         event for event in events if event["payload"]["page"]["wiki_page_id"] == page_id
@@ -52,7 +55,10 @@ async def test_page_event_does_not_carry_content(
     )
     page_id = response.json()["page"]["wiki_page_id"]
 
-    events = await platform_events_listener(WIKI_PAGE_CREATED, None, EVENT_TIMEOUT)
+    events = await platform_events_listener(
+        WIKI_PAGE_CREATED, None, EVENT_TIMEOUT,
+        match=lambda payload: payload["page"]["wiki_page_id"] == page_id,
+    )
 
     payload = next(
         event["payload"] for event in events if event["payload"]["page"]["wiki_page_id"] == page_id
@@ -69,7 +75,10 @@ async def test_content_update_publishes_event(wiki_client, wiki_page, platform_e
     )
     assert response.status_code == 200, response.text
 
-    events = await platform_events_listener(WIKI_PAGE_UPDATED, None, EVENT_TIMEOUT)
+    events = await platform_events_listener(
+        WIKI_PAGE_UPDATED, None, EVENT_TIMEOUT,
+        match=lambda payload: payload["page"]["wiki_page_id"] == page_id,
+    )
 
     assert any(event["payload"]["page"]["wiki_page_id"] == page_id for event in events)
 
@@ -86,7 +95,10 @@ async def test_move_publishes_event_with_previous_location(
     )
     assert response.status_code == 200, response.text
 
-    events = await platform_events_listener(WIKI_PAGE_MOVED, None, EVENT_TIMEOUT)
+    events = await platform_events_listener(
+        WIKI_PAGE_MOVED, None, EVENT_TIMEOUT,
+        match=lambda payload: payload["page"]["wiki_page_id"] == page["wiki_page_id"],
+    )
 
     payload = next(
         event["payload"]
@@ -105,7 +117,10 @@ async def test_delete_publishes_event_with_affected_subtree(
 
     assert (await wiki_client.delete(f"{PAGES_URL}/{parent['wiki_page_id']}")).status_code == 204
 
-    events = await platform_events_listener(WIKI_PAGE_DELETED, None, EVENT_TIMEOUT)
+    events = await platform_events_listener(
+        WIKI_PAGE_DELETED, None, EVENT_TIMEOUT,
+        match=lambda payload: payload["wiki_page_id"] == parent["wiki_page_id"],
+    )
 
     payload = next(
         event["payload"]
@@ -126,7 +141,10 @@ async def test_access_change_publishes_visibility_event(
     )
     assert response.status_code == 200, response.text
 
-    events = await platform_events_listener(WIKI_PAGE_ACCESS_CHANGED, None, EVENT_TIMEOUT)
+    events = await platform_events_listener(
+        WIKI_PAGE_ACCESS_CHANGED, None, EVENT_TIMEOUT,
+        match=lambda payload: payload["wiki_page_id"] == page_id,
+    )
 
     payload = next(
         event["payload"] for event in events if event["payload"]["wiki_page_id"] == page_id
@@ -143,7 +161,10 @@ async def test_comment_publishes_event(wiki_client, wiki_page, platform_events_l
     )
     assert response.status_code == 201, response.text
 
-    events = await platform_events_listener(WIKI_COMMENT_CREATED, None, EVENT_TIMEOUT)
+    events = await platform_events_listener(
+        WIKI_COMMENT_CREATED, None, EVENT_TIMEOUT,
+        match=lambda payload: payload["comment"]["wiki_page_id"] == page_id,
+    )
 
     assert any(event["payload"]["comment"]["wiki_page_id"] == page_id for event in events)
 

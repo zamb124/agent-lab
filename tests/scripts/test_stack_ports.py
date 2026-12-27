@@ -266,7 +266,7 @@ def test_small_stack_keeps_nested_capacity_and_all_queues(monkeypatch: pytest.Mo
         assert small[queue] >= 2
 
 
-@pytest.mark.parametrize("failure", ["timeout", "disconnect"])
+@pytest.mark.parametrize("failure", ["timeout", "disconnect", "burst"])
 async def test_consumer_recovers_after_redis_read_failure(unique_id: str, failure: str) -> None:
     from redis.asyncio.retry import Retry
     from redis.backoff import NoBackoff
@@ -278,7 +278,8 @@ async def test_consumer_recovers_after_redis_read_failure(unique_id: str, failur
     stream = f"test:read-{failure}:{unique_id}"
     broker = RecoveringStreamBroker(
         get_settings().tasks.broker_url, queue_name=stream, xread_block=10_000,
-        socket_timeout=0.5 if failure == "timeout" else 10, retry=Retry(NoBackoff(), 0),
+        socket_timeout={"timeout": 0.5, "burst": 0.1, "disconnect": 10}[failure],
+        retry=Retry(NoBackoff(), 0),
     )
     with taskiq_redis() as client:
         await broker.startup()
@@ -292,7 +293,8 @@ async def test_consumer_recovers_after_redis_read_failure(unique_id: str, failur
                     # Close only this consumer's socket while XREADGROUP is blocked.
                     await broker.connection_pool.disconnect()
                 else:
-                    done, _ = await asyncio.wait({read}, timeout=0.75)
+                    # Four empty reads with a 100 ms timeout outlast the old three retries.
+                    done, _ = await asyncio.wait({read}, timeout=4.5 if failure == "burst" else 0.75)
                     assert not done
                 _ = await asyncio.to_thread(client.xadd, stream, {"data": "after recovery"})
                 delivery = await read

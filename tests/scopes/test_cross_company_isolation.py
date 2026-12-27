@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from tests.fixtures.clients import asgi_client
-from tests.fixtures.memory_banks import seed_memory_donor_bank
+from tests.fixtures.memory_banks import seed_memory_bank
 
 pytestmark = pytest.mark.asyncio
 
@@ -70,7 +70,7 @@ async def test_memory_entity_invisible_cross_company(
     # precondition: donor-типы памяти в компании — lazy materialization в retain клонирует
     # из любого namespace с типами (в production — банк агента из company init).
     # Иначе retain в personal order-dependent падает 500 на отсутствии donor'а.
-    await seed_memory_donor_bank(networkle_di, unique_id)
+    await seed_memory_bank(networkle_di, f"donor-bank-{unique_id}", auth_headers_system)
     # seed: owner system-компании retain в свой personal (допустимая цель записи)
     async with asgi_client(frontend_app, auth_headers_system) as owner_frontend:
         resp = await owner_frontend.get("/frontend/api/namespaces/me/personal")

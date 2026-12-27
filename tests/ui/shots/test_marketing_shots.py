@@ -21,7 +21,7 @@ from tests.ui.shots.conftest import (
     open_shot,
     wait_geo_map_ready,
 )
-from tests.ui.shots.memory_search import show_memory_result
+from tests.ui.shots.memory_search import open_memory_graph, show_memory_result
 from tests.ui.shots.seed_content import SHOP_HOST_ORIGIN, SHOP_PUBLIC_API, api_origin
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(300)]
@@ -429,21 +429,7 @@ async def test_shot_flows_memory_graph(
     shot_desktop_page: Page, shot_flows, save_shot
 ) -> None:
     """Банк памяти ассистента продаж в NetWorkle Graph — 3D, весь кластер."""
-    ns = str(shot_flows["memory_namespace"])
-    root_id = str(shot_flows["memory_root_entity_id"])
-    assert root_id, "memory root entity not seeded"
-    await open_shot(
-        shot_desktop_page,
-        f"{api_origin('networkle')}/networkle/graph?view=3d&root={root_id}&depth=4",
-        settle_ms=4000,
-    )
-    await expect(
-        shot_desktop_page.locator("networkle-graph-workspace")
-    ).to_be_visible(timeout=30_000)
-    # Выбираем банк памяти в сайдбаре — раздел «Память агента».
-    await shot_desktop_page.locator("networkle-sidebar").get_by_text(ns, exact=False).first.click()
-    # 3D force-layout укладывается несколько секунд — ждём стабилизации.
-    await shot_desktop_page.wait_for_timeout(10_000)
+    await open_memory_graph(shot_desktop_page, shot_flows, depth=4)
     await save_shot(shot_desktop_page, "flows-memory-graph")
 
 

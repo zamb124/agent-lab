@@ -98,7 +98,7 @@ class PlaywrightBrowserInteractor:
             req.session_id,
             storage_state=blob.storage_state if blob is not None else None,
             restore_signature_hash=blob.context_signature_hash if blob is not None else None,
-            initial_url=req.initial_url if blob is None else None,
+            initial_url=req.initial_url if blob is None else blob.current_url,
             session_mode=req.session_mode,
             page_ttl_sec=self._settings.default_page_ttl_sec,
             warm_idle_sec=self._settings.warm_idle_sec,

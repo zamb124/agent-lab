@@ -454,10 +454,15 @@ def order_invocations(invocations: list[Invocation]) -> list[Invocation]:
     emitted: set[str] = set()
     for destructive in (False, True):
         pending = [inv for inv in invocations if inv.destructive == destructive]
+        # Keep the checklist operations together in the same code node.
+        pending.sort(key=lambda call: {"tools.agent_plan_write": 0, "tools.agent_plan_get": 1}.get(call.capability, 2))
         while pending:
             deferred = []
             for inv in pending:
                 dependencies = set(_dependencies(inv.args))
+                # The plan is read from the session state, not from an argument.
+                if inv.capability == "tools.agent_plan_get":
+                    dependencies.add("tools.agent_plan_write")
                 if dependencies <= emitted:
                     ordered.append(inv)
                     emitted.add(inv.produces or inv.capability)

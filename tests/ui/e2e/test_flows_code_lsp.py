@@ -192,6 +192,7 @@ async def test_flows_code_editor_completions_scenario(
     await page.keyboard.press("Escape")
     await flows_set_code_node_source(page, _PYTHON_FILES_HOVER)
     await flows_code_wait_lsp_ready(page, language="python")
+    await page.locator("flows-code-workbench platform-button.verify-code").click()
     await expect(page.locator('flows-code-workbench .code-validation-status[data-state="valid"]')).to_be_visible(
         timeout=30_000,
     )
@@ -367,7 +368,13 @@ async def test_node_assistant_keeps_editor_and_chat_accessible(
             await expect(panel.locator(".editor-header-trailing")).to_be_in_viewport(ratio=0.99)
             await expect(await flows_code_editor_content(page)).to_be_in_viewport()
         await flows_close_floating_panel(page)
-        await expect(launcher).to_be_visible()
+        await expect(panel).to_be_hidden()
+        # The editor exposes Lara in its header, without a second floating button.
+        await expect(launcher).to_be_hidden()
+        await page.locator('flows-editor-header .desktop-only-actions platform-button').filter(
+            has=page.locator('platform-icon[name="ai"]'),
+        ).click()
+        await expect(page.locator("flow-ui-drawer[open]")).to_be_visible()
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 

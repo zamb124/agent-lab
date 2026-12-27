@@ -91,7 +91,6 @@ async def test_transcribe_audio_rest_marks_done_via_worker(
     message_id, _ = await _upload_voice_and_send(sync_auth_token, channel_id)
 
     async with connect_ws(sync_auth_token_user2) as ws_user2:
-        await asyncio.sleep(0.3)
         async with http_owner(sync_auth_token) as http:
             tx = await http.post(
                 f"/sync/api/v1/channels/{channel_id}/messages/{message_id}/transcribe",
@@ -165,7 +164,6 @@ async def test_transcribe_audio_via_ws_command_succeeds(
     message_id, _ = await _upload_voice_and_send(sync_auth_token, channel_id)
 
     async with connect_ws(sync_auth_token) as ws_owner:
-        await asyncio.sleep(0.3)
         event_id = uuid.uuid4().hex
         await send_ws_command(
             ws_owner,
@@ -175,37 +173,43 @@ async def test_transcribe_audio_via_ws_command_succeeds(
             event_id=event_id,
         )
 
-        reply = await wait_frame(
-            ws_owner,
-            type_="sync/messages/transcribe_audio_succeeded",
-            where=lambda p: True,
-            timeout=15.0,
-        )
-        meta = reply.get("meta")
-        if not isinstance(meta, dict):
-            raise AssertionError("terminal meta must be object")
-        assert meta.get("causation_id") == event_id
+        # Worker push and command completion come from separate publishers.
+        # Reading up to one type first would discard the other if it won the race.
+        reply_seen = False
+        done = None
+        async with asyncio.timeout(15):
+            while not reply_seen or done is None:
+                frame = await ws_owner.recv_platform_event(timeout=15)
+                meta = frame.get("meta")
+                if isinstance(meta, dict) and meta.get("causation_id") == event_id:
+                    assert frame["type"] != "sync/messages/transcribe_audio_failed", frame
+                    if frame["type"] == "sync/messages/transcribe_audio_succeeded":
+                        reply_seen = True
+                if frame["type"] != "sync/message/updated":
+                    continue
+                payload = frame.get("payload")
+                if not isinstance(payload, dict) or payload.get("message_id") != message_id:
+                    continue
+                contents = payload["contents"]
+                assert isinstance(contents, list)
+                for block in contents:
+                    assert isinstance(block, dict) and isinstance(block["data"], dict)
+                    if block["type"] == "file/audio":
+                        status = block["data"]["transcription_status"]
+                        assert status != "failed", block["data"].get("transcription_error")
+                        if status == "done":
+                            done = contents
 
-        done = await wait_frame(
-            ws_owner,
-            type_="sync/message/updated",
-            where=lambda p: (
-                p.get("message_id") == message_id
-                and any(
-                    c["type"] == "file/audio"
-                    and c.get("data", {}).get("transcription_status") == "done"
-                    for c in p.get("contents", [])
-                )
-            ),
-            timeout=60.0,
-        )
-
-    audio_done = next(c for c in done["payload"]["contents"] if c["type"] == "file/audio")
+    audio_done = next(c for c in done if isinstance(c, dict) and c["type"] == "file/audio")
+    assert isinstance(audio_done["data"], dict)
     text = audio_done["data"].get("transcription_text")
     assert isinstance(text, str) and text.strip() != ""
     speech_plain = next(
         c
-        for c in done["payload"]["contents"]
-        if c["type"] == "text/plain" and c.get("data", {}).get("origin") == "speech"
+        for c in done
+        if isinstance(c, dict) and c["type"] == "text/plain"
+        and isinstance(c["data"], dict) and c["data"].get("origin") == "speech"
     )
-    assert "Тестовая транскрипция" in speech_plain["data"]["body"]
+    assert isinstance(speech_plain["data"], dict)
+    body = speech_plain["data"]["body"]
+    assert isinstance(body, str) and "Тестовая транскрипция" in body

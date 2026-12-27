@@ -114,6 +114,7 @@ async def test_notify_user_delivered_when_recipient_offline(
         "notify/sync/sync_new_message_received",
         user2_id,
         10.0,
+        match=lambda payload: payload.get("data", {}).get("channel_id") == channel_id,
     )
     assert len(notify_events) >= 1, (
         f"ожидалось хотя бы одно notify-событие для user2 при offline-presence; got={notify_events!r}"
@@ -215,6 +216,7 @@ async def test_mention_notification_delivered_even_with_sync_ws_presence(
             "notify/sync/mention_received",
             user2_id,
             10.0,
+            match=lambda payload: payload.get("data", {}).get("channel_id") == channel_id,
         )
 
     assert len(notify_events) >= 1, (
@@ -298,6 +300,7 @@ async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_th
         "notify/sync/mention_received",
         guest_user_id,
         10.0,
+        match=lambda payload: payload.get("data", {}).get("channel_id") == channel_id,
     )
     assert len(mention_events) >= 1, (
         f"mention обязан пробиваться каскадному участнику; got={mention_events!r}"

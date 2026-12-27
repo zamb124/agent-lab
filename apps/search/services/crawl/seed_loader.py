@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
+from collections.abc import AsyncIterator
 from datetime import timedelta
 
 from apps.search.models import CrawlDomain, CrawlDomainSeed, SeedImportResult
@@ -82,6 +83,35 @@ def _matches_ru_filter(domain: str, *, ru_tlds: tuple[str, ...], com_whitelist: 
     return False
 
 
+async def _tranco_rows(chunks: AsyncIterator[bytes]) -> AsyncIterator[list[str]]:
+    """Read ranked domains incrementally. Only ZIP needs the entire download."""
+    pending = bytearray()
+    archive = False
+    async for chunk in chunks:
+        pending.extend(chunk)
+        if len(pending) < 2:
+            continue
+        if archive or pending.startswith(b"PK"):
+            archive = True
+            continue
+        # Both fields (rank and domain) fit on one line. Keep partial UTF-8
+        # sequences until the next chunk, even when a domain is international.
+        end = pending.rfind(b"\n") + 1
+        if end:
+            for row in csv.reader(io.StringIO(pending[:end].decode("utf-8"))):
+                yield row
+            del pending[:end]
+    if archive:
+        with zipfile.ZipFile(io.BytesIO(pending)) as zipped:
+            name = next(name for name in zipped.namelist() if name.endswith(".csv"))
+            with zipped.open(name) as source, io.TextIOWrapper(source, encoding="utf-8") as text:
+                for row in csv.reader(text):
+                    yield row
+    elif pending:
+        for row in csv.reader(io.StringIO(pending.decode("utf-8"))):
+            yield row
+
+
 async def import_tranco_domains(
     crawl_profile_id: str,
     *,
@@ -90,50 +120,41 @@ async def import_tranco_domains(
     skip_categories: tuple[str, ...],
 ) -> SeedImportResult:
     ru_tlds = (".ru", ".рф", ".su")
-    async with get_httpx_client(timeout=60.0, follow_redirects=True) as client:
-        download_url = await _resolve_tranco_download_url(client)
-        response = await client.get(download_url)
-        _ = response.raise_for_status()
-        raw = response.content
-    if raw[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            csv_name = next(name for name in archive.namelist() if name.endswith(".csv"))
-            csv_text = archive.read(csv_name).decode("utf-8")
-    else:
-        csv_text = raw.decode("utf-8")
-
     seeds: list[CrawlDomainSeed] = []
     skipped = 0
-    reader = csv.reader(io.StringIO(csv_text))
-    for row in reader:
-        if len(row) < 2:
-            continue
-        rank_raw = row[0].strip()
-        domain_raw = row[1].strip()
-        if domain_raw.lower() in {"domain", "domain_name"}:
-            continue
-        domain = domain_raw.lower()
-        if domain.startswith("www."):
-            domain = domain[4:]
-        if not _matches_ru_filter(domain, ru_tlds=ru_tlds, com_whitelist=ru_com_whitelist):
-            skipped += 1
-            continue
-        category = _domain_category(domain)
-        if category in skip_categories:
-            skipped += 1
-            continue
-        rank: int | None = None
-        if rank_raw.isdigit():
-            rank = int(rank_raw)
-        seeds.append(
-            CrawlDomainSeed(
-                domain=domain,
-                domain_rank=rank,
-                category=category,
-            )
-        )
-        if len(seeds) >= limit:
-            break
+    async with get_httpx_client(timeout=60.0, follow_redirects=True) as client:
+        download_url = await _resolve_tranco_download_url(client)
+        async with client.stream("GET", download_url) as response:
+            _ = response.raise_for_status()
+            async for row in _tranco_rows(response.aiter_bytes(16384)):
+                if len(row) < 2:
+                    continue
+                rank_raw = row[0].strip()
+                domain_raw = row[1].strip()
+                if domain_raw.lower() in {"domain", "domain_name"}:
+                    continue
+                domain = domain_raw.lower()
+                if domain.startswith("www."):
+                    domain = domain[4:]
+                if not _matches_ru_filter(domain, ru_tlds=ru_tlds, com_whitelist=ru_com_whitelist):
+                    skipped += 1
+                    continue
+                category = _domain_category(domain)
+                if category in skip_categories:
+                    skipped += 1
+                    continue
+                rank: int | None = None
+                if rank_raw.isdigit():
+                    rank = int(rank_raw)
+                seeds.append(
+                    CrawlDomainSeed(
+                        domain=domain,
+                        domain_rank=rank,
+                        category=category,
+                    )
+                )
+                if len(seeds) >= limit:
+                    break
 
     next_crawl = utcnow() + timedelta(minutes=5)
     imported = await CrawlDomain.upsert_seed_batch(

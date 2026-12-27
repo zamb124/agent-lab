@@ -973,7 +973,7 @@ class TestTelegramTriggerE2E:
 
     @pytest.mark.asyncio
     async def test_telegram_webhook_triggers_agent_execution(
-        self, app, client, di, unique_id, mock_llm_with_queue
+        self, app, client, di, unique_id, mock_llm_with_queue, notification_server
     ):
         """
         Полный цикл:
@@ -983,6 +983,7 @@ class TestTelegramTriggerE2E:
         4. Агент выполняется с данными из webhook
         5. Проверяем state и результат
         """
+        server, base_url = notification_server
         mock_llm_with_queue(["Здравствуйте! Я получил ваше сообщение и готов помочь."])
         flow_id = f"tg_e2e_agent_{unique_id}"
         agent = FlowConfig(
@@ -1001,7 +1002,11 @@ class TestTelegramTriggerE2E:
                     name="Main Telegram",
                     type=TriggerType.TELEGRAM,
                     enabled=True,
-                    config={"bot_token": "test_t", "_secret_token": f"tg_e2e_sec_{unique_id}"},
+                    config={
+                        "bot_token": "test_t",
+                        "_secret_token": f"tg_e2e_sec_{unique_id}",
+                        "api_base": f"{base_url}/telegram",
+                    },
                     output_mapping={
                         "content": "@trigger:message.text",
                         "context.chat_id": "@trigger:message.chat.id",
@@ -1043,12 +1048,16 @@ class TestTelegramTriggerE2E:
         data = response.json()
         assert data["status"] == "ok"
         assert "task_id" in data
+        messages = server.get_requests("telegram_send_message")
+        assert len(messages) == 1
+        assert str(messages[0]["data"]["chat_id"]) == "987654321"
+        assert "Здравствуйте" in messages[0]["data"]["text"]
         await FlowConfig.delete_by_flow_id(flow_id)
 
     @pytest.mark.asyncio
     @pytest.mark.sandbox_vm
     async def test_telegram_trigger_with_tool_call(
-        self, app, client, di, unique_id, mock_llm_with_queue
+        self, app, client, di, unique_id, mock_llm_with_queue, notification_server
     ):
         """
         E2E с tool call:
@@ -1056,6 +1065,7 @@ class TestTelegramTriggerE2E:
         2. Вызывает calculator tool
         3. Возвращает результат
         """
+        server, base_url = notification_server
         mock_llm_with_queue(
             [
                 {"type": "tool_call", "tool": "calculator", "args": {"expression": "2+2"}},
@@ -1080,7 +1090,11 @@ class TestTelegramTriggerE2E:
                     name="Calculator Trigger",
                     type=TriggerType.TELEGRAM,
                     enabled=True,
-                    config={"bot_token": "test_t", "_secret_token": f"tg_calc_sec_{unique_id}"},
+                    config={
+                        "bot_token": "test_t",
+                        "_secret_token": f"tg_calc_sec_{unique_id}",
+                        "api_base": f"{base_url}/telegram",
+                    },
                     output_mapping={
                         "content": "@trigger:message.text",
                         "context.chat_id": "@trigger:message.chat.id",
@@ -1107,6 +1121,10 @@ class TestTelegramTriggerE2E:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "ok"
+        messages = server.get_requests("telegram_send_message")
+        assert len(messages) == 1
+        assert str(messages[0]["data"]["chat_id"]) == "123"
+        assert "Результат вычисления: 4" in messages[0]["data"]["text"]
         await FlowConfig.delete_by_flow_id(flow_id)
 
     @pytest.mark.asyncio
@@ -2612,7 +2630,10 @@ class TestFullWebhookToChannelE2E:
             trigger_id=trigger_id,
             name="Telegram Trigger",
             type=TriggerType.TELEGRAM,
-            config={"bot_token": "webhook_e2e_bot", "_secret_token": "webhook_e2e_secret"},
+            config={
+                "bot_token": "webhook_e2e_bot", "_secret_token": "webhook_e2e_secret",
+                "api_base": f"{base_url}/telegram",
+            },
             output_mapping={
                 "content": "@trigger:message.text",
                 "context.chat_id": "@trigger:message.chat.id",
@@ -2673,11 +2694,9 @@ class TestFullWebhookToChannelE2E:
         assert response.status_code == 200, f"Webhook trigger failed: {response.text}"
         import asyncio
 
-        for _ in range(20):
-            await asyncio.sleep(0.5)
-            requests = server.get_requests("notify")
-            if len(requests) >= 1:
-                break
+        async with asyncio.timeout(10):
+            while not (requests := server.get_requests("notify")):
+                await asyncio.sleep(0.05)
         assert len(requests) >= 1, f"No webhook requests received! Got: {server.received_requests}"
         last_request = requests[-1]["data"]
         assert "Processed" in last_request["text"]
@@ -2716,7 +2735,10 @@ class TestFullWebhookToChannelE2E:
             trigger_id=trigger_id,
             name="Telegram Reply Trigger",
             type=TriggerType.TELEGRAM,
-            config={"bot_token": "reply_bot_token_123", "_secret_token": "reply_secret_123"},
+            config={
+                "bot_token": "reply_bot_token_123", "_secret_token": "reply_secret_123",
+                "api_base": telegram_api_base,
+            },
             output_mapping={
                 "content": "@trigger:message.text",
                 "context.chat_id": "@trigger:message.chat.id",
@@ -2780,13 +2802,14 @@ class TestFullWebhookToChannelE2E:
         assert response.status_code == 200
         import asyncio
 
-        for _ in range(20):
-            await asyncio.sleep(0.5)
-            tg_requests = server.get_requests("telegram_send_message")
-            if len(tg_requests) >= 1:
-                break
+        async with asyncio.timeout(10):
+            while not (tg_requests := server.get_requests("telegram_send_message")):
+                await asyncio.sleep(0.05)
         assert len(tg_requests) >= 1, f"No Telegram requests! Got: {server.received_requests}"
-        last_tg = tg_requests[-1]
+        # The tool reply can be followed by the trigger's automatic final message.
+        replies = [req for req in tg_requests if "Привет" in req["data"]["text"]]
+        assert len(replies) == 1
+        last_tg = replies[0]
         assert "reply_bot_token_123" in last_tg["token"]
         assert last_tg["data"]["chat_id"] == "777888999"
         assert "Привет" in last_tg["data"]["text"]

@@ -1,7 +1,8 @@
 """Use the supervisor's verified endpoints. Standalone pytest probes on first use."""
 
 import asyncio
-from collections.abc import AsyncIterator
+import os
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 
 import pytest
@@ -17,7 +18,17 @@ from scripts.testing.stack import (
     taskiq_stream_ready,
 )
 from tests.fixtures.shared_setup import SharedSetup, exclusive_slot
-from tests.fixtures.test_database_env import TEST_DATABASE_ENV
+from tests.fixtures.test_database_env import TEST_DATABASE_ENV, pop_livekit_proxies
+
+
+@pytest.fixture
+def local_livekit() -> Iterator[None]:
+    """Scope the client transport to this meeting, including automatic reconnects."""
+    inherited = pop_livekit_proxies(os.environ)
+    try:
+        yield
+    finally:
+        os.environ.update(inherited)
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,7 +14,7 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.ui.shots.conftest import open_shot
-from tests.ui.shots.memory_search import show_memory_result
+from tests.ui.shots.memory_search import open_memory_graph, show_memory_result
 from tests.ui.shots.seed_content import api_origin
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(300)]
@@ -32,51 +32,11 @@ async def _select_memory_namespace(page: Page, ns: str) -> None:
     await page.wait_for_timeout(3000)
 
 
-async def _open_memory_graph(page: Page, seeded: dict[str, object], *, depth: int) -> None:
-    root_id = str(seeded["memory_root_entity_id"])
-    assert root_id, "memory root entity not seeded"
-    await open_shot(
-        page,
-        f"{api_origin('networkle')}/networkle/graph?view=3d&root={root_id}&depth={depth}",
-        settle_ms=4000,
-    )
-    await expect(page.locator("networkle-graph-workspace")).to_be_visible(timeout=30_000)
-    await _select_memory_namespace(page, _memory_ns(seeded))
-    # 3D force-layout укладывается несколько секунд — ждём стабилизации.
-    await page.wait_for_timeout(10_000)
-
-
 async def test_shot_blog_memory_cover(
     shot_desktop_page: Page, shot_flows, save_blog_shot
 ) -> None:
     """Обложка статьи: 3D-граф памяти, художественная глубина кадра."""
-    await _open_memory_graph(shot_desktop_page, shot_flows, depth=4)
-    # Плотное кадрирование обложки: fit с малым паддингом и лёгкий поворот камеры,
-    # чтобы кластеры заполнили кадр вместо пустых углов.
-    framed = await shot_desktop_page.locator("networkle-graph-workspace").evaluate(
-        """(el) => {
-            try {
-                const deepQuery = (root, selector) => {
-                    const direct = root.querySelector(selector);
-                    if (direct) return direct;
-                    for (const child of root.querySelectorAll('*')) {
-                        if (child.shadowRoot) {
-                            const found = deepQuery(child.shadowRoot, selector);
-                            if (found) return found;
-                        }
-                    }
-                    return null;
-                };
-                const canvas = deepQuery(el.shadowRoot || el, 'graph-canvas');
-                if (!canvas) return 'no-canvas';
-                if (!canvas._graphInstance) return 'no-instance';
-                canvas._graphInstance.zoomToFit(400, 30);
-                return 'fitted';
-            } catch (e) { return 'err:' + (e && e.message); }
-        }"""
-    )
-    print(f"cover framing: {framed}")
-    await shot_desktop_page.wait_for_timeout(1200)
+    await open_memory_graph(shot_desktop_page, shot_flows, depth=4, cover=True)
     await save_blog_shot(shot_desktop_page, SLUG, "cover")
 
 
@@ -84,7 +44,7 @@ async def test_shot_blog_memory_graph(
     shot_desktop_page: Page, shot_flows, save_blog_shot
 ) -> None:
     """Тот же граф чуть компактнее — inline-кадр «память как граф знаний»."""
-    await _open_memory_graph(shot_desktop_page, shot_flows, depth=3)
+    await open_memory_graph(shot_desktop_page, shot_flows, depth=3)
     await save_blog_shot(shot_desktop_page, SLUG, "memory-graph-3d")
 
 

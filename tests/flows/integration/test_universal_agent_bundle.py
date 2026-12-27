@@ -233,6 +233,7 @@ async def test_universal_agent_with_rag_create_namespace(
     mock_llm_with_queue: MockLLMQueue,
     unique_id: str,
     auth_headers_system: dict[str, str],
+    signed_tool_actor: str,
     di,
 ) -> None:
     ns = f"ua_ns_{unique_id}"
@@ -250,7 +251,7 @@ async def test_universal_agent_with_rag_create_namespace(
     state = workflow_state(
         flow_id=FLOW_ID,
         context_id=context_id,
-        user_id=require_context().user.user_id,
+        user_id=signed_tool_actor,
         branch_id="with_rag",
         content=f"Создай RAG namespace с именем {ns}",
         unique_id=unique_id,
@@ -268,6 +269,7 @@ async def test_universal_agent_with_rag_ingest_and_search(
     mock_llm_with_queue: MockLLMQueue,
     unique_id: str,
     auth_headers_system: dict[str, str],
+    signed_tool_actor: str,
     di,
 ) -> None:
     ns = f"ua_ing_{unique_id}"
@@ -306,7 +308,7 @@ async def test_universal_agent_with_rag_ingest_and_search(
     state = workflow_state(
         flow_id=FLOW_ID,
         context_id=context_id,
-        user_id=require_context().user.user_id,
+        user_id=signed_tool_actor,
         branch_id="with_rag",
         content="Создай namespace, добавь текст про zeta-9 и найди его поиском.",
         unique_id=unique_id,

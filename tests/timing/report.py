@@ -167,6 +167,22 @@ def render_text(merged: MergedTiming) -> str:
         lines.append("fixtures by max exclusive:")
         for row in by_max[:_TOP_N]:
             lines.append(_format_fixture_row(row))
+    # Report wall time spent inside the test separately from setup/teardown.
+    # A slow call can be a load test: the threshold is diagnostic, not a timeout.
+    calls = [row for row in merged["tests"] if row["call_s"] is not None]
+    over_budget = sorted(
+        ((row["call_s"], row["worker"], row["nodeid"]) for row in calls
+         if row["call_s"] is not None and row["call_s"] > 2.0),
+        reverse=True,
+    )
+    lines.append(
+        f"calls >2s={len(over_budget)}/{len(calls)} "
+        f">10s={sum(seconds > 10 for seconds, _, _ in over_budget)} "
+        f">60s={sum(seconds > 60 for seconds, _, _ in over_budget)} "
+        f"worker_seconds={sum(seconds for seconds, _, _ in over_budget):.2f}"
+    )
+    for seconds, worker, nodeid in over_budget[:_TOP_N]:
+        lines.append(f"  call {seconds:.2f}s {worker} {nodeid}")
     slow_tests = sorted(
         (row for row in merged["tests"] if row["setup_s"] is not None),
         key=lambda row: row["setup_s"] if row["setup_s"] is not None else 0.0,

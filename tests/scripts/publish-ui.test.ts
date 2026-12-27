@@ -50,6 +50,23 @@ test('a failed build leaves the complete served bundle and its imports intact', 
     assert.deepEqual(readdirSync(path.join(root, '.cache', 'ui')), []);
 });
 
+test('republishing preserves identical files and replaces changes of equal size', async t => {
+    const root = mkdtempSync(path.join(tmpdir(), 'ui-repeat-'));
+    t.after(() => rmSync(root, { force: true, recursive: true }));
+    const target = path.join(root, 'desktop', 'ui-dist');
+    const publish = (text: string) => publishUi(root, target, async stage => {
+        writeFileSync(path.join(stage, 'entry.js'), text);
+        writeFileSync(path.join(stage, 'stable.css'), 'body {}');
+    });
+    await publish('first');
+    const stable = path.join(target, 'stable.css');
+    const before = statSync(stable);
+    await publish('other');
+    assert.equal(statSync(stable).ino, before.ino);
+    assert.equal(statSync(stable).mtimeMs, before.mtimeMs);
+    assert.equal(readFileSync(path.join(target, 'entry.js'), 'utf8'), 'other');
+});
+
 test('replacing the entry keeps existing readers valid and removes obsolete assets', async t => {
     const root = mkdtempSync(path.join(tmpdir(), 'ui-asset-'));
     t.after(() => rmSync(root, { force: true, recursive: true }));

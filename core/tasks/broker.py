@@ -30,8 +30,12 @@ class RecoveringStreamBroker(RedisStreamBroker):
 
     @override
     async def listen(self) -> AsyncGenerator[AckableMessage, None]:
-        delays = (0.5, 1.0, 2.0)
+        # Empty XREADGROUP replies are handled inside taskiq-redis. On quiet
+        # queues there may be hours of healthy reads between two failures.
+        delays = (0.5, 1.0, 2.0, 4.0, 8.0, 8.0)
+        loop = asyncio.get_running_loop()
         failures = 0
+        retry_at = 0.0
         while True:
             try:
                 async for message in super().listen():
@@ -44,12 +48,17 @@ class RecoveringStreamBroker(RedisStreamBroker):
                     raise
                 # The broker owns pending delivery recovery. Never retry a
                 # handler, XADD or XACK here, or swallow shutdown/cancellation.
+                now = loop.time()
+                if now - retry_at > 60:
+                    failures = 0
                 failures += 1
                 if failures > len(delays):
                     raise
                 event = "task.redis_read_timeout" if isinstance(exc, RedisTimeoutError) else "task.redis_disconnected"
                 logger.warning(event, queue=self.queue_name, attempt=failures)
-                await asyncio.sleep(delays[failures - 1])
+                delay = delays[failures - 1]
+                retry_at = now + delay
+                await asyncio.sleep(delay)
 
 
 def stream_maxlen_for_queue(queue_name: str) -> int | None:

@@ -6,6 +6,7 @@ from typing import Any
 
 from httpx2 import AsyncClient
 
+from apps.shop.di import ShopDi
 from apps.shop.models.shop import Shop
 from tests.fixtures.platform_events import (
     PlatformEventsReceive,
@@ -13,6 +14,7 @@ from tests.fixtures.platform_events import (
     wait_platform_event_payload,
 )
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX
+from tests.flows.integration.notification_server import NotificationServer
 from tests.shop.builders import create_image_file, shop_with_product
 
 _SHOPS = f"{API_PREFIX}/shops"
@@ -31,29 +33,6 @@ async def _await_ai_finished(
         timeout=_AI_FINISHED_TIMEOUT,
         match=lambda payload: payload.get("call_id") == call_id,
     )
-
-
-async def _reset_shop_flow() -> None:
-    """Сносит компанийскую копию flow ``shop``: следующий A2A-вызов лениво
-    материализует актуальный bundle со всеми ветками."""
-    from apps.flows.src.models.flow_config import FlowConfig
-    from core.context import clear_context, set_context
-    from core.models.context_models import Context
-    from core.models.identity_models import User
-    from tests.fixtures.ai_provider_defaults import make_test_company
-
-    set_context(
-        Context(
-            user=User(user_id="test_user", name="Test User"),
-            active_company=make_test_company(company_id="system", name="System"),
-            session_id="test_session",
-            channel="test",
-        )
-    )
-    try:
-        _ = await FlowConfig.delete_by_flow_id("shop")
-    finally:
-        clear_context()
 
 
 class TestStorefrontQr:
@@ -126,25 +105,40 @@ class TestTelegramWebhook:
         assert row is not None and row.telegram_chat_id is None
 
     async def test_webhook_start_binds_chat(
-        self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
+        self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str,
+        shop_di: ShopDi,
     ) -> None:
         slug = f"tgb-{unique_id[:8]}"
         shop, secret = await self._shop_with_bot(shop_client, slug)
-        resp = await shop_public_client.post(
-            f"{PUBLIC_PREFIX}/telegram/webhook/{shop['shop_id']}",
-            json={
-                "update_id": 1,
-                "message": {
-                    "chat": {"id": 777001},
-                    "from": {"id": 777001},
-                    "text": "/start",
+        server = NotificationServer()
+        telegram = shop_di.settings.telegram
+        original = telegram.api_base
+        try:
+            base_url = await server.start()
+            telegram.api_base = f"{base_url}/telegram"
+            resp = await shop_public_client.post(
+                f"{PUBLIC_PREFIX}/telegram/webhook/{shop['shop_id']}",
+                json={
+                    "update_id": 1,
+                    "message": {
+                        "chat": {"id": 777001},
+                        "from": {"id": 777001},
+                        "text": "/start",
+                    },
                 },
-            },
-            headers={"X-Telegram-Bot-Api-Secret-Token": secret},
-        )
+                headers={"X-Telegram-Bot-Api-Secret-Token": secret},
+            )
+        finally:
+            telegram.api_base = original
+            await server.stop()
         assert resp.status_code == 200
         row = await Shop.get_by_id(str(shop["shop_id"]))
         assert row is not None and row.telegram_chat_id == "777001"
+        messages = server.get_requests("telegram_send_message")
+        assert len(messages) == 1
+        assert str(messages[0]["data"]["chat_id"]) == "777001"
+        assert "Уведомления магазина подключены" in messages[0]["data"]["text"]
+
 
     async def test_webhook_non_message_ignored(
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
@@ -391,7 +385,6 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """describe-shop: ветка describe_shop flow — промпт магазина с variables доходит до LLM."""
-        await _reset_shop_flow()
         shop, _ = await shop_with_product(shop_client, f"aid-{unique_id[:8]}")
         await mock_llm_redis([{"type": "text", "content": "Уютная пиццерия у парка"}])
         async with platform_events_listener() as receive:
@@ -421,7 +414,6 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """parse-menu: ветка parse_menu flow — structured output разбирается в позиции."""
-        await _reset_shop_flow()
         shop, _ = await shop_with_product(shop_client, f"aip-{unique_id[:8]}")
         await mock_llm_redis(
             [
@@ -454,7 +446,6 @@ class TestAiOperations:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """parse-menu без позиций в ответе LLM — честный ai_empty_result."""
-        await _reset_shop_flow()
         shop, _ = await shop_with_product(shop_client, f"aiq-{unique_id[:8]}")
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
@@ -474,7 +465,6 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """generate-cover: ветка generate_cover flow (image_gen) → file_id обложки."""
-        await _reset_shop_flow()
         shop, _ = await shop_with_product(shop_client, f"aic-{unique_id[:8]}")
         generated_id = await create_image_file(shop_di, "cover.png")
         await mock_llm_redis([{"type": "text", "content": f"cover stored: {generated_id}"}])
@@ -496,7 +486,6 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """generate-logo: ветка generate_logo flow (image_gen) → file_id логотипа."""
-        await _reset_shop_flow()
         shop, _ = await shop_with_product(shop_client, f"ail-{unique_id[:8]}")
         generated_id = await create_image_file(shop_di, "logo.png")
         await mock_llm_redis([{"type": "text", "content": f"logo stored: {generated_id}"}])
@@ -518,7 +507,6 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """autofill: одной командой — describe_shop в описание и generate_cover в обложку."""
-        await _reset_shop_flow()
         shop, _ = await shop_with_product(shop_client, f"aif-{unique_id[:8]}")
         generated_id = await create_image_file(shop_di, "cover.png")
         await mock_llm_redis(
@@ -544,7 +532,6 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """autofill не перетирает заполненное вручную: генерируется только обложка."""
-        await _reset_shop_flow()
         shop, _ = await shop_with_product(shop_client, f"aik-{unique_id[:8]}")
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}", json={"description": "Наш текст"}

@@ -15,11 +15,11 @@ import uuid
 
 import pytest
 
-from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.flows.src.models.hitl_conversation import ConversationTurnRole
 from apps.flows.src.models.hitl_schemas import HitlHandoffCommand
 from apps.flows.src.runtime.a2a_messages import build_user_message
 from apps.flows.src.state.interrupt import HandoffMode
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from core.clients.service_client import ServiceClientError
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import flow_employee_user_id
@@ -883,7 +883,10 @@ async def test_reassign_publishes_assigned_bus_event(
             work_item_id=item.work_item_id,
             assignment=UsersAssignment(user_ids=[flow_employee_user_id(agent_flow_id)]),
         )
-        events = await platform_events_listener(WORK_ITEM_ASSIGNED, None, 3.0)
+        events = await platform_events_listener(
+            WORK_ITEM_ASSIGNED, None, 3.0,
+            match=lambda payload: payload["work_item"]["work_item_id"] == item.work_item_id,
+        )
         matched = [
             event
             for event in events

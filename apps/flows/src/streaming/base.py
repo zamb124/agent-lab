@@ -413,6 +413,8 @@ class BaseEmitter(ABC):
         self,
         error: str,
         message_id: str | None = None,
+        *,
+        access_denied: bool = False,
     ) -> None:
         """Публикует событие ошибки."""
         resolved_message_id = message_id or f"status:{self.state.task_id}:failed"
@@ -421,7 +423,10 @@ class BaseEmitter(ABC):
             context_id=self.state.context_id,
             status=make_task_status(
                 TaskState.TASK_STATE_FAILED,
-                message=self._create_message(error, message_id=resolved_message_id),
+                message=self._create_message(
+                    error, message_id=resolved_message_id,
+                    metadata={"access_denied": True} if access_denied else None,
+                ),
             ),
         )
         _apply_struct_metadata(

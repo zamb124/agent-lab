@@ -18,6 +18,7 @@ from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
+from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.clients import asgi_client
 
 pytestmark = pytest.mark.asyncio
@@ -230,6 +231,7 @@ async def test_entities_create_forged_scope_stamp_rejected(
 
 async def _seed_stamped_fact(
     networkle_di,
+    headers: dict[str, str],
     namespace: str,
     name: str,
     attributes: JsonObject,
@@ -239,16 +241,7 @@ async def _seed_stamped_fact(
     Чужие штампы невыразимы через op по построению Ф1 — seed воспроизводит состояние
     мира, которое mutation-граница обязана защищать, а не подделывает его.
     """
-    _ = set_context(
-        Context(
-            user=User(user_id="seed-service", name="seed"),
-            active_company=Company(company_id="system", name="system", subdomain=""),
-            session_id=f"seed-{namespace}",
-            channel="test",
-            metadata={},
-        )
-    )
-    try:
+    with service_client_asgi_auth_context(headers):
         entity = await networkle_di.entity_service.create_entity(
             entity_type="fact",
             name=name,
@@ -257,8 +250,6 @@ async def _seed_stamped_fact(
             namespace=namespace,
         )
         return entity.entity_id
-    finally:
-        clear_context()
 
 
 async def test_scope_protection_mutation_requires_ownership(
@@ -300,7 +291,7 @@ async def test_scope_protection_mutation_requires_ownership(
 
     async with asgi_client(networkle_app, auth_headers_system) as attacker:
         # de-scoping: перезапись user/victim → agent
-        fact1 = await _seed_stamped_fact(networkle_di, namespace, f"mut-descope-{unique_id}", victim_stamp)
+        fact1 = await _seed_stamped_fact(networkle_di, auth_headers_system_user2, namespace, f"mut-descope-{unique_id}", victim_stamp)
         resp = await attacker.put(
             f"/networkle/api/v1/entities/{fact1}",
             json={"attributes": {"kind": "world", "scope": "agent"}},
@@ -311,7 +302,7 @@ async def test_scope_protection_mutation_requires_ownership(
         )
 
         # removal: полное удаление штамп-ключей
-        fact2 = await _seed_stamped_fact(networkle_di, namespace, f"mut-remove-{unique_id}", victim_stamp)
+        fact2 = await _seed_stamped_fact(networkle_di, auth_headers_system_user2, namespace, f"mut-remove-{unique_id}", victim_stamp)
         resp = await attacker.put(
             f"/networkle/api/v1/entities/{fact2}",
             json={"attributes": {"kind": "world"}},
@@ -322,7 +313,7 @@ async def test_scope_protection_mutation_requires_ownership(
         )
 
         # lateral move: user/victim → user/attacker (когерентен для attacker'а!)
-        fact3 = await _seed_stamped_fact(networkle_di, namespace, f"mut-lateral-{unique_id}", victim_stamp)
+        fact3 = await _seed_stamped_fact(networkle_di, auth_headers_system_user2, namespace, f"mut-lateral-{unique_id}", victim_stamp)
         resp = await attacker.put(
             f"/networkle/api/v1/entities/{fact3}",
             json={"attributes": {"kind": "world", "scope": "user", "subject_user_id": "system"}},
@@ -333,7 +324,7 @@ async def test_scope_protection_mutation_requires_ownership(
         )
 
         # bulk update — тот же de-scoping через batch-поверхность
-        fact4 = await _seed_stamped_fact(networkle_di, namespace, f"mut-bulk-{unique_id}", victim_stamp)
+        fact4 = await _seed_stamped_fact(networkle_di, auth_headers_system_user2, namespace, f"mut-bulk-{unique_id}", victim_stamp)
         resp = await attacker.put(
             "/networkle/api/v1/entities/bulk",
             json={"items": [{"entity_id": fact4, "updates": {"attributes": {"kind": "world", "scope": "agent"}}}]},
@@ -346,7 +337,7 @@ async def test_scope_protection_mutation_requires_ownership(
         assert body.get("errors"), f"batch обязан вернуть per-item error: {body}"
 
     # owner-контроль: victim (initiator==self) мутирует собственный штамп — легитимно
-    fact5 = await _seed_stamped_fact(networkle_di, namespace, f"mut-owner-{unique_id}", victim_stamp)
+    fact5 = await _seed_stamped_fact(networkle_di, auth_headers_system_user2, namespace, f"mut-owner-{unique_id}", victim_stamp)
     async with asgi_client(networkle_app, auth_headers_system_user2) as owner:
         resp = await owner.put(
             f"/networkle/api/v1/entities/{fact5}",
@@ -358,7 +349,7 @@ async def test_scope_protection_mutation_requires_ownership(
         )
 
     # echo-контроль: правка description без изменения штампа — не мутация
-    fact6 = await _seed_stamped_fact(networkle_di, namespace, f"mut-echo-{unique_id}", victim_stamp)
+    fact6 = await _seed_stamped_fact(networkle_di, auth_headers_system_user2, namespace, f"mut-echo-{unique_id}", victim_stamp)
     async with asgi_client(networkle_app, auth_headers_system_user2) as owner:
         resp = await owner.put(
             f"/networkle/api/v1/entities/{fact6}",

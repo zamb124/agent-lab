@@ -115,6 +115,7 @@ from core.clients.llm.mock_control import (
 )
 from core.clients.redis_client import RedisClient
 from core.context import get_context
+from core.errors import CodeExecutionRuntimeError
 from core.files.file_ref import FileRef
 from core.logging import bind_session_agent, get_logger
 from core.mail.service import MailService
@@ -1259,7 +1260,12 @@ class BaseChannel(ABC):
                 "failed",
                 error=str(e),
             )
-            await emitter.emit_error(str(e))
+            access_denied = (
+                isinstance(e, CodeExecutionRuntimeError)
+                and e.payload.get("stage") == "security"
+                and e.payload.get("exception_type") == "PermissionError"
+            )
+            await emitter.emit_error(str(e), access_denied=access_denied)
             await self._send_push_notification(params.task_id, params.context_id, "failed", str(e))
             raise
         finally:

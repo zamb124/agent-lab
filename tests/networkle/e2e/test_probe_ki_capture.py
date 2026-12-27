@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
-import uuid
 
 import pytest
 from httpx2 import AsyncClient
+
+from tests.networkle.e2e._json_helpers import analysis_output, http_json, object_str
+from tests.networkle.knowledge_import_helpers import rollback_task, wait_task_terminal
 
 
 @pytest.mark.asyncio
@@ -18,19 +20,13 @@ async def test_probe_import_llm_calls(
     mock_llm_capture,
 ) -> None:
     _ = networkle_worker
-    ns = f"g_probe_{uuid.uuid4().hex[:8]}"
-    payload = {
-        "note": {"entity_type": "note", "name": "n", "description": "d"},
-        "entities": [],
-        "relationships": [],
-        "metadata": {},
-    }
-    await mock_llm_redis([
-        {"type": "text", "content": json.dumps(payload)},
-        {"type": "text", "content": json.dumps(payload)},
-        {"type": "text", "content": json.dumps(payload)},
-        {"type": "text", "content": json.dumps(payload)},
-    ])
+    ns = f"g_probe_{unique_id}"
+    marker = f"probe_{unique_id}"
+    payload = analysis_output(
+        note={"entity_type": "note", "name": marker, "description": "Graph import probe"},
+        entities=[], relationships=[],
+    )
+    await mock_llm_redis([{"type": "text", "content": json.dumps(payload)}])
     # namespace через минимальный template
     tpl = f"tpl_{ns}"
     r = await networkle_client.post("/networkle/api/v1/namespaces/templates", json={"template_id": tpl, "name": tpl}, headers=auth_headers_system)
@@ -42,27 +38,19 @@ async def test_probe_import_llm_calls(
     assert r.status_code in (201, 409), r.text
 
     resp = await networkle_client.post("/networkle/api/v1/tasks/knowledge-import", json={
-        "namespace": ns, "mode": "graph", "source_text": "probe text",
+        "namespace": ns, "mode": "graph", "source_text": marker,
         "extract_entity_types": ["task"], "split_by_headings": False, "chunk_max_chars": 50000,
     }, headers=auth_headers_system)
     assert resp.status_code == 202, resp.text
 
-    import asyncio
-    for _ in range(60):
-        await asyncio.sleep(1)
+    task_id = object_str(http_json(resp).get("task_id"), field="task_id")
+    task = await wait_task_terminal(networkle_client, auth_headers_system, task_id, poll_sec=0.1)
+    assert task.get("status") == "completed"
+    try:
+        # The single input chunk must reach MockLLM exactly once. Optional
+        # background work is not a completion signal for this import.
         calls = await mock_llm_capture()
-        if len(calls) >= 2:
-            break
-    calls = await mock_llm_capture()
-    print(f"\n=== LLM CALLS: {len(calls)} ===")
-    for i, c in enumerate(calls):
-        msgs = c.get("messages") or []
-        first = ""
-        for m in msgs:
-            txt = m.get("text") or ""
-            if txt:
-                first = txt[:400]
-                break
-        has_mm = "mental_model" in json.dumps(c, ensure_ascii=False)
-        print(f"--- call {i}: model={c.get('model')} mental_model_in_prompt={has_mm}")
-        print(first[:350].replace("\n", " | "))
+        prompts = [call["messages"] for call in calls if marker in json.dumps(call.get("messages"))]
+        assert len(prompts) == 1, f"Expected one import prompt, got {len(prompts)} of {len(calls)}"
+    finally:
+        _ = await rollback_task(networkle_client, auth_headers_system, task_id)

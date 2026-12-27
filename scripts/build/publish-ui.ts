@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 function files(root: string): string[] {
@@ -37,9 +37,16 @@ export async function publishUi(root: string, destination: string, build: (stage
         const stale = new Set(files(destination));
         for (const file of generated.sort((a, b) => priority(a) - priority(b))) {
             const target = path.join(destination, file);
+            const source = path.join(stage, file);
+            // Do not invalidate readers and file watchers for identical output.
+            if (stale.delete(file)) {
+                const before = statSync(target, { throwIfNoEntry: false });
+                const after = statSync(source);
+                if (before?.size === after.size && before.mode === after.mode
+                    && readFileSync(source).equals(readFileSync(target))) continue;
+            }
             mkdirSync(path.dirname(target), { recursive: true });
-            renameSync(path.join(stage, file), target);
-            stale.delete(file);
+            renameSync(source, target);
         }
         for (const file of stale) rmSync(path.join(destination, file), { force: true });
     } finally {

@@ -9,8 +9,8 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_dismiss_pwa_install_banner,
     sync_e2e_expect_company_member_loaded,
 )
-from tests.ui.e2e_worker import ui_e2e_worker_id
 from tests.ui.harness import AppUI, ui_wait_ws_open
+from tests.ui.personas import UiTestUser
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -99,11 +99,11 @@ async def test_user_opens_direct_dm_from_member_list(
     scenario: ScenarioRecorder,
     sync_ui: AppUI,
     ui_page_system: Page,
-    unique_id: str,
+    ui_user_system_member: UiTestUser,
 ) -> None:
-    _ = unique_id
     peer_display = "System User 2"
-    peer_uid = f"ui_member_{ui_e2e_worker_id()}"
+    peer_uid = ui_user_system_member.user_id
+    assert peer_uid
 
     # DM-список и start-DM rows видны только при выборе «Все пространства».
     await ui_page_system.add_init_script(

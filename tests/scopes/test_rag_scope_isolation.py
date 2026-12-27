@@ -12,31 +12,9 @@ import pytest
 from httpx2 import AsyncClient
 
 from tests.fixtures.clients import asgi_client
+from tests.fixtures.memory_banks import seed_memory_bank
 
 pytestmark = pytest.mark.asyncio
-
-
-async def _seed_memory_bank(networkle_di, bank: str, unique_id: str) -> None:
-    """Precondition: company-visible memory bank из agent_memory template — типы фактов + банк."""
-    from core.context import clear_context, set_context
-    from core.models.context_models import Context
-    from core.models.identity_models import Company, User
-
-    _ = set_context(
-        Context(
-            user=User(user_id="seed-service", name="seed"),
-            active_company=Company(company_id="system", name="system", subdomain=""),
-            session_id=f"seed-bank-{unique_id}",
-            channel="test",
-            metadata={},
-        )
-    )
-    try:
-        _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
-            bank, None, "agent_memory"
-        )
-    finally:
-        clear_context()
 
 
 async def _create_fact(
@@ -87,7 +65,7 @@ async def test_direct_rag_search_respects_scope_stamps(
     """
     _ = setup_database_before_tests
     bank = f"rag-iso-bank-{unique_id}"
-    await _seed_memory_bank(networkle_di, bank, unique_id)
+    await seed_memory_bank(networkle_di, bank, auth_headers_system)
 
     async with asgi_client(networkle_app, auth_headers_system) as victim_networkle:
         user_marker = f"usrsec{unique_id}"
@@ -160,7 +138,7 @@ async def test_global_search_respects_scope_stamps(
     """Вторая поверхность: bulk/global search по нескольким namespace'ам — та же изоляция."""
     _ = setup_database_before_tests
     bank = f"rag-glob-bank-{unique_id}"
-    await _seed_memory_bank(networkle_di, bank, unique_id)
+    await seed_memory_bank(networkle_di, bank, auth_headers_system)
 
     async with asgi_client(networkle_app, auth_headers_system) as victim_networkle:
         user_marker = f"gusr{unique_id}"

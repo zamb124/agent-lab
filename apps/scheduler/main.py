@@ -470,9 +470,13 @@ async def ensure_platform_schedules(
         log_label="Calendar Sync meeting reminder",
     )
     mail_sync_cfg = settings.mail_sync
+    # In test stacks, individual fixtures own sync and IDLE. A periodic sweep
+    # would race teardown and index personal mail after a binding is removed.
+    # This lifecycle runs both in the HTTP service and in worker-hosted apps.
+    schedule_mail = mail_sync_cfg.enabled and not is_testing()
     await ensure_cron_schedule(
         scheduler_service=scheduler_service,
-        config_enabled=mail_sync_cfg.enabled,
+        config_enabled=schedule_mail,
         task_name=MAIL_SYNC_TICK.name,
         cron=mail_sync_cfg.cron,
         log_label="Mail sync",
@@ -480,7 +484,7 @@ async def ensure_platform_schedules(
     )
     await ensure_cron_schedule(
         scheduler_service=scheduler_service,
-        config_enabled=mail_sync_cfg.enabled and mail_sync_cfg.idle_enabled,
+        config_enabled=schedule_mail and mail_sync_cfg.idle_enabled,
         task_name=MAIL_IDLE_SUPERVISOR.name,
         cron=mail_sync_cfg.cron,
         log_label="Mail IDLE supervisor",

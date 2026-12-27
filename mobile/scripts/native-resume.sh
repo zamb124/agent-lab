@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 platform=${1:?ios or android}
+# Direct mobile targets run the same free-threaded platform as make test.
+export PYTHON_GIL=0
 python=(uv run python)
 if [[ -n ${LINNEX_PYTEST_PYTHON:-} ]]; then
     python=("$LINNEX_PYTEST_PYTHON")

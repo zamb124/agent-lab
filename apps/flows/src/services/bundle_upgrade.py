@@ -12,10 +12,12 @@ from core.errors.boundary import PlatformConflictError
 # Идентификатор установки и источник проверяются отдельно (каталог или копия).
 _RETURN_SUPPORT = "return_support"
 _PREVIOUS = frozenset({
+    # The archived 95edd5f6096e bundle with current FlowConfig defaults.
+    "02abe4138d5a165e6c6e2b2219be6b4bb065e2ca36a53862cff399a99db994ea",
     "b3222b9a7a005190140d902b230993fb3c9cf86b7a84f538f44a72ce6178369f",
     "37bb247babdfdf2d323eababcf7c06b2f3d36f7297dba81ab9a428bf4b4989cb",
 })
-_RELEASE = "14bcb80d96bd56a52fb367ca5fde2609002e54e914180158ffab62883a6ab2bc"
+_RELEASE = "d0e6e54487225ae2de22ef271e0e4637dd6abf8878d8fc7d5ecd0415e2d422a2"
 
 
 def _revision(config: FlowConfig) -> str:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from a2a.types import TaskState
@@ -70,6 +70,9 @@ async def prepare_review(
     context = _owner_context(owner)
     previous = set_context(context)
     try:
+        # Save the imported bundle through the editor before Lara snapshots
+        # the node. First save normalizes the imported node configuration.
+        await _save_review_page(page, url)
         original, edited = await _report_edit(page, url)
         client = _lara_client(di)
         state = workflow_state(
@@ -83,17 +86,18 @@ async def prepare_review(
                 flow_id=flow_id, node_id="weekly_sales", patch_json=json.dumps({"code": edited}), state=state,
             )
             assert result["success"] is True
-        await _install_review(page, url, state)
+        await _save_review_page(page, url, state)
         assert await report_code(page, url) == original
         return original, edited
     finally:
         reset_context(previous)
 
 
-async def _install_review(page: Page, url: str, state: ExecutionState) -> None:
+async def _save_review_page(page: Page, url: str, state: ExecutionState | None = None) -> None:
     """Установить выпущенные Lara блоки на страницу отдельного тестового агента через API редактора."""
     config = flow_config_from_flow_api_response(await _read_flow(page, url))
-    config.interface.pages[0].blocks[:0] = conversation_blocks(state)
+    if state is not None:
+        config.interface.pages[0].blocks[:0] = conversation_blocks(state)
     body = require_json_object(config.model_dump(mode="json"), "review.flow")
     body["base_version"] = config.version
     saved = await page.request.put(url, data=body)
@@ -120,7 +124,7 @@ async def _review_in_chat(
         async with page.expect_response(lambda response: response.url.endswith(f"/pending-actions/{choice}")) as receipt:
             await page.locator(f'button[data-action="{choice}_pending_action"]').first.click()
         result = await receipt.value
-        assert result.ok, result.status
+        assert result.ok, (result.status, await result.text())
         await expect(cards.nth(index).get_by_role("status").filter(has_text=expected)).to_be_visible()
         if choice == "reject":
             assert await report_code(page, url) == original
@@ -263,7 +267,7 @@ async def verify_scheduled_report(
                 await toggle.click()
             session = panel.locator("button.session").first
             await expect(session).to_have_attribute(
-                "title", f"Отчёт директора · {tick:%Y-%m-%d %H:%M}", timeout=20_000,
+                "title", f"Отчёт директора · {tick.astimezone(UTC):%Y-%m-%d %H:%M}", timeout=20_000,
             )
             activity = await session.locator("time").get_attribute("datetime")
             assert activity and registered_after <= datetime.fromisoformat(activity) <= utcnow()

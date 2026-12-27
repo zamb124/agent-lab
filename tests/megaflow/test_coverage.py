@@ -56,7 +56,8 @@ async def test_megaflow_concurrent_mock_llm(
     unique_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
-    names = {"images.generate", "images.edit", "text.format_markdown", "text.summarize", "llm.complete"}
+    llm_names = {"images.generate", "images.edit", "text.format_markdown", "text.summarize", "llm.complete"}
+    names = llm_names | {"tools.agent_plan_get", "tools.agent_plan_write"}
     ordered = order_invocations([call for call in megaflow_inventory.invocations if call.capability in names])
     assert {call.capability for call in ordered} == names
     flow_id = f"mega_llm_{unique_id}"
@@ -76,7 +77,7 @@ async def test_megaflow_concurrent_mock_llm(
             assert isinstance(name, str)
             completed.add(name)
         assert completed == names
-    assert len(await mock_llm_capture()) == size * len(names)
+    assert len(await mock_llm_capture()) == size * len(llm_names)
 
 
 async def _run_coverage(

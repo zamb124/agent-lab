@@ -113,7 +113,8 @@ nodes:
                   if reply["status_code"] != 200 or not 0 < len(reply["body_text"]) <= 2000000:
                       raise ValueError("Страница не открылась или больше 2 МБ. Попробуйте позже.")
                   root = BeautifulSoup(reply["body_text"], "html.parser")
-                  for tag in root(["script", "style", "svg", "noscript"]):
+                  # Animated prices can duplicate the accessible price one digit per span.
+                  for tag in root.select('script, style, svg, noscript, [aria-hidden="true"]'):
                       tag.decompose()
                   text, fid = " ".join(root.stripped_strings), ""
               found = extract(text, plan)

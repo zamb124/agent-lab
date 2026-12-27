@@ -119,7 +119,10 @@ async def test_comment_publishes_comment_created_event(
         author=SystemActor(),
         text="hello",
     )
-    events = await platform_events_listener(WORK_ITEM_COMMENT_CREATED, None, 3.0)
+    events = await platform_events_listener(
+        WORK_ITEM_COMMENT_CREATED, None, 3.0,
+        match=lambda payload: payload["work_item_id"] == item.work_item_id,
+    )
     matching = [
         e
         for e in events

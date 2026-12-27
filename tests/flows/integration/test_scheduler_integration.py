@@ -210,9 +210,9 @@ class TestSchedulingTools:
     """Тесты scheduling tools через di.tool_registry."""
 
     @pytest.fixture
-    def scheduled_state(self, system_user_id: str, unique_id: str) -> ExecutionState:
+    def scheduled_state(self, signed_tool_actor: str, unique_id: str) -> ExecutionState:
         return workflow_state(
-            flow_id=f"test_agent_{unique_id}", unique_id=unique_id, user_id=system_user_id,
+            flow_id=f"test_agent_{unique_id}", unique_id=unique_id, user_id=signed_tool_actor,
         )
 
     @pytest.mark.asyncio

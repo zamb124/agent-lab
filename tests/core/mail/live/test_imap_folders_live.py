@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.mail.models import MailboxBindingKind, MailFolderRole
+from core.mail.models import MailboxBinding, MailboxBindingKind, MailFolderRole
 from core.mail.service import MailService
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
@@ -12,35 +12,32 @@ pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
 
 @pytest.mark.asyncio
 async def test_list_folders_has_inbox_and_ensure_idempotent(
-    mail_live_service: MailService,
+    mail_live_service: MailService, mail_live_recipient: MailboxBinding,
 ) -> None:
-    _ = await mail_live_service.ensure_system_mail_connection()
-    bindings = await mail_live_service.list_bindings(company_id="system")
-    user_bindings = [
-        binding
-        for binding in bindings
-        if binding.kind == MailboxBindingKind.USER
-        and binding.email_address.lower().startswith("plt-")
-    ]
-    if not user_bindings:
-        pytest.skip("no plt-* user binding on system company")
-    binding = user_bindings[0]
+    binding = mail_live_recipient
+    assert binding.kind == MailboxBindingKind.USER
 
+    # list_folders reads only the local cache. Populate it from this binding's IMAP server.
+    remote = await mail_live_service.refresh_folders_from_imap(
+        binding.mailbox_binding_id, company_id=binding.company_id,
+    )
     listed = await mail_live_service.list_folders(
         binding.mailbox_binding_id,
-        company_id="system",
+        company_id=binding.company_id,
     )
+    assert not listed.stale
+    assert {folder.name for folder in listed.folders} == {folder.name for folder in remote.folders}
     roles = {folder.role for folder in listed.folders}
     assert MailFolderRole.INBOX in roles
     assert any(folder.name.casefold() == "inbox" for folder in listed.folders)
 
     first = await mail_live_service.ensure_standard_folders(
         binding.mailbox_binding_id,
-        company_id="system",
+        company_id=binding.company_id,
     )
     second = await mail_live_service.ensure_standard_folders(
         binding.mailbox_binding_id,
-        company_id="system",
+        company_id=binding.company_id,
     )
     assert first.missing_standard_roles == []
     assert second.missing_standard_roles == []

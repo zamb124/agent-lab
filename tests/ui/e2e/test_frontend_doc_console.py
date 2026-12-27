@@ -1388,7 +1388,8 @@ async def test_frontend_join_company(
         focus=member_join.locator(".btn"),
     )
     await member_join.locator(".btn").click()
-    await expect(member_join.locator(".btn")).to_be_hidden(timeout=30000)
+    await member.wait_for_url("**/dashboard", wait_until="domcontentloaded", timeout=30_000)
+    await expect(member.locator("platform-user button.user-button")).to_be_visible(timeout=30_000)
     await scenario.step(
         "Компания появилась в вашем списке",
         member,

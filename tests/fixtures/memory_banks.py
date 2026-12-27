@@ -8,6 +8,7 @@ from apps.networkle.di import NetworkleDi
 from apps.networkle.models.memory_release import MemoryRelease
 from apps.networkle.services.memory_bank_service import MemoryBankPlan
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from tests.fixtures.auth import service_client_asgi_auth_context
 
 
 @pytest_asyncio.fixture
@@ -22,29 +23,9 @@ async def labor_law_revision(networkle_di: NetworkleDi) -> int:
     return row.revision
 
 
-async def seed_memory_donor_bank(networkle_di, unique_id: str) -> None:
-    """Precondition: банк из agent_memory template — donor типов памяти для lazy materialization.
-
-    Production получает donor'а из company init; тестовая system-компания — нет,
-    поэтому retain в personal падал 500 order-dependent (типы появлялись, только если
-    другой тест успевал их материализовать раньше в общей pytest-сессии).
-    """
-    from core.context import clear_context, set_context
-    from core.models.context_models import Context
-    from core.models.identity_models import Company, User
-
-    _ = set_context(
-        Context(
-            user=User(user_id="seed-service", name="seed"),
-            active_company=Company(company_id="system", name="system", subdomain=""),
-            session_id=f"seed-donor-{unique_id}",
-            channel="test",
-            metadata={},
-        )
-    )
-    try:
+async def seed_memory_bank(networkle_di: NetworkleDi, bank: str, headers: dict[str, str]) -> None:
+    """Create the bank and its embeddings under the authenticated company owner."""
+    with service_client_asgi_auth_context(headers):
         _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
-            f"donor-bank-{unique_id}", None, "agent_memory"
+            bank, None, "agent_memory"
         )
-    finally:
-        clear_context()

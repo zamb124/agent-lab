@@ -340,10 +340,13 @@ export function taskDialogue(task: FlowUiTask): ConversationTurnDialogueItem[] {
 export function taskErrorText(task: FlowUiTask, settings: FlowUiSettings, locale: string): string {
     const status = taskStatus(task);
     if (status?.state !== 'TASK_STATE_FAILED') return '';
+    const message = statusMessage(status);
     if (settings.errors === 'detailed') {
-        const message = statusMessage(status);
         const detail = textFromParts(message?.parts);
         if (detail !== '') return detail;
+    }
+    if (isPlainRecord(message?.metadata) && message.metadata.access_denied === true) {
+        return flowUIText(locale, 'turn_toast_error_access');
     }
     return flowUIText(locale, 'turn_toast_error_generic');
 }

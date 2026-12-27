@@ -233,7 +233,11 @@ def test_report_script_renders_explicit_directory(tmp_path: Path) -> None:
                 "setup_s": 0.4,
                 "call_s": 0.01,
                 "teardown_s": 0.4,
-            }
+            },
+            {"nodeid": "boundary", "worker": "gw0", "setup_s": 20.0, "call_s": 2.0, "teardown_s": 0.1},
+            {"nodeid": "short", "worker": "gw0", "setup_s": 0.1, "call_s": 2.1, "teardown_s": 0.1},
+            {"nodeid": "long", "worker": "gw0", "setup_s": 0.1, "call_s": 61.0, "teardown_s": 0.1},
+            {"nodeid": "no_call", "worker": "gw0", "setup_s": 0.1, "call_s": None, "teardown_s": None},
         ],
         "episodes": [],
         "waits": [{
@@ -247,6 +251,8 @@ def test_report_script_renders_explicit_directory(tmp_path: Path) -> None:
     text = render_text(load_merged(str(resolve_merged(tmp_path))))
     assert "slow_resource" in text
     assert "episodes: none" in text
+    assert "calls >2s=2/4 >10s=1 >60s=1 worker_seconds=63.10" in text
+    assert text.index("call 61.00s gw0 long") < text.index("call 2.10s gw0 short")
     assert "resource waits=1 worker_seconds=0.84" in text
     assert "waiting=gw1 held_by=gw0" in text
     assert "dist=load" in text

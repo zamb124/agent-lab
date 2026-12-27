@@ -34,6 +34,7 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
 from core.utils.time import utcnow
+from tests.fixtures.scope import bind_attempt
 
 pytestmark = [
     pytest.mark.no_test_doubles, pytest.mark.usefixtures("networkle_service"),
@@ -807,6 +808,18 @@ async def test_note_embedding_denial_does_not_consume_write_or_leave_duplicate(
         assert (await MemoryMonth.allowance(company)).writes_used == before.writes_used + 1
     finally:
         clear_context()
+
+
+async def test_monthly_allowance_isolated_between_attempts(unique_id: str) -> None:
+    now = utcnow()
+    with bind_attempt(f"test_{unique_id}_first"):
+        key = MemoryMonth.key("system", now)
+        assert MemoryMonth.key("another", now) != key
+        assert MemoryMonth.key("system", now.replace(day=1)) == key
+        assert MemoryMonth.key("system", now.replace(year=now.year + 1, day=1)) != key
+        with bind_attempt(f"test_{unique_id}_second"):
+            assert MemoryMonth.key("system", now) != key
+        assert MemoryMonth.key("system", now) == key
 
 
 async def test_company_memory_allowance(di: FlowsDi, networkle_di: NetworkleDi, unique_id: str) -> None:

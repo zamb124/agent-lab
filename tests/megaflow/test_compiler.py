@@ -224,3 +224,11 @@ def test_assistant_trial_uses_its_own_published_revision_in_every_language() -> 
             write, read = [line for line in code.splitlines() if key in line]
             assert "deepfind" in write.lower().replace("_", ""), language
             assert consumer.capability in read, language
+
+
+def test_plan_read_waits_for_the_session_write() -> None:
+    read = Invocation("tools.agent_plan_get", {})
+    write = Invocation("tools.agent_plan_write", {})
+    assert order_invocations([read, write]) == [write, read]
+    with pytest.raises(ValueError, match="tools.agent_plan_write|tools.agent_plan_get"):
+        _ = order_invocations([read])

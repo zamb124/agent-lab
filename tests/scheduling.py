@@ -100,6 +100,10 @@ def _resource(item: pytest.Item) -> str:
         return "geo_read"
     if item.get_closest_marker("catalog_writer"):
         return "catalog_writer"
+    # Different test companies still point to the same two IMAP accounts.
+    # Reserve the pair through teardown, including remote marker cleanup.
+    if "mail_personal_pair" in fixtures:
+        return "personal_mail"
     if "telegram_poll" in fixtures:
         return "telegram"
     if item.get_closest_marker("livekit_egress"):
@@ -193,7 +197,7 @@ def _limits(guest_budget: int | None = None) -> dict[str, int]:
         slots = guest_slots(guest_budget)
     except ValueError as exc:
         raise pytest.UsageError(str(exc)) from exc
-    single = ("sandbox_exclusive", "telegram", "egress", "geo_import", "catalog_writer", "inference_cpu")
+    single = ("sandbox_exclusive", "telegram", "egress", "geo_import", "catalog_writer", "inference_cpu", "personal_mail")
     # The live Geo suite shares one browser GPU process. A burst of six
     # MapLibre pages can exhaust all six call deadlines at once.
     # Browser service and direct runtime adapters drive the same CDP server.
@@ -303,6 +307,17 @@ class GuestPool(NamedTuple):
         if resource == self.pair:
             return 2
         return int(resource == self.single)
+
+
+def running_model_tail(
+    pending: Sequence[int], peers: Iterable[Sequence[int]], resources: bytes, inference: int,
+) -> bool:
+    """A running owner with lookahead can drain the entire remaining model queue."""
+    return (
+        bool(pending)
+        and all(resources[i] == inference for i in pending)
+        and any(len(queue) >= 2 and resources[queue[0]] == inference for queue in peers)
+    )
 
 
 def dispatch(
@@ -634,6 +649,16 @@ class CapacityScheduling(LoadScheduling):
         if self.pending and not self._releases_capacity(assigned[0]) and any(
             self._releases_capacity(index) for queue in others for index in queue
         ):
+            # xdist starts its final assigned item only on lookahead or shutdown.
+            # Do not keep it waiting behind a long speech synthesis on another
+            # worker when that worker already owns all remaining model calls.
+            if running_model_tail(
+                self.pending,
+                (q for peer, q in self.node2pending.items() if peer is not node and not peer.shutting_down),
+                self.resources, self.inference,
+            ):
+                node.shutdown()
+                return
             # When only guests remain, surplus workers can run their last ordinary
             # check immediately. Keeping them alive cannot increase VM throughput.
             slots = self.limits[self.guests.single]

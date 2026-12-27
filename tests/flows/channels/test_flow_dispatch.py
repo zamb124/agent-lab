@@ -67,7 +67,8 @@ async def test_relay_recovers_committed_turn_without_initial_publish(unique_id: 
     _, run, _ = _turn(unique_id)
     _, _, dispatch = await FlowDispatch.accept_turn(run)
     assert dispatch is not None
-    now = utcnow()
+    # Keep both reservations behind the live relay and other workers' queued turns.
+    now = utcnow() - timedelta(days=1)
     _ = await FlowDispatch.objects.filter(dispatch_id=dispatch.dispatch_id).update(
         returning=False, using="flows", deliver_at=now - timedelta(seconds=1),
     )

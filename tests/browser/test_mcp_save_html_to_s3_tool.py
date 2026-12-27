@@ -29,7 +29,7 @@ async def test_tool_call_save_html_to_s3_returns_s3_path_and_links(
         return parse_json_object(result.get_text(), name)
 
     created = await call("browser_create_session", {
-        "page_mode": "crawl", "context": {"page_mode": "crawl"}, "timeout_ms": 120_000,
+        "page_mode": "interactive", "timeout_ms": 120_000,
     })
     session = created["session_id"]
     assert isinstance(session, str) and session

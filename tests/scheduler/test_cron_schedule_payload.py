@@ -5,6 +5,7 @@ import pytest
 from apps.networkle.tasks.task_names import NETWORKLE_REFRESH_MEMORY_BANKS
 from apps.scheduler.di import SchedulerDi
 from apps.scheduler.main import SYSTEM_SCHEDULER_COMPANY_ID, ensure_cron_schedule
+from core.mail.task_names import MAIL_IDLE_SUPERVISOR, MAIL_SYNC_TICK
 from core.scheduler.models import PlatformScheduleFilter, ScheduledTaskStatus
 
 
@@ -53,3 +54,9 @@ async def test_memory_bank_cron_repairs_payload_without_duplicate_start(
         assert snapshot.kwargs == repaired.payload
     finally:
         _ = await service.cancel(owner, task_id)
+
+@pytest.mark.asyncio
+async def test_stack_leaves_mail_sync_to_owning_fixtures(scheduler_di: SchedulerDi) -> None:
+    for spec in (MAIL_SYNC_TICK, MAIL_IDLE_SUPERVISOR):
+        filters = PlatformScheduleFilter(task_name=spec.name, status=ScheduledTaskStatus.PENDING)
+        assert not await scheduler_di.scheduler_service.list(SYSTEM_SCHEDULER_COMPANY_ID, filters)

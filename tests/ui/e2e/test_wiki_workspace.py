@@ -787,8 +787,8 @@ async def test_wiki_semantic_vs_text_search(
 
     # Запрос другими словами: «Страницы» (точный текст) ничего не находят.
     await search_input.fill("как уйти в отпуск")
-    empty = page.locator("wiki-search-page .state")
-    await expect(empty).to_contain_text("Ничего не найдено", timeout=30_000)
+    empty = page.locator("wiki-search-page").get_by_text("Ничего не найдено", exact=True)
+    await expect(empty).to_be_visible()
     await scenario.step(
         "Поиск по тексту не нашёл",
         page,

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.fixtures.shared_setup import SharedFixture
-from tests.scheduling import COLLECTED_ML_IMPORTS, GuestPool, dispatch
+from tests.scheduling import COLLECTED_ML_IMPORTS, GuestPool, dispatch, running_model_tail
 from tests.scripts.pytest_probe import run_pytest_probe
 
 
@@ -33,6 +33,18 @@ def test_invalid():
 """)
     output = run_pytest_probe(probe, "tests.scheduling", expected_exit=4)
     assert reason in output
+
+
+def test_personal_mail_pair_does_not_block_independent_work() -> None:
+    from tests.scheduling import _codes, _limits
+
+    limits = _limits()
+    mail = _codes(limits)["personal_mail"]
+    resources = bytes([mail, mail, 0, 0])
+    pending = [1, 2, 3]
+    assert dispatch(pending, [], [[0]], resources, (0, *limits.values())) == [2, 3]
+    assert pending == [1]
+    assert dispatch(pending, [], [], resources, (0, *limits.values())) == [1]
 
 
 def test_nested_virtualization_caps_dispatch_without_resizing_the_pool(tmp_path: Path) -> None:
@@ -710,3 +722,11 @@ def test_remaining(case, worker_id):
     assert len(report["failed"]) == 1 and report["failed"][0].endswith("::test_crash")
     assert (tmp_path / "attempts").read_text().splitlines() == ["started"]
     assert all((tmp_path / str(case)).read_text().strip() == "gw1" for case in range(12))
+
+
+def test_model_tail_requires_an_active_owner_and_no_other_pending_work() -> None:
+    resources = bytes([0, 4, 4, 4, 4, 0])
+    assert running_model_tail([3, 4], [[1, 2]], resources, 4)
+    assert not running_model_tail([3, 4, 5], [[1, 2]], resources, 4)
+    assert not running_model_tail([3, 4], [[1], [0, 2]], resources, 4)
+    assert not running_model_tail([3, 4], [], resources, 4)

@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,7 @@ from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
 from core.utils.time import utcnow
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
+from tests.timing.contention import resource_lock
 
 AGE = timedelta(hours=1)
 
@@ -31,9 +33,9 @@ def service(multiplier: float = 1.25) -> BillingService:
     )
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 async def usd_rub_rate(shared_setup: SharedSetup, setup_database_before_tests: None) -> ExchangeRate:
-    """All workers read the same global rate. Only the stack owner refreshes the test row."""
+    """Refresh the shared test quote before the real billing freshness limit."""
     rate_id = "test-usd-rub"
 
     async def publish() -> None:
@@ -44,10 +46,27 @@ async def usd_rub_rate(shared_setup: SharedSetup, setup_database_before_tests: N
         ))
 
     await shared_setup.once(SharedFixture.usd_rub_rate, publish)
+    return await fresh_test_quote(rate_id, shared_setup.directory / "usd-rub-refresh.lock")
+
+
+async def fresh_test_quote(rate_id: str, lock: Path) -> ExchangeRate:
+    """Revalidate under the cross-worker lock so one worker renews the test quote."""
     rate = await ExchangeRate.get(rate_id)
     if rate is None:
-        raise RuntimeError("Published USD/RUB rate is missing")
-    return rate
+        raise RuntimeError("Published test rate is missing")
+    if utcnow() - rate.fetched_at < AGE / 2:
+        return rate
+    async with resource_lock(lock, timeout=30):
+        current = await ExchangeRate.get(rate_id)
+        if current is None:
+            raise RuntimeError("Published test rate disappeared")
+        now = utcnow()
+        if now - current.fetched_at < AGE / 2:
+            return current
+        current.fetched_at = now
+        current.effective_on = now.date()
+        await current.save()
+        return current
 
 
 async def admission(

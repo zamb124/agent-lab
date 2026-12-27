@@ -187,6 +187,13 @@ describe('cards, text, dialogue and error text', () => {
         expect(details.activity.map(item => item.label)).toEqual(['Cannot read spreadsheet']);
         expect(taskErrorText(failed, DEFAULT_SETTINGS, 'en')).toBe('The request could not be completed');
         expect(taskErrorText(failed, { ...DEFAULT_SETTINGS, errors: 'detailed' }, 'en')).toBe('Budget exceeded');
+        const denied = task({
+            status: {
+                state: 'TASK_STATE_FAILED',
+                message: { role: 'ROLE_AGENT', metadata: { access_denied: true }, parts: [{ text: 'private id' }] },
+            },
+        });
+        expect(taskErrorText(denied, DEFAULT_SETTINGS, 'en')).toBe('Check your access to this resource and try again.');
         const silentFailure = task({ status: { state: 'TASK_STATE_FAILED' } });
         expect(taskErrorText(silentFailure, { ...DEFAULT_SETTINGS, errors: 'detailed' }, 'ru')).toBe('Не удалось выполнить запрос');
         expect(taskErrorText(task(), { ...DEFAULT_SETTINGS, errors: 'detailed' }, 'en')).toBe('');

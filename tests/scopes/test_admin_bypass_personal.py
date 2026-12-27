@@ -13,7 +13,7 @@ import pytest
 from httpx2 import AsyncClient
 
 from tests.fixtures.clients import asgi_client
-from tests.fixtures.memory_banks import seed_memory_donor_bank
+from tests.fixtures.memory_banks import seed_memory_bank
 
 pytestmark = pytest.mark.asyncio
 
@@ -79,7 +79,7 @@ async def test_admin_cannot_read_member_personal_entity(
     """Admin → direct read заметки в personal member'а → 403/404. Positive: владелец читает."""
     _ = setup_database_before_tests
     # precondition: donor-типы памяти (lazy materialization в retain клонирует из donor'а)
-    await seed_memory_donor_bank(networkle_di, unique_id)
+    await seed_memory_bank(networkle_di, f"donor-bank-{unique_id}", auth_headers_system)
     async with asgi_client(frontend_app, auth_headers_system_user2) as user2_frontend:
         victim_ns = await _ensure_personal_via_frontend(user2_frontend)
 

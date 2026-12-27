@@ -34,7 +34,7 @@ def build_tool_context_view(state: ExecutionState) -> JsonObject:
 
     Исключено: node_history, reasoning_history, prompt_history, nested_states,
     child_workflows, execution_exceptions, interrupt_path, breakpoints,
-    agent_plan, flow_deadline_monotonic, flow_timeout_effective_seconds
+    flow_deadline_monotonic, flow_timeout_effective_seconds
     и прочие runtime-only поля с полной историей исполнения или секретами
     платформы.
     """
@@ -60,6 +60,10 @@ def build_tool_context_view(state: ExecutionState) -> JsonObject:
             for slot_id, blocks in state.ui_slots.items()
         },
     }
+    # Subsequent tool calls need the active checklist, just like current UI slots.
+    # Applying runner output still uses the frozen-field policy.
+    if state.agent_plan is not None:
+        view["agent_plan"] = state.agent_plan.model_dump(mode="json")
     if state.ui_action is not None:
         view["ui_action"] = state.ui_action.model_dump(mode="json")
     if state.initiator_user_id is not None:

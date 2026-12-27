@@ -376,6 +376,7 @@ class TestClaimAssignRelease:
     ) -> None:
         """Диспетчерская раздача пушит оператора notify-событием шины."""
 
+        operator = f"op-{unique_id}"
         env = await stock_env(stock_di, unique_id)
         _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
@@ -384,14 +385,15 @@ class TestClaimAssignRelease:
                 company_id=env.company_id,
                 warehouse_id=env.warehouse.warehouse_id,
                 move_line_ids=[line.move_line_id],
-                assignee_user_id="op-9",
+                assignee_user_id=operator,
                 resource_id=None,
                 actor_user_id="dispatcher",
             )
             events = await receive(
-                "notify/stock/stock_task_assigned_received", "op-9", 10.0
+                "notify/stock/stock_task_assigned_received", operator, 10.0,
+                match=lambda payload: payload["data"]["warehouse_id"] == env.warehouse.warehouse_id,
             )
-        assert result.assigned_user_id == "op-9"
+        assert result.assigned_user_id == operator
         assert len(events) == 1
         payload = events[0]["payload"]
         assert payload["kind"] == "stock_task_assigned"
@@ -403,6 +405,7 @@ class TestClaimAssignRelease:
     ) -> None:
         """Самоназначение (оператор сам взял строку) пуша не даёт."""
 
+        operator = f"op-{unique_id}"
         env = await stock_env(stock_di, unique_id)
         _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
@@ -411,12 +414,12 @@ class TestClaimAssignRelease:
                 company_id=env.company_id,
                 warehouse_id=env.warehouse.warehouse_id,
                 move_line_ids=[line.move_line_id],
-                assignee_user_id="op-9",
+                assignee_user_id=operator,
                 resource_id=None,
-                actor_user_id="op-9",
+                actor_user_id=operator,
             )
             events = await receive(
-                "notify/stock/stock_task_assigned_received", "op-9", 2.0
+                "notify/stock/stock_task_assigned_received", operator, 2.0
             )
         assert events == []
 
