@@ -35,8 +35,10 @@ import httpx2
 
 from apps.frontend.config import get_frontend_settings
 from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, localized_marketing_path
-from scripts.seo.seo_config import primary_platform_domain, public_mirror_domains, seo_base_url
 from apps.frontend.seo.validate_page import page_errors
+from core.identity.mcp_clients import PLUGIN_REPOSITORY, REGISTRY_NAME, REGISTRY_URL, RESOURCE_PATH
+from core.types import parse_json_object
+from scripts.seo.seo_config import primary_platform_domain, public_mirror_domains, seo_base_url
 
 # Страницы из реестра на холодном кэше ждут DSD-рендер через browser-сервис
 # (Playwright + wait_selector): десятки секунд на страницу после выката.
@@ -78,6 +80,66 @@ def _get(
     except httpx2.HTTPError:
         return 0, httpx2.Headers(), ""
     return response.status_code, response.headers, response.text
+
+
+def check_documentation(
+    check: Check, client: httpx2.Client, host_header: str | None,
+    *, index: str, llms: str, mcp: bool,
+) -> None:
+    """Check the indexed pages and catalogs on the configured origin without using any tenant data."""
+    base = seo_base_url()
+    if mcp:
+        links = (REGISTRY_URL, PLUGIN_REPOSITORY, base + RESOURCE_PATH)
+        if all(link in llms for link in links):
+            check.ok("MCP discovery links")
+        else:
+            check.fail("MCP discovery links", "missing endpoint, registry or plugin repository in llms.txt")
+
+    for locale in SEO_LOCALES:
+        root = "/documentation/" if locale == "ru" else f"/documentation/{locale}/"
+        path = root + "sitemap.xml"
+        status, _, sitemap = _get(client, path, host_header, timeout=12.0)
+        if status == 200 and "<lastmod>" in sitemap and f"<loc>{base}{path}</loc>" in index:
+            check.ok(path)
+        else:
+            check.fail(path, f"status={status}, expected lastmod and sitemap index entry")
+        if not mcp:
+            continue
+
+        for guide in ("mcp/", "memory/mcp/"):
+            path = root + guide
+            url = base + path
+            status, headers, body = _get(client, path, host_header, timeout=12.0)
+            if (
+                status == 200 and f"<loc>{url}</loc>" in sitemap
+                and f'rel="canonical" href="{url}"' in body
+                and 'type="application/ld+json"' in body
+                and "noindex" not in headers.get("x-robots-tag", "").lower()
+                and not re.search(r'<meta\b(?=[^>]*\bname=["\']robots["\'])[^>]*\bnoindex\b', body, re.I)
+            ):
+                check.ok(path)
+            else:
+                check.fail(path, f"status={status}, check sitemap, canonical, JSON-LD and robots")
+
+        path = root + "mcp-tools.json"
+        status, headers, body = _get(client, path, host_header, timeout=12.0)
+        try:
+            catalog = parse_json_object(body, path)
+        except ValueError:
+            check.fail(path, f"status={status}, expected a JSON catalog")
+            continue
+        if (
+            status == 200 and headers.get("content-type", "").split(";")[0] == "application/json"
+            and f"({base}{root}mcp/)" in llms and f"({base}{path})" in llms
+            and catalog.get("language") == locale and catalog.get("endpoint") == base + RESOURCE_PATH
+            and catalog.get("registry") == {"name": REGISTRY_NAME, "url": REGISTRY_URL}
+            and catalog.get("pluginRepository") == PLUGIN_REPOSITORY
+            and catalog.get("authRequiredForCalls") is True
+            and all(isinstance(items, list) and items for items in (catalog.get("reads"), catalog.get("kits")))
+        ):
+            check.ok(path)
+        else:
+            check.fail(path, f"status={status}, check llms.txt and MCP catalog identity")
 
 
 @dataclasses.dataclass
@@ -124,8 +186,8 @@ def main() -> int:
     else:
         check.fail("robots sitemap → canonical", f"sitemap указывает не на {canonical_host}")
 
-    status, _h, body = _get(client, "/sitemap.xml", host_header)
-    if status == 200 and "sitemapindex" in body:
+    status, _h, index = _get(client, "/sitemap.xml", host_header)
+    if status == 200 and "sitemapindex" in index:
         check.ok("sitemap.xml index")
     else:
         check.fail("sitemap.xml index", f"status={status}")
@@ -136,8 +198,8 @@ def main() -> int:
         else:
             check.fail(f"sitemap {child}", f"status={status}")
 
-    status, _h, body = _get(client, "/llms.txt", host_header)
-    if status == 200 and "documentation" in body:
+    status, _h, llms = _get(client, "/llms.txt", host_header)
+    if status == 200 and "documentation" in llms:
         check.ok("llms.txt")
     else:
         check.fail("llms.txt", f"status={status}")
@@ -145,7 +207,8 @@ def main() -> int:
     # IndexNow: ключ обязан отдаваться как /<key>.txt — без верификации
     # Bing/Yandex отклоняют пуш (403). Читаем из тех же frontend-настроек,
     # что scripts.seo.index_now — расхождение ловится здесь же.
-    indexnow_key = get_frontend_settings().indexnow_key
+    settings = get_frontend_settings()
+    indexnow_key = settings.indexnow_key
     if not indexnow_key:
         check.fail("indexnow key file", "services.frontend.indexnow_key не задан")
     else:
@@ -288,13 +351,11 @@ def main() -> int:
         check.ok("docs .md mirror")
     else:
         check.fail("docs .md mirror", f"status={status}")
-    status, _h, body = _get(client, "/documentation/sitemap.xml", host_header)
-    if status == 200 and "<lastmod>" in body:
-        check.ok("docs sitemap lastmod")
-    elif status == 200:
-        check.fail("docs sitemap lastmod", "lastmod отсутствует")
-    else:
-        check.fail("docs sitemap", f"status={status}")
+    primary = settings.platform_brands.get(canonical_host)
+    check_documentation(
+        check, client, host_header, index=index, llms=llms,
+        mcp=bool(primary and primary.mcp_registry_auth),
+    )
 
     # Зеркала (прочие домены platform_brands) — canonical на primary-домен.
     # Отдельный клиент на зеркальный origin; проверяем только если смоук

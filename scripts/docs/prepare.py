@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.identity.mcp_clients import PLUGIN_REPOSITORY, REGISTRY_NAME, REGISTRY_URL, RESOURCE_PATH
 from core.types import (
     JsonValue,
     parse_json_object,
@@ -588,16 +589,10 @@ def _router_model_examples() -> str:
     return "\n\n".join(tabs)
 
 
-def _mcp_catalog(language: str, dst_root: Path) -> str:
+def build_mcp_catalog(language: str, dst_root: Path) -> str:
     """Use the consent labels and the exact public read selection, never tenant data."""
     from core.capabilities.catalog import read_definitions, read_kits
     from core.capabilities.reviews import review_definitions
-    from core.identity.mcp_clients import (
-        PLUGIN_REPOSITORY,
-        REGISTRY_NAME,
-        REGISTRY_URL,
-        RESOURCE_PATH,
-    )
 
     labels = parse_json_object(
         (Path("core/i18n/translations") / language / "agent_access.json").read_text(encoding="utf-8")
@@ -654,15 +649,8 @@ def _copy_root_markdown_pages(src_root: Path, dst_root: Path) -> None:
         if src.is_file():
             text = src.read_text(encoding="utf-8")
             if page == "mcp.md":
-                from core.identity.mcp_clients import (
-                    PLUGIN_REPOSITORY,
-                    REGISTRY_NAME,
-                    REGISTRY_URL,
-                    RESOURCE_PATH,
-                )
-
                 language = "en" if src_root.name == "en" else "ru"
-                text = text.replace("<!-- mcp-catalog -->", _mcp_catalog(language, dst_root))
+                text = text.replace("<!-- mcp-catalog -->", build_mcp_catalog(language, dst_root))
                 text = text.replace("{{MCP_PATH}}", RESOURCE_PATH)
                 text = text.replace("{{MCP_REGISTRY}}", f"[{REGISTRY_NAME}]({REGISTRY_URL})")
                 text = text.replace("{{MCP_PLUGINS}}", PLUGIN_REPOSITORY)

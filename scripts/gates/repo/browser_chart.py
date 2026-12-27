@@ -12,6 +12,7 @@ from uuid import uuid4
 import yaml
 
 from core.types import JsonObject, parse_json_object, require_json_array
+from deploy.scripts.rollout import SURGE_CPU_M, SURGE_MEMORY_MI, workloads
 from scripts.gates.repo.router_chart import entries, identifier, index_manifests, require, section
 
 
@@ -124,8 +125,11 @@ def check(chart: Path, mode: str, *servers: str, invalid: bool = False, smoke: b
     require("prometheus.io/scrape" not in section(sandbox, "template", "metadata", "annotations"),
             "Sandbox не публикует метрики Granian")
     deployment = specs["Deployment", "browser"]
-    require(section(deployment, "strategy", "rollingUpdate").get("maxSurge") == 0,
-            "При обновлении Browser нет резерва для дополнительной реплики")
+    require(section(deployment, "strategy", "rollingUpdate") == {"maxSurge": 1, "maxUnavailable": 0},
+            "Browser должен обслуживать запросы до готовности новой реплики")
+    browser_workload = workloads(result.stdout)["browser"]
+    require(browser_workload.memory_mi <= SURGE_MEMORY_MI and browser_workload.cpu_m <= SURGE_CPU_M,
+            "Вторая реплика Browser превышает бюджет обновления ноды")
     browser = section(deployment, "template", "spec")
     (client,) = entries(browser, "containers")
     require(identifier(client) == "browser", "У Browser должен быть ровно один контейнер приложения")

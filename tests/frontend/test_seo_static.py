@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 
+import httpx2
 import pytest
 
 from apps.frontend.seo.ld_json import build_ld_graph, render_ld_script
@@ -28,9 +29,12 @@ from apps.frontend.seo.sitemap import (
 )
 from apps.frontend.seo.validate_page import page_errors
 from core.config.models import PlatformBrandConfig
+from core.identity.mcp_clients import REGISTRY_URL
 from core.platform_brand.resolver import resolve_brand_or_primary, resolve_seo_base_url
 from core.types import JsonObject, parse_json_object
+from scripts.docs.prepare import build_mcp_catalog
 from scripts.seo.index_now import changed_urls
+from scripts.seo.seo_smoke import Check, check_documentation
 
 
 def _seo_base() -> str:
@@ -164,6 +168,58 @@ def test_llms_txt_points_to_docs() -> None:
     other = build_llms_txt("https://example.org", _brand().model_copy(update={"mcp_registry_auth": ""}))
     assert "io.linnex" not in other and "github.com/zamb124" not in other
     assert "## Docs" in body and "## Pages" in body
+
+
+@pytest.mark.parametrize(
+    ("defect", "failures"),
+    [
+        ("ok", 0), ("canonical", 1), ("index", 1), ("noindex", 1), ("header", 1),
+        ("registry", 1), ("tools", 1), ("fallback", 1), ("locale", 1), ("sitemap", 1),
+    ],
+)
+def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
+    base = _seo_base()
+    children: list[tuple[str, str | None]] = [
+        ("/documentation/sitemap.xml", None), ("/documentation/en/sitemap.xml", None),
+    ]
+    index = build_sitemap_index_xml(base, children[:1] if defect == "index" else children)
+    llms = build_llms_txt(base, _brand())
+    if defect == "registry":
+        llms = llms.replace(REGISTRY_URL, "")
+    if defect == "tools":
+        llms = llms.replace(base + "/documentation/en/mcp-tools.json", "")
+    pages: dict[str, httpx2.Response] = {}
+    for language, prefix in (("ru", "/documentation/"), ("en", "/documentation/en/")):
+        _ = build_mcp_catalog(language, tmp_path)
+        catalog = parse_json_object((tmp_path / "mcp-tools.json").read_bytes())
+        if language == "en" and defect == "locale":
+            catalog["language"] = "ru"
+        pages[prefix + "mcp-tools.json"] = httpx2.Response(200, json=catalog)
+        locations: list[str] = []
+        for suffix in ("mcp/", "memory/mcp/"):
+            path = prefix + suffix
+            url = base + path
+            broken = path == "/documentation/en/memory/mcp/"
+            if not (broken and defect == "sitemap"):
+                locations.append(f"<url><loc>{url}</loc><lastmod>2026-12-27</lastmod></url>")
+            canonical = base if broken and defect == "canonical" else url
+            blocked = '<meta content="noindex" name="robots">' if broken and defect == "noindex" else ""
+            page = f'<link rel="canonical" href="{canonical}"><script type="application/ld+json">{{}}</script>{blocked}'
+            headers = {"X-Robots-Tag": "noindex"} if broken and defect == "header" else {}
+            pages[path] = httpx2.Response(200, text=page, headers=headers)
+        pages[prefix + "sitemap.xml"] = httpx2.Response(200, text="<urlset>" + "".join(locations) + "</urlset>")
+    if defect == "fallback":
+        pages["/documentation/mcp-tools.json"] = httpx2.Response(200, html="<html></html>")
+
+    def get(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET" and request.headers["host"] == "public.example"
+        return pages[request.url.path]
+
+    checks = Check()
+    with httpx2.Client(base_url=base, transport=httpx2.MockTransport(get)) as client:
+        check_documentation(checks, client, "public.example", index=index, llms=llms, mcp=True)
+    assert checks.failed == failures
+    assert checks.passed + checks.failed == 9
 
 
 _SNAPSHOT_HTML = """<!DOCTYPE html>

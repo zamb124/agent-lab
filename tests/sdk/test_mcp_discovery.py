@@ -10,7 +10,7 @@ from core.identity.mcp_access import PROTECTED_METADATA, PROTECTED_ROOT
 from core.identity.mcp_clients import RESOURCE_PATH
 from core.integrations.mcp import MCP_PROTOCOL_VERSION
 from deploy.scripts.agent_stores import check_published_catalog
-from scripts.docs.prepare import _mcp_catalog
+from scripts.docs.prepare import build_mcp_catalog
 
 
 @pytest.mark.asyncio
@@ -38,7 +38,7 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
         assert {tool["name"] for tool in tools} == {"linnex_help", *read_definitions(public_only=True)}
         assert all(tool["annotations"]["destructiveHint"] is False for tool in tools)
         for language in ("ru", "en"):
-            table = _mcp_catalog(language, tmp_path)
+            table = build_mcp_catalog(language, tmp_path)
             catalog = json.loads((tmp_path / "mcp-tools.json").read_text(encoding="utf-8"))
             live = {tool["name"]: tool for tool in tools}
             check_published_catalog(catalog, live, language, set(read_kits()))
