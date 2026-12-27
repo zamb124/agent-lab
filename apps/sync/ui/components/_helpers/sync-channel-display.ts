@@ -14,13 +14,13 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 export function renderChannelListState(
     channels: Pick<ResourceController, 'loading' | 'error' | 'load'>,
     members: ResourceController | null,
-    connecting: boolean,
     empty: string,
     t: (key: string) => string,
 ) {
+    const error = channels.error ?? members?.error ?? null;
     return renderEmptyCollection({
-        loading: connecting || channels.loading || members?.loading === true,
-        error: channels.error || (members ? members.error : null),
+        loading: error === null && (channels.loading || members?.loading === true),
+        error,
     }, {
         icon: 'chat', empty,
         loading: t('sidebar.loading'),

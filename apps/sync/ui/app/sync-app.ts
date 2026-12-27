@@ -146,6 +146,13 @@ export class SyncApp extends PlatformApp {
     private _incomingCallDispatched: Set<string>;
     private readonly _typingDeadline: SelectController<number | null>;
     private _typingPruneTimer: number | null = null;
+    private readonly _wsLists = [channelsResource, companyMembersResource].map(resource => ({
+        request: resource.events.LIST_REQUESTED,
+        pending: this.select(state => {
+            const list = resource.selectors.slice(state);
+            return list.loading || list.refreshing;
+        }),
+    }));
 
     constructor() {
         super();
@@ -255,14 +262,11 @@ export class SyncApp extends PlatformApp {
     }
 
     _onWsConnected() {
-        // Перезапрос ws-фабрик Sync на каждом connect (включая первый).
-        // Начальный autoload LIST_REQUESTED фабрик улетают раньше готовности
-        // WS и падают с `ws_disconnected`; redis pub/sub не хранит истории
-        // push-событий, поэтому при reconnect списки тоже надо обновить.
-        // namespaces — HTTP-ресурс, его LIST_REQUESTED шлёт `httpRequest`
-        // напрямую и не зависит от готовности WS, повторного триггера
-        // здесь не нужно.
-        this.dispatch(channelsResource.events.LIST_REQUESTED, null);
+        // Начальные запросы уже ждут в очереди WebSocket. После обрыва
+        // обновляем списки, включая участников, у которых истёк срок ожидания.
+        for (const { request, pending } of this._wsLists) {
+            if (!pending.value) this.dispatch(request, null);
+        }
         const selectedChannelId = this._resolveSelectedChannelId();
         if (selectedChannelId !== '') {
             this.dispatch(messagesResource.events.REQUESTED, { channel_id: selectedChannelId, limit: 50 });

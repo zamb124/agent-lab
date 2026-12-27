@@ -112,7 +112,6 @@ export class SyncChannelPicker extends PlatformElement {
             overflow-wrap: anywhere;
         }
     `;
-    private readonly _connecting = this.select(s => s.network.ws.status === 'connecting');
     private _channels: ControllerFor<'sync/channels'>;
 
     constructor() {
@@ -166,7 +165,7 @@ export class SyncChannelPicker extends PlatformElement {
                 subtitle=${this.t('channel_picker.subtitle_all_chats')}
             ></page-header>
             ${channels.length === 0 ? renderChannelListState(
-                this._channels, null, this._connecting.value, this.t('channel_picker.empty'), key => this.t(key),
+                this._channels, null, this.t('channel_picker.empty'), key => this.t(key),
             ) : html`
                 <div class="grid">
                     ${channels.map((c) => html`

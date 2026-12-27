@@ -6,7 +6,9 @@ import pytest
 
 from core.authz.factory import build_authz_service
 from core.config import get_settings
+from core.context import require_context, set_context
 from core.documents.catalog import DocumentCatalog
+from core.documents.placement import DocumentPlacement
 from core.documents.tree_service import DocumentTreeService
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import default_retention_for_source
@@ -19,6 +21,27 @@ def _service() -> FilesService:
         files_route_segment="frontend",
         tree=DocumentTreeService(build_authz_service(get_settings().openfga)),
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", [FileSourceKind.SYNC_MESSAGE, FileSourceKind.OFFICE_DOCUMENT])
+async def test_catalog_placement_requires_workspace(app, unique_id: str, kind: FileSourceKind) -> None:
+    _ = app
+    require_s3_configured()
+    _ = set_context(require_context().model_copy(update={"active_namespace": ""}))
+    ref = FileSourceRef(channel_id=f"ch-{unique_id}") if kind is FileSourceKind.SYNC_MESSAGE else FileSourceRef()
+    with pytest.raises(ValueError, match="namespace is not set"):
+        await _service().create(
+            FileCreateSpec(
+                source_kind=kind,
+                source_ref=ref,
+                retention=default_retention_for_source(kind),
+                placement=DocumentPlacement(catalog_path=["Reports"]) if kind is FileSourceKind.OFFICE_DOCUMENT else None,
+            ),
+            b"no-workspace",
+            original_name=f"no-workspace-{unique_id}.txt",
+            content_type="text/plain",
+        )
 
 
 @pytest.mark.asyncio

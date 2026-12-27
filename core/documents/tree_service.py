@@ -9,6 +9,7 @@ from oxyde import atomic
 from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
+from core.context import resolve_namespace_or_raise
 from core.documents.authz.tuples import (
     document_catalog_company_link,
     document_catalog_company_viewer_tuple,
@@ -53,22 +54,21 @@ class DocumentTreeService:
         source_kind: FileSourceKind,
         source_ref: FileSourceRef,
         placement: DocumentPlacement | None,
-        namespace: str,
+        namespace: str | None = None,
         user_id: str,
     ) -> PlaceResult:
         if record.source_kind == FileSourceKind.DOCUMENT_REVISION and source_kind != FileSourceKind.DOCUMENT_REVISION:
             raise PlatformAccessDeniedError("A revision cannot be moved out of document history")
-        if is_docs_placement_exempt(source_kind):
-            if source_kind is FileSourceKind.OFFICE_DOCUMENT:
-                return await self._place_office(
-                    record,
-                    placement=placement,
-                    namespace=namespace,
-                    user_id=user_id,
-                )
+        # Служебные файлы вне дерева принадлежат компании и не требуют рабочего пространства.
+        if source_kind is not FileSourceKind.OFFICE_DOCUMENT and is_docs_placement_exempt(source_kind):
             stored = record.model_copy(update={"source_kind": source_kind.value, "catalog_id": None})
             _ = await FileRecord.set(stored)
             return PlaceResult(record=stored, created_catalogs=[], source=None)
+        namespace = resolve_namespace_or_raise(namespace)
+        if source_kind is FileSourceKind.OFFICE_DOCUMENT:
+            return await self._place_office(
+                record, placement=placement, namespace=namespace, user_id=user_id,
+            )
         company_id = record.company_id
         if company_id is None or company_id == "":
             raise ValueError("company_id is required")

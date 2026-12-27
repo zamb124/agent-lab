@@ -17,7 +17,7 @@ from apps.networkle.services.daily_summary_cache_service import DailySummaryCach
 from apps.networkle.services.entity_service import SUMMARY_ALL_NAMESPACES_TASK_KEY, EntityService
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
-from core.context import set_context
+from core.context import require_context, set_context
 from core.di import open_di
 from core.di.kit import ProcessIdentity
 from core.events.contract import PlatformEvent
@@ -484,6 +484,25 @@ async def test_get_daily_summary_cached_force_rebuild_on_fresh_cache(
             assert recorded == [_SUMMARY_DATE]
         finally:
             await _cleanup_summary_enqueue(company_id, entity_id, cache)
+
+
+@pytest.mark.asyncio
+async def test_period_summary_artifact_without_workspace(unique_id: str) -> None:
+    company_id = f"sum-{unique_id}"
+    _bind_summary_company(company_id, f"user-{unique_id}")
+    context = require_context().model_copy(update={"active_namespace": ""})
+    _ = set_context(context)
+    async with _networkle_graph() as di:
+        artifacts = di.entity_service._daily_summary_artifact_service
+        async with _local_platform_events():
+            await artifacts.put_period_payload(
+                company_id=company_id, namespace=None, date_from=_SUMMARY_DATE, date_to=_SUMMARY_DATE,
+                payload={"summary": unique_id},
+            )
+        assert await artifacts.get_period_payload(
+            company_id=company_id, namespace=None, date_from=_SUMMARY_DATE, date_to=_SUMMARY_DATE,
+        ) == {"summary": unique_id}
+        assert require_context().active_namespace == ""
 
 
 @pytest.mark.asyncio

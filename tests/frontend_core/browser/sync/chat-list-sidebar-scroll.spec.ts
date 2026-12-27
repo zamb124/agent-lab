@@ -3,7 +3,7 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { getPlatformBus } from '@platform/lib/events/index.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { bootstrapChatList } from './chat-list-fixture.js';
 import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
@@ -91,6 +91,19 @@ describe('Sync channel list and sidebar', () => {
         } finally {
             root.style.fontSize = previous;
             await setViewport(viewport);
+        }
+    });
+
+    it('показывает повтор после таймаута, пока сокет продолжает подключаться', async () => {
+        const bus = getPlatformBus();
+        const list = await fixture<TestEl>(html`<sync-chat-list></sync-chat-list>`);
+        const picker = await fixture<TestEl>(html`<sync-channel-picker></sync-channel-picker>`);
+        bus.dispatch(CoreEvents.WS_CONNECT_REQUESTED, { url: 'ws://127.0.0.1:19000/connection/websocket' });
+        bus.dispatch(channelsResource.events.LIST_FAILED, { message: 'timeout', error_code: 'ws_timeout' });
+        for (const view of [list, picker]) {
+            await elementUpdated(view);
+            expect(shadow(view).querySelector('platform-empty-state[loading]')).to.equal(null);
+            expect(shadow(view).querySelector('platform-empty-state[icon="alert-circle"] platform-button')).to.exist;
         }
     });
 

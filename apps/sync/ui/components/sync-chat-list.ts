@@ -192,7 +192,6 @@ export class SyncChatList extends PlatformElement {
             }
         `,
     ];
-    private readonly _connecting = this.select(s => s.network.ws.status === 'connecting');
     private _channels: ControllerFor<'sync/channels'>;
     private _members: ResourceController;
     private _chatUi: ControllerFor<'sync/chat_ui'>;
@@ -403,7 +402,6 @@ export class SyncChatList extends PlatformElement {
                         ` : ''}
                         ${empty && !this.compact ? renderChannelListState(
                             this._channels, this._searchScope() === 'groups' ? null : this._members,
-                            this._connecting.value,
                             this.t(this._searchQuery() || this._searchScope() !== 'all' ? 'sidebar.no_matches' : 'sidebar.no_chats_yet'),
                             key => this.t(key),
                         ) : null}

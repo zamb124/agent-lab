@@ -293,11 +293,21 @@ export class ResourceController<S extends ResourceCollectionSlice<unknown> = Res
             awaitPlatformBus(this);
             return;
         }
-        this.load(this.autoloadQuery);
+        this._autoload();
     }
 
     bindPlatformBus(): void {
         this._awaitingBus = false;
+        this._autoload();
+    }
+
+    private _autoload(): void {
+        // Несколько представлений одного списка разделяют начальную загрузку.
+        // Явные вызовы load и запросы с параметрами остаются самостоятельными.
+        if (this.resource.transport === 'ws' && this.autoloadQuery === null) {
+            const state = this.state;
+            if ((state.loading || state.refreshing) && state.lastListQuery?.payload === null) return;
+        }
         this.load(this.autoloadQuery);
     }
 

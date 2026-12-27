@@ -143,6 +143,20 @@ describe('ResourceController.create: идемпотентность до async e
 });
 
 describe('ResourceController.autoload: отложенный запуск до bus (DSD-гидратация)', () => {
+    it('два представления WS-списка ждут один запрос, явная загрузка работает отдельно', () => {
+        const r = createResourceCollection({ ...baseResOpts(), transport: 'ws', wsTimeoutMs: 5000 });
+        const { bus, events } = _buildPlatformBus({ [r.sliceKey]: r.slice });
+        setPlatformBus(bus);
+        const host = _makeHost(bus);
+        const first = new ResourceController(host, r, { autoload: true });
+        new ResourceController(host, r, { autoload: true });
+        _connectAll(host);
+        const loads = () => events().filter(e => e.type === r.events.LIST_REQUESTED);
+        expect(loads()).toHaveLength(1);
+        first.load();
+        expect(loads()).toHaveLength(2);
+    });
+
     it('hostConnected без bus ждёт; setPlatformBus диспатчит LIST_REQUESTED', () => {
         const r = createResourceCollection(baseResOpts());
         const { bus, events } = _buildPlatformBus({ [r.sliceKey]: r.slice });

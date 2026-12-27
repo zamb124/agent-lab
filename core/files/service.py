@@ -273,7 +273,6 @@ class FilesService:
             source_kind=kind,
             source_ref=FileSourceRef(),
             placement=placement,
-            namespace=resolve_namespace_or_raise(),
             user_id=record.uploaded_by or "",
         )
 
@@ -414,7 +413,6 @@ class FilesService:
                 source_kind=FileSourceKind(spec.source_kind),
                 source_ref=spec.source_ref,
                 placement=spec.placement,
-                namespace=resolve_namespace_or_raise(),
                 user_id=file_record.uploaded_by or "",
             )
         except Exception as bind_error:
