@@ -346,7 +346,7 @@ def compile_invocations(
             if memory is None:
                 raise ValueError(f"{spec.name} requires a test namespace")
             args["namespace"] = memory.namespace
-        if spec.name in {"networkle.import_memory", "tools.networkle_memory_import"}:
+        if spec.name in {"networkle.memory_import", "tools.networkle_memory_import"}:
             if memory is None:
                 raise ValueError(f"{spec.name} requires a versioned source and a private memory bank")
             args.update(memory.model_dump(mode="json", exclude_none=True))

@@ -880,6 +880,7 @@ export interface OfficeCatalogRagSettingsPayload {
  * OfficeCatalogSemanticSearchHit
  */
 export interface OfficeCatalogSemanticSearchHit {
+    "quote_range"?: QuoteRange | null | undefined;
     "file_id": string;
     "catalog_id": string;
     "catalog_title": string;
@@ -1530,6 +1531,15 @@ export interface OnlyOfficeOpenPayload {
 export type PlatformCommandEventPayload = {
     [key: string]: unknown;
 };
+
+/**
+ * Zero-based Markdown offsets for a verbatim, unambiguous single-page hit.
+ */
+export interface QuoteRange {
+    "start": number;
+    "end": number;
+    [key: string]: unknown;
+}
 
 /**
  * Опции retrieval-поиска, общие для API, HTTP client, repository и provider.

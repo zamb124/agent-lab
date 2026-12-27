@@ -1,5 +1,7 @@
 """Inputs shared by the Flows API and platform capabilities."""
 
+from operator import is_none
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import Field
@@ -36,13 +38,25 @@ class AssistantVersion(StrictBaseModel):
 ASSISTANT_LIMIT = 12
 
 
-class AssistantChoice(AssistantVersion):
+type PublicationId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+
+
+class AssistantBinding(AssistantVersion):
+    publication_id: PublicationId | None = Field(default=None, exclude_if=is_none)
+
+
+class AssistantAudience(AssistantBinding):
+    group_name: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=is_none)
+
+
+class AssistantChoice(AssistantAudience):
     name: str
 
 
 class AssistantChoices(StrictBaseModel):
     items: list[AssistantChoice]
     next_offset: int | None
+    groups: list[str] | None = Field(default=None, exclude_if=is_none)
 
 
 class AssistantRevision(AssistantVersion, _Instructions):
@@ -67,7 +81,7 @@ class AssistantMessage(StrictBaseModel):
     message: str = Field(min_length=1, max_length=4000, description="One message for the assistant.")
 
 
-class AssistantTrial(AssistantMessage, AssistantVersion):
+class AssistantTrial(AssistantMessage, AssistantBinding):
     """Test the published role with one text input, without tools or company memory. After approval use action.status to check result.state and read result.response on completion."""
 
 

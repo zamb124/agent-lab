@@ -9,10 +9,6 @@ from typing import Literal
 
 from pydantic import ValidationError
 
-from apps.networkle.models.api import (
-    MemoryImportItem,
-    MemoryImportResponse,
-)
 from apps.networkle.models.networkle_entity import (
     MEMORY_FILE_EVIDENCE,
     MEMORY_PASSAGE_HASH,
@@ -21,7 +17,7 @@ from apps.networkle.models.networkle_entity import (
 from apps.networkle.models.relationship import Relationship
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
-from core.clients.networkle_memory import MemoryFileEvidence
+from core.clients.networkle_memory import MemoryFileEvidence, MemoryImportItem, MemoryImportResponse
 from core.clients.networkle_models import MemoryPassage, NetworkleMemoryImportArgs
 from core.context import require_active_company, require_context
 from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError

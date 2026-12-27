@@ -96,7 +96,7 @@
     },
     "documents.find": {
       "owner": "frontend",
-      "fingerprint": "cb247ea6afdf64c2cfc54bccc38d523d68e2d3728bf0fda180a197689ac1fbde",
+      "fingerprint": "a6b74733b7ef7bd9ad23a6423399398359afb2db981fe2ea9e28191ed9da7f50",
       "target": "catalog_id"
     },
     "documents.list_catalog": {
@@ -113,6 +113,14 @@
       "owner": "frontend",
       "fingerprint": "7b3e4a042e41220501049f14aea8b19407a852b3fa6eded373bace2c47285368",
       "target": "flow_id"
+    },
+    "geo.route": {
+      "owner": "frontend",
+      "fingerprint": "7976e2e17f751d7fb6e0bee99ce40c0141bf16dc27fde6dfe72aeb27fceb3d39"
+    },
+    "geo.suggest": {
+      "owner": "frontend",
+      "fingerprint": "dde728c3228b9d89db1bf98d9478197f6e6a561c71fcb4adb041944a175bc610"
     },
     "mail.get_message": {
       "owner": "frontend",
@@ -154,11 +162,36 @@
       "fingerprint": "2a2c1464e66d29f895bab95f644d2b49f66ac706bd531f2e72f91bef11c2a91c",
       "target": "namespace"
     },
+    "networkle.search_entities": {
+      "owner": "frontend",
+      "fingerprint": "9625b097eaa0ea2ceb5010ebdb88f46e4b1b64ee4cd09669e0a18396259fbf43",
+      "target": "namespace"
+    },
     "rag.search": {
       "owner": "frontend",
       "fingerprint": "e312ef709ff82efe4f24f597e4d52b58aee5b8cd385e5a26197d13b6e61ad88b",
       "target": "namespace_id",
       "partition_field": "collection_id"
+    },
+    "shop.offers": {
+      "owner": "frontend",
+      "fingerprint": "bf6b6239af3c47e2671486687cfef871715da14513c992a8e2e11682302c15b5",
+      "target": "shop_id"
+    },
+    "shop.store": {
+      "owner": "frontend",
+      "fingerprint": "dc2566fa940ea153ff1a1837b16f42129066b3bf5c0a6e5f186ce8066cc4c00e",
+      "target": "shop_id"
+    },
+    "stock.availability": {
+      "owner": "frontend",
+      "fingerprint": "d21ea4ce2d94415ea0b2d15f52f727788045d32909accc456ac72ec9549954a0",
+      "target": "warehouse_id"
+    },
+    "stock.warehouses": {
+      "owner": "frontend",
+      "fingerprint": "a91b626a3c2e0be6a95964ff155f02720ba16a55172486a099eff3ab8d2d6346",
+      "target": "warehouse_id"
     },
     "sync.list_channels": {
       "owner": "frontend",
@@ -2704,9 +2737,15 @@
     {
       "name": "tools.flows_run_assistant",
       "title": "flows_run_assistant",
-      "description": "Test one published assistant role with a single message. Runs as the editor, without tools or company memory. Returns the task ID, context ID and version.",
+      "description": "Test one published assistant role with a single message. Runs as the connected user, without tools or company memory. Returns the task ID, context ID and version.",
       "execution_mode": "async",
       "input_schema": {
+        "$defs": {
+          "PublicationId": {
+            "pattern": "^[a-f0-9]{32}$",
+            "type": "string"
+          }
+        },
         "additionalProperties": false,
         "description": "Test the published role with one text input, without tools or company memory. After approval use action.status to check result.state and read result.response on completion.",
         "properties": {
@@ -2722,6 +2761,17 @@
             "minLength": 1,
             "title": "Version",
             "type": "string"
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PublicationId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "message": {
             "description": "One message for the assistant.",

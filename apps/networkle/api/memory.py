@@ -4,7 +4,6 @@ from fastapi import APIRouter
 
 from apps.networkle.di import Di
 from apps.networkle.models.api import (
-    MemoryImportResponse,
     MemoryRecallRequest,
     MemoryRetainRequest,
 )
@@ -24,6 +23,7 @@ from core.clients.networkle_memory import (
     MemoryBankPolicy,
     MemoryBankRef,
     MemoryCatalog,
+    MemoryImportResponse,
     MemoryPublication,
     MemoryPublicationRef,
     MemoryRecallResponse,

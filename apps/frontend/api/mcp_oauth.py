@@ -14,7 +14,7 @@ from core.app_state import get_request_token_data
 from core.capabilities.catalog import READ_DOMAINS, read_definitions, read_kits
 from core.capabilities.models import CapabilityDefinition
 from core.capabilities.reviews import REVIEW_SECONDS, review_definitions
-from core.clients.flows_models import ASSISTANT_LIMIT, AssistantVersion
+from core.clients.flows_models import ASSISTANT_LIMIT, AssistantBinding
 from core.clients.service_client import ServiceClientError
 from core.context import require_active_company, require_context
 from core.i18n import t
@@ -86,11 +86,130 @@ def _page(content: str) -> HTMLResponse:
     nonce = secrets.token_hex(16)
     headers["Content-Security-Policy"] += f"; script-src 'nonce-{nonce}'; connect-src 'self'"
     script = f"""<script nonce="{nonce}">
+const audience=document.querySelector('[data-audience]');
+if(audience) {{
+  const role=audience.querySelector('[data-role]');
+  const group=audience.querySelector('[data-group]');
+  const apply=audience.querySelector('[data-apply]');
+  const more=audience.querySelector('[data-next]');
+  const status=audience.querySelector('[role=status]');
+  const base='/flows/api/v1/flows/assistants/';
+  const headers={{'X-Platform-Namespace':audience.dataset.space}};
+  const items=[];
+  let offset=0, confirm=false;
+  const busy=(active)=>{{
+    audience.setAttribute('aria-busy',String(active));
+    for(const field of [role,group,more,apply]) field.disabled=active;
+  }};
+  const reset=()=>{{
+    const item=items[role.selectedIndex];
+    confirm=false;
+    apply.textContent=group.value ? apply.dataset.share : apply.dataset.unshare;
+    apply.disabled=!item || (item.group_name||'')===group.value;
+    status.textContent='';
+  }};
+  const select=()=>{{
+    const item=items[role.selectedIndex];
+    audience.querySelector('[data-version]').textContent=item ? item.version+' · '+item.flow_id : '';
+    group.value=item?.group_name||'';
+    reset();
+  }};
+  const load=async()=>{{
+    if(audience.getAttribute('aria-busy')==='true') return;
+    if(offset===null) {{
+      items.length=0;
+      role.replaceChildren();
+      offset=0;
+    }}
+    busy(true);
+    try {{
+      const res=await fetch(base+'choices?manage=true&offset='+offset,{{headers,cache:'no-store',referrerPolicy:'no-referrer'}});
+      if(!res.ok) throw new Error();
+      const page=await res.json();
+      group.replaceChildren(new Option(group.dataset.private,''));
+      for(const name of page.groups) group.add(new Option(name,name));
+      for(const item of page.items) {{
+        if(items.some(row=>row.flow_id===item.flow_id)) continue;
+        items.push(item);
+        role.add(new Option(item.name+' · '+item.flow_id.slice(-6),item.flow_id));
+      }}
+      offset=page.next_offset;
+      more.textContent=offset===null ? more.dataset.reload : more.dataset.more;
+      busy(false);
+      select();
+      if(!items.length) status.textContent=status.dataset.empty;
+    }} catch {{
+      busy(false);
+      apply.disabled=true;
+      status.textContent=status.dataset.error;
+    }}
+  }};
+  role.onchange=select;
+  group.onchange=reset;
+  more.onclick=load;
+  audience.addEventListener('toggle',()=>{{if(audience.open && items.length===0) load()}});
+  apply.onclick=async()=>{{
+    const item=items[role.selectedIndex];
+    if(!item) return;
+    if(!confirm) {{
+      status.textContent=item.name+' · '+(item.group_name||group.dataset.private)+' → '+(group.value||group.dataset.private);
+      apply.textContent=apply.dataset.confirm;
+      confirm=true;
+      return;
+    }}
+    busy(true);
+    const change={{flow_id:item.flow_id,version:item.version,publication_id:item.publication_id,group_name:group.value||null}};
+    try {{
+      const res=await fetch(base+'audience',{{method:'POST',headers:{{...headers,'Content-Type':'application/json'}},
+        referrerPolicy:'no-referrer',body:JSON.stringify(change)}});
+      if(!res.ok) throw new Error();
+      const result=await res.json();
+      item.publication_id=result.publication_id;
+      item.group_name=result.group_name;
+      busy(false);
+      select();
+      status.textContent=status.dataset.done;
+    }} catch {{
+      busy(false);
+      reset();
+      offset=null;
+      more.textContent=more.dataset.reload;
+      apply.disabled=true;
+      status.textContent=status.dataset.error;
+    }}
+  }};
+}}
 const approve=document.querySelector('button[value="allow"]');
 if(approve) {{
   const picker=approve.form.querySelector('.assistants');
   const trial=approve.form.querySelector('input[value="flows.run_assistant"]');
   const pins=()=>Array.from(approve.form.querySelectorAll('input[name=assistant]:checked'));
+  const search=document.getElementById('kit-query');
+  const more=document.getElementById('kit-more');
+  const kits=Array.from(approve.form.querySelectorAll('[data-preset]'));
+  const words=new Map(Array.from(approve.form.querySelectorAll('.permission'),row=>[
+    row.querySelector('input').value,row.querySelector('label').textContent+' '+row.closest('section').querySelector('h2').textContent
+  ]));
+  const index=kits.map(btn=>[btn.textContent,btn.dataset.preset,...btn.dataset.preset.split(' ').map(key=>words.get(key))]
+    .join(' ').toLowerCase().replaceAll('_','.'));
+  const filter=()=>{{
+    const query=search.value.toLowerCase().trim().replaceAll('_','.').split(/\\s+/);
+    const expanded=more.getAttribute('aria-expanded')==='true';
+    let count=0;
+    kits.forEach((btn,i)=>{{
+      const match=query.every(term=>index[i].includes(term));
+      btn.hidden=!match || !(query[0] || expanded || i<4 || btn.getAttribute('aria-pressed')==='true');
+      if(!btn.hidden) count++;
+    }});
+    more.hidden=!!query[0] || kits.length<=4;
+    more.textContent=expanded ? more.dataset.less : more.dataset.all+' ('+kits.length+')';
+    document.getElementById('kit-none').hidden=count>0;
+  }};
+  more.onclick=()=>{{
+    more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+    filter();
+  }};
+  search.addEventListener('keydown',event=>{{if(event.key==='Enter') event.preventDefault()}});
   const sync=()=>{{
     if(picker) {{
       if(!trial.checked) for(const field of pins()) field.checked=false;
@@ -126,6 +245,7 @@ if(approve) {{
       preset.setAttribute('aria-pressed',String(selected.length===names.length &&
         Array.from(selected).every(input=>names.includes(input.value))));
     }}
+    filter();
   }};
   for(const preset of document.querySelectorAll('[data-preset]')) {{
     preset.addEventListener('click',()=>{{
@@ -167,7 +287,7 @@ if(approve) {{
           input.name='assistant';
           input.dataset.id=item.flow_id;
           input.dataset.name=item.name;
-          input.value=JSON.stringify({{flow_id:item.flow_id,version:item.version}});
+          input.value=JSON.stringify({{flow_id:item.flow_id,version:item.version,publication_id:item.publication_id}});
           const label=document.createElement('label');
           const caption=document.createElement('span');
           const version=document.createElement('small');
@@ -261,7 +381,16 @@ p{{margin:.6rem 0}}
 small{{display:block;font-size:.84rem;color:var(--muted)}}
 main>small:first-child{{font-weight:650;color:var(--accent)}}
 label{{display:flex;align-items:center;gap:.7rem;cursor:pointer;min-width:0;padding:.8rem 0}}
-input[type=text]{{flex:1;min-width:0;border:1px solid var(--line);padding:.65rem;border-radius:.6rem;font:inherit}}
+[hidden]{{display:none!important}}
+#kit-query{{width:100%;margin-top:.7rem}}
+#kit-more{{background:transparent;color:var(--accent);border-style:dashed;font-weight:600}}
+[data-audience]{{margin:1rem 0;padding:.85rem;border:1px solid var(--line);border-radius:1rem}}
+[data-audience] label{{display:grid;grid-template-columns:1fr;gap:.3rem}}
+[data-audience] select{{width:100%;max-width:100%}}
+[data-version]{{font:.78rem/1.45 ui-monospace,monospace;margin-bottom:.6rem}}
+[data-audience] [role=status]{{margin:.45rem 0;font-weight:600}}
+[data-apply]:enabled{{background:var(--accent);color:Canvas}}
+select,input[type=search],input[type=text]{{flex:1;min-width:0;border:1px solid var(--line);padding:.65rem;border-radius:.6rem;font:inherit}}
 input[type=checkbox]{{width:1.15rem;height:1.15rem;flex:none;margin:0}}
 footer,.copy{{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}}
 footer{{position:sticky;bottom:0;background:Canvas;border-top:1px solid var(--line);margin-top:1rem;padding:.8rem 0}}
@@ -403,6 +532,16 @@ async def connections(request: Request, di: Di) -> Response:
 <small>{activity}</small><small>{escape(", ".join(entry.grant.methods))}</small><small>{escape(limits)}</small>
 <form action="{OAUTH_PATH}/disconnect" method="post">
 <button class="disconnect" name="grant" value="{escape(entry.grant_id)}">{_label("revoke")}</button></form></article>""")
+    manager = ""
+    if await di.authz_service.check_company_admin(company_id=scope.company_id, user_id=scope.user_id):
+        manager = f"""<details data-audience data-space="{escape(require_context().active_namespace)}">
+<summary>{_label("assistant_publish")}</summary><small>{_label("assistant_policy")}</small>
+<label>{_label("assistant_role")}<select disabled data-role aria-describedby="revision"></select></label><small id="revision" data-version></small>
+<label>{_label("assistant_group")}<select disabled data-group data-private="{_label("assistant_private")}"></select></label>
+<small role="status" data-error="{_label("assistant_retry")}" data-done="{_label("assistant_done")}" data-empty="{_label("assistant_empty")}"></small>
+<div class="copy"><button type="button" disabled data-apply data-share="{_label("assistant_share")}" data-unshare="{_label("assistant_unshare")}" data-confirm="{_label("assistant_change")}">{_label("assistant_share")}</button>
+<button type="button" data-next data-reload="{_label("assistant_reload")}" data-more="{_label("assistant_more")}">{_label("assistant_reload")}</button></div>
+</details>"""
     return _page(
         f"""<h1>{_label("my_agents")}</h1>
 <p>{_label("select")}</p>
@@ -413,6 +552,7 @@ async def connections(request: Request, di: Di) -> Response:
 <h2>{_label("settings")}</h2>
 <div class="copy">{settings}{copy_button(url_label, resource, url_hint)}</div>
 <small role="status" id="copy-status"></small>
+{manager}
 <h2>{_label("grants")}</h2>
 {"".join(rows) or _label("empty")}""",
     )
@@ -670,7 +810,9 @@ def _consent_page(
 <form action="{OAUTH_PATH}/consent" method="post" novalidate><button type="submit" hidden disabled></button><input type="hidden" name="ticket" value="{ticket}">
 <p>{_label("policy")} {_label("namespace")} <bdi>{escape(auth.namespace)}</bdi>. {_label("scope")}</p>
 <h2>{_label("kits")}</h2><small>{_label("kits_hint")}</small>
-<div class="presets">{presets}</div>
+<input type="search" id="kit-query" aria-label="{_label("kit_query")}" placeholder="{_label("kit_sample")}" autocomplete="off">
+<div class="presets" id="kits">{presets}<button hidden id="kit-more" aria-controls="kits" type="button" aria-expanded="false" data-less="{_label("kit_less")}" data-all="{_label("kit_more")}"></button></div>
+<small hidden id="kit-none" role="status">{_label("kit_none")}</small>
 <dl class="scopes">{"".join(scopes)}</dl>
 <details><summary>{_label("narrow")}</summary>
 <small>{_label("explain")}</small>{limits}</details>
@@ -721,11 +863,11 @@ async def consent(request: Request, di: Di) -> Response:
             else:
                 continue
             choices = [name for name in choices if _INVENTORIES.get(name) != domain.name]
-        assistants: list[AssistantVersion] = []
+        assistants: list[AssistantBinding] = []
         if "flows.run_assistant" in choices:
             if "assistant_version" in fields:
                 return _error()
-            assistants = [AssistantVersion.model_validate_json(raw) for raw in fields.get("assistant", [])]
+            assistants = [AssistantBinding.model_validate_json(raw) for raw in fields.get("assistant", [])]
         auth, code = await di.mcp_access.consent(
             fields["ticket"][0],
             issuer=issuer,
@@ -822,6 +964,10 @@ async def review(request: Request, proposal: str, di: Di) -> Response:
         response.status_code = 410
         return response
     except ServiceClientError as exc:
+        if exc.status_code in {403, 404, 410}:
+            response = _page(f"<h1>{_label('expired')}</h1>")
+            response.status_code = 410
+            return response
         if exc.status_code == 409:
             response = _page(f"<h1>{_label('changed')}</h1><p>{_label('read_again')}</p>")
             response.status_code = 409
@@ -830,11 +976,13 @@ async def review(request: Request, proposal: str, di: Di) -> Response:
         response.status_code = 503
         return response
     key = action.operation.replace(".", "_")
-    body = action.payload[str(action.preview["body_field"])]
+    body = action.preview.get("live_body")
+    if body is None:
+        body = action.payload[str(action.preview["body_field"])]
     details = "".join(
         f"<small>{_label('review_' + name)} <bdi>{escape(str(value))}</bdi></small>"
         for name, value in action.preview.items()
-        if name not in {"subject", "body_field", "previous"}
+        if name not in {"subject", "body_field", "previous", "live_body", "preview_digest"}
     )
     if "previous" in action.preview:
         details += (

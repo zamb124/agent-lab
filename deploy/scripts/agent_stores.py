@@ -15,7 +15,8 @@ import zipfile
 from http.client import HTTPException, HTTPSConnection  # noqa: TID251 - Python 3.9 release host, stdlib only
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode, urlsplit
+from urllib.request import getproxies, proxy_bypass  # noqa: TID251 - stdlib release host proxy settings
 
 if TYPE_CHECKING:  # The release host can still use Python 3.9.
     JsonValue = str | int | float | bool | None | dict[str, "JsonValue"] | list["JsonValue"]
@@ -59,7 +60,7 @@ ORIGIN = f"https://{HOST}"
 RESOURCE = ORIGIN + RESOURCE_PATH
 OAUTH = ORIGIN + OAUTH_PATH
 DESCRIPTION = (
-    "Search documents with RAG, recall project memory and review replies in Linnex Wiki and Sync."
+    "Search documents with RAG, link evidence to memory and check tasks, listings and stock in Linnex."
 )
 NAME = "linnex"
 REPOSITORY = field(CLIENTS["plugin_repository"])
@@ -71,7 +72,8 @@ SCHEMA = "https://agent-plugins.org/schemas/1.0.0"
 PROMPT = "Read this Wiki page and the Sync thread. Draft a reply with a link to the decision."
 DETAIL = (
     "Ask your agent to find a contract clause, compare it with a decision in project memory "
-    "and draft a reply for your team. Choose a collection, memory bank or Wiki page. "
+    "and draft a reply in Sync. Check Wiki, tasks and meetings, compare a store listing "
+    "with warehouse stock or estimate a pickup route. Choose exactly what the agent can read. "
     "Review changes in Linnex before they take effect."
 )
 
@@ -105,6 +107,16 @@ def public_mcp_links() -> str:
     return " · ".join(links)
 
 
+def _skill_index() -> str:
+    links: list[str] = []
+    for path in sorted((ROOT / "deploy/agent-skills").glob("*/SKILL.md")):
+        name = path.parent.name
+        title = name.removeprefix("linnex-").replace("-", " ").capitalize()
+        description = path.read_text(encoding="utf-8").split("description: ", 1)[1].splitlines()[0]
+        links.append(f"- [{title}](plugins/portable/skills/{name}/SKILL.md) — {description}")
+    return "\n".join(links)
+
+
 README = f"""# [Linnex]({ORIGIN}) MCP · Memory, RAG, Wiki, Sync & Flows
 
 {DETAIL}
@@ -113,13 +125,7 @@ README = f"""# [Linnex]({ORIGIN}) MCP · Memory, RAG, Wiki, Sync & Flows
 
 ## Agent skills
 
-- [Project handoff](plugins/portable/skills/linnex-project-handoff/SKILL.md) — recall a decision in a new chat.
-- [Contract evidence](plugins/portable/skills/linnex-contract-evidence/SKILL.md) — quote a document and compare it with project memory.
-- [Decision reply](plugins/portable/skills/linnex-decision-reply/SKILL.md) — check a Wiki page against a Sync discussion.
-- [Catalog evidence](plugins/portable/skills/linnex-catalog-evidence/SKILL.md) — check indexing and cite an exact file version.
-- [Task brief](plugins/portable/skills/linnex-task-brief/SKILL.md) — plan assigned tasks around Sync meetings.
-- [Task context](plugins/portable/skills/linnex-task-context/SKILL.md) — reconcile a task with project memory.
-- [Meeting brief](plugins/portable/skills/linnex-meeting-brief/SKILL.md) — compare times in a mail thread with visible Sync meetings.
+{_skill_index()}
 
 [Connection guide]({ORIGIN}/documentation/en/mcp/) · [Подключение и примеры]({ORIGIN}/documentation/mcp/)
 
@@ -420,19 +426,73 @@ def tree_digest(path: Path) -> str:
     return fingerprint(data)
 
 
-def check_endpoints() -> None:
+def _public_connection(host: str, *, timeout: int) -> HTTPSConnection:
+    """Use HTTPS through the configured CONNECT proxy, with end-to-end TLS to the publisher."""
+    proxy = getproxies().get("https")
+    if not proxy or proxy_bypass(host):
+        return HTTPSConnection(host, timeout=timeout)
+    target = urlsplit(proxy)
+    if target.scheme != "http" or not target.hostname:
+        raise SystemExit("Public verification requires an HTTP CONNECT proxy or a NO_PROXY entry")
+    connection = HTTPSConnection(target.hostname, target.port or 80, timeout=timeout)
+    headers: dict[str, str] = {}
+    if target.username is not None:
+        auth = f"{unquote(target.username)}:{unquote(target.password or '')}"
+        headers["Proxy-Authorization"] = "Basic " + base64.b64encode(auth.encode()).decode("ascii")
+    connection.set_tunnel(host, 443, headers=headers)
+    return connection
+
+
+def _public_json(path: str, *, size: int = 65536) -> dict[str, JsonValue]:
+    connection = _public_connection(HOST, timeout=15)
+    try:
+        connection.request("GET", path, headers={"Cache-Control": "no-cache"})
+        response = connection.getresponse()
+        if response.status != 200 or response.headers.get_content_type() != "application/json":
+            raise SystemExit(f"Expected published JSON at {path}, got HTTP {response.status}")
+        body = response.read(size + 1)
+        if len(body) > size:
+            raise SystemExit(f"Oversized JSON at {path}")
+        return json_object(body)
+    finally:
+        connection.close()
+
+
+def _named(items: JsonValue, key: str) -> dict[str, dict[str, JsonValue]]:
+    if not isinstance(items, list) or not items:
+        raise SystemExit(f"Empty catalog list for {key}")
+    result = {field(section(item)[key]): section(item) for item in items}
+    if len(result) != len(items):
+        raise SystemExit(f"Duplicate catalog {key}")
+    return result
+
+
+def check_published_catalog(
+    catalog: dict[str, JsonValue], tools: dict[str, dict[str, JsonValue]], language: str, skills: set[str]
+) -> None:
+    if (
+        catalog["endpoint"] != RESOURCE or catalog["language"] != language
+        or catalog["authRequiredForCalls"] is not True
+    ):
+        raise SystemExit(f"Unexpected {language} catalog identity")
+    reads = _named(catalog["reads"], "name")
+    if set(tools) != {*reads, "linnex_help"} or any(
+        item["inputSchema"] != tools[name]["inputSchema"] for name, item in reads.items()
+    ):
+        raise SystemExit(f"Published {language} schemas differ from tools/list")
+    kits = _named(catalog["kits"], "id")
+    for identity, kit in kits.items():
+        names = kit["tools"]
+        if not isinstance(names, list) or not names or any(field(n) not in reads for n in names):
+            raise SystemExit(f"Unknown read in {language} kit {identity}")
+    missing = skills - kits.keys()
+    if missing:
+        raise SystemExit(f"Unpublished {language} kits: {', '.join(sorted(missing))}")
+
+
+def check_endpoints() -> dict[str, dict[str, JsonValue]]:
     def metadata(path: str) -> dict[str, JsonValue]:
-        connection = HTTPSConnection(HOST, timeout=15)
-        try:
-            connection.request("GET", "/.well-known/" + path)
-            response = connection.getresponse()
-            if response.status != 200:
-                raise SystemExit(f"OAuth discovery failed: HTTP {response.status}")
-            if response.headers.get_content_type() != "application/json":
-                raise SystemExit(f"OAuth discovery requires JSON at /.well-known/{path}")
-            return json_object(response.read(65536))
-        finally:
-            connection.close()
+        return _public_json("/.well-known/" + path)
 
     protected = "oauth-protected-resource" + RESOURCE_PATH
     resource = metadata(protected)
@@ -452,7 +512,7 @@ def check_endpoints() -> None:
     ):
         raise SystemExit("Production OAuth discovery differs from the plugin")
     def rpc(method: str) -> dict[str, JsonValue]:
-        connection = HTTPSConnection(HOST, timeout=10)
+        connection = _public_connection(HOST, timeout=10)
         try:
             call = method == "tools/call"
             connection.request(
@@ -493,6 +553,7 @@ def check_endpoints() -> None:
         if section(tool["annotations"]).get("readOnlyHint") is not True:
             raise SystemExit("Non-read operation exposed before sign-in")
     _ = rpc("tools/call")
+    return _named(tools, "name")
 
 
 def publisher_key() -> Path:
@@ -515,7 +576,7 @@ def registry_current(manifest: Path) -> bool:
     name = quote(field(expected["name"]), safe="")
     version = quote(field(expected["version"]), safe="")
     path = f"/v0.1/servers/{name}/versions/{version}"
-    connection = HTTPSConnection("registry.modelcontextprotocol.io", timeout=20)
+    connection = _public_connection("registry.modelcontextprotocol.io", timeout=20)
     try:
         connection.request("GET", path, headers={"Cache-Control": "no-cache"})
         response = connection.getresponse()
@@ -641,13 +702,28 @@ def sync_marketplace(source: Path, remote: str, *, publish: bool) -> None:
         print("Git marketplace updated", commit)
 
 
+def verify_catalog(marketplace: Path, tools: dict[str, dict[str, JsonValue]]) -> None:
+    skills = {
+        file.parent.name.removeprefix("linnex-").replace("-", "_")
+        for file in (marketplace / "plugins/portable/skills").glob("*/SKILL.md")
+    }
+    for language, prefix in (("ru", ""), ("en", "en/")):
+        data = _public_json(f"/documentation/{prefix}mcp-tools.json", size=2_000_000)
+        check_published_catalog(data, tools, language, skills)
+
+
 def verify_public(marketplace: Path) -> None:
     """Run all public probes independently. Never register a client or publish."""
     failed: list[str] = []
-    for channel in ("OAuth", "Git", "MCP Registry"):
+    tools: dict[str, dict[str, JsonValue]] = {}
+    for channel in ("OAuth", "Catalog", "Git", "MCP Registry"):
         try:
             if channel == "OAuth":
-                check_endpoints()
+                tools = check_endpoints()
+            elif channel == "Catalog":
+                if not tools:
+                    raise SystemExit("Cannot compare schemas without a successful handshake")
+                verify_catalog(marketplace, tools)
             elif channel == "Git":
                 sync_marketplace(marketplace, REPOSITORY + ".git", publish=False)
             elif not registry_current(marketplace / "server.json"):
@@ -688,9 +764,9 @@ def main() -> None:
         verify_public(output / "marketplace")
     if args.action != "release":
         return
-    if remote or registry == "1":
-        check_endpoints()
     marketplace = output / "marketplace"
+    if remote or registry == "1":
+        verify_catalog(marketplace, check_endpoints())
     if remote:
         sync_marketplace(marketplace, remote, publish=True)
     else:

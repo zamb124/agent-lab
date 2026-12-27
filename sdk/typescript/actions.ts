@@ -78,6 +78,7 @@ export type CatalogSearch = {
 export type CatalogMatch = {
     "file_id": string;
     "title": string;
+    "quote_range"?: QuoteRange | null | undefined;
     "snippet"?: string | null | undefined;
     "page"?: number | null | undefined;
     "ref"?: PassageSource | null | undefined;
@@ -88,6 +89,11 @@ export type PassageSource = {
     "checksum"?: string | null | undefined;
     "page_start": number;
     "page_end": number;
+    [key: string]: unknown;
+}
+export type QuoteRange = {
+    "start": number;
+    "end": number;
     [key: string]: unknown;
 }
 export type CatalogMatches = {
@@ -186,6 +192,7 @@ export type AssistantRevision = {
      */
     "version": string;
 }
+export type PublicationId = string
 export type AssistantTrial = {
     /**
      * ID returned after flows.create_assistant approval.
@@ -195,10 +202,38 @@ export type AssistantTrial = {
      * Current version from flows.inspect. Stale versions fail.
      */
     "version": string;
+    "publication_id"?: PublicationId | null | undefined;
     /**
      * One message for the assistant.
      */
     "message": string;
+}
+export type Coordinates = {
+    "lat": number;
+    "lng": number;
+}
+export type RouteQuery = {
+    "origin": Coordinates;
+    "destination": Coordinates;
+    "mode"?: "car" | "foot" | "bike" | "scooter" | undefined;
+}
+export type RouteEstimate = {
+    "distance_m": number;
+    "duration_s": number;
+    [key: string]: unknown;
+}
+export type AddressQuery = {
+    "query": string;
+    "limit"?: number | undefined;
+}
+export type Address = {
+    "lat": number;
+    "lng": number;
+    "display_name": string;
+}
+export type Suggestions = {
+    "items": Address[];
+    [key: string]: unknown;
 }
 export type MailboxMessageArgs = {
     /**
@@ -368,14 +403,6 @@ export type MemoryCatalog = {
     "can_manage": boolean;
     "can_publish": boolean;
 }
-export type PublicationRecallRequest = {
-    "publication_id": string;
-    "revision"?: number | null | undefined;
-    "as_of"?: string | null | undefined;
-    "query": string;
-    "max_tokens"?: number | undefined;
-    "budget"?: string | undefined;
-}
 export type FileSelection = {
     "file_id": string;
     "checksum"?: string | null | undefined;
@@ -386,6 +413,40 @@ export type FileSelection = {
     "path"?: string[] | undefined;
     "page_start"?: number | undefined;
     "page_end"?: number | undefined;
+}
+export type MemoryFactSelection = {
+    "ref": FileSelection;
+    /**
+     * Начало фрагмента на странице Markdown, с нуля.
+     */
+    "start": number;
+    /**
+     * Граница после последнего символа.
+     */
+    "end": number;
+    /**
+     * Короткая тема для поиска, видимая участникам банка. Не включайте в неё текст документа.
+     */
+    "subject": string;
+    /**
+     * ID заменяемого подтверждения из того же файла.
+     */
+    "replaces"?: string | null | undefined;
+}
+export type EvidenceProposal = {
+    /**
+     * Пространство памяти с правом записи.
+     */
+    "namespace": string;
+    "selections": MemoryFactSelection[];
+}
+export type PublicationRecallRequest = {
+    "publication_id": string;
+    "revision"?: number | null | undefined;
+    "as_of"?: string | null | undefined;
+    "query": string;
+    "max_tokens"?: number | undefined;
+    "budget"?: string | undefined;
 }
 export type MemoryFileEvidence = {
     "ref": FileSelection;
@@ -460,6 +521,22 @@ export type MemoryProposal = {
     "namespace": string;
     "content": string;
 }
+export type EntitySearch = {
+    "namespace": string;
+    "query": string;
+    "limit"?: number | undefined;
+}
+export type EntityHit = {
+    "entity_id": string;
+    "name": string;
+    "entity_type": string;
+    "namespace": string;
+    [key: string]: unknown;
+}
+export type EntityResults = {
+    "hits": EntityHit[];
+    [key: string]: unknown;
+}
 export type CollectionQuery = {
     /**
      * RAG namespace
@@ -490,6 +567,74 @@ export type Passage = {
 }
 export type CollectionResults = {
     "results": Passage[];
+    [key: string]: unknown;
+}
+export type CatalogId = string
+export type OfferSearch = {
+    "shop_id": CatalogId;
+    /**
+     * Product name or exact product_id
+     */
+    "query": string;
+    "limit"?: number | undefined;
+}
+export type Offer = {
+    "product_id": string;
+    "name": string;
+    "portion": string;
+    "price_minor": number;
+    "is_available": boolean;
+    [key: string]: unknown;
+}
+export type Offers = {
+    "shop_id": string;
+    "items": Offer[];
+    "more": boolean;
+    [key: string]: unknown;
+}
+export type StoreSelection = {
+    "shop_id": CatalogId;
+}
+export type StoreDetails = {
+    "shop_id": string;
+    "name": string;
+    "delivery_enabled": boolean;
+    "pickup_enabled": boolean;
+    "timezone": string;
+    [key: string]: unknown;
+}
+export type ProductSelection = {
+    "warehouse_id": CatalogId;
+    "product_id": CatalogId;
+}
+export type ProductQuant = {
+    "product_id": string;
+    "location_id": string;
+    "quantity": string;
+    "reserved_quantity": string;
+    "available_quantity": string;
+    [key: string]: unknown;
+}
+export type StockLevels = {
+    "warehouse_id": string;
+    "quants": ProductQuant[];
+    [key: string]: unknown;
+}
+export type WarehousePage = {
+    "limit"?: number | undefined;
+    "offset"?: number | undefined;
+}
+export type Warehouse = {
+    "warehouse_id": string;
+    "code": string;
+    "name": string;
+    [key: string]: unknown;
+}
+export type WarehouseDirectory = {
+    "items": Warehouse[];
+    "total": number;
+    "limit": number;
+    "offset": number;
     [key: string]: unknown;
 }
 export type SyncListChannelsArgs = {
@@ -815,6 +960,10 @@ export function actions(session: AgentSession) {
       revise_assistant: (args: AssistantRevision) => session.call<ActionReceipt>("flows_revise_assistant", args),
       run_assistant: (args: AssistantTrial) => session.call<ActionReceipt>("flows_run_assistant", args),
     },
+    geo: {
+      route: (args: RouteQuery) => session.call<RouteEstimate>("geo_route", args),
+      suggest: (args: AddressQuery) => session.call<Suggestions>("geo_suggest", args),
+    },
     mail: {
       get_message: (args: MailboxMessageArgs) => session.call<InboundMailMessage>("mail_get_message", args),
       get_thread: (args: MailboxMessageArgs) => session.call<MailThreadResult>("mail_get_thread", args),
@@ -824,12 +973,22 @@ export function actions(session: AgentSession) {
     },
     networkle: {
       memory_catalog: (args: EmptyPayload = {}) => session.call<MemoryCatalog>("networkle_memory_catalog", args),
+      memory_import: (args: EvidenceProposal) => session.call<ActionReceipt>("networkle_memory_import", args),
       memory_read: (args: PublicationRecallRequest) => session.call<MemoryRecallResponse>("networkle_memory_read", args),
       memory_recall: (args: NetworkleMemoryRecallArgs) => session.call<MemoryRecallResponse>("networkle_memory_recall", args),
       memory_retain: (args: MemoryProposal) => session.call<ActionReceipt>("networkle_memory_retain", args),
+      search_entities: (args: EntitySearch) => session.call<EntityResults>("networkle_search_entities", args),
     },
     rag: {
       search: (args: CollectionQuery) => session.call<CollectionResults>("rag_search", args),
+    },
+    shop: {
+      offers: (args: OfferSearch) => session.call<Offers>("shop_offers", args),
+      store: (args: StoreSelection) => session.call<StoreDetails>("shop_store", args),
+    },
+    stock: {
+      availability: (args: ProductSelection) => session.call<StockLevels>("stock_availability", args),
+      warehouses: (args: WarehousePage = {}) => session.call<WarehouseDirectory>("stock_warehouses", args),
     },
     sync: {
       list_channels: (args: SyncListChannelsArgs = {}) => session.call<ChannelPage>("sync_list_channels", args),

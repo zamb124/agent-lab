@@ -20,9 +20,9 @@ def build_llms_txt(base_url: str, brand: PlatformBrandConfig) -> str:
     if brand.mcp_registry_auth:
         packages = (
             "## Agent integrations\n\n"
-            f"- [Linnex MCP — память агента, RAG по документам, задачи, Wiki и Sync]({base_url}/documentation/mcp/) "
+            f"- [Linnex MCP — память агента, RAG по документам, задачи, Wiki и Sync, витрина, склад и маршруты]({base_url}/documentation/mcp/) "
             f"([EN]({base_url}/documentation/en/mcp/)). Streamable HTTP: `{base_url}{RESOURCE_PATH}`. "
-            "List public schemas before signing in. OAuth is required for tool calls.\n"
+            "List public schemas before signing in. OAuth is required for tool calls. Use documents_find with one versioned ref to verify a quote before proposing networkle_memory_import.\n"
             f"- [Схемы и наборы инструментов MCP, JSON]({base_url}/documentation/mcp-tools.json) "
             f"([EN]({base_url}/documentation/en/mcp-tools.json))\n"
             f"- [Память проекта и доступ к одному банку]({base_url}/documentation/memory/mcp/)\n"

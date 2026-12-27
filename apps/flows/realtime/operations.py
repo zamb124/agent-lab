@@ -36,6 +36,7 @@ from apps.flows.src.models import (
     TriggerConfig,
     branch_payload_to_config,
 )
+from apps.flows.src.models.assistant_publication import AssistantPublication
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.exception_absorb_allow import list_exception_absorb_allow_values
 from apps.flows.src.models.execution_limits import get_graph_max_iterations
@@ -85,11 +86,14 @@ from apps.flows.src.services.platform_assistant_skills import seed_platform_assi
 from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.ai.runtime import resolve_voice_tts_ws_voice
 from core.authz.errors import AuthzDenied
+from core.authz.ids import PLATFORM_ADMIN_GROUP, parse_namespace_key
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
-from core.authz.types import AuthzRelation
+from core.authz.types import AuthzConsistency, AuthzObjectType, AuthzRelation
 from core.capabilities import match_capability_language
 from core.clients.flows_models import (
     ASSISTANT_LIMIT,
+    AssistantAudience,
+    AssistantBinding,
     AssistantChoice,
     AssistantChoices,
     AssistantRevisionRequest,
@@ -113,7 +117,12 @@ from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.flow_speech_settings import FlowSpeechSettings
 from core.models.identity_models import User
 from core.pagination import ListResponse, OffsetPage
-from core.request_scope import CompanyScope, command_idempotency_key, require_company
+from core.request_scope import (
+    CompanyScope,
+    command_idempotency_key,
+    require_company,
+    require_company_admin,
+)
 from core.short_links.service import require_platform_public_base_url
 from core.types import (
     JsonArray,
@@ -143,6 +152,7 @@ logger = get_logger(__name__)
 
 
 class AssistantChoicesPayload(StrictBaseModel):
+    manage: bool = False
     offset: int = Field(default=0, ge=0)
 
 
@@ -820,10 +830,65 @@ async def _verified_assistant(
     return current, candidate, before
 
 
-async def company_assistant_name(payload: AssistantVersion, di: Di) -> str | None:
+async def _audiences(di: Di, company_id: str) -> list[str]:
+    rows = await di.authz_service.list_tuples(
+        object_type=AuthzObjectType.GROUP, relation=AuthzRelation.COMPANY,
+        subject=AuthzSubject.object_ref(AuthzObject.company(company_id)),
+        consistency=AuthzConsistency.HIGHER_CONSISTENCY,
+    )
+    names: set[str] = set()
+    for row in rows:
+        if "/" not in row.obj.object_key:
+            continue
+        tenant, name = parse_namespace_key(row.obj.object_key)
+        if tenant == company_id and name != PLATFORM_ADMIN_GROUP:
+            names.add(name)
+    return sorted(names)
+
+
+async def op_flows_assistant_audience(
+    payload: AssistantAudience, *, user: User, di: Di
+) -> AssistantAudience:
+    _ = user
+    scope = await require_company_admin(di.authz_service)
+    _ = await require_edit_flow(di, payload.flow_id)
+    with _flow_write_errors():
+        if payload.group_name is not None:
+            _ = await require_share_flow(di, payload.flow_id)
+            if payload.group_name not in await _audiences(di, scope.company_id):
+                raise ValueError("Select a company group")
+            _ = await _verified_assistant(payload, di)
+        elif payload.publication_id is None:
+            raise ValueError("Select a publication to revoke")
+        publication_id = await FlowConfig.change_assistant_audience(
+            payload.flow_id, payload.version, group_name=payload.group_name,
+            expected_id=payload.publication_id, issuer_user_id=scope.user_id,
+        )
+        return payload.model_copy(update={"publication_id": publication_id})
+
+
+async def _require_trial(di: Di, binding: AssistantBinding) -> CompanyScope:
+    if binding.publication_id is None:
+        return await require_edit_flow(di, binding.flow_id)
+    scope = await require_view_flow(di, binding.flow_id)
+    record = await AssistantPublication.for_flow(binding.flow_id)
+    if (
+        record is None or record.version != binding.version
+        or record.publication_id != binding.publication_id
+        or not await di.authz_service.check(
+            AuthzSubject.user(scope.user_id), AuthzRelation.MEMBER,
+            AuthzObject.group(record.group_name, company_id=scope.company_id),
+            consistency=AuthzConsistency.HIGHER_CONSISTENCY,
+        )
+    ):
+        raise_forbidden(AuthzDenied("Assistant publication unavailable"))
+    return scope
+
+
+async def company_assistant_name(payload: AssistantBinding, di: Di) -> str | None:
     """Both the consent picker and connected catalog omit ineligible or stale templates."""
     try:
-        _ = await require_edit_flow(di, payload.flow_id)
+        _ = await _require_trial(di, payload)
         current, _, _ = await _verified_assistant(payload, di)
     except ValueError, PermissionError, WsCommandError, PlatformBoundaryError:
         return None
@@ -835,7 +900,8 @@ async def op_flows_assistant_choices(
 ) -> AssistantChoices:
     _ = user
     offset = payload.offset
-    scope = company_scope()
+    scope = await require_company_admin(di.authz_service) if payload.manage else company_scope()
+    groups = await _audiences(di, scope.company_id) if payload.manage else None
     index = await FlowConfig.list_current_flow_index_by_created_at_desc()
     page = await di.flow_access_service.page_viewable_flow_ids(
         [row.flow_id for row in index if row.flow_id.startswith("agent_")],
@@ -850,21 +916,38 @@ async def op_flows_assistant_choices(
         if config is None:
             continue
         try:
-            binding = AssistantVersion(flow_id=flow_id, version=config.version)
+            binding = AssistantBinding(flow_id=flow_id, version=config.version)
         except ValueError:
             continue
-        name = await company_assistant_name(binding, di)
+        publication = await AssistantPublication.for_flow(flow_id)
+        name = None
+        published_id = None
+        group = None
+        if publication is not None and publication.version == binding.version:
+            if payload.manage:
+                group = publication.group_name
+                published_id = publication.publication_id
+            else:
+                shared = binding.model_copy(update={"publication_id": publication.publication_id})
+                name = await company_assistant_name(shared, di)
+                if name is not None:
+                    published_id = publication.publication_id
+        if name is None:
+            name = await company_assistant_name(binding, di)
         if name is not None:
-            items.append(AssistantChoice(flow_id=flow_id, name=name, version=binding.version))
+            items.append(AssistantChoice(
+                flow_id=flow_id, name=name, version=binding.version,
+                publication_id=published_id, group_name=group,
+            ))
     return AssistantChoices(
-        items=items, next_offset=offset + ASSISTANT_LIMIT if len(page) > ASSISTANT_LIMIT else None
+        items=items, groups=groups, next_offset=offset + ASSISTANT_LIMIT if len(page) > ASSISTANT_LIMIT else None
     )
 
 
 async def op_flows_run_assistant(
     payload: AssistantTrialRequest, *, user: User, di: Di,
 ) -> AssistantTrialPreview | AssistantTask:
-    scope = await require_edit_flow(di, payload.flow_id)
+    scope = await _require_trial(di, payload)
     with _flow_write_errors():
         current, _, role = await _verified_assistant(payload, di)
         if payload.request_id is None:

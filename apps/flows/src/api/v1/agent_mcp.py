@@ -17,7 +17,7 @@ from core.capabilities import CapabilityDefinition
 from core.capabilities.catalog import read_definitions, read_kits
 from core.capabilities.discovery import rank_capabilities
 from core.capabilities.domain import ConnectedMethod
-from core.clients.flows_models import AssistantMessage, AssistantVersion
+from core.clients.flows_models import AssistantBinding, AssistantMessage
 from core.clients.service_client import ServiceClientError
 from core.context import require_context, reset_context, set_context
 from core.errors.boundary import PlatformBoundaryError
@@ -60,7 +60,7 @@ _CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities"
 
 
 class HelpQuery(StrictBaseModel):
-    query: str | None = Field(None, min_length=1, max_length=500, description="Task or keywords")
+    query: str | None = Field(None, min_length=1, max_length=2048, description="Task or keywords")
     method: str | None = Field(None, min_length=1, max_length=128, description="Exact method name")
     cursor: str | None = Field(
         None, min_length=1, max_length=128, description="Repeat the same query with nextCursor"
@@ -400,11 +400,11 @@ async def agent_mcp(request: Request, di: Di) -> Response:
     return await _authorized(req, request, di)
 
 
-_ASSISTANTS = TypeAdapter(list[AssistantVersion])
+_ASSISTANTS = TypeAdapter(list[AssistantBinding])
 
 
 async def _company_assistant(
-    methods: dict[str, ConnectedMethod], trial: ConnectedMethod, binding: AssistantVersion, di: Di
+    methods: dict[str, ConnectedMethod], trial: ConnectedMethod, binding: AssistantBinding, di: Di
 ) -> None:
     """Resolve the current role in Flows. Never forward a user-selected flow ID from a tool call."""
     name = await company_assistant_name(binding, di)

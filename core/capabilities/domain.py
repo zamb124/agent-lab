@@ -102,7 +102,7 @@ class ReviewedMethod:
     payload: type[BaseModel]
     describe: Callable[[JsonObject], Awaitable[JsonObject]]
     target: AccessTarget | None
-    apply: Callable[[JsonObject, str], Awaitable[JsonObject]]
+    apply: Callable[[JsonObject, str, JsonObject], Awaitable[JsonObject]]
     effects: tuple[str, ...]
     observe: Callable[[JsonObject], Awaitable[JsonObject]] | None
 
@@ -123,7 +123,7 @@ class DomainMethod[Client]:
     native: bool
     review_payload: type[BaseModel] | None
     describe: Callable[[Client, JsonObject], Awaitable[JsonObject]] | None
-    commit: Callable[[Client, JsonObject, str], Awaitable[JsonObject]] | None
+    commit: Callable[[Client, JsonObject, str, JsonObject], Awaitable[JsonObject]] | None
     observe: Callable[[Client, JsonObject], Awaitable[JsonObject]] | None
     call: Callable[[Client, JsonObject], Awaitable[JsonValue]]
     response: type[BaseModel] | None
@@ -182,6 +182,7 @@ class CapabilityDomain[Client]:
         review_payload: type[Payload] | None = None,
         describe: Callable[[Client, Payload], Awaitable[JsonObject]] | None = None,
         commit: Callable[[Client, Payload, str], Awaitable[JsonObject]] | None = None,
+        confirm: Callable[[Payload, JsonObject], Payload] | None = None,
         observe: Callable[[Client, JsonObject], Awaitable[JsonObject]] | None = None,
         response: type[BaseModel] | None = None,
     ) -> None:
@@ -206,6 +207,8 @@ class CapabilityDomain[Client]:
             describe is None
         ):
             raise ValueError(f"{name}: incomplete review contract")
+        if confirm is not None and review_payload is None:
+            raise ValueError(f"{name}: confirmation requires review")
         if observe is not None and (review_payload is None or response is None):
             raise ValueError(f"{name}: observation requires a typed reviewed result")
         if review_payload is not None and (
@@ -223,10 +226,13 @@ class CapabilityDomain[Client]:
                 raise ValueError("Missing review description")
             return await describe(client, review_payload.model_validate(kwargs))
 
-        async def apply_review(client: Client, kwargs: JsonObject, action_id: str) -> JsonObject:
+        async def apply_review(
+            client: Client, kwargs: JsonObject, action_id: str, preview: JsonObject
+        ) -> JsonObject:
             if commit is None or review_payload is None:
                 raise ValueError("Missing review handler")
-            return await commit(client, review_payload.model_validate(kwargs), action_id)
+            reviewed = review_payload.model_validate(kwargs)
+            return await commit(client, confirm(reviewed, preview) if confirm else reviewed, action_id)
 
         async def call(client: Client, kwargs: JsonObject) -> JsonValue:
             return await handler(client, payload.model_validate(kwargs))

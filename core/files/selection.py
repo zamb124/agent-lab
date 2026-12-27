@@ -14,6 +14,22 @@ class PassageSource(BaseModel):
     page_end: int
 
 
+class QuoteRange(BaseModel):
+    """Zero-based Markdown offsets for a verbatim, unambiguous single-page hit."""
+
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+    @classmethod
+    def locate(cls, page: str, snippet: str) -> Self | None:
+        if len(snippet) > 4096 or not snippet.strip():
+            return None
+        start = page.find(snippet)
+        if start < 0 or page.find(snippet, start + 1) >= 0:
+            return None
+        return cls(start=start, end=start + len(snippet))
+
+
 class FileSelection(BaseModel):
     """Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля."""
 

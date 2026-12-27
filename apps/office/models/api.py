@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.documents.viewer.models import DocumentOpenConfigResponse
 from core.files.file_ref import FileRef
-from core.files.selection import FileSelection
+from core.files.selection import FileSelection, QuoteRange
 from core.pagination import ListResponse
 from core.rag.models import RAGNamespaceSearchRequest, RAGSearchOptions
 from core.utils.time import Instant
@@ -391,6 +391,7 @@ class OfficeCatalogSemanticSearchRequest(RAGNamespaceSearchRequest):
 
 
 class OfficeCatalogSemanticSearchHit(BaseModel):
+    quote_range: QuoteRange | None = None
     file_id: str
     catalog_id: str
     catalog_title: str

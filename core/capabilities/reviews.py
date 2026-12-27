@@ -170,9 +170,10 @@ class ActionReviews:
         grant = await self._access.require_grant(handle, issuer)
         context = require_context()
         target = grant.targets.get(method.definition.sdk_namespace or "")
-        if grant.assistants and method.definition.name == "flows.run_assistant":
+        if method.definition.name == "flows.run_assistant" and (grant.assistants or payload.get("publication_id")):
             if not any(
                 item.flow_id == payload.get("flow_id") and item.version == payload.get("version")
+                and item.publication_id == payload.get("publication_id")
                 for item in grant.assistants
             ):
                 raise PermissionError("Assistant outside grant")
@@ -196,6 +197,8 @@ class ActionReviews:
         payload = model_json_object(method.payload.model_validate(args), exclude_none=True)
         grant = await self._permission(issuer, handle, method, payload)
         preview = await method.describe(payload)
+        # File excerpts exist only while the owner renders the protected review page.
+        _ = preview.pop("live_body", None)
         operation = method.definition.name
         key = sha256(json.dumps([handle, operation, payload], sort_keys=True).encode()).hexdigest()
         action = await self._engine.preview_action(
@@ -223,12 +226,18 @@ class ActionReviews:
             if action.result is None:
                 raise ValueError("Missing action result")
             snapshot = await method.observe(action.result)
-            _ = await self._permission(issuer, handle, method, action.payload)
+            _ = await self._validate(issuer, action)
             action = action.model_copy(update={"result": snapshot})
         return _receipt(issuer, action)
 
     async def inspect(self, issuer: str, proposal: str) -> PendingAction:
-        action, _ = await self._lookup(issuer, ActionLookup(pending_action_id=proposal))
+        action, method = await self._lookup(issuer, ActionLookup(pending_action_id=proposal))
+        if "preview_digest" in action.preview:
+            current = await method.describe(action.payload)
+            body = current.pop("live_body")
+            if current != action.preview:
+                raise PermissionError("The reviewed source is unavailable")
+            return action.model_copy(update={"preview": {**current, "live_body": body}})
         return action
 
     async def _lookup(self, issuer: str, lookup: ActionLookup) -> tuple[PendingAction, ReviewedMethod]:
@@ -257,19 +266,23 @@ class ActionReviews:
             or action.owner.user_id != grant.user_id
         ):
             raise PermissionError("Proposal changed")
+        if method.definition.name == "flows.run_assistant" and action.payload.get("publication_id"):
+            _ = await method.describe(action.payload)
         return method
 
     async def decide(
         self, issuer: str, proposal: str, version: str, *, approve: bool
     ) -> PendingAction:
-        action = await self.inspect(issuer, proposal)
+        action, _ = await self._lookup(issuer, ActionLookup(pending_action_id=proposal))
         owner = action.owner
 
         async def commit(locked: PendingAction) -> JsonObject:
             method = await self._validate(issuer, locked)
-            if await method.describe(locked.payload) != locked.preview:
+            current = await method.describe(locked.payload)
+            _ = current.pop("live_body", None)
+            if current != locked.preview:
                 raise ValueError("Destination changed")
-            return await method.apply(locked.payload, locked.action_id)
+            return await method.apply(locked.payload, locked.action_id, locked.preview)
 
         return await self._engine.decide_action(
             company_id=owner.company_id,

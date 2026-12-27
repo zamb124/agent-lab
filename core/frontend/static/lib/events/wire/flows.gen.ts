@@ -246,6 +246,23 @@ export interface ArchiveProject {
 }
 
 /**
+ * AssistantAudience
+ */
+export interface AssistantAudience {
+    /**
+     * ID returned after flows.create_assistant approval.
+     */
+    "flow_id": string;
+    /**
+     * Current version from flows.inspect. Stale versions fail.
+     */
+    "version": string;
+    "publication_id"?: PublicationId | null | undefined;
+    "group_name"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * AssistantChoice
  */
 export interface AssistantChoice {
@@ -257,6 +274,8 @@ export interface AssistantChoice {
      * Current version from flows.inspect. Stale versions fail.
      */
     "version": string;
+    "publication_id"?: PublicationId | null | undefined;
+    "group_name"?: string | null | undefined;
     "name": string;
     [key: string]: unknown;
 }
@@ -267,6 +286,7 @@ export interface AssistantChoice {
 export interface AssistantChoices {
     "items": AssistantChoice[];
     "next_offset": number | null;
+    "groups"?: string[] | null | undefined;
     [key: string]: unknown;
 }
 
@@ -274,6 +294,7 @@ export interface AssistantChoices {
  * AssistantChoicesPayload
  */
 export interface AssistantChoicesPayload {
+    "manage"?: boolean | undefined;
     "offset"?: number | undefined;
     [key: string]: unknown;
 }
@@ -362,6 +383,7 @@ export interface AssistantTrialRequest {
      * Current version from flows.inspect. Stale versions fail.
      */
     "version": string;
+    "publication_id"?: PublicationId | null | undefined;
     /**
      * One message for the assistant.
      */
@@ -7500,6 +7522,8 @@ export interface PromptHistoryItem {
     [key: string]: unknown;
 }
 
+export type PublicationId = string;
+
 /**
  * Конфигурация ReAct цикла для llm_node
  */
@@ -9019,6 +9043,7 @@ export interface FlowsCommandMap {
     "flows/flow_ui_shares/create_requested": { payload: FlowUIShareCreatePayload; result: FlowUIShareCreateResponse },
     "flows/flow_ui_shares/list_requested": { payload: FlowUIShareListPayload; result: ListResponse_FlowUIShareGrant_ },
     "flows/flow_ui_shares/remove_requested": { payload: FlowUIShareGrantIdPayload; result: FlowUIShareDeletedResponse },
+    "flows/flows/assistant_audience_requested": { payload: AssistantAudience; result: AssistantAudience },
     "flows/flows/assistant_choices_requested": { payload: AssistantChoicesPayload; result: AssistantChoices },
     "flows/flows/branch_create_requested": { payload: BranchCreateRequest; result: BranchMutationResponse },
     "flows/flows/branch_remove_requested": { payload: FlowsBranchIdPayload; result: BranchMutationResponse },
@@ -9504,6 +9529,9 @@ export interface FlowsEventMap {
     "flows/flow_ui_shares/remove_failed": PlatformCommandEventPayload,
     "flows/flow_ui_shares/remove_requested": PlatformCommandEventPayload,
     "flows/flow_ui_shares/remove_succeeded": PlatformCommandEventPayload,
+    "flows/flows/assistant_audience_failed": PlatformCommandEventPayload,
+    "flows/flows/assistant_audience_requested": PlatformCommandEventPayload,
+    "flows/flows/assistant_audience_succeeded": PlatformCommandEventPayload,
     "flows/flows/assistant_choices_failed": PlatformCommandEventPayload,
     "flows/flows/assistant_choices_requested": PlatformCommandEventPayload,
     "flows/flows/assistant_choices_succeeded": PlatformCommandEventPayload,

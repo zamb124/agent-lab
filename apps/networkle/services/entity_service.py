@@ -52,7 +52,6 @@ from apps.networkle.models.api import (
     AIExtractedEntity,
     DeduplicateResult,
     DraftEntityPatch,
-    MemoryImportResponse,
     MemoryRecallRequest,
     NamespacesReflectCitation,
     NamespacesReflectResponse,
@@ -123,6 +122,7 @@ from core.clients.a2a_client import A2AClient, A2AClientError
 from core.clients.networkle_memory import (
     MemoryBankPolicy,
     MemoryCatalog,
+    MemoryImportResponse,
     MemoryPublication,
     MemoryPublicationRef,
     MemoryRecallItem,

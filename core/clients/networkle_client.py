@@ -211,7 +211,7 @@ class NetworkleClient:
             json=require_json_object(args.model_dump(mode="json", exclude_none=True), "networkle.import.args"),
             headers=self._ns_headers(args.namespace),
         )
-        return require_json_object(raw, "networkle.import_memory")
+        return require_json_object(raw, "networkle.memory_import")
 
     async def memory_retain(self, args: NetworkleMemoryRetainArgs | JsonObject) -> JsonObject:
         """POST /memory/retain. namespace обязателен; клиент ничего не подставляет."""

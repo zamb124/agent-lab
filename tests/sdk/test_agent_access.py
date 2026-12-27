@@ -38,6 +38,7 @@ from core.capabilities.domain import CapabilityDomain, contract_fingerprint
 from core.capabilities.models import DelegatedRead
 from core.capabilities.wiki_capabilities import WIKI
 from core.clients.service_client import ServiceClientError
+from core.files.selection import QuoteRange
 from core.identity.mcp_access import PROTECTED_METADATA, SCOPE, SCOPES, grant_key
 from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH
 from core.identity.pkce import pkce_challenge_s256
@@ -45,11 +46,19 @@ from scripts.build.agent_sdk import agent_sources
 from scripts.build.capabilities import catalog_snapshot, discover_tools
 from scripts.gates.flows.tool_contracts import _required_sources
 from tests.fixtures.wiki import API_PREFIX, PAGES_URL
+from tests.networkle.memory_test_helpers import ensure_memory_namespace
 from tests.office.access_helpers import create_public_catalog, upload_txt_document
 from tests.office.helpers import enable_catalog_rag_index
 from tests.rag.helpers import wait_rag_document_status
 from tests.sdk.mail_access import verify_mailbox
+from tests.stock.test_stock_api import _done_inbound, _make_product, _make_warehouse
 from tests.sync.api._helpers import seed_namespace_via_repo
+
+
+def test_quote_range_requires_a_unique_verbatim_match() -> None:
+    assert QuoteRange.locate("📄 Оплата по счёту", "Оплата") == QuoteRange(start=2, end=8)
+    for snippet in ("", " ", "аа", "другой текст", "а" * 4097):
+        assert QuoteRange.locate("а" * 4097, snippet) is None
 
 
 def test_guide_invocations_match_parser(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -525,6 +534,116 @@ async def _check_hosted_consent(frontend, url, headers, params, verifier):
             assert exchange["code"] not in rejected.text and verifier not in rejected.text
 
 
+@pytest.fixture(scope="module")
+def registered_apps() -> dict[tuple[str, str], str]:
+    """Reuse a public client per issuer and callback. Grants and PKCE codes are per scenario."""
+    return {}
+
+
+async def _registered_app(frontend_client, registered_apps, origin, callback):
+    url = origin + OAUTH_PATH
+    identity = (origin, callback)
+    if identity not in registered_apps:
+        response = await frontend_client.post(
+            url + "/register",
+            json={
+                "redirect_uris": [callback],
+                "client_name": "<app>",
+                "grant_types": ["authorization_code", "refresh_token"],
+            },
+        )
+        assert response.status_code == 201
+        if callback in HOSTED:
+            assert response.json()["client_name"] == HOSTED[callback]
+        registered_apps[identity] = response.json()["client_id"]
+    return registered_apps[identity]
+
+
+async def _assistant_grant(frontend, headers, page, exchange, bindings):
+    url = headers["Origin"] + OAUTH_PATH
+    ticket = re.search(r'name="ticket" value="([^"]+)"', page.text)
+    assert ticket
+    consent = await frontend.post(url + "/consent", headers=headers, follow_redirects=False, data={
+        "ticket": ticket[1], "only": "flows.run_assistant",
+        "assistant": [json.dumps(ref) for ref in bindings],
+    })
+    assert consent.status_code == 303
+    code = parse_qs(urlsplit(consent.headers["location"]).query)["code"][0]
+    tokens = await frontend.post(url + "/token", data={**exchange, "code": code})
+    return {
+        "Authorization": "Bearer " + tokens.json()["access_token"],
+        "X-Platform-Namespace": headers["X-Platform-Namespace"],
+        "MCP-Protocol-Version": "2025-11-25",
+    }
+
+
+@pytest.mark.asyncio
+async def test_two_companies_publish_independent_tools(
+    frontend_client, client, auth_headers_system, auth_headers_company2, unique_id, registered_apps,
+) -> None:
+    base = "/flows/api/v1/flows"
+    tenants = [("https://system.localhost", auth_headers_system), ("https://company2.localhost", auth_headers_company2)]
+    bindings = []
+    connected = []
+    try:
+        for index, (origin, credentials) in enumerate(tenants):
+            headers = {**credentials, "Origin": origin, "X-Platform-Namespace": "default"}
+            name = f"Tenant {index} {unique_id}"
+            response = await client.post(origin + base + "/assistants", headers=headers, json={
+                "name": name, "instructions": "Summarize an order.", "request_id": str(uuid4()),
+            })
+            assert response.status_code == 200
+            ref = {key: response.json()[key] for key in ("flow_id", "version")}
+            bindings.append((origin, headers, name, ref))
+            publication = await client.post(origin + base + "/assistants/audience", headers=headers, json={
+                **ref, "group_name": "developers",
+            })
+            assert publication.status_code == 200
+            ref["publication_id"] = publication.json()["publication_id"]
+        for index, (origin, headers, name, ref) in enumerate(bindings):
+            other = bindings[1 - index][3]
+            listed = await client.get(origin + base + "/assistants/choices", headers=headers)
+            assert listed.status_code == 200 and other["flow_id"] not in listed.text
+            assert {**ref, "name": name} in listed.json()["items"]
+            callback = "http://127.0.0.1:18212/callback"
+            verifier = "C" * 50
+            client_id = await _registered_app(frontend_client, registered_apps, origin, callback)
+            resource = origin + RESOURCE_PATH
+            params = {
+                "client_id": client_id, "redirect_uri": callback, "resource": resource,
+                "response_type": "code", "state": "isolation",
+                "code_challenge_method": "S256", "code_challenge": pkce_challenge_s256(verifier),
+            }
+            exchange = {
+                "client_id": client_id, "redirect_uri": callback, "resource": resource,
+                "grant_type": "authorization_code", "code_verifier": verifier,
+            }
+            page = await frontend_client.get(origin + OAUTH_PATH + "/authorize", headers=headers, params=params)
+            auth = await _assistant_grant(frontend_client, headers, page, exchange, [ref])
+            connected.append((resource, auth))
+        for index, (resource, auth) in enumerate(connected):
+            own, other = bindings[index], bindings[1 - index]
+            rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            result = await client.post(resource, headers=auth, json=rpc)
+            assert result.status_code == 200
+            catalog = {row["name"]: row for row in result.json()["result"]["tools"]}
+            tool_id = "company_" + own[3]["flow_id"]
+            assert set(catalog) == {tool_id, "linnex_help", "action_status"}
+            assert catalog[tool_id]["title"] == own[2] and other[2] not in result.text
+            crossed = await client.post(resource, headers=connected[1-index][1], json=rpc)
+            assert crossed.status_code == 401 and "tools" not in crossed.text
+            denied = await client.post(resource, headers=auth, json={
+                **rpc, "method": "tools/call", "params": {
+                    "name": "company_" + other[3]["flow_id"], "arguments": {"message": "Test"},
+                },
+            })
+            assert denied.json()["error"]["code"] == -32602 and other[2] not in denied.text
+    finally:
+        for origin, headers, _, ref in bindings:
+            deleted = await client.delete(origin + base + "/" + ref["flow_id"], headers=headers)
+            assert deleted.status_code in {200, 204}
+
+
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.parametrize(
     "end_session",
@@ -547,11 +666,14 @@ async def _check_hosted_consent(frontend, url, headers, params, verifier):
         "assistant@root",
         "rag@root",
         "tasks",
+        "commerce",
+        pytest.param("evidence", marks=[pytest.mark.real_taskiq, pytest.mark.timeout(180)]),
         pytest.param("documents", marks=[pytest.mark.real_taskiq, pytest.mark.timeout(180)]),
     ],
 )
 @pytest.mark.asyncio
 async def test_browser_grant(
+    registered_apps: dict[tuple[str, str], str],
     mock_llm_redis,
     mock_llm_capture,
     frontend_client,
@@ -573,10 +695,15 @@ async def test_browser_grant(
     rag_client,
     office_client,
     worktracker_client,
+    networkle_client,
+    shop_client,
+    stock_client,
+    stock_di,
+    geo_service,
 ):
-    origin = "https://system.localhost" if end_session in {"assistant", "rag", "documents", "tasks"} else "https://localhost"
+    origin = "https://system.localhost" if end_session in {"assistant", "rag", "documents", "tasks", "commerce", "evidence"} else "https://localhost"
     end_session = end_session.removesuffix("@root")
-    proposal = end_session in {"approve", "reject", "revoke", "expiry", "edit", "assistant"}
+    proposal = end_session in {"approve", "reject", "revoke", "expiry", "edit", "assistant", "evidence"}
     url = origin + OAUTH_PATH
     resource = origin + RESOURCE_PATH
     local_callback = "http://127.0.0.1:18212/callback"
@@ -597,16 +724,7 @@ async def test_browser_grant(
     assert metadata.json()["resource"] == resource
     server = await frontend_client.get(origin + "/.well-known/oauth-authorization-server")
     assert server.json()["issuer"] == origin
-    response = await frontend_client.post(
-        url + "/register",
-        json={
-            "redirect_uris": [callback],
-            "client_name": "<app>",
-            "grant_types": ["authorization_code", "refresh_token"],
-        },
-    )
-    assert response.status_code == 201
-    client_id = response.json()["client_id"]
+    client_id = await _registered_app(frontend_client, registered_apps, origin, callback)
     params = {
         "client_id": client_id,
         "resource": resource,
@@ -619,7 +737,6 @@ async def test_browser_grant(
     if read_only:
         params["scope"] = SCOPE
     if hosted:
-        assert response.json()["client_name"] == display_name
         mixed = await frontend_client.post(
             url + "/register", json={"redirect_uris": [callback, local_callback]}
         )
@@ -712,7 +829,19 @@ async def test_browser_grant(
             "methods": "sync.send_message",
             "target.wiki": "one_page",
         }
-    if end_session == "documents":
+    if end_session == "commerce":
+        await stock_di.company_init_service.init_company_stock(company_id="system")
+        warehouse = await _make_warehouse(stock_client, "MC" + unique_id[:6])
+        shop = await shop_client.post("/shop/api/v1/shops", json={
+            "slug": "store-" + unique_id[:12].lower().replace("_", "-"), "name": "Corner " + unique_id,
+        })
+        assert shop.status_code == 200, shop.text
+        form["target.shop"] = shop.json()["shop_id"]
+        form["target.stock"] = warehouse["warehouse_id"]
+        form["methods"] = [
+            "shop.store", "shop.offers", "stock.warehouses", "stock.availability", "geo.route", "geo.suggest",
+        ]
+    if end_session in {"documents", "evidence"}:
         folder = await create_public_catalog(office_client, headers, unique_id)
         form["target.documents"] = folder
         form["methods"] = ["documents.list_catalog", "documents.catalog_rag_status", "documents.find"]
@@ -756,6 +885,11 @@ async def test_browser_grant(
             "sync.send_message",
         ]
         form["target.sync"] = destination["channel_id"]
+    elif end_session == "evidence":
+        form["target.networkle"] = "orders-" + unique_id
+        form["methods"] = [
+            "networkle.memory_import", "networkle.memory_recall", "networkle.search_entities", "documents.find",
+        ]
     elif proposal:
         form["methods"] = "wiki.create_page"
     assert 'name="only" value="calendar.list"' in page.text
@@ -803,7 +937,7 @@ async def test_browser_grant(
     crossed = await client.post(other_issuer + RESOURCE_PATH, headers=auth, json=rpc)
     assert crossed.status_code == 401 and "tools" not in crossed.text
     assert tokens.json()["scope"] == (SCOPES if proposal else SCOPE)
-    if end_session in {"tasks", "documents"}:
+    if end_session in {"tasks", "documents", "commerce", "evidence"}:
         async def run(name, arguments, *, denied=False):
             response = await client.post(resource, headers=auth, json={
                 **rpc, "method": "tools/call", "params": {"name": name, "arguments": arguments},
@@ -813,9 +947,19 @@ async def test_browser_grant(
             if denied:
                 assert "error" in body or body["result"]["isError"]
                 return None
+            assert "structuredContent" in body["result"], body["result"].get("content")
             return body["result"]["structuredContent"]
 
-        if end_session == "tasks":
+        if end_session == "commerce":
+            assert "stock_warehouses" not in catalog.text
+            await _commerce(
+                run, stock_client, shop_client, warehouse, form["target.shop"], unique_id
+            )
+        elif end_session == "evidence":
+            await _verified_evidence(
+                run, frontend_client, office_client, networkle_client, rag_client, headers, form["target.networkle"], folder
+            )
+        elif end_session == "tasks":
             await _assigned_tasks(run, worktracker_client, headers, system_user_id, system_user2_id)
         else:
             await _document_evidence(run, office_client, rag_client, headers, folder, unique_id)
@@ -928,7 +1072,7 @@ async def test_browser_grant(
                 await mock_llm_redis([{"type": "text", "content": "Trial completed once"}])
                 await _check_assistant(
                     api, frontend_client, client, unique_id, headers, di, origin, tokens.json()["access_token"],
-                    params, exchange,
+                    params, exchange, auth_token_system_user2,
                 )
                 calls = await mock_llm_capture()
                 assert len(calls) == 1
@@ -1153,6 +1297,75 @@ async def test_version_guard_preserves_document_across_history_free_saves(
     assert previous.json()["content"] == response_content
 
 
+async def _commerce(run, stock, shop, warehouse, shop_id, unique_id):
+    product = await _make_product(stock, "MC" + unique_id[:12])
+    _ = await _done_inbound(stock, warehouse, product)
+    product_id = product["product_id"]
+    linked = await shop.post(f"/shop/api/v1/shops/{shop_id}/products", json={
+        "product_id": product_id, "name": product["name"], "price_minor": 12500,
+    })
+    assert linked.status_code == 200, linked.text
+    details = await run("shop_store", {"shop_id": shop_id})
+    assert details["name"] == "Corner " + unique_id and "phone" not in details
+    offers = await run("shop_offers", {"shop_id": shop_id, "query": product_id})
+    offer, = offers["items"]
+    assert offer["price_minor"] == 12500 and offer["product_id"] == product_id
+    target = {"warehouse_id": warehouse["warehouse_id"], "product_id": offer["product_id"]}
+    levels = await run("stock_availability", target)
+    row, = levels["quants"]
+    assert float(row["available_quantity"]) == 1
+    assert "value" not in row and "avg_cost" not in row and "transfers" not in levels
+    await run("stock_availability", {**target, "warehouse_id": "other"}, denied=True)
+    await run("shop_offers", {"shop_id": "other", "query": product_id}, denied=True)
+    await run("geo_route", {"origin": {"lat": 100, "lng": 10}}, denied=True)
+    addresses = await run("geo_suggest", {"query": "Тверская", "limit": 1})
+    assert len(addresses["items"]) <= 1
+
+
+async def _verified_evidence(run, frontend, office, memory, rag, headers, bank, folder):
+    await ensure_memory_namespace(memory, headers, bank)
+    index = await enable_catalog_rag_index(office, folder, headers)
+    text = "Payment is due in ten days."
+    file_id = await upload_txt_document(
+        office, headers, catalog_id=folder, title="Payment", content=text.encode(),
+        namespace=headers["X-Platform-Namespace"],
+    )
+    await wait_rag_document_status(rag, index["rag_namespace_id"], file_id, headers)
+    question = {"catalog_id": folder, "mode": "semantic", "query": "Payment"}
+    result = (await run("documents_find", question))["items"][0]
+    assert not result.get("quote_range")
+    hit = (await run("documents_find", {**question, "refs": [result["ref"]]}))["items"][0]
+    assert hit["snippet"] == text and hit["quote_range"] == {"start": 0, "end": len(text)}
+    selection = {"subject": "Payment", "ref": hit["ref"], **hit["quote_range"]}
+    args = {"namespace": bank, "selections": [selection]}
+    await run("networkle_memory_import", {**args, "preview_digest": "0" * 64}, denied=True)
+    await run("networkle_memory_import", {**args, "namespace": "other"}, denied=True)
+    await run("networkle_memory_import", {**args, "selections": [selection, selection]}, denied=True)
+    receipt = await run("networkle_memory_import", args)
+    assert receipt["status"] == "pending_approval" and text not in str(receipt)
+    assert receipt == await run("networkle_memory_import", args)
+    browser = _review_headers(headers)
+    url = receipt["review_url"]
+    review = await frontend.get(url, headers=browser)
+    assert review.status_code == 200 and text in review.text and bank in review.text
+    assert "preview_digest" not in review.text and selection["ref"]["checksum"] in review.text
+    version = re.search(r'name="version" value="([^"]+)"', review.text)
+    assert version
+    approved = await frontend.post(url, headers=browser, follow_redirects=False, data={
+        "version": version[1], "decision": "approve",
+    })
+    assert approved.status_code == 303, approved.text
+    status = await run("action_status", {"pending_action_id": receipt["pending_action_id"]})
+    assert status["status"] == "applied" and text not in str(status)
+    search = {"namespace": bank, "query": selection["subject"]}
+    found = await run("networkle_search_entities", search)
+    assert any(hit["entity_id"] == status["result"]["fact_id"] for hit in found["hits"])
+    assert all(hit["namespace"] == bank for hit in found["hits"])
+    await run("networkle_search_entities", {**search, "namespace": "other"}, denied=True)
+    retrieved = await run("networkle_memory_recall", search)
+    assert any(text in item["content"] for item in retrieved["items"])
+
+
 async def _assigned_tasks(run, worktracker, headers, actor, other):
     space = headers["X-Platform-Namespace"]
     path = "/worktracker/api/v1/work-items"
@@ -1230,20 +1443,7 @@ async def _pin_assistants(frontend, flows, headers, params, exchange, ref, name,
     choices = {item["flow_id"]: item for item in options.json()["items"]}
     assert choices[ref["flow_id"]] == {**ref, "name": name}
     assert choices[second["flow_id"]] == {**second, "name": name + " B"}
-    ticket = re.search(r'name="ticket" value="([^"]+)"', page.text)
-    assert ticket
-    consent = await frontend.post(url + "/consent", headers=headers, follow_redirects=False, data={
-        "ticket": ticket[1], "only": "flows.run_assistant",
-        "assistant": [json.dumps(ref), json.dumps(second)],
-    })
-    assert consent.status_code == 303
-    code = parse_qs(urlsplit(consent.headers["location"]).query)["code"][0]
-    tokens = await frontend.post(url + "/token", data={**exchange, "code": code})
-    auth = {
-        "Authorization": "Bearer " + tokens.json()["access_token"],
-        "X-Platform-Namespace": headers["X-Platform-Namespace"],
-        "MCP-Protocol-Version": "2025-11-25",
-    }
+    auth = await _assistant_grant(frontend, headers, page, exchange, [ref, second])
     resource = origin + RESOURCE_PATH
     rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     tool_id = "company_" + ref["flow_id"]
@@ -1279,7 +1479,7 @@ async def _pin_assistants(frontend, flows, headers, params, exchange, ref, name,
     assert catalog[tool_id]["title"] == name
     assert set(catalog[tool_id]["inputSchema"]["properties"]) == {"message"}
     guest = await frontend.get(url + "/connections", headers=headers)
-    assert ref["version"] in guest.text
+    assert ref["version"] in guest.text and "data-audience" in guest.text
     for tool, kwargs in (("flows_run_assistant", ref), (tool_id, ref), (tool_id, {})):
         response = await flows.post(resource, headers=auth, json={
             **rpc, "method": "tools/call",
@@ -1289,10 +1489,28 @@ async def _pin_assistants(frontend, flows, headers, params, exchange, ref, name,
             assert response.json()["error"]["code"] == -32602
         else:
             assert response.json()["result"]["structuredContent"]["status"] == "pending_approval"
-    return tools
+    shared = await flows.post(resource, headers=auth, json={
+        **help_request, "params": {"name": second_id, "arguments": {"message": "Shared trial"}},
+    })
+    pending = shared.json()["result"]["structuredContent"]
+    review_url = pending["review_url"]
+    assert (await frontend.get(review_url, headers=_review_headers(headers))).status_code == 200
+
+    async def verify_removed():
+        assert second_id not in await tools()
+        review = await frontend.get(review_url, headers=_review_headers(headers))
+        assert review.status_code == 410 and "Shared trial" not in review.text
+        status = await flows.post(resource, headers=auth, json={
+            **help_request,
+            "params": {"name": "action_status", "arguments": {"pending_action_id": pending["pending_action_id"]}},
+        })
+        assert "error" in status.json() or status.json()["result"]["isError"]
+        assert "Shared trial" not in status.text
+
+    return tools, verify_removed
 
 
-async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer, token, params, exchange):
+async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer, token, params, exchange, member):
     name = "Analyst " + unique_id
     role = {"name": name, "instructions": "Compare metrics for the last two weeks."}
     for extra in ({"tools": ["shell"]}, {"request_id": unique_id}, {"flow_id": "lara"}):
@@ -1337,7 +1555,24 @@ async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer,
         })
         assert extra_role.status_code == 200
         second = {key: extra_role.json()[key] for key in ("flow_id", "version")}
-        tools = await _pin_assistants(frontend, flows, headers, params, exchange, ref, name, second)
+        endpoint = "/flows/api/v1/flows/assistants"
+        publish = endpoint + "/audience"
+        recipient = {**headers, "Authorization": "Bearer " + member}
+        restricted = {**second, "group_name": "developers"}
+        for path, client_headers, expected in ((publish, recipient, 403), (publish, headers, 400)):
+            body = restricted if expected == 403 else {**second, "group_name": "admin"}
+            assert (await flows.post(path, headers=client_headers, json=body)).status_code == expected
+        manage = endpoint + "/choices?manage=true"
+        assert (await flows.get(manage, headers=recipient)).status_code == 403
+        groups = (await flows.get(manage, headers=headers)).json()["groups"]
+        assert "developers" in groups and "admin" not in groups
+        publication = await flows.post(publish, headers=headers, json=restricted)
+        assert publication.status_code == 200
+        shared = {**second, "publication_id": publication.json()["publication_id"]}
+        assert (await flows.post(publish, headers=headers, json=restricted)).status_code == 409
+        with pytest.raises(PlatformCliError):
+            await api.flows.run_assistant(**shared, message="Unbound")
+        tools, verify_removed = await _pin_assistants(frontend, flows, headers, params, exchange, ref, name, shared)
         changed = "Compare income this month."
         with pytest.raises(PlatformCliError):
             await api.flows.revise_assistant(**ref, instructions=changed, preview=False)
@@ -1354,6 +1589,11 @@ async def _check_assistant(api, frontend, flows, unique_id, headers, di, issuer,
         current = await tools()
         assert "company_" + ref["flow_id"] not in current
         assert "company_" + second["flow_id"] in current and "flows_run_assistant" not in current
+        assert (await flows.post(publish, headers=headers, json={**shared, "group_name": None})).status_code == 200
+        await verify_removed()
+        again = await flows.post(publish, headers=headers, json=restricted)
+        assert again.status_code == 200 and again.json()["publication_id"] != shared["publication_id"]
+        await verify_removed()
         status = await api.action.status(pending_action_id=edit["pending_action_id"])
         assert status["status"] == "applied"
         saved = status["result"]

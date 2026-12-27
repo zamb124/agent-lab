@@ -9,7 +9,7 @@ from urllib.parse import urlencode, urlsplit
 
 from pydantic import Field, model_validator
 
-from core.clients.flows_models import ASSISTANT_LIMIT, AssistantVersion
+from core.clients.flows_models import ASSISTANT_LIMIT, AssistantBinding
 from core.clients.redis_client import RedisClient
 from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH
 from core.identity.pkce import verify_pkce_s256
@@ -94,7 +94,7 @@ class _Permission(StrictBaseModel):
     namespace: str
     contracts: dict[str, str]
     targets: dict[str, str]
-    assistants: list[AssistantVersion] = Field(default_factory=list, max_length=ASSISTANT_LIMIT)
+    assistants: list[AssistantBinding] = Field(default_factory=list, max_length=ASSISTANT_LIMIT)
 
     @model_validator(mode="after")
     def check_resource(self) -> Self:
@@ -212,7 +212,7 @@ class McpAccess:
         user_id: str,
         selected: list[str],
         targets: dict[str, str],
-        assistants: list[AssistantVersion],
+        assistants: list[AssistantBinding],
         propose: bool = False,
     ) -> tuple[Authorization, str | None]:
         raw = await self._redis.getdel(_key("pending", ticket))

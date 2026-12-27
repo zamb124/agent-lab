@@ -25,8 +25,9 @@ from core.context import get_context
 from core.documents.catalog import DocumentCatalog
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
-from core.files.operations import GrepFilesArgs, MarkdownSearch
-from core.files.selection import FileSelection
+from core.files.operations import GrepFilesArgs, MarkdownSearch, read_selection
+from core.files.reader.exceptions import FileReadError
+from core.files.selection import FileSelection, QuoteRange
 from core.logging import get_logger
 from core.rag.indexable import effective_rag_file_category, is_rag_indexable_file_category
 from core.rag.models import RAGMetadata, RAGSearchOptions, RAGSearchResult
@@ -477,6 +478,22 @@ class OfficeCatalogRagIndexService:
         deduped.sort(key=lambda item: item.score, reverse=True)
         return deduped
 
+    @staticmethod
+    async def _quote_range(record: FileRecord, hit: RAGSearchResult) -> QuoteRange | None:
+        ref = hit.ref
+        if (
+            ref is None or ref.file_id != record.file_id or not ref.checksum
+            or ref.page_start != ref.page_end or ref.ocr_id or ref.path
+        ):
+            return None
+        try:
+            page = await read_selection(stored_file_ref(record), ref, embed_images=True)
+        except FileReadError:
+            return None
+        if page.ref.checksum != ref.checksum or not page.text_available:
+            return None
+        return QuoteRange.locate(page.text, hit.content)
+
     async def _literal_search(
         self, catalog: DocumentCatalog, query: str, limit: int, *, company_id: str, user_id: str, file_ids: list[str] | None
     ) -> OfficeCatalogSemanticSearchResponse:
@@ -672,9 +689,23 @@ class OfficeCatalogRagIndexService:
             catalog_title = catalog_titles.get(hit_catalog_id)
             if catalog_title is None:
                 continue
+            # Only a follow-up on one explicit source may reopen a page. A normal
+            # catalog search never loads file bodies or guesses Markdown offsets.
+            span = None
+            if request.refs and len(request.refs) == 1 and request.refs[0].checksum:
+                span = await self._quote_range(binding, hit)
+                live = await self._access.viewable_documents(
+                    await FileRecord.get_many([hit.document_id]),
+                    company_id=company_id, user_id=_user_id,
+                )
+                latest = live.get(hit.document_id)
+                if latest is None or latest.catalog_id != hit_catalog_id or latest.checksum != binding.checksum:
+                    complete = False
+                    continue
             items.append(
                 OfficeCatalogSemanticSearchHit(
                     file_id=hit.document_id,
+                    quote_range=span,
                     catalog_id=hit_catalog_id,
                     catalog_title=catalog_title,
                     title=binding.original_name,

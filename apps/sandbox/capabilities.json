@@ -7968,185 +7968,6 @@
     "tool_id": "networkle_get_entity"
   },
   {
-    "name": "networkle.import_memory",
-    "title": "Link file excerpts to memory",
-    "description": "Link verified file passages to a writable private memory bank. Use the ref from read_file or documents_find with the file checksum and a single page. Select exact Markdown character offsets [start, end) and a short topic safe for bank members. Omit preview_digest for a read-only preview. Show the destination, subjects and excerpts to the user. Only after explicit approval repeat the same request with preview_digest. A correction replaces one evidence note, never all sources.",
-    "execution_mode": "async",
-    "input_schema": {
-      "$defs": {
-        "FileSelection": {
-          "additionalProperties": false,
-          "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.",
-          "properties": {
-            "file_id": {
-              "minLength": 1,
-              "title": "File Id",
-              "type": "string"
-            },
-            "checksum": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Checksum"
-            },
-            "ocr_id": {
-              "anyOf": [
-                {
-                  "pattern": "^[0-9a-f]{64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.",
-              "title": "Ocr Id"
-            },
-            "path": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 8,
-              "title": "Path",
-              "type": "array"
-            },
-            "page_start": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Page Start",
-              "type": "integer"
-            },
-            "page_end": {
-              "default": -1,
-              "minimum": -1,
-              "title": "Page End",
-              "type": "integer"
-            }
-          },
-          "required": [
-            "file_id"
-          ],
-          "title": "FileSelection",
-          "type": "object"
-        },
-        "MemoryFactSelection": {
-          "additionalProperties": false,
-          "properties": {
-            "ref": {
-              "$ref": "#/$defs/FileSelection"
-            },
-            "start": {
-              "description": "Начало фрагмента на странице Markdown, с нуля.",
-              "minimum": 0,
-              "title": "Start",
-              "type": "integer"
-            },
-            "end": {
-              "description": "Граница после последнего символа.",
-              "exclusiveMinimum": 0,
-              "title": "End",
-              "type": "integer"
-            },
-            "subject": {
-              "description": "Короткая тема для поиска, видимая участникам банка. Не включайте в неё текст документа.",
-              "maxLength": 160,
-              "minLength": 1,
-              "title": "Subject",
-              "type": "string"
-            },
-            "replaces": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "ID заменяемого подтверждения из того же файла.",
-              "title": "Replaces"
-            }
-          },
-          "required": [
-            "ref",
-            "start",
-            "end",
-            "subject"
-          ],
-          "title": "MemoryFactSelection",
-          "type": "object"
-        }
-      },
-      "additionalProperties": false,
-      "description": "Preview or confirm exactly the same source selection in a private bank.",
-      "properties": {
-        "namespace": {
-          "description": "Пространство памяти с правом записи.",
-          "maxLength": 100,
-          "minLength": 1,
-          "title": "Namespace",
-          "type": "string"
-        },
-        "selections": {
-          "description": "Подтверждённые фрагменты страниц с точными границами текста и темами.",
-          "items": {
-            "$ref": "#/$defs/MemoryFactSelection"
-          },
-          "maxItems": 100,
-          "minItems": 1,
-          "title": "Selections",
-          "type": "array"
-        },
-        "preview_digest": {
-          "anyOf": [
-            {
-              "pattern": "^[a-f0-9]{64}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Оставьте пустым для просмотра. После подтверждения передайте отпечаток из просмотра.",
-          "title": "Preview Digest"
-        }
-      },
-      "required": [
-        "namespace",
-        "selections"
-      ],
-      "title": "NetworkleMemoryImportArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "networkle"
-    ],
-    "sdk_namespace": "networkle",
-    "sdk_method": "import_memory",
-    "tool_id": "networkle_memory_import"
-  },
-  {
     "name": "networkle.knowledge_import_status",
     "title": "NetWorkle knowledge import status",
     "description": "Lists knowledge_import NetWorkle tasks for the namespace (GET /networkle/api/v1/tasks?task_type=knowledge_import). Use when session counters show imports awaiting review or in progress.",
@@ -8787,6 +8608,185 @@
     "sdk_namespace": "networkle",
     "sdk_method": "memory_catalog",
     "tool_id": "networkle_memory_catalog"
+  },
+  {
+    "name": "networkle.memory_import",
+    "title": "Link file excerpts to memory",
+    "description": "Link verified file passages to a writable private memory bank. Use the ref from read_file or documents_find with the file checksum and a single page. Select exact Markdown character offsets [start, end) and a short topic safe for bank members. Omit preview_digest for a read-only preview. Show the destination, subjects and excerpts to the user. Only after explicit approval repeat the same request with preview_digest. A correction replaces one evidence note, never all sources.",
+    "execution_mode": "async",
+    "input_schema": {
+      "$defs": {
+        "FileSelection": {
+          "additionalProperties": false,
+          "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.",
+          "properties": {
+            "file_id": {
+              "minLength": 1,
+              "title": "File Id",
+              "type": "string"
+            },
+            "checksum": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Checksum"
+            },
+            "ocr_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.",
+              "title": "Ocr Id"
+            },
+            "path": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8,
+              "title": "Path",
+              "type": "array"
+            },
+            "page_start": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Page Start",
+              "type": "integer"
+            },
+            "page_end": {
+              "default": -1,
+              "minimum": -1,
+              "title": "Page End",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "file_id"
+          ],
+          "title": "FileSelection",
+          "type": "object"
+        },
+        "MemoryFactSelection": {
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/FileSelection"
+            },
+            "start": {
+              "description": "Начало фрагмента на странице Markdown, с нуля.",
+              "minimum": 0,
+              "title": "Start",
+              "type": "integer"
+            },
+            "end": {
+              "description": "Граница после последнего символа.",
+              "exclusiveMinimum": 0,
+              "title": "End",
+              "type": "integer"
+            },
+            "subject": {
+              "description": "Короткая тема для поиска, видимая участникам банка. Не включайте в неё текст документа.",
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Subject",
+              "type": "string"
+            },
+            "replaces": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "ID заменяемого подтверждения из того же файла.",
+              "title": "Replaces"
+            }
+          },
+          "required": [
+            "ref",
+            "start",
+            "end",
+            "subject"
+          ],
+          "title": "MemoryFactSelection",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Preview or confirm exactly the same source selection in a private bank.",
+      "properties": {
+        "namespace": {
+          "description": "Пространство памяти с правом записи.",
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Namespace",
+          "type": "string"
+        },
+        "selections": {
+          "description": "Подтверждённые фрагменты страниц с точными границами текста и темами.",
+          "items": {
+            "$ref": "#/$defs/MemoryFactSelection"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Selections",
+          "type": "array"
+        },
+        "preview_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Оставьте пустым для просмотра. После подтверждения передайте отпечаток из просмотра.",
+          "title": "Preview Digest"
+        }
+      },
+      "required": [
+        "namespace",
+        "selections"
+      ],
+      "title": "NetworkleMemoryImportArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "memory_import",
+    "tool_id": "networkle_memory_import"
   },
   {
     "name": "networkle.memory_read",

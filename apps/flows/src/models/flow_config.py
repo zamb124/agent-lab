@@ -20,12 +20,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from enum import Enum
 from typing import Annotated, ClassVar, Literal, Self, override
+from uuid import uuid4
 
 from oxyde import Field as DbField
 from oxyde import Index, Query, atomic, execute_raw
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from apps.flows.src.flow_ui.templates import default_chat_document
+from apps.flows.src.models.assistant_publication import AssistantPublication
 from apps.flows.src.models.execution_limits import get_flow_execution_wall_time_cap_seconds
 from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.models.urn import extract_resource_id
@@ -750,6 +752,30 @@ class FlowConfig(CompanyScopedModel):
             yield await cls.current_for_flow(flow_id)
 
     @classmethod
+    async def change_assistant_audience(
+        cls, flow_id: str, version: str, *, group_name: str | None,
+        expected_id: str | None, issuer_user_id: str,
+    ) -> str | None:
+        """Serialize consent changes with edits, deletions and rollbacks."""
+        async with cls._version_transaction(flow_id) as current:
+            if current is None or current.version != version:
+                raise PlatformConflictError("Assistant version changed")
+            previous = await AssistantPublication.for_flow(flow_id)
+            if (previous.publication_id if previous else None) != expected_id:
+                raise PlatformConflictError("Assistant audience changed")
+            if previous is not None:
+                await AssistantPublication.revoke(flow_id)
+            if group_name is None:
+                return None
+            grant = AssistantPublication(
+                publication_id=uuid4().hex, company_id=current.company_id, flow_id=flow_id,
+                version=version, group_name=group_name, issuer_user_id=issuer_user_id,
+                created_at=utcnow(),
+            )
+            _ = await AssistantPublication.objects.create(instance=grant)
+            return grant.publication_id
+
+    @classmethod
     async def create_version(cls, entity: Self, *, base_version: str | None = None) -> bool:
         _require_canonical_graph_nodes(entity.nodes, "nodes")
         for branch_key, branch in entity.branches.items():
@@ -779,6 +805,7 @@ class FlowConfig(CompanyScopedModel):
                 entity.created_at = now
             entity.updated_at = now
             if previous is not None:
+                await AssistantPublication.revoke(entity.flow_id)
                 previous.is_current = False
                 _ = await previous.save(update_fields={"is_current"})
             _ = await cls.objects.create(instance=entity)
@@ -858,6 +885,7 @@ class FlowConfig(CompanyScopedModel):
         if flow_id == "":
             raise ValueError("flow_id is required")
         async with cls._version_transaction(flow_id):
+            await AssistantPublication.revoke(flow_id)
             deleted = await cls.objects.filter(flow_id=flow_id).delete()
         if deleted == 0:
             logger.info("flows.repo.delete_missing", flow_id=flow_id)
@@ -874,6 +902,7 @@ class FlowConfig(CompanyScopedModel):
             if current is not None:
                 if current.version == version:
                     return True
+                await AssistantPublication.revoke(flow_id)
                 current.is_current = False
                 _ = await current.save(update_fields={"is_current"})
             snapshot.is_current = True
@@ -896,6 +925,7 @@ class FlowConfig(CompanyScopedModel):
             if version != base:
                 async with cls._version_transaction(entity.flow_id) as current:
                     if current is not None and current.version == version:
+                        await AssistantPublication.revoke(entity.flow_id)
                         _ = await cls.delete_by_id(current.flow_row_id)
                         if previous is not None:
                             previous.is_current = True

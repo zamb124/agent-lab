@@ -9,10 +9,12 @@ from pydantic import TypeAdapter
 from core.calendar.service import CalendarService
 from core.capabilities.calendar_capabilities import CALENDAR
 from core.capabilities.codegen import SandboxCodegenCapabilityArgs
+from core.capabilities.commerce_capabilities import SHOP, STOCK
 from core.capabilities.db_capabilities import DB
 from core.capabilities.documents_capabilities import DOCUMENTS
 from core.capabilities.domain import ConnectedMethod, ReviewedMethod
 from core.capabilities.flows_capabilities import FLOWS, FlowClients
+from core.capabilities.geo_capabilities import GEO
 from core.capabilities.mail_capabilities import MAIL
 from core.capabilities.models import (
     CapabilityCallResponse,
@@ -30,6 +32,7 @@ from core.capabilities.worktracker_capabilities import WORKTRACKER
 from core.clients.a2a_client import A2AClient
 from core.clients.datasource_client import DatasourceClient
 from core.clients.documents_client import DocumentsClient
+from core.clients.geo_client import GeoClient
 from core.clients.mail_client import MailClient
 from core.clients.networkle_client import NetworkleClient
 from core.clients.rag_client import RagClient
@@ -43,7 +46,8 @@ from core.tracing.operation_span import traced_operation
 from core.types import require_json_object
 
 DOMAINS = (CALENDAR, NETWORKLE, DB, DOCUMENTS, FLOWS, MAIL, RAG, SYNC, TABLES, WIKI)
-READ_DOMAINS = (*DOMAINS, WORKTRACKER)
+SERVICE_READS = (SHOP, STOCK, WORKTRACKER)
+READ_DOMAINS = (*DOMAINS, GEO, *SERVICE_READS)
 
 
 def read_definitions(*, public_only: bool = False) -> dict[str, CapabilityDefinition]:
@@ -67,6 +71,12 @@ def read_kits() -> dict[str, tuple[CapabilityDefinition, ...]]:
         "catalog_evidence": (reads["documents_catalog_rag_status"], reads["documents_find"]),
         "task_brief": (reads["worktracker_list"], reads["worktracker_get"], reads["calendar_list"]),
         "task_context": (reads["worktracker_get"], recall),
+        "memory_sources": (reads["networkle_memory_catalog"], reads["networkle_memory_read"]),
+        "knowledge_check": (reads["networkle_search_entities"], recall),
+        "wiki_reference": (reads["wiki_search"], reads["wiki_get_markdown"]),
+        "assistant_inspect": (reads["flows_list"], reads["flows_inspect"]),
+        "store_availability": (reads["shop_offers"], reads["stock_availability"]),
+        "pickup_route": (reads["shop_store"], reads["geo_suggest"], reads["geo_route"]),
         "decision_reply": (reads["wiki_get_markdown"], reads["sync_list_thread_messages"]),
         "meeting_brief": (reads["mail_get_thread"], reads["calendar_list"]),
     }
@@ -169,7 +179,9 @@ class PlatformDomains:
         CALENDAR.bind(
             self.handlers, calendar_service, connected=self.connected, reviewed=self.reviewed
         )
-        WORKTRACKER.bind_reads(service_client, self.connected)
+        GEO.bind_reads(GeoClient(service_client), self.connected)
+        for domain in SERVICE_READS:
+            domain.bind_reads(service_client, self.connected)
         WIKI.bind(self.handlers, wiki_client, connected=self.connected, reviewed=self.reviewed)
         NETWORKLE.bind(self.handlers, networkle_client, connected=self.connected, reviewed=self.reviewed)
         SYNC.bind(self.handlers, sync_client, connected=self.connected, reviewed=self.reviewed)

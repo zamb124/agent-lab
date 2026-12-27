@@ -11,6 +11,7 @@ from apps.flows.realtime.operations import (
     FlowsFlowIdPayload,
     FlowsFlowVersionPayload,
     FlowsListPayload,
+    op_flows_assistant_audience,
     op_flows_assistant_choices,
     op_flows_create,
     op_flows_create_assistant,
@@ -54,6 +55,7 @@ from apps.flows.src.models.flow_api import (
     ReloadFlowFromBundleResponse,
 )
 from core.clients.flows_models import (
+    AssistantAudience,
     AssistantChoices,
     AssistantRevisionRequest,
     AssistantRevisionResult,
@@ -114,12 +116,18 @@ async def list_store_bundles(di: Di) -> ListResponse[FlowStoreBundleResponse]:
 
 @router.get("/assistants/choices")
 async def assistant_choices(
-    di: Di, response: Response, offset: Annotated[int, Query(ge=0)] = 0,
+    di: Di, response: Response, offset: Annotated[int, Query(ge=0)] = 0, manage: bool = False,
 ) -> AssistantChoices:
     response.headers["Cache-Control"] = "private, no-store"
     return await op_flows_assistant_choices(
-        AssistantChoicesPayload(offset=offset), user=require_context().user, di=di
+        AssistantChoicesPayload(offset=offset, manage=manage), user=require_context().user, di=di
     )
+
+
+@router.post("/assistants/audience")
+async def assistant_audience(request: AssistantAudience, di: Di, response: Response) -> AssistantAudience:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_flows_assistant_audience(request, user=require_context().user, di=di)
 
 
 @router.post("/assistants", response_model=FlowResponse)

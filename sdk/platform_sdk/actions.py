@@ -85,6 +85,7 @@ class CatalogSearch(TypedDict):
 class CatalogMatch(TypedDict):
     file_id: str
     title: str
+    quote_range: NotRequired[QuoteRange | None]
     snippet: NotRequired[str | None]
     page: NotRequired[int | None]
     ref: NotRequired[PassageSource | None]
@@ -95,6 +96,11 @@ class PassageSource(TypedDict):
     checksum: NotRequired[str | None]
     page_start: int
     page_end: int
+
+
+class QuoteRange(TypedDict):
+    start: int
+    end: int
 
 
 class CatalogMatches(TypedDict):
@@ -171,10 +177,45 @@ class AssistantRevision(TypedDict):
     version: str
 
 
+PublicationId = str
+
+
 class AssistantTrial(TypedDict):
     flow_id: str
     version: str
+    publication_id: NotRequired[PublicationId | None]
     message: str
+
+
+class Coordinates(TypedDict):
+    lat: float
+    lng: float
+
+
+class RouteQuery(TypedDict):
+    origin: Coordinates
+    destination: Coordinates
+    mode: NotRequired[Literal['car', 'foot', 'bike', 'scooter']]
+
+
+class RouteEstimate(TypedDict):
+    distance_m: float
+    duration_s: float
+
+
+class AddressQuery(TypedDict):
+    query: str
+    limit: NotRequired[int]
+
+
+class Address(TypedDict):
+    lat: float
+    lng: float
+    display_name: str
+
+
+class Suggestions(TypedDict):
+    items: list[Address]
 
 
 class MailboxMessageArgs(TypedDict):
@@ -330,15 +371,6 @@ class MemoryCatalog(TypedDict):
     can_publish: bool
 
 
-class PublicationRecallRequest(TypedDict):
-    publication_id: str
-    revision: NotRequired[int | None]
-    as_of: NotRequired[str | None]
-    query: str
-    max_tokens: NotRequired[int]
-    budget: NotRequired[str]
-
-
 class FileSelection(TypedDict):
     file_id: str
     checksum: NotRequired[str | None]
@@ -346,6 +378,28 @@ class FileSelection(TypedDict):
     path: NotRequired[list[str]]
     page_start: NotRequired[int]
     page_end: NotRequired[int]
+
+
+class MemoryFactSelection(TypedDict):
+    ref: FileSelection
+    start: int
+    end: int
+    subject: str
+    replaces: NotRequired[str | None]
+
+
+class EvidenceProposal(TypedDict):
+    namespace: str
+    selections: list[MemoryFactSelection]
+
+
+class PublicationRecallRequest(TypedDict):
+    publication_id: str
+    revision: NotRequired[int | None]
+    as_of: NotRequired[str | None]
+    query: str
+    max_tokens: NotRequired[int]
+    budget: NotRequired[str]
 
 
 class MemoryFileEvidence(TypedDict):
@@ -397,6 +451,23 @@ class MemoryProposal(TypedDict):
     content: str
 
 
+class EntitySearch(TypedDict):
+    namespace: str
+    query: str
+    limit: NotRequired[int]
+
+
+class EntityHit(TypedDict):
+    entity_id: str
+    name: str
+    entity_type: str
+    namespace: str
+
+
+class EntityResults(TypedDict):
+    hits: list[EntityHit]
+
+
 class CollectionQuery(TypedDict):
     namespace_id: str
     collection_id: str
@@ -416,6 +487,77 @@ class Passage(TypedDict):
 
 class CollectionResults(TypedDict):
     results: list[Passage]
+
+
+CatalogId = str
+
+
+class OfferSearch(TypedDict):
+    shop_id: CatalogId
+    query: str
+    limit: NotRequired[int]
+
+
+class Offer(TypedDict):
+    product_id: str
+    name: str
+    portion: str
+    price_minor: int
+    is_available: bool
+
+
+class Offers(TypedDict):
+    shop_id: str
+    items: list[Offer]
+    more: bool
+
+
+class StoreSelection(TypedDict):
+    shop_id: CatalogId
+
+
+class StoreDetails(TypedDict):
+    shop_id: str
+    name: str
+    delivery_enabled: bool
+    pickup_enabled: bool
+    timezone: str
+
+
+class ProductSelection(TypedDict):
+    warehouse_id: CatalogId
+    product_id: CatalogId
+
+
+class ProductQuant(TypedDict):
+    product_id: str
+    location_id: str
+    quantity: str
+    reserved_quantity: str
+    available_quantity: str
+
+
+class StockLevels(TypedDict):
+    warehouse_id: str
+    quants: list[ProductQuant]
+
+
+class WarehousePage(TypedDict):
+    limit: NotRequired[int]
+    offset: NotRequired[int]
+
+
+class Warehouse(TypedDict):
+    warehouse_id: str
+    code: str
+    name: str
+
+
+class WarehouseDirectory(TypedDict):
+    items: list[Warehouse]
+    total: int
+    limit: int
+    offset: int
 
 
 class SyncListChannelsArgs(TypedDict):
@@ -717,6 +859,20 @@ class _Flows:
 
 
 @final
+class _Geo:
+    def __init__(self, session: AgentSession) -> None:
+        self._session = session
+
+    async def route(self, **kwargs: Unpack[RouteQuery]) -> RouteEstimate:
+        value = await self._session.call("geo_route", require_object(kwargs, "geo.route"))
+        return TypeAdapter(RouteEstimate).validate_python(value, strict=True)
+
+    async def suggest(self, **kwargs: Unpack[AddressQuery]) -> Suggestions:
+        value = await self._session.call("geo_suggest", require_object(kwargs, "geo.suggest"))
+        return TypeAdapter(Suggestions).validate_python(value, strict=True)
+
+
+@final
 class _Mail:
     def __init__(self, session: AgentSession) -> None:
         self._session = session
@@ -751,6 +907,10 @@ class _Networkle:
         value = await self._session.call("networkle_memory_catalog", require_object(kwargs, "networkle.memory_catalog"))
         return TypeAdapter(MemoryCatalog).validate_python(value, strict=True)
 
+    async def memory_import(self, **kwargs: Unpack[EvidenceProposal]) -> ActionReceipt:
+        value = await self._session.call("networkle_memory_import", require_object(kwargs, "networkle.memory_import"))
+        return TypeAdapter(ActionReceipt).validate_python(value, strict=True)
+
     async def memory_read(self, **kwargs: Unpack[PublicationRecallRequest]) -> MemoryRecallResponse:
         value = await self._session.call("networkle_memory_read", require_object(kwargs, "networkle.memory_read"))
         return TypeAdapter(MemoryRecallResponse).validate_python(value, strict=True)
@@ -763,6 +923,10 @@ class _Networkle:
         value = await self._session.call("networkle_memory_retain", require_object(kwargs, "networkle.memory_retain"))
         return TypeAdapter(ActionReceipt).validate_python(value, strict=True)
 
+    async def search_entities(self, **kwargs: Unpack[EntitySearch]) -> EntityResults:
+        value = await self._session.call("networkle_search_entities", require_object(kwargs, "networkle.search_entities"))
+        return TypeAdapter(EntityResults).validate_python(value, strict=True)
+
 
 @final
 class _Rag:
@@ -772,6 +936,34 @@ class _Rag:
     async def search(self, **kwargs: Unpack[CollectionQuery]) -> CollectionResults:
         value = await self._session.call("rag_search", require_object(kwargs, "rag.search"))
         return TypeAdapter(CollectionResults).validate_python(value, strict=True)
+
+
+@final
+class _Shop:
+    def __init__(self, session: AgentSession) -> None:
+        self._session = session
+
+    async def offers(self, **kwargs: Unpack[OfferSearch]) -> Offers:
+        value = await self._session.call("shop_offers", require_object(kwargs, "shop.offers"))
+        return TypeAdapter(Offers).validate_python(value, strict=True)
+
+    async def store(self, **kwargs: Unpack[StoreSelection]) -> StoreDetails:
+        value = await self._session.call("shop_store", require_object(kwargs, "shop.store"))
+        return TypeAdapter(StoreDetails).validate_python(value, strict=True)
+
+
+@final
+class _Stock:
+    def __init__(self, session: AgentSession) -> None:
+        self._session = session
+
+    async def availability(self, **kwargs: Unpack[ProductSelection]) -> StockLevels:
+        value = await self._session.call("stock_availability", require_object(kwargs, "stock.availability"))
+        return TypeAdapter(StockLevels).validate_python(value, strict=True)
+
+    async def warehouses(self, **kwargs: Unpack[WarehousePage]) -> WarehouseDirectory:
+        value = await self._session.call("stock_warehouses", require_object(kwargs, "stock.warehouses"))
+        return TypeAdapter(WarehouseDirectory).validate_python(value, strict=True)
 
 
 @final
@@ -852,9 +1044,12 @@ class AgentClient:
         self.calendar = _Calendar(session)
         self.documents = _Documents(session)
         self.flows = _Flows(session)
+        self.geo = _Geo(session)
         self.mail = _Mail(session)
         self.networkle = _Networkle(session)
         self.rag = _Rag(session)
+        self.shop = _Shop(session)
+        self.stock = _Stock(session)
         self.sync = _Sync(session)
         self.wiki = _Wiki(session)
         self.worktracker = _Worktracker(session)

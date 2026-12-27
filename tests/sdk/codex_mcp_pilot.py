@@ -120,6 +120,12 @@ async def _check_cli(base: str, credential: str, root: Path, engine: Browser) ->
                 assert await page.locator("html").get_attribute("lang") == "en"
                 assert await page.locator("input:checked").count() == 0
                 assert await page.locator('button[value="allow"]').is_disabled()
+                search = page.get_by_role("searchbox", name="Find tasks and tools")
+                await search.fill("stock_availability")
+                assert await page.locator("[data-preset]:visible").count() == 1
+                assert await page.locator("input:checked").count() == 0
+                await search.fill("")
+                await page.get_by_role("button", name="All tasks").click()
                 for name, actions, target in (
                     ("Check meeting times from an email", ["mail.get_thread", "calendar.list"], "mail"),
                     ("Compare a contract with project memory", ["networkle.memory_recall", "rag.search"], "networkle"),

@@ -127,7 +127,7 @@ networkle.discard_analysis_draft,networkle_discard_analysis_draft,paired,OWNER,y
 networkle.dismiss_suggest,networkle_dismiss_suggest,paired,OWNER,yes,,core/capabilities/networkle_capabilities.py
 networkle.entity_related,networkle_entity_related,paired,OWNER,yes,,core/capabilities/networkle_capabilities.py
 networkle.get_entity,networkle_get_entity,paired,OWNER,yes,,core/capabilities/networkle_capabilities.py
-networkle.import_memory,networkle_memory_import,paired,OWNER,yes,yes,core/capabilities/networkle_capabilities.py
+networkle.memory_import,networkle_memory_import,paired,OWNER,yes,yes,core/capabilities/networkle_capabilities.py
 networkle.knowledge_import_status,networkle_knowledge_import_status,paired,OWNER,yes,,core/capabilities/networkle_capabilities.py
 networkle.list_activity_tasks,networkle_list_activity_tasks,paired,OWNER,yes,,core/capabilities/networkle_capabilities.py
 networkle.list_entity_types,networkle_list_entity_types,paired,OWNER,yes,,core/capabilities/networkle_capabilities.py

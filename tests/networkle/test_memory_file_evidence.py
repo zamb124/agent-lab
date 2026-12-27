@@ -284,7 +284,7 @@ async def test_import_tool_sdk_and_read_only_policy(
         )
         assert not preview["committed"], preview
         confirm = {**args, "preview_digest": preview["preview_digest"]}
-        saved = require_json_object(await NETWORKLE["import_memory"].call(client, confirm))
+        saved = require_json_object(await NETWORKLE["memory_import"].call(client, confirm))
         item = require_json_object(require_json_array(saved["items"])[0])
         assert saved["committed"] and item["excerpt"] == FIRST
         query: JsonObject = {"namespace": ns, "read_scope": "bank", "query": SUBJECT, "include_source": True}

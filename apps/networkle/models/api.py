@@ -929,21 +929,6 @@ class PeriodSummaryRequest(BaseModel):
     force_rebuild: bool = Field(default=False)
 
 
-class MemoryImportItem(BaseModel):
-    subject: str
-    excerpt: str
-    fact_id: str
-    evidence: MemoryFileEvidence
-    relationship_id: str | None = None
-
-
-class MemoryImportResponse(BaseModel):
-    namespace: str
-    preview_digest: str
-    committed: bool
-    items: list[MemoryImportItem]
-
-
 class MemoryRetainRequest(BaseModel):
     """Retain: запись закрытого фрагмента в пространство памяти. namespace обязателен."""
 

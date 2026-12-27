@@ -1,22 +1,22 @@
 {
   "claude": {
-    "patch": 4,
-    "sha256": "43a1a7ea86fcffb9afbff51e469a9ac2d5c7c2c8437d0ec53b1710968b3db17e"
+    "patch": 5,
+    "sha256": "69f45049cafc94ec173ead63d40eb42c84b66edcd9315fd38058a2bb31193a79"
   },
   "cursor": {
-    "patch": 4,
-    "sha256": "7b88a90ff8e32629578c3f8145dbffbca2bb2a153b433e0b16fcdcd05d6d2dbd"
+    "patch": 5,
+    "sha256": "2f59ce8b8816b7b6eddf974646f700803a44db080763840008d67a37ddd8d116"
   },
   "gemini": {
-    "patch": 2,
-    "sha256": "da270122129fc61eca99c4ac8388f2f6fadedfda84e657bd0012b2f9d947e51b"
+    "patch": 3,
+    "sha256": "8eb2e159976c72cae4c33bc9aff724411c2f4dffe64576d7f607f32e6870ef4a"
   },
   "portable": {
-    "patch": 3,
-    "sha256": "52877f7c3d0d02f85d51b5848082bc60048b488525574700cf60484459a1dfda"
+    "patch": 4,
+    "sha256": "f968d5e31716724dee137b319518d1814e3d0eaaadef1e8d1be6d4af21254d2c"
   },
   "registry": {
-    "patch": 2,
-    "sha256": "160caf5151ce048bd1bedd8d360f09369e44bca0d82895348d908403a494e0ff"
+    "patch": 3,
+    "sha256": "f7f797276f760b4aaa14221d9f9004778afb041384e498bba5674f4ca26043c3"
   }
 }

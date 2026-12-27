@@ -273,7 +273,7 @@ FLOWS.declare(
 FLOWS.declare(
     "run_assistant",
     "Flows · пробный запуск ассистента",
-    "Test one published assistant role with a single message. Runs as the editor, without tools or company memory. Returns the task ID, context ID and version.",
+    "Test one published assistant role with a single message. Runs as the connected user, without tools or company memory. Returns the task ID, context ID and version.",
     AssistantTrial,
     _run_assistant,
     response=AssistantTask,

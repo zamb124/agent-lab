@@ -9,6 +9,7 @@ from core.capabilities.catalog import read_definitions, read_kits
 from core.identity.mcp_access import PROTECTED_METADATA, PROTECTED_ROOT
 from core.identity.mcp_clients import RESOURCE_PATH
 from core.integrations.mcp import MCP_PROTOCOL_VERSION
+from deploy.scripts.agent_stores import check_published_catalog
 from scripts.docs.prepare import _mcp_catalog
 
 
@@ -39,6 +40,12 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
         for language in ("ru", "en"):
             table = _mcp_catalog(language, tmp_path)
             catalog = json.loads((tmp_path / "mcp-tools.json").read_text(encoding="utf-8"))
+            live = {tool["name"]: tool for tool in tools}
+            check_published_catalog(catalog, live, language, set(read_kits()))
+            with pytest.raises(SystemExit, match="Unpublished"):
+                check_published_catalog(catalog, live, language, {"missing_kit"})
+            with pytest.raises(SystemExit, match="differ"):
+                check_published_catalog(catalog, {**live, "extra": {}}, language, set())
             assert catalog["authRequiredForCalls"] is True
             assert {kit["id"] for kit in catalog["kits"]} == set(read_kits())
             assert {row["name"]: row["inputSchema"] for row in catalog["reads"]} == {

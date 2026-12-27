@@ -211,6 +211,7 @@ from apps.flows.realtime.operations import (
     FlowsFlowIdPayload,
     FlowsFlowVersionPayload,
     FlowsListPayload,
+    op_flows_assistant_audience,
     op_flows_assistant_choices,
     op_flows_branch_create,
     op_flows_branch_remove,
@@ -439,7 +440,11 @@ from apps.flows.src.models.trigger_config import (
 from apps.flows.src.services.tool_preview import ToolPreviewRequest
 from core.a2a.client_tools import ClientToolLeasePayload
 from core.capabilities.debug import DebugCommand
-from core.clients.flows_models import AssistantRevisionRequest, AssistantTrialRequest
+from core.clients.flows_models import (
+    AssistantAudience,
+    AssistantRevisionRequest,
+    AssistantTrialRequest,
+)
 from core.data_tables.models import DataTableCreateRequest
 from core.datasources.models import (
     DatasourceConnectionCreate,
@@ -481,6 +486,9 @@ logger = get_logger(__name__)
 FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     "flows/flows/list_requested": Operation(payload_model=FlowsListPayload, fn=op_flows_list),
     "flows/flows/item_requested": Operation(payload_model=FlowsFlowIdPayload, fn=op_flows_item),
+    "flows/flows/assistant_audience_requested": Operation(
+        payload_model=AssistantAudience, fn=op_flows_assistant_audience
+    ),
     "flows/flows/assistant_choices_requested": Operation(
         payload_model=AssistantChoicesPayload, fn=op_flows_assistant_choices
     ),
