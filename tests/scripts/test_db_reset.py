@@ -6,7 +6,7 @@ import pytest
 
 from core.config import get_settings
 from core.db.postgres_service_databases import open_postgres_connection
-from scripts.testing.db_reset import discard_lost_publications
+from scripts.testing.db_reset import delete_tables_fallback, discard_lost_publications
 from scripts.testing.sandbox_kata import prune_programs, published_image
 
 
@@ -86,3 +86,22 @@ def test_prune_never_touches_foreign_entries(tmp_path: Path, monkeypatch: pytest
     assert prune_programs() == 0
     assert sorted(path.name for path in root.iterdir()) == [".DS_Store", "c" * 64, "documents"]
     assert outside.is_dir()
+
+
+@pytest.mark.asyncio
+async def test_delete_reset_restarts_only_owned_sequences() -> None:
+    shared_url = get_settings().database.shared_url
+    assert shared_url is not None
+    connection = await open_postgres_connection(shared_url, command_timeout=30)
+    try:
+        _ = await connection.execute("""
+            CREATE TEMP TABLE clear_me (id bigint GENERATED ALWAYS AS IDENTITY (START WITH 7));
+            CREATE TEMP TABLE keep_me (id serial PRIMARY KEY);
+            INSERT INTO clear_me DEFAULT VALUES;
+            INSERT INTO keep_me DEFAULT VALUES;
+        """)
+        await delete_tables_fallback(connection, db_name="test", tables=["clear_me"])
+        assert await connection.fetchval("INSERT INTO clear_me DEFAULT VALUES RETURNING id") == 7
+        assert await connection.fetchval("INSERT INTO keep_me DEFAULT VALUES RETURNING id") == 2
+    finally:
+        await connection.close()

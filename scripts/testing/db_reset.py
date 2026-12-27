@@ -266,7 +266,7 @@ async def _truncate_with_retries(
     return False
 
 
-async def _delete_tables_fallback(
+async def delete_tables_fallback(
     conn: asyncpg.Connection,
     *,
     db_name: str,
@@ -280,15 +280,21 @@ async def _delete_tables_fallback(
     for table in tables:
         _ = await conn.execute(f"DELETE FROM {_quote_ident(table)}")
 
+    # Match TRUNCATE ... RESTART IDENTITY. The migration journal and retained
+    # Sandbox publications must keep their sequences, as must independent counters.
     sequences = await conn.fetch(
         """
-        SELECT sequence_name
-        FROM information_schema.sequences
-        WHERE sequence_schema = 'public'
-        """
+        SELECT seq.oid::regclass::text AS sequence_name
+        FROM unnest($1::text[]) AS cleared(table_name)
+        JOIN pg_depend d ON d.refobjid = to_regclass(quote_ident(cleared.table_name))
+        JOIN pg_class seq ON seq.oid = d.objid AND seq.relkind = 'S'
+        WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass
+          AND d.deptype IN ('a', 'i') AND d.refobjsubid > 0
+        """,
+        tables,
     )
     for row in sequences:
-        _ = await conn.execute(f"ALTER SEQUENCE {_quote_ident(str(row['sequence_name']))} RESTART WITH 1")
+        _ = await conn.execute(f"ALTER SEQUENCE {row['sequence_name']} RESTART")
 
 
 async def discard_lost_publications(conn: asyncpg.Connection) -> int:
@@ -364,7 +370,7 @@ async def _truncate_database(base_dsn: str, db_name: str) -> int:
         quoted = ", ".join(_quote_ident(name) for name in tables)
         truncated = await _truncate_with_retries(conn, db_name=db_name, quoted_tables=quoted)
         if not truncated:
-            await _delete_tables_fallback(conn, db_name=db_name, tables=tables)
+            await delete_tables_fallback(conn, db_name=db_name, tables=tables)
         mode = "TRUNCATE" if truncated else "DELETE fallback"
         print(f"  [{db_name}] {mode}: {len(tables)} таблиц")
         return len(tables)
