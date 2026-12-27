@@ -1130,6 +1130,58 @@
    "interval": "5m"
   },
   {
+   "id": 33,
+   "title": "Browser fetch stages · p95",
+   "description": "Время успешного запроса Browser по этапам за пять минут. Подготовка сессии, навигация, ожидание готовности страницы и получение HTML. Учитывается последняя попытка.",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 24,
+    "x": 0,
+    "y": 180
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "expr": "quantile_over_time(0.95, {namespace=\"platform\",service=\"browser\"} |= \"browser.crawl_fetch.completed\" | json | message=\"browser.crawl_fetch.completed\" | unwrap crawl_acquire_ms | __error__=\"\" [5m]) by (service)",
+     "refId": "A",
+     "legendFormat": "acquire",
+     "queryType": "range"
+    },
+    {
+     "expr": "quantile_over_time(0.95, {namespace=\"platform\",service=\"browser\"} |= \"browser.crawl_fetch.completed\" | json | message=\"browser.crawl_fetch.completed\" | unwrap crawl_navigate_ms | __error__=\"\" [5m]) by (service)",
+     "refId": "B",
+     "legendFormat": "navigate",
+     "queryType": "range"
+    },
+    {
+     "expr": "quantile_over_time(0.95, {namespace=\"platform\",service=\"browser\"} |= \"browser.crawl_fetch.completed\" | json | message=\"browser.crawl_fetch.completed\" | unwrap crawl_ready_ms | __error__=\"\" [5m]) by (service)",
+     "refId": "C",
+     "legendFormat": "ready",
+     "queryType": "range"
+    },
+    {
+     "expr": "quantile_over_time(0.95, {namespace=\"platform\",service=\"browser\"} |= \"browser.crawl_fetch.completed\" | json | message=\"browser.crawl_fetch.completed\" | unwrap crawl_capture_ms | __error__=\"\" [5m]) by (service)",
+     "refId": "D",
+     "legendFormat": "capture",
+     "queryType": "range"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    }
+   }
+  },
+  {
    "id": 32,
    "title": "Recent Crawl Failures",
    "type": "logs",
@@ -1137,7 +1189,7 @@
     "h": 10,
     "w": 24,
     "x": 0,
-    "y": 180
+    "y": 188
    },
    "datasource": {
     "type": "loki",

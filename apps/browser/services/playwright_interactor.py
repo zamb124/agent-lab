@@ -146,13 +146,6 @@ class PlaywrightBrowserInteractor:
             status_code = response.status
             response_headers = dict(response.headers)
 
-        html = await capture_settled_value(
-            page,
-            capture=page.content,
-            navigation_timeout_ms=timeout,
-            state=state,
-        )
-
         shot_ref: str | None = None
         pdf_ref: str | None = None
         snap_ref: str | None = None
@@ -178,6 +171,12 @@ class PlaywrightBrowserInteractor:
                 final_url=final_url,
             )
         if req.snapshot:
+            html = await capture_settled_value(
+                page,
+                capture=page.content,
+                navigation_timeout_ms=timeout,
+                state=state,
+            )
             snap_ref = await self._store_artifact(
                 data=html.encode("utf-8"),
                 original_name="snapshot.html",
@@ -189,7 +188,6 @@ class PlaywrightBrowserInteractor:
             final_url=final_url,
             status_code=status_code,
             response_headers=response_headers,
-            html=html,
             screenshot_ref=shot_ref,
             pdf_ref=pdf_ref,
             snapshot_ref=snap_ref,

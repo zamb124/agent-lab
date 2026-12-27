@@ -174,7 +174,6 @@ class BrowserFetchResult:
     final_url: str
     status_code: int | None
     response_headers: dict[str, str]
-    html: str | None
     screenshot_ref: str | None
     pdf_ref: str | None
     snapshot_ref: str | None

@@ -37,8 +37,12 @@ from core.logging import get_logger
 from core.logging.attributes import (
     EVENT_BROWSER_CRAWL_FETCH_COMPLETED,
     EVENT_BROWSER_CRAWL_FETCH_FAILED,
+    LOG_CRAWL_ACQUIRE_MS,
     LOG_CRAWL_CANONICAL_URL,
+    LOG_CRAWL_CAPTURE_MS,
     LOG_CRAWL_FETCH_DURATION_MS,
+    LOG_CRAWL_NAVIGATE_MS,
+    LOG_CRAWL_READY_MS,
     LOG_EXCEPTION_MESSAGE,
     LOG_EXCEPTION_TYPE,
     LOG_HTTP_STATUS_CODE,
@@ -156,7 +160,9 @@ async def crawl_fetch(
                         navigation_timeout_ms=body.navigation_timeout_ms,
                     )
                     try:
+                        acquired_at = time.monotonic()
                         fetched = await runtime.control_adapter.navigate(page, fetch_req)
+                        navigated_at = time.monotonic()
                     except BrowserCapabilityError as exc:
                         raise WsCommandError(
                             "not_implemented",
@@ -176,7 +182,11 @@ async def crawl_fetch(
                             f"browser navigation timeout for {body.url}",
                             error_code="upstream",
                         ) from exc
-                    await _post_navigate_crawl_signals(page)
+                    # DSD prerenders have an explicit readiness marker. Scrolling can
+                    # trigger lazy content and change the layout being serialized.
+                    prerender = body.html_capture == "dsd" and body.wait_selector is not None
+                    if not prerender:
+                        await _post_navigate_crawl_signals(page)
                     if body.wait_selector is not None:
                         try:
                             _ = await page.wait_for_selector(
@@ -189,6 +199,7 @@ async def crawl_fetch(
                                 f"wait_selector timeout for {body.url}: {body.wait_selector}",
                                 error_code="upstream",
                             ) from exc
+                    ready_at = time.monotonic()
                     try:
                         if body.html_capture == "dsd":
                             captured = await capture_settled_value(
@@ -199,6 +210,7 @@ async def crawl_fetch(
                                     "crawl_fetch.dsd_html",
                                 ),
                                 navigation_timeout_ms=body.navigation_timeout_ms,
+                                state="domcontentloaded" if prerender else "load",
                             )
                             if not isinstance(captured, str):
                                 raise WsCommandError(
@@ -231,12 +243,17 @@ async def crawl_fetch(
                         "browser fetch returned empty html",
                         error_code="upstream",
                     )
-                duration_ms = int((time.monotonic() - started_at) * 1000)
+                captured_at = time.monotonic()
+                duration_ms = int((captured_at - started_at) * 1000)
                 logger.info(
                     EVENT_BROWSER_CRAWL_FETCH_COMPLETED,
                     **{
                         LOG_CRAWL_CANONICAL_URL: fetched.final_url[:256],
                         LOG_CRAWL_FETCH_DURATION_MS: duration_ms,
+                        LOG_CRAWL_ACQUIRE_MS: round((acquired_at - started_at) * 1000),
+                        LOG_CRAWL_NAVIGATE_MS: round((navigated_at - acquired_at) * 1000),
+                        LOG_CRAWL_READY_MS: round((ready_at - navigated_at) * 1000),
+                        LOG_CRAWL_CAPTURE_MS: round((captured_at - ready_at) * 1000),
                         LOG_HTTP_STATUS_CODE: fetched.status_code,
                     },
                 )

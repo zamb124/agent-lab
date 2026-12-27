@@ -32,12 +32,9 @@ class BrowserFetchClient:
             locale=locale,
             wait_selector=wait_selector,
             html_capture=html_capture,
-            block_resource_types=(
-                block_resource_types
-                if block_resource_types is not None
-                else ["image", "media", "font", "stylesheet"]
-            ),
         )
+        if block_resource_types is not None:
+            body.block_resource_types = block_resource_types
         response = await self._client.post(
             "browser",
             "/browser/api/v1/control/crawl/fetch",
