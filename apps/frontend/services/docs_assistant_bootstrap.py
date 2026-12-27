@@ -128,28 +128,9 @@ def _indexed_content_hash(metadata: JsonObject) -> str | None:
     return None
 
 
-async def _delete_document_if_present(
-    client: RagClient,
-    *,
-    namespace_id: str,
-    document_id: str | None,
-) -> None:
-    if not document_id:
-        return
-    try:
-        _ = await client.delete_namespace_document(namespace_id, document_id)
-    except ServiceClientError:
-        logger.debug(
-            "docs_assistant_rag_delete_skipped",
-            namespace_id=namespace_id,
-            document_id=document_id,
-        )
-
-
-async def _sync_docs_rag_index(rag_client: RagClient, pages: list[DocsPage]) -> None:
+async def sync_docs_rag_index(client: RagClient, pages: list[DocsPage]) -> None:
     _ = await _set_system_context(session_id="docs_assistant_rag_bootstrap")
     try:
-        client = rag_client
         _ = await client.create_namespace(
             DOCS_RAG_NAMESPACE_ID,
             description=DOCS_RAG_NAMESPACE_DESCRIPTION,
@@ -163,13 +144,6 @@ async def _sync_docs_rag_index(rag_client: RagClient, pages: list[DocsPage]) -> 
         }
         current_ids = {page.document_id for page in pages}
         removed_ids = sorted(set(indexed_hashes) - current_ids)
-        for document_id in removed_ids:
-            await _delete_document_if_present(
-                client,
-                namespace_id=DOCS_RAG_NAMESPACE_ID,
-                document_id=document_id,
-            )
-
         indexed_count = 0
         skipped_count = 0
         for page in pages:
@@ -177,12 +151,7 @@ async def _sync_docs_rag_index(rag_client: RagClient, pages: list[DocsPage]) -> 
             if previous_hash == page.content_hash:
                 skipped_count += 1
                 continue
-            if previous_hash is not None:
-                await _delete_document_if_present(
-                    client,
-                    namespace_id=DOCS_RAG_NAMESPACE_ID,
-                    document_id=page.document_id,
-                )
+            # RAG replaces chunks atomically after embedding. Keep the prior page on failure.
             _ = await client.ingest_text(
                 DOCS_RAG_NAMESPACE_ID,
                 page.text_for_rag,
@@ -191,6 +160,13 @@ async def _sync_docs_rag_index(rag_client: RagClient, pages: list[DocsPage]) -> 
                 document_id=page.document_id,
             )
             indexed_count += 1
+
+        for document_id in removed_ids:
+            try:
+                _ = await client.delete_namespace_document(DOCS_RAG_NAMESPACE_ID, document_id)
+            except ServiceClientError as exc:
+                if exc.status_code != 404:
+                    raise
 
         logger.info(
             "docs_assistant_rag_synced",
@@ -218,7 +194,19 @@ async def ensure_docs_assistant_ready(
         )
         return
     try:
-        await _sync_docs_rag_index(rag_client, pages)
+        # On rollout RAG and its model can become ready after frontend. Re-read
+        # hashes each time so completed pages are never billed again on resume.
+        delays = iter((2, 5, 10, 20, 30, 60, 60, 60))
+        while True:
+            try:
+                await sync_docs_rag_index(rag_client, pages)
+                return
+            except ServiceClientError as exc:
+                delay = next(delays, None)
+                if delay is None or exc.status_code not in (None, 502, 503, 504):
+                    raise
+                logger.warning("docs_assistant_rag_waiting", status=exc.status_code, retry_in=delay)
+                await asyncio.sleep(delay)
     except Exception:
         logger.exception("docs_assistant_rag_sync_failed")
 

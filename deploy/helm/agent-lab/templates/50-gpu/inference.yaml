@@ -134,8 +134,8 @@ spec:
             httpGet:
               path: /health
               port: 8014
-            initialDelaySeconds: 60
-            periodSeconds: 10
+            # startupProbe already gates readiness. Publish the endpoint before Router warmup.
+            periodSeconds: 3
             timeoutSeconds: 5
           startupProbe:
             httpGet:

@@ -250,14 +250,12 @@ class MemoryBankService:
                     logger.exception("networkle.memory_bank.refresh_failed", bank=path.stem)
                     failures.append(exc)
             days: JsonObject = {}
+            yesterday = utcnow().astimezone(ZoneInfo("Europe/Moscow")).date() - timedelta(days=1)
             if not discover and has_sources:
                 latest = await MemorySourceDay.first_by_day_desc("publication.pravo.gov.ru")
-                discover = latest is None or not _fresh(latest.checked_at)
+                discover = latest is None or latest.day < yesterday or not _fresh(latest.checked_at)
             if discover:
                 try:
-                    yesterday = utcnow().astimezone(ZoneInfo("Europe/Moscow")).date() - timedelta(
-                        days=1
-                    )
                     days = await self._discover(client, yesterday)
                 except Exception as exc:
                     logger.exception("networkle.memory_bank.discovery_failed")

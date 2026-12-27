@@ -31,18 +31,8 @@ groups:
         to: 0
       datasourceUid: loki
       model:
-        expr: sum by (service) (rate({namespace="platform"} | json | level="ERROR" [5m])) / sum by (service) (rate({namespace="platform"} [5m]))
-          * 100
+        expr: sum by (service) (rate({namespace="platform"} | json | level="ERROR" [5m])) / (sum by (service) (rate({namespace="platform"} [5m])) > 0.2) * 100
         refId: A
-    - refId: D
-      queryType: instant
-      relativeTimeRange:
-        from: 300
-        to: 0
-      datasourceUid: loki
-      model:
-        expr: sum by (service) (rate({namespace="platform"} [5m]))
-        refId: D
     - refId: B
       relativeTimeRange:
         from: 0
@@ -53,16 +43,6 @@ groups:
         reducer: last
         refId: B
         type: reduce
-    - refId: E
-      relativeTimeRange:
-        from: 0
-        to: 0
-      datasourceUid: __expr__
-      model:
-        expression: D
-        reducer: last
-        refId: E
-        type: reduce
     - refId: C
       relativeTimeRange:
         from: 0
@@ -71,7 +51,7 @@ groups:
       model:
         # floor на объём логов: у воркера с 5 строк/5м один ERROR даёт 20%.
         # 0.2 строк/с = 60 строк/5м → для 5% нужно >=3 ошибок, не одна.
-        expression: $B > 5 && $E > 0.2
+        expression: $B > 5
         refId: C
         type: math
     noDataState: OK
@@ -80,7 +60,7 @@ groups:
     keepFiringFor: 10m
     annotations:
       summary: High error rate on {{ $labels.service }}
-      description: Error rate is {{ printf "%.2f" $values.B.Value }}% for service {{ $labels.service }} at {{ printf "%.3f" $values.E.Value }} lines/s
+      description: Error rate is {{ printf "%.2f" $values.B.Value }}% for service {{ $labels.service }}
     labels:
       severity: critical
   - uid: log-ingest-stalled
@@ -134,18 +114,9 @@ groups:
         to: 0
       datasourceUid: loki
       model:
-        expr: sum by (service) (rate({namespace="platform"} | json | message="http_request" | http_status_code >= 500 [5m])) / sum by (service)
-          (rate({namespace="platform"} | json | message="http_request" [5m])) * 100
+        expr: sum by (service) (rate({namespace="platform"} | json | message="http_request" | http_status_code >= 500 [5m])) / (sum by (service)
+          (rate({namespace="platform"} | json | message="http_request" [5m])) > 0.1) * 100
         refId: A
-    - refId: D
-      queryType: instant
-      relativeTimeRange:
-        from: 300
-        to: 0
-      datasourceUid: loki
-      model:
-        expr: sum by (service) (rate({namespace="platform"} | json | message="http_request" [5m]))
-        refId: D
     - refId: B
       relativeTimeRange:
         from: 0
@@ -156,16 +127,6 @@ groups:
         reducer: last
         refId: B
         type: reduce
-    - refId: E
-      relativeTimeRange:
-        from: 0
-        to: 0
-      datasourceUid: __expr__
-      model:
-        expression: D
-        reducer: last
-        refId: E
-        type: reduce
     - refId: C
       relativeTimeRange:
         from: 0
@@ -175,7 +136,7 @@ groups:
         # >1% ловил каждый роллаут (termination-окно traefik/pod) — шум
         # на штатном событии. >5% за 5m — уже сломанный сервис.
         # floor на RPS: у тихого сервиса один 500 даёт 100%.
-        expression: $B > 5 && $E > 0.1
+        expression: $B > 5
         refId: C
         type: math
     noDataState: OK
@@ -184,7 +145,7 @@ groups:
     keepFiringFor: 10m
     annotations:
       summary: High 5xx rate on {{ $labels.service }}
-      description: 5xx rate is {{ printf "%.2f" $values.B.Value }}% for service {{ $labels.service }} at {{ printf "%.2f" $values.E.Value }} req/s
+      description: 5xx rate is {{ printf "%.2f" $values.B.Value }}% for service {{ $labels.service }}
     labels:
       severity: warning
   - uid: taskiq-failures
@@ -201,20 +162,9 @@ groups:
         # окно 30m: ретрай одной задачи пишет несколько task_failed на один
         # task_started — на коротком окне ratio улетает за 100% и мерит
         # бурст ретраев, а не деградацию очереди.
-        expr: sum by (service) (rate({namespace="platform"} | json | message="task_failed" [30m])) / sum by (service) (rate({namespace="platform"}
-          | json | message="task_started" [30m])) * 100
+        expr: sum by (service) (rate({namespace="platform"} | json | message="task_failed" [30m])) / (sum by (service) (rate({namespace="platform"}
+          | json | message="task_started" [30m])) > 0.02) * 100
         refId: A
-    - refId: D
-      queryType: instant
-      relativeTimeRange:
-        from: 1800
-        to: 0
-      datasourceUid: loki
-      model:
-        # объём запусков: без floor пара фейлов на почти пустой очереди
-        # даёт высокий процент — шум, не сигнал.
-        expr: sum by (service) (rate({namespace="platform"} | json | message="task_started" [30m]))
-        refId: D
     - refId: B
       relativeTimeRange:
         from: 0
@@ -225,23 +175,13 @@ groups:
         reducer: last
         refId: B
         type: reduce
-    - refId: E
-      relativeTimeRange:
-        from: 0
-        to: 0
-      datasourceUid: __expr__
-      model:
-        expression: D
-        reducer: last
-        refId: E
-        type: reduce
     - refId: C
       relativeTimeRange:
         from: 0
         to: 0
       datasourceUid: __expr__
       model:
-        expression: $B > 10 && $E > 0.02
+        expression: $B > 10
         refId: C
         type: math
     noDataState: OK
@@ -249,7 +189,7 @@ groups:
     for: 10m
     annotations:
       summary: High TaskIQ failure rate on {{ $labels.service }}
-      description: Task failure rate is {{ printf "%.2f" $values.B.Value }}% for worker {{ $labels.service }} ({{ printf "%.3f" $values.E.Value }} starts/s)
+      description: Task failure rate is {{ printf "%.2f" $values.B.Value }}% for worker {{ $labels.service }}
     labels:
       severity: warning
   - uid: billing-settlement-errors

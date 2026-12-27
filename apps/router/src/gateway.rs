@@ -94,6 +94,7 @@ pub fn router(config: &Config) -> Result<Router, Box<dyn std::error::Error>> {
         .route("/internal/inference/v1/{*method}", post(inference::execute))
         .route("/health", get(|| async { StatusCode::OK }))
         .route("/ready", get(ready))
+        .route("/ready/inference", get(inference::ready))
         .route("/metrics", get(metrics))
         .route("/v1/models", get(models))
         .route("/v1/models/{*id}", get(model))

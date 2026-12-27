@@ -37,7 +37,7 @@ def router_root() -> str:
 
 async def wait_for_router(*, retry_delays: tuple[float, ...] = ROUTER_READY_DELAYS) -> None:
     """Retry only readiness. A failed model request may already have executed."""
-    url = get_settings().server.get_service_url("router").rstrip("/") + "/ready"
+    url = get_settings().server.get_service_url("router").rstrip("/") + "/ready/inference"
     last_error: httpx2.TransportError | None = None
     async with get_httpx_client(timeout=3, strategy=ProxyStrategy.DIRECT_ONLY) as client:
         async with asyncio.timeout(60):

@@ -34,7 +34,7 @@ async def test_late_router_defers_warmup_and_publishes_once(
     )
     runtime = Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu"), replica_token=SecretStr("test"))
 
-    @app.get("/ready")
+    @app.get("/ready/inference")
     async def ready() -> Response:
         nonlocal checks
         checks += 1
@@ -85,7 +85,7 @@ async def test_cancelled_or_rejected_warmup_is_not_requeued(
     runtime = Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu"), replica_token=SecretStr("test"))
     probes = 0
 
-    @app.get("/ready")
+    @app.get("/ready/inference")
     async def ready() -> Response:
         if cancel:
             current = await InferenceModel.require(row.model_id)

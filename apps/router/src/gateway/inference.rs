@@ -39,6 +39,25 @@ impl Replica {
     }
 }
 
+/// A warmup reaches the replica through its Service, which may have no endpoints yet.
+pub(super) async fn ready(State(g): State<Shared>) -> Result<StatusCode, Failure> {
+    let _ = super::control::ready(State(g.clone())).await?;
+    let replica = g.replica.as_ref().ok_or(NO_ROUTE)?;
+    let response = g
+        .transport
+        .direct()
+        .get(format!("{}/health", replica.base))
+        .timeout(Duration::from_secs(2))
+        .send()
+        .await
+        .map_err(|_| NO_ROUTE)?;
+    if response.status() == StatusCode::OK {
+        Ok(StatusCode::OK)
+    } else {
+        Err(NO_ROUTE)
+    }
+}
+
 struct Prepared<'a> {
     request: reqwest::RequestBuilder,
     attempt: &'a str,

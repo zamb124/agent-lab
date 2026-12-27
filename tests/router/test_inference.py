@@ -87,6 +87,34 @@ def test_replica_routes_have_no_anonymous_platform_exception() -> None:
         assert rule is None or rule.auth_required
 
 
+async def test_inference_preflight_waits_for_replica(
+    router_executable: Path, emulator_server: EmulatorServer,
+) -> None:
+    app = emulator_server.app
+    available = False
+
+    @app.post("/control/ready")
+    async def control_ready() -> JsonObject:
+        return {"ready": True}
+
+    @app.get("/health")
+    async def replica_health() -> Response:
+        return Response(status_code=200 if available else 503)
+
+    routes = app.router.routes[-2:]
+    origin = emulator_server.origin
+    try:
+        async with running_router(router_executable, origin + "/control", replica=origin) as (url, _):
+            async with httpx2.AsyncClient(base_url=url.removesuffix("/v1"), trust_env=False) as client:
+                assert (await client.get("/ready")).status_code == 200
+                assert (await client.get("/ready/inference")).status_code == 503
+                available = True
+                assert (await client.get("/ready/inference")).status_code == 200
+    finally:
+        for route in routes:
+            app.router.routes.remove(route)
+
+
 async def test_catalog_grants_only_named_sections(
     catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch, unused_tcp_port: int,
 ) -> None:

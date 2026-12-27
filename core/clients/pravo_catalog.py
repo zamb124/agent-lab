@@ -42,7 +42,8 @@ def catalog_records(result: JsonObject, base: str, page: int) -> list[PravoRecor
     if (
         not isinstance(docs, list)
         or result.get("page") != page
-        or result.get("pageSize") != 200
+        or type(result.get("pageSize")) is not int
+        or result.get("pageSize") != len(docs)
         or not 1 <= len(docs) <= 200
         or result.get("wording") != {"sort": ["-date", "-number", "rank", "type"]}
     ):

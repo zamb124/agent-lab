@@ -17,6 +17,7 @@ from core.clients.pravo import PravoClientError
 from core.clients.pravo_catalog import catalog_records
 from core.errors.boundary import PlatformConflictError
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.types import JsonObject
 
 _BANKS = Path(__file__).resolve().parents[2] / "apps/networkle/memory_banks"
 
@@ -26,6 +27,19 @@ def test_legislation_source_rejects_broken_pages() -> None:
         _ = catalog_records({}, "c000000000", 1)
     with pytest.raises(PravoClientError):
         _ = catalog_records({"page": 1, "pageSize": 200, "docs": []}, "c000000000", 2)
+
+
+def test_legislation_last_page_reports_actual_size() -> None:
+    plan = MemoryIndexPlan.model_validate_json((_BANKS / "indexes/ru-legislation.json").read_bytes())
+    records = plan.records[:182]
+    page: JsonObject = {
+        "page": 1241, "pageSize": 182,
+        "docs": [row.model_dump(mode="json") for row in records],
+        "wording": {"sort": ["-date", "-number", "rank", "type"]},
+    }
+    assert catalog_records(page, plan.bases[0], 1241) == records
+    with pytest.raises(PravoClientError):
+        _ = catalog_records({**page, "pageSize": 200}, plan.bases[0], 1241)
 
 
 @pytest.mark.asyncio
