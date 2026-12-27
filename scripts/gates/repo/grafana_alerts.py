@@ -145,6 +145,8 @@ def _check_query(where: str, entry: object, ref_ids: set[str], errors: list[str]
     elif model.get("refId") != ref_id:
         errors.append(f"{where}: model.refId={model.get('refId')} != refId={ref_id}")
     if entry.get("datasourceUid") == "loki" and isinstance(time_range, dict) and isinstance(model, dict):
+        if model.get("queryType") != "instant":
+            errors.append(f"{where}: Loki читает queryType=instant внутри model")
         expr = model.get("expr")
         if isinstance(expr, str):
             ranges = [int(n) * _UNIT_SECONDS[u] for n, u in _RANGE_RE.findall(expr)]

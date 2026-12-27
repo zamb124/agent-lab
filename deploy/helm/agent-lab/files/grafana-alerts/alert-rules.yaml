@@ -25,12 +25,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum by (service) (rate({namespace="platform"} | json | level="ERROR" [5m])) / (sum by (service) (rate({namespace="platform"} [5m])) > 0.2) * 100
         refId: A
     - refId: B
@@ -68,12 +68,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform"} [5m]))
         refId: A
     - refId: B
@@ -108,12 +108,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum by (service) (rate({namespace="platform"} | json | message="http_request" | http_status_code >= 500 [5m])) / (sum by (service)
           (rate({namespace="platform"} | json | message="http_request" [5m])) > 0.1) * 100
         refId: A
@@ -153,12 +153,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 1800
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # окно 30m: ретрай одной задачи пишет несколько task_failed на один
         # task_started — на коротком окне ratio улетает за 100% и мерит
         # бурст ретраев, а не деградацию очереди.
@@ -197,12 +197,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform"} | json | message="idle.span_billing_settlement_tick" | level="ERROR" [15m])) > 0
         refId: A
     - refId: B
@@ -239,12 +239,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum by (message) (count_over_time({namespace="platform"} | json | message=~"payments.webhook_(invalid|provider_missing)" [15m])) > 3
         refId: A
     - refId: B
@@ -281,12 +281,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform"} | json | message="idle.mail_sync_tick" | level="ERROR" [15m])) > 0
         refId: A
     - refId: B
@@ -323,12 +323,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum by (message) (count_over_time({namespace="platform"} | json | message=~"company_init.(system_)?failed" [15m])) > 0
         refId: A
     - refId: B
@@ -365,12 +365,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform"} | json | message=~"idle.calendar_sync.*" | level="ERROR" [15m])) > 0
         refId: A
     - refId: B
@@ -407,12 +407,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 3600
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum by (provider) (count_over_time({namespace="platform"} | json | message="ai.provider_sync_failed" [1h]))
         refId: A
     - refId: B
@@ -449,12 +449,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum by (service) (count_over_time({namespace="platform"} | json | message=~"llm[.]api_error|llm[.]api_http_error|llm[.]invoke_error|clients[.]llm[.]stream[.]idle[.]timeout[.]s"
           [5m]))
         refId: A
@@ -490,12 +490,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 60
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum by (service) (count_over_time({namespace="platform"} | json | message="logging.contract_violation" [1m]))
         refId: A
     - refId: B
@@ -530,12 +530,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # контентные фейлы внешних сайтов (anti-bot, JS-only, 403/404 чужих
         # страниц) — норма работы краулера, а не инцидент платформы. Алерт
         # только при системном провале: >40% фейлов на нормальном потоке
@@ -544,12 +544,12 @@ groups:
           [30m])) / sum(rate({namespace="platform", service="search-worker"} | json | message="crawl.url.outcome" [30m])) * 100
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 1800
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(rate({namespace="platform", service="search-worker"} | json | message="crawl.url.outcome" [30m]))
         refId: D
     - refId: B
@@ -594,22 +594,22 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(rate({namespace="platform", service="search-worker"} | json | message="crawl.enrich.failed" [15m])) / (sum(rate({namespace="platform",
           service="search-worker"} | json | message=~"crawl[.]enrich[.](completed|failed)" [15m])) + 1e-10) * 100
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(rate({namespace="platform", service="search-worker"} | json | message=~"crawl[.]enrich[.](completed|failed)" [15m]))
         refId: D
     - refId: B
@@ -654,12 +654,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(rate({namespace="platform", service="search-worker"} | json | message="crawl.discover.failed" [5m])) * 60
         refId: A
     - refId: B
@@ -694,23 +694,23 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(rate({namespace="platform", service=~"flows-worker"} | json | message="operation_finished" | operation_name="flows.mcp.tool_call"
           | operation_status="error" [5m])) / sum(rate({namespace="platform", service=~"flows-worker"} | json | message="operation_finished" |
           operation_name="flows.mcp.tool_call" [5m])) * 100
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # объём вызовов: без floor одиночная ошибка на 1-2 вызовах даёт 50%+
         expr: sum(rate({namespace="platform", service=~"flows-worker"} | json | message="operation_finished" | operation_name="flows.mcp.tool_call" [5m]))
         refId: D
@@ -758,12 +758,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform", service="inference"} | json | message=~"inference[.](prepare[.]failed|router[.]waiting|ready[.]renew[.]failed|memory[.]exhausted|operation[.]failed|publish[.]retry)" [15m]))
         refId: A
     - refId: B
@@ -799,12 +799,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 900
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform", service="frontend"} | json | message=~"seo[.]snapshot[.].*failed" [15m]))
         refId: A
     - refId: B
@@ -840,12 +840,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 3600
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # Артефактные seo.* события логируются один раз на процесс — одно
         # уже инцидент: seo-dist/documentation-dist не собран или не доехал
         # в образ, index.json битый, body.html поста отсутствует → sitemap
@@ -885,12 +885,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 1800
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # CronJob seo-synth (*/15) пишет seo.smoke_failed в stdout — Loki
         # лейбл service=seo-synth берётся из pod label app.
         expr: sum(count_over_time({namespace="platform", service="seo-synth"} | json | message=~"seo[.]smoke_failed" [30m]))
@@ -928,12 +928,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 5400
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform", service="mobile-stores"} | json | message=~"mobile[.]stores_failed" [90m])) or sum(absent_over_time({namespace="platform", service="mobile-stores"} | json | message=~"mobile[.]stores_(ok|failed)" [90m]))
         refId: A
     - refId: B
@@ -969,12 +969,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 25200
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # CronJob seo-indexnow (7 */6) пишет seo.indexnow_failed в stdout —
         # Loki лейбл service=seo-indexnow берётся из pod label app.
         expr: sum(count_over_time({namespace="platform", service="seo-indexnow"} | json | message=~"seo[.]indexnow_failed" [7h]))
@@ -1012,23 +1012,23 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 259200
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # Хиты известных краулеров (bot=true) по seo.visit; seo-smoke и
         # пререндер снапшотов в визиты не попадают (UA-классификатор).
         expr: sum(count_over_time({namespace="platform", service="frontend", log_type="seo"} | json | message="seo.visit" | bot="true" [72h]))
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 86400
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # Страховка от мёртвого пайплайна: smoke-события есть → поверхность
         # и лог-стрим живы, значит ноль ботов — реальная тишина, а не обрыв.
         expr: sum(count_over_time({namespace="platform", service="seo-synth", log_type="seo"} | json | message=~"seo[.]smoke_.*" [24h]))
@@ -1076,22 +1076,22 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 86400
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # Человеческие визиты (bot=false) по seo.visit.
         expr: sum(count_over_time({namespace="platform", service="frontend", log_type="seo"} | json | message="seo.visit" | bot="false" [24h]))
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 86400
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform", service="seo-synth", log_type="seo"} | json | message=~"seo[.]smoke_.*" [24h]))
         refId: D
     - refId: B
@@ -1137,12 +1137,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 9000
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # CronJob seo-report (*/1h) пишет seo.report_failed в stdout —
         # Loki лейбл service=seo-report берётся из pod label app.
         expr: sum(count_over_time({namespace="platform", service="seo-report"} | json | message=~"seo[.]report_failed" [150m]))
@@ -1180,12 +1180,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 1800
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # Browser регистрирует потерю CDP даже при успешной TCP-пробе Chromium.
         expr: sum(count_over_time({namespace="platform", service="browser"} | json | message=~"browser[.]cdp[.]disconnected_evicted" [30m]))
         refId: A
@@ -1222,12 +1222,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 10800
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # Периодический warmup (раз в час + на старте) закрывает каждый
         # цикл терминальным событием warmup_ok|warmup_failed|warmup_cycle_failed. Три часа
         # без события означают остановку прогрева. Сбои цикла ловит seo-snapshot-failures.
@@ -1267,12 +1267,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 7200
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # seo-synth бежит */15м и каждый прогон печатает smoke_ok|smoke_failed.
         # Два часа без события — крон или пайплайн логов мёртв: деградация
         # SEO-поверхности пройдёт незамеченной вместе с её детектором.
@@ -1311,12 +1311,12 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 43200
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # seo-indexnow (7 */6) шлёт submissions раз в 6 часов — терминальное
         # indexnow_ok|indexnow_failed|indexnow_skipped за прогон. 12 часов без
         # события — два пропущенных цикла: новые страницы открываются только
@@ -1362,23 +1362,23 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # Browser navigation has dedicated alerts. Include HTML routes in the frontend SLO.
         expr: quantile_over_time(0.99, {namespace="platform", service!="browser"} | json | message="http_request" | http_route!~"/health$"
           | unwrap http_duration_ms | __error__="" [5m]) by (service)
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum by (service) (rate({namespace="platform", service!="browser"} | json | message="http_request" | http_route!~"/health$" [5m]))
         refId: D
     - refId: B
@@ -1423,22 +1423,22 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: quantile_over_time(0.99, {namespace="platform", service=~"flows-worker"} | json | message="task_started" | task_name="process_flow_task"
           | unwrap task_queue_wait_ms [5m])
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform", service=~"flows-worker"} | json | message="task_started" | task_name="process_flow_task" [5m]))
         refId: D
     - refId: B
@@ -1483,21 +1483,21 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: quantile_over_time(0.99, {namespace="platform"} | json | message="llm_stream_response" | unwrap llm_ttft_ms [5m])
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform"} | json | message="llm_stream_response" [5m]))
         refId: D
     - refId: B
@@ -1542,21 +1542,21 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: quantile_over_time(0.99, {namespace="platform"} | json | message="voice_stt_response" | unwrap stt_duration_ms [5m])
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform"} | json | message="voice_stt_response" [5m]))
         refId: D
     - refId: B
@@ -1601,22 +1601,22 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: quantile_over_time(0.99, {namespace="platform", service=~"flows-worker"} | json | message="flow_terminal" | unwrap flow_terminal_ms
           [5m])
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: sum(count_over_time({namespace="platform", service=~"flows-worker"} | json | message="flow_terminal" [5m]))
         refId: D
     - refId: B
@@ -1661,22 +1661,22 @@ groups:
     condition: C
     data:
     - refId: A
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         expr: quantile_over_time(0.99, {namespace="platform", service=~"flows-worker"} | json | message="tool_call_finished" | unwrap platform_tool_duration_ms
           [5m])
         refId: A
     - refId: D
-      queryType: instant
       relativeTimeRange:
         from: 300
         to: 0
       datasourceUid: loki
       model:
+        queryType: instant
         # p99 на малой выборке = max: один медленный вызов в тихом окне —
         # не латентная деградация. Минимум 10 завершённых вызовов за 5m.
         expr: sum(count_over_time({namespace="platform", service=~"flows-worker"} | json | message="tool_call_finished" [5m]))
