@@ -36,6 +36,7 @@ alwaysApply: false
 - У пользователя много user-ящиков (company и personal), `is_default` ровно у одного.
 - Вход в IMAP и SMTP — только по паролю ящика (у внешнего провайдера — пароль приложения). `[без гейта]`
 - `company`-scope создаёт админ; `personal` создаёт любой пользователь для себя: подключение 1:1 с ящиком, без provision, логин проверяется healthcheck до сохранения, сразу после — обновление папок и постановка sync. `[без гейта]`
+- При разрыве соединения или таймауте во время IMAP LOGIN сохраняй причину ошибки транспорта. Синхронизация считает такой отказ сетевым, без часовой блокировки ящика по учётным данным. IDLE использует общую границу IMAP, после EOF и BYE команды DONE и LOGOUT не отправляются.
 - Local-first: UI и HTTP читают только `mailbox_folders` и `mail_messages`; IMAP — синхронизация, ensure папок, подтверждение мутации и пробуждение IDLE. Пустой кэш папок и пустая папка без `last_synced_at` отвечают `needs_sync=true`; обновление папок из IMAP сохраняет известные `sort_index`.
 - Мутации (seen, move, trash, archive, delete, star, drafts) — оптимистично в локальной копии, затем задача `idle` и push; отправка — `prepare_send_local`, затем SMTP и APPEND в задаче; Message-Id — по домену подключения ящика (`allocate_outbound_message_id`). `[без гейта]`
 - Индекс письма в RAG не блокирует сохранение: upsert ставит `rag_index_status=pending` и задачу `mail_rag_index`; технический namespace ящика — `mail-{mailbox_binding_id}`. `[без гейта]`

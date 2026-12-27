@@ -7,8 +7,6 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
-import httpx2
-
 from apps.flows.src.tasks.task_names import TASK_DISPATCH_EMAIL_TRIGGERS
 from apps.idle.di import Di
 from apps.idle.tasks.mail_job_context import (
@@ -16,6 +14,7 @@ from apps.idle.tasks.mail_job_context import (
     leave_mail_binding_context,
 )
 from apps.idle.tasks.mail_recipients import mailbox_recipient_user_ids
+from apps.idle.tasks.sync_failures import classify_sync_failure
 from core.config import get_settings
 from core.events import publish_event_to_users
 from core.logging import get_logger
@@ -56,23 +55,6 @@ class _TickStats:
     bootstraps: int = 0
     bindings_pending: int = 0
     max_lag_seconds: int = 0
-
-
-def _classify_failure(error: BaseException) -> MailSyncErrorKind:
-    message = str(error).lower()
-    if isinstance(error, httpx2.HTTPStatusError):
-        if error.response.status_code in {401, 403}:
-            return MailSyncErrorKind.AUTH
-        return MailSyncErrorKind.NETWORK
-    if isinstance(error, (httpx2.TimeoutException, httpx2.ConnectError, httpx2.NetworkError)):
-        return MailSyncErrorKind.NETWORK
-    if isinstance(error, ValueError):
-        return MailSyncErrorKind.VALIDATION
-    if "login failed" in message or "authentication" in message or "auth" in message:
-        return MailSyncErrorKind.AUTH
-    if "timeout" in message or "connect" in message or "network" in message:
-        return MailSyncErrorKind.NETWORK
-    return MailSyncErrorKind.UNKNOWN
 
 
 async def _recipient_user_ids(di: Di, binding: MailboxBinding) -> list[str]:
@@ -318,7 +300,7 @@ async def mail_sync_tick(
         binding = candidates[index]
         if isinstance(outcome, BaseException):
             stats.bindings_failed += 1
-            failure_kind = _classify_failure(outcome)
+            failure_kind = MailSyncErrorKind(classify_sync_failure(outcome))
             if failure_kind == MailSyncErrorKind.AUTH:
                 stats.failures_auth += 1
             elif failure_kind == MailSyncErrorKind.NETWORK:

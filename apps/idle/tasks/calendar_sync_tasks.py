@@ -9,9 +9,8 @@ from calendar import monthrange
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-import httpx2
-
 from apps.idle.di import Di
+from apps.idle.tasks.sync_failures import classify_sync_failure
 from apps.idle.tasks.task_names import (
     TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK,
     TASK_CALENDAR_SYNC_TICK,
@@ -19,7 +18,6 @@ from apps.idle.tasks.task_names import (
 from core.calendar.events import CALENDAR_EVENT_CREATED, calendar_event_details
 from core.calendar.reminders import SYNC_LINK_TOKEN_META
 from core.calendar.service import (
-    CalendarReauthRequiredError,
     CalendarService,
     calendar_integration_from_credential,
     calendar_source_for_provider,
@@ -56,20 +54,6 @@ class _TickStats:
     failures_unknown: int = 0
     events_new: int = 0
     notifications_sent: int = 0
-
-
-def _classify_failure(error: BaseException) -> str:
-    if isinstance(error, CalendarReauthRequiredError):
-        return "auth"
-    if isinstance(error, httpx2.HTTPStatusError):
-        if error.response.status_code in {401, 403}:
-            return "auth"
-        return "network"
-    if isinstance(error, (httpx2.TimeoutException, httpx2.ConnectError, httpx2.NetworkError)):
-        return "network"
-    if isinstance(error, ValueError):
-        return "validation"
-    return "unknown"
 
 
 async def _load_events_by_id(
@@ -272,7 +256,7 @@ async def calendar_sync_tick(
         integration = integrations[index]
         if isinstance(outcome, BaseException):
             stats.integrations_failed += 1
-            failure_kind = _classify_failure(outcome)
+            failure_kind = classify_sync_failure(outcome)
             if failure_kind == "auth":
                 stats.failures_auth += 1
             elif failure_kind == "network":

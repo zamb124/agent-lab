@@ -127,6 +127,10 @@ class MailTransportError(MailError):
         super().__init__(detail)
 
 
+class MailAuthenticationError(MailTransportError):
+    """The mail server explicitly rejected the credentials."""
+
+
 class MailConfigError(MailError):
     def __init__(self, detail: str) -> None:
         super().__init__(detail)

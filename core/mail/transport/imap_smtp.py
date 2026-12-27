@@ -14,6 +14,7 @@ import aioimaplib
 import aiosmtplib
 
 from core.mail.exceptions import (
+    MailAuthenticationError,
     MailFolderCreateError,
     MailMailboxNotFoundError,
     MailTransportError,
@@ -438,9 +439,9 @@ class ImapSmtpTransport:
             ) from exc
         if login_response.result != "OK":
             await close_imap(client)
-            raise MailTransportError(
-                f"IMAP login failed for {binding_secret.email_address}: {login_response}"
-            )
+            if login_response.result == "NO":
+                raise MailAuthenticationError("IMAP login rejected")
+            raise MailTransportError(f"IMAP login failed: {login_response.result}")
         return client
 
     async def check_imap_hello(self) -> None:
