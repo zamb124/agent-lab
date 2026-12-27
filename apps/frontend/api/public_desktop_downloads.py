@@ -14,7 +14,11 @@ from fastapi.responses import Response, StreamingResponse
 
 from apps.frontend.di import Di
 from apps.frontend.services.desktop_release_service import DesktopReleaseObject
-from core.files.http_range import RangeNotSatisfiableError, normalize_s3_byte_range
+from core.files.http_range import (
+    RangeNotSatisfiableError,
+    if_none_match_matches,
+    normalize_s3_byte_range,
+)
 
 router = APIRouter(
     prefix="/api/public/desktop/releases",
@@ -38,22 +42,10 @@ def _validator_headers(release: DesktopReleaseObject) -> dict[str, str]:
     }
 
 
-def _if_none_match_matches(header: str | None, etag: str) -> bool:
-    if header is None:
-        return False
-    for raw_token in header.split(","):
-        token = raw_token.strip()
-        if token == "*" or token == etag:
-            return True
-        if token.startswith("W/") and token[2:] == etag:
-            return True
-    return False
-
-
 def _release_response(request: Request, release: DesktopReleaseObject) -> Response:
     etag = _quoted_etag(release)
     validator_headers = _validator_headers(release)
-    if _if_none_match_matches(request.headers.get("if-none-match"), etag):
+    if if_none_match_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=validator_headers)
 
     range_header = request.headers.get("range")

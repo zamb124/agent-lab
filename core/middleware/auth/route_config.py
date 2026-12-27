@@ -9,7 +9,7 @@ from typing import Literal
 from starlette.requests import Request
 
 from core.api.router_protocol import ROUTER_CONTROL_ACTIONS, ROUTER_CONTROL_PATH
-from core.identity.mcp_clients import RESOURCE_PATH
+from core.identity.mcp_clients import RESOURCE_PATH, SERVER_CARD_PATH
 
 RouteContextType = Literal["frontend", "api", "webhook", "anonymous", "a2a", "session"]
 WebhookPlatform = Literal["telegram"]
@@ -98,6 +98,7 @@ class RouteRule:
 
 
 SKIP_PATHS = [
+    SERVER_CARD_PATH,
     "/static/*",
     "/.well-known/*",
     "/favicon.ico",

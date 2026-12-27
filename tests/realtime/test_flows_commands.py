@@ -300,7 +300,8 @@ async def _setup_assistant_audience(ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_assistant_choices(ctx: LiveCtx) -> JsonObject:
-    await _setup_assistant_version(ctx)
+    binding = await _setup_assistant_version(ctx)
+    ctx.marker = str_field(binding, "flow_id")
     return {"offset": 0}
 
 
@@ -1468,6 +1469,7 @@ _CASES: dict[str, OpCase[LiveCtx]] = {
     ),
     "flows/flows/assistant_choices_requested": _op(
         "GET", f"{_API}/flows/assistants/choices", "query", _setup_assistant_choices, same=True,
+        compare="marker_row", marker_field="flow_id",
     ),
     "flows/flows/create_assistant_requested": _op(
         "POST", f"{_API}/flows/assistants", "body", _setup_assistant_create, same=False,
@@ -2907,11 +2909,13 @@ async def test_flows_op_ws_rest_identical(
     if case.compare == "marker_row":
         if ws_marker is None or rest_marker is None:
             raise AssertionError("marker_row compare requires marker")
-        assert _normalize(
-            row_by_marker(ws_result, case.marker_field, ws_marker, list_key=case.list_key)
-        ) == _normalize(
-            row_by_marker(rest_result, case.marker_field, rest_marker, list_key=case.list_key)
-        ), f"WS != REST row для {canonical_type}"
+        ws_row = row_by_marker(ws_result, case.marker_field, ws_marker, list_key=case.list_key)
+        rest_row = row_by_marker(rest_result, case.marker_field, rest_marker, list_key=case.list_key)
+        if canonical_type == "flows/flows/assistant_choices_requested":
+            # Other workers can publish between reads. Compare this exact assistant, including its version.
+            assert str_field(ws_row, "version") and ws_row == rest_row
+        else:
+            assert _normalize(ws_row) == _normalize(rest_row), f"WS != REST row для {canonical_type}"
         return
     if case.compare == "error_code":
         assert error_code(ws_result) == error_code(rest_result), (

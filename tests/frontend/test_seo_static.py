@@ -29,7 +29,7 @@ from apps.frontend.seo.sitemap import (
 )
 from apps.frontend.seo.validate_page import page_errors
 from core.config.models import PlatformBrandConfig
-from core.identity.mcp_clients import REGISTRY_URL, RESOURCE_PATH
+from core.identity.mcp_clients import AI_CATALOG_PATH, REGISTRY_URL, RESOURCE_PATH, SERVER_CARD_PATH
 from core.platform_brand.resolver import resolve_brand_or_primary, resolve_seo_base_url
 from core.types import JsonObject, parse_json_object
 from scripts.docs.prepare import build_mcp_catalog
@@ -167,6 +167,8 @@ def test_llms_txt_points_to_docs() -> None:
     assert "io.linnex/linnex" in body
     other = build_llms_txt("https://example.org", _brand().model_copy(update={"mcp_registry_auth": ""}))
     assert "io.linnex" not in other and "github.com/zamb124" not in other
+    for path in (AI_CATALOG_PATH, SERVER_CARD_PATH):
+        assert f"({_seo_base()}{path})" in body and path not in other
     assert "## Docs" in body and "## Pages" in body
 
 
@@ -175,7 +177,8 @@ def test_llms_txt_points_to_docs() -> None:
     [
         ("ok", 0), ("canonical", 1), ("index", 1), ("noindex", 1), ("header", 1),
         ("registry", 1), ("tools", 1), ("fallback", 1), ("locale", 1), ("sitemap", 1),
-        ("memory-guide", 1), ("old-url", 1),
+        ("memory-guide", 1), ("old-url", 1), ("prompt-page", 1), ("prompt-schema", 1),
+        ("card", 1), ("catalog", 1), ("endpoint", 1),
     ],
 )
 def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
@@ -187,6 +190,12 @@ def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
     llms = build_llms_txt(base, _brand())
     if defect == "registry":
         llms = llms.replace(REGISTRY_URL, "")
+    if defect == "card":
+        llms = llms.replace(base + SERVER_CARD_PATH, "")
+    if defect == "catalog":
+        llms = llms.replace(base + AI_CATALOG_PATH, "")
+    if defect == "endpoint":
+        llms = llms.replace(f"`{base}{RESOURCE_PATH}`", "")
     if defect == "tools":
         llms = llms.replace(base + "/documentation/en/mcp-tools.json", "")
     if defect == "memory-guide":
@@ -197,9 +206,11 @@ def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
         catalog = parse_json_object((tmp_path / "mcp-tools.json").read_bytes())
         if language == "en" and defect == "locale":
             catalog["language"] = "ru"
+        if language == "ru" and defect == "prompt-schema":
+            del catalog["prompts"]
         pages[prefix + "mcp-tools.json"] = httpx2.Response(200, json=catalog)
         locations: list[str] = []
-        for suffix in ("mcp/", "memory/mcp/"):
+        for suffix in ("mcp/", "memory/mcp/", "mcp-prompts/"):
             path = prefix + suffix
             url = base + path
             broken = path == "/documentation/en/memory/mcp/"
@@ -211,6 +222,8 @@ def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
             endpoint = base + RESOURCE_PATH + ("/old" if broken and defect == "old-url" else "")
             page += f"<pre><code>{endpoint}\n</code></pre>"
             headers = {"X-Robots-Tag": "noindex"} if broken and defect == "header" else {}
+            if suffix == "mcp-prompts/" and not (language == "en" and defect == "prompt-page"):
+                page += (tmp_path / "mcp-prompts.md").read_text(encoding="utf-8")
             pages[path] = httpx2.Response(200, text=page, headers=headers)
         pages[prefix + "sitemap.xml"] = httpx2.Response(200, text="<urlset>" + "".join(locations) + "</urlset>")
     if defect == "fallback":
@@ -224,7 +237,7 @@ def test_mcp_docs_monitor(defect: str, failures: int, tmp_path: Path) -> None:
     with httpx2.Client(base_url=base, transport=httpx2.MockTransport(get)) as client:
         check_documentation(checks, client, "public.example", index=index, llms=llms, mcp=True)
     assert checks.failed == failures
-    assert checks.passed + checks.failed == 9
+    assert checks.passed + checks.failed == 11
 
 
 _SNAPSHOT_HTML = """<!DOCTYPE html>

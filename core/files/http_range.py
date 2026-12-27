@@ -8,6 +8,18 @@ Safari (в т.ч. iOS) для <audio> часто запрашивает фраг
 from __future__ import annotations
 
 
+def if_none_match_matches(header: str | None, etag: str) -> bool:
+    if header is None:
+        return False
+    for raw_token in header.split(","):
+        token = raw_token.strip()
+        if token == "*" or token == etag:
+            return True
+        if token.startswith("W/") and token[2:] == etag:
+            return True
+    return False
+
+
 class RangeNotSatisfiableError(Exception):
     def __init__(self, total_size: int) -> None:
         super().__init__(f"Range not satisfiable for object size {total_size}")

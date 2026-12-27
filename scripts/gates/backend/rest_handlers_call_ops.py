@@ -99,7 +99,9 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_images_generations",
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_models",
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_onlyoffice_proxy",
+        # Public MCP metadata and OAuth are external protocols, without a platform command or a user.
         "apps/frontend/api/mcp_oauth.py::registry_proof",
+        "apps/frontend/api/mcp_oauth.py::mcp_server_document",
         "apps/frontend/api/mcp_oauth.py::protected_resource",
         "apps/frontend/api/mcp_oauth.py::authorization_server",
         "apps/frontend/api/mcp_oauth.py::register_client",

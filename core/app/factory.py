@@ -73,6 +73,7 @@ from core.files.api import build_files_router
 from core.files.processors import initialize_default_processors
 from core.files.urls import resolve_files_route_segment, set_files_route_segment
 from core.frontend.documentation_mount import mount_documentation_static
+from core.identity.mcp_clients import SERVER_DOCUMENTS
 from core.logging import (
     SystemLogScope,
     get_logger,
@@ -776,7 +777,10 @@ def assemble_service_app(
 
     # Публичные embed-ассеты `/static/core/...` открыты любому Origin, включая preflight:
     # внешний слой над общим CORSMiddleware, одинаково на каждом сервисе.
-    app.add_middleware(StaticCoreModuleCorsMiddleware)
+    app.add_middleware(
+        StaticCoreModuleCorsMiddleware,
+        public_documents=SERVER_DOCUMENTS if service_name == "frontend" else (),
+    )
 
     # Ещё снаружи: путь, чей preflight не должен закрывать общий CORS (embed A2A).
     if outer_middlewares:

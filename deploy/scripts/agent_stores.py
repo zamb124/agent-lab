@@ -15,7 +15,7 @@ import time
 import zipfile
 from http.client import HTTPException, HTTPSConnection  # noqa: TID251 - Python 3.9 release host, stdlib only
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, NamedTuple, TypedDict
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import getproxies, proxy_bypass  # noqa: TID251 - stdlib release host proxy settings
 
@@ -56,6 +56,8 @@ class Options(argparse.Namespace):
 LOCK = ROOT / "deploy/agent-stores.json"
 CLIENTS = json_object((ROOT / "core/identity/mcp_clients.json").read_bytes())
 RESOURCE_PATH = field(CLIENTS["resource_path"])
+SERVER_CARD_PATH = RESOURCE_PATH + "/server-card"
+SERVER_CARD_TYPE = "application/mcp-server-card+json"
 OAUTH_PATH = field(CLIENTS["oauth_path"])
 HOST = "linnex.io"
 AUDIT_SECONDS = 5.5
@@ -63,14 +65,13 @@ PROTOCOL = "2025-11-25"
 ORIGIN = f"https://{HOST}"
 RESOURCE = ORIGIN + RESOURCE_PATH
 OAUTH = ORIGIN + OAUTH_PATH
-DESCRIPTION = (
-    "Search documents with RAG, link evidence to memory and check tasks, listings and stock in Linnex."
-)
+SERVER = json_object((ROOT / "core/identity/mcp_server.json").read_bytes())
+DESCRIPTION = field(SERVER["description"])
 NAME = "linnex"
 REPOSITORY = field(CLIENTS["plugin_repository"])
 MARKET = REPOSITORY.rsplit("/", 1)[-1]
 SOURCE = REPOSITORY.removeprefix("https://github.com/")
-OWNER = {"name": "Linnex"}
+OWNER = {"name": field(SERVER["title"])}
 CHANNELS = ("portable", "claude", "cursor", "gemini", "registry")
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0"
 PROMPT = "Read this Wiki page and the Sync thread. Draft a reply with a link to the decision."
@@ -197,7 +198,7 @@ def files(channel: str, version: str) -> dict[str, bytes]:
                 {
                     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
                     "name": field(CLIENTS["registry_name"]),
-                    "title": "Linnex",
+                    "title": field(SERVER["title"]),
                     "description": DESCRIPTION,
                     "version": version,
                     "websiteUrl": ORIGIN,
@@ -461,17 +462,18 @@ class EndpointAudit:
 
 def _public_json(
     path: str, *, size: int = 65536, host: str = HOST, audit: EndpointAudit | None = None,
+    media_type: str = "application/json",
 ) -> dict[str, JsonValue]:
     started = time.monotonic()
     connection = _public_connection(host, timeout=AUDIT_SECONDS if audit else 15)
     try:
-        connection.request("GET", path, headers={"Cache-Control": "no-cache"})
+        connection.request("GET", path, headers={"Cache-Control": "no-cache", "Accept": media_type})
         response = connection.getresponse()
         body = response.read(size + 1)
         if audit:
             audit.record(path, time.monotonic() - started, response.status)
-        if response.status != 200 or response.headers.get_content_type() != "application/json":
-            raise SystemExit(f"Expected published JSON at {path}, got HTTP {response.status}")
+        if response.status != 200 or response.headers.get_content_type() != media_type:
+            raise SystemExit(f"Expected {media_type} at {path}, got HTTP {response.status}")
         if len(body) > size:
             raise SystemExit(f"Oversized JSON at {path}")
         return json_object(body)
@@ -488,9 +490,15 @@ def _named(items: JsonValue, key: str) -> dict[str, dict[str, JsonValue]]:
     return result
 
 
+class PublicCatalog(NamedTuple):
+    tools: dict[str, dict[str, JsonValue]]
+    prompts: dict[str, dict[str, JsonValue]]
+
+
 def check_published_catalog(
-    catalog: dict[str, JsonValue], tools: dict[str, dict[str, JsonValue]], language: str, skills: set[str]
+    catalog: dict[str, JsonValue], public: PublicCatalog, language: str, skills: set[str]
 ) -> None:
+    tools, prompts = public
     if (
         catalog["endpoint"] != RESOURCE or catalog["language"] != language
         or catalog["authRequiredForCalls"] is not True
@@ -502,18 +510,60 @@ def check_published_catalog(
     ):
         raise SystemExit(f"Published {language} schemas differ from tools/list")
     kits = _named(catalog["kits"], "id")
+    if kits.keys() != prompts.keys():
+        raise SystemExit(f"Published {language} kits differ from prompts/list")
+    if catalog.get("prompts") != {"list": "prompts/list", "get": "prompts/get", "authRequiredForGet": True}:
+        raise SystemExit(f"Missing {language} prompt access contract")
     for identity, kit in kits.items():
         names = kit["tools"]
         if not isinstance(names, list) or not names or any(field(n) not in reads for n in names):
             raise SystemExit(f"Unknown read in {language} kit {identity}")
+        example = section(kit["example"])
+        args = section(example["arguments"])
+        if (
+            section(prompts[identity]["_meta"]).get("linnex/tools") != names
+            or example.get("name") != identity or set(args) != {"question"}
+            or not 1 <= len(field(args["question"]).strip()) <= 2048
+        ):
+            raise SystemExit(f"Invalid {language} prompt for kit {identity}")
     missing = skills - kits.keys()
     if missing:
         raise SystemExit(f"Unpublished {language} kits: {', '.join(sorted(missing))}")
 
 
+def check_discovery_documents(
+    host: str, catalog: dict[str, JsonValue], card: dict[str, JsonValue], info: dict[str, JsonValue]
+) -> None:
+    resource = "https://" + host + RESOURCE_PATH
+    path = "https://" + host + SERVER_CARD_PATH
+    entries = catalog.get("entries")
+    identity_name = field(CLIENTS["registry_name"]).partition("/")[2]
+    expected = {
+        "identifier": f"urn:air:{host}:mcp:{identity_name}",
+        "url": path,
+        "type": SERVER_CARD_TYPE,
+    }
+    if catalog.get("specVersion") != "1.0" or not isinstance(entries, list) or expected not in entries:
+        raise SystemExit("AI Catalog does not advertise the MCP Server Card on this host")
+    identity = {"name": CLIENTS["registry_name"], **SERVER}
+    if info != identity or any(card.get(key) != value for key, value in identity.items()):
+        raise SystemExit("MCP Server Card identity differs from initialize or registry")
+    remotes = card.get("remotes")
+    if not isinstance(remotes, list) or len(remotes) != 1:
+        raise SystemExit("Expected a single public MCP transport")
+    remote = section(remotes[0])
+    versions = remote.get("supportedProtocolVersions")
+    if (
+        remote.get("type") != "streamable-http" or remote.get("url") != resource
+        or not isinstance(versions, list) or PROTOCOL not in versions
+        or remote.keys() != {"type", "url", "supportedProtocolVersions"}
+    ):
+        raise SystemExit("Unexpected MCP transport or protocol in Server Card")
+
+
 def check_endpoints(
     host: str = HOST, *, audit: EndpointAudit | None = None,
-) -> dict[str, dict[str, JsonValue]]:
+) -> PublicCatalog:
     origin = f"https://{host}"
     oauth = origin + OAUTH_PATH
 
@@ -542,15 +592,17 @@ def check_endpoints(
         started = time.monotonic()
         connection = _public_connection(host, timeout=AUDIT_SECONDS if audit else 10)
         try:
-            call = method == "tools/call"
+            protected_call = method in {"tools/call", "prompts/get"}
             if method == "OPTIONS":
                 connection.request("OPTIONS", RESOURCE_PATH, headers={
                     "Origin": origin, "Access-Control-Request-Method": "POST",
                 })
             else:
                 params: dict[str, JsonValue] = {}
-                if call:
+                if method == "tools/call":
                     params = {"name": "linnex_help", "arguments": {"query": "memory"}}
+                if method == "prompts/get":
+                    params = {"name": "contract_compare", "arguments": {"question": "delivery date"}}
                 if method == "initialize":
                     params = {
                         "protocolVersion": PROTOCOL, "capabilities": {},
@@ -581,9 +633,9 @@ def check_endpoints(
                 ):
                     raise SystemExit("Incorrect same-origin MCP preflight")
                 return {}
-            if call:
+            if protected_call:
                 if response.status != 401 or origin + "/.well-known/" + protected not in response.getheader("WWW-Authenticate", ""):
-                    raise SystemExit("Missing MCP OAuth challenge on tool execution")
+                    raise SystemExit(f"Missing MCP OAuth challenge on {method}")
                 return {}
             if response.status != 200 or response.headers.get_content_type() != "application/json":
                 raise SystemExit(f"Production MCP {method} failed")
@@ -594,7 +646,15 @@ def check_endpoints(
         finally:
             connection.close()
 
-    if rpc("initialize").get("protocolVersion") != PROTOCOL:
+    info = rpc("initialize")
+    check_discovery_documents(
+        host,
+        _public_json("/.well-known/ai-catalog.json", host=host, audit=audit, media_type="application/ai-catalog+json"),
+        _public_json(SERVER_CARD_PATH, host=host, audit=audit, media_type=SERVER_CARD_TYPE),
+        section(info["serverInfo"]),
+    )
+    capabilities = section(info["capabilities"])
+    if info.get("protocolVersion") != PROTOCOL or not {"tools", "prompts"} <= capabilities.keys():
         raise SystemExit("Invalid MCP handshake")
     if audit:
         _ = rpc("OPTIONS")
@@ -608,8 +668,23 @@ def check_endpoints(
         tool = section(item)
         if section(tool["annotations"]).get("readOnlyHint") is not True:
             raise SystemExit("Non-read operation exposed before sign-in")
+    reads = _named(tools, "name")
+    page = rpc("prompts/list")
+    if page.get("nextCursor"):
+        raise SystemExit("Public prompt catalog is incomplete on its first page")
+    prompts = _named(page["prompts"], "name")
+    for name, item in prompts.items():
+        names = section(item["_meta"])["linnex/tools"]
+        args = _named(item["arguments"], "name")
+        if (
+            not isinstance(names, list) or not names
+            or any(field(tool) not in reads or tool == "linnex_help" for tool in names)
+            or set(args) != {"question"} or args["question"].get("required") is not True
+        ):
+            raise SystemExit(f"Invalid public prompt {name}")
     _ = rpc("tools/call")
-    return _named(tools, "name")
+    _ = rpc("prompts/get")
+    return PublicCatalog(reads, prompts)
 
 
 def audit_endpoints(company: str) -> None:
@@ -620,24 +695,24 @@ def audit_endpoints(company: str) -> None:
             raise SystemExit("Expected a single company subdomain label")
         hosts.append(f"{company}.{HOST}")
     failed = False
-    baseline: dict[str, dict[str, JsonValue]] | None = None
+    baseline: PublicCatalog | None = None
     for host in hosts:
         audit = EndpointAudit()
         status = "ok"
-        count = 0
+        public = None
         try:
-            tools = check_endpoints(host, audit=audit)
-            count = len(tools)
+            public = check_endpoints(host, audit=audit)
             if host == HOST:
-                baseline = tools
-            elif baseline is not None and tools != baseline:
+                baseline = public
+            elif baseline is not None and public != baseline:
                 raise SystemExit("Company and root public catalogs differ")
         except (SystemExit, OSError, HTTPException, ValueError, KeyError, TypeError) as exc:
             failed = True
             status = str(exc) if isinstance(exc, SystemExit) else type(exc).__name__
         print(json.dumps({
             "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "host": host,
-            "result": status, "tools": count, "requests": audit.observations,
+            "result": status, "tools": len(public.tools) if public else 0,
+            "prompts": len(public.prompts) if public else 0, "requests": audit.observations,
         }), flush=True)
     if failed:
         raise SystemExit("MCP public audit failed")
@@ -789,28 +864,28 @@ def sync_marketplace(source: Path, remote: str, *, publish: bool) -> None:
         print("Git marketplace updated", commit)
 
 
-def verify_catalog(marketplace: Path, tools: dict[str, dict[str, JsonValue]]) -> None:
+def verify_catalog(marketplace: Path, public: PublicCatalog) -> None:
     skills = {
         file.parent.name.removeprefix("linnex-").replace("-", "_")
         for file in (marketplace / "plugins/portable/skills").glob("*/SKILL.md")
     }
     for language, prefix in (("ru", ""), ("en", "en/")):
         data = _public_json(f"/documentation/{prefix}mcp-tools.json", size=2_000_000)
-        check_published_catalog(data, tools, language, skills)
+        check_published_catalog(data, public, language, skills)
 
 
 def verify_public(marketplace: Path) -> None:
     """Run all public probes independently. Never register a client or publish."""
     failed: list[str] = []
-    tools: dict[str, dict[str, JsonValue]] = {}
+    public = None
     for channel in ("OAuth", "Catalog", "Git", "MCP Registry"):
         try:
             if channel == "OAuth":
-                tools = check_endpoints()
+                public = check_endpoints()
             elif channel == "Catalog":
-                if not tools:
+                if public is None:
                     raise SystemExit("Cannot compare schemas without a successful handshake")
-                verify_catalog(marketplace, tools)
+                verify_catalog(marketplace, public)
             elif channel == "Git":
                 sync_marketplace(marketplace, REPOSITORY + ".git", publish=False)
             elif not registry_current(marketplace / "server.json"):

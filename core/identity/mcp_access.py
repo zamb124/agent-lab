@@ -11,7 +11,7 @@ from pydantic import Field, model_validator
 
 from core.clients.flows_models import ASSISTANT_LIMIT, AssistantBinding
 from core.clients.redis_client import RedisClient
-from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH
+from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH, SERVER_DOCUMENTS
 from core.identity.pkce import verify_pkce_s256
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
@@ -22,7 +22,7 @@ from core.utils.tokens import TokenData, TokenType
 PROTECTED_ROOT = "/.well-known/oauth-protected-resource"
 PROTECTED_METADATA = PROTECTED_ROOT + RESOURCE_PATH
 AUTHORIZATION_METADATA = "/.well-known/oauth-authorization-server"
-DISCOVERY_PATHS = (PROTECTED_ROOT, PROTECTED_METADATA, AUTHORIZATION_METADATA)
+DISCOVERY_PATHS = (PROTECTED_ROOT, PROTECTED_METADATA, AUTHORIZATION_METADATA, *SERVER_DOCUMENTS)
 SCOPE = "mcp:read"
 PROPOSE_SCOPE = "mcp:propose"
 SCOPES = SCOPE + " " + PROPOSE_SCOPE

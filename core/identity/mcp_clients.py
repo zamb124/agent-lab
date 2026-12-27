@@ -9,6 +9,8 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, Field
 
+from core.types import JsonObject
+
 _Word = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")]
 
 
@@ -57,6 +59,12 @@ class ClientSettings(BaseModel, extra="forbid", frozen=True):
         return json.dumps({self.section: {"linnex": server}})
 
 
+class _Server(BaseModel, extra="forbid", frozen=True):
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=1, max_length=100)
+    version: str = Field(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
+
+
 class _Registry(BaseModel, extra="forbid", frozen=True):
     resource_path: str = Field(pattern=r"^(?:/[a-z0-9-]+)+$")
     oauth_path: str = Field(pattern=r"^(?:/[a-z0-9-]+)+$")
@@ -75,6 +83,16 @@ RESOURCE_PATH = _REGISTRY.resource_path
 OAUTH_PATH = _REGISTRY.oauth_path
 PLUGIN_REPOSITORY = _REGISTRY.plugin_repository
 REGISTRY_NAME = _REGISTRY.registry_name
+_SERVER = _Server.model_validate_json(Path(__file__).with_name("mcp_server.json").read_bytes())
+SERVER_INFO: JsonObject = {
+    "name": REGISTRY_NAME, "title": _SERVER.title,
+    "version": _SERVER.version, "description": _SERVER.description,
+}
+AI_CATALOG_PATH = "/.well-known/ai-catalog.json"
+AI_CATALOG_TYPE = "application/ai-catalog+json"
+SERVER_CARD_PATH = RESOURCE_PATH + "/server-card"
+SERVER_CARD_TYPE = "application/mcp-server-card+json"
+SERVER_DOCUMENTS = (AI_CATALOG_PATH, SERVER_CARD_PATH)
 REGISTRY_URL = f"https://registry.modelcontextprotocol.io/v0.1/servers/{quote(REGISTRY_NAME, safe='')}/versions/latest"
 EDITORS = _REGISTRY.editors
 SETTINGS = _REGISTRY.settings

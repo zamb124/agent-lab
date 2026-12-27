@@ -12,6 +12,8 @@ from core.models import StrictBaseModel
 from core.types import JsonObject
 
 MCP_PROTOCOL_VERSION = "2025-11-25"
+MCP_STATELESS_VERSION = "2026-07-28"
+MCP_SERVER_VERSIONS = (MCP_STATELESS_VERSION, MCP_PROTOCOL_VERSION)
 
 
 def mcp_tool_reference_id(server_id: str, tool_name: str) -> str:

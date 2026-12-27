@@ -15,6 +15,8 @@ Choose the bank when you grant access. If you sign in on a company subdomain, co
 
 [All Linnex MCP tools and per-company setup](../mcp.md)
 
+[Recall a project decision](../mcp-prompts.md#project_handoff) · [Compare a contract with memory](../mcp-prompts.md#contract_compare)
+
 ## Connection
 
 Open [Linnex Memory](/en/products/memory) and select **Connect MCP / API**. Under **MCP**, choose Cursor, VS Code, Kiro or LM Studio. Allow your browser to open the installed app and confirm the server address. For another client, use **Copy URL**.

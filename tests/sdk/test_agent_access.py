@@ -41,7 +41,7 @@ from core.clients.service_client import ServiceClientError
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.selection import QuoteRange
 from core.identity.mcp_access import PROTECTED_METADATA, SCOPE, SCOPES, grant_key
-from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH
+from core.identity.mcp_clients import HOSTED, OAUTH_PATH, REGISTRY_NAME, RESOURCE_PATH
 from core.identity.pkce import pkce_challenge_s256
 from scripts.build.agent_sdk import agent_sources
 from scripts.build.capabilities import catalog_snapshot, discover_tools
@@ -439,12 +439,15 @@ async def _verify_stateless_mcp(client, resource, auth, catalog, action, previou
     )
     info = discovery.json()["result"]
     assert info["supportedVersions"] == [version, auth["MCP-Protocol-Version"]]
-    assert info["capabilities"] == {"tools": {}}
+    assert info["capabilities"] == {"tools": {}, "prompts": {}}
+    empty = await client.post(resource, headers={**headers, "Mcp-Method": "prompts/list"},
+                              json={**frame, "method": "prompts/list"})
+    assert empty.json()["result"]["prompts"] == []
     for response in (discovery, listing):
         result = response.json()["result"]
         assert response.headers["cache-control"] == "no-store"
         assert result["cacheScope"] == "private" and result["ttlMs"] == 0
-        assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "linnex"
+        assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == REGISTRY_NAME
         assert result["resultType"] == "complete"
 
     call = {**frame, "method": "tools/call", "params": {**action, "_meta": meta}}
@@ -967,6 +970,22 @@ async def test_browser_grant(
             await _document_evidence(run, office_client, rag_client, headers, folder, unique_id)
         return
     if end_session == "rag":
+        listing = await client.post(resource, headers=auth, json={**rpc, "method": "prompts/list"})
+        assert [p["name"] for p in listing.json()["result"]["prompts"]] == ["contract_evidence"]
+        params = {"name": "contract_evidence", "arguments": {"question": "Срок отгрузки 417?"}}
+        for name in ("contract_compare", "project_handoff", "unlisted"):
+            other = await client.post(resource, headers=auth, json={
+                **rpc, "method": "prompts/get", "params": {**params, "name": name},
+            })
+            assert other.json()["error"]["code"] == -32602
+            assert knowledge not in other.text and "networkle_memory_recall" not in other.text
+        template = await client.post(resource, headers=auth, json={**rpc, "method": "prompts/get", "params": params})
+        text = template.json()["result"]["messages"][0]["content"]["text"]
+        assert "rag_search" in text and "417" in text
+        assert knowledge not in text and "networkle_memory_recall" not in text
+        assert (await client.post(other_issuer + RESOURCE_PATH, headers=auth, json={
+            **rpc, "method": "prompts/get", "params": params,
+        })).status_code == 401
         tools = {item["name"]: item for item in catalog.json()["result"]["tools"]}
         assert set(tools) == {"linnex_help", "rag_search"}
         assert tools["rag_search"]["inputSchema"]["required"] == ["query"]

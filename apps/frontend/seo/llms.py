@@ -5,7 +5,14 @@ from __future__ import annotations
 from apps.frontend.seo.ld_json import product_marketing_names, route_title
 from apps.frontend.seo.pages import PUBLIC_PAGES, SeoLocale, localized_marketing_path
 from core.config.models import PlatformBrandConfig
-from core.identity.mcp_clients import PLUGIN_REPOSITORY, REGISTRY_NAME, REGISTRY_URL, RESOURCE_PATH
+from core.identity.mcp_clients import (
+    AI_CATALOG_PATH,
+    PLUGIN_REPOSITORY,
+    REGISTRY_NAME,
+    REGISTRY_URL,
+    RESOURCE_PATH,
+    SERVER_CARD_PATH,
+)
 
 
 def _page_url(base_url: str, path: str, locale: SeoLocale) -> str:
@@ -23,10 +30,14 @@ def build_llms_txt(base_url: str, brand: PlatformBrandConfig) -> str:
             f"- [Linnex MCP — память агента, RAG по документам, задачи, Wiki и Sync, витрина, склад и маршруты]({base_url}/documentation/mcp/) "
             f"([EN]({base_url}/documentation/en/mcp/)). Streamable HTTP: `{base_url}{RESOURCE_PATH}`. "
             "List public schemas before signing in. OAuth is required for tool calls. Use documents_find with one versioned ref to verify a quote before proposing networkle_memory_import.\n"
+            f"- [Готовые запросы MCP для агентов]({base_url}/documentation/mcp-prompts/) "
+            f"([EN]({base_url}/documentation/en/mcp-prompts/)). Use prompts/list to see task schemas. "
+            "After OAuth, refresh the list and use prompts/get with a question to prepare a message for review.\n"
             f"- [Схемы и наборы инструментов MCP, JSON]({base_url}/documentation/mcp-tools.json) "
             f"([EN]({base_url}/documentation/en/mcp-tools.json))\n"
             f"- [Память проекта и доступ к одному банку]({base_url}/documentation/memory/mcp/) "
             f"([EN]({base_url}/documentation/en/memory/mcp/))\n"
+            f"- [AI Catalog]({base_url}{AI_CATALOG_PATH}) · [MCP Server Card]({base_url}{SERVER_CARD_PATH})\n"
             f"- [Official MCP Registry · {REGISTRY_NAME}]({REGISTRY_URL})\n"
             f"- [MCP and agent plugins]({PLUGIN_REPOSITORY}#readme)\n"
             f"- [Desktop, CLI, SDK and ACP downloads]({PLUGIN_REPOSITORY}/releases)\n\n"

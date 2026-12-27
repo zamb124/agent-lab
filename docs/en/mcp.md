@@ -19,6 +19,8 @@ If you work on a company subdomain, copy the address from [Your agents](/fronten
 
 Use the provided installer or command for Cursor and OpenCode. The `?connect=1` parameter requests immediate sign-in. If your client remembers the public list and never offers to sign in, append this parameter to the server URL.
 
+[Ready-to-use prompts and required permissions](mcp-prompts.md)
+
 ## Try a first task
 
 ### Resume a project in a new chat
@@ -128,5 +130,7 @@ Before sign-in, clients can inspect read schemas. After sign-in, only granted ac
 `initialize` and `tools/list` return JSON-RPC responses. If a tool call returns 401, start OAuth sign-in. For permission errors, check the company address, source access and collection. Reconnect after changing permissions.
 
 In [Your agents](/frontend/api/mcp-oauth/connections), select the client and revoke access. Verify revocation by repeating a previously allowed read. Public schemas can remain visible.
+
+Clients that support the experimental Server Cards extension can discover the server via the [AI Catalog]({{AI_CATALOG}}) and read the [MCP Server Card]({{SERVER_CARD}}). For a company, use both paths on its subdomain. The card lists the server address and protocol versions. Data access requires sign-in.
 
 [Linnex plugins and skills]({{MCP_PLUGINS}}) · MCP Registry {{MCP_REGISTRY}}

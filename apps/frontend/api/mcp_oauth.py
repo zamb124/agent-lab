@@ -1,8 +1,9 @@
 """RFC 8414/9728, client registration and browser consent for remote MCP."""
 
+import hashlib
 import secrets
 from html import escape
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -17,6 +18,7 @@ from core.capabilities.reviews import REVIEW_SECONDS, review_definitions
 from core.clients.flows_models import ASSISTANT_LIMIT, AssistantBinding
 from core.clients.service_client import ServiceClientError
 from core.context import require_active_company, require_context
+from core.files.http_range import if_none_match_matches
 from core.i18n import t
 from core.identity.mcp_access import (
     AUTHORIZATION_METADATA,
@@ -31,10 +33,26 @@ from core.identity.mcp_access import (
     grant_reference,
     review_path,
 )
-from core.identity.mcp_clients import CLIENTS, EDITORS, HOSTED, OAUTH_PATH, RESOURCE_PATH, SETTINGS
+from core.identity.mcp_clients import (
+    AI_CATALOG_PATH,
+    AI_CATALOG_TYPE,
+    CLIENTS,
+    EDITORS,
+    HOSTED,
+    OAUTH_PATH,
+    PLUGIN_REPOSITORY,
+    REGISTRY_NAME,
+    RESOURCE_PATH,
+    SERVER_CARD_PATH,
+    SERVER_CARD_TYPE,
+    SERVER_INFO,
+    SETTINGS,
+)
+from core.integrations.mcp import MCP_SERVER_VERSIONS
 from core.middleware.auth.company_resolver import mcp_issuer, public_mcp_issuer
 from core.platform_brand import resolve_brand, supported_domains
 from core.request_scope import require_company_viewer
+from core.utils.domain import is_local
 from core.utils.tokens import TokenType
 
 router = APIRouter(tags=["MCP OAuth"])
@@ -721,6 +739,52 @@ async def registry_proof(request: Request) -> Response:
     if proof is None:
         return Response(status_code=404)
     return Response(f"{proof}\n", media_type="text/plain")
+
+
+@router.get(AI_CATALOG_PATH)
+@router.head(AI_CATALOG_PATH, include_in_schema=False)
+@router.get(SERVER_CARD_PATH)
+@router.head(SERVER_CARD_PATH, include_in_schema=False)
+async def mcp_server_document(request: Request, di: Di) -> Response:
+    """SEP-2127 discovery. Only the validated public origin varies between tenants."""
+    try:
+        issuer = await public_mcp_issuer(request)
+    except ValueError:
+        return _error()
+    host = request.headers["host"]
+    if not is_local(host) and not resolve_brand(host).mcp_registry_auth:
+        return Response(status_code=404)
+    peer = request.client.host if request.client else "local"
+    if not await di.mcp_access.allow_discovery(issuer, peer):
+        return Response(status_code=429, headers={"Retry-After": "60"})
+    if request.url.path == AI_CATALOG_PATH:
+        identity = REGISTRY_NAME.partition("/")[2]
+        response = JSONResponse({
+            "specVersion": "1.0",
+            "entries": [{
+                "identifier": f"urn:air:{urlsplit(issuer).hostname}:mcp:{identity}",
+                "type": SERVER_CARD_TYPE,
+                "url": issuer + SERVER_CARD_PATH,
+            }],
+        }, media_type=AI_CATALOG_TYPE)
+    else:
+        response = JSONResponse({
+            "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+            **SERVER_INFO,
+            "repository": {"url": PLUGIN_REPOSITORY, "source": "github"},
+            "remotes": [{
+                "type": "streamable-http",
+                "url": issuer + RESOURCE_PATH,
+                "supportedProtocolVersions": list(MCP_SERVER_VERSIONS),
+            }],
+        }, media_type=SERVER_CARD_TYPE)
+    etag = '"' + hashlib.sha256(response.body).hexdigest() + '"'
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = "public, max-age=60, must-revalidate"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if if_none_match_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": response.headers["Cache-Control"]})
+    return response
 
 
 @router.get(PROTECTED_ROOT)

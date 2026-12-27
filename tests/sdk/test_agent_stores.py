@@ -36,6 +36,7 @@ def test_store_release(tmp_path: Path) -> None:
         *sorted((stores.ROOT / "deploy/agent-skills").glob("*/SKILL.md")),
         stores.ROOT / "desktop/src-tauri/icons/icon.png",
         stores.ROOT / "core/identity/mcp_clients.json",
+        stores.ROOT / "core/identity/mcp_server.json",
         stores.ROOT / "deploy/helm/agent-lab/values-prod.yaml",
     ):
         dst = root / src.relative_to(stores.ROOT)

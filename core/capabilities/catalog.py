@@ -1,5 +1,6 @@
 """Публичные описания доменных операций. Клиенты привязывает владелец исполнения."""
 
+from collections.abc import Container
 from pathlib import Path
 from time import time
 
@@ -95,6 +96,16 @@ def read_kits() -> dict[str, tuple[CapabilityDefinition, ...]]:
         ),
         "warehouse_lookup": (reads["stock_warehouses"], reads["stock_availability"]),
     }
+
+
+def read_kit_tools(available: Container[str] | None = None) -> dict[str, tuple[str, ...]]:
+    """Project public read kits to MCP names, requiring every read in the current grant."""
+    result: dict[str, tuple[str, ...]] = {}
+    for key, kit in read_kits().items():
+        names = tuple(item.require_tool_id() for item in kit)
+        if names and (available is None or all(name in available for name in names)):
+            result[key] = names
+    return result
 
 
 def connected_routes() -> dict[str, ReadRoute]:

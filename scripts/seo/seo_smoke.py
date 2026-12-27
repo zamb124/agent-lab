@@ -36,7 +36,14 @@ import httpx2
 from apps.frontend.config import get_frontend_settings
 from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, localized_marketing_path
 from apps.frontend.seo.validate_page import page_errors
-from core.identity.mcp_clients import PLUGIN_REPOSITORY, REGISTRY_NAME, REGISTRY_URL, RESOURCE_PATH
+from core.identity.mcp_clients import (
+    AI_CATALOG_PATH,
+    PLUGIN_REPOSITORY,
+    REGISTRY_NAME,
+    REGISTRY_URL,
+    RESOURCE_PATH,
+    SERVER_CARD_PATH,
+)
 from core.types import parse_json_object
 from scripts.seo.seo_config import primary_platform_domain, public_mirror_domains, seo_base_url
 
@@ -89,11 +96,14 @@ def check_documentation(
     """Check the indexed pages and catalogs on the configured origin without using any tenant data."""
     base = seo_base_url()
     if mcp:
-        links = (REGISTRY_URL, PLUGIN_REPOSITORY, base + RESOURCE_PATH)
+        links = (
+            REGISTRY_URL, PLUGIN_REPOSITORY, f"`{base}{RESOURCE_PATH}`",
+            f"({base}{AI_CATALOG_PATH})", f"({base}{SERVER_CARD_PATH})",
+        )
         if all(link in llms for link in links):
             check.ok("MCP discovery links")
         else:
-            check.fail("MCP discovery links", "missing endpoint, registry or plugin repository in llms.txt")
+            check.fail("MCP discovery links", "missing endpoint, discovery document, registry or plugin repository in llms.txt")
 
     for locale in SEO_LOCALES:
         root = "/documentation/" if locale == "ru" else f"/documentation/{locale}/"
@@ -106,13 +116,17 @@ def check_documentation(
         if not mcp:
             continue
 
-        for guide in ("mcp/", "memory/mcp/"):
+        for guide in ("mcp/", "memory/mcp/", "mcp-prompts/"):
             path = root + guide
             url = base + path
             status, headers, body = _get(client, path, host_header, timeout=12.0)
             if (
                 status == 200 and f"<loc>{url}</loc>" in sitemap and url in llms
-                and re.search(r">" + re.escape(base + RESOURCE_PATH) + r"\s*</code>", body)
+                and (
+                    ("prompts/list" in body and "prompts/get" in body and "contract_compare" in body)
+                    if guide == "mcp-prompts/" else
+                    re.search(r">" + re.escape(base + RESOURCE_PATH) + r"\s*</code>", body)
+                )
                 and f'rel="canonical" href="{url}"' in body
                 and 'type="application/ld+json"' in body
                 and "noindex" not in headers.get("x-robots-tag", "").lower()
@@ -136,6 +150,7 @@ def check_documentation(
             and catalog.get("registry") == {"name": REGISTRY_NAME, "url": REGISTRY_URL}
             and catalog.get("pluginRepository") == PLUGIN_REPOSITORY
             and catalog.get("authRequiredForCalls") is True
+            and catalog.get("prompts") == {"list": "prompts/list", "get": "prompts/get", "authRequiredForGet": True}
             and all(isinstance(items, list) and items for items in (catalog.get("reads"), catalog.get("kits")))
         ):
             check.ok(path)

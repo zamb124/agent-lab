@@ -18,7 +18,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.identity.mcp_clients import PLUGIN_REPOSITORY, REGISTRY_NAME, REGISTRY_URL, RESOURCE_PATH
+from core.identity.mcp_clients import (
+    AI_CATALOG_PATH,
+    PLUGIN_REPOSITORY,
+    REGISTRY_NAME,
+    REGISTRY_URL,
+    RESOURCE_PATH,
+    SERVER_CARD_PATH,
+)
 from core.types import (
     JsonValue,
     parse_json_object,
@@ -596,7 +603,7 @@ def _mcp_endpoint() -> str:
 
 def build_mcp_catalog(language: str, dst_root: Path) -> str:
     """Use the consent labels and the exact public read selection, never tenant data."""
-    from core.capabilities.catalog import read_definitions, read_kits
+    from core.capabilities.catalog import read_definitions, read_kit_tools
     from core.capabilities.reviews import review_definitions
 
     labels = parse_json_object(
@@ -605,10 +612,20 @@ def build_mcp_catalog(language: str, dst_root: Path) -> str:
     header = ("Раздел", "Инструмент", "Действие") if language == "ru" else ("Service", "Tool", "Action")
     kits_header = "| Задача | Права чтения |" if language == "ru" else "| Task | Read permissions |"
     lines = [kits_header, "|---|---|"]
-    kits = read_kits()
-    for key, kit in kits.items():
-        tools = ", ".join(f"`{item.require_tool_id()}`" for item in kit)
-        lines.append(f"| {labels[key]} | {tools} |")
+    kits = read_kit_tools()
+    examples: list[str] = []
+    for key, names in kits.items():
+        tools = ", ".join(f"`{tool}`" for tool in names)
+        lines.append(f"| [{labels[key]}](mcp-prompts.md#{key}) | {tools} |")
+        examples.extend([
+            f"### {labels[key]} {{#{key}}}", "",
+            f"`{key}` · {tools}", "",
+            str(labels["prompt_" + key]), "",
+            f"> {labels['example_' + key]}", "",
+        ])
+    src = Path("docs/en" if language == "en" else "docs") / "mcp-prompts.md"
+    guide = src.read_text(encoding="utf-8").replace("<!-- prompt-examples -->", "\n".join(examples))
+    _ = (dst_root / src.name).write_text(guide, encoding="utf-8")
     lines.extend(["", "| " + " | ".join(header) + " |", "|---|---|---|"])
     reads = read_definitions(public_only=True)
     proposals = review_definitions()
@@ -616,11 +633,16 @@ def build_mcp_catalog(language: str, dst_root: Path) -> str:
         "language": language,
         "endpoint": _mcp_endpoint(),
         "authRequiredForCalls": True,
+        "prompts": {"list": "prompts/list", "get": "prompts/get", "authRequiredForGet": True},
         "registry": {"name": REGISTRY_NAME, "url": REGISTRY_URL},
         "pluginRepository": PLUGIN_REPOSITORY,
         "kits": [
-            {"id": key, "title": labels[key], "tools": [item.require_tool_id() for item in kit]}
-            for key, kit in kits.items()
+            {
+                "id": key, "title": labels[key], "tools": list(names),
+                "description": labels["prompt_" + key],
+                "example": {"name": key, "arguments": {"question": labels["example_" + key]}},
+            }
+            for key, names in kits.items()
         ],
         "reads": [
             {
@@ -660,6 +682,8 @@ def _copy_root_markdown_pages(src_root: Path, dst_root: Path) -> None:
                 text = text.replace("<!-- mcp-catalog -->", build_mcp_catalog(language, dst_root))
                 text = text.replace("{{MCP_REGISTRY}}", f"[{REGISTRY_NAME}]({REGISTRY_URL})")
                 text = text.replace("{{MCP_PLUGINS}}", PLUGIN_REPOSITORY)
+                text = text.replace("{{AI_CATALOG}}", seo_base_url() + AI_CATALOG_PATH)
+                text = text.replace("{{SERVER_CARD}}", seo_base_url() + SERVER_CARD_PATH)
             if "<!-- router-models-examples -->" in text:
                 text = text.replace("<!-- router-models-examples -->", _router_model_examples())
             target = dst_root / page
@@ -917,6 +941,7 @@ def _render_zensical_configs(root: Path, menus: dict[str, list[str]]) -> None:
             '"start-here.md"',
             guides,
             '"mcp.md"',
+            '"mcp-prompts.md"',
             _nav_section("Linnex Memory", [json.dumps(path) for path in MEMORY_PAGES]),
             '"ai-router.md"',
             '"quickstart.md"',

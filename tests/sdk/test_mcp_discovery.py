@@ -5,11 +5,20 @@ import json
 import httpx2
 import pytest
 
-from core.capabilities.catalog import read_definitions, read_kits
+from core.capabilities.catalog import read_definitions, read_kit_tools, read_kits
 from core.identity.mcp_access import PROTECTED_METADATA, PROTECTED_ROOT
-from core.identity.mcp_clients import RESOURCE_PATH
+from core.identity.mcp_clients import (
+    AI_CATALOG_PATH,
+    RESOURCE_PATH,
+    SERVER_CARD_PATH,
+    SERVER_CARD_TYPE,
+)
 from core.integrations.mcp import MCP_PROTOCOL_VERSION
-from deploy.scripts.agent_stores import check_published_catalog
+from deploy.scripts.agent_stores import (
+    PublicCatalog,
+    check_discovery_documents,
+    check_published_catalog,
+)
 from scripts.docs.prepare import build_mcp_catalog
 
 
@@ -29,6 +38,44 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
         assert response.status_code == 200 and response.json()["result"]["protocolVersion"] == MCP_PROTOCOL_VERSION
         assert response.headers["cache-control"] == "no-store"
         assert "max-age" in response.headers["strict-transport-security"]
+        assert response.json()["result"]["capabilities"] == {"tools": {}, "prompts": {}}
+        index = await frontend_client.get(origin + AI_CATALOG_PATH)
+        assert index.status_code == 200 and index.headers["content-type"] == "application/ai-catalog+json"
+        entry, = index.json()["entries"]
+        assert entry["identifier"] == f"urn:air:{host}:mcp:linnex"
+        assert entry["url"] == origin + SERVER_CARD_PATH
+        assert entry["type"] == SERVER_CARD_TYPE
+        headers = {"Accept": SERVER_CARD_TYPE, "Origin": "https://viewer.example"}
+        card = await frontend_client.get(entry["url"], headers=headers)
+        assert card.status_code == 200 and card.headers["content-type"] == SERVER_CARD_TYPE
+        for document in (index, card):
+            assert "access-control-allow-credentials" not in document.headers
+            assert document.headers["access-control-allow-origin"] == "*"
+            assert "set-cookie" not in document.headers and auth_token_system not in document.text
+            assert "company_agent_" not in document.text and "headers" not in document.text
+            assert "private" not in document.headers["cache-control"]
+            validator = document.headers["etag"]
+            cached = await frontend_client.get(str(document.url), headers={"If-None-Match": "W/" + validator})
+            assert cached.status_code == 304 and not cached.content and cached.headers["etag"] == validator
+            head = await frontend_client.head(str(document.url))
+            assert head.status_code == 200 and not head.content
+            preflight = await frontend_client.options(str(document.url), headers={
+                "Origin": "https://viewer.example", "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "If-None-Match",
+            })
+            assert preflight.status_code == 204 and preflight.headers["access-control-allow-origin"] == "*"
+            assert "authorization" not in preflight.headers["access-control-allow-headers"].lower()
+            forged = await frontend_client.get(str(document.url), headers={"X-Forwarded-Host": "invalid.example"})
+            assert forged.status_code == 400
+            missing = await frontend_client.get("https://no-such-mcp-company.localhost" + document.url.path)
+            assert missing.status_code == 404
+        info = response.json()["result"]["serverInfo"]
+        check_discovery_documents(host, index.json(), card.json(), info)
+        assert card.json()["remotes"][0]["supportedProtocolVersions"] == ["2026-07-28", MCP_PROTOCOL_VERSION]
+        with pytest.raises(SystemExit, match="AI Catalog"):
+            check_discovery_documents("other.localhost", index.json(), card.json(), info)
+        with pytest.raises(SystemExit, match="Server Card identity"):
+            check_discovery_documents(host, index.json(), card.json(), {**info, "version": "0.0.1"})
         notice = await guest.post(RESOURCE_PATH, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
         assert notice.status_code == 202
         listing = {**frame, "method": "tools/list"}
@@ -37,15 +84,40 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
         tools = result.json()["result"]["tools"]
         assert {tool["name"] for tool in tools} == {"linnex_help", *read_definitions(public_only=True)}
         assert all(tool["annotations"]["destructiveHint"] is False for tool in tools)
+        prompt_list = {**frame, "method": "prompts/list"}
+        schema = await guest.post(RESOURCE_PATH, json=prompt_list)
+        assert schema.status_code == 200 and schema.headers["cache-control"] == "no-store"
+        templates = {row["name"]: row for row in schema.json()["result"]["prompts"]}
+        assert set(templates) == set(read_kits())
+        for name, names in read_kit_tools().items():
+            prompt = templates[name]
+            assert prompt["_meta"]["linnex/tools"] == list(names)
+            assert prompt["arguments"][0]["required"] is True and prompt["arguments"][0]["name"] == "question"
+            assert all(value and not value.startswith("agent_access.") for value in [
+                prompt["title"], prompt["description"], prompt["_meta"]["linnex/questionExample"],
+            ])
+        private = {**frame, "method": "prompts/get", "params": {
+            "name": "contract_compare", "arguments": {"question": "Когда отгрузка?"},
+        }}
+        assert (await guest.post(RESOURCE_PATH, json=private)).status_code == 401
+        assert auth_token_system not in schema.text
         for language in ("ru", "en"):
             table = build_mcp_catalog(language, tmp_path)
             catalog = json.loads((tmp_path / "mcp-tools.json").read_text(encoding="utf-8"))
             live = {tool["name"]: tool for tool in tools}
-            check_published_catalog(catalog, live, language, set(read_kits()))
+            public = PublicCatalog(live, templates)
+            check_published_catalog(catalog, public, language, set(read_kits()))
+            guide = (tmp_path / "mcp-prompts.md").read_text(encoding="utf-8")
+            for kit in catalog["kits"]:
+                assert kit["example"]["name"] == kit["id"]
+                assert kit["example"]["arguments"]["question"] in guide
+                assert kit["description"] in guide and ("#" + kit["id"]) in table
+            with pytest.raises(SystemExit, match="prompts/list"):
+                check_published_catalog(catalog, PublicCatalog(live, {}), language, set())
             with pytest.raises(SystemExit, match="Unpublished"):
-                check_published_catalog(catalog, live, language, {"missing_kit"})
+                check_published_catalog(catalog, public, language, {"missing_kit"})
             with pytest.raises(SystemExit, match="differ"):
-                check_published_catalog(catalog, {**live, "extra": {}}, language, set())
+                check_published_catalog(catalog, PublicCatalog({**live, "extra": {}}, templates), language, set())
             assert catalog["authRequiredForCalls"] is True
             assert catalog["registry"]["name"] == "io.linnex/linnex"
             assert catalog["registry"]["url"].endswith("/io.linnex%2Flinnex/versions/latest")
@@ -67,7 +139,7 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
             "io.modelcontextprotocol/protocolVersion": version,
             "io.modelcontextprotocol/clientCapabilities": {},
         }}}
-        for method in ("server/discover", "tools/list"):
+        for method in ("server/discover", "tools/list", "prompts/list"):
             response = await guest.post(RESOURCE_PATH, json={**request, "method": method},
                 headers={"MCP-Protocol-Version": version, "Mcp-Method": method})
             assert response.status_code == 200 and response.json()["result"]["ttlMs"] == 0
@@ -116,6 +188,55 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
         assert duplicate.status_code == 401
         wrong = await guest.post("https://no-such-mcp-company.localhost/mcp", json=frame)
         assert wrong.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_prompt_catalog_and_messages(client, auth_token_system):
+    headers = {"MCP-Protocol-Version": MCP_PROTOCOL_VERSION, "Authorization": "Bearer " + auth_token_system}
+    listing = {"jsonrpc": "2.0", "id": 4, "method": "prompts/list"}
+    params = {"_meta": {"linnex/pageSize": 4}}
+    ids = []
+    while True:
+        response = await client.post(RESOURCE_PATH, headers=headers, json={**listing, "params": params})
+        result = response.json()["result"]
+        assert 1 <= len(result["prompts"]) <= 4
+        ids.extend(row["name"] for row in result["prompts"])
+        if "nextCursor" not in result:
+            break
+        params["cursor"] = result["nextCursor"]
+    assert ids == sorted(read_kits())
+    invalid = await client.post(RESOURCE_PATH, headers=headers, json={
+        **listing, "method": "tools/list", "params": params,
+    })
+    assert invalid.json()["error"]["code"] == -32602
+    get = {**listing, "method": "prompts/get"}
+    name = "contract_compare"
+    for arguments in (None, {}, {"question": ""}, {"question": " "}, {"question": "q" * 2049},
+                      {"question": "test", "namespace": "other"}, {"question": ["query"]}):
+        bad = await client.post(RESOURCE_PATH, headers=headers, json={
+            **get, "params": {"name": name, "arguments": arguments},
+        })
+        assert bad.json()["error"]["code"] == -32602
+    question = "Сроки отгрузки 417?"
+    for key, names in read_kit_tools().items():
+        body = {"name": key, "arguments": {"question": question}}
+        res = await client.post(RESOURCE_PATH, headers=headers, json={**get, "params": body})
+        assert res.status_code == 200 and res.headers["cache-control"] == "no-store"
+        message, = res.json()["result"]["messages"]
+        assert message["role"] == "user" and message["content"]["type"] == "text"
+        text = message["content"]["text"]
+        assert all(tool in text for tool in names) and text.endswith(question)
+        assert "agent_access." not in text and auth_token_system not in text
+    version = "2026-07-28"
+    meta = {"io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}}
+    request = {**get, "params": {"name": name, "arguments": {"question": question}, "_meta": meta}}
+    modern = {**headers, "MCP-Protocol-Version": version, "Mcp-Method": "prompts/get"}
+    for extra in ({}, {"Mcp-Name": "project_handoff"}):
+        rejected = await client.post(RESOURCE_PATH, headers={**modern, **extra}, json=request)
+        assert rejected.status_code == 400 and rejected.json()["error"]["code"] == -32020
+    ok = await client.post(RESOURCE_PATH, headers={**modern, "Mcp-Name": name}, json=request)
+    result = ok.json()["result"]
+    assert result["resultType"] == "complete" and "rag_search" in result["messages"][0]["content"]["text"]
 
 
 @pytest.mark.asyncio
