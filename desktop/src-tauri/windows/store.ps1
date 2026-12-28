@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName='Pack')]
     [ValidateSet('x64','arm64')][string]$Architecture,
+    [Parameter(Mandatory, ParameterSetName='Pack')][string]$Target,
     [Parameter(Mandatory, ParameterSetName='Bundle')][switch]$Bundle,
     [Parameter(Mandatory)][string]$Packages,
     [switch]$Submission
@@ -45,10 +46,8 @@ if ($Bundle) {
         foreach ($file in 'linnex-agent-app.exe','linnex-agent.exe') {
             Assert-LinnexArchitecture "$unpacked/$file" $arch
         }
-        if ($arch -eq 'x64') {
-            $process = Start-Process "$unpacked/linnex-agent-app.exe" -ArgumentList '--version' -Wait -PassThru
-            if ($process.ExitCode -ne 0) { throw 'MSIX main executable failed' }
-        }
+        $process = Start-Process "$unpacked/linnex-agent-app.exe" -ArgumentList '--version' -Wait -PassThru
+        if ($process.ExitCode -ne 0) { throw "MSIX $arch main executable failed" }
     }
     $output = Join-Path $Packages "Linnex-$Version.msixbundle"
     & $makeAppx bundle /d $staging /p $output /bv $storeVersion
@@ -61,11 +60,10 @@ if ($Bundle) {
     return
 }
 
-$triple = if ($Architecture -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'aarch64-pc-windows-msvc' }
 $stage = Join-Path $env:RUNNER_TEMP "store-$Architecture"
 New-Item -ItemType Directory -Path "$stage/Assets",$Packages | Out-Null
-Copy-Item "$desktop/target/$triple/release/linnex-agent-app.exe" $stage
-Copy-Item "$tauri/binaries/linnex-agent-$triple.exe" "$stage/linnex-agent.exe"
+Copy-Item "$desktop/target/$Target/release/linnex-agent-app.exe" $stage
+Copy-Item "$tauri/binaries/linnex-agent-$Target.exe" "$stage/linnex-agent.exe"
 [xml]$xml = Get-Content "$PSScriptRoot/AppxManifest.xml" -Raw
 $id = $xml.DocumentElement.SelectSingleNode("*[local-name()='Identity']")
 $id.SetAttribute('Name', $name)

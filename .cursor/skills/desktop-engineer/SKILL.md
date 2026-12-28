@@ -1,6 +1,6 @@
 ---
 name: desktop-engineer
-description: "Сборка, локальный запуск, e2e и релиз Linnex Desktop: Cargo workspace desktop/, сайдкар IDE-агента, подпись macOS, автообновления, установщики. Использовать при правке desktop/**, desktop-ci, desktop-release, подписи, нотаризации и тестах окна."
+description: "Сборка, локальный запуск, e2e и релиз Linnex Desktop: Cargo workspace desktop/, сайдкар IDE-агента, подпись macOS и Windows, MSIX, автообновления, установщики. Использовать при правке desktop/**, desktop-ci, desktop-release, подписи, нотаризации и тестах окна."
 ---
 
 # Desktop Engineer
@@ -53,4 +53,15 @@ Object storage платформы — ClusterIP SeaweedFS, наружу не в�
 - `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD` — Developer ID Application.
 - `APPLE_ID`, `APPLE_ID_PASSWORD`, `APPLE_TEAM_ID` — нотаризация.
 
-Windows выпускается без подписи кода: это исключение `desktop.mdc`, шаг подписи не пропускается молча. Сертификат Windows в релиз добавляется только после решения владельца.
+### Windows с сайта
+
+1. Для `desktop-release.yml` используй одноразовую Windows-машину с Windows SDK и доступом к ключу через KSP или CSP. Сертификат Code Signing с доверенной цепочкой должен быть доступен в `Cert:\CurrentUser\My`. Закрытый ключ остаётся на защищённом устройстве. Проверь поддержку пакетной подписи провайдером.
+2. Выдавай доступ к подписанию только проверенному запуску `desktop-release.yml` из `main` с защитой окружения `desktop-release`. Метка раннера сама по себе не защищает ключ. Не подключай машину с постоянным доступом к ключу к публичному репозиторию. Исключи доступ из PR и любых других задач.
+3. На уровне репозитория в Actions → Variables задай одновременно `WINDOWS_SIGNING_RUNNER` (метка защищённого Windows x64 раннера), `WINDOWS_CERTIFICATE_THUMBPRINT` (40 шестнадцатеричных цифр без пробелов) и `WINDOWS_TIMESTAMP_URL` (публичный адрес RFC 3161 от провайдера без секретов).
+4. Проверь `desktop-authenticode.yml` на одноразовых GitHub-hosted раннерах. Он создаёт временную цепочку доверия и тестовые EXE. Запусти обычный релиз новой версии. Сверь результаты проверки установщика, окна, IDE-агента и деинсталлятора на чистых x64 и ARM64 до зеркалирования. Для исключения до подключения сертификата см. → desktop.mdc § Исключения.
+
+### Microsoft Store
+
+1. Проверь доступность регистрации компании в Partner Center, верификацию издателя и резервирование имени продукта. Из Product identity перенеси `Package/Identity/Name`, `Package/Identity/Publisher` и `Package/Properties/PublisherDisplayName` в переменные репозитория `WINDOWS_STORE_NAME`, `WINDOWS_STORE_PUBLISHER` и `WINDOWS_STORE_DISPLAY_NAME` соответственно.
+2. Запусти `desktop-store.yml` из проверенного коммита с `submission=true`. Без флага создаётся только контрольная сборка `Linnex.Desktop.Validation`. Версия MSIX вычисляется из Cargo как `(major + 1).minor.patch.0`, чтобы первая часть была положительной, а четвёртая оставалась у Store. Проверь рост версии перед отправкой.
+3. Загрузи `.msixbundle` из `Linnex-Partner-Center-unsigned` в черновик Partner Center. Обоснуй `runFullTrust` работой Win32-приложения с треем, локальными проектами и IDE-агентом. Проверь установку, вход, регистрацию и удаление интеграций IDE, обновление и удаление пакета в закрытом тестировании. До сертификации и подписи Microsoft пакет не распространяй.

@@ -8,6 +8,8 @@
 | [`build-test-images.yml`](build-test-images.yml) | push в main по a2a paths / manual | GitVerse runner `linnex-mac`: предсборка `linnex.cr.cloud.ru/agent-lab-test-a2a:<hash>` для `make test-up` |
 | [`desktop-ci.yml`](desktop-ci.yml) | push/PR по путям Linnex Agent | `cargo fmt`, `clippy`, `test` workspace `desktop/`; свежесть клиентского контракта |
 | [`desktop-release.yml`](desktop-release.yml) | manual | Установщики Linnex Agent: universal DMG, NSIS x64/arm64, AppImage и deb x64/arm64, `latest.json` |
+| [`desktop-authenticode.yml`](desktop-authenticode.yml) | изменения подписи / manual | Тест подписи и установки NSIS на Windows x64 и ARM64 |
+| [`desktop-store.yml`](desktop-store.yml) | изменения упаковки / manual | Сборка и проверка MSIX для Partner Center без публикации |
 | [`mail-live.yml`](mail-live.yml) | manual | Opt-in live-проверка почты против ISPmanager/IMAP/SMTP |
 | [`mobile-android-build.yml`](mobile-android-build.yml) | manual / по тегу | Сборка Android-приложения |
 | [`mobile-pwa-lighthouse.yml`](mobile-pwa-lighthouse.yml) | по расписанию / manual | Lighthouse аудит PWA (`PWA_LIGHTHOUSE_URL`) |
