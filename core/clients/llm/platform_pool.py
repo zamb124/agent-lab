@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from pydantic import Field
 
 from core.ai.free_pool import (
+    LOCAL_CHAT_ENDPOINT,
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
 )
@@ -14,6 +15,7 @@ from core.ai.llm_config import LLMCallConfig, router_connection_id, validate_fre
 from core.ai.providers import (
     LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
+    PROVIDER_INFERENCE,
     split_linnex_llms_model_ref,
 )
 from core.clients.llm.candidates import FreeCandidate
@@ -34,6 +36,10 @@ def _bind_pool_connections(candidate: FreeCandidate, settings: LlmDeployment) ->
     provider = candidate.provider
     if not provider:
         raise ValueError("Free candidate requires a provider")
+    if provider == PROVIDER_INFERENCE:
+        if not isinstance(candidate, PoolCandidate) or not candidate.record.local_connection:
+            return []
+        return [candidate.with_connection(candidate.record.local_connection, base_url=LOCAL_CHAT_ENDPOINT)]
     cfg = llm_provider_block(settings.llm, provider)
     if cfg is None or not (keys := collect_provider_api_keys(cfg)):
         return []
@@ -129,7 +135,7 @@ def bootstrap_linnex_llms_config(
         return config
     provider, model_id = pin
     return config.model_copy(update={"provider": provider, "model": model_id}).with_connection(
-        None, base_url=resolve_provider_openai_v1_base_url(settings.llm, provider),
+        None, base_url=LOCAL_CHAT_ENDPOINT if provider == PROVIDER_INFERENCE else resolve_provider_openai_v1_base_url(settings.llm, provider),
     )
 
 
@@ -160,6 +166,9 @@ def _expand_linnex_llms_config(
         records = [pinned]
     candidates: list[LLMCallConfig] = []
     for record in records:
+        if automatic and record.provider == PROVIDER_INFERENCE:
+            # Append once, after authored choices, outside provider ranking.
+            continue
         if automatic and config.reasoning_effort == "none" and record.reasoning_mandatory:
             continue
         candidate = _candidate_from_platform_free_record(record, pool_slot=slot, automatic=automatic)
@@ -212,6 +221,14 @@ def _make_linnex_llms_candidate_chain_resolver(
                     config, settings=settings,
                     source="fallback" if slot else config.source,
                 ))
+        if (primary_config.provider == LINNEX_LLM_PROVIDER and _pool_pin(primary_config) is None
+                and not any(c.provider == PROVIDER_INFERENCE for c in candidates)):
+            for record in records:
+                if record.local_connection:
+                    local = _candidate_from_platform_free_record(record, pool_slot=len(configs), automatic=True)
+                    candidates.extend(_bind_pool_connections(
+                        local.model_copy(update=_authoring_overrides(primary_config)), settings,
+                    ))
         if not candidates:
             raise _linnex_empty_chain_error(
                 primary_config,

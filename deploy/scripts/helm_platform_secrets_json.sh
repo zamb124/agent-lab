@@ -3,6 +3,11 @@
 # jq корректно экранирует переводы строк и кавычки (--set-string с этим ломался).
 set -euo pipefail
 
+if [[ -n "${AUTH_VK_CLIENT_ID:-}" && ! "$AUTH_VK_CLIENT_ID" =~ ^[0-9]+$ ]]; then
+  echo "AUTH_VK_CLIENT_ID должен содержать только цифры из поля ID приложения VK ID" >&2
+  exit 1
+fi
+
 if ! command -v jq >/dev/null 2>&1; then
   echo "helm_platform_secrets_json.sh: нужен jq (APT/Homebrew)." >&2
   exit 1
@@ -78,6 +83,7 @@ jq -n \
   --arg routerInferenceToken "${ROUTER_INFERENCE_TOKEN:-}" \
   --arg hfToken "${HF_TOKEN:-}" \
   --arg authYandexClientId "${AUTH_YANDEX_CLIENT_ID:-}" \
+  --arg authVkClientId "${AUTH_VK_CLIENT_ID:-}" \
   --arg authYandexClientSecret "${AUTH_YANDEX_CLIENT_SECRET:-}" \
   --arg authGoogleClientId "${AUTH_GOOGLE_CLIENT_ID:-}" \
   --arg authGoogleClientSecret "${AUTH_GOOGLE_CLIENT_SECRET:-}" \
@@ -178,6 +184,7 @@ jq -n \
     routerInferenceToken: $routerInferenceToken,
     hfToken: $hfToken,
     authYandexClientId: $authYandexClientId,
+    authVkClientId: $authVkClientId,
     authYandexClientSecret: $authYandexClientSecret,
     authGoogleClientId: $authGoogleClientId,
     authGoogleClientSecret: $authGoogleClientSecret,

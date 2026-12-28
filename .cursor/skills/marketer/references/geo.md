@@ -112,7 +112,7 @@ GEO в рунете — это SEO в Яндексе плюс присутств
 
 - UTM на всех своих ссылках — [workspace.md](workspace.md) § UTM. ChatGPT сам добавляет к части ссылок `utm_source=chatgpt.com`.
 - Визиты: `seo.visit` в Loki (`log_type=seo`, дашборд `21-seo-visibility` § Источники и конверсии) — поля `referer` (только хост), `surface`, `path`, `locale`, `country`, `bot`, `utm_*`; заявки — `seo.lead_saved`; доступ — скил `devops-engineer`.
-- Яндекс Метрика `115021887` и Google tag `GTM-N72T6VSR` подключены на linnex.io ([toolbox.md](toolbox.md) § Есть); цели `lead_submit`/`demo_start` в UI Метрики. Сегмент «нейросети» — по реферерам chatgpt, perplexity, deepseek, giga, alice.yandex; цели на регистрацию, первого агента и скачивание Linnex Agent не заведены — P0 воронки. Клики из ответа Алисы в Поиске от органики не отличаются.
+- Яндекс Метрика `115021887` подключена на linnex.io ([toolbox.md](toolbox.md) § Есть); шесть целей в [отчёте «Конверсии»](https://metrika.yandex.ru/stat/conversion_rate?id=115021887) (см. `seo.mdc`). Сегмент «нейросети» — по реферерам chatgpt, perplexity, deepseek, giga, alice.yandex; цели на регистрацию, первого агента и скачивание Linnex Agent не заведены — P0 воронки. Клики из ответа Алисы в Поиске от органики не отличаются.
 - Брендовый спрос в Wordstat: `linnex` и выбранная кириллическая форма.
 
 Ориентиры к концу 3-го месяца — оценка, не отраслевая норма:

@@ -158,7 +158,7 @@ export function authReducer(state: AuthState = initialAuthState, event: Platform
         }
 
         case CoreAuthEvents.PROVIDERS_LOAD_REQUESTED:
-            return { ...state, providers: { ...state.providers, loading: true, error: null } };
+            return { ...state, providers: { list: [], loading: true, error: null } };
         case CoreAuthEvents.PROVIDERS_LOADED: {
             const items = providerItems(payloadFields(event).items, event.type);
             return { ...state, providers: { list: items, loading: false, error: null } };

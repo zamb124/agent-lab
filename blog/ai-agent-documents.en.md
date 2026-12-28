@@ -1,70 +1,64 @@
 ---
-title: "A Document Edited by Both Human and Agent"
-summary: "How Documents works in {platformName}: one file_id instead of attachments, agent edits serialized through forcesave of the live editor, catalog-wide RAG indexing across all file types, and an audit journal that shows who changed what. A look at the mechanics with screenshots from a live deployment."
+title: "How to edit the same document as your AI agent"
+summary: "You change the delivery date. An agent updates the price. See how Documents in {platformName} saves the edits, tracks versions and helps you check the original wording."
 date: 2026-02-12
-updated: 2026-12-27
+updated: 2026-12-28
 author: "{platformName} Team"
 tags: [ai-agents, documents, office, rag, collaboration]
 cover: cover.png
 ---
 
-The debate about whether models can write text is over — they can. The real question is different: can an agent work in the same document as a human without clobbering the other person's edits, while seeing the current version and answering for its own changes? This article takes apart how Documents works in {platformName}: how a file stops being an attachment, how an agent edits docx and xlsx while a human has the editor open, how file contents reach the agent's search, and why the AI button inside the editor knows which document you're editing. Every screenshot is a live deployment; all the mechanics are from the code.
+You’re finishing a quote for a customer. Delivery has slipped by a week, so you change March 12 to March 19. Meanwhile, a colleague asks the agent to update the delivery fee.
 
-## Why "generate a file and send it back" doesn't work
+You want to see both edits before you send the quote. The fee is easy to check against the price list. What happened to the date?
 
-The standard model of AI assistants with documents is the attachment: you upload a file into a chat, the model does something with it, and sends back a new file. It falls apart on the second iteration. Versions multiply: "contract.docx", "contract_v2.docx", "contract_final_final.docx" — and none of them is the truth. After sending the file, the agent goes blind: it doesn't know what you fixed by hand, and its next edit overwrites yours. Human and agent aren't working in a document — they're corresponding with attached copies.
+If the agent worked from yesterday’s attachment, you could get back a quote with the right fee and the wrong date. In {platformName} Documents, the first thing to check is which file everyone has open.
 
-A document in {platformName} is built differently: a file with a single public `file_id`, living in a catalog of the company workspace. Not a copy in a chat, not a task attachment — one instance that everyone references: the human in the editor, the agent in its tools, the link in an email. Let's look at what follows from that.
+## Are you editing the same file?
 
-## One file, many faces
+Each document in a company folder has a `file_id`. The editor uses it to open the file, and the agent uses it to read or edit that file. Two quotes can have the same name and different IDs. If you and a colleague each received a copy, agree on which one to keep working on.
 
-The first engineering decision you meet at the door: files have different natures. A text contract, a spreadsheet of segment analysis, a presentation, a PDF, an image, a visual diagram — each has its own renderer and its own operations. Instead of a zoo of special cases, there's a single handler registry: the `editor-config` endpoint accepts any `file_id` and answers which handler should open it — OnlyOffice for office formats and PDF, viz for diagrams, data_table for data tables, native viewers for media and text. The UI just calls `openFile` — the modal becomes whatever editor is needed.
+![An employee handbook, spreadsheet and presentation in one folder](documents-explorer.png "A folder can hold several file types. Each file has its own ID.")
 
-![The Documents explorer: workspace catalogs, files of different types — docx, xlsx, pptx — in one tree](documents-explorer.png "The Documents catalog: the handbook, segment analytics and a presentation sit side by side — all sharing one access mechanism")
+When you open a file, `editor-config` picks an editor. Office documents and PDFs open in ONLYOFFICE. Diagrams and data tables have their own handlers. The interface calls `openFile` and the service selects the handler.
 
-The same uniformity works for the agent: it doesn't have separate "word tools" and "excel tools" at the mechanics level — it has operations on documents, and the service hides the format differences.
+## Why an agent sometimes waits before editing
 
-## The agent edits while you're working in it
+Say you’ve just typed “March 19.” You can see it on screen. The copy on the server might still say “March 12.” While the editor is open, it holds recent changes in a shared session.
 
-The agent's document toolkit isn't limited to "read this file". It's about two dozen operations: open a document into execution state, search catalogs, read, replace text, append text, update spreadsheet cells, create, rename, move, manage access and public links.
+Before editing, the agent asks ONLYOFFICE to save the current state via `forcesave` and waits for those changes to reach the file. That accounts for the pause. The agent can then work on the version that includes your edits.
 
-Two names deserve a closer look. `documents_replace_text` supports `.docx`, `.xlsx`, `.txt`, `.csv` — text replacement happens inside binary office formats, not just plain text. `documents_update_cells` edits spreadsheet cells. This is no longer "summarize the document" — it's editing: the agent can change the price in a specific row of a commercial proposal.
+![An employee handbook open in ONLYOFFICE](documents-editor.png "The person typing sees the change immediately. The agent needs to wait for the save.")
 
-But the key engineering detail hides in one line of the tool's documentation: before mutating, the service synchronizes the open OnlyOffice editor through forcesave. Here's why. Collaborative editing in OnlyOffice keeps the live document state in the editor session; it's flushed to disk by callback — not instantly. If the agent overwrote the file "from outside" while a human is finishing a paragraph, someone's work would vanish. So before any mutation, the agent waits for the live state to flush into the file, and only then edits. The version conflict isn't resolved — it never happens.
+Now tell the agent exactly what to change. In a DOCX quote, it helps to give it the whole line.
 
-![A document open in the editor: the live OnlyOffice state — exactly what forcesave flushes to disk before the agent's edit](documents-editor.png "The employee handbook in the editor: while a human writes, the agent won't overwrite the file on top — synchronization comes first")
+> In the Delivery section, find “Local delivery — 500 ₽”. Change the fee on that line to 650 ₽. Leave everything else alone. If you find no matches or more than one, show me what you found without editing the file.
 
-The reverse direction works symmetrically: saving from the editor writes an event to the file journal and refreshes the index — the agent sees the human's fresh version, not the one from an hour ago.
+Check three things after the edit. Local delivery should cost 650 ₽, the fee in the other section should be unchanged and the delivery date should still read March 19.
 
-## The AI button inside the editor knows your document
+The agent uses `documents_replace_text` for exact matches in DOCX, XLSX, TXT and CSV. If your price list is a spreadsheet and you know the cell, the agent can use `documents_update_cells`. Before making a bulk change, ask it to list every match.
 
-The editor itself has built-in AI — but it's not a foreign stack and not "bring your own OpenAI key". The `aiSettings` point at the platform's own LLM endpoint, and authorization runs on the editor JWT with a `platformAi` claim carrying `company_id`, `user_id`, `namespace` and — crucially — `file_id`. The model answering in the document's side panel knows which file you're sitting in, in which workspace, with which rights. A public anonymous link gets no AI — access to the model is a company capability, not a property of the text.
+## Who changed the price, and when?
 
-This is a fundamentally different construction from an external AI plugin: the request doesn't leave for a third-party stack with someone else's keys, billing and limits are the shared platform ones, and document context passes honestly instead of through user copy-paste.
+`OfficeDocumentEvent` logs file creation, edits and saves. You can group those events by `file_id`. The service also keeps file revisions. `OfficeDocumentRevision.append` assigns the next revision number under a lock.
 
-## Document contents reach the agent through search
+If the price changed overnight, start with the save time. Find the adjacent versions and compare them. The log can help you trace the change to a user action or an agent run. An anonymous visitor following a link may have no named company account.
 
-Editing is half the story. The other half is reading. It's not enough for the agent to open a specific file by link: it needs to answer "what do our documents say about return conditions?" without knowing in advance which file contains the answer.
+## Who can open the quote?
 
-That's what the catalog flag `rag_index_enabled` is for. An enabled catalog gets a RAG namespace `office-catalog-{catalog_id}`, and files are indexed by their existing `file_id` — without copying bytes; the index references the same `FileRecord`. Office text isn't the only thing indexed: the category list includes PDF, presentations, images, audio, video, emails, ebooks — the ingestion pipeline extracts content from all of them.
+The document inherits permissions from its folder. Before giving someone access to the entire Contracts folder, check what else it contains. You may only need to [share a single document](/documentation/en/scenarios/office/share-catalog-and-document/).
 
-The key word is incremental. Hooks sit on upload, save, delete, move, copy, restore: save a document in the editor — the index refreshes; delete one — it disappears from search; move to another catalog — the index entry travels with the file. There's no nightly reindexing "on schedule" during which the agent answers from yesterday's versions.
+A public link at `/documents/p/{token}` can grant read access (`viewer`) or editing rights (`editor`). Anyone with an edit link can change the file without a company account. Revoke the link when the review is over.
 
-## A journal that shows every author
+The AI button in the editor uses the company account. The editor passes the company, user, workspace and file IDs in `platformAi`. Company settings determine model access and limits. An anonymous link alone doesn’t grant access to the model.
 
-Collaboration without accountability is chaos with good UX. So every file has an event journal, `OfficeDocumentEvent`: an append-only feed keyed by `file_id` recording actions — creation, edits, saves. Alongside it live revisions: `OfficeDocumentRevision.append` issues the next version number under a lock, the first being number one.
+## What if you forget the file name?
 
-The practical meaning is simple: when the morning version of the contract differs from the evening one, the question "who did this" has an answer — human or agent, which execution turn, at what time. An agent whose edits are invisible isn't a colleague — it's a poltergeist.
+A customer asks about returns. You remember a clause in one of the contracts. Open the relevant folder, [enable content search](/documentation/en/scenarios/office/catalog-rag-and-semantic-search/) and check which documents have finished processing.
 
-## Access and anonymous links
+A folder with `rag_index_enabled` has a search namespace called `office-catalog-{catalog_id}`. Its index points to the same `FileRecord` via `file_id`. Uploads, saves, moves and deletions trigger index updates. Search may still show the previous version while an update runs.
 
-Inside the company, access runs through OpenFGA, and a document inherits its catalog's permissions: grant a person or a group access to the "Contracts" catalog and the nested files come along — no per-file grants needed. The agent works inside the same permission perimeter: its tools are the same APIs, the same access checks, no "service" bypasses.
-
-Externally, a document is released through a public link of the form `/documents/p/{token}` with `viewer` or `editor` permission. An editor link is anonymous collaborative editing: an external lawyer edits the contract with no account in your company, and you see their edits in the same journal. The token can be rotated or revoked; it doesn't substitute session access.
-
-## Data tables — same SQL for human and agent
-
-A special case of a document is the DataTable: a SQLite file in S3 under a Redis mutation lock. Both the human in the UI and the agent in tools go through one whitelist: a single SELECT or DML against user tables, `ATTACH` and `PRAGMA` forbidden, column DDL only through the typed API. When the agent writes "update the status in row 42", it executes the same dialect the interface shows you — not a private SQL with extended rights.
+A scanned page without a text layer also needs optical character recognition. If search misses a return deadline, open the original page. A digit may have been misread or assigned to the next column of a table.
 
 ## Verify a quote from a folder over MCP
 
@@ -72,14 +66,12 @@ To check the wording of a contract, [connect your agent via MCP](/documentation/
 
 Ask for the return clause, file version and page. The agent can pass a reference to that same version to `documents_find` for verification. A search with no results while indexing is in progress leaves the question open.
 
-## The honest cost
+## When prices live in a data table
 
-Now for what this costs and where it breaks.
+A `DataTable` is a SQLite file in S3. Writes use a Redis lock. The interface and the agent’s tools share a list of permitted operations. A request can read data with `SELECT` or change rows in a user table. `ATTACH` and `PRAGMA` are unavailable. Column changes go through a separate API.
 
-Indexing quality is bounded by extraction quality. A scanned PDF without a text layer means OCR; a table with multi-level headers reads worse than flat text, and the agent answers exactly as well as the content could be extracted. Text replacement in docx works by string match: "change the wording in the second paragraph of section three" means first reading and understanding the structure, and only then a replace with an exact `find`.
+## Try it on a copy
 
-Forcesave before mutation costs time: the agent's edit waits for the editor flush, and on an actively edited file that's a noticeable pause. We consider that price fair — a pause beats a lost paragraph.
+Take a short quote with fictional details and [open it in the editor](/documentation/en/scenarios/office/edit-in-onlyoffice/). Change the date yourself and ask the agent to update one price. Close the file, reopen it and check both values.
 
-And finally: the journal with revisions grows without bound along with the file. On long-lived documents with active agents that's hundreds of events — storage is cheap, but the feed needs truncation when served, which is easy to forget.
-
-The next step is yours: open Documents in the demo, enable the RAG index on a catalog, and ask the agent about content that lives inside files. Then try to break it: open a document yourself and ask the agent to change text right under your cursor. What happened — and what did you expect? We're genuinely curious.
+You might finish changing one price while the agent is still reading the file. What if you need ten quotes ready by Monday? Make two identical sets of copies. Update one set yourself and ask the agent to update the other. Time each run until you’d be comfortable sending the quotes to customers. How much time went into checking and correcting the files? Look up the model charges before you decide how to handle the next batch.

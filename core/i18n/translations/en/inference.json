@@ -1,7 +1,7 @@
 {
     "models": {
         "title": "Local models",
-        "subtitle": "Manage search and speech models. Router opens access after verification.",
+        "subtitle": "Manage models for chat, search and speech. Router opens access after verification.",
         "kind": "Kind",
         "kind_embedding": "Embedding",
         "kind_rerank": "Rerank",
@@ -51,7 +51,16 @@
         "cancel": "Cancel replacement",
         "dismiss": "Dismiss",
         "threshold": "Speech threshold (0–1)",
-        "rate": "Sample rate (Hz)"
+        "rate": "Sample rate (Hz)",
+        "kind_chat": "Text generation",
+        "tokens": "Context / output tokens",
+        "fallback": "Final fallback for Auto",
+        "fallback_pending": "Auto fallback unavailable until verification succeeds",
+        "unassigned": "Not assigned as the Auto fallback",
+        "filename": "GGUF filename",
+        "size_bytes": "Size in bytes",
+        "gguf_hint": "Enter the full 40-character revision and the 64-character SHA-256 of the file.",
+        "engine_stopped": "The model process stopped. Retry to restart it."
     },
     "toast": {
         "model_created": "Model queued for download",

@@ -56,7 +56,7 @@ describe('Linnex Memory', function () {
             const connect = shadow(qs(root, 'networkle-memory-connect'));
             const snippet = () => shadow(qs(connect, 'networkle-memory-code'));
             expect(connect.querySelector('[data-protocol="test"]')).to.equal(null);
-            expect(qs(snippet(), 'code').textContent).to.match(/\/flows\/api\/v1\/mcp$/);
+            expect(qs(snippet(), 'code').textContent).to.equal(new URL('/mcp', location.origin).href);
             expect(qs(snippet(), '[data-copy]').textContent).to.include(locale === 'ru' ? 'адрес' : 'URL');
             const installers = [...connect.querySelectorAll<HTMLAnchorElement>('.editors a')];
             expect(installers.length).to.be.at.least(4);

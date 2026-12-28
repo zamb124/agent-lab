@@ -175,10 +175,10 @@ def _resolved_llm_configs(
 
 def _platform_default_pool_is_configured(settings: LlmDeployment) -> bool:
     free_pool_config = settings.llm.platform_free_pool
-    return free_pool_config.enabled and any(
+    return free_pool_config.enabled and (bool(free_pool_config.local_fallback) or any(
         provider_is_configured_for_free_pool(settings.llm, provider)
         for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
-    )
+    ))
 
 
 __all__ = [

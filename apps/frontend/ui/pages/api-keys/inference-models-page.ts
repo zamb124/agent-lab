@@ -20,7 +20,7 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/fields/platform-field.js';
 import { renderEmptyCollection } from '@platform/lib/components/platform-empty-state.js';
 
-const KIND_ENUM_VALUES = ['embedding', 'rerank', 'stt', 'tts', 'vad'];
+const KIND_ENUM_VALUES = ['embedding', 'rerank', 'stt', 'tts', 'vad', 'chat'];
 
 export class LinnexLocalModelsPage extends PlatformPage {
     static i18nNamespace = 'inference';
@@ -151,6 +151,9 @@ export class LinnexLocalModelsPage extends PlatformPage {
 
     declare private _adding: boolean;
     declare private _revision: string;
+    declare private _filename: string;
+    declare private _sha256: string;
+    declare private _bytes: number;
     declare private _editing: ResourceItem | null;
     declare private _voice: string;
     declare private _language: string;
@@ -161,6 +164,9 @@ export class LinnexLocalModelsPage extends PlatformPage {
         _threshold: { state: true },
         _rate: { state: true },
         _revision: { state: true },
+        _filename: { state: true },
+        _sha256: { state: true },
+        _bytes: { state: true },
         _editing: { state: true },
         _voice: { state: true },
         _language: { state: true },
@@ -173,6 +179,9 @@ export class LinnexLocalModelsPage extends PlatformPage {
     constructor() {
         super();
         this._adding = false;
+        this._filename = '';
+        this._sha256 = '';
+        this._bytes = 0;
         this._kind = 'embedding';
         this._editing = null;
         this._voice = 'serena';
@@ -229,6 +238,9 @@ export class LinnexLocalModelsPage extends PlatformPage {
         }
         this._kind = v;
         this._rate = v === 'tts' ? 24000 : 16000;
+        this._filename = '';
+        this._sha256 = '';
+        this._bytes = 0;
         this._revision = '';
         this._hfModelId = v === 'vad' ? 'snakers4/silero-vad' : '';
     }
@@ -252,6 +264,9 @@ export class LinnexLocalModelsPage extends PlatformPage {
         this._apiModelId = String(item?.api_model_id ?? '');
         this._hfModelId = String(item?.hf_model_id ?? '');
         this._revision = String(params?.revision ?? '');
+        this._filename = String(params?.filename ?? '');
+        this._sha256 = String(params?.sha256 ?? '');
+        this._bytes = Number(params?.size_bytes ?? 0);
         this._voice = String(params?.voice ?? 'serena');
         this._language = String(params?.synthesis_locale ?? 'ru');
         this._threshold = Number(params?.threshold ?? 0.5);
@@ -272,6 +287,18 @@ export class LinnexLocalModelsPage extends PlatformPage {
         }
     }
 
+    private get _validProfile() {
+        if (!this._hfModelId.trim() || !this._apiModelId.trim()) return false;
+        if (this._kind === 'vad') return this._threshold >= 0 && this._threshold <= 1;
+        if (this._kind !== 'chat') return true;
+        return /^[a-z0-9][a-z0-9._/-]{0,127}$/.test(this._apiModelId.trim())
+            && /^[\w-]+\/[\w][\w.-]+$/.test(this._hfModelId.trim())
+            && /^[a-f0-9]{40}$/.test(this._revision.trim())
+            && /^[a-f0-9]{64}$/.test(this._sha256.trim())
+            && /^[\w-][\w.-]*\.gguf$/.test(this._filename.trim())
+            && Number.isSafeInteger(this._bytes) && this._bytes > 0;
+    }
+
     private async _addModel() {
         const hfModelId = this._hfModelId.trim();
         const apiModelId = this._apiModelId.trim();
@@ -288,6 +315,7 @@ export class LinnexLocalModelsPage extends PlatformPage {
             ...(this._editing ? { expected_generation: this._editing.generation } : {}),
             params: {
                 ...(this._kind !== 'vad' ? { revision: this._revision.trim() || null } : {}),
+                ...(this._kind === 'chat' ? { filename: this._filename.trim(), sha256: this._sha256.trim(), size_bytes: this._bytes } : {}),
                 ...(this._kind === 'stt' ? { backend: this._backend } : {}),
                 ...(this._kind === 'vad' ? { threshold: this._threshold } : {}),
                 ...(['tts', 'vad'].includes(this._kind) ? { sample_rate: this._rate } : {}),
@@ -315,6 +343,7 @@ export class LinnexLocalModelsPage extends PlatformPage {
 
     private _placementError(code: unknown) {
         switch (code) {
+            case 'engine_stopped': return this.t('models.engine_stopped');
             case 'memory_exhausted': return this.t('models.memory_exhausted');
             case 'disk_exhausted': return this.t('models.disk_exhausted');
             case 'download_failed': return this.t('models.download_failed');
@@ -326,6 +355,7 @@ export class LinnexLocalModelsPage extends PlatformPage {
     private _renderModelCard(item: ResourceItem) {
         const id = String(item.model_id);
         const name = String(item.api_model_id);
+        const params = item.params as Record<string, unknown> | undefined;
         return html`
             <article class="model-card">
                 <div class="model-header">
@@ -351,6 +381,19 @@ export class LinnexLocalModelsPage extends PlatformPage {
                     <span class="meta-label">${this.t('models.route')}</span>
                     <p class="meta-value">${this.t(item.routable ? 'models.open' : 'models.closed')}</p>
                 </div>
+                ${item.kind === 'chat' ? html`
+                    <div class="meta-row">
+                        <span class="meta-label">GGUF</span>
+                        <p class="meta-value" title=${String(params?.sha256 ?? '')}>${params?.filename}</p>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label">${this.t('models.tokens')}</span>
+                        <p class="meta-value">${params?.context_length} / ${params?.max_tokens}</p>
+                    </div>
+                    <p class="meta-value">${this.t(item.local_fallback
+                        ? (item.routable ? 'models.fallback' : 'models.fallback_pending')
+                        : 'models.unassigned')}</p>
+                ` : nothing}
                 ${item.error
                     ? html`
                           <div class="meta-row">
@@ -466,7 +509,16 @@ export class LinnexLocalModelsPage extends PlatformPage {
                             .label=${this.t('models.revision')} .value=${this._revision}
                             @change=${(event: CustomEvent<{ value?: string }>) => { this._revision = event.detail.value ?? ''; }}
                         ></platform-field>`}
-                        <platform-button ?disabled=${!this._hfModelId.trim() || !this._apiModelId.trim() || (this._kind === 'vad' && !(this._threshold >= 0 && this._threshold <= 1))}
+                        ${this._kind === 'chat' ? html`
+                            <platform-field type="string" mode="edit" .label=${this.t('models.filename')} .value=${this._filename}
+                                @change=${(e: CustomEvent<{ value: string }>) => { this._filename = e.detail.value; }}></platform-field>
+                            <platform-field type="string" mode="edit" label="SHA-256" .value=${this._sha256}
+                                @change=${(e: CustomEvent<{ value: string }>) => { this._sha256 = e.detail.value.trim().toLowerCase(); }}></platform-field>
+                            <platform-field type="number" mode="edit" .label=${this.t('models.size_bytes')} .value=${this._bytes}
+                                @change=${(e: CustomEvent<{ value: number }>) => { this._bytes = Number(e.detail.value); }}></platform-field>
+                            <span class="meta-value">${this.t('models.gguf_hint')}</span>
+                        ` : nothing}
+                        <platform-button ?disabled=${!this._validProfile}
                             @click=${() => this._addModel()}>${this.t(this._editing ? 'models.publish' : 'models.add')}</platform-button>
                     </section>
                 ` : nothing}

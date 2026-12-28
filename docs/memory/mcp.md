@@ -11,6 +11,8 @@ description: "Как подключить Linnex Memory к внешнему ИИ
 {{MCP_ENDPOINT}}
 ```
 
+[![Безопасность Linnex MCP — A+ · 100/100](../assets/images/linnex-mcp-security.svg) Отчёт AgentBouncer · 28.12.2026](https://agentbouncer.io/ru/scan/linnex-io-mcp){ .docs-mcp-report }
+
 Банк выбирают при выдаче доступа. Если вы входите через поддомен компании, скопируйте её адрес в разделе [Свои агенты](/frontend/api/mcp-oauth/connections).
 
 [Все инструменты Linnex MCP и подключение к компании](../mcp.md)

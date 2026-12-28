@@ -8,7 +8,7 @@
 
 ## Step 1. Open the invite link
 
-The link opens an invite card: the company name, your role and who invited you. Not signed in yet? Pick a familiar service below and confirm — the page brings you back to the invite by itself.
+The invitation shows the company, your role and who invited you. If you need to sign in, choose your usual method from the options below the card. You will return to the invitation after signing in.
 
 ![Open the invite link](join-company--01-join-invite-preview.png)
 

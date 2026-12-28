@@ -12,6 +12,7 @@ from oxyde.exceptions import UniqueViolationError
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.config.models import (
+    InferenceChatModelEntry,
     InferenceSTTModelEntry,
     InferenceTextModelEntry,
     InferenceTTSModelEntry,
@@ -21,7 +22,7 @@ from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 from core.utils.time import utcnow
 
-InferenceModelKind = Literal["embedding", "rerank", "stt", "tts", "vad"]
+InferenceModelKind = Literal["embedding", "rerank", "stt", "tts", "vad", "chat"]
 InferenceModelStatus = Literal[
     "pending", "downloading", "warming", "ready", "failed", "deleting", "deleted"
 ]
@@ -32,6 +33,7 @@ INFERENCE_MODEL_KINDS: tuple[InferenceModelKind, ...] = (
     "stt",
     "tts",
     "vad",
+    "chat",
 )
 
 
@@ -40,6 +42,7 @@ InferenceCatalogEntry: TypeAlias = (
     | InferenceSTTModelEntry
     | InferenceTTSModelEntry
     | InferenceVADModelEntry
+    | InferenceChatModelEntry
 )
 
 _ENTRY_MODEL_BY_KIND: dict[InferenceModelKind, type[BaseModel]] = {
@@ -48,6 +51,7 @@ _ENTRY_MODEL_BY_KIND: dict[InferenceModelKind, type[BaseModel]] = {
     "stt": InferenceSTTModelEntry,
     "tts": InferenceTTSModelEntry,
     "vad": InferenceVADModelEntry,
+    "chat": InferenceChatModelEntry,
 }
 
 
@@ -75,13 +79,7 @@ def build_inference_entry(
             **(params or {}),
         }
     )
-    if not isinstance(
-        validated,
-        InferenceTextModelEntry
-        | InferenceSTTModelEntry
-        | InferenceTTSModelEntry
-        | InferenceVADModelEntry,
-    ):
+    if not isinstance(validated, InferenceCatalogEntry):
         raise TypeError(
             f"inference entry for kind={kind} produced {type(validated).__name__}"
         )
@@ -146,12 +144,14 @@ class InferenceModel(PlatformModel):
             _ = await cls.objects.filter(status="ready", generation__in=generations).update(ready_until=cls.deadline())
 
     @classmethod
-    async def fail_out_of_memory(cls, api_model_id: str, generation: str) -> bool:
+    async def fail_placement(
+        cls, api_model_id: str, generation: str, error: Literal["memory_exhausted", "engine_stopped"],
+    ) -> bool:
         """A delayed failure cannot revoke a replacement or resurrect a deleted model."""
         return await cls.objects.filter(
             api_model_id=api_model_id, generation=generation, status="ready",
         ).update(
-            status="failed", ready_until=None, error="memory_exhausted", updated_at=utcnow(),
+            status="failed", ready_until=None, error=error, updated_at=utcnow(),
             candidate_id=None, candidate_status="idle", candidate=None, candidate_error=None,
         ) == 1
 
@@ -405,6 +405,7 @@ class InferenceCatalogEntries(BaseModel):
     rerank: tuple[InferenceTextModelEntry, ...] = Field(default_factory=tuple)
     stt: tuple[InferenceSTTModelEntry, ...] = Field(default_factory=tuple)
     tts: tuple[InferenceTTSModelEntry, ...] = Field(default_factory=tuple)
+    chat: tuple[InferenceChatModelEntry, ...] = Field(default_factory=tuple)
     vad: tuple[InferenceVADModelEntry, ...] = Field(default_factory=tuple)
 
 
@@ -415,37 +416,4 @@ async def inference_catalog_entries() -> InferenceCatalogEntries:
     }
     for row in await InferenceModel.list_ready_by_created_at_asc():
         grouped[row.kind].append(row.to_entry())
-
-    def _pairs(kind: InferenceModelKind) -> tuple[InferenceTextModelEntry, ...]:
-        return tuple(
-            entry for entry in grouped[kind] if isinstance(entry, InferenceTextModelEntry)
-        )
-
-    def _stt() -> tuple[InferenceSTTModelEntry, ...]:
-        return tuple(
-            entry
-            for entry in grouped["stt"]
-            if isinstance(entry, InferenceSTTModelEntry)
-        )
-
-    def _tts() -> tuple[InferenceTTSModelEntry, ...]:
-        return tuple(
-            entry
-            for entry in grouped["tts"]
-            if isinstance(entry, InferenceTTSModelEntry)
-        )
-
-    def _vad() -> tuple[InferenceVADModelEntry, ...]:
-        return tuple(
-            entry
-            for entry in grouped["vad"]
-            if isinstance(entry, InferenceVADModelEntry)
-        )
-
-    return InferenceCatalogEntries(
-        embedding=_pairs("embedding"),
-        rerank=_pairs("rerank"),
-        stt=_stt(),
-        tts=_tts(),
-        vad=_vad(),
-    )
+    return InferenceCatalogEntries.model_validate(grouped)

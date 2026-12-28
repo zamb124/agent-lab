@@ -16,7 +16,6 @@ from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
-    PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     PROVIDER_INFERENCE,
     AICapability,
     platform_provider_specs_for_capability,
@@ -216,14 +215,8 @@ class LLMModelsService:
             if registry.has(provider) and registry.get(provider).is_configured()
         ]
         providers: list[str] = []
-        if (
-            settings.llm.platform_free_pool.enabled
-            and any(
-                provider in configured_providers
-                and provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS
-                for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
-            )
-        ):
+        pool = settings.llm.platform_free_pool
+        if pool.enabled and (pool.local_fallback or set(configured_providers).intersection(PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER)):
             providers.append(LINNEX_LLM_PROVIDER)
         providers.extend(configured_providers)
         if registry.has(PROVIDER_INFERENCE) and registry.get(PROVIDER_INFERENCE).is_configured():
@@ -243,7 +236,8 @@ class LLMModelsService:
         for spec in platform_provider_specs_for_capability(capability):
             provider = spec.provider
             if provider == LINNEX_LLM_PROVIDER:
-                if settings.llm.platform_free_pool.enabled and configured_free_candidates:
+                pool = settings.llm.platform_free_pool
+                if pool.enabled and (configured_free_candidates or pool.local_fallback and capability != AICapability.LLM_VISION):
                     providers.append(provider)
                 continue
             if registry.has(provider) and registry.get(provider).is_configured():

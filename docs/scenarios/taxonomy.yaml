@@ -39,24 +39,49 @@ learning_paths:
   - id: flows
     label_ru: Первый ИИ-агент
     label_en: Your first AI agent
-    intro_ru: Соберите агента из шаблона и проверьте его ответы в чате перед публикацией.
-    intro_en: Build an agent from a template and test it in chat before publishing.
+    intro_ru: 'Создайте отдельного агента для пробы. В инструкции напишите «Доставляем со вторника по субботу». Спросите в чате «А в воскресенье привезёте?». Добавьте воскресенье, опубликуйте правку и задайте тот же вопрос в новом чате. Проверьте, изменился ли ответ. Кнопка «Опубликовать» меняет рабочую версию агента, поэтому пока оставьте ссылку на чат у себя.'
+    intro_en: 'Create a separate agent for this test. Tell it “We deliver Tuesday to Saturday.” Ask “Can you deliver on Sunday?” Add Sunday, publish the change and ask again in a new chat. Check whether the answer changes. Publishing updates the live version of this agent, so keep the chat link to yourself until you finish testing.'
     steps:
-      - label_ru: Создание первого агента
-        label_en: Create your first agent
+      - label_ru: Создать агента из шаблона
+        label_en: Create an agent from a template
         href: scenarios/flows/create-first-agent/
-      - label_ru: Студия и схема редактора
-        label_en: Studio and canvas editor modes
+      - label_ru: Найти настройки агента в редакторе
+        label_en: Find the agent settings in the editor
         href: scenarios/flows/agent-focus-vs-canvas/
-      - label_ru: Настройка ответов агента
-        label_en: Shape agent answers
+      - label_ru: Написать инструкцию и выбрать модель
+        label_en: Write instructions and choose a model
         href: scenarios/flows/configure-agent-answers/
-      - label_ru: Тест агента в чате
-        label_en: Test the agent in chat
+      - label_ru: Задать вопрос и повторить его в новом чате
+        label_en: Ask a question and try it again in a new chat
         href: scenarios/flows/test-agent-in-chat/
-      - label_ru: Публикация и управление
-        label_en: Publish and operate
+      - label_ru: Проверить опубликованную версию и найти диалоги
+        label_en: Check the published version and find past chats
         href: scenarios/flows/publish-and-operate/
+
+  - id: shop-orders
+    label_ru: Первый заказ по ссылке
+    label_en: Your first order through a storefront link
+    intro_ru: 'Начните с одного товара, например латте. Укажите цену напитка и доплату за овсяное молоко. Откройте витрину с телефона и оформите пробный заказ. Затем найдите его на доске магазина. Проверьте, видит ли бариста выбор молока и совпадает ли сумма с той, что была в корзине.'
+    intro_en: 'Start with one item, such as a latte. Set the price and the extra charge for oat milk. Open the storefront on your phone and place a test order. Find it on the shop’s order board. Can the barista see the milk choice? Does the total match the cart?'
+    steps:
+      - label_ru: Создать магазин и открыть витрину
+        label_en: Create a shop and open the storefront
+        href: scenarios/shop/shop-first-store/
+      - label_ru: Добавить товар, размеры и цену добавок
+        label_en: Add an item, sizes and prices for extras
+        href: scenarios/shop/menu-items-and-modifiers/
+      - label_ru: Опубликовать витрину и проверить ссылку
+        label_en: Publish the storefront and check the link
+        href: scenarios/shop/publish-storefront/
+      - label_ru: Оформить заказ с телефона
+        label_en: Place an order on your phone
+        href: scenarios/shop/storefront-checkout/
+      - label_ru: Найти заказ на доске и принять его в работу
+        label_en: Find and accept the order on the board
+        href: scenarios/shop/incoming-orders-board/
+      - label_ru: Отметить готовность и выдачу заказа
+        label_en: Mark the order as ready and then collected
+        href: scenarios/shop/order-status-flow/
 
   - id: sync-team
     label_ru: Общение в Sync
@@ -121,8 +146,8 @@ learning_paths:
   - id: worktracker-operators
     label_ru: Передача диалога оператору
     label_en: Hand off a conversation
-    intro_ru: Настройте очередь и проследите путь обращения от агента до ответа человека.
-    intro_en: Set up a queue and follow a conversation from agent to operator.
+    intro_ru: 'Покупатель просит изменить адрес, а курьер уже выехал. Инструкции для агента достаточно, чтобы объяснить правило. Чтобы флорист получил сообщение и смог ответить, настройте очередь и передачу чата. Проверьте, что сотрудник видит переписку, а покупатель получает его ответ.'
+    intro_en: 'A customer wants to change the address after the courier has left. The agent can explain the policy from its instructions. For the florist to receive and answer the request, set up a queue and a handoff. Check that the florist can see the conversation and the customer receives the reply.'
     steps:
       - label_ru: Настройка очереди операторов
         label_en: Set up an operator queue
@@ -136,11 +161,11 @@ learning_paths:
       - label_ru: Входящие и ответ клиенту
         label_en: Operator inbox and customer reply
         href: scenarios/worktracker/operator-inbox-single-reply/
-      - label_ru: Перехват диалога оператором
-        label_en: Operator dialog takeover
+      - label_ru: Продолжить разговор и вернуть чат агенту
+        label_en: Join a conversation and hand it back to the agent
         href: scenarios/worktracker/operator-takeover-dialog/
-      - label_ru: Встроенный чат в задаче HITL
-        label_en: Embedded chat in an HITL task
+      - label_ru: Ответить покупателю прямо из задачи
+        label_en: Reply to the customer from the task
         href: scenarios/worktracker/hitl-embedded-operator-chat/
       - label_ru: Один ответ оператора и завершение
         label_en: Single operator reply and complete

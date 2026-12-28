@@ -11,6 +11,8 @@ To recall a decision from an earlier chat, connect your agent to Linnex using St
 {{MCP_ENDPOINT}}
 ```
 
+[![Linnex MCP security — A+ · 100/100](../assets/images/linnex-mcp-security.svg) AgentBouncer report · Dec 28, 2026](https://agentbouncer.io/en/scan/linnex-io-mcp){ .docs-mcp-report }
+
 Choose the bank when you grant access. If you sign in on a company subdomain, copy the company address from [Your agents](/frontend/api/mcp-oauth/connections).
 
 [All Linnex MCP tools and per-company setup](../mcp.md)

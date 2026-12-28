@@ -3480,49 +3480,55 @@ class EntityService:
             e.model_copy(update={"draft_entity_id": str(uuid.uuid4())}) for e in state.entities
         ]
 
-    def _draft_entity_key_to_id_index(
-        self,
-        note: AIExtractedEntity | None,
-        entities: list[AIExtractedEntity],
+    def _relationship_keys(self, entity: NetworkleEntity | AIExtractedEntity) -> set[tuple[str, str]]:
+        name = self._normalize_name_for_relationship_key(entity.name)
+        return {
+            (kind.strip().lower(), name)
+            for kind in (entity.entity_type, entity.entity_subtype) if kind and kind.strip()
+        }
+
+    def _unique_extracted_entities(
+        self, entities: list[AIExtractedEntity], known: dict[tuple[str, str], str],
+    ) -> list[AIExtractedEntity]:
+        """Resolve exact repetitions before the optional cross-note similarity check."""
+        unique: dict[tuple[str, str], AIExtractedEntity] = {}
+        for entity in entities:
+            key = entity.entity_type.strip().lower(), self._normalize_name_for_relationship_key(entity.name)
+            if key in known:
+                continue
+            previous = unique.get(key)
+            if previous is None:
+                unique[key] = entity
+            elif entity.attributes:
+                previous.attributes = {**entity.attributes, **(previous.attributes or {})}
+        return list(unique.values())
+
+    def _relationship_index(
+        self, rows: list[NetworkleEntity] | list[AIExtractedEntity],
     ) -> dict[tuple[str, str], str]:
-        buckets: dict[tuple[str, str], list[str]] = {}
-
-        def put_row(entity: AIExtractedEntity) -> None:
-            did = entity.draft_entity_id
-            if not did:
-                raise ValueError("Internal error: draft entity has no draft_entity_id")
-            norm_name = self._normalize_name_for_relationship_key(entity.name)
-            type_lower = entity.entity_type.lower().strip()
-            keys: list[tuple[str, str]] = [(type_lower, norm_name)]
-            sub = entity.entity_subtype
-            if isinstance(sub, str) and sub.strip():
-                sub_lower = sub.lower().strip()
-                if sub_lower != type_lower:
-                    keys.append((sub_lower, norm_name))
-            for key in keys:
-                buckets.setdefault(key, []).append(did)
-
-        if note is not None:
-            put_row(note)
-        for ent in entities:
-            put_row(ent)
-
-        out: dict[tuple[str, str], str] = {}
-        for key, ids in buckets.items():
-            if len(ids) > 1:
-                logger.warning(
-                    "networkle.analyze.duplicate_draft_key",
-                    key=key,
-                    draft_entity_ids=ids,
-                )
-            out[key] = ids[0]
-        return out
+        buckets: dict[tuple[str, str], set[str]] = {}
+        for row in rows:
+            identifier = row.entity_id if isinstance(row, NetworkleEntity) else row.draft_entity_id
+            if not identifier:
+                raise ValueError("Missing relationship endpoint id")
+            for key in self._relationship_keys(row):
+                buckets.setdefault(key, set()).add(identifier)
+        # A name alone cannot identify one of several different contacts.
+        return {key: next(iter(ids)) for key, ids in buckets.items() if len(ids) == 1}
 
     def _build_relationship_drafts_from_extracted(
         self,
         state: _AnalyzePipelineState,
-    ) -> list[AIAnalysisRelationshipDraft]:
-        key_index = self._draft_entity_key_to_id_index(state.note, state.entities)
+        known: dict[tuple[str, str], str],
+    ) -> tuple[list[AIAnalysisRelationshipDraft], dict[str, str]]:
+        drafts = [*state.entities]
+        if state.note is not None:
+            drafts.append(state.note)
+        key_index = self._relationship_index(drafts)
+        draft_by_id: dict[str, str] = {}
+        for key, entity_id in known.items():
+            if key not in key_index:
+                key_index[key] = draft_by_id.setdefault(entity_id, str(uuid.uuid4()))
         out: list[AIAnalysisRelationshipDraft] = []
         for ext in state.relationships_extracted:
             st = ext.source_type.strip()
@@ -3548,7 +3554,7 @@ class EntityService:
                     attributes=ext.attributes,
                 )
             )
-        return out
+        return out, {draft: entity for entity, draft in draft_by_id.items()}
 
     async def _persist_analysis_draft_to_note(
         self,
@@ -4603,7 +4609,7 @@ class EntityService:
         )
         ctx = get_context()
         known_entities: list[JsonObject] = []
-        _known_entity_rows: list[NetworkleEntity] = []
+        known_entity_rows: list[NetworkleEntity] = []
         if ctx and ctx.user:
             company_id = self._get_company_id()
             member_entity_id = await self._user_person_service.get_or_create_person_entity_id(
@@ -4622,7 +4628,7 @@ class EntityService:
                         ),
                     }
                 )
-                _known_entity_rows.append(member_entity)
+                known_entity_rows.append(member_entity)
 
             company_entities = await NetworkleEntity.list_by_entity_type_and_attribute(
                 entity_type=COMPANY_ENTITY_TYPE,
@@ -4640,7 +4646,7 @@ class EntityService:
                         "description": self._effective_description_for_analyze_inject(ce),
                     }
                 )
-                _known_entity_rows.append(ce)
+                known_entity_rows.append(ce)
 
         resolved_for_note: list[str] = []
         if note_id:
@@ -4659,7 +4665,7 @@ class EntityService:
                         "description": self._effective_description_for_analyze_inject(row),
                     }
                 )
-                _known_entity_rows.append(row)
+                known_entity_rows.append(row)
 
         # Консолидация памяти агента: в банке памяти инжектируем существующие наблюдения
         # и факты как known_entities — extraction строит supports/supersedes к ним
@@ -4691,7 +4697,7 @@ class EntityService:
                         "description": self._effective_description_for_analyze_inject(memory_row),
                     }
                 )
-                _known_entity_rows.append(memory_row)
+                known_entity_rows.append(memory_row)
 
         prefix_parts: list[str] = []
         anchor_types = [et for et in entity_types if et.is_context_anchor]
@@ -4732,15 +4738,16 @@ class EntityService:
 
         if progress_cb:
             await progress_cb("processing_results", 70, "Обработка результатов")
-        mentioned_only = (
-            list(request.mentioned_entity_ids) if request.mentioned_entity_ids else None
-        )
-
-        await self._inject_mentioned_entities_into_analyze_state(
-            state,
-            mentioned_only,
-            namespace,
-        )
+        # Resolve explicit mentions locally, without sending additional records to the model.
+        for mid in dict.fromkeys(request.mentioned_entity_ids or []):
+            row = await NetworkleEntity.get(mid)
+            if not row:
+                raise ValueError(f"Mentioned entity not found: {mid}")
+            if row.company_id != self._get_company_id():
+                raise ValueError(f"Mentioned entity {mid} belongs to another company")
+            if row.namespace != namespace:
+                raise ValueError(f"Mentioned entity {mid} in namespace {row.namespace!r}, expected {namespace!r}")
+            known_entity_rows.append(row)
 
         # LLM-output — untrusted: строки типов, которых нет в каталоге namespace,
         # неприменимы по построению (промпт их не объявляет). Отбраковываем их
@@ -4764,6 +4771,9 @@ class EntityService:
                 namespace=namespace,
             )
 
+        known_index = self._relationship_index(known_entity_rows)
+        # Known endpoints must not turn into proposed inserts even when fuzzy dedup is disabled.
+        state.entities = self._unique_extracted_entities(state.entities, known_index)
         if check_duplicates and state.entities:
             if progress_cb:
                 await progress_cb("deduplicating", 76, "Проверка дубликатов")
@@ -4787,34 +4797,10 @@ class EntityService:
                         entity.dedup_existing_id = result.existing_entity_id
                         entity.dedup_existing_name = result.existing_entity_name
 
-        injected_known: list[AIExtractedEntity] = []
-        if _known_entity_rows:
-            injected_known = self._inject_known_entities_into_analyze_state(
-                state, _known_entity_rows
-            )
-
-        # Сохраняем dedup_existing_id до model_copy в _assign_draft_ids_to_note_and_entities
-        injected_known_existing_ids: set[str] = {
-            e.dedup_existing_id for e in injected_known if e.dedup_existing_id
-        }
-
         if progress_cb:
             await progress_cb("building_draft", 83, "Формирование черновика")
         self._assign_draft_ids_to_note_and_entities(state)
-        draft_relationships = self._build_relationship_drafts_from_extracted(state)
-
-        # Собираем маппинг draft_entity_id → real entity_id для known entities
-        # и удаляем их из state.entities — они не должны отображаться в UI анализа.
-        # Фильтруем по dedup_existing_id, а не по id() — _assign_draft_ids создаёт
-        # новые объекты через model_copy, поэтому id() сравнение не работает.
-        known_entity_id_map: dict[str, str] = {}
-        if injected_known_existing_ids:
-            for e in state.entities:
-                if e.dedup_existing_id in injected_known_existing_ids and e.draft_entity_id:
-                    known_entity_id_map[e.draft_entity_id] = e.dedup_existing_id
-            state.entities = [
-                e for e in state.entities if e.dedup_existing_id not in injected_known_existing_ids
-            ]
+        draft_relationships, known_entity_id_map = self._build_relationship_drafts_from_extracted(state, known_index)
 
         ai_result = AIAnalyzeResponse(
             note=state.note,
@@ -5001,115 +4987,6 @@ class EntityService:
             )
         except LLMContextBudgetError as exc:
             raise ValueError(_ANALYZE_BUDGET_USER_MESSAGE) from exc
-
-    async def _inject_mentioned_entities_into_analyze_state(
-        self,
-        state: _AnalyzePipelineState,
-        mentioned_entity_ids: list[str] | None,
-        namespace: str,
-    ) -> None:
-        """
-        Связи в ответе LLM ссылаются на (type, name) строк черновика.
-        Упомянутые через @ сущности из БД подмешиваются как строки, чтобы резолв концов связи не падал.
-        """
-        if not mentioned_entity_ids:
-            return
-        company_id = self._get_company_id()
-
-        def row_key(entity: AIExtractedEntity) -> tuple[str, str]:
-            return (
-                entity.entity_type.lower().strip(),
-                self._normalize_name_for_relationship_key(entity.name),
-            )
-
-        occupied: set[tuple[str, str]] = set()
-        if state.note is not None:
-            occupied.add(row_key(state.note))
-        for ent in state.entities:
-            occupied.add(row_key(ent))
-
-        for mid in mentioned_entity_ids:
-            row = await NetworkleEntity.get(mid)
-            if not row:
-                raise ValueError(f"Mentioned entity not found: {mid}")
-            if row.company_id != company_id:
-                raise ValueError(f"Mentioned entity {mid} belongs to another company")
-            if row.namespace != namespace:
-                raise ValueError(
-                    f"Mentioned entity {mid} in namespace {row.namespace!r}, "
-                    + f"expected {namespace!r}"
-                )
-            k = (
-                row.entity_type.lower().strip(),
-                self._normalize_name_for_relationship_key(row.name),
-            )
-            if k in occupied:
-                continue
-            occupied.add(k)
-            desc = self._effective_description_for_analyze_inject(row)
-            payload: JsonObject = {
-                "entity_type": row.entity_type,
-                "name": row.name,
-                "description": desc,
-                "attributes": dict(row.attributes or {}),
-                "entity_subtype": row.entity_subtype,
-            }
-            state.entities.append(
-                AIExtractedEntity.model_validate(self._normalize_entity_payload(payload))
-            )
-
-    def _inject_known_entities_into_analyze_state(
-        self,
-        state: _AnalyzePipelineState,
-        entity_rows: list[NetworkleEntity],
-    ) -> list[AIExtractedEntity]:
-        """
-        Добавляет known entities (member, company) в state.entities как синтетические
-        черновые записи с dedup_action="merge". Это позволяет резолверу связей
-        _build_relationship_drafts_from_extracted найти их в key_index и не дропать
-        AI-созданные связи к автору/компании. Вызывается после dedup, до assign_draft_ids.
-
-        Возвращает список добавленных синтетических записей — caller должен удалить их
-        из state.entities после резолва связей, чтобы они не попали в черновик и UI.
-        """
-        occupied: set[tuple[str, str]] = set()
-        if state.note is not None:
-            occupied.add(
-                (
-                    state.note.entity_type.lower().strip(),
-                    self._normalize_name_for_relationship_key(state.note.name),
-                )
-            )
-        for ent in state.entities:
-            occupied.add(
-                (
-                    ent.entity_type.lower().strip(),
-                    self._normalize_name_for_relationship_key(ent.name),
-                )
-            )
-
-        injected: list[AIExtractedEntity] = []
-        for row in entity_rows:
-            k = (
-                row.entity_type.lower().strip(),
-                self._normalize_name_for_relationship_key(row.name),
-            )
-            if k in occupied:
-                continue
-            occupied.add(k)
-            payload: JsonObject = {
-                "entity_type": row.entity_type,
-                "name": row.name,
-                "description": self._effective_description_for_analyze_inject(row),
-                "attributes": dict(row.attributes or {}),
-                "entity_subtype": row.entity_subtype,
-            }
-            synthetic = AIExtractedEntity.model_validate(self._normalize_entity_payload(payload))
-            synthetic.dedup_action = "merge"
-            synthetic.dedup_existing_id = row.entity_id
-            state.entities.append(synthetic)
-            injected.append(synthetic)
-        return injected
 
     async def _call_ai_agent(
         self,

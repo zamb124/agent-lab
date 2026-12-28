@@ -9,10 +9,17 @@ from time import monotonic_ns
 from typing import Literal
 
 from core.ai.company_settings.schema import CompanyAIProviders
-from core.ai.free_pool import PlatformFreeModelsCache, eligible_for_free_pool
+from core.ai.free_pool import (
+    LOCAL_CHAT_ENDPOINT,
+    LocalChat,
+    PlatformFreeModelsCache,
+    eligible_for_free_pool,
+    local_chat,
+)
+from core.ai.inference_contracts import Intent, Permit
 from core.ai.models import AIModelRecord
 from core.ai.models.model_record import CatalogEntry
-from core.ai.providers import ROUTER_CATALOG_METHODS, provider_display_name
+from core.ai.providers import PROVIDER_INFERENCE, ROUTER_CATALOG_METHODS, provider_display_name
 from core.ai.router_control import (
     RouterCall,
     RouterControl,
@@ -44,6 +51,7 @@ from core.billing.router import (
     RouterModelSelection,
     RouterProjectBudget,
 )
+from core.capabilities.tokens import execution_token_exp, issue_execution_token
 from core.config import LLMConfig, ProxyConfig
 from core.config.llm_openai_compat import (
     provider_smoke_model,
@@ -436,7 +444,7 @@ class RouterApplicationAccess:
 
     async def _flow_target(
         self, claims: FlowClaims | ProxyClaims, call: RouterCall, proxy: ProxyConfig,
-    ) -> RouterTarget:
+    ) -> RouterTarget | LocalChat:
         if (call.endpoint != claims.route.method or call.stream != (call.endpoint == "chat/completions")
                 or call.model != claims.route.model
                 or call.idempotency_digest is not None or not claims.user_id):
@@ -475,6 +483,18 @@ class RouterApplicationAccess:
             if len(matched) != 1:
                 raise RouterAccessDenied
             return matched[0]
+        if claims.route.provider == PROVIDER_INFERENCE:
+            # The deployment grants a single local resource to authenticated platform turns.
+            # No external provider, API key, caller-supplied URL or probe may use this grant.
+            if (not self.deployment.inference_project or call.chain or call.endpoint != "chat/completions"
+                    or claims.route.endpoint_digest != endpoint_digest(LOCAL_CHAT_ENDPOINT)
+                    or isinstance(claims, ProxyClaims) and claims.scope.kind == "provider_probe"):
+                raise RouterAccessDenied
+            chat = await local_chat(self.llm.platform_free_pool)
+            if (chat is None or chat.entry.api_model_id != call.model or chat.connection != claims.route.connection
+                    or (call.max_tokens is not None and not 0 < call.max_tokens <= chat.entry.max_tokens)):
+                raise RouterAccessDenied
+            return chat
         pool = self.deployment.free_pool(*owner)
         if pool is None or self.free_models is None:
             raise RouterAccessDenied
@@ -495,6 +515,65 @@ class RouterApplicationAccess:
             egress=pool.egress, revision="platform_free",
         )
 
+    @staticmethod
+    def _check_members(company: Company, user: str, executor: str) -> None:
+        if any(uid != company.owner_user_id and not company.members.get(uid) for uid in {user, executor}):
+            raise RouterAccessDenied
+
+    @staticmethod
+    def _bind_turn(
+        call: RouterCall, binding: RouterBinding, flow: FlowClaims | ProxyClaims | None, selection_digest: str | None = None,
+    ) -> RouterAdmission:
+        admission = call.bind(binding, selection_digest=selection_digest)
+        if flow is not None and flow.route.attempt:
+            prior = admission.model_copy(update={"idempotency_digest": turn_idempotency(flow, flow.route.attempt - 1)})
+            admission.previous_scope = prior.scope_digest()
+        return admission
+
+    async def _admit_chat(
+        self, flow: FlowClaims | ProxyClaims, call: RouterCall, chat: LocalChat, timing: AdmissionTiming,
+    ) -> tuple[RouterOperation, JsonObject]:
+        user, digest = flow.user_id, call.inference_digest
+        scope = flow.scope if isinstance(flow, ProxyClaims) else flow.flow_id
+        pool = self.deployment.free_pool(flow.company_id, flow.executor, scope)
+        # Rejections and retries are scoped to a project, even across providers.
+        project = pool.project_id if pool else self.deployment.inference_project
+        cache = self.free_models
+        if not user or not project or not digest or cache is None:
+            raise RouterAccessDenied
+        binding = RouterBinding(
+            company_id=flow.company_id, user_id=user, principal_id=flow.principal, project_id=project,
+            connection_revision=chat.connection, cost_origin="platform", free_provider=PROVIDER_INFERENCE,
+        )
+
+        def authorize(company: Company) -> tuple[RouterAdmission, None]:
+            if company.status != "active":
+                raise RouterAccessDenied
+            self._check_members(company, user, flow.executor)
+            return self._bind_turn(call, binding, flow), None
+
+        async def before_commit(operation: RouterOperation, _: None) -> None:
+            await cache.reserve_quota(self.llm, PROVIDER_INFERENCE, flow.company_id, project, operation.operation_id)
+
+        timing.begin("reserve")
+        operation, _ = await self.control.admit(
+            flow.company_id, self.control.egress.inference_path(), authorize, before_commit=before_commit,
+        )
+        expires = execution_token_exp(15)
+        intent = Intent(
+            exp=expires, audience="router.inference", attempt=call.operation_id.hex, company=flow.company_id,
+            principal=user, method="chat/completions", model=call.model, digest=digest, purpose="execute",
+        )
+        permit = Permit(
+            exp=expires, audience="inference.execute", intent=intent, generation=chat.generation,
+            revision=chat.entry.revision,
+        )
+        timing.begin(None)
+        return operation, {
+            "operation_id": operation.operation_id, "reservation_id": operation.reservation_id,
+            "permit": issue_execution_token(permit),
+        }
+
     async def admit(
         self, token: str, call: RouterCall, timing: AdmissionTiming, *, reconnect: bool = False,
     ) -> tuple[RouterOperation, JsonObject]:
@@ -510,7 +589,13 @@ class RouterApplicationAccess:
             timing.begin("roles")
             routing = await network_policy(self.control.egress.policy, flow.company_id)
             proxy = self.proxy.model_copy(update={"router": routing})
-            planned = await self._flow_target(flow, call, proxy)
+            target = await self._flow_target(flow, call, proxy)
+            call = call.model_copy(update={"idempotency_digest": turn_idempotency(flow, flow.route.attempt)})
+            if isinstance(target, LocalChat):
+                if reconnect:
+                    raise RouterAccessDenied
+                return await self._admit_chat(flow, call, target, timing)
+            planned = target
             targets = [planned]
             if call.chain or flow.route.endpoint_digest != endpoint_digest(planned.endpoint):
                 raise RouterAccessDenied
@@ -518,7 +603,6 @@ class RouterApplicationAccess:
             if not flow.user_id:
                 raise RouterAccessDenied
             user_id = flow.user_id
-            call = call.model_copy(update={"idempotency_digest": turn_idempotency(flow, flow.route.attempt)})
         else:
             principal, initial = await self._authenticate(token, timing)
             if not call.permitted_by(initial):
@@ -617,9 +701,7 @@ class RouterApplicationAccess:
                 raise RouterAccessDenied
             selection_digest = None
             if flow is not None:
-                if any(uid != company.owner_user_id and not company.members.get(uid)
-                       for uid in {user_id, flow.executor}):
-                    raise RouterAccessDenied
+                self._check_members(company, user_id, flow.executor)
                 providers = (CompanyAIProviders.from_metadata(company.metadata)
                              if planned.cost_origin == "company" else CompanyAIProviders())
                 selected = resolve_connection(
@@ -661,11 +743,7 @@ class RouterApplicationAccess:
                 daily_limit_rub=policy.daily_limit_rub if policy else None,
             )
             timing.begin("reserve")
-            admission = call.bind(binding, selection_digest=selection_digest)
-            if flow is not None and flow.route.attempt:
-                prior = admission.model_copy(update={"idempotency_digest": turn_idempotency(flow, flow.route.attempt - 1)})
-                admission.previous_scope = prior.scope_digest()
-            return admission, connection
+            return self._bind_turn(call, binding, flow, selection_digest), connection
 
         async def before_commit(operation: RouterOperation, connection: RouterConnection) -> None:
             current_policy = await network_policy(self.control.egress.policy, planned.company_id)

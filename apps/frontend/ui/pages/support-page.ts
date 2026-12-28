@@ -196,6 +196,12 @@ export class SupportPage extends PlatformPage {
                     </div>
 
                     <footer class="marketing-content-aside">
+                        <a class="marketing-content-aside-link" href=${resolveDocumentationHref('/documentation/scenarios/flows/create-first-agent/', { locale: this._localeSel.value })}>
+                            ${this.t('support_page.first_agent')}
+                        </a>
+                        <a class="marketing-content-aside-link" href=${this._localeSel.value === 'en' ? '/en/#costs' : '/#costs'}>
+                            ${this.t('support_page.costs')}
+                        </a>
                         <a class="marketing-content-aside-link" href=${resolveDocumentationHref('/documentation/', { locale: this._localeSel.value })}>
                             <platform-icon name="book-open" size="16"></platform-icon>
                             <span>${this.t('support_page.doc_link')}</span>

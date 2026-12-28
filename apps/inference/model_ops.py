@@ -9,6 +9,7 @@ import httpx2
 
 from apps.inference.artifacts import SnapshotSpaceError, install_snapshot, release_snapshots
 from apps.inference.catalog import sync_seed_entries
+from apps.inference.chat import LocalChatEngine
 from apps.inference.inference_http_schemas import VADSegmentsResponseBody
 from apps.inference.runtime import Runtime
 from apps.inference.worker_registry import resolved_enabled_workers
@@ -36,6 +37,18 @@ async def _warm(row: InferenceModel) -> None:
     payload: JsonObject = {"model": row.api_model_id}
     audio = None
     match row.kind:
+        case "chat":
+            payload.update(
+                messages=[{"role": "user", "content": "Return status ready."}],
+                max_tokens=32, temperature=0, stream=False,
+                response_format={"type": "json_schema", "json_schema": {
+                    "name": "readiness", "strict": True,
+                    "schema": {
+                        "type": "object", "properties": {"status": {"type": "string", "enum": ["ready"]}},
+                        "required": ["status"], "additionalProperties": False,
+                    },
+                }},
+            )
         case "embedding":
             payload["input"] = "warmup"
         case "rerank":
@@ -61,7 +74,15 @@ def _check_probe(row: InferenceModel, response: httpx2.Response) -> None:
             if not wav.getnframes() or not wav.readframes(1):
                 raise ValueError("Missing speech")
         return
-    if row.kind == "embedding":
+    if row.kind == "chat":
+        choices = parse_json_object(content).get("choices")
+        if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+            raise ValueError("Expected one completion")
+        message = choices[0].get("message")
+        if (choices[0].get("finish_reason") != "stop" or not isinstance(message, dict)
+                or not isinstance(text := message.get("content"), str) or parse_json_object(text) != {"status": "ready"}):
+            raise ValueError("Invalid structured completion")
+    elif row.kind == "embedding":
         result = OpenAIEmbeddingsResponseBody.model_validate_json(content)
         vector, = result.local_vectors(row.api_model_id, 1)
         dimension = row.params.get("dimension")
@@ -171,7 +192,7 @@ async def _delete(runtime: Runtime, row: InferenceModel) -> None:
 
 async def report_memory_failures(runtime: Runtime) -> None:
     for binding in runtime.memory_failures.copy():
-        if await InferenceModel.fail_out_of_memory(*binding):
+        if await InferenceModel.fail_placement(*binding, "memory_exhausted"):
             logger.warning("inference.memory.exhausted", model=binding[0], generation=binding[1])
         del runtime.memory_failures[binding]
 
@@ -198,7 +219,20 @@ async def renew_ready(runtime: Runtime) -> None:
     while True:
         await asyncio.sleep(10)
         try:
-            await InferenceModel.renew([generation for _, generation in runtime.profiles.copy()])
+            ready: list[str] = []
+            stopped: list[tuple[str, str]] = []
+            for binding, key in runtime.profiles.copy().items():
+                resident = runtime.residents.get(key)
+                if resident is None:
+                    continue
+                if isinstance(resident.engine, LocalChatEngine) and not resident.engine.alive:
+                    stopped.append(binding)
+                else:
+                    ready.append(binding[1])
+            await InferenceModel.renew(ready)
+            for model, generation in stopped:
+                if await InferenceModel.fail_placement(model, generation, "engine_stopped"):
+                    await runtime.queue.drain(lambda m=model, g=generation: runtime.drop(m, g))
         except Exception as exc:
             logger.warning("inference.ready.renew.failed", reason=type(exc).__name__)
 

@@ -129,20 +129,25 @@ describe('support section label tracking', function () {
         await elementUpdated(page());
         await waitUntil(
             () => page().shadowRoot?.textContent?.includes('Email') === true
-                && page().shadowRoot?.textContent?.includes('Quick message') === true
+                && page().shadowRoot?.textContent?.includes('Draft an email') === true
                 && page().shadowRoot?.textContent?.includes('support@linnex.io') === true,
             'support page rendered',
             { timeout: 4000 },
         );
 
         const sectionLabels = labels();
-        expect(sectionLabels.map((el) => el.textContent?.trim())).to.deep.equal(['Email', 'Quick message']);
+        expect(sectionLabels.map((el) => el.textContent?.trim())).to.deep.equal(['Email', 'Draft an email']);
         for (const label of sectionLabels) {
             expect(getComputedStyle(label).letterSpacing).to.equal(getComputedStyle(probe).letterSpacing);
             expect(getComputedStyle(label).fontSize).to.equal(getComputedStyle(probe).fontSize);
             expect(getComputedStyle(label).fontWeight).to.equal(getComputedStyle(probe).fontWeight);
         }
         expect(mailLink().getAttribute('href')).to.equal('mailto:support@linnex.io');
+        expect(page().shadowRoot?.textContent).to.include('Open draft in email app');
+        const guides = [...(page().shadowRoot?.querySelectorAll<HTMLAnchorElement>('.marketing-content-aside-link') ?? [])];
+        expect(guides.map(link => link.pathname + link.hash)).to.include.members([
+            '/documentation/en/scenarios/flows/create-first-agent/', '/en/#costs',
+        ]);
         const emailPanel = sectionLabels[0]?.closest('section');
         if (!(emailPanel instanceof HTMLElement)) throw new Error('email panel required');
         await shoot(SHOT_SECTIONS, emailPanel);

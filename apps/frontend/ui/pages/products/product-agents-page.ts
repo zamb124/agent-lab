@@ -469,46 +469,10 @@ export class ProductAgentsPage extends ProductLandingPage {
                 -webkit-backdrop-filter: blur(10px);
             }
 
-            /* Финальный CTA — каноничный жест главного лендинга: гигантское
-               blur-пятно акцента глушит сцену, текст инвертируется в тёмный. */
             .marketing-cta {
-                position: relative;
-                /* Кнопка на cyan-вуали — инверсия в тёмную для контраста. */
-            }
-
-            .marketing-cta::before {
-                content: '';
-                position: absolute;
-                width: min(1400px, 160vw);
-                height: 900px;
-                border-radius: 50%;
-                background: color-mix(in srgb, var(--accent) 68%, transparent);
-                filter: blur(150px);
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%);
-                pointer-events: none;
-            }
-
-            .marketing-cta > * {
-                position: relative;
-                z-index: 1;
-            }
-
-            .marketing-cta .marketing-cta-title {
-                color: var(--marketing-cosmic-bg);
-            }
-
-            .marketing-cta .marketing-cta-subtitle {
-                color: color-mix(in srgb, var(--marketing-cosmic-bg) 76%, transparent);
-            }
-
-            .marketing-cta .marketing-back-link {
-                color: color-mix(in srgb, var(--marketing-cosmic-bg) 68%, transparent);
-            }
-
-            .marketing-cta .marketing-back-link:hover {
-                color: var(--marketing-cosmic-bg);
+                background: radial-gradient(ellipse at center,
+                    color-mix(in srgb, var(--marketing-cosmic-bg) 92%, transparent) 35%,
+                    transparent 74%);
             }
 
             @media (max-width: 640px) {
@@ -624,6 +588,7 @@ export class ProductAgentsPage extends ProductLandingPage {
                         ${this._t('cta_tour')}
                     </platform-button>
                 </div>
+                ${this._renderAccessNote()}
                 <div class="marketing-hero-shot" data-cosmic-reveal>
                     <img
                         src=${landFlowsEditorUrl}
@@ -803,7 +768,10 @@ export class ProductAgentsPage extends ProductLandingPage {
                 ${this._renderBenefits()}
                 ${this._renderUseCases()}
                 ${this._renderFaq()}
-                ${this._renderCta()}
+                ${this._renderCta(this._t('cta_button'), {
+                    href: this._localeSel.value === 'en' ? '/en/products/worktracker' : '/products/worktracker',
+                    title: this._t('worktracker_link'),
+                })}
                 <landing-footer></landing-footer>
             </cosmic-scope>
         `;

@@ -25,6 +25,7 @@ from a2a.types import (
 
 from core.a2a.codec import struct_from_mapping
 from core.ai.models.model_record import AIModelRecord, compatible_reasoning_effort
+from core.ai.providers import PROVIDER_INFERENCE
 from core.ai.router_flow import FlowAttempt
 from core.clients.llm.errors import (
     INTER_CHUNK_WARN_SECONDS as _INTER_CHUNK_WARN_SECONDS,
@@ -292,6 +293,7 @@ async def stream_once(
             try:
                 try:
                     saw_finish = False
+                    truncated = False
                     async for line in http_response.aiter_lines():
                         # Обновляем время последнего чанка для watchdog
                         current_time = time.monotonic()
@@ -349,6 +351,7 @@ async def stream_once(
                         finish_reason = choice.get("finish_reason")
                         if isinstance(finish_reason, str) and finish_reason:
                             saw_finish = True
+                            truncated = truncated or finish_reason == "length"
                         delta_raw = choice.get("delta")
                         delta = (
                             require_json_object(delta_raw, "llm.stream.chunk.choices[0].delta")
@@ -488,6 +491,8 @@ async def stream_once(
                             raise LLMStreamUserCancelledError()
                         if not saw_finish:
                             raise LLMStreamIncompleteError("llm.stream.incomplete")
+                    if truncated and route.provider == PROVIDER_INFERENCE:
+                        raise LLMStreamIncompleteError("llm.stream.output_limit")
                 except (
                     httpx2.HTTPError,
                     OSError,

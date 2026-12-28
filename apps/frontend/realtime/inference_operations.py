@@ -7,6 +7,7 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.frontend.di import Di
+from core.config import get_settings
 from core.models.identity_models import User
 from core.models.inference_model import (
     InferenceModel,
@@ -24,7 +25,7 @@ class LocalModelCreateRequest(BaseModel):
 
     expected_generation: str | None = Field(default=None, min_length=1)
     rollback: bool = False
-    kind: InferenceModelKind = Field(description="embedding | rerank | stt | tts | vad")
+    kind: InferenceModelKind = Field(description="embedding | rerank | stt | tts | vad | chat")
     hf_model_id: str
     api_model_id: str
     params: JsonObject = Field(
@@ -48,6 +49,7 @@ class LocalModelItem(BaseModel):
     artifact_revision: str | None
     generation: str | None
     routable: bool
+    local_fallback: bool
     candidate_id: str | None
     candidate_status: str
     candidate_error: str | None
@@ -69,6 +71,7 @@ class LocalModelDeleteResponse(BaseModel):
 
 
 def _row_to_item(row: InferenceModel) -> LocalModelItem:
+    pool = get_settings().llm.platform_free_pool
     return LocalModelItem(
         model_id=row.model_id,
         kind=row.kind,
@@ -78,6 +81,7 @@ def _row_to_item(row: InferenceModel) -> LocalModelItem:
         artifact_revision=row.artifact_revision,
         generation=row.generation,
         routable=row.routable,
+        local_fallback=row.kind == "chat" and pool.enabled and row.api_model_id == pool.local_fallback,
         candidate_id=row.candidate_id,
         candidate_status=row.candidate_status,
         candidate_error=row.candidate_error,

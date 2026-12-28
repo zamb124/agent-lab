@@ -29,6 +29,10 @@ alwaysApply: false
 10. Kubernetes ConfigMap `app-conf` собирает `deploy/scripts/render_helm_app_conf.py` из `conf.json` и `deploy/helm/agent-lab/files/app-conf.k8s-overlay.json`; `server.*_service_url` в кластере задаёт Helm ENV, а не overlay.
 11. Кука сессии — домен из `get_cookie_domain()` (`core/utils/domain.py`); исходящий HTTP и OAuth — `ProxyStrategy` (`core/http/client.py`) → `integrations.mdc`.
 
+### Вход пользователей
+
+auth.foreign_login_mode и auth.trusted_proxy_networks относятся ко всем процессам с общим роутером входа → authorization.mdc. VK ID использует auth.providers.vk.client_id. Секреты приложения для подтверждения телефона и эквайринга не используются.
+
 ### Бренды
 
 1. Один код обслуживает несколько apex-доменов: `platform_brands.<apex>` в `conf.json`, резолв — `resolve_brand(host)` / `resolve_brand_domain` (`core/platform_brand/resolver.py`). Каталог читает `BrandResolver`, который ставит DI процесса. Бренд определяется по `Host`; хардкод домена или имени бренда в сервисах запрещён.

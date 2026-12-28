@@ -35,11 +35,13 @@ class UserProviderRecord(PlatformModel):
     metadata: JsonObject = Field(default_factory=dict, description="Данные профиля провайдера")
 
     @classmethod
-    async def any_by_provider_user_id(cls, provider_user_id: str) -> Self | None:
-        """Любая строка provider_user_id. Уникальна пара (provider_name, provider_user_id), поэтому при нескольких строках какая вернётся, не задано. Нет строк — None. Пустой provider_user_id — ValueError."""
-        if provider_user_id == "":
+    async def by_provider_and_provider_user_id(
+        cls, provider: AuthProvider, provider_user_id: str
+    ) -> Self | None:
+        """Внешний идентификатор уникален только внутри одного провайдера."""
+        if not provider_user_id:
             raise ValueError("provider_user_id is required")
-        return await cls.objects.filter(provider_user_id=provider_user_id).first()
+        return await cls.objects.filter(provider_name=provider, provider_user_id=provider_user_id).first()
 
     @classmethod
     async def list_unordered_by_user_id(cls, user_id: str) -> list[Self]:

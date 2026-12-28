@@ -27,6 +27,7 @@ export class CosmicScope extends PlatformElement {
             }
             /* CSS-неbula под WebGL-сценой: видна до инициализации WebGL
                и остаётся единственным фоном, когда сцена скрыта. */
+            cosmic-scene { opacity: var(--cosmic-scene-opacity, 1); }
             .cosmic-underlay {
                 position: fixed;
                 inset: 0;

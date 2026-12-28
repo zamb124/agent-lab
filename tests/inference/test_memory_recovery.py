@@ -52,16 +52,17 @@ async def test_oom_stops_only_failed_generation_and_survives_cancel(
     assert row.generation
     binding = (row.api_model_id, row.generation)
     for profile in [row, other]:
-        runtime.execute(_permit(profile, warmup=True), profile.to_entry(),
-                        {"model": profile.api_model_id, "input": "warm"}, b"")
+        _ = runtime.execute(
+            _permit(profile, warmup=True), profile.to_entry(), {"model": profile.api_model_id, "input": "warm"}, b"",
+        )
     assert len(runtime.residents) == 1
-    await InferenceModel.set(row)
+    assert await InferenceModel.set(row)
     started = threading.Event()
     release = threading.Event()
     calls: list[list[str]] = []
     original = LocalEmbeddingEngine.embed
 
-    def fail(engine, model, texts):
+    def fail(engine: LocalEmbeddingEngine, model: str, texts: list[str]):
         if model == row.api_model_id:
             calls.append(texts)
             started.set()
@@ -81,7 +82,7 @@ async def test_oom_stops_only_failed_generation_and_survives_cancel(
             try:
                 assert await asyncio.to_thread(started.wait, 3)
                 if not batch:
-                    tasks[0].cancel()
+                    _ = tasks[0].cancel()
                     with pytest.raises(asyncio.CancelledError):
                         await tasks[0]
                 release.set()
@@ -93,12 +94,12 @@ async def test_oom_stops_only_failed_generation_and_survives_cancel(
                 assert binding not in runtime.profiles and binding in runtime.memory_failures
                 assert len(runtime.residents) == len(runtime.profiles) == 1
                 with pytest.raises(Overloaded):
-                    await submit(row, "late")
+                    _ = await submit(row, "late")
                 assert calls == [["one", "two"] if batch else ["one"]]
 
                 if batch:
                     row.generation = uuid4().hex
-                    await InferenceModel.set(row)
+                    assert await InferenceModel.set(row)
                 await report_memory_failures(runtime)
                 assert not runtime.memory_failures
                 await InferenceModel.renew([binding[1]])
@@ -108,10 +109,10 @@ async def test_oom_stops_only_failed_generation_and_survives_cancel(
                 else:
                     assert current.status == "failed" and current.ready_until is None
                     assert current.error == "memory_exhausted"
-                    assert not await InferenceModel.fail_out_of_memory(*binding)
+                    assert not await InferenceModel.fail_placement(*binding, "memory_exhausted")
                     assert (await current.request_status("pending")).status == "pending"
             finally:
                 release.set()
         assert not runtime.residents and not runtime.profiles
     finally:
-        await row.delete()
+        _ = await row.delete()

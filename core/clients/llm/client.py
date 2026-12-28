@@ -414,6 +414,7 @@ class LLMClient:
             llm_context_source_registry=llm_context_source_registry,
             model_context_length=_strictest_context_length(candidates),
             output_token_reserve=_max_output_token_reserve(candidates, max_tokens),
+            non_reasoning_output_cap=_local_output_cap(candidates),
         )
         normalized_messages = prepared_context.messages
         tracer = get_tracer()
@@ -828,10 +829,23 @@ class LLMClient:
         )
 
 
+def _local_output_cap(candidates: list[LLMCallConfig]) -> int | None:
+    limits = [
+        c.record.max_tokens for c in candidates
+        if isinstance(c, PoolCandidate) and c.record.local_connection and c.record.max_tokens
+    ]
+    return max(limits) if limits and len(limits) == len(candidates) else None
+
+
 def _strictest_context_length(candidates: list[LLMCallConfig]) -> int | None:
+    # A small last resort must never shrink the context of earlier Auto candidates.
+    primary = [
+        c for c in candidates
+        if not (isinstance(c, PoolCandidate) and c.automatic and c.record.local_connection)
+    ]
     lengths = [
         candidate.context_length
-        for candidate in candidates
+        for candidate in primary or candidates
         if isinstance(candidate.context_length, int) and candidate.context_length > 0
     ]
     return min(lengths) if lengths else None

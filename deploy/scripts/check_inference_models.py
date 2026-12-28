@@ -13,13 +13,13 @@ async def check_models() -> None:
     cfg = get_settings().inference.infra
     enabled = resolved_enabled_workers(cfg)
     required = {
-        entry.api_model_id: kind if kind in ("embedding", "rerank") else f"voice_{kind}"
+        entry.api_model_id: "llm_chat" if kind == "chat" else kind if kind in ("embedding", "rerank") else f"voice_{kind}"
         for kind, entry in build_seed_entries(cfg) if kind in enabled
     }
     if not required:
         return
     await wait_for_router()
-    async with asyncio.timeout(300):
+    async with asyncio.timeout(1800 if cfg.chat_models else 300):
         while True:
             response = await invoke("models", {"model": "catalog"}, timeout=15, purpose="discovery")
             _ = response.raise_for_status()

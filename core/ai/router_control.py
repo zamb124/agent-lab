@@ -99,6 +99,7 @@ class RouterCall(StrictBaseModel):
     operation_id: UUID
     request_digest: Digest
     wire_digest: Digest | None = None
+    inference_digest: Digest | None = None
     idempotency_digest: Digest | None
     endpoint: Identifier
     api_version: str | None

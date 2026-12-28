@@ -15,13 +15,16 @@ from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.config.models import AuthProviderConfig
 from core.identity.base_provider import BaseAuthProvider
-from core.identity.providers.apple import AppleProvider
-from core.identity.providers.github import GithubProvider
-from core.identity.providers.google import GoogleProvider
-from core.identity.providers.yandex import YandexProvider
+from core.identity.login_policy import DOMESTIC_PROVIDERS
+from core.identity.providers import (
+    AppleProvider,
+    GithubProvider,
+    GoogleProvider,
+    VkProvider,
+    YandexProvider,
+)
 from core.logging import get_logger
 from core.models.identity_models import (
-    AuthCodeCache,
     AuthProvider,
     AuthRequest,
     AuthResult,
@@ -91,6 +94,7 @@ class AuthService:
 
         provider_classes: dict[AuthProvider, Callable[[AuthProviderConfig], BaseAuthProvider]] = {
             AuthProvider.YANDEX: YandexProvider,
+            AuthProvider.VK: VkProvider,
             AuthProvider.GOOGLE: GoogleProvider,
             AuthProvider.GITHUB: GithubProvider,
             AuthProvider.APPLE: AppleProvider,
@@ -114,18 +118,14 @@ class AuthService:
         self._providers.clear()
         self._initialize_providers()
 
-    def get_available_providers(self) -> list[AuthProvider]:
+    def get_available_providers(self, *, allow_foreign: bool) -> list[AuthProvider]:
         """Возвращает список доступных провайдеров"""
-        return list(self._providers.keys())
+        return [provider for provider in self._providers if provider in DOMESTIC_PROVIDERS or allow_foreign]
 
     @property
     def storage_configured(self) -> bool:
         db_url = get_settings().database.shared_url
         return db_url is not None and db_url != ""
-
-    @property
-    def provider_count(self) -> int:
-        return len(self._providers)
 
     def get_provider(self, provider_name: AuthProvider) -> BaseAuthProvider | None:
         """Получает провайдер по имени"""
@@ -156,7 +156,10 @@ class AuthService:
 
         state = secrets.token_urlsafe(32)
 
-        await self._save_auth_state(state, provider_name, redirect_uri, original_host, return_path, mobile)
+        code_verifier = secrets.token_urlsafe(48) if isinstance(provider, VkProvider) else None
+        await self._save_auth_state(
+            state, provider_name, redirect_uri, original_host, return_path, mobile, code_verifier
+        )
 
         apple_client_id: str | None = None
         if provider_name == AuthProvider.APPLE and original_host is not None and str(original_host).strip():
@@ -168,12 +171,13 @@ class AuthService:
                 redirect_uri,
                 client_id=apple_client_id,
             )
+        elif isinstance(provider, VkProvider):
+            auth_url = provider.get_authorization_url(state, redirect_uri, code_verifier=code_verifier)
         else:
             auth_url = provider.get_authorization_url(state, redirect_uri)
 
         logger.info("auth.oauth.started", provider=provider_name.value)
         logger.info("auth.oauth.redirect", redirect_uri=redirect_uri, original_host=original_host)
-        logger.info("auth.oauth.url", auth_url=auth_url[:150])
         return auth_url
 
     async def complete_auth(self, auth_request: AuthRequest) -> AuthResult:
@@ -186,23 +190,8 @@ class AuthService:
         Возвращает:
             Результат авторизации
         """
-        code_key = f"oauth_code:{auth_request.provider.value}:{auth_request.code}"
-
-        cached_result = await self._redis.get(code_key)
-        if cached_result is not None:
-            logger.info("identity.oauth")
-            result_cache = AuthCodeCache.model_validate_json(cached_result)
-
-            user = await self.get_user(result_cache.user_id)
-            session = await AuthSession.get(result_cache.session_id)
-
-            if user and session:
-                return AuthResult(
-                    success=True, user=user, session=session, token=result_cache.token
-                )
-
         auth_state = await self.get_auth_state(auth_request.state)
-        if not auth_state:
+        if not auth_state or auth_state.provider != auth_request.provider:
             return AuthResult(success=False, error_message="Недействительный state авторизации")
 
         provider = self.get_provider(auth_request.provider)
@@ -212,9 +201,7 @@ class AuthService:
                 error_message=f"Провайдер {auth_request.provider.value} недоступен",
             )
 
-        redirect_uri = auth_request.redirect_uri
-        if redirect_uri is None:
-            redirect_uri = auth_state.redirect_uri
+        redirect_uri = auth_state.redirect_uri
 
         apple_client_id: str | None = None
         if (
@@ -231,12 +218,22 @@ class AuthService:
                     redirect_uri,
                     client_id=apple_client_id,
                 )
+            elif isinstance(provider, VkProvider):
+                access_token, refresh_token = await provider.exchange_code_for_token(
+                    auth_request.code,
+                    redirect_uri,
+                    code_verifier=auth_state.code_verifier,
+                    device_id=auth_request.device_id,
+                    state=auth_request.state,
+                )
             else:
                 access_token, refresh_token = await provider.exchange_code_for_token(
                     auth_request.code,
                     redirect_uri,
                 )
         except ValueError as e:
+            if isinstance(provider, VkProvider):
+                return AuthResult(success=False, error_message="Provider rejected login")
             error_msg = str(e)
             lowered = error_msg.lower()
             if "ошибку: 400" in lowered or "ошибку: 401" in lowered or "error: 400" in lowered or "error: 401" in lowered:
@@ -249,6 +246,11 @@ class AuthService:
                 auth_request.oauth_first_login_user_json,
                 client_id=apple_client_id,
             )
+        elif isinstance(provider, VkProvider):
+            try:
+                user_info = await provider.get_user_info(access_token)
+            except ValueError:
+                return AuthResult(success=False, error_message="Invalid provider profile")
         else:
             user_info = await provider.get_user_info(
                 access_token, auth_request.oauth_first_login_user_json
@@ -272,17 +274,6 @@ class AuthService:
             session_id=session.session_id,
             email=user.email,
         )
-
-        result_cache = AuthCodeCache(
-            user_id=user.user_id,
-            session_id=session.session_id,
-            token=jwt_token,
-        ).model_dump_json()
-        stored = await self._redis.set(code_key, result_cache, ttl=300)
-        if not stored:
-            raise RuntimeError(f"oauth code cache was not stored: {code_key}")
-
-        await self._cleanup_auth_state(auth_request.state)
 
         logger.info("auth.oauth.completed", email=user_info.email)
 
@@ -379,6 +370,7 @@ class AuthService:
         original_host: str | None = None,
         return_path: str | None = None,
         mobile: MobileLogin | None = None,
+        code_verifier: str | None = None,
     ) -> None:
         """Сохраняет временное состояние авторизации"""
         auth_state = AuthState(
@@ -387,6 +379,7 @@ class AuthService:
             original_host=original_host,
             return_path=return_path,
             mobile=mobile,
+            code_verifier=code_verifier,
             created_at=utcnow(),
         )
         key = f"auth_state:{state}"
@@ -427,17 +420,11 @@ class AuthService:
             return None
         return AuthState.model_validate_json(data)
 
-    async def _cleanup_auth_state(self, state: str) -> None:
-        """Удаляет временное состояние авторизации"""
-        if state:
-            key = f"auth_state:{state}"
-            _ = await self._redis.delete(key)
-
     async def _get_or_create_user(
         self, provider: AuthProvider, user_info: ProviderUserInfo
     ) -> User:
         """Находит существующего пользователя или создает нового"""
-        user_id = await self._find_user_by_provider_id(user_info.provider_user_id)
+        user_id = await self._find_user_by_provider_id(provider, user_info.provider_user_id)
 
         if user_id:
             user = await User.get(user_id)
@@ -454,11 +441,13 @@ class AuthService:
             logger.info("auth.user.updated", email=user_info.email, user_id=user_id)
             return user
         else:
-            if not user_info.email:
+            if not user_info.email and provider != AuthProvider.VK:
                 raise ValueError(
                     f"Provider {provider.value} did not return email; cannot register a new user"
                 )
-            existing_list = await User.list_containing_email_ci_by_user_id_asc(user_info.email)
+            existing_list = (
+                await User.list_containing_email_ci_by_user_id_asc(user_info.email) if user_info.email else []
+            )
             if len(existing_list) > 1:
                 raise ValueError(
                     f"Multiple users with email {user_info.email}: "
@@ -481,7 +470,7 @@ class AuthService:
             user = User(
                 user_id=user_id,
                 name=user_info.name,
-                emails=[user_info.email.strip().lower()],
+                emails=[user_info.email.strip().lower()] if user_info.email else [],
                 avatar_url=user_info.avatar_url,
                 companies={},
                 active_company_id="",
@@ -493,8 +482,8 @@ class AuthService:
             logger.info("auth.user.created", email=user_info.email)
             return user
 
-    async def _find_user_by_provider_id(self, provider_user_id: str) -> str | None:
-        row = await UserProviderRecord.any_by_provider_user_id(provider_user_id)
+    async def _find_user_by_provider_id(self, provider: AuthProvider, provider_user_id: str) -> str | None:
+        row = await UserProviderRecord.by_provider_and_provider_user_id(provider, provider_user_id)
         if row is None:
             return None
         return row.user_id
@@ -532,7 +521,7 @@ class AuthService:
         if not user:
             return False
 
-        existing_user_id = await self._find_user_by_provider_id(user_info.provider_user_id)
+        existing_user_id = await self._find_user_by_provider_id(provider, user_info.provider_user_id)
         if existing_user_id:
             logger.warning(
                 "auth.provider.already_linked",
@@ -581,7 +570,7 @@ class AuthService:
         rows = await UserProviderRecord.list_unordered_by_user_id(user_id)
         if not rows:
             return None
-        return {row.provider_user_id: row for row in rows}
+        return {row.user_provider_id: row for row in rows}
 
     async def _create_session(
         self, user: User, provider: AuthProvider, access_token: str, refresh_token: str | None

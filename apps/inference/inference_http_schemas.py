@@ -59,7 +59,7 @@ class V1ModelItemSchema(BaseModel):
 
 
 class V1ModelsResponseBody(BaseModel):
-    """Ответ команды каталога Router (модели эмбеддингов, реранка и речи)."""
+    """Ответ команды каталога Router (модели чата, эмбеддингов, реранка и речи)."""
 
     object: Literal["list"] = "list"
     data: list[V1ModelItemSchema]

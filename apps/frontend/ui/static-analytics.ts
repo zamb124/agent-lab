@@ -31,7 +31,6 @@ async function start(): Promise<void> {
     })) return;
     injectPublicAnalytics({
         yandexMetrikaId: bundle.marketing.yandex_metrika_id,
-        googleTagManagerContainerId: bundle.marketing.google_tag_manager_container_id,
         initialUrl: window.location.href,
     });
 }

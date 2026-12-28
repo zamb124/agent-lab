@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated, ClassVar, Literal, Self
 from urllib.parse import urlparse
 
@@ -93,6 +94,8 @@ class AuthConfig(BaseModel):
     secret_key: str | None = None
     jwt_secret_key: str | None = None
     session_timeout: int = 3600
+    foreign_login_mode: Literal["disabled", "disabled_in_ru"] = "disabled"
+    trusted_proxy_networks: list[IPv4Network | IPv6Network] = Field(default_factory=list)
     providers: dict[str, AuthProviderConfig] = Field(default_factory=dict)
     demo: DemoAuthConfig = Field(default_factory=DemoAuthConfig)
 
@@ -968,6 +971,23 @@ class RerankerRuntimeConfig(BaseModel):
 GIGAAM_CODE_REVISION = "7655ad717f8122257385bb4b2f373db3697e8680"
 
 
+class InferenceChatModelEntry(BaseModel):
+    """Single-file GGUF placement. All hosts install exactly the same bytes."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    api_model_id: str = Field(pattern=r"^[a-z0-9][a-z0-9._/-]{0,127}$")
+    hf_model_id: str = Field(pattern=r"^[\w-]+/[\w][\w.-]+$")
+    revision: str = Field(pattern=r"^[0-9a-f]{40}$")
+    filename: str = Field(pattern=r"^[\w-][\w.-]*\.gguf$")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(gt=0)
+    context_length: int = Field(default=12288, ge=2048, le=12288)
+    max_tokens: int = Field(default=1024, ge=32, le=1024)
+    gpu_mib: int = Field(default=4096, gt=0)
+    host_mib: int = Field(default=3072, gt=0)
+
+
 class InferenceTextModelEntry(BaseModel):
     """Публичное имя текстовой модели и параметры одной ревизии весов."""
 
@@ -1342,9 +1362,10 @@ class InferenceInfraConfig(BaseModel):
             "Размещения управляются в консоли Router."
         ),
     )
-    enabled_workers: list[Literal["embedding", "rerank", "stt", "tts", "vad"]] = Field(
+    chat_models: list[InferenceChatModelEntry] = Field(default_factory=list)
+    enabled_workers: list[Literal["embedding", "rerank", "stt", "tts", "vad", "chat"]] = Field(
         default_factory=list,
-        description="Явный список Inference-воркеров процесса. Пусто — embedding/rerank/stt/tts/vad.",
+        description="Явный список Inference-воркеров процесса. Пусто — все типы.",
     )
 
     hf_token: str | None = None
@@ -2053,6 +2074,7 @@ class PlatformFreePoolConfig(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
+    local_fallback: str | None = Field(default=None, min_length=1, max_length=128)
     zero_spend: dict[str, ZeroSpendApproval] = Field(default_factory=dict)
     quotas: dict[str, FreeProviderQuota] = Field(default_factory=dict)
 
@@ -2433,11 +2455,10 @@ class PublicSiteConfig(BaseModel):
 
     telegram_community_url: str | None = None
     yandex_metrika_id: str | None = None
-    google_tag_manager_container_id: str | None = None
 
 
 class GeoIpConfig(BaseModel):
-    """IP→страна для SEO-аналитики посетителей (DB-IP Lite CSV внутри образа).
+    """IP→страна для входа и SEO-аналитики посетителей (DB-IP Lite CSV внутри образа).
 
     База — gzipped CSV ``start_ip,end_ip,cc``; скачивается в Dockerfile
     (``ARG GEOIP_DB_VERSION``), тесты подменяют ``db_path`` на fixture.

@@ -4,7 +4,7 @@
  */
 export const LANDING_SECTION_TARGET_STORAGE_KEY = 'platform:landing_section_target';
 
-const ALLOWED_SECTION_IDS = new Set(['about', 'abilities']);
+const ALLOWED_SECTION_IDS = new Set(['about', 'abilities', 'example', 'costs']);
 
 export function isAllowedLandingScrollSectionId(sectionId: string | null | undefined) {
     return typeof sectionId === 'string' && ALLOWED_SECTION_IDS.has(sectionId);

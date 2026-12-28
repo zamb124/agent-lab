@@ -1348,6 +1348,148 @@
         ],
         "title": "ArchiveProject"
       },
+      "AssistantAudience": {
+        "properties": {
+          "flow_id": {
+            "type": "string",
+            "pattern": "^agent_[0-9a-f]{32}$",
+            "title": "Flow Id",
+            "description": "ID returned after flows.create_assistant approval."
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "description": "Current version from flows.inspect. Stale versions fail."
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "flow_id",
+          "version"
+        ],
+        "title": "AssistantAudience"
+      },
+      "AssistantChoice": {
+        "properties": {
+          "flow_id": {
+            "type": "string",
+            "pattern": "^agent_[0-9a-f]{32}$",
+            "title": "Flow Id",
+            "description": "ID returned after flows.create_assistant approval."
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "description": "Current version from flows.inspect. Stale versions fail."
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "flow_id",
+          "version",
+          "name"
+        ],
+        "title": "AssistantChoice"
+      },
+      "AssistantChoices": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantChoice"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "next_offset"
+        ],
+        "title": "AssistantChoices"
+      },
       "AssistantCreateRequest": {
         "properties": {
           "instructions": {
@@ -1513,6 +1655,16 @@
             "minLength": 1,
             "title": "Version",
             "description": "Current version from flows.inspect. Stale versions fail."
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "message": {
             "type": "string",
@@ -1842,6 +1994,17 @@
               }
             ],
             "title": "User"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
           }
         },
         "type": "object",
@@ -29992,55 +30155,6 @@
         "title": "MCPDiscoveredTool",
         "description": "Внутренний платформенный контракт для обнаруженного MCP tool."
       },
-      "MCPJsonRpcRequest": {
-        "properties": {
-          "jsonrpc": {
-            "type": "string",
-            "const": "2.0",
-            "title": "Jsonrpc",
-            "default": "2.0"
-          },
-          "id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
-          },
-          "method": {
-            "type": "string",
-            "title": "Method"
-          },
-          "params": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Params"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "method"
-        ],
-        "title": "MCPJsonRpcRequest",
-        "description": "JSON-RPC 2.0 запрос MCP."
-      },
       "MCPServerBrandingDeletedResponse": {
         "properties": {
           "status": {
@@ -37096,22 +37210,15 @@
               }
             ],
             "title": "Yandex Metrika Id"
-          },
-          "google_tag_manager_container_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Google Tag Manager Container Id"
           }
         },
         "type": "object",
         "title": "PublicSiteConfig",
         "description": "Публичные настройки маркетингового слоя сайта (виджеты, аналитика, комьюнити)."
+      },
+      "PublicationId": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{32}$"
       },
       "PushPresentation": {
         "properties": {

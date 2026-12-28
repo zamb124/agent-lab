@@ -2041,6 +2041,17 @@
               }
             ],
             "title": "User"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
           }
         },
         "type": "object",
@@ -12893,17 +12904,6 @@
               }
             ],
             "title": "Yandex Metrika Id"
-          },
-          "google_tag_manager_container_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Google Tag Manager Container Id"
           }
         },
         "type": "object",

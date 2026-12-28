@@ -65,7 +65,7 @@ interface SwScope {
 const sw = self as unknown as SwScope;
 
 const native = sw.location.search === '?native=1';
-const CACHE_SCHEMA_VERSION = 'v6';
+const CACHE_SCHEMA_VERSION = 'v7';
 const STATIC_CACHE_NAME = `linnex-static-${CACHE_SCHEMA_VERSION}`;
 const DYNAMIC_CACHE_NAME = `linnex-dynamic-${CACHE_SCHEMA_VERSION}`;
 const METADATA_CACHE_NAME = 'linnex-metadata-v1';
@@ -363,6 +363,12 @@ sw.addEventListener('fetch', (event) => {
 
   // Только свой origin — иначе fetch из SW падает (CORS / чужой хост) и даёт Uncaught в promise
   if (!sameOriginRequest(url)) {
+    return;
+  }
+
+  // WebKit может начать навигацию до запуска SW. Повторный fetch отправит
+  // одноразовый OAuth state дважды, а адрес подтверждения Desktop содержит параметры PKCE.
+  if (url.pathname.startsWith('/auth/callback/') || url.pathname === '/desktop-auth') {
     return;
   }
 

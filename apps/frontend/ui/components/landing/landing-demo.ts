@@ -44,7 +44,11 @@ export class LandingDemo {
     }
 
     get items() {
-        return demoCards(this.catalog.lastResult, this.locale.value);
+        return demoCards(this.catalog.lastResult, this.locale.value).map((card): DemoCard => card.flow_id === 'support_demo' ? {
+            ...card,
+            name: this.host.t('digital_workers.support_title', {}, 'landing'),
+            greeting_message: this.host.t('digital_workers.support_text', {}, 'landing'),
+        } : card);
     }
 
     async openFlow(flowId: string) {

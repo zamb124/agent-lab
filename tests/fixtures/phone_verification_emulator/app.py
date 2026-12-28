@@ -237,7 +237,7 @@ def create_phone_verification_emulator_app(store: ProviderEmulatorStore) -> Fast
         if not challenge or _s256(data.get("code_verifier") or "") != challenge:
             return JSONResponse({"error": "invalid_grant", "error_description": "code_verifier"}, status_code=400)
         account = store.oauth_accounts["vk"]
-        return _issue("vk", {"id_token": "emu-id-token", "user_id": account.user_id, "scope": "phone"})
+        return _issue("vk", {"id_token": "emu-id-token", "user_id": account.user_id, "scope": "phone", "state": entry[1]})
 
     @app.post("/vk/oauth2/user_info")
     async def vk_user_info(request: Request) -> JSONResponse:

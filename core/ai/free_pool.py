@@ -16,6 +16,7 @@ from core.ai.adapters.catalog_base import AIProviderAdapterError, catalog_error_
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
 from core.ai.free_quota import FreeQuotaExceeded, free_quota_wait
+from core.ai.inference_contracts import CHAT_PARAMETERS
 from core.ai.llm_config import router_connection_id
 from core.ai.models import AIModelRecord, ArtificialAnalysisIndices, LLMModelScore
 from core.ai.models.model_record import CatalogEntry, model_is_blocked
@@ -26,6 +27,7 @@ from core.ai.providers import (
     LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
+    PROVIDER_INFERENCE,
     AICapability,
     linnex_llms_model_ref,
     provider_display_name,
@@ -49,10 +51,16 @@ from core.config.llm_openai_compat import (
 from core.config.llm_openai_compat import (
     provider_is_configured_for_free_pool as llm_provider_is_configured_for_free_pool,
 )
-from core.config.models import LLMConfig, PlatformFreePoolConfig, ProxyConfig
+from core.config.models import (
+    InferenceChatModelEntry,
+    LLMConfig,
+    PlatformFreePoolConfig,
+    ProxyConfig,
+)
 from core.context import get_context
 from core.logging import get_logger
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.models.inference_model import InferenceModel
 from core.types import (
     JsonArray,
     JsonObject,
@@ -72,6 +80,7 @@ PLATFORM_FREE_MODEL_SOURCE = "platform_free"
 _FREE_REASON_PRIORITY = {
     "verified_zero_price": 2,
     "account_free_tier": 1,
+    "local": 0,
 }
 
 
@@ -88,10 +97,47 @@ class PlatformFreeModelRecord:
     max_tokens: int | None = None
     free_reason: str = "verified_zero_price"
     reasoning_mandatory: bool = False
+    local_connection: str | None = None
 
     @property
     def aggregator(self) -> bool:
         return is_pool_aggregator(self.provider, self.id)
+
+
+# An identity signed by a Router turn. Only Router knows the replica address.
+LOCAL_CHAT_ENDPOINT = "inference://local/v1"
+
+
+@dataclass(frozen=True)
+class LocalChat:
+    entry: InferenceChatModelEntry
+    generation: str
+
+    @property
+    def connection(self) -> str:
+        return router_connection_id(PROVIDER_INFERENCE, self.generation)
+
+    def record(self) -> PlatformFreeModelRecord:
+        return PlatformFreeModelRecord(
+            provider=PROVIDER_INFERENCE, id=self.entry.api_model_id, score=0,
+            context_length=self.entry.context_length, max_tokens=self.entry.max_tokens,
+            input_modalities=("text",), output_modalities=("text",), supported_parameters=CHAT_PARAMETERS,
+            free_reason="local", local_connection=self.connection,
+        )
+
+
+async def local_chat(pool: PlatformFreePoolConfig) -> LocalChat | None:
+    """Never use a Redis snapshot to authorize a replica or extend a placement lease."""
+    if not pool.enabled or not pool.local_fallback:
+        return None
+    row = await InferenceModel.by_api_model_id(pool.local_fallback)
+    if row is None or row.kind != "chat" or not row.routable or not row.generation:
+        return None
+    entry = row.to_entry()
+    if (not isinstance(entry, InferenceChatModelEntry) or entry.api_model_id != pool.local_fallback
+            or entry.revision != row.artifact_revision or entry.sha256 != row.artifact_digest):
+        return None
+    return LocalChat(entry, row.generation)
 
 
 def _json_str(value: JsonValue | None) -> str | None:
@@ -113,8 +159,9 @@ def _free_reason_priority(free_reason: str) -> int:
     return _FREE_REASON_PRIORITY[free_reason]
 
 
-def _record_sort_key(record: PlatformFreeModelRecord) -> tuple[bool, float, int, int, int, int, int, str, str]:
+def _record_sort_key(record: PlatformFreeModelRecord) -> tuple[bool, bool, float, int, int, int, int, int, str, str]:
     return (
+        record.provider != PROVIDER_INFERENCE,
         not record.aggregator,
         record.score,
         record.context_length or 0,
@@ -709,8 +756,9 @@ class PlatformFreeModelsCache:
             provider for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
             if eligible_for_free_pool(llm, proxy, provider)
         }
+        local = await local_chat(llm.platform_free_pool)
         if not active:
-            return []
+            return [local.record()] if local else []
         records = parse_platform_free_models(await self._redis.get(PLATFORM_FREE_MODELS_CACHE_KEY))
         candidates = [
             record for record in records if record.provider in active
@@ -734,6 +782,8 @@ class PlatformFreeModelsCache:
             if not _current_price(entry, now=now, pool=pool):
                 continue
             allowed.append(candidate)
+        if local:
+            allowed.append(local.record())
         return sort_platform_free_records(allowed, max_candidates=0)
 
     async def available_records(self, llm: LLMConfig) -> list[PlatformFreeModelRecord]:

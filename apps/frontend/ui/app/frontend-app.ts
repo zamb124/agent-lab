@@ -691,7 +691,6 @@ export class FrontendApp extends PlatformApp {
 
         injectPublicAnalytics({
             yandexMetrikaId: marketing.yandex_metrika_id,
-            googleTagManagerContainerId: marketing.google_tag_manager_container_id,
             initialUrl: window.location.href,
         });
     }

@@ -271,6 +271,9 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         raise InvalidRouterKey from exc
     if call != {"method": intent.method, "digest": intent.digest}:
         raise RouterAccessDenied
+    # User chat must have a signed Router turn with a free-pool grant and receipt.
+    if intent.method == "chat/completions" and intent.purpose != "warmup":
+        raise RouterAccessDenied
     if intent.method == "balance" or intent.purpose == "balance":
         if (intent.method != "balance" or intent.purpose != "balance"
                 or intent.units is not None or intent.target_generation is not None

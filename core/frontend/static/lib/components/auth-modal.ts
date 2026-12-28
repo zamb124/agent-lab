@@ -13,6 +13,7 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import './fields/platform-field-shell.js';
 import { PlatformModal } from './glass-modal.js';
+import { loginProviderButtons } from '../utils/login-providers.js';
 import { registerModalKind } from '../utils/modal-registry.js';
 import { CoreAuthEvents } from '../events/effects/auth.effect.js';
 import type { AuthProvidersState, AuthState } from '../events/reducers/auth.js';
@@ -25,13 +26,6 @@ function payloadMessage(payload: unknown): string | undefined {
     return typeof message === 'string' && message.length > 0 ? message : undefined;
 }
 
-function providerI18nKey(name: string): string | undefined {
-    if (name === 'yandex' || name === 'google' || name === 'github' || name === 'apple') {
-        return PROVIDER_I18N_KEYS[name];
-    }
-    return undefined;
-}
-
 function inputValue(event: Event): string {
     const target = event.target;
     if (!(target instanceof HTMLInputElement)) {
@@ -40,16 +34,6 @@ function inputValue(event: Event): string {
     return target.value;
 }
 import './platform-icon.js';
-
-/** Провайдеры с цветным брендовым SVG (не monochrome currentColor). */
-const COLORED_PROVIDER_ICONS = new Set(['yandex', 'google']);
-
-const PROVIDER_I18N_KEYS = Object.freeze({
-    yandex: 'auth.yandex',
-    google: 'auth.google',
-    github: 'auth.github',
-    apple: 'auth.apple',
-});
 
 /** Скелет кнопок, пока providers.list ещё пуст — держит высоту модалки. */
 const PROVIDER_SKELETON_COUNT = 4;
@@ -142,8 +126,8 @@ export class AuthModal extends PlatformModal {
         if (demo.status === 'idle') {
             this.dispatch(CoreAuthEvents.DEMO_STATUS_REQUESTED, null);
         }
-        if (!providers.loading && providers.list.length === 0 && !providers.error) {
-            this.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
+        if (!providers.loading) {
+            this.loadAuthProviders();
         }
         this.useEvent(CoreAuthEvents.OAUTH_REDIRECTED, (event) => {
             if (this.embedded && isPlainRecord(event.payload) && event.payload.provider !== 'yandex') {
@@ -220,45 +204,10 @@ export class AuthModal extends PlatformModal {
         });
     }
 
-    _providerLabel(name: string): string {
-        const key = providerI18nKey(name);
-        if (typeof key === 'string') {
-            return this.t(key);
-        }
-        return name;
-    }
-
-    _renderProviderButton(name: string): TemplateResult {
-        const colored = COLORED_PROVIDER_ICONS.has(name);
-        return html`
-            <button
-                type="button"
-                class="provider-button"
-                @click=${() => this._handleProvider(name)}
-                ?disabled=${this.loading}
-            >
-                <platform-icon
-                    name=${name}
-                    size="24"
-                    ?colored=${colored}
-                ></platform-icon>
-                <span>${this._providerLabel(name)}</span>
-                ${this.embedded && name !== 'yandex'
-                    ? html`<platform-icon name="external-link" size="16" aria-label=${this.t('auth.in_browser')}></platform-icon>`
-                    : nothing}
-            </button>
-        `;
-    }
-
     _renderProviders(): TemplateResult[] {
         const providers = this._providersSel.value;
         if (providers.list.length > 0) {
-            return providers.list.map((item: { name?: string }) => {
-                if (!item || typeof item.name !== 'string' || item.name.length === 0) {
-                    throw new Error('auth-modal: provider item.name is required');
-                }
-                return this._renderProviderButton(item.name);
-            });
+            return loginProviderButtons(this, providers, this.loading, (name) => this._handleProvider(name), this.embedded);
         }
         if (providers.error) {
             return [this._retry(this.t('auth.providers_retry'), CoreAuthEvents.PROVIDERS_LOAD_REQUESTED)];

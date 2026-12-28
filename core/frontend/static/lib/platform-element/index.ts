@@ -577,9 +577,13 @@ export class PlatformElement extends LitElement {
         this.dispatch(CoreEvents.AUTH_COMPANY_SWITCH_REQUESTED, { company_id });
     }
 
+    loadAuthProviders(): void {
+        this.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
+    }
+
     /**
      * Старт OAuth: редирект на провайдера. Тело события совпадает с auth-modal.
-     * @param {string} provider — yandex | google | github | apple
+     * @param {string} provider — имя из списка доступных провайдеров
      * @param {{ returnPath?: string } | undefined} options
      */
     startOAuth(provider: string, options?: { returnPath?: string | undefined }): void {

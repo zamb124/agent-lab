@@ -62,6 +62,7 @@ uv run --no-sync pytest tests/networkle/ -q
 | Устройство платформы | [Архитектура](.cursor/rules/architecture.mdc), [базы данных](.cursor/rules/database.mdc), [фронтенд](.cursor/rules/frontend.mdc) |
 | Сервисы | [Flows](.cursor/rules/flows.mdc), [NetWorkle](.cursor/rules/networkle.mdc), [RAG](.cursor/rules/rag.mdc), [Sync](.cursor/rules/sync.mdc), [Inference](apps/inference/README.md) |
 | Клиенты | [Linnex Desktop](.cursor/rules/desktop.mdc), [iOS и Android](mobile/README.md) |
+| Публикации и продвижение | [Приложения, каталоги, материалы и регистрации](docs/publications/README.md), [MCP, плагины и навыки](docs/publications/mcp/README.md) |
 | Правила разработки | [Вход в репозиторий](AGENTS.md), [правила по доменам](.cursor/rules/) |
 
 ## Развёртывание

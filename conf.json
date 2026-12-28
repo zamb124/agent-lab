@@ -181,8 +181,7 @@
   },
   "public_site": {
     "telegram_community_url": "https://t.me/linnexio",
-    "yandex_metrika_id": null,
-    "google_tag_manager_container_id": null
+    "yandex_metrika_id": null
   },
   "primary_platform_domain": "linnex.io",
   "platform_brands": {
@@ -228,8 +227,7 @@
       },
       "public_site": {
         "telegram_community_url": null,
-        "yandex_metrika_id": "115021887",
-        "google_tag_manager_container_id": "GTM-N72T6VSR"
+        "yandex_metrika_id": "115021887"
       },
       "embed_api_subdomain": "api",
       "embed_cdn_subdomain": "cdn",
@@ -313,6 +311,7 @@
   },
   "auth": {
     "enabled": true,
+    "foreign_login_mode": "disabled",
     "jwt_secret_key": "YOUR_JWT_SECRET_KEY",
     "session_timeout": 7200,
     "providers": {
@@ -323,6 +322,13 @@
         "scope": "login:email login:avatar",
         "client_id": "test-yandex-client-id",
         "client_secret": "YOUR_YANDEX_CLIENT_SECRET",
+        "enabled": true
+      },
+      "vk": {
+        "auth_url": "https://id.vk.ru/authorize",
+        "token_url": "https://id.vk.ru/oauth2/auth",
+        "userinfo_url": "https://id.vk.ru/oauth2/user_info",
+        "scope": "vkid.personal_info",
         "enabled": true
       },
       "google": {

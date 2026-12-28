@@ -38,7 +38,7 @@
 2. **Присутствие.** По каждой карточке [platforms.md](platforms.md) и [catalogs.md](catalogs.md) проверяется признак присутствия: WebSearch, WebFetch или браузер.
 3. **Упоминания.** Протокол [geo.md](geo.md) § Мониторинг упоминаний; новые строки — в журнал `mentions.md`.
 4. **AI-видимость.** Протокол [geo.md](geo.md) § Протокол AI-видимости: полный прогон раз в месяц, Алиса AI по категорийным вопросам — раз в неделю.
-5. **Трафик и конверсии.** События `seo.visit` в Loki (`log_type=seo`, поля `utm_*`, дашборд `21-seo-visibility`); доступ к Grafana и Loki — скил `devops-engineer`. Яндекс Метрика `115021887` и Google tag `GTM-N72T6VSR` на linnex.io: визиты, Вебвизор, цели `lead_submit`/`demo_start` — в UI Метрики; атрибуция заявок — поля `utm_*`/`referer_host`/`landing_path` в `lead_requests` (страница заявок консоли system).
+5. **Трафик и конверсии.** События `seo.visit` в Loki (`log_type=seo`, поля `utm_*`, дашборд `21-seo-visibility`); доступ к Grafana и Loki — скил `devops-engineer`. Яндекс Метрика `115021887` на linnex.io: визиты, Вебвизор, шесть целей в [отчёте «Конверсии»](https://metrika.yandex.ru/stat/conversion_rate?id=115021887) (см. `seo.mdc`); атрибуция заявок — поля `utm_*`/`referer_host`/`landing_path` в `lead_requests` (страница заявок консоли system).
 6. **Стадии.** Записи `content` по стадиям; задачи аутрича со сроком; ответы редакций и авторов подборок.
 
 ### Известные расхождения на 30.11.2026

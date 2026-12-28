@@ -564,7 +564,7 @@ export class PlatformApp extends PlatformElement {
         // Native launch can leave this document as soon as /me returns.
         // The login modal already loads its own configuration when needed.
         if (!mobileShell) {
-            this.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
+            // Способы входа зависят от сети и загружаются при открытии входа или приглашения.
             this.dispatch(CoreAuthEvents.DEMO_STATUS_REQUESTED, null);
         }
         completeBootstrap();

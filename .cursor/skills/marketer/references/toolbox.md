@@ -14,7 +14,7 @@
 | Документы | `platform docs-catalogs`, `platform docs-ls`, `platform docs-add`, `platform files-get`, `platform files-download` (`sdk.mdc`) | черновики, реестр аккаунтов, журналы |
 | Блог linnex.io | `blog/<slug>.md` и `blog/<slug>.en.md`, сборка `python -m scripts.seo.blog_build`, RSS `feed.xml`, IndexNow — CronJob `seo-indexnow` (`seo.mdc` § Инварианты) | свой канал, импорт RSS в Дзен |
 | Визиты | событие `seo.visit` в Loki (`log_type=seo`, поля `utm_*`, дашборд `21-seo-visibility`); доступ — скил `devops-engineer` | статус, замер |
-| Счётчики | Яндекс Метрика `115021887` и Google tag `GTM-N72T6VSR` на linnex.io (инжект после согласия на аналитику, `seo.mdc` § Инварианты); цели `lead_submit`/`demo_start`, Вебвизор и карты в UI Метрики | замер, конверсии |
+| Счётчики | Яндекс Метрика `115021887` на linnex.io (инжект после согласия на аналитику, `seo.mdc` § Инварианты); [шесть целей](https://metrika.yandex.ru/stat/conversion_rate?id=115021887), Вебвизор и карты в UI Метрики | замер, конверсии |
 | Атрибуция заявок | поля `utm_*`/`referer_host`/`landing_path` в `lead_requests`; просмотр — страница заявок консоли system, лог `seo.lead_saved` в Loki (дашборд `21-seo-visibility` § Источники и конверсии) | замер, атрибуция |
 | Решения владельца | AskQuestion | bootstrap, решение |
 | План | `CreatePlan` в режиме планирования Cursor | `plan` |
@@ -45,7 +45,7 @@
 4. **Стадии `content` на доске.** `_STATUS_STATE_MAP` (`apps/networkle/services/networkle_work_item_service.py`) не знает `idea`, `drafting`, `in_review`, `approved`, `published`, `archived`: парная карточка остаётся `open`. Строит `backend-engineer`, норма — `networkle.mdc`.
 5. **Загрузка картинок в редакторы площадок.** В `cursor-ide-browser` закрыт file-input; картинки вставляются только по URL.
 6. **Платный мониторинг соцмедиа.** Brand Analytics — от 35 000 ₽ в месяц (Statistics API — с тарифа 77 000 ₽, https://brandanalytics.ru/en-RU/price/), Медиалогия — от 22 000 ₽ в месяц (https://www.mlg.ru/products/smm/), Крибрум — по запросу. Только по решению о бюджете. IQBuzz не открывается, YouScan ушёл из РФ.
-7. **Цель signup в консольной зоне и сквозная аналитика.** Цели `lead_submit`/`demo_start` замеряют лендинг, но регистрация компании после заявки целью не стала — воронка до оплаты не сходится. Сквозная аналитика (Roistat — от 6 500 ₽ в месяц, Callibri — от ~1 140 ₽ в месяц за инструмент, ориентиры декабрь 2026) отложена до решения о бюджете.
+7. **Цель signup в консольной зоне и сквозная аналитика.** Цели главной страницы показывают действия посетителей, но регистрация компании после заявки целью не стала — воронка до оплаты не сходится. Сквозная аналитика (Roistat — от 6 500 ₽ в месяц, Callibri — от ~1 140 ₽ в месяц за инструмент, ориентиры декабрь 2026) отложена до решения о бюджете.
 
 ## Перенос в Flows
 

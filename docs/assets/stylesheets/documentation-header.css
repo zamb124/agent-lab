@@ -100,12 +100,28 @@ body[data-md-color-scheme="slate"] {
 .md-typeset h2 { font-size: clamp(22px, 2.2vw, 27px); letter-spacing: -.03em; margin: 42px 0 14px; }
 .md-typeset h3 { font-size: 20px; letter-spacing: -.02em; }
 .md-typeset .docs-lead, .md-typeset h1 + p { color: var(--docs-muted); font-size: 17px; }
-.md-typeset p > img, .md-typeset p > a > img, .md-typeset figure img {
+.md-typeset p > img, .md-typeset p > a:where(:not(.docs-mcp-report)) > img, .md-typeset figure img {
   height: auto;
   border-radius: 12px;
   border: 1px solid var(--docs-line);
   box-shadow: var(--docs-shadow);
   margin-block: 6px 16px;
+}
+.md-typeset .docs-mcp-report {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 44px;
+  max-width: 100%;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.md-typeset .docs-mcp-report img {
+  width: 216px;
+  max-width: 100%;
+  height: auto;
 }
 .docs-copy-page {
   display: inline-flex;
@@ -211,7 +227,13 @@ body[data-md-color-scheme="slate"] {
 .md-typeset .docs-steps li { margin: 0; counter-increment: step; border-bottom: 1px solid var(--docs-line); }
 .md-typeset .docs-steps a { color: var(--docs-ink); padding: 13px 4px; }
 .md-typeset .docs-steps a:hover { color: var(--docs-accent); }
-.docs-steps a::before { content: counter(step, decimal-leading-zero); color: var(--docs-accent); font: 500 14px var(--md-code-font-family); }
+.docs-steps a::before {
+  content: counter(step, decimal-leading-zero);
+  flex: none;
+  white-space: nowrap;
+  color: var(--docs-accent);
+  font: 500 14px var(--md-code-font-family);
+}
 .docs-steps a::after { margin-left: auto; }
 .md-typeset .docs-continue { background: var(--docs-soft); margin-top: 42px; }
 .docs-continue a:first-child { color: var(--docs-muted); font-size: 14px; }

@@ -23,6 +23,7 @@ class AuthProvider(str, Enum):
     """Перечисление доступных провайдеров авторизации"""
 
     YANDEX = "yandex"
+    VK = "vk"
     GOOGLE = "google"
     GITHUB = "github"
     APPLE = "apple"
@@ -59,6 +60,7 @@ class AuthRequest(BaseModel):
     code: str = Field(description="Код авторизации от провайдера")
     state: str = Field(description="State для проверки CSRF")
     redirect_uri: str | None = Field(default=None, description="URI для редиректа")
+    device_id: str | None = None
     oauth_first_login_user_json: str | None = Field(
         default=None,
         description="Apple: JSON из query-параметра user при первой авторизации (имя)",
@@ -78,18 +80,11 @@ class AuthState(BaseModel):
     original_host: str | None = Field(default=None, description="Хост, с которого начат вход")
     return_path: str | None = Field(default=None, description="Путь возврата после входа")
     mobile: MobileLogin | None = None
+    code_verifier: str | None = None
     created_at: Instant = Field(
         default_factory=utcnow,
         description="Время создания state",
     )
-
-
-class AuthCodeCache(BaseModel):
-    """Кеш результата OAuth callback для одноразового provider code."""
-
-    user_id: str = Field(description="ID авторизованного пользователя")
-    session_id: str = Field(description="ID созданной auth-сессии")
-    token: str = Field(description="JWT, выпущенный для callback")
 
 
 class SidebarNavEntry(BaseModel):

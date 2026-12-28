@@ -20,7 +20,7 @@ from core.ai.inference_contracts import (
     wire_digest,
 )
 from core.capabilities.tokens import verify_execution_claims
-from core.config.models import InferenceTextModelEntry
+from core.config.models import InferenceChatModelEntry, InferenceTextModelEntry
 from core.errors.boundary import PlatformAccessDeniedError
 from core.models.inference_model import InferenceModel
 from core.types import JsonObject, parse_json_object
@@ -75,6 +75,7 @@ async def execute(method: str, request: Request, runtime: Runtime) -> Response:
     if method == "models" and permit.intent.purpose == "discovery":
         catalog = await ModelCatalog.load(enabled_kinds=resolved_enabled_workers(runtime.cfg))
         models = build_inference_v1_models_response(
+            chat_entries=[e for e in catalog.entries("chat") if isinstance(e, InferenceChatModelEntry)],
             embedding_entries=[e for e in catalog.entries("embedding") if isinstance(e, InferenceTextModelEntry)],
             rerank_entries=[e for e in catalog.entries("rerank") if isinstance(e, InferenceTextModelEntry)],
             stt_model_ids=catalog.api_model_ids("stt"), tts_model_ids=catalog.api_model_ids("tts"),

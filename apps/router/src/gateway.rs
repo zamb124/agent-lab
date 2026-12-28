@@ -265,6 +265,10 @@ async fn dispatch(
     }
     if let Some(digest) = wire_digest {
         call["wire_digest"] = Value::String(digest);
+        if path == "chat/completions" && streaming {
+            call["inference_digest"] =
+                Value::String(inference::digest("application/json", &normalized));
+        }
     }
     // Reuse the fingerprint buffer. Even with a list, the first attempt never
     // clones the JSON tree. Only a confirmed refusal needs the pristine input.
@@ -293,7 +297,14 @@ async fn dispatch(
             return Err(UNAVAILABLE);
         }
         let mut receipt = Receipt::new(g.clone(), context.clone(), op.to_owned(), &shape);
-        let Some(route) = Route::bind(admission, &shape, path, &mut data) else {
+        let bound = if admission.get("permit").is_some() && call.get("inference_digest").is_some() {
+            g.replica
+                .as_ref()
+                .and_then(|replica| replica.chat_route(&admission))
+        } else {
+            Route::bind(admission, &shape, path, &mut data)
+        };
+        let Some(route) = bound else {
             receipt.finish(Outcome::Rejected).await?;
             return Err(UNAVAILABLE);
         };

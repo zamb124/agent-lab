@@ -83,6 +83,9 @@ export class ProductAiRouterPage extends ProductLandingPage {
                         ${this._t(managed ? 'managed' : 'byok')}</platform-button>`)}
                 </div>
                 <p class="explain" aria-live="polite">${this._t(this.managed ? 'managed_text' : 'byok_text')}</p>
+                <a class="guide" href=${resolveDocumentationHref('/documentation/ai-router/#router-check-access', { locale: this._localeSel.value })}>
+                    ${this._t('check_access')}
+                </a>
             </div>
         </section>`;
     }
@@ -106,6 +109,9 @@ export class ProductAiRouterPage extends ProductLandingPage {
                 <h2>${this._t('cache_title')}</h2>
                 <p>${this._t('cache_description')}</p>
                 <p class="note">${this._t('assumption')}</p>
+                <a class="guide" href=${resolveDocumentationHref('/documentation/ai-router/#router-find-charge', { locale: this._localeSel.value })}>
+                    ${this._t('find_charge')}
+                </a>
             </div>
             <div class="console glass-medium">
                 <div class="line"><strong>${this._t('share')}</strong>

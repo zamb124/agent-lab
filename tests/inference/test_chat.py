@@ -1,0 +1,118 @@
+"""Integrity, request isolation and scheduling for a local chat placement."""
+
+import asyncio
+import hashlib
+from pathlib import Path
+from uuid import uuid4
+
+import httpx2
+import pytest
+from fastapi import Response
+from huggingface_hub.errors import LocalEntryNotFoundError
+
+from apps.inference import artifacts
+from apps.inference.chat import chat_request
+from apps.inference.model_ops import _check_probe
+from apps.inference.scheduler import DeviceStream, Scheduler
+from core.config.models import InferenceChatModelEntry, InferenceInfraConfig
+from core.models.inference_model import InferenceModel, inference_entry_params
+from core.types import JsonObject
+
+
+@pytest.fixture
+def entry() -> InferenceChatModelEntry:
+    return InferenceChatModelEntry(
+        api_model_id="test/chat", hf_model_id="test/model", filename="chat.gguf", revision="a" * 40,
+        sha256=hashlib.sha256(b"GGUF").hexdigest(), size_bytes=4,
+    )
+
+
+def test_gguf_integrity(entry: InferenceChatModelEntry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / entry.filename
+    row = InferenceModel(
+        model_id=uuid4().hex, api_model_id=entry.api_model_id, kind="chat", hf_model_id=entry.hf_model_id,
+        params=inference_entry_params(entry),
+    )
+    cfg = InferenceInfraConfig(accelerator="cpu")
+
+    def offline(model: InferenceChatModelEntry) -> Path:
+        assert model == entry
+        if not path.exists():
+            raise LocalEntryNotFoundError("missing")
+        return path
+
+    monkeypatch.setattr(artifacts, "HF_HUB_OFFLINE", True)
+    monkeypatch.setattr(artifacts, "gguf_file", offline)
+    with pytest.raises(LocalEntryNotFoundError):
+        _ = artifacts.install_snapshot(row, cfg)
+    _ = path.write_bytes(b"GGUF")
+    assert artifacts.install_snapshot(row, cfg) == (entry.revision, entry.sha256)
+    _ = path.write_bytes(b"GG")
+    with pytest.raises(ValueError, match="size"):
+        _ = artifacts.install_snapshot(row, cfg)
+    _ = path.write_bytes(b"gguf")
+    with pytest.raises(ValueError, match="checksum"):
+        _ = artifacts.install_snapshot(row, cfg)
+
+
+def test_native_options_are_private(entry: InferenceChatModelEntry) -> None:
+    payload: JsonObject = {
+        "model": "other", "messages": [{"role": "user", "content": "Привет"}],
+        "stream": True, "cache_prompt": True, "chat_template": "other", "n_predict": 9000,
+    }
+    body = chat_request(entry, payload)
+    assert body["model"] == entry.api_model_id and body["max_tokens"] == 256
+    assert body["cache_prompt"] is False and "chat_template" not in body and "n_predict" not in body
+    assert body["stream_options"] == {"include_usage": True}
+    for invalid in (False, 0, -1, 1025):
+        with pytest.raises(ValueError, match="limit"):
+            _ = chat_request(entry, {**payload, "max_tokens": invalid})
+    with pytest.raises(ValueError, match="text"):
+        _ = chat_request(entry, {"messages": [{"role": "user", "content": [{"type": "image_url"}]}]})
+
+
+def test_strict_schema_preserves_open_attributes(entry: InferenceChatModelEntry) -> None:
+    attrs: JsonObject = {"type": "object", "additionalProperties": {"type": "string"}}
+    item: JsonObject = {"type": "object", "properties": {"attributes": attrs}, "additionalProperties": True}
+    fmt: JsonObject = {"type": "json_schema", "json_schema": {"strict": True, "schema": {"items": item}}}
+    body = chat_request(entry, {"messages": [{"role": "user", "content": "Extract"}], "response_format": fmt})
+    assert body["max_tokens"] == entry.max_tokens
+    assert body["response_format"] == {"type": "json_schema", "json_schema": {
+        "strict": True, "schema": {"items": {**item, "additionalProperties": False}},
+    }}
+    assert item["additionalProperties"] is True
+
+
+async def test_device_lease_follows_stream() -> None:
+    queue = Scheduler(2, 10)
+    worker = asyncio.create_task(queue.serve())
+    closed: list[bool] = []
+    stream = DeviceStream(iter([b"data"]), lambda: closed.append(True))
+    try:
+        assert await queue.submit("tenant", 1, lambda: stream) is stream
+        barrier = asyncio.create_task(queue.drain(Response))
+        await asyncio.sleep(0)
+        assert not barrier.done() and not closed
+        stream.finished.set()
+        await asyncio.wait_for(barrier, 2)
+        assert closed == [True]
+    finally:
+        stream.finished.set()
+        queue.close()
+        await worker
+
+
+def test_warmup_needs_complete_schema(entry: InferenceChatModelEntry) -> None:
+    row = InferenceModel(
+        model_id=uuid4().hex, api_model_id=entry.api_model_id, kind="chat", hf_model_id=entry.hf_model_id,
+        params=inference_entry_params(entry),
+    )
+
+    def result(content: str, finish: str = "stop") -> httpx2.Response:
+        return httpx2.Response(200, json={"choices": [{"message": {"content": content}, "finish_reason": finish}]})
+
+    valid = '{"status":"ready"}'
+    _check_probe(row, result(valid))
+    for reply in (result(valid, "length"), result('{"status":"loading"}'), result("")):
+        with pytest.raises(ValueError):
+            _check_probe(row, reply)

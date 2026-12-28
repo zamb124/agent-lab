@@ -4,7 +4,11 @@ import pytest
 from pydantic import ValidationError
 
 from apps.inference.catalog import ModelCatalog, build_seed_entries
-from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
+from core.config.models import (
+    InferenceChatModelEntry,
+    InferenceInfraConfig,
+    InferenceTextModelEntry,
+)
 from core.models.inference_model import (
     INFERENCE_MODEL_KINDS,
     InferenceModelKind,
@@ -34,11 +38,14 @@ def test_empty_seed_has_no_implicit_models() -> None:
 
 @pytest.mark.parametrize("kind", INFERENCE_MODEL_KINDS)
 def test_duplicate_public_id_fails_before_writes(kind: InferenceModelKind) -> None:
-    cfg = InferenceInfraConfig()
+    cfg = InferenceInfraConfig(chat_models=[InferenceChatModelEntry(
+        api_model_id="test/chat", hf_model_id="org/test", revision="a" * 40,
+        filename="chat.gguf", sha256="a" * 64, size_bytes=1,
+    )])
     entry = ModelCatalog.from_seed(cfg).entries(kind)[0]
     cfg.embedding_models.append(InferenceTextModelEntry(api_model_id=entry.api_model_id.upper(), hf_model_id="org/other"))
     with pytest.raises(ValueError, match="duplicate api_model_id"):
-        build_seed_entries(cfg)
+        _ = build_seed_entries(cfg)
 
 
 def test_reranker_rejects_unused_dimension() -> None:
@@ -46,9 +53,9 @@ def test_reranker_rejects_unused_dimension() -> None:
         rerank_models=[InferenceTextModelEntry(api_model_id="rank", hf_model_id="org/rank", dimension=256)],
     )
     with pytest.raises(ValueError, match="dimension"):
-        build_seed_entries(cfg)
+        _ = build_seed_entries(cfg)
     with pytest.raises(ValueError, match="dimension"):
-        build_inference_entry(
+        _ = build_inference_entry(
             kind="rerank", api_model_id="rank", hf_model_id="org/rank", params={"dimension": 256},
         )
 
@@ -58,4 +65,4 @@ def test_invalid_text_profile_fails_at_configuration(field: str) -> None:
     data: dict[str, str | int] = {"api_model_id": "embed", "hf_model_id": "org/weights"}
     data[field] = 0 if field in {"dimension", "context_length"} else " "
     with pytest.raises(ValidationError, match=field):
-        InferenceTextModelEntry.model_validate(data)
+        _ = InferenceTextModelEntry.model_validate(data)

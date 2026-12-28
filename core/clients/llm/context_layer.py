@@ -66,6 +66,7 @@ async def prepare_messages_for_context_layer(
     llm_context_source_registry: LLMContextSourceRegistry | None = None,
     model_context_length: int | None = None,
     output_token_reserve: int | None = None,
+    non_reasoning_output_cap: int | None = None,
     metadata: JsonObject | None = None,
     compiler: LLMContextCompiler | None = None,
 ) -> PreparedLLMContextMessages:
@@ -84,6 +85,14 @@ async def prepare_messages_for_context_layer(
     if llm_context is None and company_patch is None and not llm_context_blocks and not has_sources:
         return PreparedLLMContextMessages(messages=messages, openai_messages=openai_messages)
     policy = _resolve_context_policy(llm_context, company_patch=company_patch)
+    if non_reasoning_output_cap is not None:
+        # Large profiles reserve more than the entire window of small non-reasoning models.
+        budget = policy.budget.model_copy(update={
+            "output_reserve_tokens": non_reasoning_output_cap,
+            "reasoning_reserve_tokens": 0,
+            "safety_buffer_tokens": min(policy.budget.safety_buffer_tokens, 256),
+        })
+        policy = policy.model_copy(update={"budget": budget})
     if messages_have_non_text_parts(openai_messages):
         return PreparedLLMContextMessages(
             messages=messages, openai_messages=openai_messages,

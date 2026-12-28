@@ -9,6 +9,8 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { CoreAuthEvents } from '@platform/lib/events/effects/auth.effect.js';
+import authEn from '../../../../core/i18n/translations/en/auth.json' with { type: 'json' };
 import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
 import { previewInviteOp, acceptInviteOp } from '../../../../apps/frontend/ui/events/resources/invites.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
@@ -25,7 +27,7 @@ function seedFrontend() {
     const previous = bus.getState().i18n.translations.en;
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, frontend: frontendEn } },
+        { locale: 'en', bundle: { ...previous, frontend: frontendEn, auth: authEn } },
         { source: 'system' },
     );
     bus.dispatch(
@@ -38,6 +40,7 @@ function seedFrontend() {
 describe('gate page titles', function () {
     this.timeout(20_000);
     let restoreFetch: (() => void) | undefined;
+    let restoreProviders: (() => void) | undefined;
 
     beforeEach(async () => {
         resetPlatformState();
@@ -47,6 +50,7 @@ describe('gate page titles', function () {
         getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, {}, { source: 'system' });
         await ensureTokensLoaded();
         await setViewport({ width: 2000, height: 900 });
+        restoreProviders = mockApiFetch(() => new Promise(() => {}), '/api/auth/providers');
         restoreFetch = mockApiFetch(async () => Response.json({ items: [] }), '/api/companies/me');
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
@@ -54,7 +58,29 @@ describe('gate page titles', function () {
 
     afterEach(() => {
         restoreFetch?.();
+        restoreProviders?.();
         fixtureCleanup();
+    });
+
+    it('приглашение показывает только полученные способы входа и сохраняет обратный путь', async () => {
+        const bus = getPlatformBus();
+        const page = await fixture<TestEl>(html`<join-page></join-page>`);
+        const root = page.shadowRoot;
+        if (!root) throw new Error('Join page shadow root required');
+        const labels = () => Array.from(root.querySelectorAll('.providers button'),
+            (node) => node.textContent?.trim());
+        seedFrontend();
+        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'yandex' }, { name: 'vk' }] });
+        await waitUntil(() => labels().length === 2);
+        expect(labels()).to.deep.equal(['Continue with Yandex', 'Continue with VK ID']);
+        bus.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
+        await waitUntil(() => labels().length === 0);
+        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'vk' }] });
+        await waitUntil(() => labels().length === 1);
+        const starts: unknown[] = [];
+        bus.subscribeType(CoreAuthEvents.OAUTH_START_REQUESTED, (event) => starts.push(event.payload));
+        page.shadowRoot?.querySelector<HTMLButtonElement>('.providers button')?.click();
+        expect(starts).to.deep.equal([{ provider: 'vk', return_path: location.pathname + location.search }]);
     });
 
     it('выбор компании и приглашение стоят тем же заголовком, что и остров', async () => {

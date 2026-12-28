@@ -1000,7 +1000,7 @@ export class LandingHeader extends PlatformElement {
                 
                 <nav class="nav">
                     <a href="#about" class="nav-link" @click=${this._handleNavClick}>${h('anchor_about')}</a>
-                    <a href="#abilities" class="nav-link" @click=${this._handleNavClick}>${h('features')}</a>
+                    <a href="#costs" class="nav-link" @click=${this._handleNavClick}>${h('anchor_costs')}</a>
                     <div class=${classMap({ 'nav-dropdown': true, 'open': this.productsDropdownOpen })}>
                         <button
                             class="nav-dropdown-trigger"
@@ -1078,8 +1078,8 @@ export class LandingHeader extends PlatformElement {
                             <span>${h('anchor_about')}</span>
                             <platform-icon name="chevron-right" size="16"></platform-icon>
                         </a>
-                        <a href="#abilities" class="mobile-primary-link" @click=${this._handleNavClick}>
-                            <span>${h('features')}</span>
+                        <a href="#costs" class="mobile-primary-link" @click=${this._handleNavClick}>
+                            <span>${h('anchor_costs')}</span>
                             <platform-icon name="chevron-right" size="16"></platform-icon>
                         </a>
                     </nav>

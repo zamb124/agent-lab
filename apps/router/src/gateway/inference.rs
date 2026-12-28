@@ -19,7 +19,37 @@ pub(super) struct Replica {
     token: String,
 }
 
+pub(super) fn digest(mime: &str, body: &[u8]) -> String {
+    let mut digest = Fingerprint::new(b"router-inference-v1");
+    digest.add(mime.as_bytes());
+    digest.add(body);
+    digest.finish()
+}
+
 impl Replica {
+    pub(super) fn chat_route(&self, grant: &serde_json::Value) -> Option<super::Route> {
+        if grant.as_object()?.len() != 2 || grant["reservation_id"].as_str()?.trim().is_empty() {
+            return None;
+        }
+        let permit = grant["permit"].as_str()?;
+        let mut headers = HeaderMap::new();
+        let mut auth = header::HeaderValue::from_str(&format!("Bearer {permit}")).ok()?;
+        auth.set_sensitive(true);
+        headers.insert(header::AUTHORIZATION, auth);
+        let mut replica = header::HeaderValue::from_str(&self.token).ok()?;
+        replica.set_sensitive(true);
+        headers.insert("x-linnex-replica", replica);
+        Some(super::Route {
+            adapter: Adapter::OpenaiCompatible,
+            url: format!("{}/v1/chat/completions", self.base),
+            headers,
+            egress: Egress::Direct,
+            needs_usd: false,
+            can_replace_proxy: false,
+            direct_backup: false,
+        })
+    }
+
     pub(super) fn configured() -> Result<Option<Self>, &'static str> {
         let Ok(base) = env::var("ROUTER_INFERENCE_URL") else {
             return Ok(None);
@@ -374,7 +404,7 @@ pub(super) async fn execute(
         .ok_or(INVALID)?;
     let valid = match method.as_str() {
         "audio/transcriptions" | "audio/vad" => mime.starts_with("multipart/form-data; boundary="),
-        "embeddings" | "rerank" | "audio/speech" | "models" | "balance" => {
+        "chat/completions" | "embeddings" | "rerank" | "audio/speech" | "models" | "balance" => {
             mime == "application/json"
         }
         _ => false,
@@ -382,15 +412,12 @@ pub(super) async fn execute(
     if !valid || headers.get_all(header::CONTENT_TYPE).iter().count() != 1 {
         return Err(INVALID);
     }
-    let mut digest = Fingerprint::new(b"router-inference-v1");
-    digest.add(mime.as_bytes());
-    digest.add(&body);
     let grant = g
         .control(
             "inference",
             Some(&headers),
             &json!({
-                "method": method, "digest": digest.finish()
+                "method": method, "digest": digest(mime, &body)
             }),
         )
         .await?;

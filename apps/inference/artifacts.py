@@ -14,7 +14,7 @@ from huggingface_hub.constants import HF_HUB_CACHE, HF_HUB_OFFLINE
 from huggingface_hub.errors import LocalEntryNotFoundError
 from huggingface_hub.file_download import DryRunFileInfo
 
-from core.config.models import InferenceInfraConfig, InferenceVADModelEntry
+from core.config.models import InferenceChatModelEntry, InferenceInfraConfig, InferenceVADModelEntry
 from core.imports import module_sdk
 from core.logging import get_logger
 from core.models.inference_model import InferenceModel
@@ -24,6 +24,16 @@ logger = get_logger(__name__)
 
 
 class SnapshotHub(Protocol):
+    @overload
+    def hf_hub_download(
+        self, *, repo_id: str, revision: str, filename: str, local_files_only: bool, token: str | None,
+    ) -> str: ...
+
+    @overload
+    def hf_hub_download(
+        self, *, repo_id: str, revision: str, filename: str, dry_run: Literal[True], token: str | None,
+    ) -> DryRunFileInfo: ...
+
     @overload
     def snapshot_download(
         self, *, repo_id: str, revision: str | None, token: str | None, ignore_patterns: list[str],
@@ -77,8 +87,42 @@ def _download_snapshot(repo_id: str, revision: str | None, cfg: InferenceInfraCo
     return Path(model_snapshot(repo_id, commit, offline=False, token=cfg.hf_token)), commit
 
 
+def gguf_file(entry: InferenceChatModelEntry, download: InferenceInfraConfig | None = None) -> Path:
+    return Path(snapshot_hub.hf_hub_download(
+        repo_id=entry.hf_model_id, revision=entry.revision, filename=entry.filename,
+        local_files_only=download is None, token=download.hf_token if download else None,
+    ))
+
+
+def _install_gguf(entry: InferenceChatModelEntry, cfg: InferenceInfraConfig) -> tuple[str, str]:
+    try:
+        path = gguf_file(entry)
+    except LocalEntryNotFoundError:
+        if HF_HUB_OFFLINE:
+            raise
+        cache = Path(HF_HUB_CACHE)
+        cache.mkdir(parents=True, exist_ok=True)
+        plan = snapshot_hub.hf_hub_download(
+            repo_id=entry.hf_model_id, revision=entry.revision, filename=entry.filename, dry_run=True, token=cfg.hf_token,
+        )
+        commit = _planned_revision([plan], shutil.disk_usage(cache).free, cfg.disk_reserve_mib)
+        if commit != entry.revision or plan.file_size != entry.size_bytes:
+            raise ValueError("Unexpected GGUF revision or size")
+        path = gguf_file(entry, cfg)
+    if path.stat().st_size != entry.size_bytes:
+        raise ValueError("Invalid GGUF size")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != entry.sha256:
+            raise ValueError("Invalid GGUF checksum")
+    return entry.revision, entry.sha256
+
+
 def install_snapshot(row: InferenceModel, cfg: InferenceInfraConfig) -> tuple[str, str]:
     source = row.to_entry()
+    if isinstance(source, InferenceChatModelEntry):
+        if row.artifact_revision not in (None, source.revision) or row.artifact_digest not in (None, source.sha256):
+            raise ValueError("GGUF artifact changed")
+        return _install_gguf(source, cfg)
     if isinstance(source, InferenceVADModelEntry):
         if row.hf_model_id != "snakers4/silero-vad":
             raise ValueError("Unknown VAD engine")

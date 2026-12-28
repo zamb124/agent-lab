@@ -4,6 +4,10 @@
 
 ## Данные карточки
 
+[![Безопасность Linnex MCP — A+ · 100/100](../../assets/images/linnex-mcp-security.svg)](https://agentbouncer.io/ru/scan/linnex-io-mcp)
+
+Для внешнего README используйте [обновляемый бейдж AgentBouncer](https://agentbouncer.io/api/badge/linnex-io-mcp) со ссылкой на [отчёт по публичному адресу Linnex MCP](https://agentbouncer.io/ru/scan/linnex-io-mcp). Перед публикацией сверьте дату и оценку. Проверка охватывает публичный сервер MCP.
+
 | Поле | Значение |
 |---|---|
 | Название | Linnex MCP |

@@ -2,7 +2,7 @@
 title: "Where AI agent code runs and why five lines of Python get a virtual machine"
 summary: "One order, two calculations and a packing slip that could reach the wrong customer. We look at how {platformName} runs code, track down a missing file and measure the cost of waiting for a machine."
 date: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-28
 author: "{platformName} Team"
 tags: [ai-agents, flows, sandbox, python, architecture]
 cover: cover.png
@@ -224,3 +224,5 @@ The tables above tell us how many machines ran at once. We cannot use them to es
 The buyer confirms 24 books. The function returns 2. Flows can show the result while the VM shuts down. The warehouse gets a single ticket asking for two boxes.
 
 When the buyer reopens the conversation tomorrow, the assistant will need the order number, the agreed quantity and the warehouse ticket number. We deliberately kept all three outside the VM. Nobody has to remember to delete that temporary file.
+
+To try the calculation in Flows, [add a code step](/documentation/en/scenarios/flows/process-with-code/). Run it with 25 books and then with 24. Check that the next step receives three boxes on the first run and two on the second.

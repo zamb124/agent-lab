@@ -54,6 +54,7 @@ fn external_oauth(url: &Url, platform: &Url) -> bool {
         return false;
     }
     let provider = match (url.host_str(), url.path()) {
+        (Some("id.vk.ru"), "/authorize") => "vk",
         (Some("accounts.google.com"), "/o/oauth2/auth" | "/o/oauth2/v2/auth") => "google",
         (Some("github.com"), "/login/oauth/authorize") => "github",
         (Some("appleid.apple.com"), "/auth/authorize") => "apple",
@@ -179,6 +180,7 @@ mod tests {
     fn browser_is_only_used_for_external_oauth() -> Result<(), Box<dyn std::error::Error>> {
         let platform = Url::parse(brand::DEFAULT_HOST)?.join("/desktop-auth")?;
         for (provider, endpoint) in [
+            ("vk", "id.vk.ru/authorize"),
             ("google", "accounts.google.com/o/oauth2/auth"),
             ("github", "github.com/login/oauth/authorize"),
             ("apple", "appleid.apple.com/auth/authorize"),
@@ -199,6 +201,7 @@ mod tests {
         }
         for endpoint in [
             "https://oauth.yandex.ru/authorize",
+            "https://id.vk.ru.invalid/authorize",
             "https://github.com/login/oauth/authorize/other",
             "https://github.com.invalid/login/oauth/authorize",
             "http://github.com/login/oauth/authorize",

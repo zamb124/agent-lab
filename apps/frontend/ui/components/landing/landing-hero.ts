@@ -3,15 +3,14 @@ import { publicSearchStyles, renderPublicSearchForm } from '../public-search-for
 /**
  * Hero лендинга — главная секция лендинга
  */
-import { html, css, nothing } from 'lit';
-import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import { html, css } from 'lit';
+import { trackPublicGoal } from '../../_helpers/public-analytics.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import {
     setPendingPublicSearchFiles,
 } from '../../_helpers/public-search-files.js';
 import { markPublicSearchLandingTransition } from '../../_helpers/public-search-transition.js';
 import { bindInputVisibleInVisualViewport } from '@platform/lib/utils/ensure-input-visible-in-visual-viewport.js';
-import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import { cosmicTypeStyles } from '@platform/lib/styles/shared/cosmic-marketing.styles.js';
 import '@platform/lib/components/platform-icon.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
@@ -44,41 +43,51 @@ export class LandingHero extends PlatformElement {
             }
 
             .hero-container {
-                max-width: 1440px;
-                width: 100%;
-                margin: 0 auto;
-                box-sizing: border-box;
-                display: grid;
-                grid-template-columns: 1fr minmax(0, min(60vw, 760px)) 1fr;
-                grid-template-areas: "title title title" "left search right" ". actions .";
-                align-content: center;
+                display: flex;
+                flex-direction: column;
                 align-items: center;
-                gap: clamp(var(--space-3), 3vh, var(--space-6));
+                justify-content: center;
+                text-align: center;
+                max-width: 1080px;
+                margin: auto;
                 min-height: calc(var(--app-vh, 100vh) - 90px);
-                padding: var(--space-4) var(--island-page-inset)
-                    calc(var(--space-4) + var(--landing-consent-space, 0px));
+                gap: clamp(14px, 2.5vh, 28px);
+                box-sizing: border-box;
+                padding: var(--space-6) var(--island-page-inset)
+                    calc(var(--space-6) + var(--landing-consent-space, 0px));
                 position: relative;
             }
-
             .hero-title {
-                grid-area: title;
-                font-family: var(--font-display);
-                letter-spacing: 0.02em;
-                font-weight: 500;
-                font-size: min(16vw, clamp(6rem, 50dvh - 15rem, 23dvh), 15rem);
-                line-height: 1;
-                text-align: center;
-                color: var(--marketing-cosmic-text);
                 margin: 0;
-                text-transform: uppercase;
-                z-index: 12;
-                white-space: nowrap;
-                pointer-events: none;
-                text-shadow: 0 0 60px color-mix(in srgb, var(--marketing-cosmic-cyan) 25%, transparent);
+                font: 550 clamp(2.5rem, min(6.5vw, 9.5vh), 5.25rem)/1.07 var(--font-sans);
+                letter-spacing: var(--tracking-tight);
+                color: var(--marketing-cosmic-text);
+                text-wrap: balance;
             }
-
+            .hero-title span {
+                display: block;
+                color: var(--marketing-cosmic-cyan);
+            }
+            p {
+                margin: 0;
+                max-width: 64ch;
+                color: var(--marketing-cosmic-text);
+                font: 400 clamp(1rem, 1.6vw, 1.3rem)/1.5 var(--font-sans);
+                text-wrap: pretty;
+            }
+            .terms {
+                color: color-mix(in srgb, var(--marketing-cosmic-text) 50%, var(--marketing-cosmic-label));
+                font-size: var(--text-sm);
+                max-width: 80ch;
+            }
+            .desktop {
+                color: var(--marketing-cosmic-text);
+                font-size: var(--text-sm);
+                text-underline-offset: 4px;
+                padding: 8px;
+            }
             .search-shell {
-                grid-area: search;
+                max-width: 720px;
                 position: relative;
                 z-index: 24;
                 width: 100%;
@@ -89,29 +98,6 @@ export class LandingHero extends PlatformElement {
                 border: 1px solid var(--marketing-cosmic-panel-border);
                 box-shadow: var(--marketing-cosmic-panel-shadow);
                 backdrop-filter: blur(28px);
-            }
-
-            .hero-scroll-hint {
-                position: absolute;
-                left: var(--space-6);
-                bottom: var(--space-6);
-                z-index: 20;
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                font-family: var(--font-mono);
-                font-size: 11px;
-                letter-spacing: 0.12em;
-                text-transform: uppercase;
-                color: var(--marketing-cosmic-label);
-            }
-
-            .hero-scroll-hint::after {
-                content: '';
-                display: block;
-                width: 42px;
-                height: 1px;
-                background: var(--marketing-cosmic-line-strong);
             }
 
             .search-line {
@@ -291,24 +277,7 @@ export class LandingHero extends PlatformElement {
                 background: var(--marketing-cosmic-glass-strong);
             }
 
-            .hero-text-left, .hero-text-right {
-                margin: 0;
-                font-family: var(--font-mono);
-                font-size: clamp(var(--text-sm), 1.25vw, var(--text-xl));
-                line-height: 1.5;
-                letter-spacing: 0.04em;
-                text-transform: uppercase;
-                color: var(--marketing-cosmic-label);
-                text-wrap: balance;
-                overflow-wrap: anywhere;
-                z-index: 3;
-            }
-
-            .hero-text-left { grid-area: left; }
-            .hero-text-right { grid-area: right; text-align: right; }
-
             .hero-cta-row {
-                grid-area: actions;
                 display: flex;
                 flex-wrap: wrap;
                 align-items: center;
@@ -356,112 +325,69 @@ export class LandingHero extends PlatformElement {
                 color: var(--marketing-cosmic-text);
             }
 
-            @media (max-width: 1199px) {
-                .hero-container {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                    grid-template-areas: "title title" "search search" "actions actions" "left right";
-                    max-width: 808px;
-                }
-                .hero-scroll-hint { display: none; }
-            }
 
+            .hero-cta:focus-visible {
+                outline: 3px solid var(--marketing-cosmic-text);
+                outline-offset: -5px;
+                clip-path: none;
+            }
             @media (max-width: 768px) {
                 .hero-container {
-                    display: flex;
-                    flex-direction: column;
                     gap: var(--space-3);
-                    justify-content: center;
+                    padding-inline: var(--space-4);
                 }
-
-                .hero-title {
-                    font-size: min(80px, calc((100vw - 32px) / 5.2));
-                    line-height: 1.05;
-                }
-
-                .search-shell {
-                    border-radius: var(--radius-xl);
-                    padding: var(--space-2);
-                }
-
+                .hero-title { font-size: clamp(1.75rem, 8.5vw, 3rem); }
+                .search-shell { padding: var(--space-2); }
                 .search-line {
                     grid-template-columns: 38px minmax(0, 1fr) 42px;
-                    min-height: 50px;
+                    min-height: 48px;
                 }
-
-                input[type='search'] {
-                    height: 48px;
-                    font-size: 17px;
-                }
-
-                .hero-text-left,
-                .hero-text-right {
-                    order: 1;
-                    text-align: center;
-                    color: var(--marketing-cosmic-text);
-                    font-size: var(--text-ui);
-                    text-shadow: 0 1px 4px var(--marketing-cosmic-bg);
-                }
-
-                .hero-cta-row {
-                    flex-direction: column;
-                    width: 100%;
-                }
-
-                .hero-cta {
-                    display: block;
-                    width: 100%;
-                    white-space: normal;
-                    box-sizing: border-box;
-                    padding: 12px 16px;
-                }
-
-                .hero-cta:hover {
-                    transform: translateY(-2px);
-                }
-
-                :host-context(html[data-keyboard-visual='1']) .hero-text-left,
-                :host-context(html[data-keyboard-visual='1']) .hero-text-right,
-                :host-context(html[data-keyboard-visual='1']) .hero-cta-row {
-                    display: none;
-                }
-
-                :host-context(html[data-keyboard-visual='1']) .hero-title {
-                    font-size: min(48px, calc((100vw - 24px) / 5.2));
-                    margin-bottom: 4px;
-                }
-
-                :host-context(html[data-keyboard-visual='1']) .search-shell {
-                    position: sticky;
-                    top: calc(var(--vv-offset-top, 0px) + 72px);
-                    z-index: 20;
-                    margin-top: 8px;
-                }
-
-                :host-context(html[data-keyboard-visual='1']) .hero-container {
-                    padding-bottom: 12px;
-                }
-            }
-
-            @media (max-width: 767px) and (max-height: 740px) {
-                .hero-container {
-                    padding-top: var(--space-2);
-                    gap: var(--space-2);
-                }
-                .hero-title { font-size: min(14vw, 3rem); }
+                input[type='search'] { height: 48px; font-size: 17px; }
                 .hero-cta-row {
                     display: grid;
                     grid-template-columns: repeat(2, minmax(0, 1fr));
+                    width: 100%;
+                    max-width: 430px;
                     gap: var(--space-2);
-                    align-items: stretch;
                 }
                 .hero-cta {
                     display: grid;
                     place-items: center;
-                    padding: var(--space-2);
-                    font-size: var(--text-sm);
+                    padding: 8px;
+                    font-size: var(--text-ui);
                     line-height: 1.3;
-                    min-height: 44px;
+                    box-sizing: border-box;
+                    white-space: normal;
+                    min-height: 48px;
                 }
+                .terms { line-height: 1.4; }
+                :host-context(html[data-keyboard-visual='1']) :is(.hero-title, p, .desktop, .hero-cta-row) {
+                    display: none;
+                }
+                :host-context(html[data-keyboard-visual='1']) .hero-container {
+                    min-height: 0;
+                    padding-block: 12px;
+                }
+            }
+            @media (max-height: 820px) and (min-width: 768px), (max-height: 760px) {
+                .hero-container { gap: var(--space-2); padding-top: var(--space-3); }
+                .hero-title { font-size: clamp(1.5rem, 6vw, 3rem); }
+                .hero-cta { padding-block: 10px; }
+                .lead { font-size: var(--text-ui); line-height: 1.35; }
+            }
+            @media (max-width: 540px) and (max-height: 740px) {
+                .lead { order: 1; }
+                .terms { order: 2; }
+                .desktop { order: 3; }
+                .hero-cta { font-size: var(--text-sm); }
+            }
+            @media (max-width: 370px) {
+                .search-icon { display: none; }
+                .search-line { grid-template-columns: minmax(0, 1fr) 44px; }
+                input[type='search'] { font-size: 16px; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .hero-cta:hover { transform: none; }
             }
         `
     ];
@@ -504,7 +430,15 @@ export class LandingHero extends PlatformElement {
         this._releaseSearchInputViewport = bindInputVisibleInVisualViewport(input);
     }
 
+    private _showExample(event: MouseEvent) {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        trackPublicGoal('landing_example_open');
+        this.emit('show-example', {});
+    }
+
     _handleCTA = () => {
+        trackPublicGoal('landing_start');
         this.openModal('auth.login');
     };
 
@@ -547,28 +481,21 @@ export class LandingHero extends PlatformElement {
     override render(): TemplateResult {
         const prefix = this._marketingLocale.value === 'en' ? '/en' : '';
         const t = (key: string) => this.t(key);
-        const brand = getPlatformBrandBootstrap();
-        const heroWordmark = (brand === undefined || brand === null || typeof brand.platformName !== 'string' ? '' : brand.platformName).toUpperCase();
         return html`
             <div class="hero-container">
-                <h1 class="hero-title motion-fade-in">${heroWordmark}</h1>
-
+                <h1 class="hero-title motion-fade-in">${t('hero.title')} <span>${t('hero.emphasis')}</span></h1>
+                <p class="lead">${t('hero.subtitle')}</p>
                 ${this._renderSearch()}
-
-                <p class="hero-text-left">${unsafeHTML(t('hero.trust_process'))}</p>
-
                 <div class="hero-cta-row">
                     <button type="button" class="hero-cta" @click=${this._handleCTA}>
                         ${t('hero.start_button')}
                     </button>
-                    <a href=${prefix + '/products/linnex-agent'} class="hero-cta hero-cta-secondary">
-                        ${t('hero.download_agent')}
+                    <a href="#example" class="hero-cta hero-cta-secondary" @click=${this._showExample}>
+                        ${t('hero.example')}
                     </a>
                 </div>
-
-                <p class="hero-text-right">${unsafeHTML(t('hero.evolution'))}</p>
-
-                <span class="hero-scroll-hint">${t('cosmic.scroll_hint')}</span>
+                <p class="terms">${t('hero.terms')}</p>
+                <a class="desktop" href=${prefix + '/products/linnex-agent'}>${t('hero.download_agent')}</a>
             </div>
         `;
     }

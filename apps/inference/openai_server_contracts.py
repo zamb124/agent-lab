@@ -21,8 +21,9 @@ from apps.inference.inference_http_schemas import (
     V1ModelItemSchema,
     V1ModelsResponseBody,
 )
+from core.ai.inference_contracts import CHAT_PARAMETERS
 from core.ai.retrieval_contracts import EmbeddingResponseItem, OpenAIEmbeddingsResponseBody
-from core.config.models import InferenceTextModelEntry
+from core.config.models import InferenceChatModelEntry, InferenceTextModelEntry
 
 
 def _openrouter_like_model_object(
@@ -74,6 +75,7 @@ def _openrouter_like_model_object(
 
 def build_inference_v1_models_response(
     *,
+    chat_entries: Sequence[InferenceChatModelEntry] = (),
     embedding_entries: Sequence[InferenceTextModelEntry],
     rerank_entries: Sequence[InferenceTextModelEntry],
     stt_model_ids: list[str],
@@ -83,7 +85,7 @@ def build_inference_v1_models_response(
     max_length: int,
 ) -> V1ModelsResponseBody:
     """
-    Тело команды каталога Router для провайдера: модели эмбеддингов, реранка и речи,
+    Тело команды каталога Router для провайдера: модели чата, эмбеддингов, реранка и речи,
     те же поля верхнего уровня, что у OpenRouter ``/models``.
     """
     def _uniq(ids: Sequence[str]) -> list[str]:
@@ -102,6 +104,14 @@ def build_inference_v1_models_response(
     vad_ids = _uniq(vad_model_ids)
 
     data: list[V1ModelItemSchema] = []
+
+    for chat in chat_entries:
+        data.append(_openrouter_like_model_object(
+            model_id=chat.api_model_id, name=chat.api_model_id,
+            description=f"Local GGUF · {chat.filename}", created=created, context_length=chat.context_length,
+            output_modalities=["text"], capabilities=["llm_chat", "llm_summarize", "llm_format_markdown"],
+            supported_parameters=list(CHAT_PARAMETERS),
+        ))
 
     seen_embedding: set[str] = set()
     for entry in embedding_entries:

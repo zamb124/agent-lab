@@ -1,7 +1,7 @@
 {
   "title": "Cookie Policy",
   "updated": "Last updated",
-  "updated_at": "August 20, 2026",
+  "updated_at": "December 28, 2026",
   "section_1": {
     "title": "1. Cookies and similar technologies",
     "p1": "Cookies are small pieces of data a site stores in the browser. Similar technologies (localStorage, sessionStorage, pixels) can also store device or session identifiers.",
@@ -25,15 +25,13 @@
   },
   "section_4": {
     "title": "4. Analytics cookies",
-    "p1": "Analytics run only after a separate consent on /consent/cookies. Yandex Metrica and Google Analytics scripts are not loaded before consent.",
-    "p2": "If a Yandex Metrica id is configured, Metrica loads after consent, including Webvisor (session recording to study site usability). Metrica cookie identifiers (_ym_uid and related) and ClientID are treated as personal data under Roskomnadzor practice.",
-    "p3": "If a Google Analytics id is configured, the Google tag loads after consent (_ga and related cookies). Transfer to Google LLC is a cross-border processing. The controller notifies Roskomnadzor of the cross-border transfer when this tool is enabled."
+    "p1": "Yandex Metrica loads only with your consent. You can read the consent form at /consent/cookies.",
+    "p2": "If a Yandex Metrica id is configured, Metrica loads after consent, including Webvisor (session recording to study site usability). Metrica cookie identifiers (_ym_uid and related) and ClientID are treated as personal data under Roskomnadzor practice."
   },
   "section_5": {
     "title": "5. Recipients",
     "list": [
       "Yandex (Yandex Metrica / Webvisor) — if a Metrica id is configured.",
-      "Google LLC (Google Analytics) — if a GA id is configured.",
       "Other processors listed in the Privacy Policy: {{cloud_provider}}, {{billing_provider}}."
     ]
   },
@@ -58,7 +56,7 @@
   },
   "banner": {
     "title": "Cookies",
-    "body": "We use necessary cookies so the site works. Analytics cookies (Yandex Metrica, including Webvisor, and Google Analytics if configured) run only with your consent. This is a separate consent, not part of the terms of service.",
+    "body": "Necessary cookies keep the site working. With your permission, we also use Yandex Metrica with Webvisor to analyze visits and record sessions. You can change your choice in Cookie settings.",
     "body_necessary_only": "We use only necessary cookies and browser storage: session, language, theme, and remembering this notice. Analytics scripts are not configured now.",
     "accept_all": "Accept all",
     "necessary_only": "Necessary only",
@@ -70,6 +68,6 @@
     "category_necessary": "Necessary",
     "category_necessary_hint": "Session, language, theme, stored choice. Always on.",
     "category_analytics": "Analytics",
-    "category_analytics_hint": "Yandex Metrica (including Webvisor) and Google Analytics if configured on the site. You can turn this off."
+    "category_analytics_hint": "Yandex Metrica with Webvisor analyzes visits and records sessions. You can turn analytics off."
   }
 }

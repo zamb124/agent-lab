@@ -2,13 +2,13 @@
 
 **Purpose:** Sign in using the method you chose when you registered.
 
-**Problems solved:** no extra password to remember; signing in via Yandex, Google or GitHub takes a couple of clicks.
+**Problems solved:** you can sign in without a separate platform password.
 
-**Result:** you are inside the company console — projects, team and all sections are visible.
+**Result:** you are signed in and can select a company or accept an invitation.
 
 ## Step 1. Open the sign-in page
 
-The sign-in page offers authorization methods: pick the service you already use — Yandex, Google or GitHub — and confirm on its side. No separate platform password is needed.
+Open the sign-in link from your team. The dialog lists available sign-in options, such as Yandex and VK ID.
 
 ![Open the sign-in page](sign-in--01-sign-in-modal.png)
 
@@ -20,13 +20,13 @@ Before signing in, compare the address in your browser with the link your team r
 
 ## Step 3. Find your sign-in option
 
-Use the same method you chose when you registered to access your existing account.
+Use the same method you chose when you registered. If it is missing, contact support. A different method may create a separate profile.
 
 ![Find your sign-in option](sign-in--03-main-controls.png)
 
 ## Step 4. Pick a sign-in method
 
-**Result demonstration.** After confirming with the chosen service you land right in the company console. A colleague's invite leads to this same page — just sign in and the company appears by itself.
+**Result demonstration.** Confirm sign-in with your provider. The console or company selection page opens. If you followed an invitation, check the company name and role before accepting it.
 
 **Summary.** If sign-in fails, make sure you authorized with the right account in the chosen service, or contact support (the question icon at the top of the window).
 

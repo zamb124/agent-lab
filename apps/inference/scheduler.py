@@ -1,13 +1,16 @@
 """One execution owner per device, with a single admission budget. A disconnected requester cannot release a running GPU slot."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from threading import Event
 from time import monotonic
+from typing import override
 
 from fastapi import Response
+from fastapi.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 # asyncio.to_thread copies the context. Only Events cross the thread boundary.
 _cancellations: ContextVar[tuple[Event, ...]] = ContextVar("inference_cancellations", default=())
@@ -48,6 +51,32 @@ class Work:
     batch: TextBatch | None
     device: str | None
     cancelled: Event = field(default_factory=Event)
+
+
+class DeviceStream(StreamingResponse):
+    """The device lease follows the ASGI body, including cancellation during send."""
+
+    def __init__(self, chunks: Iterator[bytes], close: Callable[[], None]) -> None:
+        super().__init__(chunks, media_type="text/event-stream")
+        self._close: Callable[[], None] = close
+        self.finished: asyncio.Event = asyncio.Event()
+
+    @override
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.finished.set()
+
+    async def release(self, timeout: float) -> None:
+        try:
+            if timeout > 0:
+                _ = await asyncio.wait_for(self.finished.wait(), timeout)
+        except TimeoutError:
+            # The consumer stalled. Release the device even without a final ASGI send.
+            return
+        finally:
+            await asyncio.to_thread(self._close)
 
 
 class Scheduler:
@@ -157,11 +186,16 @@ class Scheduler:
         else:
             elapsed = (monotonic() - started) * 1000
             for work, response in zip(group, responses, strict=True):
-                if not work.result.done():
-                    if work.device is not None:
-                        delay = (started - work.queued) * 1000
-                        response.headers["server-timing"] = f"queue;dur={delay:.3f}, compute;dur={elapsed:.3f}"
-                    work.result.set_result(response)
+                if work.result.done():
+                    if isinstance(response, DeviceStream):
+                        await response.release(0)
+                    continue
+                if work.device is not None:
+                    delay = (started - work.queued) * 1000
+                    response.headers["server-timing"] = f"queue;dur={delay:.3f}, compute;dur={elapsed:.3f}"
+                work.result.set_result(response)
+                if isinstance(response, DeviceStream):
+                    await response.release(self.timeout - (monotonic() - started))
         finally:
             if first.device is not None:
                 self.busy.remove(first.device)

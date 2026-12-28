@@ -381,7 +381,13 @@ class TestAIAnalysis:
                     "attributes": {},
                     "confidence": 0.92,
                 },
-                "entities": [],
+                "entities": [{
+                    "entity_type": "task",
+                    "name": existing_name,
+                    "description": "Повторно предложенная моделью задача",
+                    "attributes": {},
+                    "confidence": 0.9,
+                }],
                 "relationships": [
                     {
                         "source_type": "note",
@@ -418,18 +424,13 @@ class TestAIAnalysis:
         assert response.status_code == 200
         result = response.json()
 
-        relationships = object_list(result.get("relationships"))
-        if relationships:
-            rel0 = relationships[0]
-            assert rel0.get("relationship_type") == "mentions"
-            assert rel0.get("target_draft_entity_id")
-        else:
-            known_map = optional_object_dict(result.get("known_entity_id_map"))
-            known_entity_ids = [
-                object_str(entity_id, field="known_entity_id")
-                for entity_id in known_map.values()
-            ]
-            assert existing_id in known_entity_ids, f"Expected mentioned entity mapping, got: {result}"
+        assert result["entities"] == []
+        known_map = optional_object_dict(result.get("known_entity_id_map"))
+        assert existing_id in known_map.values()
+        for relationship in object_list(result.get("relationships")):
+            assert relationship.get("relationship_type") == "mentions"
+            target = object_str(relationship.get("target_draft_entity_id"), field="target_draft_entity_id")
+            assert known_map[target] == existing_id
 
     @pytest.mark.asyncio
     async def test_ai_extract_specific_entity_types(

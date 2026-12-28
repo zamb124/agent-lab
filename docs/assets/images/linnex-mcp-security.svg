@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="216" height="22" viewBox="0 0 216 22" role="img" aria-label="AgentBouncer MCP SECURITY: A+ · 100/100">
+  <rect x="0.5" y="0.5" width="215" height="21" fill="#0c1b21" stroke="#566969" stroke-opacity="0.75"/>
+  <rect x="116" y="1" width="99" height="20" fill="#1d4430"/>
+  <line x1="116" y1="0.5" x2="116" y2="21.5" stroke="#70b284" stroke-opacity="0.85"/>
+  <rect x="116" y="0.5" width="99.5" height="1.5" fill="#70b284"/>
+  <path d="M7 16.5V7.8L11 5.2L15 7.8V16.5H12.9V11.2C12.9 10.2 12.1 9.5 11 9.5C9.9 9.5 9.1 10.2 9.1 11.2V16.5H7Z" fill="#e7e0cd"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="10" font-weight="700" letter-spacing="0.4">
+    <text x="25" y="14.5" fill="#e7e0cd">MCP SECURITY</text>
+    <text x="166" y="14.5" fill="#b8f0c8" text-anchor="middle">A+ · 100/100</text>
+  </g>
+</svg>

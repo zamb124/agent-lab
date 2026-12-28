@@ -151,7 +151,14 @@ export class BlogPostPage extends PlatformPage {
                                   ${unsafeHTML(this._body(post))}
                               </div>
                               <div class="marketing-content-cta">
-                                  <platform-button variant="primary" @click=${() => this.navigate('digital-workers', {})}>
+                                  <div class="marketing-prose">
+                                      <h2>${this.t('blog_cta.title')}</h2>
+                                      <p>${this.t('blog_cta.text')}</p>
+                                  </div>
+                                  <platform-button variant="primary" @click=${() => this.openModal('auth.login')}>
+                                      ${this.t('blog_cta.button')}
+                                  </platform-button>
+                                  <platform-button variant="secondary" @click=${() => this.navigate('digital-workers', {})}>
                                       ${this.t('blog_page.cta_demo')}
                                   </platform-button>
                               </div>

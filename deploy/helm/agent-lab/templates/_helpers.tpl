@@ -216,6 +216,12 @@
       name: {{ .Values.platformSecretName }}
       key: auth-yandex-client-secret
       optional: true
+- name: AUTH__PROVIDERS__VK__CLIENT_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.platformSecretName }}
+      key: auth-vk-client-id
+      optional: true
 - name: AUTH__PROVIDERS__GOOGLE__CLIENT_ID
   valueFrom:
     secretKeyRef:
@@ -347,6 +353,10 @@
     secretKeyRef:
       name: {{ .Values.platformSecretName }}
       key: turn-secret
+{{- if and .Values.inference.enabled .Values.inference.chatModels }}
+- name: LLM__PLATFORM_FREE_POOL__LOCAL_FALLBACK
+  value: {{ (first .Values.inference.chatModels).api_model_id | quote }}
+{{- end }}
 - name: LLM__BOTHUB__API_KEY
   valueFrom:
     secretKeyRef:

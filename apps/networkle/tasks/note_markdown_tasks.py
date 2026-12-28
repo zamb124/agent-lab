@@ -13,11 +13,9 @@ from apps.networkle.services.networkle_task_broadcast import (
 from apps.networkle.tasks.networkle_context import set_networkle_context
 from apps.networkle.tasks.task_names import NETWORKLE_FORMAT_NOTE_DESCRIPTION_MARKDOWN
 from core.ai.router_flow import ProxyScope, ProxyTurn
-from core.config import get_settings
 from core.files.checksum import compute_content_checksum_sha256
 from core.logging import get_logger
 from core.tasks import platform_task
-from core.text_transforms.chunking import split_text_into_markdown_chunks
 from core.text_transforms.strip_outer_markdown_fence import strip_outer_markdown_code_fence
 from core.types import JsonObject
 from core.utils.time import utcnow
@@ -154,14 +152,12 @@ async def format_note_description_markdown_task(
     if row.payload.get("source_text_sha256") != compute_content_checksum_sha256(desc.encode()):
         return await skip_stale()
 
-    chunk_lim = int(get_settings().text_transforms.markdown_max_chunk_chars)
-    chunks_total = len(split_text_into_markdown_chunks(str(desc).strip(), chunk_lim)) or 1
     try:
         turn = ProxyTurn.for_request(
             company_id=company_id, user_id=user_id, request_id=task_id,
             scope=ProxyScope(kind="note_markdown", namespace=namespace, resource_id="notes"),
         )
-        markdown_raw = await di.text_transform_service.format_markdown(str(desc).strip(), turn=turn)
+        markdown_raw, chunks_total = await di.text_transform_service.format_markdown_with_stats(str(desc), turn=turn)
     except Exception as exc:
         logger.warning(
             "note_markdown_format_failed",

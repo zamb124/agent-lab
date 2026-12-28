@@ -103,6 +103,33 @@ export class LandingFooter extends PlatformElement {
             .footer-link:hover {
                 color: var(--accent);
             }
+
+            .mcp-report {
+                display: inline-flex;
+                flex-direction: column;
+                align-items: flex-start;
+                align-self: flex-start;
+                gap: var(--space-2);
+                min-height: 44px;
+                max-width: 100%;
+                color: var(--text-secondary);
+                font: 14px/1.5 var(--font-sans);
+                text-underline-offset: 3px;
+            }
+
+            .mcp-report img {
+                max-width: 100%;
+                height: auto;
+            }
+
+            .mcp-report:hover {
+                color: var(--accent);
+            }
+
+            .mcp-report:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 4px;
+            }
             
             .footer-bottom {
                 padding-top: 32px;
@@ -334,6 +361,12 @@ export class LandingFooter extends PlatformElement {
                     <div class="footer-right">
                         <a href=${docs} class="footer-link">${t('footer.docs')}</a>
                         <a href=${docs + 'mcp/'} class="footer-link">${t('footer.mcp')}</a>
+                        <a class="mcp-report" href=${`https://agentbouncer.io/${this._localeSel.value}/scan/linnex-io-mcp`}
+                           target="_blank" rel="noopener noreferrer">
+                            <img src=${docs + 'assets/images/linnex-mcp-security.svg'} width="216" height="22"
+                                 loading="lazy" alt=${t('footer.mcp_score', { server: 'Linnex MCP' })}>
+                            ${t('footer.mcp_report')}
+                        </a>
                         ${telegramUrl !== ''
                             ? html`<a href=${telegramUrl} class="footer-link" target="_blank" rel="noopener noreferrer"
                                   >${t('footer.telegram')}</a

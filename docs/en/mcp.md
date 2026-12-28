@@ -5,11 +5,15 @@ description: "Connect your agent to project memory, cite documents with RAG and 
 
 # Connect your agent to Linnex
 
-Use a remote server in a client that supports **Streamable HTTP** and **OAuth**.
+Open the MCP settings in the app where you use your agent. Add a remote server and paste the address below. Your app needs to support **Streamable HTTP** and **OAuth**.
 
 ```text
 {{MCP_ENDPOINT}}
 ```
+
+[![Linnex MCP security — A+ · 100/100](assets/images/linnex-mcp-security.svg) AgentBouncer report · Dec 28, 2026](https://agentbouncer.io/en/scan/linnex-io-mcp){ .docs-mcp-report }
+
+AgentBouncer checked the public server at this address. You decide which documents the agent can read. Review the permissions before you grant access.
 
 If you work on a company subdomain, copy the address from [Your agents](/frontend/api/mcp-oauth/connections). Use `https://{subdomain}.linnex.io{{MCP_PATH}}` with an active company subdomain. An unknown subdomain returns 404. Each address requires its own login. Remove the old Linnex registration when switching addresses.
 

@@ -51,6 +51,7 @@ Choose a control to see where it appears and how to read it.
 - [Image viewer](../platform-document-image-viewer/)
 - [JSON editor](../platform-json-editor/)
 - [JSON tree](../platform-json-tree/)
+- [Linked task](../platform-work-item-modal/)
 - [List field](../platform-field-array/)
 - [Loading indicator](../platform-spinner/)
 - [Log viewer](../platform-log-viewer/)

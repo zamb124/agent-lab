@@ -11,9 +11,15 @@ from core.capabilities.tokens import SignedClaims
 from core.models.inference_model import InferenceModelKind
 from core.types import JsonObject
 
+CHAT_PARAMETERS = (
+    "tools", "tool_choice", "response_format", "structured_outputs", "temperature", "top_p", "top_k",
+    "frequency_penalty", "presence_penalty", "seed", "stop", "max_tokens",
+)
+
 type Purpose = Literal["execute", "discovery", "probe", "warmup", "cache", "balance"]
-type Method = Literal["embeddings", "rerank", "audio/speech", "audio/transcriptions", "audio/vad", "audio/vad/stream", "models", "balance"]
+type Method = Literal["chat/completions", "embeddings", "rerank", "audio/speech", "audio/transcriptions", "audio/vad", "audio/vad/stream", "models", "balance"]
 KINDS: dict[Method, InferenceModelKind] = {
+    "chat/completions": "chat",
     "embeddings": "embedding", "rerank": "rerank", "audio/speech": "tts",
     "audio/transcriptions": "stt", "audio/vad": "vad", "audio/vad/stream": "vad",
 }

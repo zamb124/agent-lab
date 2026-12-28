@@ -60,6 +60,7 @@ fields = {
     "routerInferenceToken": "router-inference-token",
     "hfToken": "hf-token",
     "authYandexClientId": "auth-yandex-client-id",
+    "authVkClientId": "auth-vk-client-id",
     "authYandexClientSecret": "auth-yandex-client-secret",
     "authGoogleClientId": "auth-google-client-id",
     "authGoogleClientSecret": "auth-google-client-secret",
@@ -158,6 +159,10 @@ fields = {
 payload = {"create": True}
 for field, key in fields.items():
     payload[field] = value(key)
+if vk_id := os.getenv("AUTH_VK_CLIENT_ID"):
+    if not vk_id.isascii() or not vk_id.isdecimal():
+        sys.exit("AUTH_VK_CLIENT_ID должен содержать только цифры из поля ID приложения VK ID")
+    payload["authVkClientId"] = vk_id
 if payload["proxyEnabled"] == "":
     payload["proxyEnabled"] = "false"
 if payload["proxyProxies"] == "":

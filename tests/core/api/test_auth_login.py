@@ -9,6 +9,7 @@ from httpx2 import AsyncClient
 
 from core.config import get_settings
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.login_policy import regional_login
 from tests.fixtures.phone_verification_emulator.app import create_phone_verification_emulator_app
 from tests.fixtures.phone_verification_emulator.store import ProviderEmulatorStore
 
@@ -94,9 +95,10 @@ class TestAuthLogin:
 
         print("✅ X-Forwarded-Proto=http корректно переключает на http")
 
-    async def test_login_apple_returns_appleid_when_configured(self, frontend_client):
+    async def test_login_apple_returns_appleid_when_configured(self, frontend_client, tmp_path):
         """При настроенном Apple в конфиге — JSON с auth_url на appleid.apple.com."""
-        response = await frontend_client.get("/frontend/api/auth/login/apple")
+        with regional_login(tmp_path):
+            response = await frontend_client.get("/frontend/api/auth/login/apple", headers={"X-Forwarded-For": "8.8.8.8"})
         assert response.status_code == 200, (
             "Ожидался JSON Apple login (200); при 400 проверьте конфиг Apple OAuth в тестовом окружении. "
             f"Ответ: {response.text}"
@@ -106,12 +108,13 @@ class TestAuthLogin:
         assert "appleid.apple.com" in data["auth_url"]
         assert "response_mode=form_post" in data["auth_url"] or "response_mode%3Dform_post" in data["auth_url"]
 
-    async def test_login_apple_linnex_client_id(self, frontend_client):
+    async def test_login_apple_linnex_client_id(self, frontend_client, tmp_path):
         """Apple OAuth client_id per-brand для Host linnex.io."""
-        response = await frontend_client.get(
-            "/frontend/api/auth/login/apple",
-            headers={"host": "linnex.io"},
-        )
+        with regional_login(tmp_path):
+            response = await frontend_client.get(
+                "/frontend/api/auth/login/apple",
+                headers={"host": "linnex.io", "X-Forwarded-For": "8.8.8.8"},
+            )
         assert response.status_code == 200, response.text
         data = response.json()
         assert data.get("provider") == "apple"
@@ -184,7 +187,7 @@ class TestAuthLogin:
 
         from core.models.identity_models import UserProviderRecord
 
-        row = await UserProviderRecord.any_by_provider_user_id("test_upsert_uid_1")
+        row = await UserProviderRecord.by_provider_and_provider_user_id(AuthProvider.YANDEX, "test_upsert_uid_1")
         assert row is not None
         assert row.email == "upsert-test2@example.com"
 

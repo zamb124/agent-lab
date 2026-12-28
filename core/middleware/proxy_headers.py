@@ -85,6 +85,8 @@ class ProxyHeadersMiddleware:
         client = _unpack_host_port(_scope_field(scope, "client"))
         client_host = client[0] if client is not None else None
 
+        # Сохраняем TCP-адрес до разбора прокси-заголовков для политики входа.
+        scope["peer_host"] = client_host
         if not self.trust_all and client_host not in self.trusted_hosts:
             await self.app(scope, receive, send)
             return

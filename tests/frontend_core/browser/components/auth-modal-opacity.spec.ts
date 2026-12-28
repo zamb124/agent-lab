@@ -138,8 +138,33 @@ describe('auth modal disabled opacity', function () {
         fixtureCleanup();
     });
 
+    it('при российском списке показывает только Яндекс и VK ID и запускает VK', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'google' }] });
+        bus.dispatch(CoreAuthEvents.DEMO_STATUS_LOADED, { enabled: false });
+        const starts: Array<{ provider: string; return_path: string }> = [];
+        bus.subscribeType(CoreAuthEvents.OAUTH_START_REQUESTED, (event) => starts.push(readStart(event.payload)));
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        bus.dispatch(CoreEvents.UI_MODAL_OPEN, {
+            kind: 'auth.login',
+            props: { skipEnterMotion: true, returnPath: '/dashboard' },
+        });
+        await elementUpdated(stack);
+        seedAuthCopy();
+        const root = modal();
+        expect(bus.getState().auth.providers.loading).to.equal(true);
+        expect(providerButtons(root)).to.have.length(0);
+        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'yandex' }, { name: 'vk' }] });
+        await waitUntil(() => providerButtons(root).length === 2);
+        await elementUpdated(root);
+        expect(providerButtons(root).map((button) => button.textContent?.trim()))
+            .to.deep.equal(['Продолжить с Яндексом', 'Продолжить с VK ID']);
+        await shoot(root, '/tmp/auth-modal-ru-providers.png');
+        buttonByText(root, 'Продолжить с VK ID').click();
+        expect(starts).to.deep.equal([{ provider: 'vk', return_path: '/dashboard' }]);
+    });
+
     it('кнопки входа в процессе берут общую непрозрачность', async () => {
-        seedSession();
         const starts: Array<{ provider: string; return_path: string }> = [];
         getPlatformBus().subscribeType(CoreAuthEvents.OAUTH_START_REQUESTED, (event) => {
             starts.push(readStart(event.payload));
@@ -151,6 +176,7 @@ describe('auth modal disabled opacity', function () {
         });
         await elementUpdated(stack);
         const root = modal();
+        seedSession();
         await waitUntil(
             () => {
                 const title = titleOf(root).textContent.trim();
@@ -267,13 +293,13 @@ describe('auth modal disabled opacity', function () {
 
     it('сбой демо не блокирует провайдеров, повторный запрос возвращает форму', async () => {
         const bus = getPlatformBus();
-        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'google' }] });
         bus.dispatch(CoreAuthEvents.DEMO_STATUS_REQUESTED, null);
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         bus.dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'auth.login', props: { skipEnterMotion: true } });
         await elementUpdated(stack);
         const root = modal();
         seedAuthCopy();
+        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'google' }] });
         bus.dispatch(CoreAuthEvents.DEMO_STATUS_FAILED, { message: '503' });
         await elementUpdated(root);
         const retry = shadow(root).querySelector('button:not(.providers button).provider-button');

@@ -59,11 +59,11 @@ async def catalog_router(
 
 @asynccontextmanager
 async def serve_router_control(
-    router_executable: Path, emulator_server: EmulatorServer, access: RouterApplicationAccess,
+    router_executable: Path, emulator_server: EmulatorServer, access: RouterApplicationAccess, *, replica: str | None = None,
 ) -> AsyncGenerator[str]:
     """Run the compiled Router against this test's control plane."""
     app = FastAPI()
     app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
     with emulator_server.serve(app) as origin:
-        async with running_router(router_executable, origin + "/control") as (url, _):
+        async with running_router(router_executable, origin + "/control", replica=replica) as (url, _):
             yield url

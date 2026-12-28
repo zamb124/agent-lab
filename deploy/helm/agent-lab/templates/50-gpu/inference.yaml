@@ -94,6 +94,8 @@ spec:
           image: {{ default (printf "linnex.cr.cloud.ru/agent-lab-gpu:%s" (include "agentlab.imageTag" .)) .Values.inference.image | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
+            - name: INFERENCE__INFRA__CHAT_MODELS
+              value: {{ .Values.inference.chatModels | default (list) | toJson | quote }}
             - name: INFERENCE__INFRA__BACKEND
               value: transformers
             - name: INFERENCE__INFRA__ACCELERATOR

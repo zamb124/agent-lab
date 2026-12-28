@@ -102,6 +102,7 @@
 - [Редактор кода](../platform-code-editor/)
 - [Редактор переменной компании](../platform-company-variable-editor-modal/)
 - [Редактор структуры](../platform-schema-editor/)
+- [Связанная задача](../platform-work-item-modal/)
 - [Список переменных компании](../platform-company-variables-panel/)
 - [Стек нижних шторок](../platform-bottom-sheet-stack/)
 - [Стопка окон](../platform-modal-stack/)

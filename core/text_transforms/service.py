@@ -10,7 +10,7 @@ from a2a.types import Message, Part, Role
 
 from core.a2a.codec import mapping_from_struct
 from core.ai.llm_config import ReasoningEffort
-from core.ai.providers import AICapability
+from core.ai.providers import LINNEX_LLM_PROVIDER, AICapability
 from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime, require_llm_model
 from core.clients.llm.client import LLMClient
@@ -30,7 +30,8 @@ from core.types import (
 _MARKDOWN_TO_MD_SYSTEM = (
     "You convert plain text into clean, structured Markdown. "
     "Output ONLY the Markdown for this part. No preamble, no explanation, no code fences around the whole answer. "
-    "Preserve the source language. Use headings, lists, and emphasis where they improve readability."
+    "Preserve the exact text, including names, spelling, dates, numbers, URLs and their order. "
+    "Never summarize, translate, add facts or remove text. Use headings, lists and emphasis only for formatting."
 )
 
 _DEFAULT_SUMMARY_INSTRUCTION = (
@@ -61,7 +62,7 @@ class TextTransformService:
     ``AICapability.LLM_VISION``, чтобы модель видела Part(raw).
 
     Форматирование Markdown всегда идёт через ``AICapability.LLM_FORMAT_MARKDOWN``.
-    Inference не является LLM-провайдером для markdown.
+    Локальный резерв участвует через тот же пул, что и в чате.
     """
 
     def __init__(self, llm_runtime: LLMRuntime) -> None:
@@ -284,6 +285,10 @@ class TextTransformService:
         return _submit_page_summary_arguments(out)
 
     async def format_markdown(self, text: str, *, turn: ProxyTurn) -> str:
+        result, _ = await self.format_markdown_with_stats(text, turn=turn)
+        return result
+
+    async def format_markdown_with_stats(self, text: str, *, turn: ProxyTurn) -> tuple[str, int]:
         async with traced_operation(
             "core.text_transforms.format_markdown",
             operation_category="llm",
@@ -291,7 +296,7 @@ class TextTransformService:
         ):
             return await self._format_markdown_inner(text, turn=turn)
 
-    async def _format_markdown_inner(self, text: str, *, turn: ProxyTurn) -> str:
+    async def _format_markdown_inner(self, text: str, *, turn: ProxyTurn) -> tuple[str, int]:
         stripped = text.strip()
         if not stripped:
             raise ValueError('format_markdown: text is empty')
@@ -299,10 +304,12 @@ class TextTransformService:
         resolved = require_llm_model(AICapability.LLM_FORMAT_MARKDOWN)
         settings = get_settings()
         text_transform_cfg = settings.text_transforms
-        chunk_lim = int(text_transform_cfg.markdown_max_chunk_chars)
-
-        llm = self.llm_runtime.client_from_ai_model(resolved)
-        chunks = split_text_into_markdown_chunks(stripped, int(chunk_lim))
+        pool = settings.llm.platform_free_pool
+        limit = text_transform_cfg.markdown_max_chunk_chars
+        local = resolved.provider == LINNEX_LLM_PROVIDER and pool.enabled and bool(pool.local_fallback)
+        # Formatting must fit the entire source back into the output window.
+        chunks = split_text_into_markdown_chunks(stripped, min(limit, 1200) if local else limit)
+        llm = self.llm_runtime.client_from_ai_model(resolved, temperature=0.0)
         if not chunks:
             raise ValueError('format_markdown: no chunks after split')
 
@@ -319,14 +326,17 @@ class TextTransformService:
                     Part(text=_MARKDOWN_TO_MD_SYSTEM + "\n\n" + user_prompt),
                 ],
             )
-            out = await llm.chat([msg], flow_turn=turn.part(i), llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT)
+            out = await llm.chat(
+                [msg], flow_turn=turn.part(i), llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
+                max_tokens=1024 if local else None,
+            )
             piece = get_message_text(out).strip()
             formatted_parts.append(piece)
 
         result = joiner.join(formatted_parts).strip()
         if not result:
             raise ValueError('format_markdown: empty LLM-path result')
-        return result
+        return result, total
 
 
 def _submit_page_summary_arguments(message: Message) -> JsonObject:

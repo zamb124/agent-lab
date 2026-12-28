@@ -19,6 +19,7 @@ from core.api.companies import current_company_membership
 from core.app_state import get_request_token_data
 from core.config import get_settings
 from core.di.platform import Di, PlatformDi
+from core.identity.login_policy import foreign_login_allowed
 from core.logging import get_logger
 from core.models import AuthProvider, AuthRequest
 from core.models.identity_models.contracts import MobileLogin
@@ -221,17 +222,37 @@ async def login_badge(
     return response
 
 
+def _login_providers(request: Request, di: PlatformDi) -> list[AuthProvider]:
+    settings = get_settings()
+    peer_host = request.scope.get("peer_host")
+    allow_foreign = foreign_login_allowed(
+        settings.auth,
+        settings.geoip,
+        peer_host=peer_host if isinstance(peer_host, str) else None,
+        forwarded_for=request.headers.getlist("x-forwarded-for"),
+    )
+    return di.auth_service.get_available_providers(allow_foreign=allow_foreign)
+
+
+def _require_login_provider(request: Request, di: PlatformDi, provider: AuthProvider) -> None:
+    if provider not in _login_providers(request, di):
+        raise HTTPException(
+            status_code=403, detail="Login provider unavailable", headers={"Cache-Control": "no-store"}
+        )
+
+
 @bootstrap_router.get("/providers")
-async def get_auth_providers(di: Di):
-    """Возвращает список доступных провайдеров авторизации"""
-    providers = di.auth_service.get_available_providers()
+async def get_auth_providers(request: Request, response: Response, di: Di):
+    """Возвращает доступные для данного запроса способы входа."""
+    response.headers["Cache-Control"] = "no-store"
+    providers = _login_providers(request, di)
 
     return {
         "providers": [
             {
                 "name": provider.value,
-                "display_name": provider.value.title(),
-                "auth_url": f"/api/v1/auth/login/{provider.value}",
+                "display_name": "VK ID" if provider == AuthProvider.VK else provider.value.title(),
+                "auth_url": f"{request.url.path.removesuffix('/providers')}/login/{provider.value}",
             }
             for provider in providers
         ]
@@ -243,6 +264,7 @@ async def start_auth(
     request: Request,
     provider_name: str,
     di: Di,
+    response: Response,
     redirect_uri: str | None = None,
     return_path: str | None = None,
     mobile_app: str | None = None,
@@ -270,6 +292,8 @@ async def start_auth(
             detail='For demo login use POST /login/demo with email and password fields',
         )
 
+    _require_login_provider(request, di, provider)
+    response.headers["Cache-Control"] = "no-store"
     mobile = None
     if mobile_app is not None or challenge is not None:
         catalog = product_catalog()
@@ -324,14 +348,15 @@ async def start_auth(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-async def _complete_oauth_callback(
+async def complete_oauth_callback(
     request: Request,
-    provider_name: str,
+    provider_name: str | None,
     code: str | None,
     state: str | None,
     di: PlatformDi,
     error: str | None = None,
     oauth_first_login_user_json: str | None = None,
+    device_id: str | None = None,
     mobile_completion: bool = False,
 ) -> Response:
     """Общая логика GET/POST callback (Apple form_post передаёт поля в теле формы)."""
@@ -344,14 +369,9 @@ async def _complete_oauth_callback(
     if not code or not state:
         raise HTTPException(status_code=400, detail='Required parameters are missing')
 
-    try:
-        provider = AuthProvider(provider_name)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"Unsupported provider: {provider_name}")
-
     auth_state = await di.auth_service.peek_auth_state(state)
     if not auth_state:
-        if provider_name == AuthProvider.GOOGLE.value:
+        if provider_name == AuthProvider.GOOGLE.value and not mobile_completion:
             calendar_service = di.calendar_service
             try:
                 return_path = await calendar_service.complete_google_oauth(state=state, code=code)
@@ -368,6 +388,13 @@ async def _complete_oauth_callback(
             return RedirectResponse(url=redirect_url)
         raise HTTPException(status_code=400, detail='Invalid state')
 
+    provider = auth_state.provider
+    if provider_name is not None and provider_name != provider.value:
+        raise HTTPException(status_code=400, detail="Unexpected login provider")
+    _require_login_provider(request, di, provider)
+    if provider == AuthProvider.VK and not device_id:
+        raise HTTPException(status_code=400, detail="Missing VK device_id")
+
     original_host = auth_state.original_host
     redirect_uri = auth_state.redirect_uri
     return_path = auth_state.return_path
@@ -380,10 +407,9 @@ async def _complete_oauth_callback(
         state=state,
         redirect_uri=redirect_uri,
         oauth_first_login_user_json=oauth_first_login_user_json,
+        device_id=device_id,
     )
 
-    if auth_state.provider != provider:
-        raise HTTPException(status_code=400, detail="Unexpected login provider")
     if auth_state.mobile is not None and not mobile_completion:
         callback = await di.auth_service.defer_mobile_login(auth_request, auth_state.mobile)
         return RedirectResponse(callback, status_code=303, headers={"Cache-Control": "no-store"})
@@ -457,9 +483,10 @@ async def complete_mobile_login(
     pending = await di.auth_service.consume_mobile_login(body.ticket, body.verifier)
     if pending is None:
         raise HTTPException(status_code=400, detail="Mobile login expired")
-    return await _complete_oauth_callback(
+    return await complete_oauth_callback(
         request, pending.provider.value, pending.code, pending.state, di,
         oauth_first_login_user_json=pending.oauth_first_login_user_json,
+        device_id=pending.device_id,
         mobile_completion=True,
     )
 
@@ -473,9 +500,10 @@ async def auth_callback(
     di: Di,
     error: str | None = None,
     user: str | None = None,
+    device_id: str | None = None,
 ):
     """Callback после OAuth (query); Apple при scope name/email шлёт POST form_post."""
-    return await _complete_oauth_callback(
+    return await complete_oauth_callback(
         request,
         provider_name,
         code,
@@ -483,6 +511,7 @@ async def auth_callback(
         di,
         error=error,
         oauth_first_login_user_json=user,
+        device_id=device_id,
     )
 
 
@@ -495,9 +524,10 @@ async def auth_callback_post(
     state: Annotated[str, Form()],
     error: Annotated[str | None, Form()] = None,
     user: Annotated[str | None, Form()] = None,
+    device_id: Annotated[str | None, Form()] = None,
 ):
     """Sign in with Apple: response_mode=form_post — code/state/user в application/x-www-form-urlencoded."""
-    return await _complete_oauth_callback(
+    return await complete_oauth_callback(
         request,
         provider_name,
         code,
@@ -505,6 +535,7 @@ async def auth_callback_post(
         di,
         error=error,
         oauth_first_login_user_json=user,
+        device_id=device_id,
     )
 
 
@@ -767,12 +798,14 @@ async def grafana_auth_check(request: Request):
 
 
 @router.get("/status")
-async def auth_status(di: Di):
+async def auth_status(request: Request, response: Response, di: Di):
     """Возвращает статус системы авторизации"""
+    response.headers["Cache-Control"] = "no-store"
+    providers = _login_providers(request, di)
     return {
         "auth_enabled": di.auth_service.storage_configured,
-        "available_providers": [p.value for p in di.auth_service.get_available_providers()],
-        "total_providers": di.auth_service.provider_count,
+        "available_providers": [p.value for p in providers],
+        "total_providers": len(providers),
     }
 
 

@@ -3,7 +3,7 @@ import previews from '../../../seo/previews.json' with { type: 'json' };
 /**
  * Базовая страница продуктового лендинга — core Design System.
  */
-import { html } from 'lit';
+import { css, html } from 'lit';
 import { solutionLinks, solutionRoute } from '../../_helpers/solution-links.js';
 import { FrontendLeadFormModal } from '../../modals/lead-form-modal.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -54,7 +54,54 @@ export class ProductLandingPage extends PlatformPage {
     static galleryImages: ProductLandingGalleryImage[] = [];
     static downloadTargets: ProductLandingDownloadTarget[] = [];
 
-    static override styles: CSSResultGroup = [PlatformPage.styles, ...marketingProductPageStyles];
+    static override styles: CSSResultGroup = [PlatformPage.styles, ...marketingProductPageStyles, css`
+        .access-note {
+            display: block;
+            margin: var(--space-4) auto;
+            color: var(--text-secondary);
+            font: 400 var(--text-sm)/1.5 var(--font-sans);
+            max-width: 62ch;
+            text-wrap: pretty;
+        }
+        .access-note a { color: var(--marketing-product-accent); text-underline-offset: 3px; }
+        .setup-guide {
+            display: inline-flex;
+            align-items: center;
+            min-height: 44px;
+            margin-inline: var(--space-4);
+            text-underline-offset: 4px;
+            color: var(--text-primary);
+        }
+        .product-guides {
+            max-width: 34rem;
+            margin: var(--space-8) auto 0;
+            text-align: start;
+        }
+        .product-guides h3 {
+            margin: 0 0 var(--space-2);
+            font-size: var(--text-sm);
+            font-weight: var(--font-medium);
+            color: var(--text-secondary);
+        }
+        .product-guides a {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: var(--space-4);
+            padding-block: var(--space-4);
+            font-size: var(--text-base);
+            color: var(--text-primary);
+            text-decoration: none;
+            border-top: 1px solid var(--marketing-cosmic-line-strong);
+        }
+        .product-guides a:last-child { border-bottom: 1px solid var(--marketing-cosmic-line-strong); }
+        .product-guides a:hover { text-decoration: underline; text-underline-offset: 4px; }
+        .product-guides a span { color: var(--marketing-product-accent); }
+        .product-guides a:focus-visible, .setup-guide:focus-visible {
+            outline: 2px solid var(--marketing-product-accent);
+            outline-offset: 3px;
+        }
+    `];
 
     constructor() {
         super();
@@ -194,6 +241,19 @@ export class ProductLandingPage extends PlatformPage {
         `;
     }
 
+    protected _renderAccessNote() {
+        const { productKey } = this.constructor as typeof ProductLandingPage;
+        const path = this._localeSel.value === 'en' ? '/en/#costs' : '/#costs';
+        const note = productKey === 'lawyer' ? 'access.lawyer'
+            : productKey === 'flowers' ? 'access.flowers'
+            : solutionRoute(productKey) ? 'access.setup'
+            : productKey === 'memory' ? 'access.memory' : 'access.terms';
+        return html`<small class="access-note">
+            ${this.t(note, {}, 'landing')}
+            ${solutionRoute(productKey) ? '' : html`<a href=${path}>${this.t('access.costs', {}, 'landing')}</a>`}
+        </small>`;
+    }
+
     _renderHero(action = this._t('cta_try'), onClick: () => void = this._handleProductCtaClick, busy = false) {
         return html`
             <section class="marketing-hero" data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this._t('hero_badge')}>
@@ -205,7 +265,11 @@ export class ProductLandingPage extends PlatformPage {
                     <platform-button variant="primary" ?disabled=${busy} @click=${onClick}>
                         ${action}
                     </platform-button>
+                    ${solutionRoute((this.constructor as typeof ProductLandingPage).productKey)?.owner === 'shop'
+                        ? html`<a class="setup-guide" href=${this._guideHref(1)}>${this._t('setup_guide')}</a>`
+                        : ''}
                 </div>
+                ${this._renderAccessNote()}
             </section>
         `;
     }
@@ -286,7 +350,7 @@ export class ProductLandingPage extends PlatformPage {
         const primary = this._detectedOs ? targets.find((t) => t.os === this._detectedOs) : undefined;
         const secondary = targets.filter((t) => t !== primary);
         return html`
-            <section class="marketing-download" data-cosmic-chapter data-cosmic-hue="210" data-cosmic-label=${this._t('dl_title')}>
+            <section class="marketing-download" tabindex="-1" data-cosmic-chapter data-cosmic-hue="210" data-cosmic-label=${this._t('dl_title')}>
                 <h2 class="marketing-download-title">${this._t('dl_title')}</h2>
                 <p class="marketing-download-subtitle">${this._t('dl_subtitle')}</p>
                 ${primary ? html`
@@ -484,8 +548,11 @@ export class ProductLandingPage extends PlatformPage {
         `;
     }
 
+    protected _guideHref(index: 1 | 2) {
+        return resolveDocumentationHref('/documentation/scenarios/' + this._t(`guide${index}_path`) + '/', { locale: this._localeSel.value });
+    }
+
     _renderCta(action = this._t('cta_button'), back = { href: this._localeSel.value === 'en' ? '/en' : '/', title: this._t('back_home') }) {
-        const docs = resolveDocumentationHref('/documentation/', { locale: this._localeSel.value });
         return html`
             <section class="marketing-cta" data-cosmic-chapter data-cosmic-hue="186" data-cosmic-label=${this._t('cta_title')}>
                 <h2 class="marketing-cta-title">${this._t('cta_title')}</h2>
@@ -493,8 +560,12 @@ export class ProductLandingPage extends PlatformPage {
                 <platform-button variant="primary" @click=${this._handleProductCtaClick}>
                     ${action}
                 </platform-button>
-                <a class="marketing-back-link" href=${docs + 'scenarios/' + this._t('guide1_path') + '/'}>${this._t('guide1_title')}</a>
-                <a class="marketing-back-link" href=${docs + 'scenarios/' + this._t('guide2_path') + '/'}>${this._t('guide2_title')}</a>
+                <nav class="product-guides" aria-labelledby="product-guides-title">
+                    <h3 id="product-guides-title">${this.t('guides_title', {}, 'frontend_products')}</h3>
+                    ${([1, 2] as const).map(index => html`
+                        <a href=${this._guideHref(index)}>${this._t(`guide${index}_title`)}<span aria-hidden="true">→</span></a>
+                    `)}
+                </nav>
                 <a href=${back.href} class="marketing-back-link">${back.title}</a>
             </section>
         `;

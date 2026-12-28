@@ -3,15 +3,13 @@ import '../components/landing/landing-hero.js';
 import '../components/landing/landing-home-demo-agents.js';
 import '../components/landing/landing-about.js';
 import '../components/landing/landing-abilities.js';
-import '../components/landing/landing-advantages.js';
 import '../components/landing/landing-plans.js';
 import '../components/landing/landing-faq.js';
 import '../components/landing/landing-cta.js';
 import '../components/landing/landing-footer.js';
 import '../components/landing/landing-trust.js';
-import '../components/landing/landing-roi-calculator.js';
-import '../components/landing/landing-cases.js';
-import '../components/landing/landing-floating-cta.js';
+import '../components/landing/landing-costs.js';
+import '../components/landing/landing-example.js';
 
 import '../pages/landing-page.js';
 import '../pages/search-page.js';

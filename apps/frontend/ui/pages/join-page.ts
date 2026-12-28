@@ -15,16 +15,17 @@ import '@platform/lib/components/platform-user-chip.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
+import { loginProviderButtons } from '@platform/lib/utils/login-providers.js';
+import type { AuthState } from '@platform/lib/events/reducers/auth.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 export class JoinPage extends PlatformPage {
     static override properties: PropertyDeclarations = {
         _oauthLoading: { state: true },
         _oauthError: { state: true },
-    }
+    };
     declare _oauthLoading: boolean;
     declare _oauthError: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -81,11 +82,13 @@ export class JoinPage extends PlatformPage {
         super();
         this._invite = this.useOp('frontend/invite_accept');
         this._preview = this.useOp('frontend/invite_preview');
+        this._providers = this.select((s) => s.auth.providers);
         this._authStatus = this.select((s) => s.auth.status);
         this._authUser = this.select((s) => s.auth.user);
         this._oauthLoading = false;
         this._oauthError = '';
         this._previewRanFor = null;
+        this.useEvent('auth/oauth/cancelled', () => { this._oauthLoading = false; });
         this.useEvent('auth/oauth/failed', (event) => {
             this._oauthLoading = false;
             const payload = isPlainRecord(event.payload) ? event.payload : null;
@@ -96,14 +99,17 @@ export class JoinPage extends PlatformPage {
     }
     private _invite: OpController;
     private _preview: OpController;
-    private _authStatus: SelectController<any>;
-    private _authUser: SelectController<any>;
-    private _previewRanFor: any;
+    private _providers: SelectController<AuthState['providers']>;
+    private _authStatus: SelectController<AuthState['status']>;
+    private _authUser: SelectController<AuthState['user']>;
+    private _previewRanFor: string | null;
 
 
     override connectedCallback(): void {
         super.connectedCallback();
         this._maybeLoadPreview();
+        const providers = this._providers.value;
+        if (!providers.loading) this.loadAuthProviders();
     }
 
     _shortCode() {
@@ -222,6 +228,7 @@ export class JoinPage extends PlatformPage {
         }
 
         if (authStatus === 'unauthenticated' || authStatus === 'error') {
+            const providers = this._providers.value;
             return html`
                 <div class="card">
                     ${this._renderInvitePreview()}
@@ -229,26 +236,13 @@ export class JoinPage extends PlatformPage {
                     <p>${this.t('join_page.needs_auth_subtitle')}</p>
                     ${this._oauthError ? html`<p class="err">${this._oauthError}</p>` : ''}
                     <div class="providers">
-                        <button type="button" class="provider-button" ?disabled=${this._oauthLoading}
-                            @click=${() => this._startProvider('yandex')}>
-                            <platform-icon name="yandex" size="24" colored></platform-icon>
-                            <span>${this.t('join_page.login_yandex')}</span>
-                        </button>
-                        <button type="button" class="provider-button" ?disabled=${this._oauthLoading}
-                            @click=${() => this._startProvider('google')}>
-                            <platform-icon name="google" size="24" colored></platform-icon>
-                            <span>${this.t('join_page.login_google')}</span>
-                        </button>
-                        <button type="button" class="provider-button" ?disabled=${this._oauthLoading}
-                            @click=${() => this._startProvider('github')}>
-                            <platform-icon name="github" size="24"></platform-icon>
-                            <span>${this.t('join_page.login_github')}</span>
-                        </button>
-                        <button type="button" class="provider-button" ?disabled=${this._oauthLoading}
-                            @click=${() => this._startProvider('apple')}>
-                            <platform-icon name="apple" size="24"></platform-icon>
-                            <span>${this.t('join_page.login_apple')}</span>
-                        </button>
+                        ${providers.error
+                            ? html`<button type="button" class="provider-button" @click=${this.loadAuthProviders}>
+                                ${this.t('auth.providers_retry')}
+                            </button>`
+                            : providers.list.length === 0
+                                ? html`<platform-spinner></platform-spinner>`
+                                : loginProviderButtons(this, providers, this._oauthLoading, (name) => this._startProvider(name))}
                     </div>
                 </div>
             `;

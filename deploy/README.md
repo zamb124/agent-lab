@@ -127,6 +127,14 @@ kubectl delete secret platform-secrets -n platform
 
 Обёртки в Makefile: `make k8s-deploy` / `k8s-health` / `k8s-gpu-prune` / `k8s-backup` / `k8s-restore` / `k8s-rollback` / `k8s-uninstall`.
 
+## Где взять ID приложения VK ID
+
+1. Войдите в [кабинет VK ID](https://id.vk.ru/about/business/go/console) под аккаунтом с доступом к приложению. В «Моих приложениях» откройте Web-приложение Linnex. Если его ещё нет, нажмите «Добавить приложение», выберите Web и укажите название Linnex. [Инструкция VK ID](https://id.vk.ru/about/business/go/docs/ru/vkid/latest/vk-id/connection/create-application).
+2. Для Web укажите базовый домен `linnex.io` и добавьте доверенный Redirect URL `https://linnex.io/auth/callback/vk` без завершающего слеша. Сохраните изменения. Если это приложение магазина, оставьте также его существующий адрес возврата. Для других доменов зарегистрируйте их собственные адреса.
+3. В карточке «Приложение» откройте «Информация о приложении» и скопируйте число из поля «ID приложения». Защищённый и сервисный ключи для этого входа не требуются.
+4. Для локального запуска задайте `AUTH__PROVIDERS__VK__CLIENT_ID` в `.env`. Для выпуска передайте то же число в `AUTH_VK_CLIENT_ID` в окружении `make prod`. При использовании существующего Secret значение обновляет только идентификатор входа VK. Если переменную не передать, сохранится прежний ID. Настройка магазина `CUSTOMER_AUTH_VK_CLIENT_ID` независима.
+5. Релиз должен включать [миграцию shared 0056](../migrations/shared/0056_vk_login.py). При запуске подов её применяет `db-migrate`. После выпуска проверьте наличие `vk` в `/frontend/api/auth/providers` и завершите вход тестовым аккаунтом.
+
 ## GitHub Secrets
 
 Деплой читает **`secrets.*` из репозитория** (Settings → Secrets and variables → Actions). Организационные секреты тоже доступны, если repo им наследует. Раньше использовался GitHub Environment `production` — он отключён, чтобы не затенять `KUBECONFIG_B64`. Если у вас секреты платформы заведены **только** в Environment `production`, перенесите их в Repository или верните `environment: production` в job `deploy` и заполните там все имена (включая непустой `KUBECONFIG_B64`).
@@ -139,6 +147,8 @@ kubectl delete secret platform-secrets -n platform
 
 ### Платформа (передаются в Secret `platform-secrets`)
 
+Вход пользователей по умолчанию ограничен настроенными Яндексом и VK ID. Для режима `auth.foreign_login_mode=disabled_in_ru` проверьте GeoIP и настройте `auth.trusted_proxy_networks` по [плану выпуска](../docs/research/sign-in-and-analytics-plan.md).
+
 | Секрет | Назначение |
 |---|---|
 | `POSTGRES_PASSWORD` | пароль БД, общий для всех сервисных схем |
@@ -146,6 +156,7 @@ kubectl delete secret platform-secrets -n platform
 | `AUTH_JWT_SECRET` | подпись session JWT |
 | `HF_TOKEN` | (опционально) Hugging Face token для inference |
 | `AUTH_YANDEX_CLIENT_ID` / `AUTH_YANDEX_CLIENT_SECRET` | OAuth Yandex |
+| `AUTH_VK_CLIENT_ID` | Числовой ID приложения VK ID для входа пользователя с PKCE. |
 | `AUTH_GOOGLE_CLIENT_ID` / `AUTH_GOOGLE_CLIENT_SECRET` | OAuth Google |
 | `AUTH_GITHUB_CLIENT_ID` / `AUTH_GITHUB_CLIENT_SECRET` | OAuth GitHub |
 | `AUTH_AMOCRM_CLIENT_ID` / `AUTH_AMOCRM_CLIENT_SECRET` | (опционально) AmoCRM |

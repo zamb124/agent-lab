@@ -2,27 +2,63 @@
 
 28 декабря 2026 года, UTC · [Все заявки](../README.md) · [Материалы](../kit/mcp.md) · [Условия каталогов](../../research/linnex-agent-access/mcp-runet.md)
 
-**AgentBouncer учтёт Linnex в следующем замере.** Команда ответила на запрос и опубликовала [проверку основного адреса](https://agentbouncer.io/en/scan/linnex-io-mcp). На 28 декабря в 08:06 UTC результат A+ (100/100), 260 мс, 33 инструмента. Это один замер по профилю 2025-11-25. По нему нельзя судить о месячной доступности из РФ или месте среди других серверов. Упоминание Linnex в текущей статье на Хабре пока не найдено.
+**Где уже можно найти Linnex.** [Сервер](https://linnex.io/mcp) · [Инструкция](https://linnex.io/documentation/mcp/) · [Карточки и версии](#опубликовано) · [Заявки](#подтверждения-форм) · [GitHub](#github) · [Письма](#письма) · [GitVerse и NeuralDeep](#gitverse-neuraldeep-и-docker) · [Поиск и установка](#поиск-и-установка) · [Кандидаты](#кандидаты) · [Следующие проверки](#контроль-публикации)
 
-**26 адресатов и один выпуск для Docker.** На 13 площадках заполнено 14 форм, включая две заявки в NeuralDeep. В GitVerse и GitHub открыты четыре PR и два обращения. Восьми командам отправили письма. HubMCP учитывается один раз, хотя есть форма и связанное обращение. Включение в сторонний каталог проверяем отдельно по открытой карточке. Публичный контакт — info@linnex.io.
+## Опубликовано
+
+Открытые страницы проверены 28 декабря, в том числе повторно в 13:18 UTC. В таблице разделены официальные выпуски, карточки и отчёты сторонних сервисов. Один сервер `io.linnex/linnex` может встречаться в нескольких каталогах. Поддомены компаний в них отдельно не подаём.
+
+| Где найти | Что доступно без входа | Что ещё проверить |
+|---|---|---|
+| [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions/latest) | 1.0.3, `active`, `isLatest=true`, Streamable HTTP, `https://linnex.io/mcp` | Сверять адрес в копиях реестра |
+| [GitHub Plugins v1.0.6](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.6) | Тег и main на `40b5441`, [28 навыков](https://github.com/zamb124/linnex-plugins/tree/v1.0.6/plugins/portable/skills). [Проверены установки](../../research/linnex-agent-access/mcp-acceptance.md#навыки-106) в Codex, Claude Code, Copilot, Antigravity и Gemini CLI | Вход и первое чтение в каждом клиенте. Отдельно [решение Awesome Copilot](../awesome-copilot/README.md) |
+| [Docker MCP Toolkit](https://github.com/zamb124/linnex-plugins/releases/tag/docker-mcp-v1.0.3) | Собственный выпуск 1.0.3, три файла. [Результаты проверки и ограничение Docker Hub](#gitverse-neuraldeep-и-docker) | Проверить чтение через OAuth |
+| [Агентономика](https://agentonomika.ru/guides/mcp/katalog/linnex/) | Карточка в «Облако и бизнес-сервисы» и [servers.json](https://agentonomika.ru/guides/mcp/data/servers.json). Статус active, официальный сервер, верный remote_url, в инструкции есть поддомен компании | В JSON поле url ведёт на прежний домен mcpprotocol.ru, repo_url пуст. Предложить редакции актуальную ссылку и репозиторий установки |
+| [allmcp.ru](https://allmcp.ru/servers/linnex-mcp/) | «Продуктивность и заметки», 33 инструмента, 20 шаблонов, адрес /mcp. Есть в [карте сайта](https://allmcp.ru/sitemap.xml) | Повторная подача через Telegram больше не нужна |
+| [MCP Каталог](https://mcp-catalog.ru/servers/linnex-mcp) | В [индексе из 3 184 записей](https://mcp-catalog.ru/api/search-index.json) найден `linnex-mcp`. Карточка показывает OAuth, /mcp и 33 инструмента | Отметка площадки «Не проверено». Это опубликованная карточка без подтверждения работоспособности каталогом |
+| [NexIP](https://nexip.ru/mcp-servers/linnex-9e6c6e317e3f) | 1.0.3, /mcp, данные разработчика | Независимых проверок на странице нет |
+| [Glama](https://glama.ai/mcp/connectors/io.linnex/linnex) | В 12:49 статус Healthy. За 24 часа площадка показала 60,0%. Оценка описаний TDQS B, 3,3 из 5 по 33 инструментам | Перепроверить стабильность и различимость поиска по документам, RAG и памяти. Показатель Glama относится только к её наблюдениям |
+| [AI Models Info](https://ai.tn/mcp/io-linnex--linnex) | В команде и JSON есть /mcp, в тексте остался /flows/api/v1/mcp | Нужна правка инструкции в существующей карточке |
+| [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) | Версия уже 1.0.3. Последняя проверка доступности всё ещё от 21 декабря с HTTP 401 | [Запрошена повторная проверка](#письма) |
+| [APIs.io](https://apis.io/providers/linnex-io/) | Карточка поставщика открыта. На ней и в [apis.yml](https://artifacts.apis.io/linnex-io/apis.yml) пока старый адрес MCP | [Изменение принято](#письма), проверить 4 января |
+
+[Отчёт AgentBouncer](https://agentbouncer.io/en/scan/linnex-io-mcp) от 11:44 UTC — 100/100, A+, 236 мс, 33 инструмента по профилю 2025-11-25. Это отдельный замер. [IdeaCard](https://ideacard.app/2026-12-21/mcp.html) и [INITE Atlas](https://inite.ai/en/atlas/linnex.io) упоминают Linnex. В число каталогов с проверенным подключением их не включаем.
 
 ## Повторная проверка 28 декабря
 
-Срез на 09:12 UTC. В RusMcp и SkillFoxx подтверждён этап модерации. HubMCP принял форму. В остальных случаях отсутствие совпадения в поиске не означает отказа редактора.
+**26 адресатов и отдельный выпуск Docker.** Отправили 14 форм на 13 площадках, четыре PR, два обращения и письма восьми командам. HubMCP учитывается один раз, хотя есть форма и обращение. В NeuralDeep две заявки. MCP Каталог и allmcp.ru получили одно общее предложение, при этом опубликованы две разные страницы. Публичный контакт — info@linnex.io.
 
-- В поиске TopMCP, NeuralDeep, MCPHive, ProMCP, mcpcli, MCPishka, Connectors.fun и N2J по Linnex нет результата. SkillFoxx предложил два проекта про Linux. В выдаче MCP Servers и mcp-katalog.ru точную карточку не обнаружили.
-- В [карте allmcp.ru](https://allmcp.ru/sitemap.xml) проверено 3 476 URL, в [mcpcli](https://mcpcli.ru/sitemap.xml) 141, в [Connectors.fun](https://connectors.fun/sitemap.xml) 43 122. Ни в одном URL нет `linnex`. В [индексе MCP Каталога](https://mcp-catalog.ru/api/search-index.json) 3 177 записей, совпадений нет. Для карточек с числовыми URL проверять также поиск на сайте.
+- В 09:12 UTC проверили поиск и модерацию. В 13:13–13:18 повторно проверили открытые источники. По имени Linnex нет результата в [поиске mcpcli](https://mcpcli.ru/api/v1/search?q=linnex), [ProMCP](https://pro-mcp.ru/servers?q=linnex) и [N2J](https://n2j.ru/mcphub?q=linnex). В N2J дата обновления предшествует выпуску.
+- URL с Linnex не найден в картах RusMcp, HubMCP, TopMCP, NeuralDeep, MCPHive, MCPishka, SkillFoxx, Connectors.fun, mcp-katalog.ru, MCP Servers и Promptslib. Поиск по URL может пропустить карточки с числовым адресом. Отсутствие результата не означает отказа. Публикации на allmcp.ru и mcp-catalog.ru обнаружены после утренней проверки.
 - В [выпуск плагинов](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.6) и [выпуск Docker](https://github.com/zamb124/linnex-plugins/releases/tag/docker-mcp-v1.0.3) добавлены значки со ссылкой на публичный отчёт. В описании плагинов теперь есть и ссылка на Docker. Теги и файлы выпусков не менялись.
+
+## Поиск и установка
+
+На 28 декабря подтверждена [установка из собственного репозитория](../../research/linnex-agent-access/mcp-acceptance.md#навыки-106). Наличие в поиске проверяется для каждого каталога отдельно. Следующие наблюдения не прибавляем к числу отправленных заявок.
+
+| Где искали | Результат | Следующий шаг |
+|---|---|---|
+| [GitHub MCP](https://github.com/mcp?search=linnex) | По запросу `linnex` сервер не найден. В [GitHub Marketplace](https://github.com/marketplace?type=apps&query=linnex) также 0 результатов среди приложений | Повторить поиск по издателю и названию после импорта. Сохранить одно имя в официальном Registry |
+| [skills.sh](https://skills.sh/api/search?q=linnex) | В результатах по бренду нет пакета Linnex. Для [linnex-project-handoff](https://skills.sh/api/search?q=linnex-project-handoff) и [linnex-contract-compare](https://skills.sh/api/search?q=linnex-contract-compare) в API по 0 совпадений | Проверять индекс отдельно от установки по прямой ссылке |
+| [MCP.so](https://mcp.so/search?q=linnex) | В поиске 0 серверов | Проверить условия добавления удалённого сервера до подачи |
+| [Smithery](https://smithery.ai/servers?q=linnex) | В доступном тексте списка нет Linnex. Нельзя подтвердить, что фильтр применился | Проверить выдачу в интерактивном поиске |
+| [PlugMCP](https://plugmcp.ai/sitemap.xml) | В четырёх частях карты серверов и навыков нет URL с Linnex. Карта датирована 5 декабря. Поиск вернул 403 | Проверить после следующего обновления карты |
+| [Unyly](https://unyly.org/sitemap.xml) | В 26 частях карты серверов и 54 частях карты навыков проверено 392 439 адресов. Совпадений с `linnex` и `zamb124` в URL нет | Проверить импорт из Registry по имени и адресу сервера. Поиск по URL может пропустить карточку с другим названием |
+| [N2J](https://n2j.ru/mcphub?q=linnex) | Поиск пуст, дата обновления предшествует выпуску | Повторить после обновления индекса |
+| [awesome-remote-mcp-servers](https://github.com/punkpeye/awesome-remote-mcp-servers) | В открытом README подборки punkpeye совпадений с Linnex нет. Это отдельный список от двух открытых PR | Сверить критерии Glama и проверку запуска перед подачей |
+| [Open VSX](https://open-vsx.org/api/-/search?query=linnex) | В полученных результатах нет совпадения по бренду. [Visual Studio Marketplace](https://marketplace.visualstudio.com/search?term=linnex&target=VSCode) загрузил только оболочку поиска | Проверять расширения отдельно от удалённого подключения MCP |
+
+**Каталоги редакторов.** Для Codex, Claude Code, Copilot, Antigravity и Gemini CLI есть результаты прямой установки. Версия portable — 1.0.6, Claude и Cursor — 1.0.7, Gemini — 1.0.3. Для официальных каталогов OpenAI, Anthropic, Cursor, Cline и Kiro в журнале нет подтверждения публикации. Порядок проверки остальных клиентов и отдельные условия облачного входа приведены в [карте каналов](../../../.cursor/skills/agent-distribution/channels.md).
 
 ## Что проверено на стороне Linnex
 
-- Единая запись [io.linnex/linnex 1.0.3](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions/1.0.3) указывает на `https://linnex.io/mcp`. У [плагинов v1.0.6](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.6) свой цикл версий. В пакете 28 навыков. Открытые ранее карточки [Glama](https://glama.ai/mcp/connectors/io.linnex/linnex) и [NexIP](https://nexip.ru/mcp-servers/linnex-9e6c6e317e3f) в число заявок не входят.
-- В 04:39, 06:21 и 07:59 UTC проверены основной домен и действующий поддомен компании. Оба показали 33 инструмента и 20 заданий. POST с `initialize`, `tools/list` и `prompts/list` вернул 200. Попытки `tools/call` и `prompts/get` без входа вернули 401. Сверка публикации, OAuth и каталога через `make agent-stores-verify` прошла. В последнем замере выполнено по 16 запросов. Схемы обоих профилей совпали с эталоном `d8bdf392`. Поддомены отдельных компаний в каталоги не подаём.
+- В 13:06 UTC проверка обоих доменов остановилась по тайм-ауту. В 13:13 UTC повторный аудит на основном адресе и действующем поддомене прошёл полностью. Повторный запуск `make agent-stores-verify` подтвердил метаданные OAuth, каталог, Git и Registry. Первый сбой учитываем отдельно.
+- По 16 запросов на домен, 33 инструмента и 20 шаблонов. Схемы обоих профилей совпали с эталоном `d8bdf392`. Простой GET на обоих адресах возвращает 405 с `Allow: POST`. Ссылку для браузера ведём на [инструкцию](https://linnex.io/documentation/mcp/). POST с `initialize`, `tools/list` и `prompts/list` возвращает 200. Защищённые `tools/call` и `prompts/get` без входа возвращают 401. При отдельных проверках без входа обнаружены две разницы с [методикой](https://agentonomika.ru/guides/mcp/mcp-check/). Для неизвестного метода получено 401 вместо 404, при расхождении `Mcp-Name` и имени в `prompts/get` получено 401 вместо 400. Эти случаи пока не входят в 16 штатных проверок.
 - В клиенте проверяем [подключение](https://linnex.io/documentation/mcp/) и [сравнение договора с памятью](https://linnex.io/documentation/mcp-prompts/#contract_compare) раздельно. Для второго шага нужны OAuth, разрешённая тестовая коллекция и банк памяти. Из факта обнаружения инструментов нельзя заключить, что клиент успешно выполнил чтение.
 
 ## Подтверждения форм
 
-Форма HubMCP учтена вместе с [обращением №2](#github). Обе заявки NeuralDeep приведены в [разделе площадки](#gitverse-neuraldeep-и-docker).
+Форма HubMCP учтена вместе с [обращением №2](#github). Обе заявки NeuralDeep приведены в [разделе площадки](#gitverse-neuraldeep-и-docker). [MCP Каталог с опубликованной карточкой](https://mcp-catalog.ru/servers/linnex-mcp) и [Каталог MCP, принимающий форму](https://mcp-katalog.ru/suggest), принадлежат разным доменам. Статусы проверяем отдельно.
 
 | Площадка | Что произошло 28 декабря | Что проверить после решения |
 |---|---|---|
@@ -40,7 +76,7 @@
 
 ## GitHub
 
-Все пять обращений открыты. У трёх PR нет конфликтов, комментариев и замечаний ревью. В описания PR №1143 и №5239 добавлена ссылка на независимую проверку. Коммиты сохранены. Для появления записи в подборке нужно слияние.
+На 28 декабря у трёх PR и двух обращений статус OPEN. В GitHub нет комментариев и ревью. Три PR без конфликтов, слияния пока нет. В описания PR №1143 и №5239 добавлена ссылка на независимую проверку. В README HubMCP совпадений пока нет.
 
 | Обращение | Предмет и проверка |
 |---|---|
@@ -52,18 +88,18 @@
 
 ## Письма
 
-Получен ответ AgentBouncer. Для остальных адресатов подтверждена отправка. Решения по пилотам и публикациям ещё не получены.
+Ответили AgentBouncer, редакция «Агентономики» и APIs.io. Публикации на allmcp.ru и mcp-catalog.ru подтверждены по самим страницам. Для трёх пилотов подтверждена отправка письма, в доступной переписке ответов пока нет.
 
 | Адресат | Цель и результат |
 |---|---|
-| [AgentBouncer](https://agentbouncer.io/ru/contact) | В ответе подтверждено участие в следующем замере. В [публичном отчёте](https://agentbouncer.io/en/scan/linnex-io-mcp) 100/100, A+, 260 мс и 33 инструмента. Анонимный вызов отклонён с 401. Возможная правка [исходной статьи](https://habr.com/ru/articles/1125534/) остаётся на усмотрение автора |
-| [MCP Protocol](https://mcpprotocol.ru/katalog/metodika/) и [Агентономика](https://agentonomika.ru/guides/mcp/katalog/) | Сервер получателя отклонил первое письмо на info@mcpprotocol.ru с ошибкой 550. Повторно направлено редакции на info@agentonomika.ru. Одна заявка, доставка по второму адресу пока не подтверждена |
+| [AgentBouncer](https://agentbouncer.io/ru/contact) | Автор подтвердил участие в следующем замере. Ему уже ответили. Обновление [статьи на Хабре](https://habr.com/ru/articles/1125534/) возможно, на момент проверки упоминания Linnex в тексте нет |
+| [Агентономика](https://agentonomika.ru/guides/mcp/katalog/linnex/) | Первое письмо на старый домен отклонено с кодом 550. По адресу info@agentonomika.ru редакция подтвердила добавление карточки и файла каталога. Уточнения можно отправить в этой же переписке |
 | [Руки](https://ruki.one/catalog) | На support@ruki.one отправлена заявка разработчика в закрытую бету |
 | [Блоха](https://bloha.ai/mcp/publish) | На support@bloha.ai предложено проверить интеграцию и OAuth на синтетических данных. Пилот ещё не проведён |
 | [Edge AgentHub](https://landing.edgefocus.ru/ru/agenthub-partners/7/) | Через [контакт технологических партнёров](https://edgeivaikin.com/ru/partners/) hello@edgeivaikin.com запрошена проверка совместимости с RAG и памятью. Платные работы не заказаны |
-| [APIs.io](https://apis.io/providers/linnex-io/) | На info@apis.io передана правка. В [профиле](https://artifacts.apis.io/linnex-io/apis.yml) пока указан прежний baseURL. После обновления сверить с Registry |
-| [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) | На hello@avanciq.com запрошена повторная проверка текущего адреса. В карточке остался замер от 21 декабря с ответом 401 и без списка инструментов |
-| [MCP Каталог](https://mcp-catalog.ru/feedback) | Приём через форму недоступен. На опубликованный адрес support@mcp-catalog.ru отправлено одно предложение добавить Linnex. В том же письме запрошено рассмотрение для allmcp.ru при общей редакции. Gmail подтвердил отправку. Ответа пока нет |
+| [APIs.io](https://apis.io/providers/linnex-io/) | Команда проверила получение списка инструментов и поставила в очередь новый адрес, документацию и Registry. Ожидают публикацию в выходные 2–3 января 2027 года и обещали подтвердить после проверки. Записи Memory API оставляют без изменений |
+| [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) | На hello@avanciq.com отправлена просьба повторить проверку. Версия обновилась, дата теста осталась прежней |
+| [MCP Каталог](https://mcp-catalog.ru/feedback) и [allmcp.ru](https://allmcp.ru/) | Отправлено одно письмо на support@mcp-catalog.ru с просьбой рассмотреть обе площадки. Обе [карточки опубликованы](#опубликовано). Канал принятия решения каждой площадкой не подтверждён |
 
 ## GitVerse, NeuralDeep и Docker
 
@@ -79,11 +115,23 @@
 
 | Площадка | Что блокирует прямую отправку |
 |---|---|
-| [allmcp.ru](https://allmcp.ru/submit/) | Веб-форма отключена. Telegram не соединился с [ботом ATOMNO](https://t.me/atomno_support_bot). Просьба в письме MCP Каталогу не подтверждает приём заявки allmcp.ru. Проверить ответ перед обращением в Telegram |
-| [Promptslib](https://promptslib.org/ru/mcp/submit) | Для подачи нужны вход, ссылка и описание. Страница не открылась в двух браузерах. Аккаунт не создавали. Прямая заявка не отправлена |
+| [Promptslib](https://promptslib.org/ru/mcp/submit) | 28 декабря страница снова доступна, HTTP 200. Сайт просит войти и прислать ссылку с коротким описанием. Новую учётную запись не создавали, заявка не отправлена |
+
+## Кандидаты
+
+В этих группах у Linnex пока нет подтверждения отдельной заявки или публикации. Подробные требования сохраняем в исследовании. До согласования пилота или отправки формы эти площадки не входят в число адресатов.
+
+28 декабря в 13:34 UTC проверили ещё несколько открытых источников. В картах [AgentHere](https://agenthere.ru/sitemap.xml), [SkillMP](https://skillmp.ru/sitemap.xml), [RULLM](https://rullm.org/sitemap.xml), на страницах [MCP Doc Russia](https://mcpdoc.ru/russia/catalog/), [Cloud.ru](https://cloud.ru/marketplace/mcp-servers), [BotB2B](https://botb2b.ru/mcp), [Growo](https://growoai.ru/mcp/), [Cheesecake Cloud](https://cheesecake.team/marketplace/mcp) и в [перечне коннекторов AgiMate](https://github.com/AgiMateIo/agimate-backend/tree/master/services/control-api/src/main/resources/seed/connectors/mcp) в доступном тексте не нашли Linnex. Для [MCP Market RU](https://mcpdb.ru/submit) не установилось соединение TLS, для [АИ Шлюза](https://aishlyuz.ru/mcp) прокси вернул 502.
+
+| Направление | Что осталось | Где смотреть условия |
+|---|---|---|
+| Навыки | Проверить отдельную связку mcpcli, навык для SkillFoxx, формат AgentHere, условия SkillMP и RULLM. По серверам в mcpcli и SkillFoxx формы уже приняты | [Галереи навыков](../../research/linnex-agent-access/mcp-runet.md#где-разместить-именно-наборы-инструментов) |
+| Российские клиенты | Сначала проверить вход и чтение в Shtab AI, «Сам Решу» и Суперинтеллекте. Остальные клиенты пока в плане. Письма в «Руки», «Блоху» и Edge AgentHub учтены отдельно | [Сценарии по клиентам](../../research/linnex-agent-access/mcp-runet.md#российские-клиенты-и-партнёрства) |
+| Облака и банки | Для Timeweb, Яндекса, Cloud.ru и GigaChat требуется пилот или согласование условий. В документации Т-Банка описаны собственные MCP банка | [Условия интеграций](../../research/linnex-agent-access/mcp-distribution.md#3-российские-облака-платформы-и-банки) |
+| Другие площадки | Проверить лицензию, возможность работы с удалённым сервисом и приём внешних поставщиков. Отдельно оценить платные предложения | [Рунет](../../research/linnex-agent-access/mcp-runet.md#отдельная-очередь-и-ограничения) и [международные площадки](../../research/linnex-agent-access/mcp-distribution.md#сначала-снять-ограничения) |
 
 ## Контроль публикации
 
-1. **29 декабря.** Сверить решения редакций, статус PR в GitVerse и GitHub, ближайшее обновление HubMCP, обе заявки NeuralDeep, ответ MCP Каталога, счётчик RusMcp и импорт PulseMCP. Запись после модерации искать по имени и адресу. Повторную заявку без проверки дублей не отправлять.
-2. **4 января.** Для каждой новой карточки записать открытый URL, дату, категорию и результат поиска по запросам «Linnex», «MCP поиск по документам», «память ИИ-агента». Отдельно отметить видимость в Яндексе и наличие рабочего подключения.
-3. **11 января.** Проверить оставшиеся решения и корректность адреса в APIs.io. Для опубликованных карточек пройти [проверку клиента](../../research/linnex-agent-access/mcp-acceptance.md) и сохранить результат первого чтения с тестовыми данными. Успешный ответ на служебный запрос и наличие карточки проверяются раздельно.
+1. **29 декабря 2026 года.** Проверить модерацию, GitVerse и GitHub, обновление HubMCP и PulseMCP, обе заявки NeuralDeep, счётчик RusMcp и даты тестов Glama и Toolpulse. Сверить ссылку «Агентономики» в JSON. Сначала искать по имени и адресу, чтобы избежать дублей.
+2. **4 января 2027 года.** Проверить карточку и файл APIs.io после обещанного выпуска. Для новых страниц записать видимость по бренду и запросам «MCP поиск по документам», «память ИИ-агента». Отдельно проверить Яндекс и рабочее подключение.
+3. **11 января 2027 года.** Сверить решение MCP Servers и оставшиеся заявки. По [сценарию приёмки](../../research/linnex-agent-access/mcp-acceptance.md) записать результат авторизованного чтения с тестовыми данными.

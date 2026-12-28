@@ -7,6 +7,10 @@ initializing LLM transports.
 
 from __future__ import annotations
 
+from typing import Literal
+
+InferenceProvider = Literal["inference"]
+PROVIDER_INFERENCE: InferenceProvider = "inference"
 CUSTOM_PROVIDER_REF_PREFIX = "custom:"
 PROVIDER_OPENROUTER = "openrouter"
 LINNEX_LLM_PROVIDER = "linnex_llm"
@@ -54,6 +58,7 @@ ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS = frozenset(
     if policy == "account_free_tier"
 )
 PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS = ZERO_PRICE_LLM_PROVIDER_SLUGS | ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS
+_FREE_MODEL_REFERENCES = PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS | {PROVIDER_INFERENCE}
 PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER: tuple[str, ...] = tuple(
     provider
     for provider in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
@@ -175,7 +180,7 @@ def split_provider_prefixed_model(
 
 
 def linnex_llms_model_ref(provider: str, model_id: str) -> str:
-    if _registered_pair(provider, model_id, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS) is None:
+    if _registered_pair(provider, model_id, _FREE_MODEL_REFERENCES) is None:
         raise ValueError("Expected a registered free-pool provider and an exact model ID")
     return f"{provider}:{model_id}"
 
@@ -184,7 +189,7 @@ def split_linnex_llms_model_ref(model: str | None) -> tuple[str, str] | None:
     if model is None:
         return None
     provider, _, model_id = model.partition(":")
-    return _registered_pair(provider, model_id, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS)
+    return _registered_pair(provider, model_id, _FREE_MODEL_REFERENCES)
 
 
 def validate_provider_ref(

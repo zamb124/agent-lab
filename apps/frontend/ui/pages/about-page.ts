@@ -51,7 +51,10 @@ export class AboutPage extends PlatformPage {
                         <h2>${this.t('about_page.cta_title')}</h2>
                     </div>
                     <div class="marketing-content-cta">
-                        <platform-button variant="primary" @click=${() => this.openModal(FrontendLeadFormModal)}>
+                        <platform-button variant="primary" @click=${() => this.openModal('auth.login')}>
+                            ${this.t('hero.start_button')}
+                        </platform-button>
+                        <platform-button variant="secondary" @click=${() => this.openModal(FrontendLeadFormModal)}>
                             ${this.t('about_page.cta_button')}
                         </platform-button>
                     </div>

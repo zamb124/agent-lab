@@ -6,7 +6,7 @@ hide: [toc, footer]
 
 <div class="docs-welcome">
   <h1>Документация Linnex</h1>
-  <p>От знакомства с платформой до запуска ИИ-агентов и интеграции через API.</p>
+  <p>Как принять первый заказ, научить агента отвечать покупателям и подключить коллег к разговору.</p>
   <button type="button" class="docs-find" aria-haspopup="dialog">Поиск по документации</button>
 </div>
 
@@ -20,16 +20,23 @@ hide: [toc, footer]
     <strong>Первые шаги в Linnex</strong>
     <span>Войдите в аккаунт, выберите компанию и найдите нужный сервис.</span>
   </a>
-  <a href="scenarios/flows/create-first-agent/">
+  <a href="start-here/#flows">
     <img src="assets/images/agent.svg" alt="" width="78" height="64">
-    <strong>Создайте ИИ-агента</strong>
-    <span>Выберите шаблон, настройте ответы и проверьте агента в чате.</span>
+    <strong>Первый ответ агента</strong>
+    <span>Добавьте расписание магазина и спросите, можно ли заказать доставку на воскресенье.</span>
   </a>
   <a href="quickstart/">
     <img src="assets/images/terminal.svg" alt="" width="78" height="64">
     <strong>Первый запрос к API</strong>
     <span>Подключите готового агента к приложению и отправьте ему сообщение.</span>
   </a>
+</div>
+
+<div class="docs-section"><h2>Работа с покупателями</h2></div>
+<div class="docs-resources">
+  <a href="start-here/#shop-orders">Принять заказ по ссылке</a>
+  <a href="start-here/#worktracker-operators">Передать чат сотруднику</a>
+  <a href="scenarios/frontend/billing-and-limits/">Проверить расходы за месяц</a>
 </div>
 
 <div class="docs-section">
@@ -44,6 +51,7 @@ hide: [toc, footer]
 <div class="docs-resources">
   <a href="ai-router/">Linnex AI Router</a>
   <a href="memory/">Linnex Memory</a>
+  <a href="mcp/">Подключение по MCP</a>
   <a href="api/">Справочник API</a>
   <a href="scenarios/platform/ui-kit/">Компоненты UI Kit</a>
   <a href="llms.txt">llms.txt</a>

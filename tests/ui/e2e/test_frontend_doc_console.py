@@ -1229,16 +1229,13 @@ async def test_frontend_select_company(
     title_en="Sign in to the platform",
     description=(
         "**Для чего:** Выберите способ входа, которым пользовались при регистрации.\n\n"
-        "**Какие проблемы решает:** не нужно запоминать ещё один пароль; вход через Яндекс, Google "
-        "или GitHub занимает пару нажатий.\n\n"
-        "**Результат:** вы внутри консоли компании — видны проекты, команда и все разделы."
+        "**Какие проблемы решает:** для входа не нужно запоминать ещё один пароль.\n\n"
+        "**Результат:** вы вошли в свой аккаунт и можете выбрать компанию или принять приглашение."
     ),
     description_en=(
         "**Purpose:** Sign in using the method you chose when you registered.\n\n"
-        "**Problems solved:** no extra password to remember; signing in via Yandex, Google or GitHub "
-        "takes a couple of clicks.\n\n"
-        "**Result:** you are inside the company console — projects, team and all sections are "
-        "visible."
+        "**Problems solved:** you can sign in without a separate platform password.\n\n"
+        "**Result:** you are signed in and can select a company or accept an invitation."
     ),
 )
 @pytest.mark.asyncio
@@ -1261,8 +1258,8 @@ async def test_frontend_sign_in(
         page,
         screenshot_name="sign-in-modal",
         label_en="Open the sign-in page",
-        details="Страница входа предлагает способы авторизации: выберите сервис, которым пользуетесь — Яндекс, Google или GitHub — и подтвердите вход на его стороне. Отдельный пароль платформы не нужен.",
-        details_en="The sign-in page offers authorization methods: pick the service you already use — Yandex, Google or GitHub — and confirm on its side. No separate platform password is needed.",
+        details="Откройте страницу входа по ссылке вашей команды. В окне появятся доступные способы входа, например Яндекс и VK ID.",
+        details_en="Open the sign-in link from your team. The dialog lists available sign-in options, such as Yandex and VK ID.",
         focus=auth_modal.locator(".provider-button:not(.provider-button--skeleton)").first,
     )
     await scenario.step(
@@ -1279,8 +1276,8 @@ async def test_frontend_sign_in(
         page,
         label_en="Find your sign-in option",
         screenshot_name="main-controls",
-        details="Выберите тот же способ, которым пользовались при регистрации. Так вы попадёте в свой аккаунт.",
-        details_en="Use the same method you chose when you registered to access your existing account.",
+        details="Выберите тот же способ, которым пользовались при регистрации. Если его нет, обратитесь в поддержку. Вход через другой сервис может создать отдельный профиль.",
+        details_en="Use the same method you chose when you registered. If it is missing, contact support. A different method may create a separate profile.",
         focus=None,
     )
     await scenario.step(
@@ -1288,8 +1285,8 @@ async def test_frontend_sign_in(
         page,
         screenshot_name="sign-in-providers",
         label_en="Pick a sign-in method",
-        details="**Демонстрация результата.** После подтверждения у выбранного сервиса вы сразу попадаете в консоль компании. Приглашение от коллеги приведёт на эту же страницу — достаточно войти, и компания появится сама.\n\n**Итог.** Если вход не удался — проверьте, что в выбранном сервисе вошли под нужной учётной записью, или напишите в поддержку (значок вопроса вверху окна).",
-        details_en="**Result demonstration.** After confirming with the chosen service you land right in the company console. A colleague's invite leads to this same page — just sign in and the company appears by itself.\n\n**Summary.** If sign-in fails, make sure you authorized with the right account in the chosen service, or contact support (the question icon at the top of the window).",
+        details="**Демонстрация результата.** Подтвердите вход в выбранном сервисе. Откроется консоль или страница выбора компании. Если вы перешли по приглашению, проверьте название компании и роль, затем примите приглашение.\n\n**Итог.** Если вход не удался — проверьте, что в выбранном сервисе вошли под нужной учётной записью, или напишите в поддержку (значок вопроса вверху окна).",
+        details_en="**Result demonstration.** Confirm sign-in with your provider. The console or company selection page opens. If you followed an invitation, check the company name and role before accepting it.\n\n**Summary.** If sign-in fails, make sure you authorized with the right account in the chosen service, or contact support (the question icon at the top of the window).",
         focus=None,
     )
 
@@ -1351,8 +1348,8 @@ async def test_frontend_join_company(
         anon,
         screenshot_name="join-invite-preview",
         label_en="Open the invite link",
-        details="Ссылка открывает карточку приглашения: видно название компании, вашу роль и кто пригласил. Если вы ещё не вошли на платформу — выберите привычный сервис ниже и подтвердите вход; страница сама вернёт вас к приглашению.",
-        details_en="The link opens an invite card: the company name, your role and who invited you. Not signed in yet? Pick a familiar service below and confirm — the page brings you back to the invite by itself.",
+        details="В карточке видны компания, ваша роль и имя отправителя. Если требуется вход, выберите привычный способ из доступных под карточкой. После подтверждения вы вернётесь к приглашению.",
+        details_en="The invitation shows the company, your role and who invited you. If you need to sign in, choose your usual method from the options below the card. You will return to the invitation after signing in.",
         focus=anon_join.locator(".provider-button").first,
     )
     await scenario.step(

@@ -470,6 +470,7 @@ export const marketingCtaStyles = css`
 export const marketingDownloadStyles = css`
     .marketing-download {
         max-width: var(--marketing-narrow-max-width);
+        scroll-margin-top: calc(var(--marketing-header-height) + var(--space-3));
         box-sizing: border-box;
         width: calc(100% - var(--space-6));
         margin: 0 auto var(--marketing-section-padding-y);
@@ -803,6 +804,10 @@ export const marketingContentStyles = css`
     }
 
     .marketing-content-aside {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: var(--space-2) var(--space-6);
         margin-top: var(--space-10);
         padding-top: var(--space-6);
         border-top: 1px solid var(--glass-border-subtle);
@@ -811,6 +816,7 @@ export const marketingContentStyles = css`
 
     a.marketing-content-aside-link,
     a.marketing-content-aside-link:any-link {
+        min-height: 44px;
         color: var(--accent);
         display: inline-flex;
         align-items: center;
@@ -975,7 +981,11 @@ export const marketingContentStyles = css`
         font-size: var(--text-base);
     }
 
+    .marketing-content-cta > .marketing-prose { flex-basis: 100%; }
     .marketing-content-cta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
         margin-top: var(--space-10);
         padding-top: var(--space-8);
         border-top: 1px solid var(--glass-border-subtle);

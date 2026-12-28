@@ -1,7 +1,7 @@
 {
   "title": "Privacy Policy",
   "updated": "Last updated",
-  "updated_at": "August 20, 2026",
+  "updated_at": "December 28, 2026",
   "section_1": {
     "title": "1. Controller and scope",
     "p1": "{{company_name_en}} ({{legal_form_en}}) acts as the controller for personal data described in this Privacy Policy.",
@@ -84,7 +84,7 @@
   "section_11": {
     "title": "11. Cookies and similar technologies",
     "p1": "Necessary cookies and browser storage (auth_token session, language, theme, stored consent choice) are used to provide the service and do not require a separate consent.",
-    "p2": "Analytics cookies (Yandex Metrica, including Webvisor, and Google Analytics if configured) run only after a separate consent. Consent text: /consent/cookies. Technology description: Cookie Policy (/cookies). You can withdraw consent via “Cookie settings” in the site footer."
+    "p2": "Analytics cookies (Yandex Metrica with Webvisor) run only after a separate consent. Consent text: /consent/cookies. Technology description: Cookie Policy (/cookies). You can withdraw consent via “Cookie settings” in the site footer."
   },
   "section_12": {
     "title": "12. Children",

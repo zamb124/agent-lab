@@ -12,6 +12,7 @@ from core.ai.providers import (
     LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
+    PROVIDER_INFERENCE,
     AICapability,
     linnex_llms_model_ref,
     split_linnex_llms_model_ref,
@@ -54,6 +55,8 @@ def _selection(requested_model: str, *, use_mock_auto: bool) -> AISelection:
             error_code="llm_proxy_model_invalid",
         )
     provider, model_id = parsed_ref
+    if provider == PROVIDER_INFERENCE:
+        return AISelection(provider=LINNEX_LLM_PROVIDER, model=requested_model)
     return AISelection(provider=provider, model=model_id)
 
 
@@ -95,8 +98,13 @@ async def read_llm_proxy_model_ids(
         AICapability.LLM_CHAT,
     )
     providers = [provider for provider in configured_providers if provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS]
+    if LINNEX_LLM_PROVIDER in configured_providers:
+        providers.append(LINNEX_LLM_PROVIDER)
     groups = await llm_models_service.company_model_groups(AICapability.LLM_CHAT, providers)
     for provider, entries in groups.items():
+        if provider == LINNEX_LLM_PROVIDER:
+            model_ids.extend(model for model in selectable_model_ids(entries) if model.startswith(f"{PROVIDER_INFERENCE}:"))
+            continue
         model_ids.extend(linnex_llms_model_ref(provider, model) for model in selectable_model_ids(entries))
     return list(dict.fromkeys(model_ids))
 

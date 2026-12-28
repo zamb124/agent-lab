@@ -2350,6 +2350,17 @@
               }
             ],
             "title": "User"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
           }
         },
         "type": "object",
@@ -2390,6 +2401,17 @@
               }
             ],
             "title": "User"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
           }
         },
         "type": "object",
@@ -6870,14 +6892,11 @@
       "FreeRoute": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/ProviderEgress"
+            "$ref": "#/components/schemas/RouteAvailability"
           },
           {
             "type": "string",
-            "enum": [
-              "not_configured",
-              "no_proxy"
-            ]
+            "const": "not_configured"
           }
         ]
       },
@@ -8983,10 +9002,11 @@
               "rerank",
               "stt",
               "tts",
-              "vad"
+              "vad",
+              "chat"
             ],
             "title": "Kind",
-            "description": "embedding | rerank | stt | tts | vad"
+            "description": "embedding | rerank | stt | tts | vad | chat"
           },
           "hf_model_id": {
             "type": "string",
@@ -9074,6 +9094,10 @@
           "routable": {
             "type": "boolean",
             "title": "Routable"
+          },
+          "local_fallback": {
+            "type": "boolean",
+            "title": "Local Fallback"
           },
           "candidate_id": {
             "anyOf": [
@@ -9176,6 +9200,7 @@
           "artifact_revision",
           "generation",
           "routable",
+          "local_fallback",
           "candidate_id",
           "candidate_status",
           "candidate_error",
@@ -13772,17 +13797,6 @@
               }
             ],
             "title": "Yandex Metrika Id"
-          },
-          "google_tag_manager_container_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Google Tag Manager Container Id"
           }
         },
         "type": "object",
@@ -14029,6 +14043,17 @@
           "redirect_uris"
         ],
         "title": "Registration"
+      },
+      "RouteAvailability": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ProviderEgress"
+          },
+          {
+            "type": "string",
+            "const": "no_proxy"
+          }
+        ]
       },
       "RouterActivityItem": {
         "properties": {

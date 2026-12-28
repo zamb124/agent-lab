@@ -119,6 +119,8 @@ Open [Application keys](/ai-router/keys) and choose **Pause** in the key’s row
 
 Choose **Resume** to use the same key again. Its expiration date, allowed methods and accumulated spend stay the same. If another administrator changed its status, check the refreshed row. If you lost the key, choose **Revoke** and issue a new one. Revocation is permanent.
 
+<a id="router-check-access"></a>
+
 ## 3. Check access without generation
 
 Choose cURL or the OpenAI SDK. Install `openai` with pip for Python or npm for Node.js. Save the Node.js example as a `.mjs` file.
@@ -242,6 +244,8 @@ Router advances only after a confirmed provider rate limit or model-not-found er
 Under **Projects**, BYOK counts admitted requests even if a provider fails. Managed shows charges and holds separately. A hold reduces the available amount until settlement.
 
 **If a key has been revoked**, a company administrator can open [Keys](/ai-router/keys) → **Revoked keys**. Identify the key by name, project and ID. **Change history** shows who revoked it and when. **Requests** lists past operations. You cannot reactivate the key or view its secret.
+
+<a id="router-find-charge"></a>
 
 ### Find a charge
 

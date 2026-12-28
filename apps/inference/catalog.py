@@ -32,6 +32,7 @@ def build_seed_entries(cfg: InferenceInfraConfig) -> list[SeedEntry]:
         "stt": cfg.stt_models,
         "tts": cfg.tts_models,
         "vad": cfg.vad_models,
+        "chat": cfg.chat_models,
     }
     seen: set[str] = set()
     seeds: list[SeedEntry] = []

@@ -704,6 +704,10 @@ class BillingService:
                 # no customer charge. Unknown spend must never be reported as zero.
                 provider = operation.tariff.get("provider")
                 cost = receipt.usage.cost
+                # A private replica has no upstream invoice. Keep requiring the
+                # actual token receipt and preserve any unexpected positive cost.
+                if provider == PROVIDER_INFERENCE and cost is None:
+                    cost = Decimal(0)
                 if cost is None or not isinstance(provider, str):
                     return
                 if cost > 0:

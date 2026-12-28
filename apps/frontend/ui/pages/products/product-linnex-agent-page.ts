@@ -10,6 +10,12 @@ const RELEASE_ASSETS = '/api/public/desktop/releases/assets';
 
 export class ProductLinnexAgentPage extends ProductLandingPage {
     static override productKey: string = 'linnex-agent';
+    override _handleProductCtaClick = () => {
+        const section = this.renderRoot.querySelector<HTMLElement>('.marketing-download');
+        section?.focus({ preventScroll: true });
+        section?.scrollIntoView({ block: 'start' });
+    };
+
     static override serviceEntry: ProductLandingServiceEntry = 'flows';
     static override productAccent: ProductLandingAccent = 'accent';
     static override faqCount: number = 4;

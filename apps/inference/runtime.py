@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import SecretStr
 
 from apps.inference.catalog import ModelCatalog
+from apps.inference.chat import LocalChatEngine
 from apps.inference.embedding.engines import LocalEmbeddingEngine
 from apps.inference.inference_http_schemas import VADSegmentsResponseBody
 from apps.inference.openai_server_contracts import (
@@ -28,7 +29,7 @@ from apps.inference.stt.engines import LocalSTTEngine, STTTranscriptionInput
 from apps.inference.tts.engines import LocalTTSEngine, parse_tts_body
 from apps.inference.vad.engines import LocalVADEngine, VADDetectionInput
 from core.ai.inference_contracts import KINDS, Permit
-from core.config.models import InferenceInfraConfig, InferenceSTTModelEntry
+from core.config.models import InferenceChatModelEntry, InferenceInfraConfig, InferenceSTTModelEntry
 from core.models.inference_model import (
     INFERENCE_MODEL_KINDS,
     InferenceCatalogEntry,
@@ -38,13 +39,17 @@ from core.types import JsonObject
 from core.utils.background import run_with_log_context
 
 type Key = tuple[InferenceModelKind, str, str, str, str]
-type Engine = LocalEmbeddingEngine | LocalRerankerEngine | LocalSTTEngine | LocalTTSEngine | LocalVADEngine
+type Engine = LocalChatEngine | LocalEmbeddingEngine | LocalRerankerEngine | LocalSTTEngine | LocalTTSEngine | LocalVADEngine
 
 
 @dataclass
 class Resident:
     catalog: ModelCatalog
     engine: Engine
+
+    def close(self) -> None:
+        if isinstance(self.engine, LocalChatEngine):
+            self.engine.close()
 
 
 def available_ram(proc: Path, cgroup: Path) -> int | None:
@@ -92,7 +97,8 @@ class Runtime:
                 self.profiles.clear()
                 if self.residents:
                     cuda = any(key[-1].startswith("cuda") for key in self.residents)
-                    self.residents.clear()
+                    while self.residents:
+                        self.residents.popitem()[1].close()
                     _ = gc.collect()
                     if cuda:
                         torch.cuda.empty_cache()
@@ -112,7 +118,7 @@ class Runtime:
             key = self.profiles.pop(binding)
             remaining = self.profiles.copy()
             if key not in remaining.values():
-                del self.residents[key]
+                self.residents.pop(key).close()
                 _ = gc.collect()
                 if key[-1].startswith("cuda"):
                     torch.cuda.empty_cache()
@@ -121,10 +127,10 @@ class Runtime:
                 catalog.replace(key[0], [e for e in catalog.entries(key[0]) if e.api_model_id != model])
         return Response(status_code=204)
 
-    def check_reserve(self, device: str, required_mib: int = 0) -> None:
+    def check_reserve(self, device: str, required_mib: int = 0, host_mib: int = 0) -> None:
         ram = available_ram(Path("/proc"), Path("/sys/fs/cgroup"))
         cuda = device.startswith("cuda")
-        ram_needed = self.cfg.ram_reserve_mib + (0 if cuda else required_mib)
+        ram_needed = self.cfg.ram_reserve_mib + host_mib + (0 if cuda else required_mib)
         if ram is not None and ram < ram_needed * 1024**2:
             raise MemoryError("Insufficient host memory")
         if cuda:
@@ -137,13 +143,18 @@ class Runtime:
         kind = KINDS[intent.method]
         device = self.devices[kind]
         backend = entry.backend if isinstance(entry, InferenceSTTModelEntry) else kind
+        if isinstance(entry, InferenceChatModelEntry):
+            backend = f"{entry.api_model_id}:{entry.sha256}:{entry.context_length}:{entry.max_tokens}"
         key = (kind, backend, entry.hf_model_id, permit.revision, device)
         binding = (intent.model, permit.generation)
         if intent.purpose != "warmup" and self.profiles.get(binding) != key:
             raise Overloaded
         required = 0 if key in self.residents else self.cfg.working_set_mib.get(intent.model, 0)
         if intent.purpose == "warmup":
-            self.check_reserve(device, required)
+            if isinstance(entry, InferenceChatModelEntry) and key not in self.residents:
+                self.check_reserve(device, max(required, entry.gpu_mib), entry.host_mib)
+            else:
+                self.check_reserve(device, required)
         elif device.startswith("cuda"):
             free, _ = torch.cuda.mem_get_info(device)
             if free < self.cfg.reserve_mib * 1024**2:
@@ -153,7 +164,9 @@ class Runtime:
             if key not in self.residents:
                 catalog = ModelCatalog({kind: [entry]})
                 engine: Engine
-                if kind == "vad":
+                if isinstance(entry, InferenceChatModelEntry):
+                    engine = LocalChatEngine(entry, device, timeout=self.cfg.request_timeout_seconds)
+                elif kind == "vad":
                     engine = LocalVADEngine(catalog)
                 elif kind == "tts":
                     engine = LocalTTSEngine(catalog, device=device)
@@ -221,7 +234,8 @@ class Runtime:
         intent = permit.intent
         if payload.get("model") != intent.model or entry.api_model_id != intent.model:
             raise ValueError("Model mismatch")
-        priority = 0 if KINDS[intent.method] in {"stt", "tts", "vad"} else 1
+        kind = KINDS[intent.method]
+        priority = 2 if kind == "chat" else 1 if kind in {"embedding", "rerank"} else 0
         batch = None
         if intent.method == "embeddings" and intent.purpose == "execute":
             texts = normalize_embedding_inputs(OpenAIEmbeddingsRequest.model_validate(payload).input)
@@ -251,6 +265,8 @@ class Runtime:
         if payload.get("model") != model or entry.api_model_id != model:
             raise ValueError("Model mismatch")
         engine = self._acquire(permit, entry)
+        if isinstance(engine, LocalChatEngine):
+            return engine.complete(payload)
         if isinstance(engine, LocalEmbeddingEngine):
             request = OpenAIEmbeddingsRequest.model_validate(payload)
             return self._embed(engine, model, [(normalize_embedding_inputs(request.input), permit.intent.units)])[0]

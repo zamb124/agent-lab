@@ -29,9 +29,11 @@ from core.ai.providers.specs import (
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     PLATFORM_LLM_PROVIDER_ORDER,
     PLATFORM_LLM_PROVIDER_SLUGS,
+    PROVIDER_INFERENCE,
     PUBLIC_MODEL_CATALOGS,
     ROUTER_CATALOG_METHODS,
     ZERO_PRICE_LLM_PROVIDER_SLUGS,
+    InferenceProvider,
     linnex_llms_model_ref,
     split_linnex_llms_model_ref,
     split_provider_prefixed_model,
@@ -57,9 +59,7 @@ class AICapability(str, Enum):
 
 AIProviderKind = Literal["virtual", "platform"]
 
-InferenceProvider = Literal["inference"]
 InferenceUnitProvider = Literal[InferenceProvider, "cloud_ru", "external"]
-PROVIDER_INFERENCE: InferenceProvider = "inference"
 LINNEX_LOCAL_MODELS_DISPLAY_LABEL = "Linnex"
 LINNEX_VOICE_DISPLAY_LABEL = "Linnex Voice"
 

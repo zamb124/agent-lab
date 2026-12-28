@@ -124,6 +124,7 @@ class ProductMemoryPage extends ProductLandingPage {
                             ${this._t('open_catalog')}
                         </platform-button>
                     </div>
+                    ${this._renderAccessNote()}
                     <div class="quick">
                         <platform-button density="compact" variant="ghost" @click=${this._focusConnection}>
                             ${this._t('quick')} ↓

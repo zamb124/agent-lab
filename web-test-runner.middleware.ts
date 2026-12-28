@@ -399,6 +399,9 @@ export const browserTestDevMiddleware: Middleware = async (context, next) => {
         return;
     }
 
+    if (/^\/documentation\/(?:en\/)?assets\/images\/linnex-mcp-security\.svg$/.test(pathname)) {
+        context.url = '/docs/assets/images/linnex-mcp-security.svg';
+    }
     if (pathname.startsWith('/static/frontend/assets/')) {
         context.url = `/apps/frontend/ui/${pathname.slice('/static/frontend/'.length)}${_search(context)}`;
     }

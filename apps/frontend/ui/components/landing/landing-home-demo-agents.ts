@@ -3,6 +3,8 @@
  */
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
+import { trackPublicGoal } from '../../_helpers/public-analytics.js';
 import { LandingDemo } from './landing-demo.js';
 import '@platform/lib/components/glass-card.js';
 import '@platform/lib/components/glass-button.js';
@@ -10,7 +12,7 @@ import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 
-const HOME_DEMO_FLOW_ORDER = Object.freeze(['lawyer', 'support_demo', 'psy']);
+const HOME_DEMO_FLOW_ORDER = Object.freeze(['support_demo', 'lawyer', 'psy']);
 
 export class LandingHomeDemoAgents extends PlatformElement {
     static i18nNamespace = 'landing';
@@ -103,6 +105,7 @@ export class LandingHomeDemoAgents extends PlatformElement {
                 font-family: var(--font-sans);
                 color: var(--text-secondary);
             }
+            .guide { color: var(--marketing-cosmic-cyan); }
             .err {
                 color: var(--error);
                 text-align: center;
@@ -111,8 +114,21 @@ export class LandingHomeDemoAgents extends PlatformElement {
         `,
     ];
 
+    private readonly _visibility = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+            trackPublicGoal('demo_view');
+            this._visibility.disconnect();
+        }
+    });
+
+    override disconnectedCallback(): void {
+        this._visibility.disconnect();
+        super.disconnectedCallback();
+    }
+
     override connectedCallback(): void {
         super.connectedCallback();
+        this._visibility.observe(this);
         void this.demo.catalog.run(null);
     }
 
@@ -131,6 +147,10 @@ export class LandingHomeDemoAgents extends PlatformElement {
                 <header class="head">
                     <h2>${this.t('home_demo_agents.title')}</h2>
                     <p class="lede">${this.t('home_demo_agents.subtitle')}</p>
+                    ${!busy && !items.some(card => card.flow_id === 'support_demo') ? html`
+                        <a class="guide" href=${resolveDocumentationHref('/documentation/scenarios/flows/create-first-agent/', { locale: this.platformLocale })}>
+                            ${this.t('home_demo_agents.guide')}
+                        </a>` : ''}
                     <div class="toolbar">
                         <glass-button variant="secondary" size="sm" @click=${() => this.navigate('digital-workers')}>
                             ${this.t('home_demo_agents.view_all')}
