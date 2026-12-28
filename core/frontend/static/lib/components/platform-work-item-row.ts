@@ -3,6 +3,7 @@
  * Данные: prop `.item` (полный WorkItem) или lazy через work-item-id.
  */
 
+import { platformAbsoluteUrl } from '../events/effects/embed-request-helpers.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { workItemLabels, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
@@ -204,7 +205,7 @@ export class PlatformWorkItemRow extends PlatformElement {
                 <h3 class="title">${item.title}</h3>
                 <time class="meta" datetime=${item.created_at}>${formatPlatformDateTime(item.created_at, locale)}</time>
                 <div class="status"><span class="state-dot" aria-hidden="true" data-state=${state}></span>${status}</div>
-                <a href=${this.platformOrigin.replace(/\/$/, '') + buildWorkItemUrl(item.work_item_id)} target="_blank" rel="noopener noreferrer">${labels.work_item_preview.open}</a>
+                <a href=${platformAbsoluteUrl(buildWorkItemUrl(item.work_item_id), this.platformOrigin)} target="_blank" rel="noopener noreferrer">${labels.work_item_preview.open}</a>
             </section>`;
         }
         const assignee = workItemAssigneeUserId(item);

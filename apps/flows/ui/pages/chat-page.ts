@@ -50,8 +50,13 @@ export class ChatPage extends PlatformPage {
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
         .chat-topbar {
-            padding: var(--space-2) var(--island-page-inset);
+            padding: var(--space-1) var(--island-page-inset);
             margin: 0;
+        }
+        .chat-topbar h1 {
+            margin: 0; font-size: var(--text-lg); font-weight: var(--font-semibold);
+            line-height: var(--leading-tight); letter-spacing: var(--tracking-tight);
+            overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
         }
         .agent-switch { justify-content: center; }
         .agent-switch .label {
@@ -322,7 +327,9 @@ export class ChatPage extends PlatformPage {
     }
 
     private _desktopToolbar() {
-        return html`<page-header class="chat-topbar" slot="toolbar" .title=${this._flowDisplayName()}>
+        const name = this._flowDisplayName();
+        return html`<page-header class="chat-topbar" slot="toolbar">
+            <h1 slot="title" title=${name} dir="auto">${name}</h1>
             <platform-breadcrumbs slot="breadcrumbs"
                 compact
                 current-label=${this._breadcrumbCurrentLabel()}

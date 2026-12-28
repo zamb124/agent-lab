@@ -98,7 +98,12 @@ export class FlowUIPage extends LitElement {
             width: min(100% - 24px, var(--flow-ui-feed-width)); align-self: center;
         }
         .page[data-fill='true'] .fu-identity { justify-content: center; }
-        .content { display: grid; gap: var(--flow-ui-space-4); max-width: var(--flow-ui-content-medium, 960px); margin: 0 auto; width: 100%; box-sizing: border-box; }
+        :host(:not([editing], [fluid])) .content:has(.fu-slot .fu-field):has([data-card="action_preview"]) {
+            max-width: 38rem;
+            .fu-button[data-variant='primary'] { width: 100%; }
+            .fu-button[data-variant='ghost'] { padding-inline: 4px; color: var(--flow-ui-text-secondary); }
+        }
+        .content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--flow-ui-space-4); max-width: var(--flow-ui-content-medium, 960px); margin: 0 auto; width: 100%; box-sizing: border-box; }
         /* Холст редактора и live-тест в рамке: страница растёт с блоками, иначе overflow:hidden срезает html/form. */
         :host([editing]), :host([editing]) .page,
         :host([fluid]), :host([fluid]) .page { height: auto; min-height: 0; overflow: visible; flex: none; }

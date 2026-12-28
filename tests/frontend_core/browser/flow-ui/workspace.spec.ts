@@ -60,7 +60,7 @@ describe('общая навигация по личным диалогам', () 
                 if ((request.browse ? request.browse.project_id : active) === 'p1') {
                     return Response.json({ projects, active_project_id: active, sessions: { items: [], offset: 0, limit: 30, total: 0 } });
                 }
-                const items = ['Текущий проект', 'Обзор поставок'].map((text, index) => ({
+                const items = ['Текущий проект', 'Обзор поставок\nhttps://example.org/meeting\nЗапись'].map((text, index) => ({
                     user_id: 'me', flow_id: 'a', branch_id: request.q === 'other' ? 'other' : 'test', session_id: 'a:c' + index,
                     context_id: 'c' + index, first_message: text, last_activity: '2026-12-13T10:00:00Z',
                     flow_name: 'Garden', project_id: null, match_task_id: request.q ? 'turn-1' : null, snippet: request.q ? 'поставки за декабрь' : null,

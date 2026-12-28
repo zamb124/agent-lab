@@ -1,3 +1,4 @@
+import { platformAbsoluteUrl } from '../../events/effects/embed-request-helpers.js';
 export const BRAND_LOGO_PATH = '/static/core/assets/service_logos/linnex_spinner_logo.png';
 
 export function platformStaticSrc(platformUiOrigin: string | null | undefined, assetPath: string): string {
@@ -6,10 +7,7 @@ export function platformStaticSrc(platformUiOrigin: string | null | undefined, a
             `platformStaticSrc: assetPath must start with /static/core/, got ${JSON.stringify(assetPath)}`,
         );
     }
-    if (typeof platformUiOrigin !== 'string' || platformUiOrigin.trim() === '') {
-        return assetPath;
-    }
-    return `${platformUiOrigin.trim().replace(/\/+$/, '')}${assetPath}`;
+    return platformAbsoluteUrl(assetPath, platformUiOrigin ?? undefined);
 }
 
 export function brandLogoSrc(platformUiOrigin: string | null | undefined): string {

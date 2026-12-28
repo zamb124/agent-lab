@@ -63,8 +63,13 @@ nodes:
                   "action": {"name": "prepare_task", "payload": {"index": index, "ticket": ticket}}}
 
 
+      def display_date(iso_day):
+          year, month, day = iso_day.split("-")
+          return f"{day}.{month}.{year}"
+
+
       def receipt(item_id):
-          return {"type": "link", "block_id": "task_link", "label": "Открыть задачу",
+          return {"type": "link", "block_id": "task_link", "label": "Открыть задачу в Worktracker",
                   "url": "/worktracker/tasks/" + item_id}
 
 
@@ -93,11 +98,14 @@ nodes:
                                        content_mode="markdown", docx_language="ru")
               meeting = {"date": day.isoformat(), "link": link, "notes": notes, "ticket": ticket}
               cards = [{"type": "file_card", "block_id": "minutes", "file_id": doc["file_id"]}]
-              cards.extend(choose(i, quote, ticket) for i, quote in enumerate(notes))
+              if notes:
+                  cards.append({"type": "section", "block_id": "decisions", "title": "Договорённости",
+                                "blocks": [choose(i, quote, ticket) for i, quote in enumerate(notes)]})
               await ui.render(slot_id="conversation", blocks=cards)
-              text = "Выберите договорённость для задачи." if notes else "В протоколе только вопросы."
+              text = ("Выберите одну договорённость. Перед созданием задачи вы сможете изменить название, "
+                      "указать исполнителя и проверить срок.") if notes else "В протоколе только вопросы."
               return {"meeting": meeting, "files": [doc], "task_form": {},
-                      "response": f"Открытых вопросов · {len(questions)}. {text} Новых задач пока нет."}
+                      "response": f"Протокол готов. Открытых вопросов — {len(questions)}. {text}"}
           payload = action["payload"]
           if not meeting or payload.get("ticket") != meeting["ticket"]:
               await ui.navigate(page_id="dialog")
@@ -118,8 +126,11 @@ nodes:
           if action["name"] == "prepare_task":
               due = suggested_date(quote, date.fromisoformat(meeting["date"]))
               await ui.render(slot_id="assignment", blocks=[
-                  {"type": "heading", "block_id": "review", "text": "Проверьте поручение"},
-                  {"type": "text", "block_id": "quote", "markdown": quote},
+                  {"type": "heading", "block_id": "review", "text": "Задача в Worktracker"},
+                  {"type": "action_preview", "block_id": "quote", "title": "Из протокола от " + display_date(meeting["date"]),
+                   "summary": quote},
+                  {"type": "link", "block_id": "source", "label": "Открыть встречу · " + meeting["link"].split("/")[2],
+                   "url": meeting["link"]},
                   {"type": "text_input", "field": "task_form.title", "label": "Название задачи", "block_id": "title",
                    "required": True, "default": quote},
                   {"type": "select", "field": "task_form.person", "label": "Исполнитель", "block_id": "person",
@@ -127,12 +138,12 @@ nodes:
                    "options": [{"value": uid, "label": name} for uid, name in team.items()]},
                   {"type": "date_input", "field": "task_form.due", "label": "Срок · до 18:00 по Москве",
                    "block_id": "due", "required": True, "default": due},
-                  {"type": "button", "block_id": "create_task", "label": "Создать одну задачу",
+                  {"type": "button", "block_id": "create_task", "label": "Создать задачу",
                    "action": {"name": "create_task", "payload": {**payload, "review": ticket}}},
               ])
               await ui.navigate(page_id="task")
               return {"meeting": {**meeting, "selection": index, "review": ticket},
-                      "task_form": {"title": quote, "due": due}, "response": "Сверьте срок с датой встречи " + meeting["date"]}
+                      "task_form": {"title": quote, "due": due}, "response": ""}
           if (action["name"] != "create_task" or meeting.get("selection") != index
                   or not meeting.get("review") or payload.get("review") != meeting["review"]):
               return {"response": "Снова выберите договорённость в протоколе."}
@@ -153,11 +164,15 @@ nodes:
               assignment={"assignee_kind": "users", "user_ids": [person]})
           item_id = item["work_item_id"]
           await ui.render(slot_id="conversation", blocks=[receipt(item_id)])
-          await ui.render(slot_id="assignment", blocks=[receipt(item_id)])
+          await ui.render(slot_id="assignment", blocks=[
+              {"type": "action_result", "block_id": "created", "title": "Задача создана в Worktracker",
+               "summary": quote},
+          ])
           await ui.navigate(page_id="dialog")
           return {"assigned": assigned + [{"key": key, "item": item_id}], "task_form": {},
                   "meeting": {**meeting, "selection": None, "review": None},
-                  "response": f"Задача создана · {title}. Исполнитель · {team[person]}. Срок · {due} до 18:00 по Москве."}
+                  "response": (f"Задача создана · {title}\n\nИсполнитель · {team[person]}\n\n"
+                               f"Срок · {display_date(due.isoformat())} до 18:00 по Москве")}
 edges:
   - from_node: minutes
     to_node: null
@@ -172,8 +187,8 @@ interface:
         - type: conversation
           block_id: conversation
           settings:
-            greeting: "Поставьте дату встречи и ссылку в первой строке, ниже — до 20 записей. Вопросы со знаком вопроса сохраню отдельно. Составлю протокол Word и предложу выбрать одну запись для задачи."
-            placeholder: "2026-12-14 https://example.org/meeting/42"
+            greeting: "Составлю протокол Word и помогу передать поручение в Worktracker. В первой строке укажите дату и ссылку на встречу, ниже — до 20 записей, каждую с новой строки. Вопросы со знаком «?» соберу отдельно."
+            placeholder: "Дата, ссылка и записи встречи"
             suggested_prompts:
               - "Покажи пример протокола"
     - page_id: task

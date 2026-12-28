@@ -1,4 +1,5 @@
 /** Список остаётся в личном клиенте. Получателю передаётся только выбранный ключ. */
+import { platformAbsoluteUrl } from '../events/effects/embed-request-helpers.js';
 import { css, html, nothing } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import type { PropertyValues } from 'lit';
@@ -154,7 +155,7 @@ export class PlatformWorkItemPicker extends PlatformElement {
             </h3>
             ${!last ? html`
                 <p role="status">${page > 1 ? labels.end : labels.empty}</p>
-                ${page === 1 ? html`<a href=${this.platformOrigin.replace(/\/$/, '') + '/worktracker'}
+                ${page === 1 ? html`<a href=${platformAbsoluteUrl('/worktracker', this.platformOrigin)}
                     target="_blank" rel="noopener noreferrer">${labels.open}</a>` : nothing}
             ` : html`<div class="list">${items.map(item => html`
                 <platform-work-item-row data-no-default-nav hide-assignee .displayLocale=${this.displayLocale} .item=${item}

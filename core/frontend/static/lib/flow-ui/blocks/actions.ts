@@ -1,9 +1,10 @@
 /** Действия: button (ui-action), link (страница или внешний URL), suggested_prompts (текстовый ход). */
 
+import { platformAbsoluteUrl } from '../../events/effects/embed-request-helpers.js';
 import { html, nothing } from 'lit';
 import { isPlainRecord } from '../../events/payload.js';
 import { blockText as text, blockUrl } from '../runtime/templating.js';
-import type { FlowUiBlockRenderer } from '../runtime/flow-ui-store.js';
+import type { FlowUiBlockRenderer, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 
 function buttonActionName(action: unknown): string | null {
     if (!isPlainRecord(action)) return null;
@@ -11,6 +12,11 @@ function buttonActionName(action: unknown): string | null {
     return typeof name === 'string' ? name : null;
 }
 
+function actionUrl(ctx: FlowUiRenderContext, template: unknown): string | null {
+    const url = blockUrl(ctx, template);
+    return ctx.personalWorkspace && url?.startsWith('/') && !url.startsWith('//')
+        ? platformAbsoluteUrl(url, ctx.platformUiOrigin) : url;
+}
 
 export const ACTION_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Object.freeze({
     button(block, ctx) {
@@ -27,9 +33,9 @@ export const ACTION_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Obje
             }
         }
         const pageId = block.page_id;
-        const url = (pageId || block.action) ? null : blockUrl(ctx, block.url);
+        const url = (pageId || block.action) ? null : actionUrl(ctx, block.url);
         return html`<button type="button" class="fu-button" data-variant=${block.variant}
-            data-action=${buttonActionName(block.action) ?? nothing}
+            data-action=${name ?? nothing}
             data-page-id=${pageId ?? nothing}
             ?disabled=${ctx.readonly || ctx.pending}
             @click=${() => {
@@ -46,7 +52,7 @@ export const ACTION_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Obje
             return html`<button type="button" class="fu-link" data-page-id=${block.page_id}
                 @click=${() => ctx.onNavigate(block.page_id)}>${label}</button>`;
         }
-        const url = blockUrl(ctx, block.url);
+        const url = actionUrl(ctx, block.url);
         if (url === null || url === '') return nothing;
         return html`<a class="fu-link" href=${url} target="_blank" rel="noopener noreferrer"
             @click=${(event: Event) => { event.preventDefault(); ctx.onOpenUrl(url); }}>${label}</a>`;

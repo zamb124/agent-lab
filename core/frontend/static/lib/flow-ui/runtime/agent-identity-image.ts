@@ -3,6 +3,7 @@
  * ``flow_identity.image_url`` ответа interface, иначе логотип бренда.
  */
 
+import { platformAbsoluteUrl } from '../../events/effects/embed-request-helpers.js';
 import {
     PLATFORM_FILES_DOWNLOAD_PATH_RE,
     platformFileImageVariantUrl,
@@ -57,8 +58,7 @@ export function flowUIMediaSrc(platformUiOrigin: unknown, raw: unknown): string 
     if (!PLATFORM_FILES_DOWNLOAD_PATH_RE.test(value) && !BROWSER_PREVIEW_SCREENSHOT_PATH_RE.test(value)) {
         throw new Error(`flowUIMediaSrc: unsupported path ${JSON.stringify(value)}`);
     }
-    if (typeof platformUiOrigin !== 'string' || platformUiOrigin.trim() === '') return value;
-    return `${platformUiOrigin.trim().replace(/\/+$/, '')}${value}`;
+    return platformAbsoluteUrl(value, typeof platformUiOrigin === 'string' ? platformUiOrigin : undefined);
 }
 
 function flowIdentityImageUrl(flowIdentity: Record<string, unknown> | null | undefined): string | null {

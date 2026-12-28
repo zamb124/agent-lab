@@ -38,7 +38,9 @@ export interface LocalWorkspace {
 
 /** В диалоге, начатом действием, нет первого текстового сообщения. */
 function sessionSubject({ first_message }: ChatSession): string {
-    return first_message === null ? '' : first_message.trim();
+    if (!first_message) return '';
+    const subject = first_message.trim().replace(/[\r\n].*$/s, '');
+    return subject.replace(/https?:\/\/\S+/gi, url => URL.canParse(url) ? new URL(url).host : url);
 }
 
 function sessionLabel(item: ChatSession, locale: string): string {
@@ -728,7 +730,9 @@ export class FlowUiWorkspace extends PlatformElement {
         const current = this._projects.find(project => project.project_id === this._projectId);
         const showProject = (!this._visible || this._browse !== undefined) && current;
         const inlineResume = this.workspace && recent && inPanel && !showProject;
-        const sharedHeader = this.workspace && (!recent || inlineResume) && !this._projectError;
+        const sharedHeader = !this._projectError && (this.workspace
+            ? !recent || inlineResume
+            : !this._compact && !recent && !showProject);
         const resume = recent ? html`<button class="resume-session" data-action="resume-session"
             @click=${() => this._select(recent)}>
             ${flowUIGlyph('rotate-ccw', 16)}

@@ -703,7 +703,8 @@ export class CompanionShell extends PlatformElement {
         const credentials = this._credentials;
         if (credentials === null) throw new Error('companion: chat requires a session');
         const workspace = this._workspace;
-        const agent = this._agents.find(item => item.flow_id === this._activeFlowId);
+        const agentName = this._agents.find(item => item.flow_id === this._activeFlowId)?.name ?? this._activeFlowId;
+        const switchLabel = `${this._text('chat_agents_button')} · ${agentName}`;
         return html`
             <flow-ui-workspace user-id=${credentials.account.user_id} locale=${this._locale}
                 .workspace=${{
@@ -732,9 +733,9 @@ export class CompanionShell extends PlatformElement {
                     this._rememberAgent();
                 }}>
                 <div class="bar" slot="toolbar">
-                    <button class="chip agent-switch" aria-label=${this._text('chat_agents_button')}
-                        title=${this._text('chat_agents_button')} @click=${(event: Event) => leaveChatWorkspace(event, () => { this._phase = 'picker'; })}>
-                        <span>${agent?.name ?? this._activeFlowId}</span>${flowUIGlyph('chevron-down', 15)}
+                    <button class="chip agent-switch" aria-label=${switchLabel} title=${switchLabel}
+                        @click=${(event: Event) => leaveChatWorkspace(event, () => { this._phase = 'picker'; })}>
+                        <span>${agentName}</span>${flowUIGlyph('chevron-down', 15)}
                     </button>
                 </div>
                 <div slot="account" class="integrations">

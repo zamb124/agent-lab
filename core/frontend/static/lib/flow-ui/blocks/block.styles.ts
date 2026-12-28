@@ -138,9 +138,10 @@ export const blockStyles = css`
     .fu-divider { border: 0; border-top: 1px solid var(--flow-ui-border); margin: 4px 0; }
 
     ${timeChoiceStyles}
-    .fu-field { --time-accent: var(--flow-ui-accent); --time-secondary: var(--flow-ui-text-secondary); }
-    /* Поля ввода */
-    .fu-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .fu-field {
+        --time-accent: var(--flow-ui-accent); --time-secondary: var(--flow-ui-text-secondary);
+        display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
+    }
     .fu-select { position: relative; }
     .fu-field .fu-select select:not([multiple]) {
         appearance: none; height: var(--flow-ui-control-height); padding-inline-end: 38px; text-overflow: ellipsis;
@@ -155,7 +156,7 @@ export const blockStyles = css`
     .fu-field > label, .fu-field > .label { font-size: var(--flow-ui-font-size-sm); font-weight: 550; color: var(--flow-ui-text-secondary); }
     .fu-field .req { color: var(--flow-ui-danger); margin-left: 2px; }
     .fu-field input:not([type='checkbox']):not([type='range']):not([type='radio']), .fu-field textarea, .fu-field select {
-        width: 100%; min-height: var(--flow-ui-control-height); box-sizing: border-box; padding: 9px 12px; border-radius: var(--flow-ui-control-radius); border: 1px solid var(--flow-ui-control-border);
+        width: 100%; min-width: 0; min-height: var(--flow-ui-control-height); box-sizing: border-box; padding: 9px 12px; border-radius: var(--flow-ui-control-radius); border: 1px solid var(--flow-ui-control-border);
         background: var(--flow-ui-input); color: var(--flow-ui-text); font: inherit; font-size: var(--flow-ui-font-size-body); line-height: 1.4; outline: none; transition: var(--flow-ui-transition);
     }
     .fu-field input::placeholder, .fu-field textarea::placeholder { color: var(--flow-ui-muted); }
@@ -181,7 +182,18 @@ export const blockStyles = css`
     .fu-upload ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; text-align: left; font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-text); }
 
     /* Кнопки и ссылки */
-    .fu-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--flow-ui-control-height); padding: 0 16px; border-radius: var(--flow-ui-control-radius); border: 1px solid transparent; font: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; text-decoration: none; transition: var(--flow-ui-transition); }
+    .fu-button, .fu-link { max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; cursor: pointer; font: inherit; }
+    .fu-button {
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--flow-ui-control-height);
+        padding: 8px 16px; border-radius: var(--flow-ui-control-radius); border: 1px solid transparent;
+        font-size: 14px; font-weight: 600; line-height: 1.4; text-decoration: none; transition: var(--flow-ui-transition);
+    }
+    .fu-section > .fu-block > .fu-button[data-variant='secondary'] {
+        width: 100%; justify-content: space-between; text-align: start; font-weight: 500; padding-block: 12px;
+        &::after { content: ''; flex: none; width: 6px; height: 6px; border: solid var(--flow-ui-muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+        &:dir(rtl)::after { transform: rotate(-135deg); }
+        &:not(:disabled):hover { border-color: var(--flow-ui-focus-border); }
+    }
     .fu-button:disabled { opacity: .5; cursor: default; }
     .fu-button:not(:disabled):active { transform: translateY(1px); }
     .fu-button[data-variant='primary'] { background: var(--flow-ui-primary); color: var(--flow-ui-primary-text); }
@@ -193,7 +205,7 @@ export const blockStyles = css`
     .fu-button[data-variant='ghost']:not(:disabled):hover { background: var(--flow-ui-surface-hover); }
     .fu-button[data-variant='danger'] { background: var(--flow-ui-danger-fill); color: var(--flow-ui-danger-text); }
     .fu-button[data-variant='danger']:not(:disabled):hover { background: var(--flow-ui-danger-hover); }
-    .fu-link { color: var(--flow-ui-accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--flow-ui-accent) 40%, transparent); text-underline-offset: 3px; }
+    .fu-link { display: inline-block; padding-block: 5px; color: var(--flow-ui-accent); background: none; border: 0; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--flow-ui-accent) 40%, transparent); text-underline-offset: 3px; }
     .fu-prose a:hover, .fu-markdown a:hover, .fu-link:hover { text-decoration-color: currentColor; }
     .fu-link:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); border-radius: 4px; }
 
@@ -238,7 +250,7 @@ export const blockStyles = css`
     .fu-identity .title { font-weight: 650; font-size: var(--flow-ui-font-size-body); letter-spacing: -.01em; color: var(--flow-ui-heading); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fu-avatar { display: inline-flex; align-items: center; gap: 10px; color: var(--flow-ui-text); }
     .fu-avatar .initials { width: 40px; height: 40px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); font-weight: 700; font-size: var(--flow-ui-font-size-sm); }
-    .fu-section, .fu-tabs, .fu-tab-panel, .fu-slot { display: grid; gap: var(--flow-ui-space-3); }
+    .fu-section, .fu-tabs, .fu-tab-panel, .fu-slot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--flow-ui-space-3); }
     .fu-slot > .title { font-size: var(--flow-ui-font-size-xs); font-weight: 650; color: var(--flow-ui-muted); text-transform: uppercase; letter-spacing: .06em; }
     .fu-slot-empty { padding: 18px; border: 1px dashed var(--flow-ui-border); border-radius: var(--flow-ui-radius-lg); color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-sm); text-align: center; }
     .fu-activity, .fu-chips, .typing {

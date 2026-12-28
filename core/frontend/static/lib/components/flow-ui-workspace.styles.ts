@@ -10,18 +10,18 @@ export const workspaceStyles = css`
     * { box-sizing: border-box; }
     .work-area { flex: 1; display: flex; min-width: 0; min-height: 0; }
     aside, section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    section { flex: 1; container-type: inline-size; --bar-height: 60px; }
-    /* The desktop header shares its row with the existing minimal toolbar.
+    section { flex: 1; container-type: inline-size; --bar-height: 60px; --tools-space: min(45%, 232px); }
+    /* On wide screens the header shares its row with the existing minimal toolbar.
        Additional controls wrap inside the toolbar, above the scrolling feed. */
     @container (min-width: 560px) {
         section[data-joined] > header {
-            position: relative; z-index: 6; pointer-events: none; padding-inline-end: min(45%, 290px);
+            position: relative; z-index: 6; pointer-events: none; padding-inline-end: var(--tools-space);
         }
         section[data-joined] > header > * { pointer-events: auto; }
         section[data-joined] ::slotted(platform-flow-ui[data-chrome=minimal]) {
             margin-block-start: calc(-1 * var(--bar-height));
             --flow-ui-tools-height: var(--bar-height);
-            --flow-ui-tools-inset: max(55%, 100% - 290px);
+            --flow-ui-tools-inset: calc(100% - var(--tools-space));
         }
     }
     .workspace-document {
@@ -244,6 +244,11 @@ export const workspaceStyles = css`
         section header { min-height: 52px; }
         section header[data-session] ::slotted([slot=toolbar]) { flex: 1; max-width: none; }
         .session-title { display: none; }
+        .context, .context > button, header .current-project { padding-inline: var(--space-1); gap: var(--space-1); }
+        header .current-project {
+            min-height: var(--platform-bottom-nav-tap-target); min-width: var(--platform-bottom-nav-tap-target);
+            max-width: 39%;
+        }
         .context .access > .fu-glyph:first-child { display: none; }
     }
     .overlay .options, .overlay .toggle, .overlay .add, .overlay .heading button { justify-content: center; }

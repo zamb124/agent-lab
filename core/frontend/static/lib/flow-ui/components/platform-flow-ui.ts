@@ -14,6 +14,7 @@
  * ``flow-ui-open-observability``/``browser-preview-open``.
  */
 
+import { platformAbsoluteUrl } from '../../events/effects/embed-request-helpers.js';
 import { recordField } from '../../events/payload.js';
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { getPlatformBrandBootstrap } from '../../utils/platform-brand.js';
@@ -450,7 +451,7 @@ export class PlatformFlowUI extends LitElement {
      * У оператора (``operator_handoff``) ход уходит текстом HITL-транспорта: у него нет A2A-хода.
      */
     async submitAction(block: FlowUiBlock, action: FlowUiRecord) {
-        if (this.effectiveReadonly || (this._hitl && this.store.offline)) return;
+        if (this.effectiveReadonly || this.store.turnActive || this.store.streaming || (this._hitl && this.store.offline)) return;
         const { fields, missing } = this.store.collectFields();
         this.store.setFieldErrors(missing);
         if (missing.size > 0) return;
@@ -619,8 +620,7 @@ export class PlatformFlowUI extends LitElement {
     /** Ссылка на пространство NETWORKLE доступна внутри платформы. Desktop передаёт platform-ui-origin. */
     private _memoryNetworkleHref(): ((namespace: string) => string) | null {
         if (this.profile !== 'spa') return null;
-        const origin = this.platformUiOrigin.trim().replace(/\/+$/, '');
-        return (namespace: string) => `${origin}/networkle/namespaces/${encodeURIComponent(namespace)}`;
+        return (namespace) => platformAbsoluteUrl(`/networkle/namespaces/${encodeURIComponent(namespace)}`, this.platformUiOrigin);
     }
 
     private _topActions(chromeMode: string, locale: string) {
