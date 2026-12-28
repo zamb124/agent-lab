@@ -28,7 +28,16 @@ Assert-Rejected { Write-LinnexSigningConfig $config }
 
 $store = 'Cert:\CurrentUser\My'
 $validFrom = (Get-Date).AddDays(-1)
-$ca = New-SelfSignedCertificate -NotBefore $validFrom -Subject 'CN=Linnex CI temporary root' -CertStoreLocation $store -KeyExportPolicy NonExportable -KeyUsage CertSign,CRLSign -TextExtension '2.5.29.19={critical}{text}ca=1&pathlength=0'
+$rootParams = @{
+    Type = 'Custom'
+    Subject = 'CN=Linnex CI temporary root'
+    NotBefore = $validFrom
+    CertStoreLocation = $store
+    KeyExportPolicy = 'NonExportable'
+    KeyUsage = 'CertSign','CRLSign','DigitalSignature'
+    TextExtension = '2.5.29.19={critical}{text}ca=1&pathlength=0','2.5.29.37={text}1.3.6.1.5.5.7.3.3'
+}
+$ca = New-SelfSignedCertificate @rootParams
 try {
     # The same online chain checks apply in CI. Supply a short-lived, empty CRL for the test CA.
     $crl = [System.Security.Cryptography.X509Certificates.CertificateRevocationListBuilder]::new()
@@ -43,16 +52,18 @@ try {
     $trust = Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\LocalMachine\Root
     certutil -user -addstore CA $crlPath
     $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+    [void]$chain.ChainPolicy.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
     if (!$chain.Build($cert)) { throw "Invalid test chain: $($chain.ChainStatus.Status)" }
     Write-LinnexSigningConfig $config
     npx tauri bundle --ci --target $Target --bundles nsis --config $config --config '{"bundle":{"createUpdaterArtifacts":false}}'
     $installer = (Get-Item "$release/bundle/nsis/*-setup.exe").FullName
-    Test-LinnexInstaller -Installer $installer -Architecture $Architecture -Thumbprint $cert.Thumbprint
     Assert-Rejected { Assert-LinnexSignature $installer $ca.Thumbprint }
     $bytes = [IO.File]::ReadAllBytes($installer)
     $bytes[1024] = $bytes[1024] -bxor 1
-    [IO.File]::WriteAllBytes($installer, $bytes)
-    Assert-Rejected { Assert-LinnexSignature $installer $cert.Thumbprint }
+    $broken = "$env:RUNNER_TEMP/tampered.exe"
+    [IO.File]::WriteAllBytes($broken, $bytes)
+    Assert-Rejected { Assert-LinnexSignature $broken $cert.Thumbprint }
+    Test-LinnexInstaller -Installer $installer -Architecture $Architecture -Thumbprint $cert.Thumbprint
 } finally {
     if ($trust) { Remove-Item "Cert:\LocalMachine\Root\$($ca.Thumbprint)" }
     if ($cert) { Remove-Item "$store\$($cert.Thumbprint)" -DeleteKey }
