@@ -70,7 +70,8 @@ export class ChatPage extends PlatformPage {
             white-space: normal; text-wrap: balance; overflow: hidden; overflow-wrap: anywhere;
         }
         .label platform-icon { flex: none; margin-inline-start: var(--space-1); color: var(--text-secondary); }
-        .utilities { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-1); }
+        .utilities { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .utilities span, platform-button[slot=actions] span { display: grid; width: 100%; justify-items: center; text-align: center; gap: var(--space-1); font-size: var(--text-sm); }
     `];
     private _flows: ControllerFor<'flows/flows'>;
     private readonly _owner: SelectController<{ userId: string; companyId: string } | null>;
@@ -286,6 +287,23 @@ export class ChatPage extends PlatformPage {
         this._navigateToSession(sessionId, this.flowId, this._branch(), !this.sessionId);
     }
 
+    private _toolbarActions() {
+        const mobile = this._mobile;
+        const action = (icon: string, title: string, click: (event: Event) => void, label = title, disabled = false) => html`
+            <platform-button slot=${mobile ? nothing : 'actions'} class=${icon === 'user' ? 'profile' : nothing}
+                variant=${mobile || icon !== 'edit' ? 'ghost' : 'secondary'} density=${mobile ? 'touch' : 'compact'}
+                ?block=${mobile} ?icon-only=${!mobile} ?disabled=${disabled} aria-label=${mobile ? label : title}
+                title=${title} @click=${click}>
+                <span><platform-icon name=${icon} size=${mobile ? 18 : 15}></platform-icon>${mobile ? label : nothing}</span>
+            </platform-button>`;
+        return html`
+            ${mobile ? action('user', this.t('bottom_nav.profile'), () => this.openBottomSheet('platform.service_switcher')) : nothing}
+            ${action('trace-timeline', this.t('platform_chat.btn_history'), () => this._openHistory(),
+                this.t('chat_page.runs'), !this._contextId)}
+            ${action('edit', this.t('chat_page.interface_editor'),
+                event => leaveChatWorkspace(event, () => this._editor()), this.t('flows_home.flow_edit'))}`;
+    }
+
     private _mobileToolbar() {
         const name = this._flowDisplayName();
         const branch = this._branchDisplayLabel();
@@ -299,17 +317,7 @@ export class ChatPage extends PlatformPage {
                 </span>
             </platform-button>
             <div class="utilities" slot="utilities">
-                <platform-button class="profile" density="touch" variant="ghost" @click=${() => {
-                    this.openBottomSheet('platform.service_switcher');
-                }}>
-                    <platform-icon name="user" size="18"></platform-icon>${this.t('bottom_nav.profile')}
-                </platform-button>
-                <platform-button density="touch" variant="ghost" ?disabled=${!this._contextId} @click=${() => this._openHistory()}>
-                    <platform-icon name="trace-timeline" size="18"></platform-icon>${this.t('platform_chat.btn_history')}
-                </platform-button>
-                <platform-button density="touch" variant="ghost" @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
-                    <platform-icon name="edit" size="18"></platform-icon>${this.t('flows_home.flow_edit')}
-                </platform-button>
+                ${this._toolbarActions()}
             </div>
         `;
     }
@@ -323,22 +331,7 @@ export class ChatPage extends PlatformPage {
                 current-label=${this._breadcrumbCurrentLabel()}
                 .trail=${this._breadcrumbTrail()}
             ></platform-breadcrumbs>
-            <platform-button slot="actions"
-                variant="ghost"
-                density="compact"
-                icon-only
-                title=${this.t('platform_chat.btn_history')}
-                aria-label=${this.t('platform_chat.btn_history')}
-                ?disabled=${!this._contextId}
-                @click=${() => this._openHistory()}
-            >
-                <platform-icon name="trace-timeline" size="15"></platform-icon>
-            </platform-button>
-            <platform-button slot="actions" variant="secondary" density="compact" icon-only
-                aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
-                @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
-                <platform-icon name="edit" size="15"></platform-icon>
-            </platform-button>
+            ${this._toolbarActions()}
         </page-header>`;
     }
 
@@ -348,12 +341,13 @@ export class ChatPage extends PlatformPage {
         const action = this._conversation ? this.t('chat_page.new_chat') : this.t('chat_page.restart');
         const hint = this._conversation ? this.t('chat_page.new_chat_hint') : this.t('chat_page.restart_hint');
         return html`
-            <flow-ui-workspace user-id=${owner.userId} ?compact-tools=${this._mobile}
+            <flow-ui-workspace locale=${this.platformLocale} user-id=${owner.userId} ?compact-tools=${this._mobile}
                 .createSessionLabel=${action} .createSessionHint=${hint}
                 @flow-ui-session-title=${() => this.requestUpdate()}
                 @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => this._navigateToSession(event.detail.session_id, event.detail.flow_id, event.detail.branch_id)}>
                 ${this._mobile ? this._mobileToolbar() : this._desktopToolbar()}
                 <platform-flow-ui
+                    locale=${this.platformLocale}
                     flow-id=${this.flowId}
                     branch-id=${this._branch()}
                     context-id=${this._contextId}

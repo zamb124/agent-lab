@@ -572,6 +572,16 @@ describe('FlowUIClient tail, cancel, context and share', () => {
         expect(client.streaming).toBe(false);
     });
 
+    it('never sends a share grant to the next conversation while headers are resolving', async () => {
+        const server = fakeServer();
+        const client = createClient();
+        await client.open();
+        const request = client.createShare();
+        client.resetContext();
+        await expect(request).rejects.toThrow(/share context changed/);
+        expect(server.calls.some(call => call.url === 'https://p/flows/api/v1/flow-ui/shares')).toBe(false);
+    });
+
     it('creates and revokes shares through the flow share collection', async () => {
         const server = fakeServer();
         server.handlers.share = (_params, init) => (init.method === 'POST' ? jsonResponse({ grant_id: 'g1', url: 'https://p/s/g1' }) : jsonResponse({ status: 'deleted', grant_id: 'g1' }));

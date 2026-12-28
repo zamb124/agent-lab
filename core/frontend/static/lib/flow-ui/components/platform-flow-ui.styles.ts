@@ -72,7 +72,7 @@ export const platformFlowUIStyles = css`
             touch-action: none;
             pointer-events: auto;
         }
-        .topbar[part="tools"] { display: var(--flow-ui-tools-display, flex); }
+        .topbar[part="tools"]:not(:has(flow-ui-skills[open])) { display: var(--flow-ui-tools-display, flex); }
         .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; overflow: hidden; font-weight: 650; font-size: 14px; letter-spacing: -.01em; color: var(--flow-ui-heading); }
         .brand-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
         .mark {

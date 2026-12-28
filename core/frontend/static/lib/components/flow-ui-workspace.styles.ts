@@ -254,5 +254,10 @@ export const workspaceStyles = css`
         }
         .context .access > .fu-glyph:first-child { display: none; }
     }
+    @container (max-width: 380px) {
+        header:has(.current-project) { padding-inline: var(--space-1); gap: 0; }
+        header .current-project { max-width: 30%; }
+        header .current-project .fu-glyph:last-child { display: none; }
+    }
     .overlay .options, .overlay .toggle, .overlay .add, .overlay .heading button { justify-content: center; }
 `;

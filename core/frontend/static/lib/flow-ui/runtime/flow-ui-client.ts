@@ -115,6 +115,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     });
 }
 
+export const SHARE_HOURS = 24;
+
 export class FlowUIClient {
     private _deliveries: A2aDeliveries | null;
     private readonly _clientTools: ClientToolsHandler | null;
@@ -639,20 +641,23 @@ export class FlowUIClient {
         this.store.setStreaming(false);
     }
 
-    async createShare({ permission = 'viewer', redactedPaths = [], expiresInSeconds = 86_400 }: {
+    async createShare({ permission = 'viewer', redactedPaths = [], expiresInSeconds = SHARE_HOURS * 3600 }: {
         permission?: string;
         redactedPaths?: string[];
         expiresInSeconds?: number;
     } = {}) {
         if (this.store.contextId === null) throw new Error('flow-ui: share requires an open context');
         if (this.target.flowId === '') throw new Error('flow-ui: share requires flowId');
+        const contextId = this.store.contextId;
+        const headers = await this._headers();
+        if (this.disposed || contextId !== this.store.contextId) throw new Error('flow-ui: share context changed');
         const response = await fetch(flowUIShareCollectionUrl(this.target), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(await this._headers()) },
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
             credentials: this.credentials,
             body: JSON.stringify({
                 flow_id: this.target.flowId,
-                context_id: this.store.contextId,
+                context_id: contextId,
                 permission,
                 redacted_paths: redactedPaths,
                 expires_in_seconds: expiresInSeconds,

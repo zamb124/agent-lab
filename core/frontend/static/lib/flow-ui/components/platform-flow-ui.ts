@@ -58,6 +58,7 @@ import './flow-ui-turn-toasts.js';
 import './flow-ui-files-panel.js';
 import { renderWaitingBanner } from './flow-ui-waiting-banner.js';
 import './flow-ui-task-controls.js';
+import { keyed } from 'lit/directives/keyed.js';
 import './flow-ui-share-menu.js';
 import './flow-ui-drawer-controls.js';
 import './flow-ui-run-trace.js';
@@ -628,7 +629,8 @@ export class PlatformFlowUI extends LitElement {
         const settings = this.store.conversationSettings();
         const files = settings.show_files_panel === false || this.capabilities.files === false ? [] : sessionFiles(this.store);
         const viewer = flowRecord(this.interface?.viewer);
-        const share = html`<flow-ui-share-menu .host=${this} locale=${locale} ?can-share=${viewer?.can_share === true} embed-page-url=${this._embedPageUrl()}></flow-ui-share-menu>`;
+        const share = keyed(this.client, html`<flow-ui-share-menu .host=${this} .contextId=${this.contextId} locale=${locale}
+            ?can-share=${viewer?.can_share === true} embed-page-url=${this._embedPageUrl()}></flow-ui-share-menu>`);
         const memoryBanks = settings.show_memory === false || settings.show_activity === false ? [] : memoryBanksOfInterface(this.interface);
         const memoryEvents = memoryBanks.length ? memoryActivityOfTasks(this.store.orderedTasks()) : [];
         const working = this.store.taskWorking;

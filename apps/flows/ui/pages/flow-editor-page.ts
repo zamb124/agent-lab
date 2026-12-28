@@ -56,6 +56,7 @@ import { acknowledgeDraft, interfaceDocumentKey, interfaceDraftDirty, resolvedIn
 import { hasBlockingProblems } from '../_helpers/interface-editor-domain.js';
 import type { InterfaceEditorUiSlice } from '../events/editor.types.js';
 import '../modals/flows-interface-template-modal.js';
+import '../modals/flows-preview-share-modal.js';
 import '../modals/flows-interface-html-editor-modal.js';
 import { saveEditorFlow } from '../_helpers/flow-editor-save.js';
 import '@platform/lib/components/platform-button.js';

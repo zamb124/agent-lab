@@ -43,9 +43,7 @@ import './modals/flows-variable-editor-modal.js';
 import './modals/flows-variables-modal.js';
 import './modals/flows-integrations-modal.js';
 
-// Observability modals (chat + editor header)
+// Browser preview (chat + editor)
 import './modals/flows-browser-preview-modal.js';
-import './modals/flows-preview-share-modal.js';
-import './modals/flows-interface-template-modal.js';
 
 export { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';

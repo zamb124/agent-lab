@@ -666,6 +666,7 @@
     "empty_title": "Начните диалог"
   },
   "chat_page": {
+    "runs": "Запуски",
     "switch_agent": "{{name}}. Сменить агента",
     "flow_settings": "Настройки агента",
     "interface_editor": "Редактор интерфейса",

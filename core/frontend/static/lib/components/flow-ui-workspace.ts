@@ -807,7 +807,7 @@ export class FlowUiWorkspace extends PlatformElement {
                         ${tools ? html`<platform-button class="tools" density="touch" variant="ghost" icon-only
                             aria-label=${labelFor('chat_tools')} title=${labelFor('chat_tools')} aria-expanded=${String(this._toolsOpen)}
                             @click=${() => { this._toolsOpen = !this._toolsOpen; }}>
-                            <platform-icon name="more-vertical" size="20"></platform-icon>
+                            ${flowUIGlyph('more-vert', 20)}
                         </platform-button>` : nothing}
                     </header>
                     ${this._toolsOpen ? html`<slot name="utilities" @click=${() => { this._toolsOpen = false; }}></slot>` : nothing}

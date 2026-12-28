@@ -1,4 +1,4 @@
-import { setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
@@ -125,6 +125,8 @@ describe('Linnex Agents mobile', function () {
         const ui = qs(chat(), 'platform-flow-ui');
         const conversation = () => blockElement(ui, 'conversation')?.querySelector('flow-ui-conversation')?.shadowRoot;
         await waitUntil(() => Boolean(conversation()?.querySelector('.greeting')));
+        expect(ui.getAttribute('locale')).to.equal('ru');
+        expect(qs(chat(), 'flow-ui-workspace').getAttribute('locale')).to.equal('ru');
         const name = qs(chat(), '.agent-switch');
         const workspace = shadow(qs(chat(), 'flow-ui-workspace'));
         for (const action of [qs(workspace, 'header .toggle'), qs(workspace, '[data-action="reset-context"]'), qs(workspace, '.tools')]) {
@@ -140,9 +142,21 @@ describe('Linnex Agents mobile', function () {
         const utilities = qs(chat(), '.utilities');
         await waitUntil(() => utilities.getBoundingClientRect().height > 0);
         expect(tools.getAttribute('aria-expanded')).to.equal('true');
-        tools.click();
+        const commands = utilities.querySelectorAll('platform-button');
+        expect(commands).to.have.length(3);
+        for (const command of commands) {
+            const rect = command.getBoundingClientRect();
+            const icon = qs(command, 'platform-icon').getBoundingClientRect();
+            expect(rect.top).to.be.closeTo(utilities.getBoundingClientRect().top, 1);
+            expect(icon.x + icon.width / 2).to.be.closeTo(rect.x + rect.width / 2, 1);
+        }
+        await executeServerCommand('review-screenshot', { path: '/tmp/flows-mobile-actions.png' });
+        qs(utilities, '.profile').dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Escape', composed: true, bubbles: true, cancelable: true,
+        }));
         await waitUntil(() => utilities.getBoundingClientRect().height === 0);
         expect(tools.getAttribute('aria-expanded')).to.equal('false');
+        expect(tools.matches(':focus-within')).to.equal(true);
         qs(workspace, 'header .toggle').click();
         await waitUntil(() => Boolean(workspace.querySelector('aside.overlay')));
         expect(qs(workspace, 'aside.overlay').getBoundingClientRect().top).to.be.at.least(59);

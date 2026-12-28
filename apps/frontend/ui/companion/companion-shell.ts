@@ -5,6 +5,7 @@
  */
 
 import '@platform/lib/components/fields/platform-field.js';
+import { deepFindFocusable } from '@platform/lib/components/fields/platform-field-shell.js';
 import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
 import { css, html, nothing, type PropertyDeclarations, type PropertyValues, type TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -199,6 +200,10 @@ export class CompanionShell extends PlatformElement {
             .bar { padding-inline: var(--space-1); gap: 0; }
             :is(.bar, .account) button.chip { min-height: var(--control-min-tap-target); min-width: var(--control-min-tap-target); }
         }
+        @container (max-width: 380px) {
+            .bar { padding-inline: 0; }
+            .bar button.agent-switch { padding-inline: var(--space-1); gap: var(--space-1); }
+        }
         .chip {
             border: 1px solid var(--border-default); background: var(--bg-surface);
             border-radius: var(--radius-full); padding: var(--space-1) var(--space-3);
@@ -250,19 +255,33 @@ export class CompanionShell extends PlatformElement {
         .cta:disabled { opacity: 0.6; cursor: default; }
         .error { color: var(--error); font-size: var(--text-sm); max-width: 420px; overflow-wrap: anywhere; }
         ${connectionStyles}
-        .pickerhead, .cards, .assistant-editor { width: min(100%, 760px); margin-inline: auto; box-sizing: border-box; }
-        .pickerhead { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-2); }
-        .assistant-editor { overflow-y: auto; padding: var(--space-5); }
+        flow-ui-workspace[inert] { visibility: hidden; position: absolute; inset: 0; }
+        .picker, .assistant-editor { width: min(100%, 760px); margin-inline: auto; box-sizing: border-box; overflow-y: auto; }
+        .picker { padding: clamp(16px, 5vh, 60px) var(--space-4) var(--space-4); }
+        .pickerhead { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-4); }
+        .picker .integrations { margin-top: var(--space-4); border-top: 1px solid var(--border-subtle); max-height: none; }
+        .picker .back { align-self: flex-start; margin-inline-start: calc(-1 * var(--space-2)); }
+        .picker .back, .agent { display: flex; align-items: center; cursor: pointer; }
+        .picker .back {
+            gap: var(--space-1); padding: var(--space-2); background: transparent; border: 0;
+            color: var(--text-secondary); font-size: var(--text-sm); border-radius: var(--radius-md);
+        }
+        .picker .back:hover { color: var(--text-primary); background: var(--bg-tertiary); }
+        @media (pointer: coarse), (max-width: 560px) { .picker .back { min-height: var(--control-min-tap-target); } }
+        .assistant-editor { padding: var(--space-5); }
         .pickerrow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-        .pickertitle { font-size: var(--text-lg); font-weight: var(--font-semibold); }
-        .cards { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-4); overflow-y: auto; }
+        .pickertitle { margin: 0; font-size: var(--text-lg); font-weight: var(--font-semibold); }
+        .cards { display: flex; flex-direction: column; gap: var(--space-2); }
         .empty { padding: var(--space-6) var(--space-2); text-align: center; color: var(--text-tertiary); font-size: var(--text-sm); }
         .agent {
-            display: flex; align-items: center; gap: var(--space-3); width: 100%; text-align: left; cursor: pointer;
+            gap: var(--space-3); width: 100%; text-align: start;
             padding: var(--space-3); border-radius: var(--radius-lg);
             border: 1px solid var(--border-subtle); background: var(--bg-surface);
         }
         .agent:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
+        .agent[aria-current] { border-color: var(--accent); background: var(--accent-subtle); }
+        .agent > .fu-glyph { flex: none; margin-inline-start: auto; opacity: .55; }
+        .agent:is([aria-current], :hover, :focus-visible) > .fu-glyph { opacity: 1; }
         .avatar {
             flex: 0 0 auto; width: 40px; height: 40px; border-radius: var(--radius-md); overflow: hidden;
             display: flex; align-items: center; justify-content: center;
@@ -425,6 +444,7 @@ export class CompanionShell extends PlatformElement {
         this._contextId = '';
         this._workspace = null;
         this._projectId = undefined;
+        this._agentFilter = '';
         this._agents = [];
     }
 
@@ -533,7 +553,19 @@ export class CompanionShell extends PlatformElement {
         storageSetJson(CONTEXTS_STORAGE_KEY, map);
     }
 
+    private _pickerKeys(event: KeyboardEvent) {
+        if (event.isComposing || event.defaultPrevented || event.key !== 'Escape') return;
+        event.preventDefault();
+        if (this._agentFilter) this._agentFilter = '';
+        else if (this._activeFlowId) this._openAgent(this._activeFlowId);
+    }
+
     private _openAgent(flowId: string) {
+        this._agentFilter = '';
+        if (this._phase === 'picker' && flowId === this._activeFlowId) {
+            this._phase = 'chat';
+            return;
+        }
         void this._loadWorkspace(undefined);
         this._activeFlowId = flowId;
         const map = readContextMap();
@@ -650,14 +682,20 @@ export class CompanionShell extends PlatformElement {
         }
     }
 
-    private _renderConnections() {
-        return renderConnections({
+    private _renderIntegrations() {
+        const connections = renderConnections({
             clients: this._mcpClients,
             connecting: this._connecting,
             text: (key, vars) => this._text(key, vars),
             connect: client => void this._connectClient(client),
             manage: () => void this._act(() => desktopIpc.manageMcp()),
         });
+        return html`<div class="integrations" slot="account">
+            ${this._mcpClients.length ? html`<details>
+                <summary>${this._text('mcp_other')}</summary>
+                ${connections}
+            </details>` : connections}
+        </div>`;
     }
 
     private _renderPicker(): TemplateResult {
@@ -668,10 +706,13 @@ export class CompanionShell extends PlatformElement {
             ? this._agents
             : this._agents.filter((agent) => agent.name.toLowerCase().includes(query)
                 || (agent.description !== null && agent.description.toLowerCase().includes(query)));
-        return html`
+        return html`<div class="picker" @keydown=${this._pickerKeys}>
             <div class="pickerhead">
+                ${this._activeFlowId ? html`<button class="back" @click=${() => this._openAgent(this._activeFlowId)}>
+                    ${flowUIGlyph('chevron-left')}${flowUIText(this._locale, 'sessions_resume')}
+                </button>` : nothing}
                 <div class="pickerrow">
-                    <div class="pickertitle">${this._text('picker_title')}</div>
+                    <h1 class="pickertitle">${this._text('picker_title')}</h1>
                     <platform-button variant="secondary" density="compact" data-action="new-assistant"
                         @click=${() => { this._phase = 'create'; }}>
                         ${flowUIGlyph('plus', 16)}${flowUIText(this._locale, 'assistant_new')}
@@ -680,23 +721,27 @@ export class CompanionShell extends PlatformElement {
                 <platform-field class="search" mode="edit" input-type="search" pill-density="compact"
                     .placeholder=${this._text('picker_search')} .value=${this._agentFilter}
                     @change=${(event: CustomEvent<{ value: string }>) => { this._agentFilter = event.detail.value; }}
-                ></platform-field>
+                ><span slot="prefix">${flowUIGlyph('search')}</span></platform-field>
             </div>
             <div class="cards">
                 ${visible.length === 0
-                    ? html`<div class="empty">${this._agents.length === 0 ? this._text('picker_empty') : this._text('picker_not_found')}</div>`
+                    ? html`<div class="empty" role="status">${this._agents.length === 0 ? this._text('picker_empty') : this._text('picker_not_found')}</div>`
                     : nothing}
                 ${visible.map((agent) => html`
-                    <button class="agent" @click=${() => this._openAgent(agent.flow_id)}>
-                        <span class="avatar">${agent.store_card_image_url === null
+                    <button class="agent" aria-current=${agent.flow_id === this._activeFlowId ? 'true' : nothing}
+                        @click=${() => this._openAgent(agent.flow_id)}>
+                        <span class="avatar" aria-hidden="true">${agent.store_card_image_url === null
                             ? agent.name.slice(0, 1).toUpperCase()
                             : html`<img src=${flowUIMediaSrc(credentials.host, agent.store_card_image_url)} alt="" />`}</span>
                         <span class="meta">
                             <div class="name">${agent.name}</div>
                             ${agent.description === null ? nothing : html`<div class="desc">${agent.description}</div>`}
                         </span>
+                        ${flowUIGlyph(agent.flow_id === this._activeFlowId ? 'check' : 'chevron-right', 18)}
                     </button>`)}
-            </div>`;
+            </div>
+            ${this._renderIntegrations()}
+        </div>`;
     }
 
     private _renderChat(): TemplateResult {
@@ -706,7 +751,7 @@ export class CompanionShell extends PlatformElement {
         const agentName = this._agents.find(item => item.flow_id === this._activeFlowId)?.name ?? this._activeFlowId;
         const switchLabel = `${this._text('chat_agents_button')} · ${agentName}`;
         return html`
-            <flow-ui-workspace user-id=${credentials.account.user_id} locale=${this._locale}
+            <flow-ui-workspace ?inert=${this._phase !== 'chat'} user-id=${credentials.account.user_id} locale=${this._locale}
                 .workspace=${{
                     folder: workspace === null ? null : workspace.workspace_folder,
                     branch: workspace === null ? null : workspace.git_branch,
@@ -738,12 +783,7 @@ export class CompanionShell extends PlatformElement {
                         <span>${agentName}</span>${flowUIGlyph('chevron-down', 15)}
                     </button>
                 </div>
-                <div slot="account" class="integrations">
-                    ${this._mcpClients.length ? html`<details>
-                        <summary>${this._text('mcp_other')}</summary>
-                        ${this._renderConnections()}
-                    </details>` : this._renderConnections()}
-                </div>
+                ${this._phase === 'chat' ? this._renderIntegrations() : nothing}
                 <div class="account" slot="account">
                     <img src=${BRAND_LOGO_PATH} alt="">
                     <div><span title=${credentials.account.user_name}>${credentials.account.user_name}</span>
@@ -775,6 +815,16 @@ export class CompanionShell extends PlatformElement {
 
     protected override updated(changed: PropertyValues) {
         super.updated(changed);
+        if (changed.has('_phase') && this._approvals.length === 0) {
+            if (this._phase === 'picker' && !matchMedia('(pointer: coarse)').matches) {
+                const field = this.renderRoot.querySelector<PlatformElement>('platform-field.search');
+                if (field) void field.updateComplete.then(() => {
+                    if (field.isConnected && field.shadowRoot) deepFindFocusable(field.shadowRoot)?.focus();
+                });
+            } else if (this._phase === 'chat' && changed.get('_phase') === 'picker') {
+                this.renderRoot.querySelector<HTMLElement>('.agent-switch')?.focus({ preventScroll: true });
+            }
+        }
         if (!changed.has('_approvals')) return;
         const previous = changed.get('_approvals') as ApprovalRequest[] | undefined;
         const dialog = this.renderRoot.querySelector<HTMLDialogElement>('dialog.approval');
@@ -813,14 +863,14 @@ export class CompanionShell extends PlatformElement {
                 <span>${this._notice.text}</span>
                 <button class="chip" @click=${() => { this._notice = null; }}>${this._text('notice_dismiss')}</button>
             </div>` : nothing}
-            ${this._phase === 'picker' ? this._renderConnections() : nothing}
             <div class="body">
                 ${this._phase === 'loading' ? html`<div class="center"><p class="sub">${this._text('loading')}</p></div>` : nothing}
                 ${this._phase === 'error' ? this._renderError() : nothing}
                 ${this._phase === 'login' ? this._renderLogin() : nothing}
                 ${this._phase === 'create' ? this._renderCreate() : nothing}
                 ${this._phase === 'picker' ? this._renderPicker() : nothing}
-                ${this._phase === 'chat' ? this._renderChat() : nothing}
+                ${this._activeFlowId && (this._phase === 'chat' || this._phase === 'picker' || this._phase === 'create')
+                    ? this._renderChat() : nothing}
             </div>
             ${this._renderApproval()}
         `;

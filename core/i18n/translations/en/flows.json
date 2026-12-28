@@ -666,6 +666,7 @@
     "empty_title": "Start a conversation"
   },
   "chat_page": {
+    "runs": "Runs",
     "switch_agent": "{{name}}. Switch agent",
     "flow_settings": "Agent settings",
     "interface_editor": "Interface editor",

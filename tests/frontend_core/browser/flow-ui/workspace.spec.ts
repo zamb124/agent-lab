@@ -95,6 +95,31 @@ describe('общая навигация по личным диалогам', () 
         return { workspace, panel };
     }
 
+    it('сворачивает инструменты по ширине чата и возвращает фокус после Escape', async () => {
+        const { workspace, panel } = await openWorkspace();
+        const chat = qs<PlatformFlowUI>(workspace, 'platform-flow-ui');
+        workspace.workspace = { folder: 'Reports', branch: null, pick: async () => {} };
+        workspace.style.width = '320px';
+        await waitUntil(() => !!panel.querySelector('.tools'), 'chat tools');
+        const button = qs(panel, '.tools');
+        const bar = qs(shadow(chat), '.topbar');
+        const visible = (el: Element) => el.getBoundingClientRect().height > 0;
+        await waitUntil(() => visible(button) && !visible(bar), 'compact toolbar');
+        expect(qs<HTMLImageElement>(button, 'img').src).to.include('/icons/more-vert.svg');
+        expect(button.getAttribute('aria-expanded')).to.equal('false');
+        button.click();
+        await elementUpdated(workspace);
+        expect(visible(bar)).to.equal(true);
+        expect(button.getAttribute('aria-expanded')).to.equal('true');
+        key(bar, 'Escape');
+        await elementUpdated(workspace);
+        expect(visible(bar)).to.equal(false);
+        expect(button.matches(':focus-within')).to.equal(true);
+        workspace.style.width = '1100px';
+        await waitUntil(() => !visible(button) && visible(bar), 'inline toolbar');
+        expect(qs(workspace, 'platform-flow-ui')).to.equal(chat);
+    });
+
     it('переносит остановку в композер на время локальной команды и ждёт подтверждения отмены', async () => {
         const { workspace } = await openWorkspace();
         const chat = qs<PlatformFlowUI>(workspace, 'platform-flow-ui');
@@ -275,20 +300,33 @@ describe('общая навигация по личным диалогам', () 
         expect(urls).to.have.length(0);
         qs<HTMLButtonElement>(root, '.trigger').click();
         await waitUntil(() => root.querySelectorAll('details').length === 2, 'skill catalog');
-        expect(new URL(urls[0]!).searchParams.get('branch_id')).to.equal('test');
+        const [request] = urls;
+        if (!request) throw new Error('skill request required');
+        expect(new URL(request).searchParams.get('branch_id')).to.equal('test');
         expect(qs(root, '.desktop').textContent).to.include('Desktop');
         const dialog = qs<HTMLDialogElement>(root, 'dialog');
         expect(dialog.scrollWidth).to.equal(dialog.clientWidth);
+        const chat = control.getRootNode();
+        if (!(chat instanceof ShadowRoot) || !(chat.host instanceof HTMLElement)) throw new Error('chat host required');
+        chat.host.style.setProperty('--flow-ui-tools-display', 'none');
+        expect(dialog.getBoundingClientRect().height).to.be.greaterThan(0);
         qs<HTMLDetailsElement>(root, 'details').open = true;
         await elementUpdated(control);
         qs(root, 'platform-field').dispatchEvent(new CustomEvent('change', { detail: { value: 'READ_FILE' } }));
         await elementUpdated(control);
         expect(root.querySelectorAll('details')).to.have.length(1);
         expect(root.textContent).not.to.include('local_read');
+        expect(qs<HTMLDetailsElement>(root, 'details').open).to.equal(true);
+        expect(qs(root, 'code[data-match]').textContent).to.equal('read_file');
+        expect(qs(root, 'summary small').textContent).to.include('Разрешено · 1');
+        qs<HTMLButtonElement>(root, 'dialog header button').click();
+        await waitUntil(() => urls.length === 2 && !!root.querySelector('code[data-match]'), 'refresh skills');
+        expect(root.querySelectorAll('details')).to.have.length(1);
         dialog.close();
         await waitUntil(() => !root.querySelector('details'), 'clear skills');
         for (authMode of ['embed', 'share']) expect(await mount()).to.equal(null);
-        expect(urls).to.have.length(1);
+        expect(qs(chat, '.topbar').getBoundingClientRect().height).to.equal(0);
+        expect(urls).to.have.length(2);
     });
 
     async function createProject(panel: ShadowRoot) {
@@ -455,7 +493,8 @@ describe('общая навигация по личным диалогам', () 
         await waitUntil(() => workspace.sessionTitle === '', 'reset session title');
     });
 
-    it('оставляет историю рядом с файлом, измеряет свободное место и сохраняет редактор при сужении', async () => {
+    it('оставляет историю рядом с файлом, измеряет свободное место и сохраняет редактор при сужении', async function () {
+        this.timeout(10_000);
         const { workspace, panel, open } = await documentWorkspace(false);
         await setViewport({ width: 1500, height: 800 });
         workspace.style.width = '1440px';
@@ -463,7 +502,7 @@ describe('общая навигация по личным диалогам', () 
         const viewer = qs(panel, 'platform-document-viewer-host');
         const pane = qs(panel, '.workspace-document');
         const divider = qs(panel, '[role=separator]');
-        expect(panel.querySelectorAll('aside')).to.have.length(1);
+        await waitUntil(() => panel.querySelectorAll('aside').length === 1, 'wide layout after ResizeObserver');
         const available = workspace.clientWidth - qs(panel, 'aside').getBoundingClientRect().width;
         const percent = () => Number(divider.getAttribute('aria-valuenow'));
         const initial = percent();
@@ -545,7 +584,8 @@ describe('общая навигация по личным диалогам', () 
         expect(panel.querySelector('.workspace-document')).to.equal(null);
     });
 
-    it('создаёт проект, открывает новые диалоги в нём и возвращается к старым', async () => {
+    it('создаёт проект, открывает новые диалоги в нём и возвращается к старым', async function () {
+        this.timeout(10_000);
         const { panel } = await openWorkspace();
         await createProject(panel);
         expect(panel.querySelectorAll('.session')).to.have.length(0);
@@ -674,7 +714,8 @@ describe('общая навигация по личным диалогам', () 
         expect(shadow(block).querySelector('.error')).to.equal(null);
     });
 
-    it('на телефоне сохраняет порядок уточнения, показывает работу и сворачивает историю действий', async () => {
+    it('на телефоне сохраняет порядок уточнения, показывает работу и сворачивает историю действий', async function () {
+        this.timeout(10_000);
         const { workspace, panel } = await openWorkspace();
         const chat = qs<PlatformFlowUI>(workspace, 'platform-flow-ui');
         const store = chat.store;

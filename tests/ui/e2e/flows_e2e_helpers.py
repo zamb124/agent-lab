@@ -802,6 +802,9 @@ async def flows_chat_create_share(
     await expect(share).to_be_visible(timeout=30_000)
     await share.locator("summary").click()
     label = r"View only|Только просмотр" if permission == "viewer" else r"Can write|Может писать"
+    option = share.get_by_role("button", name=re.compile(rf"^(?:{label})$"))
+    await option.click()
+    await expect(option).to_have_attribute("aria-pressed", "true")
     async with page.expect_response(
         lambda response: (
             response.request.method == "POST"
@@ -810,9 +813,9 @@ async def flows_chat_create_share(
         ),
         timeout=60_000,
     ) as share_response_info:
-        await (
-            share.get_by_role("button", name=re.compile(rf"^(?:{label})$")).click()
-        )
+        await share.get_by_role(
+            "button", name=re.compile(r"^(Create link|Создать ссылку)$")
+        ).click()
     share_response = await share_response_info.value
     payload = await share_response.json()
     grant = payload.get("grant")

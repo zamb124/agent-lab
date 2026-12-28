@@ -1,6 +1,7 @@
 import { disclosureStyles } from '../../styles/shared/disclosure.styles.js';
 import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import type { FlowUIClient } from '../runtime/flow-ui-client.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { flowUIText } from '../utils/text.js';
@@ -23,33 +24,39 @@ export class FlowUISkills extends LitElement {
 
     static override styles = [disclosureStyles, chromeIconButtonStyles, css`
         :host { display: block; pointer-events: auto; }
-        .fu-glyph { filter: var(--flow-ui-glyph-filter); }
-        summary:focus-visible { outline: var(--flow-ui-focus-outline); }
-        dialog { width: min(480px, 88vw); max-height: 82dvh; overflow: auto; color: var(--flow-ui-text);
+        dialog { width: min(500px, 100vw - 28px); max-width: none; max-height: 86dvh; overflow: auto; color: var(--flow-ui-text);
             background: var(--flow-ui-panel-strong); border: 1px solid var(--flow-ui-border); box-sizing: border-box;
             border-radius: var(--radius-xl); box-shadow: var(--flow-ui-panel-shadow); padding: var(--space-4);
             font: var(--flow-ui-font-size-sm)/1.5 var(--font-sans); overflow-wrap: anywhere; }
         dialog::backdrop { background: color-mix(in srgb, var(--text-primary) 18%, transparent); }
-        header, summary { display: flex; align-items: center; gap: var(--space-2); }
+        dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+        header { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-1); }
+        .catalog { overflow: auto; overscroll-behavior: contain; }
         h2 { margin: 0; flex: 1; font-size: var(--text-lg); }
-        p, small { color: var(--text-secondary); }
-        details { border-bottom: 1px solid var(--flow-ui-border); }
-        summary { cursor: pointer; min-height: 44px; }
+        p { color: var(--text-secondary); margin: var(--space-2) 0; }
+        .desktop { color: var(--flow-ui-accent); font-weight: var(--font-medium); }
+        small { font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; }
+        details[open]::details-content { display: contents; }
+        details + details { border-top: 1px solid var(--flow-ui-border); }
+        summary { min-height: var(--control-min-tap-target); }
         summary span { flex: 1; }
+        code[data-match] { background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); }
         code { display: inline-block; max-width: 100%; margin: 0 var(--space-1) var(--space-1) 0;
             padding: var(--space-1); border-radius: var(--radius-sm); background: var(--flow-ui-surface-hover); }
     `];
 
-    private get _dialog() { return this.renderRoot.querySelector('dialog'); }
+    private get _dialog() { return this.renderRoot?.querySelector('dialog'); }
 
     private _clear() {
         this._request?.abort();
         this._catalog = null;
-        this._query = '';
+        if (!this._dialog?.open || !this._request) this._query = '';
+        this.toggleAttribute('open', !!this._dialog?.open);
         this._error = false;
     }
 
     override disconnectedCallback() {
+        this._dialog?.close();
         this._clear();
         super.disconnectedCallback();
     }
@@ -59,10 +66,10 @@ export class FlowUISkills extends LitElement {
     }
 
     private async _load() {
+        if (!this._dialog?.open) this._dialog?.showModal();
         this._clear();
         const request = new AbortController();
         this._request = request;
-        if (!this._dialog?.open) this._dialog?.showModal();
         try {
             const catalog = await this.client.skillCatalog(request.signal);
             if (!request.signal.aborted) this._catalog = catalog;
@@ -75,16 +82,16 @@ export class FlowUISkills extends LitElement {
         const skillText = (key: string, count = 0) => flowUIText(this.locale, key, { count: String(count) });
         const catalog = this._catalog;
         const query = this._query?.trim().toLowerCase();
-        const skills = catalog?.skills.filter(skill => !query || [skill.name, ...skill.actions]
-            .some(name => name.toLowerCase().includes(query))) ?? [];
+        const matches = (name: string) => !!query && name.toLowerCase().includes(query);
+        const skills = catalog?.skills.filter(skill => !query || matches(skill.name) || skill.actions.some(matches));
         return html`<button class="trigger chrome-icon-btn" aria-label=${skillText('skills_title')} title=${skillText('skills_title')}
             aria-haspopup="dialog" @click=${this._load}>${flowUIGlyph('list', 18)}</button>
             <dialog aria-labelledby="skills-heading" @close=${this._clear}>
                 <header><h2 id="skills-heading">${skillText('skills_title')}</h2>
                     <button class="chrome-icon-btn" aria-label=${skillText('sessions_refresh')} @click=${this._load}>${flowUIGlyph('refresh')}</button>
-                    <button class="chrome-icon-btn" aria-label=${skillText('project_cancel')} @click=${() => this._dialog?.close()}>${flowUIGlyph('close')}</button>
+                    <button class="chrome-icon-btn" aria-label=${skillText('close_aria')} @click=${() => this._dialog?.close()}>${flowUIGlyph('close')}</button>
                 </header>
-                ${this._error ? html`<p role="alert">${skillText('skills_failed')}</p>` : !catalog
+                <div class="catalog">${this._error ? html`<p role="alert">${skillText('skills_failed')}</p>` : !catalog || !skills
                     ? html`<p role="status">${skillText('skills_loading')}</p>` : html`
                     <p>${skillText('skills_note')}</p>
                     ${catalog.skills.some(group => group.actions.some(name => name.startsWith('local_')))
@@ -93,13 +100,13 @@ export class FlowUISkills extends LitElement {
                     <platform-field type="string" mode="edit" .label=${skillText('skills_find')}
                         .value=${this._query} @change=${(event: CustomEvent<{value: string}>) => { this._query = event.detail.value; }}></platform-field>
                     ${!skills.length ? html`<p>${skillText('skills_empty')}</p>` : nothing}
-                    ${skills.map(skill => html`<details>
-                        <summary><span>${skill.name}</span>${skill.actions.length}</summary>
-                        ${skill.actions.map(name => html`<code>${name}</code>`)}
+                    ${repeat(skills, skill => skill, skill => html`<details ?open=${skill.actions.some(matches)}>
+                        <summary><span>${skill.name}</span><small>${skillText('skills_allowed', skill.actions.length)}</small></summary>
+                        ${skill.actions.map(name => html`<code ?data-match=${matches(name)}>${name}</code>`)}
                         ${skill.restricted ? html`<p>${skillText('skills_restricted', skill.restricted)}</p>` : nothing}
                         ${skill.unresolved ? html`<p>${skillText('skills_unresolved', skill.unresolved)}</p>` : nothing}
                     </details>`)}
-                `}
+                `}</div>
             </dialog>`;
     }
 }

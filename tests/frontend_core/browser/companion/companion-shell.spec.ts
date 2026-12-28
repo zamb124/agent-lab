@@ -4,6 +4,7 @@
  * рендерит правильные экраны, передаёт правильные props и отвечает на события окна.
  */
 
+import { blockElement } from '@platform/lib/flow-ui/editor/selection.js';
 import type { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { qs, searchControl, shadow } from '../helpers/dom.js';
@@ -106,8 +107,8 @@ describe('companion-shell', () => {
             { ...agentFixture('a', 'A'), store_card_image_url: '/flows/api/v1/files/download/card' },
             { ...agentFixture('b', 'B'), store_card_image_url: 'https://cdn.test/card.png' },
         ]);
-        await waitUntil(() => !!q(shell.renderRoot, '.agent img'), 'picker');
-        const cards = Array.from(shell.renderRoot.querySelectorAll<HTMLImageElement>('.agent img'));
+        await waitUntil(() => !!q(shell.renderRoot, '.agent .avatar img'), 'picker');
+        const cards = Array.from(shell.renderRoot.querySelectorAll<HTMLImageElement>('.agent .avatar img'));
         expect(cards.map(card => card.src)).to.deep.equal([
             'http://platform.test/flows/api/v1/files/download/card', 'https://cdn.test/card.png',
         ]);
@@ -169,6 +170,50 @@ describe('companion-shell', () => {
         expect(calls[0]!.init.redirect).to.equal('error');
     });
 
+    it('возвращает в тот же диалог через Escape, кнопку и активного агента без повторного открытия папки', async () => {
+        serveProjectCatalog();
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        const root = shell.renderRoot;
+        await waitUntil(() => !!q(root, '.agent-switch'), 'no agent');
+        const workspace = qs(root, 'flow-ui-workspace');
+        const chat = qs<PlatformFlowUI>(workspace, 'platform-flow-ui');
+        const composer = () => blockElement(chat, 'conversation')?.querySelector('flow-ui-conversation')
+            ?.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer textarea');
+        await waitUntil(() => !!composer() && !!q(shadow(workspace), '.folder'), 'chat ready');
+        const input = composer();
+        if (!input) throw new Error('no composer');
+        input.value = 'Запрос с черновиком';
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+        const requests = mock.callsTo('get_workspace').length;
+        for (const action of ['Escape', '.back', '.agent[aria-current]']) {
+            qs(root, '.agent-switch').click();
+            await waitUntil(() => !!q(root, '.picker'), 'picker');
+            expect(workspace.inert).to.equal(true);
+            expect(root.querySelectorAll('.agent[aria-current]')).to.have.length(1);
+            const search = searchControl(q(root, 'platform-field.search'));
+            if (!search) throw new Error('agent filter missing');
+            expect(search.value).to.equal('');
+            if (action === 'Escape') {
+                const escape = () => search.dispatchEvent(new KeyboardEvent('keydown', {
+                    key: 'Escape', bubbles: true, composed: true, cancelable: true,
+                }));
+                search.value = 'unlisted';
+                search.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+                await waitUntil(() => !!q(root, '.empty'), 'no results');
+                escape();
+                await waitUntil(() => !!q(root, '.agent'), 'clear search before closing');
+                escape();
+            } else qs(root, action).click();
+            await waitUntil(() => !workspace.inert, 'back');
+            expect(q(root, 'platform-flow-ui')).to.equal(chat);
+            expect(composer()).to.equal(input);
+            expect(input.value).to.equal('Запрос с черновиком');
+            expect(q(root, '.picker')).to.equal(null);
+            expect(mock.callsTo('get_workspace')).to.have.length(requests);
+        }
+    });
+
     it('пикер фильтрует агентов и открывает выбранного', async () => {
         const { shell, mock } = await renderShell();
         enterChat(mock);
@@ -183,7 +228,7 @@ describe('companion-shell', () => {
         await elementUpdated(shell);
         expect(shell.renderRoot.querySelectorAll('.agent').length).to.equal(1);
         (q(shell.renderRoot, '.agent') as HTMLElement).click();
-        await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not reopen');
+        await waitUntil(() => !q(shell.renderRoot, '.picker'), 'chat did not reopen');
         expect(q(shell.renderRoot, 'platform-flow-ui')!.getAttribute('flow-id')).to.equal('workspace-agent');
     });
 
