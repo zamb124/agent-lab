@@ -8,11 +8,12 @@ export const workspaceStyles = css`
         overflow: hidden;
     }
     * { box-sizing: border-box; }
+    .work-area { flex: 1; display: flex; min-width: 0; min-height: 0; }
     aside, section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
     section { flex: 1; container-type: inline-size; }
     .workspace-document {
         display: flex; flex-direction: column; min-width: 0; min-height: 0;
-        position: relative; width: var(--document-width); background: var(--bg-primary); border-inline-start: 1px solid var(--border-subtle);
+        position: relative; flex: none; width: var(--document-width); container-type: inline-size; background: var(--bg-primary); border-inline-start: 1px solid var(--border-subtle);
     }
     .document-divider {
         position: absolute; inset: 0 auto 0 -5px; width: 10px; z-index: 1;
@@ -26,7 +27,7 @@ export const workspaceStyles = css`
         padding-bottom: env(safe-area-inset-bottom);
     }
     .workspace-document header {
-        padding-inline: var(--space-3); gap: var(--space-2); border-bottom: 1px solid var(--border-subtle);
+        padding-inline: var(--space-3); gap: var(--space-1);
     }
     .workspace-document header strong {
         flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
@@ -40,11 +41,15 @@ export const workspaceStyles = css`
     .workspace-document p { padding: var(--space-3); margin: 0; }
     .workspace-document [role=alert] { color: var(--text-primary); background: var(--bg-secondary); }
     .workspace-document platform-document-viewer-host { overflow: hidden; }
-    @media (pointer: coarse) {
-        .workspace-document header :is(a,button) { min-width: 44px; min-height: 44px; }
+    @container (max-width: 480px) {
+        .workspace-document header { gap: 0; padding-inline: var(--space-2); }
+        .workspace-document header > .fu-glyph { display: none; }
+        .workspace-document header:has(.document-save-close) { flex-wrap: wrap; }
+        .workspace-document header:has(.document-save-close) strong { flex-basis: 100%; padding-top: var(--space-2); }
+        .document-close { margin-inline-start: auto; }
     }
     aside {
-        width: clamp(252px, 28%, 320px); background: var(--island-panel-bg);
+        flex: none; background: var(--island-panel-bg);
         padding: 0 var(--space-3) var(--space-3); border-inline-end: 1px solid var(--island-border);
     }
     .overlay {
@@ -65,9 +70,17 @@ export const workspaceStyles = css`
     header, .heading, .context, .context > :not(dialog), button {
         display: flex; align-items: center; gap: var(--space-2); min-width: 0;
     }
-    header, .heading { min-height: 54px; flex-shrink: 0; }
+    header, .heading { min-height: 60px; flex-shrink: 0; }
+    header { border-block-end: 1px solid var(--border-subtle); }
+    header[data-session] ::slotted([slot=toolbar]) { flex: 0 1 auto; max-width: 45%; }
+    .session-title {
+        flex: 1; min-width: 0; font-weight: var(--font-semibold);
+        padding-inline: var(--space-3); border-inline-start: 1px solid var(--border-default);
+        overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .new-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     header:has(.toggle) { padding-inline: var(--space-2); gap: var(--space-1); }
-    header .toggle, header platform-button {
+    section header .toggle, section header platform-button {
         --platform-button-icon-size: var(--platform-bottom-nav-tap-target);
         min-width: var(--platform-bottom-nav-tap-target);
         min-height: var(--platform-bottom-nav-tap-target);
@@ -84,7 +97,7 @@ export const workspaceStyles = css`
     }
     h2, h3 { margin: 0; font-weight: var(--font-semibold); }
     h2 { flex: 1; font-size: var(--text-base); letter-spacing: -.02em; }
-    h3 { padding: var(--space-5) var(--space-2) var(--space-2); font-size: var(--text-xs); color: var(--text-tertiary); }
+    h3 { padding: var(--space-5) var(--space-2) var(--space-2); font-size: var(--text-xs); color: var(--text-secondary); font-weight: var(--font-medium); }
     button {
         border: none; background: transparent; padding: var(--space-2); color: var(--text-secondary);
         border-radius: var(--radius-md); font: inherit; letter-spacing: inherit; cursor: pointer; transition: var(--motion-transition-interactive);
@@ -94,7 +107,7 @@ export const workspaceStyles = css`
     button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     img.fu-glyph { filter: var(--flow-ui-glyph-filter); }
     .fu-glyph { flex: none; }
-    aside platform-button { margin-block: var(--space-1) var(--space-3); }
+    aside platform-button { margin-block: var(--space-1) var(--space-2); min-width: 0; }
     platform-field { --field-pill-compact-input-size: var(--text-ui); }
     .overlay platform-field { --field-pill-compact-input-size: 16px; }
     platform-field [slot=prefix] { display: inline-flex; }
@@ -118,7 +131,8 @@ export const workspaceStyles = css`
         .entry:not(:hover, :focus-within) .options[aria-expanded=false] { opacity: 0; }
     }
     .project { width: 100%; text-align: start; gap: var(--space-3); min-height: 38px; }
-    .project[aria-pressed=true] { color: var(--accent); background: var(--accent-subtle); font-weight: var(--font-medium); }
+    .project[aria-current] { color: var(--text-primary); font-weight: var(--font-semibold); }
+    .project[aria-pressed=true]:not([aria-current]) { background: var(--bg-tertiary); color: var(--text-primary); }
     .dot { background: var(--accent); border-radius: 50%; width: 6px; height: 6px; margin-inline: auto var(--space-1); flex: none; }
     .count { margin: var(--space-4) var(--space-2) 0; color: var(--text-secondary); font-size: var(--text-sm); }
     .session { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; min-height: 38px; text-align: start; color: var(--text-primary); }
@@ -137,7 +151,7 @@ export const workspaceStyles = css`
     .session .excerpt { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
     .source { color: var(--text-tertiary); font-size: var(--text-xs); }
     mark { color: var(--accent); background: var(--accent-subtle); border-radius: var(--radius-sm); }
-    time { flex: none; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-tertiary); }
+    time { flex: none; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-secondary); font-weight: var(--font-normal); }
     p, .more { margin: var(--space-4) var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
     .more { margin: var(--space-2) auto; color: var(--accent); }
     .loading { margin: var(--space-5) var(--space-2); display: grid; gap: var(--space-4); }
@@ -149,6 +163,7 @@ export const workspaceStyles = css`
         font-size: var(--text-sm); color: var(--text-secondary);
     }
     .context .device { flex: none; }
+    @container (max-width: 680px) { .context .device { display: none; } }
     .context .access { flex: none; max-width: 36%; }
     .access span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .access-panel {
@@ -167,6 +182,7 @@ export const workspaceStyles = css`
     .access-panel button[aria-pressed=true] { background: var(--accent-subtle); color: var(--accent); }
     .access-panel small { display: block; font-size: var(--text-sm); color: var(--text-secondary); margin-block-start: var(--space-1); }
     .branch { margin-inline-start: auto; max-width: 30%; }
+    button.branch { flex-shrink: 0; }
     .branch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .repository { width: min(650px, 94vw); overflow: auto; overscroll-behavior: contain; }
     .repository .revision { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
@@ -193,7 +209,7 @@ export const workspaceStyles = css`
     .repo-file:has(.file-tools) summary { margin-inline-end: 40px; }
     .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 80px; }
     @media (pointer: coarse), (max-width: 560px) {
-        .repository button { inline-size: 44px; block-size: 44px; }
+        .repository button { inline-size: var(--platform-bottom-nav-tap-target); block-size: var(--platform-bottom-nav-tap-target); }
         .repo-file summary { min-height: 48px; }
         .repo-file:has(.file-tools) summary { margin-inline-end: 48px; }
         .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 96px; }
@@ -227,12 +243,26 @@ export const workspaceStyles = css`
             min-height: var(--platform-bottom-nav-tap-target);
         }
         .resume-session strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 65%; }
-        .context .device { display: none; }
-        .context > button, .access-panel button { min-height: 44px; min-width: 44px; justify-content: center; }
+        .context > button, .access-panel button { min-height: var(--platform-bottom-nav-tap-target); min-width: var(--platform-bottom-nav-tap-target); justify-content: center; }
         .context span.branch, .context button.branch span { display: none; }
         .context button.branch { flex: none; margin-inline-start: 0; }
-        .context .access { margin-inline-start: auto; max-width: 48%; }
+        .context .access { margin-inline-start: auto; max-width: 46%; }
     }
-    .overlay button { min-height: 44px; min-width: 44px; }
+    .overlay button, .overlay summary {
+        min-height: var(--platform-bottom-nav-tap-target); min-width: var(--platform-bottom-nav-tap-target);
+    }
+    @media (pointer: coarse), (max-width: 560px) {
+        aside button, aside summary, .workspace-document header :is(a, button), .access-panel button, .context button {
+            min-height: var(--platform-bottom-nav-tap-target); min-width: var(--platform-bottom-nav-tap-target);
+        }
+        .workspace-document header platform-button { --platform-button-icon-size: var(--platform-bottom-nav-tap-target); }
+        .heading button, .group button { justify-content: center; }
+    }
+    @container (max-width: 480px) {
+        section header { min-height: 52px; }
+        section header[data-session] ::slotted([slot=toolbar]) { flex: 1; max-width: none; }
+        .session-title { display: none; }
+        .context .access > .fu-glyph:first-child { display: none; }
+    }
     .overlay .options, .overlay .toggle, .overlay .add, .overlay .heading button { justify-content: center; }
 `;

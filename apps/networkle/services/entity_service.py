@@ -3487,22 +3487,6 @@ class EntityService:
             for kind in (entity.entity_type, entity.entity_subtype) if kind and kind.strip()
         }
 
-    def _unique_extracted_entities(
-        self, entities: list[AIExtractedEntity], known: dict[tuple[str, str], str],
-    ) -> list[AIExtractedEntity]:
-        """Resolve exact repetitions before the optional cross-note similarity check."""
-        unique: dict[tuple[str, str], AIExtractedEntity] = {}
-        for entity in entities:
-            key = entity.entity_type.strip().lower(), self._normalize_name_for_relationship_key(entity.name)
-            if key in known:
-                continue
-            previous = unique.get(key)
-            if previous is None:
-                unique[key] = entity
-            elif entity.attributes:
-                previous.attributes = {**entity.attributes, **(previous.attributes or {})}
-        return list(unique.values())
-
     def _relationship_index(
         self, rows: list[NetworkleEntity] | list[AIExtractedEntity],
     ) -> dict[tuple[str, str], str]:
@@ -4670,6 +4654,7 @@ class EntityService:
         # Консолидация памяти агента: в банке памяти инжектируем существующие наблюдения
         # и факты как known_entities — extraction строит supports/supersedes к ним
         # каноническим механизмом, без второго контура.
+        recalled_ids: set[str] = set()
         memory_observation_mission: str | None = None
         memory_namespace_obj = await self._namespace_service.get(namespace)
         memory_settings = memory_namespace_obj.networkle_settings if memory_namespace_obj else None
@@ -4698,6 +4683,7 @@ class EntityService:
                     }
                 )
                 known_entity_rows.append(memory_row)
+                recalled_ids.add(memory_row.entity_id)
 
         prefix_parts: list[str] = []
         anchor_types = [et for et in entity_types if et.is_context_anchor]
@@ -4748,6 +4734,7 @@ class EntityService:
             if row.namespace != namespace:
                 raise ValueError(f"Mentioned entity {mid} in namespace {row.namespace!r}, expected {namespace!r}")
             known_entity_rows.append(row)
+            recalled_ids.discard(row.entity_id)
 
         # LLM-output — untrusted: строки типов, которых нет в каталоге namespace,
         # неприменимы по построению (промпт их не объявляет). Отбраковываем их
@@ -4772,8 +4759,13 @@ class EntityService:
             )
 
         known_index = self._relationship_index(known_entity_rows)
-        # Known endpoints must not turn into proposed inserts even when fuzzy dedup is disabled.
-        state.entities = self._unique_extracted_entities(state.entities, known_index)
+        # Explicit references are relationship endpoints. Recalled memories may also
+        # carry an update, resolved by the memory bank's exact-match guard on apply.
+        references = {key for key, eid in known_index.items() if eid not in recalled_ids}
+        state.entities = [
+            entity for entity in state.entities
+            if (entity.entity_type.strip().lower(), self._normalize_name_for_relationship_key(entity.name)) not in references
+        ]
         if check_duplicates and state.entities:
             if progress_cb:
                 await progress_cb("deduplicating", 76, "Проверка дубликатов")

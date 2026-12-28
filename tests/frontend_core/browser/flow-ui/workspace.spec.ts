@@ -61,7 +61,7 @@ describe('общая навигация по личным диалогам', () 
                     return Response.json({ projects, active_project_id: active, sessions: { items: [], offset: 0, limit: 30, total: 0 } });
                 }
                 const items = ['Текущий проект', 'Обзор поставок'].map((text, index) => ({
-                    user_id: 'me', flow_id: 'a', branch_id: 'test', session_id: 'a:c' + index,
+                    user_id: 'me', flow_id: 'a', branch_id: request.q === 'other' ? 'other' : 'test', session_id: 'a:c' + index,
                     context_id: 'c' + index, first_message: text, last_activity: '2026-12-13T10:00:00Z',
                     flow_name: 'Garden', project_id: null, match_task_id: request.q ? 'turn-1' : null, snippet: request.q ? 'поставки за декабрь' : null,
                 })).filter(row => !request.q || row.context_id === 'c1');
@@ -333,6 +333,61 @@ describe('общая навигация по личным диалогам', () 
         };
         return { workspace, panel, open, attempts };
     }
+
+    it('не выделяет совпавший контекст другой ветки в поиске', async () => {
+        const { workspace, panel } = await openWorkspace();
+        await qs<PlatformFlowUI>(workspace, 'platform-flow-ui').startNewContext('c1');
+        await waitUntil(() => !!panel.querySelector('.session[aria-current]'), 'current session');
+        qs(panel, '.search').dispatchEvent(new CustomEvent('change', { detail: { value: 'other' } }));
+        await waitUntil(() => !!panel.querySelector('.session .excerpt'), 'branch result');
+        expect(qs(panel, '.source').textContent).to.contain('other');
+        expect(panel.querySelectorAll('.session[aria-current]')).to.have.length(0);
+    });
+
+    it('оставляет историю рядом с файлом, измеряет свободное место и сохраняет редактор при сужении', async () => {
+        const { workspace, panel, open } = await documentWorkspace(false);
+        await setViewport({ width: 1500, height: 800 });
+        workspace.style.width = '1440px';
+        await open();
+        const viewer = qs(panel, 'platform-document-viewer-host');
+        const pane = qs(panel, '.workspace-document');
+        const divider = qs(panel, '[role=separator]');
+        expect(panel.querySelectorAll('aside')).to.have.length(1);
+        const available = workspace.clientWidth - qs(panel, 'aside').getBoundingClientRect().width;
+        const percent = () => Number(divider.getAttribute('aria-valuenow'));
+        const initial = percent();
+        key(divider, 'ArrowLeft');
+        await elementUpdated(workspace);
+        expect(percent()).to.equal(initial + 2);
+        expect(pane.getBoundingClientRect().width).to.be.closeTo(available * percent() / 100, 1);
+        workspace.style.width = '900px';
+        await waitUntil(() => !panel.querySelector('aside'), 'temporary collapse');
+        for (let i = 0; i < 12; i++) {
+            key(divider, 'ArrowLeft');
+            await elementUpdated(workspace);
+        }
+        expect(qs(panel, 'section').clientWidth).to.be.at.least(420);
+        expect(percent()).to.equal(Number(divider.getAttribute('aria-valuemax')));
+        key(workspace, 'k', { code: 'KeyK', ctrlKey: true });
+        await waitUntil(() => !!panel.querySelector('.overlay'), 'overlay');
+        key(qs(panel, '.search'), 'Escape');
+        await waitUntil(() => !panel.querySelector('aside'), 'overlay closes first');
+        workspace.style.width = '390px';
+        await waitUntil(() => pane.hasAttribute('data-cover'), 'phone document');
+        expect(qs<HTMLElement>(panel, 'section').inert).to.equal(true);
+        workspace.style.width = '1100px';
+        await waitUntil(() => !pane.hasAttribute('data-cover'), 'split');
+        expect(qs(panel, 'platform-document-viewer-host')).to.equal(viewer);
+        qs<HTMLButtonElement>(panel, '.document-close').click();
+        await waitUntil(() => !!panel.querySelector('aside'), 'restore history');
+        qs<HTMLButtonElement>(panel, '.toggle').click();
+        await elementUpdated(workspace);
+        await open();
+        workspace.style.width = '1440px';
+        qs<HTMLButtonElement>(panel, '.document-close').click();
+        await waitUntil(() => !panel.querySelector('.workspace-document'), 'close');
+        expect(panel.querySelector('aside')).to.equal(null);
+    });
 
     it('сохраняет активный документ при переходе к сообщению и блокирует уход до записи текста', async () => {
         const { workspace, panel, open, attempts } = await documentWorkspace(true);

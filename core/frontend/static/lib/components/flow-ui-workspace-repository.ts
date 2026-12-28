@@ -138,9 +138,10 @@ export class WorkspaceRepository {
             </div>`;
         };
         const title = label('repo_title');
-        return html`<button class="branch" title=${title} aria-label=${title} aria-haspopup="dialog"
+        const hint = branch ? title + ' · ' + branch : title;
+        return html`<button class="branch" title=${hint} aria-label=${hint} aria-haspopup="dialog"
             @click=${() => { dialog()?.showModal(); refresh(); }}>
-            ${flowUIGlyph('git-branch', 14)}<span dir="auto">${branch ?? 'Git'}</span>
+            ${flowUIGlyph('git-branch', 14)}<span dir="auto">${label('repo_changes')}</span>
         </button>
         <dialog class="access-panel repository" aria-labelledby="repo-title" aria-busy=${busy}
             @cancel=${(event: Event) => { if (locked) event.preventDefault(); }}

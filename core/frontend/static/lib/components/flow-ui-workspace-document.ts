@@ -27,8 +27,10 @@ export class WorkspaceDocument {
     private preferredWidth: number | undefined;
 
     private get width(): number {
-        return this.preferredWidth ?? (this.file?.config?.handler === 'onlyoffice' ? 64 : 54);
+        const preferred = this.preferredWidth ?? (this.file?.config?.handler === 'onlyoffice' ? 64 : 48);
+        return Math.min(this.maximum, preferred);
     }
+    private maximum = 64;
     private syncing = false;
 
     constructor(private readonly host: LitElement) {}
@@ -136,13 +138,13 @@ export class WorkspaceDocument {
     }
 
     private resize(percent: number) {
-        this.preferredWidth = Math.round(Math.max(36, Math.min(64, percent)));
+        this.preferredWidth = Math.round(Math.max(36, Math.min(this.maximum, percent)));
         this.host.requestUpdate();
     }
 
     private separator(label: string) {
         return html`<div class="document-divider" role="separator" tabindex="0" aria-orientation="vertical"
-            aria-label=${label} aria-valuenow=${this.width} aria-valuemin="36" aria-valuemax="64"
+            aria-label=${label} aria-valuenow=${this.width} aria-valuemin="36" aria-valuemax=${this.maximum}
             @keydown=${(event: KeyboardEvent) => {
                 if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
                 event.preventDefault();
@@ -154,14 +156,17 @@ export class WorkspaceDocument {
             }}
             @pointermove=${(event: PointerEvent) => {
                 if (!(event.currentTarget instanceof HTMLElement) || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-                const rect = this.host.getBoundingClientRect();
+                const rect = this.host.renderRoot.querySelector('.work-area')?.getBoundingClientRect();
+                if (!rect?.width) return;
                 this.resize(100 * (rect.right - event.clientX) / rect.width);
             }}></div>`;
     }
 
-    render(compact: boolean) {
+    render(compact: boolean, available: number) {
         const file = this.file;
         if (!file) return nothing;
+        // Keep a readable chat beside the document, even at maximum Office width.
+        this.maximum = compact ? 64 : Math.min(64, Math.floor(100 * (available - 420) / available));
         const labels = viewerLabels().file_viewer;
         const config = file.config;
         const text = config?.text;
@@ -180,12 +185,11 @@ export class WorkspaceDocument {
                     ${labels[file.mode === 'preview' ? 'view_raw' : 'view_preview']}</button>` : nothing}
                 ${download ? html`<a href=${download} download=${file.name} aria-label=${labels['download']}
                     title=${labels['download']}>${flowUIGlyph('download')}</a>` : nothing}
-                ${compact ? nothing : html`<platform-button class="document-layout" variant="ghost" density="compact"
+                ${compact ? nothing : html`<platform-button class="document-layout" variant="ghost" density="compact" icon-only
                     aria-label=${labels[this.wide ? 'show_chat' : 'restore']}
                     title=${labels[this.wide ? 'show_chat' : 'restore']}
                     @click=${() => { this.wide = !this.wide; this.host.requestUpdate(); }}>
-                    ${flowUIGlyph(this.wide ? 'minimize' : 'square')}
-                    ${labels[this.wide ? 'show_chat' : 'restore']}</platform-button>`}
+                    ${flowUIGlyph(this.wide ? 'minimize' : 'square')}</platform-button>`}
                 ${pending ? html`<platform-button class="document-save-close" variant="primary" density="compact"
                     ?disabled=${this.syncing} @click=${() => this.close()}>${labels['save_close']}</platform-button>` : nothing}
                 <button class="document-close" aria-label=${labels['close']} title=${labels['close']}

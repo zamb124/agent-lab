@@ -31,7 +31,12 @@ from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
-from core.config.models import FreeProviderQuota, InferenceChatModelEntry, InferenceInfraConfig, LLMConfig
+from core.config.models import (
+    FreeProviderQuota,
+    InferenceChatModelEntry,
+    InferenceInfraConfig,
+    LLMConfig,
+)
 from core.models.billing_models import UsageRecord
 from core.models.inference_model import (
     InferenceCatalogEntry,
