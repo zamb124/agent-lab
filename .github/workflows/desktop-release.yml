@@ -143,7 +143,7 @@ jobs:
         run: |
           . ./desktop/src-tauri/windows/authenticode.ps1
           Write-LinnexSigningConfig "$env:RUNNER_TEMP/authenticode.json"
-          'args=--config "' + $env:RUNNER_TEMP + '/authenticode.json"' >> $env:GITHUB_OUTPUT
+          'args=--config "' + $env:RUNNER_TEMP.Replace('\','/') + '/authenticode.json"' >> $env:GITHUB_OUTPUT
 
       - name: Секреты подписи заданы
         shell: bash
@@ -266,6 +266,7 @@ jobs:
           . ./desktop/src-tauri/windows/authenticode.ps1
           $file = "linnex-agent-windows-$env:ARCH-setup.exe"
           gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern $file --dir $env:RUNNER_TEMP
+          Remove-Item Env:\GH_TOKEN
           $options = if ($env:ALLOW_UNSIGNED -eq 'true') { @{AllowUnsigned=$true} } else { @{Thumbprint=$env:THUMBPRINT} }
           Test-LinnexInstaller -Installer "$env:RUNNER_TEMP/$file" -Architecture $env:ARCH @options
 

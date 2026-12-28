@@ -51,9 +51,6 @@ try {
     $public = Export-Certificate -Cert $ca -FilePath "$env:RUNNER_TEMP/ci.cer"
     $trust = Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\LocalMachine\Root
     certutil -user -addstore CA $crlPath
-    $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
-    [void]$chain.ChainPolicy.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
-    if (!$chain.Build($cert)) { throw "Invalid test chain: $($chain.ChainStatus.Status)" }
     Write-LinnexSigningConfig $config
     npx tauri bundle --ci --target $Target --bundles nsis --config $config --config '{"bundle":{"createUpdaterArtifacts":false}}'
     $installer = (Get-Item "$release/bundle/nsis/*-setup.exe").FullName

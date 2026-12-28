@@ -10,9 +10,15 @@ function Write-LinnexSigningConfig([string]$Path) {
     }
     $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
         Where-Object Thumbprint -eq $thumbprint
-    if (!$cert -or !$cert.HasPrivateKey -or !$cert.Verify() -or $cert.Subject -eq $cert.Issuer) {
+    if (!$cert -or !$cert.HasPrivateKey -or $cert.Subject -eq $cert.Issuer) {
         throw 'Expected a trusted code signing certificate with a private key in CurrentUser\My'
     }
+    # Check Code Signing usage throughout the chain, including the issuing CA.
+    $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+    try {
+        [void]$chain.ChainPolicy.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
+        if (!$chain.Build($cert)) { throw "Invalid Code Signing chain: $($chain.ChainStatus.Status)" }
+    } finally { $chain.Dispose() }
     # Tauri signs the NSIS payloads and installer before generating the updater signature.
     @{bundle=@{windows=@{
         certificateThumbprint=$cert.Thumbprint
