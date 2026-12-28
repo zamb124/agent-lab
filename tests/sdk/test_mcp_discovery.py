@@ -18,6 +18,7 @@ from deploy.scripts.agent_stores import (
     PublicCatalog,
     check_discovery_documents,
     check_published_catalog,
+    check_stateless,
 )
 from scripts.docs.prepare import build_mcp_catalog
 
@@ -69,7 +70,8 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
             assert forged.status_code == 400
             missing = await frontend_client.get("https://no-such-mcp-company.localhost" + document.url.path)
             assert missing.status_code == 404
-        info = response.json()["result"]["serverInfo"]
+        response_init = response.json()["result"]
+        info = response_init["serverInfo"]
         check_discovery_documents(host, index.json(), card.json(), info)
         assert card.json()["remotes"][0]["supportedProtocolVersions"] == ["2026-07-28", MCP_PROTOCOL_VERSION]
         with pytest.raises(SystemExit, match="AI Catalog"):
@@ -106,7 +108,14 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
             catalog = json.loads((tmp_path / "mcp-tools.json").read_text(encoding="utf-8"))
             live = {tool["name"]: tool for tool in tools}
             public = PublicCatalog(live, templates)
-            check_published_catalog(catalog, public, language, set(read_kits()))
+            packaged = {"linnex-" + name.replace("_", "-") for name in read_kits()}
+            packaged.update("linnex-propose-" + row["name"].replace("_", "-") for row in catalog["proposals"])
+            check_published_catalog(catalog, public, language, packaged)
+            for absent in ("linnex-contract-compare", "linnex-propose-networkle-memory-import"):
+                with pytest.raises(SystemExit, match="Skill coverage"):
+                    check_published_catalog(catalog, public, language, packaged - {absent})
+            with pytest.raises(SystemExit, match="proposal schema"):
+                check_published_catalog({**catalog, "proposals": [{"name": "rag_search"}]}, public, language)
             guide = (tmp_path / "mcp-prompts.md").read_text(encoding="utf-8")
             for kit in catalog["kits"]:
                 assert kit["example"]["name"] == kit["id"]
@@ -114,7 +123,7 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
                 assert kit["description"] in guide and ("#" + kit["id"]) in table
             with pytest.raises(SystemExit, match="prompts/list"):
                 check_published_catalog(catalog, PublicCatalog(live, {}), language, set())
-            with pytest.raises(SystemExit, match="Unpublished"):
+            with pytest.raises(SystemExit, match="Skill coverage"):
                 check_published_catalog(catalog, public, language, {"missing_kit"})
             with pytest.raises(SystemExit, match="differ"):
                 check_published_catalog(catalog, PublicCatalog({**live, "extra": {}}, templates), language, set())
@@ -139,10 +148,24 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
             "io.modelcontextprotocol/protocolVersion": version,
             "io.modelcontextprotocol/clientCapabilities": {},
         }}}
+        modern = []
         for method in ("server/discover", "tools/list", "prompts/list"):
             response = await guest.post(RESOURCE_PATH, json={**request, "method": method},
                 headers={"MCP-Protocol-Version": version, "Mcp-Method": method})
             assert response.status_code == 200 and response.json()["result"]["ttlMs"] == 0
+            modern.append(response.json()["result"])
+        discover, modern_tools, modern_prompts = modern
+        baseline = PublicCatalog({tool["name"]: tool for tool in tools}, templates)
+        check_stateless(info=response_init, discovery=discover, tools=modern_tools, prompts=modern_prompts, public=baseline)
+        with pytest.raises(SystemExit, match="across MCP"):
+            check_stateless(response_init, discover, modern_tools, {**modern_prompts, "nextCursor": "more"}, baseline)
+        with pytest.raises(SystemExit, match="response metadata"):
+            check_stateless(response_init, {**discover, "ttlMs": 60}, modern_tools, modern_prompts, baseline)
+        for method, name in (("tools/call", "linnex_help"), ("prompts/get", "contract_compare")):
+            guarded = await guest.post(RESOURCE_PATH, json={
+                **request, "method": method, "params": {**request["params"], "name": name, "arguments": {}},
+            }, headers={"MCP-Protocol-Version": version, "Mcp-Method": method, "Mcp-Name": name})
+            assert guarded.status_code == 401 and origin + PROTECTED_METADATA in guarded.headers["www-authenticate"]
         for name in ("linnex_help", "unknown", "networkle_memory_recall", "rag_search", "sync_send_message"):
             response = await guest.post(RESOURCE_PATH, json={**frame, "method": "tools/call", "params": {"name": name}})
             assert response.status_code == 401

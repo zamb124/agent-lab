@@ -50,6 +50,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class Options(argparse.Namespace):
     action: str = "build"
     company: str = ""
+    catalog: Path | None = None
     output: Path = ROOT / ".cache/agent-stores"
 
 
@@ -62,6 +63,7 @@ OAUTH_PATH = field(CLIENTS["oauth_path"])
 HOST = "linnex.io"
 AUDIT_SECONDS = 5.5
 PROTOCOL = "2025-11-25"
+STATELESS = "2026-07-28"
 ORIGIN = f"https://{HOST}"
 RESOURCE = ORIGIN + RESOURCE_PATH
 OAUTH = ORIGIN + OAUTH_PATH
@@ -112,29 +114,82 @@ def public_mcp_links() -> str:
     return " · ".join(links)
 
 
-def _skill_index() -> str:
+class Skill(NamedTuple):
+    name: str
+    description: str
+    content: bytes
+
+    @property
+    def proposal(self) -> bool:
+        return self.name.startswith("linnex-propose-")
+
+    @property
+    def target(self) -> str:
+        return self.name.removeprefix("linnex-").removeprefix("propose-").replace("-", "_")
+
+
+_APPROVAL = """
+
+## Проверка в Linnex
+
+Предложение требует явной просьбы человека и права в текущем подключении. Не расширяйте доступ.
+Передайте ссылку `review_url` из ответа только тому, кто запросил действие. Сами не открывайте её и не подтверждайте действие.
+Статус `pending_approval` означает, что решение ещё не принято. После ответа пользователя проверьте `action_status`
+с тем же `pending_action_id` в этом подключении. Сообщите о применении только при `applied` и проверьте результат.
+При отказе, истечении срока или неопределённом результате остановитесь. Не создавайте второе предложение автоматически.
+"""
+
+
+def _skill(path: Path) -> Skill:
+    name = path.parent.name
+    source = path.read_text(encoding="utf-8")
+    prefix = f"---\nname: {name}\ndescription: "
+    if (
+        not re.fullmatch(r"linnex-[a-z0-9]+(?:-[a-z0-9]+)*", name) or len(name) > 64
+        or path.is_symlink() or path.parent.is_symlink() or not source.startswith(prefix)
+    ):
+        raise SystemExit(f"Invalid skill path or name: {name}")
+    description, _, body = source[len(prefix):].partition("\n")
+    title, _, purpose = description.partition(". ")
+    if not title or not purpose or "|" in description or not body.startswith("---\n"):
+        raise SystemExit(f"Expected bilingual skill description: {name}")
+    skill = Skill(name, description, source.encode())
+    if not skill.proposal:
+        return skill
+    if f"`{skill.target}`" not in body or "`action_status`" in body:
+        raise SystemExit(f"Expected the action name and shared review instructions for {name}")
+    return skill._replace(content=(source.rstrip() + _APPROVAL).encode())
+
+
+_SKILLS = tuple(_skill(path) for path in sorted((ROOT / "deploy/agent-skills").glob("*/SKILL.md")))
+
+
+def _skill_index(*, proposals: bool) -> str:
     links: list[str] = []
-    for path in sorted((ROOT / "deploy/agent-skills").glob("*/SKILL.md")):
-        name = path.parent.name
-        title = name.removeprefix("linnex-").replace("-", " ").capitalize()
-        description = path.read_text(encoding="utf-8").split("description: ", 1)[1].splitlines()[0]
-        links.append(f"- [{title}](plugins/portable/skills/{name}/SKILL.md) — {description}")
+    for skill in _SKILLS:
+        if skill.proposal != proposals:
+            continue
+        title, _, detail = skill.description.partition(". ")
+        target = (
+            f"`{skill.target}`" if proposals
+            else f"[Пример]({ORIGIN}/documentation/mcp-prompts/#{skill.target})"
+        )
+        links.append(f"| [{title}](plugins/portable/skills/{skill.name}/SKILL.md) | {detail} | {target} |")
     return "\n".join(links)
 
 
-README = f"""# [Linnex]({ORIGIN}) MCP · Memory, RAG, Wiki, Sync & Flows
+README = f"""# [Linnex]({ORIGIN}) MCP · RAG, память проекта и работа с командой
+
+**[Подключить агента]({ORIGIN}/documentation/mcp/)** · [English guide]({ORIGIN}/documentation/en/mcp/) · [Шаблоны заданий]({ORIGIN}/documentation/mcp-prompts/) · [Схемы JSON]({ORIGIN}/documentation/mcp-tools.json)
+
+> Найди в договоре срок отгрузки. Сравни его с решением в памяти проекта. Покажи цитату и дату записи.
+
+Для одного договора достаточно доступа к коллекции RAG. Для сравнения выберите ещё и банк памяти.
+[Попробовать на примере]({ORIGIN}/documentation/mcp-prompts/#contract_compare) · [Инструкция по памяти]({ORIGIN}/documentation/memory/mcp/)
 
 {DETAIL}
 
-> {PROMPT}
-
-## Agent skills
-
-{_skill_index()}
-
-[Connection guide]({ORIGIN}/documentation/en/mcp/) · [Подключение и примеры]({ORIGIN}/documentation/mcp/)
-
-## Connect your agent
+## Подключение · Connect your agent
 
 Install Linnex once, either from your agent’s plugin catalog or from
 [Your agents]({OAUTH}/connections) in your Linnex workspace.
@@ -170,6 +225,36 @@ You can [revoke access]({OAUTH}/connections) whenever you like.
 | Claude Code | `claude plugin marketplace add {SOURCE} && claude plugin install {NAME}@{MARKET}` |
 | GitHub Copilot CLI | `copilot plugin marketplace add {SOURCE} && copilot plugin install {NAME}@{MARKET}` |
 | Gemini CLI | `gemini extensions install {REPOSITORY}` |
+
+## Выбрать навык · Agent skills
+
+В плагине уже есть все навыки. Если нужен только один, сначала подключите MCP и проверьте доступ.
+Из директории проекта можно посмотреть список и установить выбранный навык для своего клиента.
+
+```sh
+npx skills add {SOURCE} --list
+npx skills add {SOURCE} --skill linnex-contract-compare
+```
+
+### Поиск и чтение
+
+Выберите задачу по названию или откройте пример. Те же задания доступны через `prompts/list`.
+Если клиент не показывает шаблоны, скопируйте вопрос из примера в чат.
+
+| Навык | When to use | Задание |
+| --- | --- | --- |
+{_skill_index(proposals=False)}
+
+### Действия с подтверждением
+
+Для каждого действия выдайте отдельное разрешение при подключении. Проверьте адресата, источник
+и текст в Linnex. Навык не может принять решение за пользователя. Результат доступен через `action_status`.
+
+| Навык | When to use | Инструмент после входа |
+| --- | --- | --- |
+{_skill_index(proposals=True)}
+
+[Как выбрать ассистента компании]({ORIGIN}/documentation/mcp/) · [Подключения и отзыв доступа]({OAUTH}/connections)
 
 [Linnex]({ORIGIN}) · [Support]({ORIGIN}/support) · [Privacy]({ORIGIN}/policy) · [Terms]({ORIGIN}/terms)
 """
@@ -231,8 +316,8 @@ def files(channel: str, version: str) -> dict[str, bytes]:
     assets = {f"{folder}/assets/icon.png": (ROOT / "desktop/src-tauri/icons/icon.png").read_bytes()}
     manifest_file = f".{channel}-plugin/plugin.json"
     config: dict[str, object] = {}
-    for skill in sorted((ROOT / "deploy/agent-skills").glob("*/SKILL.md")):
-        assets[f"{folder}/skills/{skill.parent.name}/SKILL.md"] = skill.read_bytes()
+    for skill in _SKILLS:
+        assets[f"{folder}/skills/{skill.name}/SKILL.md"] = skill.content
     if channel == "portable":
         # One Agent Plugins package for Codex, Copilot, VS Code and Antigravity.
         assets[".github/plugin/marketplace.json"] = encoded(market)
@@ -496,7 +581,7 @@ class PublicCatalog(NamedTuple):
 
 
 def check_published_catalog(
-    catalog: dict[str, JsonValue], public: PublicCatalog, language: str, skills: set[str]
+    catalog: dict[str, JsonValue], public: PublicCatalog, language: str, skills: set[str] | None = None,
 ) -> None:
     tools, prompts = public
     if (
@@ -526,9 +611,14 @@ def check_published_catalog(
             or not 1 <= len(field(args["question"]).strip()) <= 2048
         ):
             raise SystemExit(f"Invalid {language} prompt for kit {identity}")
-    missing = skills - kits.keys()
-    if missing:
-        raise SystemExit(f"Unpublished {language} kits: {', '.join(sorted(missing))}")
+    proposals = _named(catalog["proposals"], "name")
+    if proposals.keys() & tools.keys() or any("inputSchema" in item for item in proposals.values()):
+        raise SystemExit(f"Unexpected public {language} proposal schema")
+    if skills is not None:
+        expected = {"linnex-" + name.replace("_", "-") for name in kits}
+        expected.update("linnex-propose-" + name.replace("_", "-") for name in proposals)
+        if expected != skills:
+            raise SystemExit(f"Skill coverage differs for {language}: {', '.join(sorted(skills ^ expected))}")
 
 
 def check_discovery_documents(
@@ -555,10 +645,31 @@ def check_discovery_documents(
     versions = remote.get("supportedProtocolVersions")
     if (
         remote.get("type") != "streamable-http" or remote.get("url") != resource
-        or not isinstance(versions, list) or PROTOCOL not in versions
+        or versions != [STATELESS, PROTOCOL]
         or remote.keys() != {"type", "url", "supportedProtocolVersions"}
     ):
         raise SystemExit("Unexpected MCP transport or protocol in Server Card")
+
+
+def check_stateless(
+    info: dict[str, JsonValue], discovery: dict[str, JsonValue],
+    tools: dict[str, JsonValue], prompts: dict[str, JsonValue], public: PublicCatalog,
+) -> None:
+    for frame in (discovery, tools, prompts):
+        if (
+            frame.get("resultType") != "complete"
+            or frame.get("cacheScope") != "private" or frame.get("ttlMs") != 0
+            or section(frame.get("_meta")).get("io.modelcontextprotocol/serverInfo") != info["serverInfo"]
+        ):
+            raise SystemExit("Incorrect stateless MCP response metadata")
+    if (
+        discovery.get("supportedVersions") != [STATELESS, PROTOCOL]
+        or discovery.get("capabilities") != info["capabilities"]
+        or tools.get("nextCursor") or prompts.get("nextCursor")
+        or _named(tools["tools"], "name") != public.tools
+        or _named(prompts["prompts"], "name") != public.prompts
+    ):
+        raise SystemExit("Different public catalogs across MCP protocol versions")
 
 
 def check_endpoints(
@@ -588,7 +699,8 @@ def check_endpoints(
     ):
         raise SystemExit("Production OAuth discovery differs from the plugin")
 
-    def rpc(method: str) -> dict[str, JsonValue]:
+    def rpc(method: str, *, version: str = PROTOCOL) -> dict[str, JsonValue]:
+        label = f"{version} {method}" if version == STATELESS else method
         started = time.monotonic()
         connection = _public_connection(host, timeout=AUDIT_SECONDS if audit else 10)
         try:
@@ -608,19 +720,27 @@ def check_endpoints(
                         "protocolVersion": PROTOCOL, "capabilities": {},
                         "clientInfo": {"name": "linnex-release-check", "version": "1"},
                     }
+                headers = {
+                    "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                    "MCP-Protocol-Version": version,
+                }
+                if version == STATELESS:
+                    params["_meta"] = {
+                        "io.modelcontextprotocol/protocolVersion": version,
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                    }
+                    headers["Mcp-Method"] = method
+                    if protected_call:
+                        headers["Mcp-Name"] = field(params["name"])
                 connection.request(
                     "POST", RESOURCE_PATH,
                     body=encoded({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
-                    headers={
-                        "Content-Type": "application/json",
-                        "Accept": "application/json, text/event-stream",
-                        "MCP-Protocol-Version": PROTOCOL,
-                    },
+                    headers=headers,
                 )
             response = connection.getresponse()
             body = response.read(2_000_001)
             if audit:
-                audit.record(method, time.monotonic() - started, response.status)
+                audit.record(label, time.monotonic() - started, response.status)
                 hsts = response.getheader("Strict-Transport-Security", "")
                 if not re.search(r"(?i)(?:^|;)\s*max-age=[1-9]\d*(?:;|$)", hsts):
                     raise SystemExit(f"Missing MCP HSTS on {method}")
@@ -684,16 +804,32 @@ def check_endpoints(
             raise SystemExit(f"Invalid public prompt {name}")
     _ = rpc("tools/call")
     _ = rpc("prompts/get")
-    return PublicCatalog(reads, prompts)
+    public = PublicCatalog(reads, prompts)
+    check_stateless(
+        info, rpc("server/discover", version=STATELESS), rpc("tools/list", version=STATELESS),
+        rpc("prompts/list", version=STATELESS), public,
+    )
+    _ = rpc("tools/call", version=STATELESS)
+    _ = rpc("prompts/get", version=STATELESS)
+    return public
 
 
-def audit_endpoints(company: str) -> None:
-    """Collect a release-independent public check for the root and one authorized tenant."""
+def audit_hosts(company: str) -> list[str]:
     hosts = [HOST]
     if company:
         if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", company):
             raise SystemExit("Expected a single company subdomain label")
         hosts.append(f"{company}.{HOST}")
+    return hosts
+
+
+def audit_endpoints(company: str, *, catalog: Path | None = None) -> None:
+    """Check both origins in one interval. Optionally require the release's exact read schemas and kits."""
+    hosts = audit_hosts(company)
+    published = catalog.read_bytes() if catalog is not None else None
+    expected = json_object(published) if published is not None else None
+    fingerprint = hashlib.sha256(published).hexdigest() if published is not None else None
+    started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     failed = False
     baseline: PublicCatalog | None = None
     for host in hosts:
@@ -702,6 +838,8 @@ def audit_endpoints(company: str) -> None:
         public = None
         try:
             public = check_endpoints(host, audit=audit)
+            if expected is not None:
+                check_published_catalog(expected, public, field(expected["language"]))
             if host == HOST:
                 baseline = public
             elif baseline is not None and public != baseline:
@@ -710,7 +848,7 @@ def audit_endpoints(company: str) -> None:
             failed = True
             status = str(exc) if isinstance(exc, SystemExit) else type(exc).__name__
         print(json.dumps({
-            "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "host": host,
+            "utc": started, "host": host, "catalogSha256": fingerprint,
             "result": status, "tools": len(public.tools) if public else 0,
             "prompts": len(public.prompts) if public else 0, "requests": audit.observations,
         }), flush=True)
@@ -865,13 +1003,15 @@ def sync_marketplace(source: Path, remote: str, *, publish: bool) -> None:
 
 
 def verify_catalog(marketplace: Path, public: PublicCatalog) -> None:
-    skills = {
-        file.parent.name.removeprefix("linnex-").replace("-", "_")
-        for file in (marketplace / "plugins/portable/skills").glob("*/SKILL.md")
-    }
+    skills = {skill.name: skill.content for skill in _SKILLS}
+    for channel in ("portable", "claude", "cursor"):
+        folder = marketplace / "plugins" / channel / "skills"
+        installed = {file.parent.name: file.read_bytes() for file in folder.glob("*/SKILL.md")}
+        if installed != skills:
+            raise SystemExit(f"Skill content mismatch in {channel}")
     for language, prefix in (("ru", ""), ("en", "en/")):
         data = _public_json(f"/documentation/{prefix}mcp-tools.json", size=2_000_000)
-        check_published_catalog(data, public, language, skills)
+        check_published_catalog(data, public, language, set(skills))
 
 
 def verify_public(marketplace: Path) -> None:
@@ -907,9 +1047,10 @@ def main() -> None:
     _ = parser.add_argument("action", choices=("build", "update", "check", "verify", "release", "audit"))
     _ = parser.add_argument("--output", type=Path)
     _ = parser.add_argument("--company", help="Single active company subdomain for audit")
+    _ = parser.add_argument("--catalog", type=Path, help="Local mcp-tools.json of the expected release for audit")
     args = parser.parse_args(namespace=Options())
     if args.action == "audit":
-        audit_endpoints(args.company or os.getenv("MCP_AUDIT_COMPANY", ""))
+        audit_endpoints(args.company or os.getenv("MCP_AUDIT_COMPANY", ""), catalog=args.catalog)
         return
     lock = versions(args.action == "update")
     remote = os.getenv("LINNEX_PLUGIN_REPOSITORY", "")
