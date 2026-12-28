@@ -10,6 +10,7 @@ import { timeChoiceStyles } from '../../utils/time-choice.js';
 
 export const fileStyles = css`
     .fu-file {
+        scroll-margin-block: var(--flow-ui-space-3);
         display: flex; align-items: center; gap: var(--flow-ui-space-3); padding: var(--flow-ui-space-3);
         min-width: 0; min-height: var(--flow-ui-tap); box-sizing: border-box;
         border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-lg);
@@ -18,6 +19,7 @@ export const fileStyles = css`
     }
     :is(a,button).fu-file { cursor: pointer; }
     :is(a,button).fu-file:hover { background: var(--flow-ui-surface-hover); border-color: var(--flow-ui-accent); }
+    .fu-file[aria-current] { background: color-mix(in srgb, var(--flow-ui-accent) 7%, var(--flow-ui-page-background)); border-color: color-mix(in srgb, var(--flow-ui-accent) 68%, var(--flow-ui-border)); }
     .fu-file:focus-visible { outline: var(--flow-ui-focus-outline); }
     .fu-file .thumb { display: grid; place-items: center; flex: none; width: 40px; height: 44px; background: var(--flow-ui-accent-muted); border-radius: var(--flow-ui-radius-md); }
     .fu-file .file-meta { flex: 1; min-width: 0; display: grid; gap: var(--flow-ui-space-1); }
@@ -216,11 +218,22 @@ export const blockStyles = css`
     .fu-table tbody tr:last-child td { border-bottom: 0; }
     .fu-table th { font-size: var(--flow-ui-font-size-xs); font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--flow-ui-muted); background: var(--flow-ui-surface-subtle); position: sticky; top: 0; }
     .fu-table tbody tr[data-clickable] { cursor: pointer; transition: background-color 120ms cubic-bezier(0.4, 0, 0.2, 1); } .fu-table tbody tr[data-clickable]:hover { background: var(--flow-ui-surface-hover); }
-    .fu-chart { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-lg); background: var(--flow-ui-card); }
+    .fu-chart { container-type: inline-size; margin: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 10px; padding: 14px 16px; border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-lg); background: var(--flow-ui-card); }
     .fu-chart .title { font-size: var(--flow-ui-font-size-sm); font-weight: 600; color: var(--flow-ui-text); }
-    .fu-chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+    .fu-chart [role="img"] svg { width: 100%; height: auto; display: block; color: var(--flow-ui-text-secondary); font-variant-numeric: tabular-nums; }
+    .fu-chart[data-kind="pie"] [role="img"] svg { max-width: 14rem; margin: auto; }
+    .fu-chart summary { cursor: pointer; color: var(--flow-ui-accent); font-size: var(--flow-ui-font-size-sm); padding-block: 6px; }
+    .fu-chart summary:focus-visible { outline: var(--flow-ui-focus-outline); }
+    .fu-chart .fu-table-wrap { max-height: 22rem; font-variant-numeric: tabular-nums; }
+    .fu-chart th { white-space: normal; overflow-wrap: normal; letter-spacing: normal; text-transform: none; }
+    .fu-chart :is(th,td) { padding: 7px 8px; }
+    @container (max-width: 340px) {
+        .fu-chart :is(th,td) { padding: 6px; }
+        .fu-chart svg text { font-size: 13px; }
+    }
+    .fu-chart :is(th,td):not(:first-child) { text-align: end; }
     .fu-chart .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-muted); }
-    .fu-chart .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+    .fu-chart .legend svg { margin-inline-end: 6px; vertical-align: middle; }
     .fu-json { margin: 0; padding: 12px 14px; border-radius: var(--flow-ui-radius-md); background: var(--flow-ui-code-bg); color: var(--flow-ui-text); font: var(--flow-ui-font-size-xs)/1.55 var(--font-mono); overflow: auto; max-height: 360px; }
     .fu-card { display: grid; gap: 6px; padding: 14px 16px; border-radius: var(--flow-ui-radius-lg); border: 1px solid var(--flow-ui-border); background: var(--flow-ui-card); }
     .fu-card .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; color: var(--flow-ui-text); }
@@ -232,12 +245,11 @@ export const blockStyles = css`
         .head { flex-wrap: wrap; overflow-wrap: anywhere; }
         .head > span:first-child { flex: 1 1 12rem; }
     }
-    .fu-card[data-card="action_preview"] dl { grid-template-columns: fit-content(35%) minmax(0, 1fr); overflow-wrap: anywhere; }
+    .fu-card[data-card="action_preview"] dl { font-size: var(--flow-ui-font-size-sm); grid-template-columns: fit-content(35%) minmax(0, 1fr); overflow-wrap: anywhere; }
     .fu-card[data-card="action_preview"] summary { cursor: pointer; color: var(--flow-ui-accent); padding-block: var(--flow-ui-space-2); }
     .fu-card[data-card="action_preview"] pre { max-height: 18rem; overflow: auto; }
     .fu-card dt { color: var(--flow-ui-muted); } .fu-card dd { margin: 0; color: var(--flow-ui-text); overflow-wrap: anywhere; }
     .fu-file-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--flow-ui-space-2); }
-    .cards .fu-file { background: color-mix(in srgb, var(--flow-ui-accent) 4%, var(--flow-ui-page-background)); border-color: color-mix(in srgb, var(--flow-ui-accent) 42%, var(--flow-ui-border)); }
 
     /* Платформенные */
     .fu-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }

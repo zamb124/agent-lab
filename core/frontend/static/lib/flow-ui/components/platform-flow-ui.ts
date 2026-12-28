@@ -623,7 +623,7 @@ export class PlatformFlowUI extends LitElement {
         return (namespace) => platformAbsoluteUrl(`/networkle/namespaces/${encodeURIComponent(namespace)}`, this.platformUiOrigin);
     }
 
-    private _topActions(chromeMode: string, locale: string) {
+    private _topActions(chromeMode: string, locale: string, showStop: boolean) {
         if (chromeMode === 'none') return nothing;
         const settings = this.store.conversationSettings();
         const files = settings.show_files_panel === false || this.capabilities.files === false ? [] : sessionFiles(this.store);
@@ -632,14 +632,13 @@ export class PlatformFlowUI extends LitElement {
         const memoryBanks = settings.show_memory === false || settings.show_activity === false ? [] : memoryBanksOfInterface(this.interface);
         const memoryEvents = memoryBanks.length ? memoryActivityOfTasks(this.store.orderedTasks()) : [];
         const working = this.store.taskWorking;
-        const inComposer = this.conversationPage && working && !this.effectiveReadonly && this.hitlMode === null;
         return html`<div class="top-actions">
             ${this.sessionNavigation && viewer?.auth_mode === 'platform' && this.client
                 ? html`<flow-ui-skills .client=${this.client} locale=${locale}></flow-ui-skills>` : nothing}
             ${memoryBanks.length > 0 ? html`<flow-ui-memory-brains .banks=${memoryBanks} .events=${memoryEvents} locale=${locale} .networkleHref=${this._memoryNetworkleHref()}></flow-ui-memory-brains>` : nothing}
-            ${files.length > 0 ? html`<flow-ui-files-panel .platformUiOrigin=${this.platformUiOrigin} .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
+            ${files.length > 0 ? html`<flow-ui-files-panel .currentId=${this.store.currentDocument?.currentId} .platformUiOrigin=${this.platformUiOrigin} .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
             ${this.effectiveReadonly && chromeMode === 'full' ? html`<span class="readonly-pill">${flowUIText(locale, 'read_only')}</span>` : nothing}
-            <flow-ui-task-controls .active=${this.store.taskCancellable && !inComposer} .waiting=${!working}
+            <flow-ui-task-controls .active=${showStop} .waiting=${!working}
                 .cancelling=${this.store.cancelling} .canCancel=${settings.allow_cancel !== false && this.capabilities.cancel === true && !this.effectiveReadonly}
                 locale=${locale} @task-cancel=${() => this.requestTaskCancellation()}></flow-ui-task-controls>
             ${this.display === 'drawer' ? this._drawerControls(locale, share, true) : share}
@@ -681,7 +680,9 @@ export class PlatformFlowUI extends LitElement {
         const tabs = this.store.navigationPages;
         this.setAttribute('data-chrome', chromeMode);
         this.setAttribute('data-fit', fitDocument ? 'document' : 'viewport');
-        const topActions = this._topActions(chromeMode, locale);
+        const inComposer = this.conversationPage && this.store.taskWorking && !this.effectiveReadonly && this.hitlMode === null;
+        const showStop = this.store.taskCancellable && !inComposer;
+        const topActions = this._topActions(chromeMode, locale, showStop);
         const showTopbar = chromeMode === 'full' || topActions !== nothing;
         const settings = this.store.conversationSettings();
         const toasts = this.editing || pageFillsViewport(page) ? [] : deriveTurnToasts(this.store, settings, locale, { allowCancel: this.capabilities.cancel === true && !this.effectiveReadonly });
@@ -691,7 +692,7 @@ export class PlatformFlowUI extends LitElement {
             : this.effectiveReadonly ? 'status_read_only'
             : this.store.error ? 'status_error' : 'status_live';
         return html`<div class="shell" data-chrome=${chromeMode}>
-            ${showTopbar ? html`<header class="topbar" part=${chromeMode === 'minimal' && !this.store.taskCancellable ? 'tools' : nothing}>
+            ${showTopbar ? html`<header class="topbar" part=${chromeMode === 'minimal' && !showStop ? 'tools' : nothing}>
                 ${chromeMode === 'full' && !this.sessionNavigation ? html`<div class="brand">
                     <span class="mark" aria-hidden="true"><img src=${hostIdentityImageSrc(this)} alt=""></span>
                     <span class="brand-label">${this._brandTitle(page)}</span>

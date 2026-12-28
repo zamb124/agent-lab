@@ -252,8 +252,17 @@ describe('flow-ui conversation surface', () => {
         feed.style.maxHeight = '180px';
         feed.style.overflow = 'auto';
         await waitUntil(() => feed.scrollTop > 0, 'expected initial scroll to latest turn');
+        feed.scrollTop -= 32;
         feed.style.maxHeight = '124px';
+        // Delayed scroll notification for the previous size must not disable following.
+        feed.dispatchEvent(new Event('scroll'));
         await waitUntil(() => feed.scrollHeight - feed.clientHeight - feed.scrollTop < 2, 'last action clipped after resize');
+        feed.scrollTop -= 90;
+        feed.dispatchEvent(new Event('scroll'));
+        const reading = feed.scrollTop;
+        feed.style.maxHeight = '100px';
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        expect(feed.scrollTop).to.equal(reading);
         element.store.revealTaskId = 'turn-0';
         element.store.emitChange();
         await waitUntil(() => element.store.revealTaskId === null && feed.scrollTop < 40, 'first turn not revealed');

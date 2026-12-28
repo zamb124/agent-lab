@@ -83,7 +83,7 @@
 6. Предложенные пороги первого раунда — минимум 10 из 12 завершают каждый общий критичный путь без помощи, по меньшей мере 9 из 12 предпочитают улучшенный вариант нынешнему Linnex. Цель для трёх самых частых путей — снижение медианы активного времени на 15% при сохранении точности и количества обязательных решений. Любая ошибочная передача файла, потеря правки, двойная запись или доступ к чужим данным блокирует выпуск. При расхождении визуальной оценки и успешности вернуться к конкретному экрану.
 7. Малый раунд помогает найти ошибки. Для заявления о преимуществе над конкурирующими продуктами заранее определить размер выборки и минимальный полезный эффект, провести независимую проверку и привести результаты по каждому заданию с неопределённостью. Отдельно указать версии, ограничения и задачи, где конкуренты оказались лучше.
 
-### 5. Автоматические и нативные проверки для будущей реализации
+### 5. Автоматические и нативные проверки
 
 Порядок ниже относится к изменению приложения. В рамках подготовки плана и макета эти команды не выполнялись.
 
@@ -93,6 +93,7 @@
 | Диалоги, документ, ветка, проекты, доступ | [workspace.spec.ts](../../../tests/frontend_core/browser/flow-ui/workspace.spec.ts), [companion-shell.spec.ts](../../../tests/frontend_core/browser/companion/companion-shell.spec.ts), [conversation-surface.spec.ts](../../../tests/frontend_core/browser/flow-ui/conversation-surface.spec.ts) |
 | Ввод, каталог, ошибки, оператор | [model-picker.spec.ts](../../../tests/frontend_core/browser/flow-ui/model-picker.spec.ts), [model-catalog.spec.ts](../../../tests/frontend_core/browser/flow-ui/model-catalog.spec.ts), [turn-delivery.spec.ts](../../../tests/frontend_core/browser/flow-ui/turn-delivery.spec.ts), [hitl-composer.spec.ts](../../../tests/frontend_core/browser/flow-ui/hitl-composer.spec.ts) |
 | Файлы, память, гостевой доступ | [session-file-upload.spec.ts](../../../tests/frontend_core/browser/flow-ui/session-file-upload.spec.ts), [memory-brains.spec.ts](../../../tests/frontend_core/browser/flow-ui/memory-brains.spec.ts), [embed-hosts.spec.ts](../../../tests/frontend_core/browser/flow-ui/embed-hosts.spec.ts), [share-menu-opacity.spec.ts](../../../tests/frontend_core/browser/flow-ui/share-menu-opacity.spec.ts) |
+| Встреча → протокол → поручение | [test_flows_meeting_actions.py](../../../tests/ui/e2e/test_flows_meeting_actions.py) проверяет выбор записи, отмену, согласование, защиту от повтора, срок и ссылку в нативном окне. |
 | Возобновление | [mobile-drafts.spec.ts](../../../tests/frontend_core/browser/flow-ui/mobile-drafts.spec.ts), [mobile-resume.spec.ts](../../../tests/frontend_core/browser/flows/mobile-resume.spec.ts), [mobile-notification.spec.ts](../../../tests/frontend_core/browser/flows/mobile-notification.spec.ts) |
 | Настоящее окно и локальное ядро | [Набор Desktop](../../../tests/ui/desktop/README.md), в том числе `test_companion_approvals.py`, `test_companion_workspace_files.py`, `test_companion_offline.py`, `test_companion_session.py`, `test_native_window.py` и [проверка окна](../../../tests/ui/desktop/window_smoke.py) |
 

@@ -57,21 +57,47 @@ async def verify_director_mail(
         compose = page.locator('button[data-action="compose_report"]')
         await compose.click()
         _ = await page.locator("#fu-sender").select_option(binding, timeout=25_000)
-        await page.locator("#fu-recipient").fill(recipient)
-        await page.locator('button[data-action="preview_report"]').click()
+        address = page.locator("#fu-recipient")
+        await address.fill(sender)
+        check = page.locator('button[data-action="preview_report"]')
         send = page.locator('button[data-action="send_report"]')
+        await check.click()
         await expect(send).to_be_visible(timeout=25_000)
-        await expect(page.get_by_text(recipient, exact=False).first).to_be_visible()
+        await compose.click()
+        await expect(address).to_have_value(sender, timeout=25_000)
+        await expect(page.locator("#fu-sender")).to_have_value(binding)
+        await address.fill(recipient)
+        _ = await page.screenshot(path=directory / "mail-compose.png", animations="disabled")
+        await check.click()
+        await expect(send).to_be_visible(timeout=25_000)
+        preview = page.locator('[data-card="action_preview"]')
+        for field, value in (("Кому", recipient), ("От кого", sender)):
+            await expect(preview.locator(f'dt:text-is("{field}") + dd')).to_have_text(value)
         await expect(page.locator("a.fu-file")).to_have_count(2)
         assert await imap_uids(recipient, mailbox_password, folder="INBOX") == []
-        _ = await page.screenshot(path=directory / "mail-preview.png")
+        assert await imap_uids(sender, mailbox_password, folder="INBOX") == []
+        _ = await page.screenshot(path=directory / "mail-preview.png", animations="disabled")
+        viewport = page.viewport_size
+        assert viewport is not None
+        for width, height in ((390, 844), (320, 652)):
+            await page.set_viewport_size({"width": width, "height": height})
+            await preview.scroll_into_view_if_needed()
+            assert await preview.evaluate("node => node.scrollWidth <= node.clientWidth")
+            _ = await page.screenshot(path=directory / f"mail-review-{width}.png", animations="disabled")
+            await send.scroll_into_view_if_needed()
+            box = await send.bounding_box()
+            assert box and 0 <= box["x"] and box["x"] + box["width"] <= width
+            _ = await page.screenshot(path=directory / f"mail-files-{width}.png", animations="disabled")
+        await page.set_viewport_size(viewport)
         await send.click()
         await expect(page.get_by_text("Отчёт отправлен", exact=False).first).to_be_visible(timeout=35_000)
+        _ = await page.screenshot(path=directory / "mail-delivered.png", animations="disabled")
         raw = await imap_fetch_raw(recipient, mailbox_password, folder="INBOX", timeout=20)
         message = BytesParser(policy=policy.default).parsebytes(raw)
         headers = dict(message.items())
         assert headers["Subject"] == subject
         assert headers["To"] == recipient
+        assert "Cc" not in headers and "Bcc" not in headers
         assert sender in headers["From"]
         body = message.get_body(preferencelist=("plain",))
         assert body is not None

@@ -74,6 +74,7 @@ export class FlowUIConversation extends LitElement {
     declare _dropActive: boolean;
     private _unsubscribe: (() => void) | null = null;
     private _stickToBottom = true;
+    private _lastBottom = 0;
     private _renderedContext: string | null | undefined;
     private _observedFeed: HTMLElement | null = null;
     private readonly _feedSize = new ResizeObserver(() => this._followMessages());
@@ -108,7 +109,9 @@ export class FlowUIConversation extends LitElement {
 
     private _followMessages() {
         const feed = this._observedFeed;
-        if (feed && !this.hasAttribute('data-empty') && this._stickToBottom) feed.scrollTop = feed.scrollHeight;
+        if (!feed || this.hasAttribute('data-empty') || !this._stickToBottom) return;
+        this._lastBottom = Math.max(0, feed.scrollHeight - feed.clientHeight);
+        feed.scrollTop = this._lastBottom;
     }
     private _dragDepth = 0;
     private _drafts?: ConversationDrafts | undefined;
@@ -229,7 +232,11 @@ export class FlowUIConversation extends LitElement {
     private _onFeedScroll(event: Event) {
         const feed = event.currentTarget;
         if (!(feed instanceof HTMLElement)) throw new Error('flow-ui conversation: feed must be an element');
-        this._stickToBottom = this.hasAttribute('data-empty') || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
+        // The reply can grow between a scroll and its event. Only count the distance
+        // the reader moved from the previous bottom, not the height of the new text.
+        const bottom = feed.scrollHeight - feed.clientHeight;
+        const reference = this._stickToBottom ? Math.min(this._lastBottom, bottom) : bottom;
+        this._stickToBottom = this.hasAttribute('data-empty') || reference - feed.scrollTop < 48;
     }
 
     private get _locale(): string {

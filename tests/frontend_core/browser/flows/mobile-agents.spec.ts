@@ -127,7 +127,7 @@ describe('Linnex Agents mobile', function () {
         await waitUntil(() => Boolean(conversation()?.querySelector('.greeting')));
         const name = qs(chat(), '.agent-switch');
         const workspace = shadow(qs(chat(), 'flow-ui-workspace'));
-        for (const action of [qs(workspace, 'header .toggle'), qs(workspace, '[data-action="reset-context"]'), qs(chat(), '.tools')]) {
+        for (const action of [qs(workspace, 'header .toggle'), qs(workspace, '[data-action="reset-context"]'), qs(workspace, '.tools')]) {
             const rect = action.getBoundingClientRect();
             expect(rect.top).to.be.at.least(59);
             expect(Math.min(rect.width, rect.height)).to.be.at.least(48);
@@ -135,12 +135,14 @@ describe('Linnex Agents mobile', function () {
         expect(name.textContent?.trim()).to.equal('Lara');
         expect(name.getBoundingClientRect().top).to.be.at.least(59);
         expect(name.getBoundingClientRect().height).to.be.at.least(48);
-        const tools = qs(chat(), '.tools');
+        const tools = qs(workspace, '.tools');
         tools.click();
-        await waitUntil(() => Boolean(chat().querySelector('.utilities')));
-        expect(ui.hasAttribute('compact-tools')).to.equal(false);
+        const utilities = qs(chat(), '.utilities');
+        await waitUntil(() => utilities.getBoundingClientRect().height > 0);
+        expect(tools.getAttribute('aria-expanded')).to.equal('true');
         tools.click();
-        await waitUntil(() => ui.hasAttribute('compact-tools'));
+        await waitUntil(() => utilities.getBoundingClientRect().height === 0);
+        expect(tools.getAttribute('aria-expanded')).to.equal('false');
         qs(workspace, 'header .toggle').click();
         await waitUntil(() => Boolean(workspace.querySelector('aside.overlay')));
         expect(qs(workspace, 'aside.overlay').getBoundingClientRect().top).to.be.at.least(59);

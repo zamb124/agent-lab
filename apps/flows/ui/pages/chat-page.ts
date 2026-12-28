@@ -37,7 +37,6 @@ export class ChatPage extends PlatformPage {
         _contextId: { state: true },
         _conversation: { state: true },
         _mobile: { state: true },
-        _toolsOpen: { state: true },
     }
     declare flowId: string;
     declare branchId: string;
@@ -45,7 +44,6 @@ export class ChatPage extends PlatformPage {
     declare _contextId: string;
     declare _conversation: boolean;
     declare _mobile: boolean;
-    declare private _toolsOpen: boolean;
 
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
@@ -73,7 +71,6 @@ export class ChatPage extends PlatformPage {
         }
         .label platform-icon { flex: none; margin-inline-start: var(--space-1); color: var(--text-secondary); }
         .utilities { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-1); }
-        platform-flow-ui[compact-tools]::part(tools) { display: none; }
     `];
     private _flows: ControllerFor<'flows/flows'>;
     private readonly _owner: SelectController<{ userId: string; companyId: string } | null>;
@@ -86,7 +83,6 @@ export class ChatPage extends PlatformPage {
         this._contextId = '';
         this._conversation = false;
         this._mobile = false;
-        this._toolsOpen = false;
         this._flows = this.useResource('flows/flows');
         this._owner = this.select(({ auth }) => {
             // Logout clears the user before the shell unmounts this page. A company
@@ -104,7 +100,6 @@ export class ChatPage extends PlatformPage {
         const media = window.matchMedia('(max-width: 767px)');
         const sync = () => {
             this._mobile = media.matches;
-            this._toolsOpen = false;
         };
         this.useDomEvent(media, 'change', sync);
         sync();
@@ -112,7 +107,6 @@ export class ChatPage extends PlatformPage {
 
     override willUpdate(changed: PropertyValues<this>): void {
         if (changed.has('flowId') || changed.has('sessionId')) {
-            this._toolsOpen = false;
             this._contextId = contextFromSession(this.flowId, this.sessionId);
         }
     }
@@ -304,14 +298,8 @@ export class ChatPage extends PlatformPage {
                     <platform-icon name="chevron-down" size="16"></platform-icon>
                 </span>
             </platform-button>
-            <platform-button slot="actions" class="tools" density="touch" icon-only variant="ghost"
-                aria-label=${this.t('chat_page.tools')} aria-expanded=${String(this._toolsOpen)}
-                @click=${() => { this._toolsOpen = !this._toolsOpen; }}>
-                <platform-icon name="more-vertical" size="20"></platform-icon>
-            </platform-button>
-            ${this._toolsOpen ? html`<div class="utilities" slot="utilities">
+            <div class="utilities" slot="utilities">
                 <platform-button class="profile" density="touch" variant="ghost" @click=${() => {
-                    this._toolsOpen = false;
                     this.openBottomSheet('platform.service_switcher');
                 }}>
                     <platform-icon name="user" size="18"></platform-icon>${this.t('bottom_nav.profile')}
@@ -322,7 +310,7 @@ export class ChatPage extends PlatformPage {
                 <platform-button density="touch" variant="ghost" @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
                     <platform-icon name="edit" size="18"></platform-icon>${this.t('flows_home.flow_edit')}
                 </platform-button>
-            </div>` : nothing}
+            </div>
         `;
     }
 
@@ -360,13 +348,12 @@ export class ChatPage extends PlatformPage {
         const action = this._conversation ? this.t('chat_page.new_chat') : this.t('chat_page.restart');
         const hint = this._conversation ? this.t('chat_page.new_chat_hint') : this.t('chat_page.restart_hint');
         return html`
-            <flow-ui-workspace user-id=${owner.userId}
+            <flow-ui-workspace user-id=${owner.userId} ?compact-tools=${this._mobile}
                 .createSessionLabel=${action} .createSessionHint=${hint}
                 @flow-ui-session-title=${() => this.requestUpdate()}
                 @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => this._navigateToSession(event.detail.session_id, event.detail.flow_id, event.detail.branch_id)}>
                 ${this._mobile ? this._mobileToolbar() : this._desktopToolbar()}
                 <platform-flow-ui
-                    ?compact-tools=${this._mobile && !this._toolsOpen}
                     flow-id=${this.flowId}
                     branch-id=${this._branch()}
                     context-id=${this._contextId}

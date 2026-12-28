@@ -132,6 +132,7 @@ interface PendingMessage {
 }
 
 export class FlowUIStore {
+    currentDocument?: { readonly currentId: string | null };
     interface: FlowUiInterfaceResponse | null = null;
     document: FlowUiDocument | null = null;
     pageId: string | null = null;

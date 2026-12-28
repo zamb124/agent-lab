@@ -57,7 +57,7 @@ function documentWith(blocks: FlowUiBlock[], extraPages = []) {
 }
 
 async function mount(document: Record<string, unknown>, { sampleState = {} } = {}) {
-    const element = await fixture<TestEl>(html`<platform-flow-ui editing .initialDocument=${document} .sampleState=${sampleState}></platform-flow-ui>`);
+    const element = await fixture<TestEl>(html`<platform-flow-ui editing locale="en" .initialDocument=${document} .sampleState=${sampleState}></platform-flow-ui>`);
     await waitUntil(() => pageRenderRoot(element) !== null, 'page did not render', { timeout: 8000 });
     return element;
 }
@@ -94,6 +94,37 @@ describe('flow-ui blocks matrix', function () {
         const grammarTypes = catalog.map((entry) => entry.type).sort();
         expect(Object.keys(FLOW_UI_BLOCK_RENDERERS).sort()).to.deep.equal(grammarTypes);
         expect(grammarTypes.length).to.be.greaterThan(40);
+    });
+
+    it('plots signed values around zero and keeps exact amounts available as a table', async () => {
+        const name = 'Предыдущий отчётный период';
+        const chart = { type: 'chart', block_id: 'signed', kind: 'bar', title: 'Итог', data: 'rows', x: 'date', y: ['sum'] };
+        const rows = [{ date: name, sum: -7.21 }, { date: 'Сегодня', sum: 3.14 }, { date: 'Завтра', sum: 0 }];
+        const element = await mount(documentWith([chart]), { sampleState: { rows } });
+        await waitUntil(() => !!blockElement(element, 'signed')?.querySelector('svg rect'), 'signed bar chart');
+        const node = blockElement(element, 'signed');
+        if (!node) throw new Error('Chart not mounted');
+        const bars = node.querySelectorAll('svg rect');
+        const attr = (i: number, key: string) => Number(bars.item(i).getAttribute(key));
+        expect(attr(0, 'height')).to.be.greaterThan(0);
+        expect(attr(1, 'y') + attr(1, 'height')).to.be.closeTo(attr(0, 'y'), .001);
+        expect(attr(2, 'height')).to.equal(0);
+        expect(qs(node, '[role="img"]').getAttribute('aria-label')).to.equal('Итог');
+        qs(node, 'summary').click();
+        expect(qs(node, 'details').hasAttribute('open')).to.equal(true);
+        expect(qs(node, 'tbody td').textContent).to.equal(name);
+        expect(qs(node, 'tbody tr td:last-child').textContent).to.equal('-7.21');
+    });
+
+    it('keeps a single pie slice visible and never plots missing amounts as zero', async () => {
+        const base = { type: 'chart', x: 'name', y: ['sum'], title: 'Продажи' };
+        const doc = documentWith([{ ...base, block_id: 'pie', kind: 'pie', data: 'one' },
+            { ...base, block_id: 'missing', kind: 'line', data: 'gap' }]);
+        const element = await mount(doc, { sampleState: { one: [{ name: 'A', sum: 40 }], gap: [{ name: 'B', sum: null }] } });
+        await waitUntil(() => !!blockElement(element, 'missing')?.querySelector('td'), 'missing value table');
+        expect(blockElement(element, 'pie')?.querySelector('circle')?.getAttribute('stroke-dasharray')).to.equal('100 100');
+        expect(blockElement(element, 'missing')?.querySelector('svg')).to.equal(null);
+        expect(blockElement(element, 'missing')?.querySelector('td')?.textContent).to.equal('B');
     });
 
     it('renders a default block of every type on the editing canvas without errors', async () => {

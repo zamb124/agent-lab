@@ -119,7 +119,7 @@ describe('flows-chat-page Flow UI mount', () => {
                 expect(header.getBoundingClientRect().height).to.be.at.most(54);
                 expect(button.getBoundingClientRect().height).to.be.at.least(44);
             }
-            qs(shadow(page), 'platform-button.tools').click();
+            qs(header, 'platform-button.tools').click();
             await elementUpdated(page);
             await nextFrame();
             const utilities = qs(shadow(page), '.utilities');

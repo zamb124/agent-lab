@@ -146,15 +146,25 @@ nodes:
           return base64.b64encode(stream.getvalue()).decode("ascii")
 
 
-      def chart(rows):
-          series = []
-          for week in (rows[:7], rows[7:]):
-              series.append({"type": "line", "name": week[0][0] + " — " + week[-1][0],
-                             "data": [float(row[2]) for row in week]})
-          option = {"tooltip": {"trigger": "axis"}, "legend": {"type": "scroll"},
-                    "grid": {"containLabel": True, "left": 10, "right": 16, "bottom": 12},
-                    "xAxis": {"type": "category", "data": [f"День {i}" for i in range(1, 8)]},
-                    "yAxis": {"type": "value", "name": "₽"}, "series": series}
+      def chart(points, weeks, old, new, dates):
+          change = growth(old[0], new[0])
+          comparison = f"К прошлой неделе · {change}" if old[0] else "Нет базы для сравнения"
+          series = [
+              {"type": "line", "name": label, "data": [point[label] for point in points],
+               "symbolSize": 7, "symbol": "circle" if i else "emptyCircle",
+               "lineStyle": {"width": 3 if i else 2, "type": "solid" if i else "dashed"},
+               **({"areaStyle": {"opacity": 0.08}} if i else {})}
+              for i, label in enumerate(weeks)
+          ]
+          option = {"title": {"text": f"{number(new[0])}\u00a0₽", "subtext": dates + "\n" + comparison,
+                              "left": 14, "top": 12, "textStyle": {"fontSize": 25, "fontWeight": 600},
+                              "subtextStyle": {"fontSize": 13, "lineHeight": 18}},
+                    "tooltip": {"trigger": "axis", "confine": True},
+                    "legend": {"type": "scroll", "top": 98, "left": 14, "right": 14, "itemGap": 20},
+                    "grid": {"containLabel": True, "left": 18, "right": 20, "top": 146, "bottom": 24},
+                    "xAxis": {"type": "category", "axisTick": {"show": False},
+                              "data": [f"День {point['День']}" for point in points]},
+                    "yAxis": {"type": "value", "splitNumber": 4}, "series": series}
           return json.dumps({"schema_version": 1, "kind": "chart", "engine": "echarts",
                              "title": "Выручка по дням, ₽", "spec": {"option": option}})
 
@@ -181,8 +191,11 @@ nodes:
           ticket = report["ticket"]
           if name == "compose_report":
               options = [{"value": key, "label": address} for key, address in senders.items()]
+              envelope = report.get("envelope") or {}
+              form = {"sender": envelope["sender"], "recipient": envelope["recipient"]} if envelope.get("sender") in senders else {}
               await ui.render(slot_id="outbox", blocks=[
                   {"type": "heading", "block_id": "summary", "text": report["subject"]},
+                  {"type": "text", "block_id": "delivery_hint", "markdown": "Укажите одного получателя. На следующем шаге можно проверить письмо и оба вложения."},
                   {"type": "select", "block_id": "sender", "field": "mail_form.sender", "label": "От кого",
                    "placeholder": "Выберите ящик", "required": True, "options": options},
                   {"type": "text_input", "block_id": "recipient", "field": "mail_form.recipient", "label": "Кому",
@@ -190,7 +203,7 @@ nodes:
                   action_button("preview_report", "Проверить письмо", ticket),
               ])
               await ui.navigate(page_id="mail")
-              return {"edition": {**report, "envelope": None}, "mail_form": {}, "response": "Укажите один адрес. Перед отправкой покажу письмо."}
+              return {"edition": {**report, "envelope": None}, "mail_form": form, "response": ""}
           if name == "preview_report":
               form = state.get("mail_form") or {}
               recipient = form.get("recipient", "").strip()
@@ -205,17 +218,17 @@ nodes:
               preview = {"sender": sender, "from_address": senders[sender], "recipient": recipient,
                          "attachments": attachments, "confirmation": state["task_id"]}
               await ui.render(slot_id="outbox", blocks=[
-                  {"type": "heading", "block_id": "subject", "text": report["subject"]},
-                  {"type": "text", "block_id": "addresses",
-                   "markdown": f"От кого · {senders[sender]}\n\n**Кому · {recipient}**"},
+                  {"type": "action_preview", "block_id": "addresses", "title": report["subject"],
+                   "summary": "Проверьте адреса и оба вложения перед отправкой.",
+                   "parameters": {"От кого": senders[sender], "Кому": recipient}},
                   {"type": "text", "block_id": "body", "markdown": report["text"]},
                   *[{"type": "file_card", "block_id": f"attach_{i}", "file_id": row["file_id"]}
                     for i, row in enumerate(attachments)],
-                  {"type": "button", "block_id": "send_report", "label": "Отправить письмо с двумя вложениями",
+                  {"type": "button", "block_id": "send_report", "label": "Отправить письмо",
                    "action": {"name": "send_report", "payload": {"ticket": ticket, "confirmation": state["task_id"]}}},
                   action_button("compose_report", "Изменить адрес", ticket, "secondary"),
               ])
-              return {"edition": {**report, "envelope": preview}, "response": "Проверьте получателя и вложения. Письмо пока не отправлено."}
+              return {"edition": {**report, "envelope": preview}, "response": ""}
           preview = report.get("envelope")
           if name != "send_report" or not preview or action["payload"].get("confirmation") != preview["confirmation"]:
               return {"response": "Подготовьте письмо заново и проверьте получателя."}
@@ -284,7 +297,8 @@ nodes:
               return {"response": str(error)}
           old, new = summary(rows[:7]), summary(rows[7:])
           dates = f"{rows[7][0]} — {rows[-1][0]}"
-          lines = [f"# Продажи за {dates}", f"Сравнение с {rows[0][0]} — {rows[6][0]}", ""]
+          baseline = " — ".join(date.fromisoformat(rows[i][0]).strftime("%d.%m.%Y") for i in (0, 6))
+          lines = [f"# Продажи за {dates}", f"Сравнение с {baseline}", ""]
           for i, label in enumerate(("Выручка, ₽", "Заказы", "Средний чек, ₽")):
               lines.append(f"- {label} · {number(old[i])} → {number(new[i])} ({growth(old[i], new[i])})")
           if old[1] and new[1]:
@@ -299,18 +313,19 @@ nodes:
           lines.extend(["", "В Excel строка 18 показывает изменение в процентах, строка 21 — вклад заказов и среднего чека в рублях."])
           note = "\n".join(lines)
           prefix = rows[-1][0] + "-"
+          weeks = ("Первая неделя", "Вторая неделя")
+          points = [{"День": str(i + 1), weeks[0]: float(rows[i][2]), weeks[1]: float(rows[i+7][2])}
+                    for i in range(7)]
           created = [
-              await files.create(content=chart(rows), original_name=prefix + "Выручка.viz", content_mode="raw"),
+              await files.create(content=chart(points, weeks, old, new, dates), original_name=prefix + "Выручка.viz", content_mode="raw"),
               await files.create(content=spreadsheet(rows), original_name=prefix + "Продажи.xlsx", content_mode="base64"),
               await files.create(content=note, original_name=prefix + "Итоги.docx", content_mode="markdown", docx_language="ru"),
           ]
-          points = [{"day": str(i + 1), "Первая неделя": float(rows[i][2]), "Вторая неделя": float(rows[i+7][2])}
-                    for i in range(7)]
           cards = [{"type": "file_card", "block_id": "report-" + f["file_id"][:40].lower(), "file_id": f["file_id"]}
                    for f in created]
           await ui.render(slot_id="conversation", blocks=[
               {"type": "chart", "kind": "line", "block_id": "daily-sales", "title": "Выручка по дням, ₽",
-               "data": "daily_sales", "x": "day", "y": ["Первая неделя", "Вторая неделя"]},
+               "data": "daily_sales", "x": "День", "y": list(weeks)},
               *cards,
               action_button("compose_report", "Отправить по почте…", state["task_id"], "secondary"),
           ])

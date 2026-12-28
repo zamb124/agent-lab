@@ -21,16 +21,8 @@ function isPageBlock(value: unknown): value is FlowUiBlock {
 
 function pageBlockList(blocks: unknown): FlowUiBlock[] | null {
     if (!Array.isArray(blocks)) return null;
-    const items: unknown[] = [];
-    for (const item of blocks) items.push(item);
-    const list: FlowUiBlock[] = [];
-    for (const item of items) {
-        if (!isPageBlock(item)) {
-            throw new Error('flow-ui: page block must be an object with type');
-        }
-        list.push(item);
-    }
-    return list;
+    if (!blocks.every(isPageBlock)) throw new Error('flow-ui: page block must be an object with type');
+    return blocks;
 }
 
 /** Чат может иметь прокручиваемую выдачу над лентой. Формы и блоки после чата остаются в потоке документа. */
@@ -98,7 +90,7 @@ export class FlowUIPage extends LitElement {
             width: min(100% - 24px, var(--flow-ui-feed-width)); align-self: center;
         }
         .page[data-fill='true'] .fu-identity { justify-content: center; }
-        :host(:not([editing], [fluid])) .content:has(.fu-slot .fu-field):has([data-card="action_preview"]) {
+        :host(:not([editing], [fluid])) .content:has(.fu-slot :is(.fu-field, [data-card="action_preview"])) {
             max-width: 38rem;
             .fu-button[data-variant='primary'] { width: 100%; }
             .fu-button[data-variant='ghost'] { padding-inline: 4px; color: var(--flow-ui-text-secondary); }

@@ -7,7 +7,7 @@ export function platformStaticSrc(platformUiOrigin: string | null | undefined, a
             `platformStaticSrc: assetPath must start with /static/core/, got ${JSON.stringify(assetPath)}`,
         );
     }
-    return platformAbsoluteUrl(assetPath, platformUiOrigin ?? undefined);
+    return platformAbsoluteUrl(assetPath, platformUiOrigin);
 }
 
 export function brandLogoSrc(platformUiOrigin: string | null | undefined): string {

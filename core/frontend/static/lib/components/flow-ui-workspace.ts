@@ -39,8 +39,12 @@ export interface LocalWorkspace {
 /** В диалоге, начатом действием, нет первого текстового сообщения. */
 function sessionSubject({ first_message }: ChatSession): string {
     if (!first_message) return '';
-    const subject = first_message.trim().replace(/[\r\n].*$/s, '');
-    return subject.replace(/https?:\/\/\S+/gi, url => URL.canParse(url) ? new URL(url).host : url);
+    const [header, row] = first_message.trim().split(/\r\n?|\n/, 2);
+    if (!header) return '';
+    const subject = header.replace(/https?:\/\/\S+/gi, url => URL.canParse(url) ? new URL(url).host : url);
+    // Вставленные таблицы часто начинаются с одинаковых заголовков. Показываем только дату первой записи.
+    const datedRow = row?.match(/^(\d{4}-\d{2}-\d{2})([;,\t])/);
+    return datedRow?.[2] && header.includes(datedRow[2]) ? `${datedRow[1]} · ${subject}` : subject;
 }
 
 function sessionLabel(item: ChatSession, locale: string): string {
@@ -54,6 +58,7 @@ export class FlowUiWorkspace extends PlatformElement {
         userId: { attribute: 'user-id' },
         locale: { type: String },
         workspace: { attribute: false },
+        compactTools: { type: Boolean, attribute: 'compact-tools' }, _toolsOpen: { state: true },
         _pinned: { state: true }, _drawer: { state: true }, _closing: { state: true }, _width: { state: true },
         _browse: { state: true }, _actions: { state: true }, _move: { state: true },
         _projects: { state: true }, _projectId: { state: true }, _draft: { state: true },
@@ -68,6 +73,8 @@ export class FlowUiWorkspace extends PlatformElement {
     declare userId: string;
     declare locale: string;
     declare workspace: LocalWorkspace | null;
+    declare compactTools: boolean;
+    declare private _toolsOpen: boolean;
     declare private _pinned: boolean;
     declare private _drawer: boolean;
     declare private _closing: boolean;
@@ -119,6 +126,8 @@ export class FlowUiWorkspace extends PlatformElement {
         this.userId = '';
         this.locale = 'auto';
         this.workspace = null;
+        this.compactTools = false;
+        this._toolsOpen = false;
         this._pinned = true;
         this._drawer = false;
         this._closing = false;
@@ -188,6 +197,7 @@ export class FlowUiWorkspace extends PlatformElement {
     protected override willUpdate(changed: PropertyValues) {
         if (changed.has('userId') && this._scope !== '') this._ready();
         if (!this._floating) this._drawer = this._closing = false;
+        if (changed.has('compactTools') || this._document.coversChat(this._compact) || this._drawer) this._toolsOpen = false;
     }
 
     private _activate(projectId?: string | null) {
@@ -207,6 +217,7 @@ export class FlowUiWorkspace extends PlatformElement {
     }
 
     private _openScope() {
+        this._toolsOpen = false;
         this._setSessionTitle('');
         this._repository?.reset();
         window.clearTimeout(this._timer);
@@ -377,6 +388,12 @@ export class FlowUiWorkspace extends PlatformElement {
         const panel = this.renderRoot.querySelector('aside');
         const inHistory = panel && event.composedPath().includes(panel);
         if (event.defaultPrevented || event.composedPath().some(el => el instanceof HTMLDialogElement && el.open)) return;
+        if (this._toolsOpen && event.key === 'Escape') {
+            event.preventDefault();
+            this._toolsOpen = false;
+            this.renderRoot.querySelector<HTMLElement>('platform-button.tools')?.focus({ preventScroll: true });
+            return;
+        }
         if (this._document.visible && !inHistory && event.key === 'Escape') {
             event.preventDefault();
             void this._document.close();
@@ -730,6 +747,7 @@ export class FlowUiWorkspace extends PlatformElement {
         const current = this._projects.find(project => project.project_id === this._projectId);
         const showProject = (!this._visible || this._browse !== undefined) && current;
         const inlineResume = this.workspace && recent && inPanel && !showProject;
+        const tools = this.compactTools || (this.workspace && this.querySelector('platform-flow-ui[data-chrome="minimal"]'));
         const sharedHeader = !this._projectError && (this.workspace
             ? !recent || inlineResume
             : !this._compact && !recent && !showProject);
@@ -776,7 +794,8 @@ export class FlowUiWorkspace extends PlatformElement {
                 <slot name="account"></slot>
             </aside>` : nothing}
             <div class="work-area" ?inert=${overlay}>
-                <section ?data-joined=${!!sharedHeader} ?inert=${overlay || covered}>
+                <section ?data-joined=${!!sharedHeader} ?data-local=${!!this.workspace} ?data-folded=${!!tools && !this._toolsOpen}
+                    ?inert=${overlay || covered}>
                     <header ?data-session=${!!title || !!inlineResume}>
                         ${inPanel ? nothing : toggle}
                         <slot name="toolbar"></slot>
@@ -785,8 +804,13 @@ export class FlowUiWorkspace extends PlatformElement {
                         ${inlineResume ? resume : nothing}
                         ${inPanel ? nothing : create(false)}
                         <slot name="actions"></slot>
+                        ${tools ? html`<platform-button class="tools" density="touch" variant="ghost" icon-only
+                            aria-label=${labelFor('chat_tools')} title=${labelFor('chat_tools')} aria-expanded=${String(this._toolsOpen)}
+                            @click=${() => { this._toolsOpen = !this._toolsOpen; }}>
+                            <platform-icon name="more-vertical" size="20"></platform-icon>
+                        </platform-button>` : nothing}
                     </header>
-                    <slot name="utilities"></slot>
+                    ${this._toolsOpen ? html`<slot name="utilities" @click=${() => { this._toolsOpen = false; }}></slot>` : nothing}
                     ${this._projectError && !this._visible ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
                     ${this.workspace ? nothing : project}
                     ${inlineResume ? nothing : resume}

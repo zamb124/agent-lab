@@ -15,12 +15,14 @@ import { dismissOnOutsidePress } from './platform-flow-ui-helpers.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 
 export class FlowUIFilesPanel extends LitElement {
+    declare currentId?: string | null;
     declare files: FlowUiRecord[];
     declare locale: string;
     declare platformUiOrigin: string;
     declare _expanded: boolean;
 
     static override properties = {
+        currentId: { attribute: false },
         files: { attribute: false },
         locale: { type: String },
         platformUiOrigin: { type: String, attribute: 'platform-ui-origin' },
@@ -44,6 +46,7 @@ export class FlowUIFilesPanel extends LitElement {
             background: var(--flow-ui-panel-strong);
             box-shadow: var(--flow-ui-panel-shadow);
         }
+        header { display: flex; justify-content: space-between; align-items: center; padding-inline-start: var(--flow-ui-space-2); font-weight: 600; }
         .file-row { width: 100%; padding: var(--flow-ui-space-2); }
         .file-row .thumb { width: 34px; height: 36px; }
     `];
@@ -83,14 +86,17 @@ export class FlowUIFilesPanel extends LitElement {
                     this._expanded = !this._expanded;
                 }}>${flowUIGlyph('paperclip', 18, this.platformUiOrigin)}</button>
             ${this._expanded ? html`<div class="tray" role="group" aria-label=${label}>
+                <header>${label}<button class="chrome-icon-btn" type="button" aria-label=${flowUIText(locale, 'close_aria')}
+                    @click=${this._close}>${flowUIGlyph('close', 16, this.platformUiOrigin)}</button></header>
                 ${this.files.map(file => {
                     const name = [file.original_name, file.filename].find((v): v is string => typeof v === 'string' && !!v.trim());
                     const title = name?.trim() ?? flowUIText(locale, 'file_untitled');
-                    return html`<button type="button" class="file-row fu-file" title=${title}
+                    const active = this.currentId && file.file_id === this.currentId;
+                    return html`<button type="button" class="file-row fu-file" title=${title} aria-current=${active ? 'true' : nothing}
                         @click=${() => {
                             const trigger = this._close();
                             if (trigger) openSessionFile(trigger, file, 'flow_ui_files_panel');
-                        }}>${fileContent(file, title, this.platformUiOrigin)}</button>`;
+                        }}>${fileContent(file, title, this.platformUiOrigin)}${active ? flowUIGlyph('check', 17, this.platformUiOrigin) : nothing}</button>`;
                 })}
             </div>` : nothing}
         </div>`;

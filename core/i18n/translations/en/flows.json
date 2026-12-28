@@ -667,7 +667,6 @@
   },
   "chat_page": {
     "switch_agent": "{{name}}. Switch agent",
-    "tools": "Chat actions",
     "flow_settings": "Agent settings",
     "interface_editor": "Interface editor",
     "new_chat": "New chat",

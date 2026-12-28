@@ -6,10 +6,10 @@
 
 /**
  * @param {string} path — путь с ведущим `/`, например `/api/i18n/ru`
- * @param {string} [apexOrigin] — `https://host` без trailing slash
+ * @param {string | null} [apexOrigin] — `https://host` без trailing slash
  * @returns {string}
  */
-export function platformAbsoluteUrl(path: string, apexOrigin?: string): string {
+export function platformAbsoluteUrl(path: string, apexOrigin?: string | null): string {
     if (typeof path !== 'string' || !path.startsWith('/')) {
         throw new Error('platformAbsoluteUrl: path must be a non-empty string starting with /');
     }

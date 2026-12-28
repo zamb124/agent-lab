@@ -11,51 +11,32 @@ import { openSessionFile } from '../../utils/open-platform-file.js';
 import { flowUIText } from '../utils/text.js';
 import type { FlowUiBlockRenderer, FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 
-const PALETTE = ['#6ea8fe', '#3ecf8e', '#f6c343', '#ff718d', '#b197fc', '#4dd4ac', '#ffa94d', '#74c0fc'];
+const PALETTE = ['var(--flow-ui-accent)', 'var(--flow-ui-success)', 'var(--flow-ui-warning)', 'var(--flow-ui-danger)', '#b197fc', '#4dd4ac', '#ffa94d', '#74c0fc'];
 
-function columnSpec(raw: unknown): { key: string; label: unknown } {
-    if (!isPlainRecord(raw)) throw new Error('flow-ui: data_table column must be an object');
-    const key = raw.key;
-    if (typeof key !== 'string' || key.length === 0) {
-        throw new Error('flow-ui: data_table column.key must be a non-empty string');
-    }
-    return { key, label: raw.label };
+function tableRows(rows: unknown[]): FlowUiRecord[] {
+    if (!rows.every(isPlainRecord)) throw new Error('flow-ui: data_table row must be an object');
+    return rows;
 }
 
-function declaredColumns(raw: unknown): { key: string; label: unknown }[] | null {
-    if (raw === undefined || raw === null) return null;
-    if (!Array.isArray(raw)) throw new Error('flow-ui: data_table columns must be a list');
-    const columns: { key: string; label: unknown }[] = [];
-    for (const column of raw) columns.push(columnSpec(column));
-    return columns;
+function columnsOf(ctx: FlowUiRenderContext, raw: unknown, rows: FlowUiRecord[]) {
+    if (raw != null && !Array.isArray(raw)) throw new Error('flow-ui: data_table columns must be a list');
+    if (!raw?.length) return rows[0] ? Object.keys(rows[0]).map(key => ({ key, label: key })) : [];
+    return raw.map(column => {
+        if (!isPlainRecord(column)) throw new Error('flow-ui: data_table column must be an object');
+        const { key, label } = column;
+        if (typeof key !== 'string' || !key) throw new Error('flow-ui: data_table column.key must be a non-empty string');
+        return { key, label: text(ctx, label) ?? key };
+    });
 }
 
-function inferredColumns(rows: unknown[]): { key: string; label: string }[] {
-    const first = rows[0];
-    if (first === undefined) return [];
-    if (!isPlainRecord(first)) throw new Error('flow-ui: data_table row must be an object');
-    return Object.keys(first).map((key) => ({ key, label: key }));
-}
-
-function rowActionOf(value: unknown): FlowUiRecord | null {
-    if (value === null || value === undefined) return null;
-    if (!isPlainRecord(value)) throw new Error('flow-ui: data_table row_action must be an object');
-    return value;
-}
-
-function actionPayload(payload: unknown, row: unknown): Record<string, unknown> {
-    const base: Record<string, unknown> = {};
-    if (payload !== undefined && payload !== null) {
-        if (!isPlainRecord(payload)) throw new Error('flow-ui: data_table row_action.payload must be an object');
-        for (const [key, value] of Object.entries(payload)) base[key] = value;
-    }
-    base.row = row;
-    return base;
-}
-
-function cellValue(row: unknown, key: string): unknown {
-    if (!isPlainRecord(row)) throw new Error('flow-ui: data_table row must be an object');
-    return row[key];
+function dataTable(rows: FlowUiRecord[], columns: { key: string; label: unknown }[], select?: (row: FlowUiRecord) => void) {
+    return html`<div class="fu-table-wrap"><table class="fu-table">
+        <thead><tr>${columns.map(column => html`<th scope="col">${column.label}</th>`)}</tr></thead>
+        <tbody>${rows.map((row, index) => html`<tr data-row-index=${index} data-clickable=${select ? 'true' : nothing}
+            @click=${select ? () => select(row) : nothing}>
+            ${columns.map(({ key }) => html`<td>${cellText(row[key])}</td>`)}
+        </tr>`)}</tbody>
+    </table></div>`;
 }
 
 export function fileRecord(file: unknown): FlowUiRecord {
@@ -69,12 +50,12 @@ function cellText(value: unknown): string {
     return String(value);
 }
 
-function fileById(ctx: FlowUiRenderContext, fileId: unknown): FlowUiRecord | null {
-    const files: unknown[] = Array.isArray(ctx.state.files) ? ctx.state.files : [];
-    for (const file of files) {
-        if (isPlainRecord(file) && file.file_id === fileId) return file;
-    }
-    return null;
+function sessionFile(ctx: FlowUiRenderContext, template: unknown) {
+    const id = text(ctx, template);
+    const files = ctx.state.files;
+    if (!id || !Array.isArray(files)) return nothing;
+    const match = files.find((file: unknown) => isPlainRecord(file) && file.file_id === id);
+    return match ? fileCard(ctx, match) : nothing;
 }
 
 export function fileContent(file: FlowUiRecord, name: string, origin: string) {
@@ -94,101 +75,113 @@ export function fileCard(ctx: FlowUiRenderContext, candidate: unknown) {
     const id = typeof file.file_id === 'string' && file.file_id.trim() ? file.file_id : nothing;
     const url = typeof file.url === 'string' ? file.url.trim() : '';
     if (id === nothing && !url) return html`<div class="fu-file">${content}</div>`;
-    return html`<a class="fu-file" href=${url || '#'} data-file-id=${id} title=${name}
+    const active = id === ctx.store.currentDocument?.currentId;
+    return html`<a aria-current=${active ? 'true' : nothing} class="fu-file" href=${url || '#'} data-file-id=${id} title=${name}
         aria-label=${flowUIText(ctx.locale, 'open_file', { name })}
         @click=${(event: Event) => { if (!event.currentTarget) return; event.preventDefault(); openSessionFile(event.currentTarget, file); }}>
-        ${content}${flowUIGlyph('chevron-right', 17, ctx.platformUiOrigin)}
+        ${content}${flowUIGlyph(active ? 'check' : 'chevron-right', 17, ctx.platformUiOrigin)}
     </a>`;
 }
 
-function numeric(row: FlowUiRecord, key: string): number {
-    const value = Number(row[key]);
-    return Number.isFinite(value) ? value : 0;
-}
-
 function pieChart(points: FlowUiRecord[], x: string, y: string) {
-    const total = points.reduce((sum: number, point) => sum + Math.max(numeric(point, y), 0), 0) || 1;
-    let angle = -Math.PI / 2;
-    const slices = points.map((point, index) => {
-        const share = Math.max(numeric(point, y), 0) / total;
-        const start = angle;
-        angle += share * Math.PI * 2;
-        const large = share > 0.5 ? 1 : 0;
-        const [sx, sy] = [50 + 40 * Math.cos(start), 50 + 40 * Math.sin(start)];
-        const [ex, ey] = [50 + 40 * Math.cos(angle), 50 + 40 * Math.sin(angle)];
-        return svg`<path d=${`M50 50 L${sx} ${sy} A40 40 0 ${large} 1 ${ex} ${ey} Z`} fill=${PALETTE[index % PALETTE.length]}>
-            <title>${cellText(point[x])}: ${cellText(point[y])}</title></path>`;
+    const total = points.reduce((sum, point) => sum + Number(point[y]), 0);
+    if (!Number.isFinite(total) || !total || points.some(point => Number(point[y]) < 0)) return null;
+    let offset = 0;
+    const legend = points.map((point, index) => ({ label: cellText(point[x]), color: PALETTE[index % PALETTE.length], dashed: false }));
+    const slices = legend.map(({ label, color }, index) => {
+        const share = Number(points[index]?.[y]) / total * 100;
+        const start = offset;
+        offset += share;
+        return svg`<circle cx="50" cy="50" r="31" pathLength="100" stroke-width="24" fill="none" transform="rotate(-90 50 50)"
+            stroke=${color} stroke-dasharray=${`${share} 100`} stroke-dashoffset=${-start}>
+            <title>${label}: ${cellText(points[index]?.[y])}</title></circle>`;
     });
-    return { svg: html`<svg viewBox="0 0 100 100" role="img">${slices}</svg>`, legend: points.map((point, index) => ({ label: cellText(point[x]), color: PALETTE[index % PALETTE.length] })) };
+    return { svg: html`<svg viewBox="0 0 100 100">${slices}</svg>`, legend };
 }
 
-function xyChart(kind: string, points: FlowUiRecord[], x: string, ys: string[]) {
-    const width = 320; const height = 160; const pad = 8;
-    const max = Math.max(1, ...points.flatMap((point) => ys.map((key) => numeric(point, key))));
-    const scaleY = (value: number) => height - pad - (Math.max(value, 0) / max) * (height - pad * 2);
-    const step = (width - pad * 2) / Math.max(points.length, 1);
-    const series = ys.map((key, seriesIndex) => {
-        const color = PALETTE[seriesIndex % PALETTE.length];
-        if (kind === 'bar') {
-            const barWidth = Math.max(2, (step - 4) / ys.length);
-            return points.map((point, index) => svg`<rect x=${pad + index * step + 2 + seriesIndex * barWidth}
-                y=${scaleY(numeric(point, key))} width=${barWidth} height=${height - pad - scaleY(numeric(point, key))} fill=${color} rx="1.5">
-                <title>${cellText(point[x])} · ${key}: ${cellText(point[key])}</title></rect>`);
-        }
-        const coords = points.map((point, index) => `${pad + index * step + step / 2},${scaleY(numeric(point, key))}`);
-        const line = svg`<polyline points=${coords.join(' ')} fill="none" stroke=${color} stroke-width="2" stroke-linejoin="round"></polyline>`;
-        if (kind === 'line') return line;
-        const first = `${pad + step / 2},${height - pad}`;
-        const last = `${pad + (points.length - 1) * step + step / 2},${height - pad}`;
-        return svg`<polygon points=${`${first} ${coords.join(' ')} ${last}`} fill=${color} opacity="0.22"></polygon>${line}`;
+function xyChart(kind: string, points: FlowUiRecord[], x: string, ys: string[], locale: string) {
+    let low = 0, high = 0;
+    for (const point of points) for (const key of ys) {
+        low = Math.min(low, Number(point[key]));
+        high = Math.max(high, Number(point[key]));
+    }
+    const range = high - low;
+    const raw = (range || 1) / 4;
+    const unit = 10 ** Math.floor(Math.log10(raw));
+    const tick = Math.ceil(raw / unit) * unit;
+    const bottom = Math.floor(low / tick), top = range ? Math.ceil(high / tick) : 4;
+    if (!Number.isFinite(top - bottom)) return null;
+    const format = new Intl.NumberFormat(locale, { notation: range >= 100000 ? 'compact' : range > 0 && range < .001 ? 'scientific' : 'standard', maximumSignificantDigits: 3 });
+    const scale = (value: number) => 10 + (top - value / tick) * 122 / (top - bottom);
+    const step = 334 / points.length, center = (i: number) => 56 + (i + .5) * step;
+    const grid = Array.from({ length: top - bottom + 1 }, (_, i) => {
+        const value = (bottom + i) * tick, y = scale(value);
+        const label = format.format(value);
+        return svg`<line x1="56" x2="390" y1=${y} y2=${y} stroke="currentColor" opacity=${value ? '.13' : '.38'}></line>
+            <text x="49" y=${y + 3.5} text-anchor="end" lengthAdjust="spacingAndGlyphs" textLength=${label.length > 6 ? 47 : nothing}>${label}</text>`;
     });
-    const labels = points.map((point, index) => svg`<text x=${pad + index * step + step / 2} y=${height + 12} font-size="9" text-anchor="middle" fill="currentColor" opacity="0.7">${cellText(point[x])}</text>`);
-    return {
-        svg: html`<svg viewBox=${`0 0 ${width} ${height + 18}`} role="img"><line x1=${pad} y1=${height - pad} x2=${width - pad} y2=${height - pad} stroke="currentColor" opacity="0.25"></line>${series}${labels}</svg>`,
-        legend: ys.map((key, index) => ({ label: key, color: PALETTE[index % PALETTE.length] })),
-    };
+    const stride = Math.ceil(points.length / 7);
+    const limit = Math.max(3, Math.floor(Math.min(step * stride, step + 35) / 8));
+    const labels = points.map((point, i) => {
+        if (i % stride) return nothing;
+        const label = cellText(point[x]);
+        const pos = Math.min(385, center(i));
+        return svg`<text x=${pos} y="151" text-anchor="middle">${label.length > limit ? label.slice(0, limit - 1) + '…' : label}</text>`;
+    });
+    const legend = ys.map((label, index) => ({ label, color: PALETTE[index % PALETTE.length],
+        dashed: kind !== 'bar' && ys.length > 1 && index % 2 === 0 }));
+    const series = legend.map(({ label: key, color, dashed }, j) => {
+        const width = Math.min(32, step * .78 / ys.length);
+        const marks = points.map((point, i) => {
+            const y = scale(Number(point[key]));
+            const tip = svg`<title>${cellText(point[x])} · ${key}: ${cellText(point[key])}</title>`;
+            return kind === 'bar' ? svg`<rect x=${center(i) + (j - ys.length / 2) * width} width=${width * .94}
+                y=${Math.min(y, scale(0))} height=${Math.abs(y - scale(0))} rx="2" fill=${color}>${tip}</rect>`
+                : svg`<circle cx=${center(i)} cy=${y} r=${Math.min(3, step * .35)} fill=${color} stroke="var(--flow-ui-card)">${tip}</circle>`;
+        });
+        if (kind === 'bar') return marks;
+        const line = points.map((point, i) => `${center(i)},${scale(Number(point[key]))}`).join(' ');
+        return svg`${kind === 'area' ? svg`<polygon points=${`${center(0)},${scale(0)} ${line} ${center(points.length - 1)},${scale(0)}`} fill=${color} opacity=".13"></polygon>` : nothing}
+            <polyline points=${line} fill="none" stroke=${color} stroke-dasharray=${dashed ? '5 3' : nothing} stroke-width="2" stroke-linejoin="round"></polyline>${marks}`;
+    });
+    return { svg: html`<svg viewBox="0 0 410 158" fill="currentColor" font-size="11">${grid}${labels}${series}</svg>`, legend };
 }
 
 export const DATA_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Object.freeze({
     data_table(block, ctx) {
-        if (block.rows === null) {
-            const fileId = text(ctx, block.file_id);
-            if (fileId === null || fileId === '') return nothing;
-            const file = fileById(ctx, fileId);
-            if (file === null) return nothing;
-            return fileCard(ctx, file);
-        }
-        const rows = valueAtPath(ctx.state, block.rows);
-        if (rows === undefined || rows === null) return nothing;
-        if (!Array.isArray(rows)) throw new Error(`flow-ui: data_table rows at ${block.rows} must be a list`);
-        const rawColumns = declaredColumns(block.columns);
-        const columns: { key: string; label: unknown }[] = rawColumns !== null && rawColumns.length > 0
-            ? rawColumns.map((column) => ({ key: column.key, label: text(ctx, column.label) ?? column.key }))
-            : inferredColumns(rows);
-        const rowAction = rowActionOf(block.row_action);
-        const clickable = rowAction !== null && !ctx.readonly;
-        return html`<div class="fu-table-wrap"><table class="fu-table">
-            <thead><tr>${columns.map((column) => html`<th>${column.label}</th>`)}</tr></thead>
-            <tbody>${rows.map((row, index) => html`<tr data-row-index=${index} data-clickable=${clickable ? 'true' : nothing}
-                @click=${clickable && rowAction !== null ? () => ctx.onAction(block, { name: rowAction.name, payload: actionPayload(rowAction.payload, row) }) : nothing}>
-                ${columns.map((column) => html`<td>${cellText(cellValue(row, column.key))}</td>`)}
-            </tr>`)}</tbody>
-        </table></div>`;
+        if (block.rows === null) return sessionFile(ctx, block.file_id);
+        const data = valueAtPath(ctx.state, block.rows);
+        if (data == null) return nothing;
+        if (!Array.isArray(data)) throw new Error(`flow-ui: data_table rows at ${block.rows} must be a list`);
+        const rows = tableRows(data), columns = columnsOf(ctx, block.columns, rows);
+        const action = block.row_action;
+        if (action == null || ctx.readonly) return dataTable(rows, columns);
+        if (!isPlainRecord(action)) throw new Error('flow-ui: data_table row_action must be an object');
+        const { name, payload } = action;
+        if (payload != null && !isPlainRecord(payload)) throw new Error('flow-ui: data_table row_action.payload must be an object');
+        return dataTable(rows, columns, row => ctx.onAction(block, { name, payload: { ...payload, row } }));
     },
 
     chart(block, ctx) {
-        const points = valueAtPath(ctx.state, block.data);
-        if (points === undefined || points === null) return nothing;
-        if (!Array.isArray(points)) throw new Error(`flow-ui: chart data at ${block.data} must be a list`);
-        const title = shown(text(ctx, block.title));
-        const chartX = typeof block.x === 'string' ? block.x : '';
-        const chartYs = Array.isArray(block.y) ? block.y.map(String) : [];
-        const firstSeries = chartYs[0];
-        const chart = block.kind === 'pie' ? pieChart(points, chartX, firstSeries === undefined ? '' : firstSeries) : xyChart(String(block.kind), points, chartX, chartYs);
+        const data = valueAtPath(ctx.state, block.data);
+        if (data == null) return nothing;
+        if (!Array.isArray(data)) throw new Error(`flow-ui: chart data at ${block.data} must be a list`);
+        if (!data.length || typeof block.x !== 'string' || !Array.isArray(block.y) || !block.y.length) return nothing;
+        const points = tableRows(data), x = block.x, ys = block.y.map(String);
+        const title = shown(text(ctx, block.title)), label = flowUIText(ctx.locale, 'chart_data');
+        const table = () => dataTable(points, [x, ...ys].map(key => ({ key, label: key })));
+        const valid = points.every(point => ys.every(key => {
+            const value = point[key];
+            return (typeof value === 'number' || typeof value === 'string' && value.trim()) && Number.isFinite(Number(value));
+        }));
+        const chart = !valid || !ys[0] ? null : block.kind === 'pie' ? pieChart(points, x, ys[0]) : xyChart(String(block.kind), points, x, ys, ctx.locale);
         return html`<figure class="fu-chart" data-kind=${block.kind}>
-            ${title !== '' ? html`<figcaption class="title">${title}</figcaption>` : ''}
-            ${chart.svg}
-            <div class="legend">${chart.legend.map((item) => html`<span><i style=${`background:${item.color}`}></i>${item.label}</span>`)}</div>
+            ${title ? html`<figcaption class="title">${title}</figcaption>` : nothing}
+            ${chart ? html`<div role="img" aria-label=${title || label}>${chart.svg}</div>
+                <div class="legend">${chart.legend.map(({ label, color, dashed }) => html`<span>
+                    <svg aria-hidden="true" width="17" height="10"><path d="M0 5H17" stroke=${color}
+                        stroke-width="3" stroke-dasharray=${dashed ? '4 3' : nothing}></path></svg>${label}</span>`)}</div>
+                <details><summary>${label}</summary>${table()}</details>` : table()}
         </figure>`;
     },
 
@@ -208,10 +201,7 @@ export const DATA_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Object
             if (file === undefined || file === null) return nothing;
             return fileCard(ctx, file);
         }
-        const fileId = text(ctx, block.file_id);
-        if (fileId === null || fileId === '') return nothing;
-        const file = fileById(ctx, fileId);
-        return file === null ? nothing : fileCard(ctx, file);
+        return sessionFile(ctx, block.file_id);
     },
 
     file_list(block, ctx) {

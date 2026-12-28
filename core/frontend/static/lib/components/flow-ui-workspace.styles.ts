@@ -13,7 +13,10 @@ export const workspaceStyles = css`
     section { flex: 1; container-type: inline-size; --bar-height: 60px; --tools-space: min(45%, 232px); }
     /* On wide screens the header shares its row with the existing minimal toolbar.
        Additional controls wrap inside the toolbar, above the scrolling feed. */
+    section[data-folded] ::slotted(platform-flow-ui) { --flow-ui-tools-display: none; }
     @container (min-width: 560px) {
+        section[data-local] .tools { display: none; }
+        section[data-local] ::slotted(platform-flow-ui) { --flow-ui-tools-display: flex; }
         section[data-joined] > header {
             position: relative; z-index: 6; pointer-events: none; padding-inline-end: var(--tools-space);
         }

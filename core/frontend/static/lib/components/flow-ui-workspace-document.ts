@@ -35,13 +35,20 @@ export class WorkspaceDocument {
 
     constructor(private readonly host: LitElement) {}
 
+    get currentId() { return this.file?.config ? this.file.id : null; }
+
     get visible() { return this.file !== null; }
 
     coversChat(compact: boolean) { return this.visible && (compact || this.wide); }
 
     reset() {
+        const store = this.file?.client.store;
         this.file?.controller.abort();
         this.file = null;
+        if (store?.currentDocument === this) {
+            delete store.currentDocument;
+            store.emitChange();
+        }
         this.syncing = false;
         this.wide = false;
         this.host.requestUpdate();
@@ -49,6 +56,10 @@ export class WorkspaceDocument {
 
     private focus() {
         void this.host.updateComplete.then(() => {
+            // The split can reflow the message and push the initiating card below the visible feed.
+            if (this.host.renderRoot.querySelector('section:not([inert])')) {
+                this.file?.trigger?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }
             this.host.renderRoot.querySelector<HTMLElement>('.document-close')?.focus();
         });
     }
@@ -92,10 +103,12 @@ export class WorkspaceDocument {
             file.config = config;
             if (typeof config.original_name === 'string') file.name = config.original_name;
             if (isPlainRecord(config.text) && config.text.default_view_mode === 'preview') file.mode = 'preview';
+            file.client.store.currentDocument = this;
         } catch {
             if (file !== this.file) return;
             file.error = 'unavailable';
         }
+        if (file.config) file.client.store.emitChange();
         this.host.requestUpdate();
     }
 

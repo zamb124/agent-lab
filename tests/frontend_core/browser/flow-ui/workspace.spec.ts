@@ -60,7 +60,7 @@ describe('общая навигация по личным диалогам', () 
                 if ((request.browse ? request.browse.project_id : active) === 'p1') {
                     return Response.json({ projects, active_project_id: active, sessions: { items: [], offset: 0, limit: 30, total: 0 } });
                 }
-                const items = ['Текущий проект', 'Обзор поставок\nhttps://example.org/meeting\nЗапись'].map((text, index) => ({
+                const items = ['дата;шт;итого\n2026-01-01;45;12000', 'Обзор поставок\nhttps://example.org/meeting\nЗапись'].map((text, index) => ({
                     user_id: 'me', flow_id: 'a', branch_id: request.q === 'other' ? 'other' : 'test', session_id: 'a:c' + index,
                     context_id: 'c' + index, first_message: text, last_activity: '2026-12-13T10:00:00Z',
                     flow_name: 'Garden', project_id: null, match_task_id: request.q ? 'turn-1' : null, snippet: request.q ? 'поставки за декабрь' : null,
@@ -378,8 +378,10 @@ describe('общая навигация по личным диалогам', () 
         const conversation = shadow(qs(block, 'flow-ui-conversation'));
         const link = qs(conversation, 'a.fu-file');
         expect(link.textContent?.trim()).to.equal(row.textContent?.trim());
+        expect(link.hasAttribute('aria-current')).to.equal(false);
         link.click();
         await waitUntil(() => !!panel.querySelector('platform-document-viewer-host'), 'open from answer');
+        await waitUntil(() => link.getAttribute('aria-current') === 'true', 'selected answer file');
         const viewer = qs(panel, 'platform-document-viewer-host');
         qs(conversation, '.files.user button.composer-file-chip').click();
         await elementUpdated(workspace);
@@ -387,10 +389,13 @@ describe('общая навигация по личным диалогам', () 
         expect(qs(panel, '.document-close').matches(':focus')).to.equal(true);
         trigger.click();
         await elementUpdated(files);
+        expect(qs(shadow(files), '.file-row').getAttribute('aria-current')).to.equal('true');
         qs(shadow(files), '.file-row').click();
         await elementUpdated(workspace);
         expect(panel.querySelector('platform-document-viewer-host') === viewer).to.equal(true);
         expect(trigger.getAttribute('aria-expanded')).to.equal('false');
+        qs(panel, '.document-close').click();
+        await waitUntil(() => !link.hasAttribute('aria-current'), 'clear file selection');
     });
 
     it('показывает источники текущего ответа по одному разу, учитывает видимость памяти', async () => {
@@ -440,6 +445,7 @@ describe('общая навигация по личным диалогам', () 
         await qs<PlatformFlowUI>(workspace, 'platform-flow-ui').startNewContext('c1');
         await waitUntil(() => !!panel.querySelector('.session[aria-current]'), 'current session');
         expect(workspace.sessionTitle).to.equal('Обзор поставок');
+        expect(qs(panel, '.session:not([aria-current])').getAttribute('title')).to.equal('2026-01-01 · дата;шт;итого');
         qs(panel, '.search').dispatchEvent(new CustomEvent('change', { detail: { value: 'other' } }));
         await waitUntil(() => !!panel.querySelector('.session .excerpt'), 'branch result');
         expect(qs(panel, '.source').textContent).to.contain('other');

@@ -189,11 +189,37 @@ async def test_director_report(
         await expect(cards).to_have_count(3, timeout=45_000)
         for fragment in ("-4%", "-20%", "20%", "-20 000", "16 000"):
             await expect(page.get_by_text(fragment).first).to_be_visible()
-        await expect(page.locator("figure.fu-chart svg polyline")).to_have_count(2)
+        chart = page.locator("figure.fu-chart")
+        await expect(chart.locator("svg polyline")).to_have_count(2)
+        await expect(chart.locator("svg circle")).to_have_count(14)
+        assert await chart.evaluate("""figure => {
+            const lines = [...figure.querySelectorAll('polyline')];
+            const markers = [...figure.querySelectorAll('.legend path')];
+            return lines.length === markers.length && lines.every((line, i) =>
+                getComputedStyle(line).stroke === getComputedStyle(markers[i]).stroke);
+        }""")
+        await chart.locator("summary").click()
+        await expect(chart.locator("tbody tr")).to_have_count(7)
+        await expect(chart.locator("th")).to_have_text(["День", "Первая неделя", "Вторая неделя"])
+        _ = await page.screenshot(path=tmp_path / "chart-table.png", animations="disabled")
+        if source == "xlsx":
+            await page.set_viewport_size({"width": 320, "height": 700})
+            table = chart.locator(".fu-table-wrap")
+            await table.scroll_into_view_if_needed()
+            assert await table.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight")
+            assert await chart.locator("th").first.evaluate(
+                "el => { const r = document.createRange(); r.selectNodeContents(el); return r.getClientRects().length === 1 }"
+            )
+            _ = await page.screenshot(path=tmp_path / "chart-table-mobile.png", animations="disabled")
+            await page.set_viewport_size(VIEWPORTS["desktop"])
+        await chart.locator("summary").click()
         await cards.filter(has_text=".viz").click()
         pane = page.locator(".workspace-document")
         await expect(pane.locator("canvas")).to_be_visible(timeout=20_000)
         await expect(pane.get_by_text("Скачать PNG", exact=True)).to_be_visible()
+        active = page.locator('a.fu-file[aria-current="true"]')
+        await expect(active).to_have_count(1)
+        await expect(active).to_contain_text(".viz")
         await capture_dialog(page, "flows", f"director_document_{source}", "desktop")
         _ = await page.screenshot(path=tmp_path / "chart.png")
         await page.set_viewport_size(VIEWPORTS["mobile"])
@@ -203,6 +229,7 @@ async def test_director_report(
         await pane.locator(".document-close").click()
         await expect(pane).to_have_count(0)
         await expect(cards.first).to_be_visible()
+        await expect(active).to_have_count(0)
         if source != "paste":
             return
         await page.set_viewport_size(VIEWPORTS["desktop"])
