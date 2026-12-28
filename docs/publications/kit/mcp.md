@@ -15,6 +15,8 @@
 | Установка | [На русском](https://linnex.io/documentation/mcp/) · [English](https://linnex.io/documentation/en/mcp/) |
 | Шаблоны | [20 заданий](https://linnex.io/documentation/mcp-prompts/) · [Сравнить договор с памятью](https://linnex.io/documentation/mcp-prompts/#contract_compare) |
 | Проверка сервера | [Схемы и наборы](https://linnex.io/documentation/mcp-tools.json) · [AI Catalog](https://linnex.io/.well-known/ai-catalog.json) · [Server Card](https://linnex.io/mcp/server-card) |
+| Независимый замер | [AgentBouncer, 28 декабря 2026 года](https://agentbouncer.io/en/scan/linnex-io-mcp) · A+ (100/100) · 33 инструмента · 260 мс за один замер |
+| Docker MCP Toolkit | [Профиль, каталог и контрольные суммы](https://github.com/zamb124/linnex-plugins/releases/tag/docker-mcp-v1.0.3) |
 | Плагины и навыки | [Репозиторий установки](https://github.com/zamb124/linnex-plugins) |
 | Проверка издателя и версии | [io.linnex/linnex в MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions) |
 | Ключевые слова | MCP, RAG, память ИИ-агента, поиск по документам, база знаний, корпоративная Wiki, Sync |
