@@ -31,7 +31,7 @@ from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
-from core.config.models import InferenceChatModelEntry, InferenceInfraConfig, LLMConfig
+from core.config.models import FreeProviderQuota, InferenceChatModelEntry, InferenceInfraConfig, LLMConfig
 from core.models.billing_models import UsageRecord
 from core.models.inference_model import (
     InferenceCatalogEntry,
@@ -85,7 +85,11 @@ async def test_local_auto(
         await free_catalog.seed(provider)
         assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([provider]), ttl=120)
 
+    monkeypatch.setattr("core.ai.free_quota.FREE_QUOTA_PREFIX", platform_free_cache_key + ":quota")
     llm.platform_free_pool.local_fallback = entry.api_model_id
+    llm.platform_free_pool.quotas["inference"] = FreeProviderQuota(
+        requests_per_minute=2, requests_per_day=2, project_requests_per_minute=2,
+    )
     settings = get_settings()
     platform = require_ai_platform()
     monkeypatch.setattr(platform, "llm", llm)

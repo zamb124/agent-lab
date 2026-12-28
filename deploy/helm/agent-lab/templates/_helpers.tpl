@@ -353,9 +353,12 @@
     secretKeyRef:
       name: {{ .Values.platformSecretName }}
       key: turn-secret
-{{- if and .Values.inference.enabled .Values.inference.chatModels }}
+{{- if and .Values.inference.enabled .Values.inference.localChatFallback }}
+{{- $config := .Files.Get "files/app-conf.json" | fromJson }}
+{{- $models := dig "inference" "infra" "chat_models" (list) $config }}
+{{- if not $models }}{{ fail "inference.localChatFallback requires inference.infra.chat_models" }}{{ end }}
 - name: LLM__PLATFORM_FREE_POOL__LOCAL_FALLBACK
-  value: {{ (first .Values.inference.chatModels).api_model_id | quote }}
+  value: {{ (first $models).api_model_id | quote }}
 {{- end }}
 - name: LLM__BOTHUB__API_KEY
   valueFrom:

@@ -2111,7 +2111,8 @@ class PlatformFreePoolConfig(BaseModel):
 
     @model_validator(mode="after")
     def _ttl_covers_refresh_interval(self) -> Self:
-        if (self.quotas.keys() | self.zero_spend.keys()) - PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
+        external = PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS
+        if self.zero_spend.keys() - external or self.quotas.keys() - external - {PROVIDER_INFERENCE}:
             raise ValueError("Unknown Free provider")
         if self.cache_ttl_seconds <= self.refresh_interval_seconds:
             raise ValueError(
