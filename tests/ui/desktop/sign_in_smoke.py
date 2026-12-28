@@ -39,7 +39,8 @@ const step = setInterval(() => {
         name.dataset.filled = 'yes';
         name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Lab' } }));
     }
-    const create = modal?.querySelector('button.btn-primary:enabled');
+    const create = modal?.querySelector('platform-button[data-form-submit]')
+        ?.shadowRoot?.querySelector('button:enabled');
     if (create && !create.dataset.sent) {
         create.dataset.sent = 'yes';
         create.click();
@@ -57,7 +58,7 @@ const step = setInterval(() => {
 """
 
 
-async def check_sign_in(folder: Path) -> None:
+async def check_sign_in(folder: Path, binary: Path) -> None:
     steps: list[str] = []
     link = ""
     challenge = ""
@@ -182,7 +183,7 @@ async def check_sign_in(folder: Path) -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as server:
         origin = f"http://127.0.0.1:{server.server_port}"
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        app = await start_native_app(origin, folder)
+        app = await start_native_app(origin, folder, binary=binary)
         try:
             async with asyncio.timeout(45):
                 cta = "document.querySelector('companion-shell')?.shadowRoot?.querySelector('.center button.cta:enabled')"

@@ -77,14 +77,15 @@ def _dump_native_log(folder: Path) -> None:
 async def check_window(folder: Path, output: Path) -> None:
     async with exclusive_slot("desktop-e2e"):
         try:
-            await _check_window(folder, output)
+            binary = await _check_window(folder, output)
         except BaseException:
             _dump_native_log(folder)
             raise
-        await check_sign_in(folder / "sign-in")
+        # A fresh profile must exercise the same binary as the input check.
+        await check_sign_in(folder / "sign-in", binary)
 
 
-async def _check_window(folder: Path, output: Path) -> None:
+async def _check_window(folder: Path, output: Path) -> Path:
     # Локальный экран до входа. Серверная часть здесь не требуется.
     app = await start_native_app("http://127.0.0.1:9004", folder)
     try:
@@ -113,7 +114,7 @@ async def _check_window(folder: Path, output: Path) -> None:
                     if frame.convert("RGB").getcolors(maxcolors=1) is None:
                         output.parent.mkdir(parents=True, exist_ok=True)
                         _ = output.write_bytes(shot)
-                        break
+                        return app.binary
                 await asyncio.sleep(0.25)
     finally:
         await app.close()
