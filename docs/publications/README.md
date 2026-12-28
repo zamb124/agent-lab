@@ -24,7 +24,7 @@
 | 1 | пропущено 2026-11-30 | [Хабр Карьера](habr-career/README.md) | https://career.habr.com/ |
 | 1 | обновлено до 0.4.0, ждёт ревью 2026-12-21 | [ACP Registry](acp-registry/README.md) | https://github.com/agentclientprotocol/registry/pull/823 |
 | 1 | отклонено 2026-12-21, нужен отдельный сценарий Copilot | [Awesome Copilot](awesome-copilot/README.md) | https://github.com/github/awesome-copilot/issues/7388 |
-| 1 | собран локальный пакет RU и EN, не отправлено | [GitVerse Marketplace MCP](../research/linnex-agent-access/mcp-runet.md#gitverse--конкретный-состав-pr) | https://gitverse.ru/marketplace/mcp |
+| 1 | 2026-12-28, модерация и открытые обращения | [Linnex MCP и навыки](mcp/README.md) | [Каталоги, GitVerse и интеграции](../research/linnex-agent-access/mcp-runet.md#прямые-пути-подачи) |
 | 1 | история на GitVerse, push в оба | [GitVerse](gitverse/README.md) | https://gitverse.ru/zambas/agent-lab |
 | 2 | не начато | [Реестр российского ПО](reestr-po/README.md) | https://reestr.digital.gov.ru/ |
 | 2 | не начато | [Аккредитация ИТ-компании](it-accreditation/README.md) | https://www.gosuslugi.ru/ |
