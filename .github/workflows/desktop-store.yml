@@ -1,0 +1,92 @@
+name: desktop-store
+
+# MSIX is a separate distribution channel. Partner Center signs the bundle after certification.
+on:
+  push:
+    paths:
+      - '.github/workflows/desktop-store.yml'
+      - 'desktop/src-tauri/windows/AppxManifest.xml'
+      - 'desktop/src-tauri/windows/store.ps1'
+      - 'desktop/src-tauri/windows/windows-sdk.ps1'
+  workflow_dispatch:
+    inputs:
+      submission:
+        type: boolean
+        description: Use verified Partner Center identity for submission
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-store-${{ github.ref }}-${{ inputs.submission || false }}
+  cancel-in-progress: false
+
+env:
+  STORE_SUBMISSION: ${{ inputs.submission || false }}
+  WINDOWS_STORE_NAME: ${{ vars.WINDOWS_STORE_NAME }}
+  WINDOWS_STORE_PUBLISHER: ${{ vars.WINDOWS_STORE_PUBLISHER }}
+  WINDOWS_STORE_DISPLAY_NAME: ${{ vars.WINDOWS_STORE_DISPLAY_NAME }}
+
+jobs:
+  package:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check Partner Center configuration
+        if: inputs.submission
+        run: |
+          if (!$env:WINDOWS_STORE_NAME -or !$env:WINDOWS_STORE_PUBLISHER -or !$env:WINDOWS_STORE_DISPLAY_NAME) {
+            throw 'Set the three Windows Store identity variables from Product identity in Partner Center'
+          }
+      - uses: ./.github/actions/desktop-toolchain
+        with:
+          rust-targets: ${{ matrix.target }}
+      - name: Build the IDE agent and window without the NSIS updater
+        shell: bash
+        run: |
+          uv run --no-project python -m scripts.build.desktop_sidecar --release --target ${{ matrix.target }}
+          npm run build:desktop-ui
+          cd desktop/src-tauri
+          npx tauri build --no-bundle --target ${{ matrix.target }} --features microsoft-store
+      - name: Pack and validate MSIX
+        run: |
+          ./desktop/src-tauri/windows/store.ps1 -Architecture ${{ matrix.arch }} -Packages "$env:RUNNER_TEMP/packages" -Submission:($env:STORE_SUBMISSION -eq 'true')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: msix-${{ matrix.arch }}
+          path: ${{ runner.temp }}/packages/*.msix
+          if-no-files-found: error
+          retention-days: 1
+
+  bundle:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: msix-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+      - name: Verify both PE architectures, bundle and compare unpacked bytes
+        run: |
+          ./desktop/src-tauri/windows/store.ps1 -Bundle -Packages "$env:RUNNER_TEMP/packages" -Submission:($env:STORE_SUBMISSION -eq 'true')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Linnex-${{ inputs.submission && 'Partner-Center' || 'validation-only' }}-unsigned
+          path: ${{ runner.temp }}/packages/*.msixbundle
+          if-no-files-found: error
+          retention-days: 7

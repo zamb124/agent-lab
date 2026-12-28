@@ -9,7 +9,6 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
 };
-use tauri_plugin_updater::UpdaterExt;
 
 use crate::host::GuiHost;
 
@@ -17,7 +16,6 @@ pub const MAIN_WINDOW: &str = "main";
 pub const TRAY_ID: &str = "main-tray";
 pub const TRAY_OPEN: &str = "tray-open";
 pub const TRAY_QUIT: &str = "tray-quit";
-const UPDATE_INSTALLED_EVENT: &str = "desktop://update-installed";
 /// Сессия мертва (401 фонового подхвата): окно уходит в повторный вход.
 const SESSION_EXPIRED_EVENT: &str = "desktop://session-expired";
 /// Имя сайдкара — `bundle.externalBin` манифеста Tauri и пакет `linnex-agent` (сверяет гейт манифестов).
@@ -33,6 +31,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     create_tray(app)?;
     install_ide_agent()?;
     let handle = app.handle().clone();
+    // Store packages receive updates from Windows, never via the standalone NSIS installer.
+    #[cfg(not(all(windows, feature = "microsoft-store")))]
     tauri::async_runtime::spawn(check_updates(handle.clone()));
     tauri::async_runtime::spawn(route_browser_waves(handle));
     Ok(())
@@ -142,7 +142,11 @@ fn install_ide_agent() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Обновление скачивается и ставится фоном; окно предлагает перезапуск.
+#[cfg(not(all(windows, feature = "microsoft-store")))]
 async fn check_updates(app: AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+
+    const UPDATE_INSTALLED_EVENT: &str = "desktop://update-installed";
     let update = match app.updater() {
         Ok(updater) => updater.check().await,
         Err(err) => {

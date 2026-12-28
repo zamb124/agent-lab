@@ -68,9 +68,10 @@ pub fn run() -> Result<(), tauri::Error> {
         commands::set_tray_labels,
         commands::restart_app,
     ];
+    #[cfg(not(all(windows, feature = "microsoft-store")))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
             permission_modes: Mutex::default(),
             approvals: Mutex::default(),
