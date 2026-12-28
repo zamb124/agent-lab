@@ -1,0 +1,50 @@
+# Never trust a test certificate on a developer or release machine.
+param(
+    [Parameter(Mandatory)][string]$Architecture,
+    [Parameter(Mandatory)][string]$Target
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_WORKFLOW -ne 'desktop-authenticode') {
+    throw 'Only run on an isolated GitHub-hosted Windows test runner'
+}
+. "$PSScriptRoot/authenticode.ps1"
+
+function Assert-Rejected([scriptblock]$Action) {
+    try { & $Action } catch { Write-Host "Rejected as expected: $_"; return }
+    throw "Invalid input was accepted: $Action"
+}
+
+# Exercise the real Tauri/NSIS pipeline with two tiny PE fixtures and no production code.
+$release = "../target/$Target/release"
+New-Item -ItemType Directory -Force -Path $release,'binaries' | Out-Null
+'int mainCRTStartup(void) { return 0; }' | Set-Content "$env:RUNNER_TEMP/fixture.c"
+clang "--target=$Target" -fuse-ld=lld -nostdlib -Xlinker /entry:mainCRTStartup -Xlinker /subsystem:windows "$env:RUNNER_TEMP/fixture.c" -o "$release/linnex-agent-app.exe"
+Copy-Item "$release/linnex-agent-app.exe" "binaries/linnex-agent-$Target.exe"
+$config = "$env:RUNNER_TEMP/authenticode.json"
+$env:WINDOWS_TIMESTAMP_URL = 'http://timestamp.digicert.com'
+$env:WINDOWS_CERTIFICATE_THUMBPRINT = '0' * 40
+Assert-Rejected { Write-LinnexSigningConfig $config }
+
+$store = 'Cert:\CurrentUser\My'
+$ca = New-SelfSignedCertificate -Subject 'CN=Linnex CI temporary root' -CertStoreLocation $store -KeyExportPolicy NonExportable -KeyUsage CertSign -TextExtension '2.5.29.19={critical}{text}ca=1&pathlength=0'
+try {
+    $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Linnex CI temporary signer' -Signer $ca -CertStoreLocation $store -KeyExportPolicy NonExportable
+    $env:WINDOWS_CERTIFICATE_THUMBPRINT = $cert.Thumbprint
+    Assert-Rejected { Write-LinnexSigningConfig $config }
+    $public = Export-Certificate -Cert $ca -FilePath "$env:RUNNER_TEMP/ci.cer"
+    $trust = Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\LocalMachine\Root
+    Write-LinnexSigningConfig $config
+    npx tauri bundle --ci --target $Target --bundles nsis --config $config --config '{"bundle":{"createUpdaterArtifacts":false}}'
+    $installer = (Get-Item "$release/bundle/nsis/*-setup.exe").FullName
+    Test-LinnexInstaller -Installer $installer -Architecture $Architecture -Thumbprint $cert.Thumbprint
+    Assert-Rejected { Assert-LinnexSignature $installer $ca.Thumbprint }
+    $bytes = [IO.File]::ReadAllBytes($installer)
+    $bytes[1024] = $bytes[1024] -bxor 1
+    [IO.File]::WriteAllBytes($installer, $bytes)
+    Assert-Rejected { Assert-LinnexSignature $installer $cert.Thumbprint }
+} finally {
+    if ($trust) { Remove-Item "Cert:\LocalMachine\Root\$($ca.Thumbprint)" }
+    if ($cert) { Remove-Item "$store\$($cert.Thumbprint)" -DeleteKey }
+    Remove-Item "$store\$($ca.Thumbprint)" -DeleteKey
+}

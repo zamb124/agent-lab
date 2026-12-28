@@ -1,0 +1,41 @@
+name: desktop-authenticode
+
+# Disposable Windows runners only. No release keys, uploaded files or deployment permissions.
+on:
+  push:
+    paths:
+      - '.github/workflows/desktop-authenticode.yml'
+      - '.github/workflows/desktop-release.yml'
+      - 'desktop/src-tauri/windows/*authenticode*.ps1'
+      - 'desktop/src-tauri/windows/windows-sdk.ps1'
+      - 'desktop/src-tauri/tauri.conf.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nsis:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+            target: x86_64-pc-windows-msvc
+          - os: windows-11-arm
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: package.json
+      - run: npm ci --no-audit --no-fund
+      - name: Sign, install and verify a local NSIS test fixture
+        working-directory: desktop/src-tauri
+        run: ./windows/test-authenticode.ps1 -Architecture ${{ matrix.arch }} -Target ${{ matrix.target }}
