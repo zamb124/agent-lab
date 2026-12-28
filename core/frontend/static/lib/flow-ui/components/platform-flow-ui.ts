@@ -603,6 +603,8 @@ export class PlatformFlowUI extends LitElement {
         if (this.store.navigationPages.length > 1) return 'full';
         if (this.display === 'drawer') return 'minimal';
         if (this.profile !== 'spa' && this.display !== 'panel') return 'full';
+        // Personal tools use the current session's rights independently of link sharing.
+        if (this.sessionNavigation && this.viewer?.auth_mode === 'platform' && this.viewer.can_interact === true) return 'minimal';
         return this.viewer?.can_share === true ? 'minimal' : 'none';
     }
 

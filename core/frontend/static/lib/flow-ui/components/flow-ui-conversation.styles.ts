@@ -6,16 +6,19 @@
 import { css } from 'lit';
 
 export const conversationStyles = css`
-    :host { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+    :host {
+        --feed-inset: clamp(14px, 4cqi, 40px);
+        display: flex; flex-direction: column; min-height: 0; height: 100%;
+    }
     :host([composer-only]) { height: auto; flex: none; }
     :host([editing]) { height: auto; min-height: 280px; }
     .task-feed {
         flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
         display: flex; flex-direction: column;
-        padding: 20px max(16px, calc((100% - var(--flow-ui-feed-width, 760px)) / 2)) 12px;
+        padding: var(--flow-ui-space-6) max(var(--feed-inset), calc((100% - var(--flow-ui-feed-width)) / 2)) var(--flow-ui-space-3);
         scrollbar-gutter: stable;
     }
-    .turns { display: flex; flex: 1 0 auto; flex-direction: column; gap: 22px; }
+    .turns { display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--flow-ui-space-8); }
     :host([data-empty]:not([editing])) .task-feed { container: welcome / size; }
     :host([editing]) .task-feed {
         flex: 1 1 auto; min-height: 160px; overflow: visible; scrollbar-gutter: auto;
@@ -46,7 +49,7 @@ export const conversationStyles = css`
         width: 52px; height: 52px; padding: var(--flow-ui-space-1);
     }
     .greeting .fu-prompts button {
-        display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%;
+        display: inline-flex; align-items: center; gap: 8px; min-height: var(--flow-ui-tap); max-width: 100%;
         overflow-wrap: anywhere; text-align: start;
     }
     .greeting .fu-glyph { flex: none; filter: var(--flow-ui-glyph-filter); }
@@ -79,12 +82,27 @@ export const conversationStyles = css`
         margin: 0; max-width: 36em; text-wrap: pretty; overflow-wrap: anywhere; font-size: var(--flow-ui-font-size-body, 15px);
         line-height: var(--flow-ui-line-height, 1.6); color: var(--flow-ui-text-secondary);
     }
-    .task { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+    .task { display: flex; flex-direction: column; gap: var(--flow-ui-space-3); width: 100%; }
+    .agent-byline {
+        display: flex; align-items: center; gap: var(--flow-ui-space-2);
+        font-size: var(--flow-ui-font-size-sm); font-weight: 600; color: var(--flow-ui-heading);
+        overflow-wrap: anywhere;
+    }
+    .agent-byline img {
+        width: 26px; height: 26px; flex: none; object-fit: contain; border-radius: 50%;
+        background: var(--flow-ui-logo-disc-bg);
+    }
+    .task > :is(.user, .files) + .agent-byline { margin-block-start: var(--flow-ui-space-4); }
     .bubble { max-width: min(78%, 620px); padding: 10px 16px; line-height: var(--flow-ui-line-height, 1.6); overflow-wrap: anywhere; }
     .bubble.user {
-        align-self: flex-end; white-space: pre-wrap;
+        align-self: flex-end; max-width: 86%; box-sizing: border-box; white-space: pre-wrap;
+        padding: var(--flow-ui-space-3) var(--flow-ui-space-4);
         background: var(--flow-ui-user-bubble); color: var(--flow-ui-user-bubble-text);
         border-radius: 20px 20px 6px 20px;
+    }
+    @container (max-width: 520px) {
+        .task { --flow-ui-font-size-body: 15px; font-size: var(--flow-ui-font-size-body); gap: var(--flow-ui-space-2); }
+        .bubble.user { max-width: 95%; }
     }
     .bubble.assistant {
         align-self: stretch; max-width: 100%; padding: 2px 0 0;
@@ -115,7 +133,7 @@ export const conversationStyles = css`
     }
     .author { font-size: var(--flow-ui-font-size-xs, 12px); font-weight: 600; color: var(--flow-ui-muted); margin-bottom: 6px; }
     .assistant-response { color: inherit; }
-    .cards { display: grid; gap: 12px; max-width: min(100%, 720px); }
+    .cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--flow-ui-space-3); }
     .files { display: flex; flex-wrap: wrap; gap: 6px; }
     .files.user { align-self: flex-end; justify-content: flex-end; }
     .composer .files { width: 100%; max-height: min(140px, 20dvh); overflow-y: auto; overscroll-behavior: contain; }
@@ -125,6 +143,9 @@ export const conversationStyles = css`
         border-radius: var(--flow-ui-radius-full, 9999px); font-size: var(--flow-ui-font-size-xs, 12px);
         background: var(--flow-ui-card); color: var(--flow-ui-text); border: 1px solid var(--flow-ui-border);
     }
+    button.composer-file-chip { cursor: pointer; min-height: var(--flow-ui-tap); font-family: inherit; }
+    button.composer-file-chip:hover { background: var(--flow-ui-surface-hover); }
+    .composer-file-chip .fu-glyph { flex: none; filter: var(--flow-ui-glyph-filter); }
     .composer-file-chip button {
         flex: none; min-width: 28px; min-height: 28px;
         border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0;
@@ -158,10 +179,10 @@ export const conversationStyles = css`
     .copy-btn[data-copied] { color: var(--flow-ui-success); }
     .composer {
         position: relative;
-        flex: 0 0 auto; width: min(100% - 24px, var(--flow-ui-feed-width, 760px));
-        box-sizing: border-box; margin: 4px auto 16px; padding: 10px 12px 10px 16px;
+        flex: 0 0 auto; width: min(100% - 2 * var(--feed-inset), var(--flow-ui-feed-width));
+        box-sizing: border-box; margin: var(--flow-ui-space-1) auto var(--flow-ui-space-3); padding: 10px 12px 10px 16px;
         display: flex; flex-direction: column; gap: 6px;
-        border-radius: var(--flow-ui-radius-2xl, 24px);
+        border-radius: var(--flow-ui-radius-xl);
         border: 1px solid var(--flow-ui-border);
         background: var(--flow-ui-composer-bg);
         box-shadow: var(--flow-ui-composer-shadow);
@@ -189,13 +210,13 @@ export const conversationStyles = css`
     }
     .attachment-note span { flex: 1 1 180px; padding-top: 4px; }
     .attachment-note button {
-        min-height: 44px; padding: 0; border: 0; background: transparent;
+        min-height: var(--flow-ui-tap); padding: 0; border: 0; background: transparent;
         color: var(--flow-ui-accent); font: inherit; font-weight: 600; cursor: pointer;
     }
     .attachment-note button:hover { text-decoration: underline; }
     .attachment-note button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
     .composer textarea {
-        width: 100%; min-height: 24px; max-height: 200px; border: 0;
+        width: 100%; min-height: 24px; max-height: min(200px, 32dvh); border: 0;
         background: transparent; color: var(--flow-ui-text); font: inherit;
         line-height: 1.5; outline: none; padding: 4px 0 2px;
     }
@@ -203,8 +224,8 @@ export const conversationStyles = css`
         .composer textarea { font-size: max(16px, 1em); max-height: min(160px, calc(var(--embed-height, 100dvh) * .28)); }
         .composer .icon-btn, .composer flow-ui-task-controls::part(control), .task .msg-action { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
         .task-feed { padding-block: var(--flow-ui-space-2); scrollbar-gutter: auto; }
-        .composer-file-chip { padding: 0 0 0 12px; gap: 0; }
-        .composer-file-chip button { width: 44px; height: 44px; border-radius: 50%; }
+        .composer .composer-file-chip { padding: 0 0 0 12px; gap: 0; }
+        .composer-file-chip button { width: var(--flow-ui-tap); height: var(--flow-ui-tap); border-radius: 50%; }
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
     }
@@ -213,20 +234,18 @@ export const conversationStyles = css`
             flex-direction: row;
             flex-wrap: wrap;
             align-items: flex-end;
-            width: calc(100% - 16px);
-            margin-bottom: 8px;
+            margin-bottom: var(--flow-ui-space-2);
             padding: 4px 4px 4px 12px;
             gap: 4px;
         }
         .composer:where([data-inline-actions]) textarea {
             flex: 1 1 104px;
             min-width: 0;
-            min-height: 44px;
+            min-height: var(--flow-ui-tap);
             font-size: max(16px, 1em);
-            padding-block: 10px;
+            padding-block: var(--flow-ui-space-3);
         }
         .composer[data-inline-actions] .actions .spacer { display: none; }
-        .composer[data-inline-actions] .icon-btn, .composer[data-inline-actions] flow-ui-task-controls::part(control) { width: 44px; height: 44px; }
         .composer[data-inline-actions] :is(.files, .error, .attachment-note, .offline-note) {
             flex: 1 0 100%;
             min-width: 0;
@@ -258,10 +277,12 @@ export const conversationStyles = css`
     .icon-btn .fu-glyph { filter: var(--flow-ui-glyph-filter); }
     .icon-btn.send { background: var(--flow-ui-accent); color: var(--flow-ui-on-accent); }
     .composer .send[data-complete] {
-        width: auto; height: auto; min-height: 44px; min-width: 0; flex-shrink: 1;
+        width: auto; height: auto; min-height: var(--flow-ui-tap); min-width: 0; flex-shrink: 1;
         border-radius: var(--flow-ui-radius-full); padding: 6px 14px;
         font: inherit; font-size: var(--flow-ui-font-size-sm); font-weight: 600;
     }
+    .icon-btn.send:disabled { background: var(--flow-ui-surface-hover); color: var(--flow-ui-text); }
+    .icon-btn.send:disabled .fu-glyph { filter: var(--flow-ui-glyph-filter); }
     .icon-btn.send:not(:disabled):hover { background: var(--flow-ui-accent-hover); }
     .icon-btn.send .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
     flow-ui-task-controls::part(control) {

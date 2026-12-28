@@ -3,12 +3,20 @@
 import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 import pytest
 import pytest_asyncio
 
-from core.config.models import InferenceInfraConfig, InferenceSTTModelEntry, InferenceTTSModelEntry
+from core.config.models import (
+    InferenceInfraConfig,
+    InferenceSTTModelEntry,
+    InferenceTTSModelEntry,
+    InferenceVADModelEntry,
+)
+from core.models.inference_model import InferenceCatalogEntry, InferenceModel, InferenceModelKind
+from scripts.testing.local_models import chat_entry, speech_config
 from scripts.testing.resources import Startup, startup_status
 from scripts.testing.stack import (
     CENTRIFUGO_ORIGIN,
@@ -99,66 +107,79 @@ def inference_service(live_stack: LiveStack) -> None:
 
 
 def live_speech_entries() -> tuple[InferenceSTTModelEntry, InferenceTTSModelEntry]:
-    """Resolve the seed from the Inference process, including its service-specific settings."""
-    from apps.inference.config import InferenceServiceSettings
-    from core.app.factory import load_service_settings
-
-    settings, _ = load_service_settings("inference", InferenceServiceSettings)
-    infra = settings.inference.infra
-    if not infra.stt_models or not infra.tts_models:
-        raise ValueError("Live speech requires configured STT and TTS models")
+    infra = speech_config()
     return infra.stt_models[0], infra.tts_models[0]
 
 
-@pytest_asyncio.fixture(scope="session")
-async def live_vad_model(inference_service: None, setup_database_before_tests: None) -> str:
-    from core.models.inference_model import InferenceModel
-
-    entry = InferenceInfraConfig().vad_models[0]
-    async with asyncio.timeout(90):
-        while True:
-            row = await InferenceModel.by_api_model_id(entry.api_model_id)
-            if row is not None:
-                assert row.kind == "vad" and row.hf_model_id == entry.hf_model_id
-                assert row.status not in ("failed", "deleted"), row.error
-                if row.routable:
-                    return entry.api_model_id
-            await asyncio.sleep(0.25)
+@pytest_asyncio.fixture
+async def local_model_slot() -> AsyncIterator[None]:
+    """Hold the host lease across warmup, calls and final removal, even outside xdist."""
+    async with exclusive_slot("local-model"):
+        yield
 
 
-@pytest_asyncio.fixture(scope="session")
-async def live_speech_ready(
-    setup_database_before_tests: None, inference_service: None, frontend_service: None,
+@asynccontextmanager
+async def live_placement(kind: InferenceModelKind, entry: InferenceCatalogEntry) -> AsyncIterator[InferenceModel]:
+    """Own one test deployment. Offline deletion drains the runtime and preserves the cache."""
+    row = await InferenceModel.create_or_replace(kind=kind, entry=entry)
+    try:
+        async with asyncio.timeout(420):
+            while not (current := await InferenceModel.require(row.model_id)).routable:
+                assert current.status not in ("failed", "deleting", "deleted"), (current.api_model_id, current.error)
+                await asyncio.sleep(0.25)
+        assert current.hf_model_id == entry.hf_model_id and current.kind == kind
+        assert current.artifact_digest and len(current.artifact_digest) == 64
+        assert current.artifact_revision and current.artifact_revision != "test"
+        if not isinstance(entry, InferenceVADModelEntry) and entry.revision:
+            assert current.artifact_revision == entry.revision
+        yield current
+    finally:
+        current = await InferenceModel.require(row.model_id)
+        if current.status not in ("deleted", "deleting"):
+            _ = await current.request_status("deleting")
+        async with asyncio.timeout(90):
+            while (await InferenceModel.require(row.model_id)).status != "deleted":
+                await asyncio.sleep(0.25)
+        await row.delete()
+
+
+@pytest.fixture
+def live_replica(local_model_slot: None, inference_service: None, frontend_service: None, setup_database_before_tests: None) -> None:
+    """Start placements only after the control plane and the CPU replica are reachable."""
+
+
+@pytest_asyncio.fixture
+async def live_vad_model(live_replica: None) -> AsyncIterator[str]:
+    async with live_placement("vad", InferenceInfraConfig().vad_models[0]) as row:
+        yield row.api_model_id
+
+
+@pytest_asyncio.fixture
+async def live_chat_model(live_replica: None) -> AsyncIterator[InferenceModel]:
+    async with live_placement("chat", chat_entry()) as row:
+        yield row
+
+
+@pytest_asyncio.fixture
+async def live_stt_ready(live_replica: None) -> AsyncIterator[InferenceSTTModelEntry]:
+    entry = speech_config().stt_models[0]
+    async with live_placement("stt", entry):
+        yield entry
+
+
+@pytest_asyncio.fixture
+async def live_tts_ready(live_replica: None) -> AsyncIterator[InferenceTTSModelEntry]:
+    entry = speech_config().tts_models[0]
+    async with live_placement("tts", entry):
+        yield entry
+
+
+@pytest.fixture
+def live_speech_ready(
+    live_stt_ready: InferenceSTTModelEntry, live_tts_ready: InferenceTTSModelEntry, live_vad_model: str,
 ) -> tuple[InferenceSTTModelEntry, InferenceTTSModelEntry]:
-    """Wait for actual snapshots and Router warmup before opening a microphone."""
-    from core.models.inference_model import InferenceModel, InferenceModelKind
-
-    stt, tts = live_speech_entries()
-    # The DB uniqueness constraint elects a single placement even if different
-    # pytest controllers request the same artifact. Only Inference loads it.
-    expected: tuple[tuple[InferenceModelKind, InferenceSTTModelEntry | InferenceTTSModelEntry], ...] = (
-        ("stt", stt), ("tts", tts),
-    )
-    for kind, entry in expected:
-        registered = await InferenceModel.upsert_seed(kind=kind, entry=entry)
-        assert registered is not None, f"Deleted speech placement: {entry.api_model_id}"
-    async with asyncio.timeout(420):
-        while True:
-            for kind, entry in expected:
-                row = await InferenceModel.by_api_model_id(entry.api_model_id)
-                if row is None:
-                    break
-                assert row.kind == kind and row.hf_model_id == entry.hf_model_id, row.api_model_id
-                if row.status in ("failed", "deleted"):
-                    raise AssertionError(f"Speech placement {row.api_model_id} is {row.status}: {row.error}")
-                if not row.routable:
-                    break
-                assert row.artifact_digest and row.artifact_revision and row.artifact_revision != "test"
-                if entry.revision:
-                    assert row.artifact_revision == entry.revision
-            else:
-                return stt, tts
-            await asyncio.sleep(0.5)
+    """Full duplex journeys require all three audio artifacts."""
+    return live_stt_ready, live_tts_ready
 
 
 @pytest.fixture(scope="session")

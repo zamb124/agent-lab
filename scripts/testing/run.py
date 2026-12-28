@@ -385,8 +385,9 @@ class Run:
 
     def _summary(self, now: float) -> None:
         active = None if self.ready_at is None else (self.completed_at or now) - self.ready_at
+        no_skips = not any(counts.skipped for counts in self.pytest_suites.values())
         functional_passed = (
-            self.functional_seconds is not None
+            no_skips and self.functional_seconds is not None
             and self.status.get("network-ui", "OK") == "OK"
             and not self.taskiq.functional_loss
             and all(self.status.get(step) == "OK" for step in self.functional)
@@ -413,7 +414,7 @@ class Run:
             "steps": self.status,
             "seconds": self.durations,
             "missing_steps": sorted(self.required - self.status.keys()),
-            "full_passed": not self.only and self.status.get("overall") == "OK",
+            "full_passed": no_skips and not self.only and self.status.get("overall") == "OK",
         }
         write_json(self.root / "summary.json", summary)
 

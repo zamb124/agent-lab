@@ -63,8 +63,7 @@ class AudioClient:
 
 
 @dataclass(frozen=True)
-class SpeechModels(AudioClient):
-    stt: InferenceSTTModelEntry
+class TTSClient(AudioClient):
     tts: InferenceTTSModelEntry
 
     async def synthesize(
@@ -77,6 +76,11 @@ class SpeechModels(AudioClient):
         })
         assert response.headers["content-type"] == ("audio/wav" if response_format == "wav" else "audio/L16")
         return response.content
+
+
+@dataclass(frozen=True)
+class STTClient(AudioClient):
+    stt: InferenceSTTModelEntry
 
     async def transcribe(self, audio: bytes) -> str:
         response = await self.request("audio/transcriptions", {"model": self.stt.api_model_id}, audio)

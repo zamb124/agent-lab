@@ -12,11 +12,12 @@ from huggingface_hub.errors import LocalEntryNotFoundError
 
 from apps.inference import artifacts
 from apps.inference.chat import chat_request
-from apps.inference.model_ops import _check_probe
 from apps.inference.scheduler import DeviceStream, Scheduler
 from core.config.models import InferenceChatModelEntry, InferenceInfraConfig
 from core.models.inference_model import InferenceModel, inference_entry_params
 from core.types import JsonObject
+
+pytestmark = pytest.mark.inference_cpu
 
 
 @pytest.fixture
@@ -103,6 +104,8 @@ async def test_device_lease_follows_stream() -> None:
 
 
 def test_warmup_needs_complete_schema(entry: InferenceChatModelEntry) -> None:
+    from apps.inference.model_ops import _check_probe
+
     row = InferenceModel(
         model_id=uuid4().hex, api_model_id=entry.api_model_id, kind="chat", hf_model_id=entry.hf_model_id,
         params=inference_entry_params(entry),
@@ -116,3 +119,18 @@ def test_warmup_needs_complete_schema(entry: InferenceChatModelEntry) -> None:
     for reply in (result(valid, "length"), result('{"status":"loading"}'), result("")):
         with pytest.raises(ValueError):
             _check_probe(row, reply)
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.timeout(540)
+async def test_local_chat_snapshot(live_chat_model: InferenceModel) -> None:
+    """The placement is published only after the actual GGUF passes its JSON generation probe."""
+    from core.ai.inference import invoke
+
+    catalog = await invoke("models", {"model": "catalog"}, timeout=10, purpose="discovery")
+    assert catalog.status_code == 200
+    assert live_chat_model.api_model_id in {model["id"] for model in catalog.json()["data"]}
+    entry = live_chat_model.to_entry()
+    assert isinstance(entry, InferenceChatModelEntry)
+    assert live_chat_model.artifact_digest == entry.sha256

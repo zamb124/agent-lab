@@ -4,7 +4,6 @@ import asyncio
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 from unittest.mock import patch
 from uuid import UUID
 
@@ -50,9 +49,6 @@ from tests.fixtures.services import LiveStack
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
 from tests.rag.semantic_retrieval import assert_semantic_paraphrases
 from tests.router.client import running_router
-
-if TYPE_CHECKING:
-    from tests.router.retrieval import RetrievalWeights
 
 
 def test_proxy_origins_are_exact_and_unique() -> None:
@@ -176,21 +172,20 @@ async def test_router_inference(
 @pytest.mark.slow
 @pytest.mark.network
 @pytest.mark.timeout(300)
+@pytest.mark.usefixtures("live_embedding_model", "live_rerank_model")
 async def test_router_qwen_retrieval(
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
-    system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient, retrieval_weights: RetrievalWeights,
+    system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient,
 ) -> None:
-    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, weights=retrieval_weights)
-    retrieval_weights.assert_single_residency()
+    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, real_weights=True)
 
 
 async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorServer, ledger: RouterControl, principal: str,
-    authz: AuthzService, redis: RedisClient, *, weights: RetrievalWeights | None = None,
+    authz: AuthzService, redis: RedisClient, *, real_weights: bool = False,
 ) -> None:
     from apps.inference.http import execute
     from apps.inference.runtime import Runtime
 
-    real_weights = weights is not None
     account = await admission(principal, balance=100)
     company = account.company_id
     await BillingResourcePrice.replace_catalog(company, {"embedding": {"*": 0.125}, "vad": {"inference": 0.0}, "rerank": {"*": 0.0}})
@@ -207,7 +202,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     cfg = InferenceInfraConfig(
         backend="transformers" if real_weights else "placeholder", accelerator="cpu",
     )
-    runtime = weights.runtime(cfg) if weights else Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
+    runtime = Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     row = InferenceModel(model_id="placement", kind="embedding", api_model_id="local/embedding",
                          hf_model_id=cfg.embedding_models[0].hf_model_id if real_weights else "test/model",
                          status="warming", params={"dimension": dimension, "context_length": 64},
@@ -315,6 +310,8 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                 stale = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
                 assert stale.status_code == 503
                 assert len(runtime.residents) == 1
+                _ = runtime.drop(row.api_model_id)
+                assert not runtime.residents
                 if real_weights:
                     row.hf_model_id = cfg.rerank_models[0].hf_model_id
                     row.artifact_revision = cfg.rerank_models[0].revision

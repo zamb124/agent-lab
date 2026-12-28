@@ -122,6 +122,7 @@ def verify_stress(path: Path) -> int:
 class Receipt(BaseModel):
     collected: int
     executed: int
+    unavailable_models: dict[str, str] = Field(default_factory=dict)
     failed: list[str]
     lost_workers: list[str]
     missing: list[str]
@@ -171,10 +172,11 @@ def pytest_counts(
     from scripts.testing.progress import PhaseLog
 
     if verified is not None:
-        ui_count = sum(node.startswith("tests/ui/") for node in verified.phases)
+        ui = {node for node in verified.phases if node.startswith("tests/ui/")}
+        omitted = verified.unavailable_models.keys()
         return PytestCounts(
-            collected=verified.collected, passed=verified.executed, failed=0, skipped=0, unfinished=0,
-            ui_collected=ui_count, ui_passed=ui_count, subtests=sum(map(len, verified.subtests.values())), verified=True,
+            collected=verified.collected, passed=verified.executed, failed=0, skipped=len(omitted), unfinished=0,
+            ui_collected=len(ui), ui_passed=len(ui - omitted), subtests=sum(map(len, verified.subtests.values())), verified=True,
         )
     collection = read_collection(directory)
     if collection is None:
@@ -255,9 +257,9 @@ def verify_pytest(root: Path, directory: Path, inventory: PytestInventory) -> Re
         or summary.missing
         or summary.duplicates
         or summary.unexpected
-        or not len(ids) == len(set(ids)) == summary.collected == summary.executed
+        or not len(ids) == len(set(ids)) == summary.collected == summary.executed + len(summary.unavailable_models)
         or set(ids) != summary.phases.keys()
-        or failed_nodes(summary.phases, summary.subtests)
+        or failed_nodes(summary.phases, summary.subtests, summary.unavailable_models)
     ):
         raise ValueError(f"Incomplete pytest results in {directory}")
     report = ElementTree.parse(directory / "junit.xml")
@@ -271,9 +273,12 @@ def verify_pytest(root: Path, directory: Path, inventory: PytestInventory) -> Re
         expected = len(summary.subtests.get(node, ()))
         if [count.get("value") for count in counts] != ([str(expected)] if expected else []):
             raise ValueError(f"JUnit subtest count differs for {node} in {directory}")
+        reason = summary.unavailable_models.get(node)
+        if [skip.get("message") for skip in case.findall("./skipped")] != ([reason] if reason else []):
+            raise ValueError(f"JUnit skip differs for {node} in {directory}")
         junit_ids.append(node)
-    if Counter(junit_ids) != Counter(ids) or any(
-        report.find(f".//{tag}") is not None for tag in ("failure", "error", "skipped")
+    if Counter(junit_ids) != Counter(ids) or len(report.findall(".//skipped")) != len(summary.unavailable_models) or any(
+        report.find(f".//{tag}") is not None for tag in ("failure", "error")
     ):
         raise ValueError(f"JUnit differs from pytest results in {directory}")
     return summary

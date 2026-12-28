@@ -342,9 +342,11 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         env={
             **single_thread_math_env(),
             "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN,
-            # Enable placement, but leave expensive speech snapshots unregistered
-            # until the first live_speech_ready fixture requests them. These
-            # overrides are local to the replica, never the pytest clients.
+            # Real artifacts are admitted and drained by the owning pytest fixture.
+            "HF_HUB_OFFLINE": "1",
+            "TRANSFORMERS_OFFLINE": "1",
+            "INFERENCE__INFRA__CHAT_MODELS": "[]",
+            "INFERENCE__INFRA__VAD_MODELS": "[]",
             "INFERENCE__INFRA__ENABLED_WORKERS": "[]",
             "INFERENCE__INFRA__STT_MODELS": "[]",
             "INFERENCE__INFRA__TTS_MODELS": "[]",

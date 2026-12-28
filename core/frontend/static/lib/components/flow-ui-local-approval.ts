@@ -18,7 +18,6 @@ export const localApprovalStyles = css`
         }
         .card summary { padding-block: var(--space-2); cursor: pointer; color: var(--text-secondary); }
         .card .target { font-size: var(--text-base); display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
-        .card .tool { line-height: 1.5; }
         .card .origin strong { display: block; }
         .card .origin details { margin-top: var(--space-1); }
         .card .origin small { margin-top: var(--space-1); }
@@ -28,18 +27,22 @@ export const localApprovalStyles = css`
             background: var(--bg-secondary); overflow-wrap: anywhere; font-size: var(--text-sm);
         }
         .origin small { display: block; color: var(--text-secondary); }
-        .card .tool { margin-block: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
+        .card .tool { line-height: 1.5; margin-block: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
+        .card button:focus-visible, .card summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .card :is(.deny, .stop-task, .always):hover { background: var(--bg-tertiary); }
+        .card .allow:hover { background: var(--accent-hover); }
+        .card .stop-task { flex-basis: 100%; color: var(--text-secondary); background: transparent; border-color: transparent; }
         .card pre {
             margin: var(--space-3) 0 0; padding: var(--space-3); border-radius: var(--radius-md);
             max-height: 32dvh; overflow: auto; background: var(--bg-secondary); font-family: var(--font-mono); font-size: var(--text-xs);
             white-space: pre-wrap; overflow-wrap: anywhere;
         }
         .row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
-        .row button { flex: 1 1 120px; min-height: 44px; border-radius: var(--radius-md); padding: var(--space-2); cursor: pointer; }
+        .row button { flex: 1 1 120px; min-height: var(--control-min-tap-target); border-radius: var(--radius-md); padding: var(--space-2); cursor: pointer; }
         .allow { border: none; background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); }
         .deny, .stop-task { border: 1px solid var(--border-default); background: var(--bg-secondary); color: var(--text-primary); }
         .always {
-            min-height: 44px; width: 100%; margin-top: var(--space-2); padding: var(--space-2); cursor: pointer;
+            min-height: var(--control-min-tap-target); width: 100%; margin-top: var(--space-2); padding: var(--space-2); cursor: pointer;
             border: 1px dashed var(--border-default); border-radius: var(--radius-md); background: none;
             color: var(--text-secondary); font-size: var(--text-xs);
         }
@@ -61,7 +64,8 @@ export function renderLocalApproval(request: ApprovalRequest, locale: string, ag
         : titles.get(name) ?? 'approval_title';
     const path = preview?.path ?? args.path ?? args.workdir;
     const target = name === 'local_move' ? html`<bdi>${args.from}</bdi> → <bdi>${args.to}</bdi>` : path;
-    const content = preview?.unified_diff ?? args.command;
+    const content = preview?.unified_diff ?? args.command ?? args.pattern;
+    const source = name === 'local_download_file' ? args.file_id : null;
     return keyed(request.approval_id, html`<dialog class="approval" aria-labelledby="local-approval-title"
         @cancel=${(event: Event) => { event.preventDefault(); decide('reject'); }}>
         <div class="card">
@@ -69,19 +73,19 @@ export function renderLocalApproval(request: ApprovalRequest, locale: string, ag
             ${target ? html`<strong class="target" dir="auto">${target}</strong>` : nothing}
             ${upload ? html`<div class="tool">${flowUIText(locale, 'approval_upload')}</div>` : nothing}
             ${name === 'local_shell' ? html`<div class="tool">${flowUIText(locale, 'approval_command_hint')}</div>` : nothing}
-            ${content ? html`<pre dir="ltr">${content}</pre>` : nothing}
+            ${content ? html`<pre dir="ltr" tabindex="0">${content}</pre>` : nothing}
             <div class="origin">
                 ${origin ? html`
-                    <strong>${agent || origin.flow_id} · <bdi>${origin.server}</bdi></strong>
+                    <strong>${agent ? html`<bdi>${agent}</bdi> · ` : nothing}<bdi>${origin.server}</bdi></strong>
                     <span>${flowUIText(locale, 'approval_folder')} · <bdi>${origin.folder}</bdi></span>
                 ` : nothing}
                 <details>
                     <summary>${flowUIText(locale, 'approval_details')}</summary>
                     <small>${name} · ${origin?.flow_id}</small>
+                    ${source ? html`<small>${flowUIText(locale, 'approval_source')} · <bdi>${source}</bdi></small>` : nothing}
                     ${origin ? html`<small>${flowUIText(locale, 'approval_project')} · ${origin.project_id ?? flowUIText(locale, 'approval_unassigned')}</small>
                         <small>${flowUIText(locale, 'approval_session')} · ${origin.session_id}</small>
                         <small>${flowUIText(locale, 'approval_task')} · ${origin.task_id}</small>` : nothing}
-                    ${!preview && !args.command ? html`<code>${JSON.stringify(args)}</code>` : nothing}
                 </details>
             </div>
             <div class="row">

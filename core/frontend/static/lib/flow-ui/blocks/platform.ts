@@ -106,12 +106,12 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale = 'ru
     const rows = repeat(history, item => `${item.kind}:${String(item.id)}`, row);
     if (!label && history.length === 1) return html`<div class="fu-chips">${rows}</div>`;
     return html`<details class="fu-activity" ?data-error=${!!failed}>
-        <summary>${!running && phase ? signal : html`<span aria-hidden="true" class="step-marks">
+        <summary>${!running && phase && !failed ? signal : html`<span aria-hidden="true" class="step-marks">
             ${history.slice(-3).map(item => html`<span>${mark(item)}</span>`)}</span>
-            ${failed ? failed.label : flowUIText(locale, 'assistant_activity')}`}
+            ${failed ? captionFor(failed) : flowUIText(locale, 'assistant_activity')}`}
             <span class="step-count">${history.length}</span></summary>
         <div class="fu-chips">${rows}</div>
-    </details>${current}`;
+    </details>${failed && !running ? signal : current}`;
 }
 
 function statusTone(status: unknown): 'danger' | 'success' | 'info' {

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import io
 import wave
 from typing import TYPE_CHECKING
@@ -16,7 +15,8 @@ from core.config.models import (
     InferenceTTSModelEntry,
 )
 from core.models.inference_model import InferenceModel
-from tests.inference.builders import SpeechModels
+from tests.fixtures.services import live_placement
+from tests.inference.builders import TTSClient
 
 if TYPE_CHECKING:
     from apps.inference.tts.engines import LocalTTSEngine
@@ -142,8 +142,8 @@ def test_synthesize_invisible_only_returns_silence_wav() -> None:
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-async def test_qwen_synthesize_russian_wav(speech_models: SpeechModels) -> None:
-    payload = await speech_models.synthesize("Проверка синтеза русской речи.")
+async def test_qwen_synthesize_russian_wav(tts_client: TTSClient) -> None:
+    payload = await tts_client.synthesize("Проверка синтеза русской речи.")
     rate, channels, frames = _wav_params(payload)
     assert rate == 24000
     assert channels == 1
@@ -153,15 +153,15 @@ async def test_qwen_synthesize_russian_wav(speech_models: SpeechModels) -> None:
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-async def test_qwen_synthesize_pcm_format_and_resample(speech_models: SpeechModels) -> None:
-    payload = await speech_models.synthesize(
+async def test_qwen_synthesize_pcm_format_and_resample(tts_client: TTSClient) -> None:
+    payload = await tts_client.synthesize(
         text="Частота шестнадцать килогерц.",
         response_format="pcm",
         sample_rate_override=16000,
     )
     assert len(payload) % 2 == 0
     assert len(payload) > 16000 // 2  # >0.25с * 2 байта/сэмпл
-    wav_payload = await speech_models.synthesize(
+    wav_payload = await tts_client.synthesize(
         text="Частота шестнадцать килогерц.",
         sample_rate_override=16000,
     )
@@ -172,33 +172,21 @@ async def test_qwen_synthesize_pcm_format_and_resample(speech_models: SpeechMode
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-async def test_qwen_synthesize_speakers_case_and_instruct(speech_models: SpeechModels) -> None:
+async def test_qwen_synthesize_speakers_case_and_instruct(tts_client: TTSClient) -> None:
     """An isolated instruction profile must share the exact same pinned weights."""
-    base = await InferenceModel.by_api_model_id(speech_models.tts.api_model_id)
+    base = await InferenceModel.by_api_model_id(tts_client.tts.api_model_id)
     assert base and base.artifact_revision
-    entry = speech_models.tts.model_copy(update={
+    entry = tts_client.tts.model_copy(update={
         "api_model_id": f"qwen-instruct-{uuid4().hex}",
         "revision": base.artifact_revision,
         "instruct": "Говори медленно и спокойно",
     })
-    alias = await InferenceModel.create_or_replace(kind="tts", entry=entry)
-    try:
-        async with asyncio.timeout(180):
-            while not (current := await InferenceModel.require(alias.model_id)).routable:
-                assert current.status not in ("failed", "deleted"), current.error
-                await asyncio.sleep(0.25)
+    async with live_placement("tts", entry) as current:
         assert current.artifact_revision == base.artifact_revision
         assert current.artifact_digest == base.artifact_digest
-        payload = await speech_models.synthesize(
+        payload = await tts_client.synthesize(
             "Говорю другим голосом.", voice_override="  SeReNa ", model=entry.api_model_id,
         )
-    finally:
-        current = await InferenceModel.require(alias.model_id)
-        await current.request_status("deleting")
-        async with asyncio.timeout(60):
-            while (await InferenceModel.require(alias.model_id)).status != "deleted":
-                await asyncio.sleep(0.25)
-        await alias.delete()
     rate, _channels, frames = _wav_params(payload)
     assert rate == 24000
     assert frames > 0
@@ -207,10 +195,10 @@ async def test_qwen_synthesize_speakers_case_and_instruct(speech_models: SpeechM
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-async def test_qwen_synthesize_long_text_segments(speech_models: SpeechModels) -> None:
+async def test_qwen_synthesize_long_text_segments(tts_client: TTSClient) -> None:
     text = ("Проверка длинного синтеза речи с разбиением на сегменты. " * 17).strip()
     assert len(text) > 900
-    payload = await speech_models.synthesize(text)
+    payload = await tts_client.synthesize(text)
     rate, _channels, frames = _wav_params(payload)
     assert rate == 24000
     assert frames > 24000 * 5  # длинный текст → несколько секунд аудио
@@ -219,9 +207,9 @@ async def test_qwen_synthesize_long_text_segments(speech_models: SpeechModels) -
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.timeout(600)
-async def test_qwen_synthesize_latin_and_digits(speech_models: SpeechModels) -> None:
+async def test_qwen_synthesize_latin_and_digits(tts_client: TTSClient) -> None:
     """Смешанный RU/LAT текст — без транслитерации, модель читает оба алфавита."""
-    payload = await speech_models.synthesize(
+    payload = await tts_client.synthesize(
         text="Звоните на iPhone 15 до 18 часов.",
         voice_override="serena",
     )

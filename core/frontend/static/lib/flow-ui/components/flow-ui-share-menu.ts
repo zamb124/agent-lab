@@ -11,14 +11,10 @@ import { flowUIGlyph } from '../utils/glyph.js';
 import { flowUIText } from '../utils/text.js';
 import { buttonFeedbackStyles } from '../../styles/shared/button.styles.js';
 
+import { presentText } from './platform-flow-ui-helpers.js';
 import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 
 const IDLE_SHARE = Object.freeze({ loading: false, url: '', grantId: '', permission: 'viewer', copied: false, error: '' });
-
-function presentText(value: unknown): string {
-    if (value === undefined || value === null) return '';
-    return String(value);
-}
 
 interface ShareState {
     loading: boolean;

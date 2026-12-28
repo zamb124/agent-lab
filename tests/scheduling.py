@@ -17,6 +17,7 @@ from xdist.remote import Producer
 from xdist.scheduler.load import LoadScheduling
 from xdist.workermanage import WorkerController
 
+from scripts.testing.local_models import required_models
 from scripts.testing.paths import UI_WORKERS, call_times
 from scripts.testing.resources import (
     DEFER_MODELS,
@@ -90,9 +91,7 @@ def _resource(item: pytest.Item) -> str:
         raise pytest.UsageError(f"queued_flows requires real_taskiq for {item.nodeid}")
     # The single CPU device queues speech behind all other calls. Keep its
     # producers together, including transitive fixtures and live voice journeys.
-    if item.get_closest_marker("inference_cpu") or any(
-        name in fixtures for name in ("live_speech_ready", "live_vad_model", "retrieval_weights")
-    ):
+    if item.get_closest_marker("inference_cpu") or required_models(item):
         return "inference_cpu"
     if "clean_geo_import" in fixtures or item.get_closest_marker("geo_import"):
         return "geo_import"

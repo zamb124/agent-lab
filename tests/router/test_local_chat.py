@@ -12,8 +12,6 @@ from pydantic import SecretStr
 from apps.flows.config import get_settings as flow_settings
 from apps.flows.di import FlowsDi
 from apps.frontend.di import FrontendDi
-from apps.inference.http import execute
-from apps.inference.runtime import Runtime
 from apps.inference.scheduler import DeviceStream
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
@@ -55,6 +53,8 @@ from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROU
 from tests.flows.llm_proxy._helpers import LLM_CHAT_COMPLETIONS_PATH, execution_bearer
 from tests.router.client import Router
 
+pytestmark = pytest.mark.inference_cpu
+
 
 @pytest.mark.parametrize("with_refusal", [False, True])
 async def test_local_auto(
@@ -63,6 +63,9 @@ async def test_local_auto(
     platform_redis_client: RedisClient, unique_id: str, monkeypatch: pytest.MonkeyPatch,
     router_executable: Path, emulator_server: EmulatorServer, unused_tcp_port_factory: Callable[[], int],
 ) -> None:
+    from apps.inference.http import execute
+    from apps.inference.runtime import Runtime
+
     actor = await seed_principal(frontend_di, unique_id=unique_id, platform_llm=True)
     entry = InferenceChatModelEntry(
         api_model_id=f"test/{uuid4().hex}", hf_model_id="test/gguf", filename="chat.gguf",

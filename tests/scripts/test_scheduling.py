@@ -565,22 +565,22 @@ from pathlib import Path
 import pytest
 
 @pytest.fixture(scope="session")
-def retrieval_weights():
+def live_embedding_model():
     with Path(__file__).with_suffix(".owner").open("x") as owner:
         owner.write(str(os.getpid()))
     return os.getpid()
 
 @pytest.fixture
-def live_speech_ready():
+def live_stt_ready():
     return True
 
 @pytest.fixture
-def speech_models(live_speech_ready):
-    return live_speech_ready
+def speech_models(live_stt_ready):
+    return live_stt_ready
 
 @pytest.mark.parametrize("index", range(6))
-def test_text(index, retrieval_weights):
-    assert retrieval_weights == os.getpid()
+def test_text(index, live_embedding_model):
+    assert live_embedding_model == os.getpid()
 
 @pytest.mark.parametrize("index", range(6))
 def test_voice(index, speech_models):
@@ -685,13 +685,13 @@ def test_meeting(local_livekit):
     pass
 
 @pytest.fixture(scope="session")
-def live_speech_ready():
+def live_stt_ready():
     assert len(list(root.glob("ladder-*"))) == 2
     return True
 
 @pytest.mark.parametrize("index", range(4))
-def test_voice(live_speech_ready, index):
-    assert live_speech_ready
+def test_voice(live_stt_ready, index):
+    assert live_stt_ready
 """)
     _ = run_pytest_probe(probe, "tests.scheduling", workers=4)
 

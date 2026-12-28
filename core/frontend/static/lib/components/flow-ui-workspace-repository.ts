@@ -75,7 +75,12 @@ export class WorkspaceRepository {
         }
     }
 
-    render(locale: string, branch: string | null, request: ReviewRepository) {
+    open(request: ReviewRepository) {
+        this.host.renderRoot.querySelector<HTMLDialogElement>('.repository')?.showModal();
+        void this.run(request, { kind: 'inspect' });
+    }
+
+    render(locale: string, request: ReviewRepository) {
         const label = (key: string) => flowUIText(locale, key);
         const dialog = () => this.host.renderRoot.querySelector<HTMLDialogElement>('.repository');
         const review = this.review;
@@ -92,7 +97,8 @@ export class WorkspaceRepository {
         };
         const icon = (name: string, glyph: string, hint: string, click: (event: Event) => void, disabled = busy) =>
             html`<button type="button" data-action=${'repo-' + name} title=${label(hint)}
-                aria-label=${label(hint)} ?disabled=${disabled} @click=${click}>${flowUIGlyph(glyph, 19)}</button>`;
+                aria-label=${label(hint)} ?disabled=${disabled} @click=${click}>${flowUIGlyph(glyph, 19)}
+                ${name.endsWith('-hunk') ? label(hint) : nothing}</button>`;
         const renderConfirmation = (action: Exclude<Edit, BranchOperation>, detail: string) => html`<div class="repo-confirm">
             <p role="alert">${label('repo_question_' + action.kind + ('hunk' in action && action.hunk !== null ? '_hunk' : ''))} <strong dir="auto">${detail}</strong></p>
             <div class="repo-tools">
@@ -138,12 +144,7 @@ export class WorkspaceRepository {
             </div>`;
         };
         const title = label('repo_title');
-        const hint = branch ? title + ' · ' + branch : title;
-        return html`<button class="branch" title=${hint} aria-label=${hint} aria-haspopup="dialog"
-            @click=${() => { dialog()?.showModal(); refresh(); }}>
-            ${flowUIGlyph('git-branch', 14)}<span dir="auto">${label('repo_changes')}</span>
-        </button>
-        <dialog class="access-panel repository" aria-labelledby="repo-title" aria-busy=${busy}
+        return html`<dialog class="access-panel repository" aria-labelledby="repo-title" aria-busy=${busy}
             @cancel=${(event: Event) => { if (locked) event.preventDefault(); }}
             @close=${() => this.reset()}>
             <div class="group">

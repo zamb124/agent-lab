@@ -8,7 +8,27 @@ import { css } from 'lit';
 import { disclosureStyles } from '../../styles/shared/disclosure.styles.js';
 import { timeChoiceStyles } from '../../utils/time-choice.js';
 
+export const fileStyles = css`
+    .fu-file {
+        display: flex; align-items: center; gap: var(--flow-ui-space-3); padding: var(--flow-ui-space-3);
+        min-width: 0; min-height: var(--flow-ui-tap); box-sizing: border-box;
+        border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-lg);
+        background: var(--flow-ui-card); color: var(--flow-ui-text); text-decoration: none; text-align: start;
+        font: inherit; font-size: var(--flow-ui-font-size-sm); transition: var(--flow-ui-transition);
+    }
+    :is(a,button).fu-file { cursor: pointer; }
+    :is(a,button).fu-file:hover { background: var(--flow-ui-surface-hover); border-color: var(--flow-ui-accent); }
+    .fu-file:focus-visible { outline: var(--flow-ui-focus-outline); }
+    .fu-file .thumb { display: grid; place-items: center; flex: none; width: 40px; height: 44px; background: var(--flow-ui-accent-muted); border-radius: var(--flow-ui-radius-md); }
+    .fu-file .file-meta { flex: 1; min-width: 0; display: grid; gap: var(--flow-ui-space-1); }
+    .fu-file .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .fu-file .meta { font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-text-secondary); font-variant-numeric: tabular-nums; }
+    .fu-file > .fu-glyph { flex: none; filter: var(--flow-ui-glyph-filter); }
+    @media (prefers-reduced-motion: reduce) { .fu-file { transition: none; } }
+`;
+
 export const blockStyles = css`
+    ${fileStyles}
     ${disclosureStyles}
     .fu-block {
         min-width: 0;
@@ -195,16 +215,17 @@ export const blockStyles = css`
     .fu-card .head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .fu-card .sub, .fu-card p { margin: 0; font-size: var(--flow-ui-font-size-sm); line-height: 1.5; color: var(--flow-ui-text-secondary); overflow-wrap: anywhere; }
     .fu-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 4px 0 0; font-size: var(--flow-ui-font-size-xs); }
-    .fu-card[data-card="action_preview"] { grid-template-columns: minmax(0, 1fr); }
+    .fu-card:is([data-card="action_preview"],[data-card="action_result"]) {
+        grid-template-columns: minmax(0, 1fr); gap: var(--flow-ui-space-3);
+        .head { flex-wrap: wrap; overflow-wrap: anywhere; }
+        .head > span:first-child { flex: 1 1 12rem; }
+    }
     .fu-card[data-card="action_preview"] dl { grid-template-columns: fit-content(35%) minmax(0, 1fr); overflow-wrap: anywhere; }
-    .fu-card[data-card="action_preview"] summary { cursor: pointer; color: var(--flow-ui-text); }
+    .fu-card[data-card="action_preview"] summary { cursor: pointer; color: var(--flow-ui-accent); padding-block: var(--flow-ui-space-2); }
     .fu-card[data-card="action_preview"] pre { max-height: 18rem; overflow: auto; }
     .fu-card dt { color: var(--flow-ui-muted); } .fu-card dd { margin: 0; color: var(--flow-ui-text); overflow-wrap: anywhere; }
-    .fu-file { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-md); background: var(--flow-ui-card); color: var(--flow-ui-text); text-decoration: none; transition: var(--flow-ui-transition); }
-    .fu-file:hover { background: var(--flow-ui-surface-hover); }
-    .fu-file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--flow-ui-font-size-sm); font-weight: 550; }
-    .fu-file .meta { font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-muted); font-variant-numeric: tabular-nums; }
-    .fu-file-list { display: grid; gap: 6px; }
+    .fu-file-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--flow-ui-space-2); }
+    .cards .fu-file { background: color-mix(in srgb, var(--flow-ui-accent) 4%, var(--flow-ui-page-background)); border-color: color-mix(in srgb, var(--flow-ui-accent) 42%, var(--flow-ui-border)); }
 
     /* Платформенные */
     .fu-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -304,6 +325,6 @@ export const blockStyles = css`
     .fu-trace ol { margin: 0; padding: 0; list-style: none; }
     @media (prefers-reduced-motion: reduce) {
         .phase, .wave i { animation: none; }
-        .fu-tabs > nav button, .fu-field input, .fu-field textarea, .fu-field select, .fu-switch-track, .fu-switch-track::after, .fu-upload, .fu-button, .fu-file, .fu-prompts button { transition: none; }
+        .fu-tabs > nav button, .fu-field input, .fu-field textarea, .fu-field select, .fu-switch-track, .fu-switch-track::after, .fu-upload, .fu-button, .fu-prompts button { transition: none; }
     }
 `;

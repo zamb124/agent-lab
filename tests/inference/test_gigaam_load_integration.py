@@ -13,7 +13,7 @@ from core.config.models import (
     InferenceInfraConfig,
 )
 from tests.fixtures.audio_bytes import minimal_wav_silence
-from tests.inference.builders import SpeechModels
+from tests.inference.builders import STTClient, TTSClient
 
 pytestmark = [
     pytest.mark.inference_cpu,
@@ -26,24 +26,24 @@ GIGAAM_REPO_ID = "ai-sage/GigaAM-v3"
 RU_SPEECH_TEXT = "Проверка распознавания русской речи."
 
 
-async def test_gigaam_load_returns_transcribing_model(speech_models: SpeechModels):
+async def test_gigaam_load_returns_transcribing_model(stt_client: STTClient):
     """The live replica must have warmed the pinned adapter, including transcribe()."""
-    assert speech_models.stt.revision == GIGAAM_CODE_REVISION
-    assert speech_models.stt.backend == "gigaam"
-    assert speech_models.stt.hf_model_id == GIGAAM_REPO_ID
+    assert stt_client.stt.revision == GIGAAM_CODE_REVISION
+    assert stt_client.stt.backend == "gigaam"
+    assert stt_client.stt.hf_model_id == GIGAAM_REPO_ID
 
 
-async def test_gigaam_transcribes_tts_russian_speech(speech_models: SpeechModels):
-    wav = await speech_models.synthesize(RU_SPEECH_TEXT)
-    text = await speech_models.transcribe(wav)
+async def test_gigaam_transcribes_tts_russian_speech(stt_client: STTClient, tts_client: TTSClient):
+    wav = await tts_client.synthesize(RU_SPEECH_TEXT)
+    text = await stt_client.transcribe(wav)
     normalized = text.casefold()
     assert "проверка" in normalized
     assert "реч" in normalized
 
 
-async def test_gigaam_transcribe_silence_returns_string(speech_models: SpeechModels):
+async def test_gigaam_transcribe_silence_returns_string(stt_client: STTClient):
     """Тишина — валидный вход: transcribe отдаёт строку без исключений."""
-    text = await speech_models.transcribe(minimal_wav_silence())
+    text = await stt_client.transcribe(minimal_wav_silence())
     assert isinstance(text, str)
 
 

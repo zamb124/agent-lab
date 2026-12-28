@@ -10,17 +10,24 @@ from typing import final
 
 import pytest
 
+from scripts.testing.local_models import MISSING_MODEL, MODEL_SKIP_PROPERTY
 from scripts.testing.paths import ReportNode, worker_label, write_json
 
 NODE_PROPERTY = "linnex.nodeid"
 SUBTEST_PROPERTY = "linnex.subtests"
+MODEL_SKIP = [("setup", "skipped"), ("teardown", "passed")]
 SUCCESS = [("setup", "passed"), ("call", "passed"), ("teardown", "passed")]
 
 
 def failed_nodes(
     phases: dict[str, list[tuple[str, str]]], subtests: dict[str, list[str]],
+    unavailable_models: dict[str, str] | None = None,
 ) -> list[str]:
-    failed = {node for node, steps in phases.items() if steps != SUCCESS}
+    skips = unavailable_models or {}
+    failed = {node for node, steps in phases.items() if steps != (MODEL_SKIP if node in skips else SUCCESS)}
+    for node, reason in skips.items():
+        if node not in phases or node in subtests or not reason.startswith(MISSING_MODEL) or reason == MISSING_MODEL:
+            failed.add(node)
     for node, outcomes in subtests.items():
         if node not in phases or not outcomes or any(value != "passed" for value in outcomes):
             failed.add(node)
@@ -38,6 +45,7 @@ class Evidence:
         self.lost_workers: list[str] = []
         self.phases: dict[str, list[tuple[str, str]]] = defaultdict(list)
         self.subtests: dict[str, list[str]] = defaultdict(list)
+        self.unavailable_models: dict[str, str] = {}
 
     def collect(self, ids: Sequence[str]) -> None:
         if self.ids is None:
@@ -62,7 +70,7 @@ class Evidence:
 
     @property
     def failed(self) -> list[str]:
-        return failed_nodes(self.phases, self.subtests)
+        return failed_nodes(self.phases, self.subtests, self.unavailable_models)
 
     @property
     def complete(self) -> bool:
@@ -92,7 +100,11 @@ class Evidence:
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         outcome = "xfail" if hasattr(report, "wasxfail") else report.outcome
-        if outcome != "passed":
+        if report.when == "setup" and outcome == "skipped" and isinstance(report.longrepr, tuple):
+            for key, reason in report.user_properties:
+                if key == MODEL_SKIP_PROPERTY and isinstance(reason, str) and report.longrepr[2] == f"Skipped: {reason}":
+                    self.unavailable_models[report.nodeid] = reason
+        if outcome != "passed" and not (outcome == "skipped" and report.nodeid in self.unavailable_models):
             # The controller is the only writer. Keep failures even if a later
             # worker restart aborts the session before pytest prints its summary.
             match report:
@@ -136,7 +148,8 @@ class Evidence:
         ids = self.ids or ()
         result = {
             "collected": len(ids),
-            "executed": len(self.phases),
+            "executed": len(self.phases) - len(self.unavailable_models),
+            "unavailable_models": self.unavailable_models,
             "missing": self.missing,
             "unexpected": sorted(self.phases.keys() - set(ids)),
             "duplicates": len(ids) - len(set(ids)),

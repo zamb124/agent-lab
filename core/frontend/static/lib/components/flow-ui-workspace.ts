@@ -15,7 +15,7 @@ import type { ChatProject, ChatSession, ProjectChange } from '../flow-ui/runtime
 import { flowUIGlyph } from '../flow-ui/utils/glyph.js';
 import { flowUIText, resolveFlowUILocale } from '../flow-ui/utils/text.js';
 import { PlatformFlowUI } from '../flow-ui/components/platform-flow-ui.js';
-import { WorkspaceRepository, type ReviewRepository } from './flow-ui-workspace-repository.js';
+import type { WorkspaceRepository, ReviewRepository } from './flow-ui-workspace-repository.js';
 import { WorkspaceDocument } from './flow-ui-workspace-document.js';
 import { workspaceStyles } from './flow-ui-workspace.styles.js';
 
@@ -105,7 +105,7 @@ export class FlowUiWorkspace extends PlatformElement {
         });
     });
 
-    private readonly _repository = new WorkspaceRepository(this);
+    private _repository?: WorkspaceRepository;
     private readonly _document = new WorkspaceDocument(this);
 
     constructor() {
@@ -140,7 +140,7 @@ export class FlowUiWorkspace extends PlatformElement {
     }
 
     override disconnectedCallback() {
-        this._repository.reset();
+        this._repository?.reset();
         this._document.reset();
         this._observer.disconnect();
         cancelAnimationFrame(this._resizeFrame);
@@ -191,7 +191,7 @@ export class FlowUiWorkspace extends PlatformElement {
     }
 
     private _openScope() {
-        this._repository.reset();
+        this._repository?.reset();
         window.clearTimeout(this._timer);
         this._waiting = false;
         this._active = '';
@@ -643,6 +643,27 @@ export class FlowUiWorkspace extends PlatformElement {
         </dialog>`;
     }
 
+    private async _reviewChanges(workspace: LocalWorkspace) {
+        if (!workspace.repository) return;
+        // The host recreates its view props on permission updates. The captured
+        // operation itself validates the folder revision before calling IPC.
+        const { _scope: scope, _active: session, _projectId: project } = this;
+        const current = () => this.isConnected && this._scope === scope && this._active === session
+            && this._projectId === project && this.workspace?.repository && this.workspace.folder === workspace.folder;
+        try {
+            const { WorkspaceRepository } = await import('./flow-ui-workspace-repository.js');
+            if (!current()) return;
+            if (!this._repository) {
+                this._repository = new WorkspaceRepository(this);
+                this.requestUpdate();
+            }
+            await this.updateComplete;
+            if (current()) this._repository.open(workspace.repository);
+        } catch (error) {
+            this._reportError(error);
+        }
+    }
+
     private _folder(locale: string, workspace: LocalWorkspace) {
         const { folder, branch } = workspace;
         const labelFor = (key: string) => flowUIText(locale, key);
@@ -651,6 +672,7 @@ export class FlowUiWorkspace extends PlatformElement {
         const label = folder === null ? labelFor('workspace_pick') : labelFor('workspace_change');
         const hint = folder === null ? labelFor('workspace_none') : `${folder}\n${labelFor('workspace_scope')}`;
         const name = folder === null ? label : folder.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);
+        const review = branch ? labelFor('repo_title') + ' · ' + branch : labelFor('repo_title');
         return html`<div class="context">
             <span class="device">${flowUIGlyph('monitor')}${labelFor('workspace_computer')}</span>
             <button class="folder" title=${hint} aria-label=${label} aria-description=${hint}
@@ -659,7 +681,9 @@ export class FlowUiWorkspace extends PlatformElement {
                 ${flowUIGlyph('chevron-down', 14)}
             </button>
             ${this._access(workspace)}
-            ${workspace.repository ? this._repository.render(locale, branch, workspace.repository)
+            ${workspace.repository ? html`<button class="branch" title=${review} aria-label=${review} aria-haspopup="dialog"
+                @click=${() => this._reviewChanges(workspace)}>${flowUIGlyph('git-branch', 14)}<span>${labelFor('repo_changes')}</span>
+            </button>${this._repository?.render(locale, workspace.repository)}`
                 : branch === null ? nothing : html`<span class="branch" title=${branch}>${flowUIGlyph('git-branch', 14)}<span>${branch}</span></span>`}
         </div>`;
     }
@@ -682,9 +706,14 @@ export class FlowUiWorkspace extends PlatformElement {
         const overlay = !covered && this._drawer;
         const inPanel = this._visible && !this._floating;
         const rail = inPanel ? Math.round(Math.max(244, Math.min(280, this._width * 0.19))) : 0;
-        const session = this.workspace && this._items.find(item => this._isCurrent(item));
-        const title = session && sessionLabel(session, locale);
+        const session = !recent && this.workspace && this._items.find(item => this._isCurrent(item));
+        const title = session ? sessionLabel(session, locale) : '';
         const current = this._projects.find(project => project.project_id === this._projectId);
+        const showProject = (!this._visible || this._browse !== undefined) && current;
+        const sharedHeader = this.workspace && !recent && !this._projectError;
+        const project = showProject ? html`<button class="current-project" title=${showProject.name} @click=${() => this._toggle(true)}>
+            ${flowUIGlyph('folder', 15)}<span dir="auto">${showProject.name}</span>${flowUIGlyph('chevron-down', 13)}
+        </button>` : nothing;
         const toggle = html`<button class="toggle" aria-expanded=${this._visible}
             aria-label=${labelFor(this._visible ? 'sessions_close' : 'sessions_open')}
             title=${labelFor(this._visible ? 'sessions_close' : 'sessions_open')}
@@ -717,34 +746,33 @@ export class FlowUiWorkspace extends PlatformElement {
                 <slot name="account"></slot>
             </aside>` : nothing}
             <div class="work-area" ?inert=${overlay}>
-            <section ?inert=${overlay || covered}>
-                <header ?data-session=${!!title}>
-                    ${inPanel ? nothing : toggle}
-                    <slot name="toolbar"></slot>
-                    ${title ? html`<strong class="session-title" dir="auto" title=${title}>${title}</strong>` : nothing}
-                    ${inPanel ? nothing : create(false)}
-                    <slot name="actions"></slot>
-                </header>
-                <slot name="utilities"></slot>
-                ${this._projectError && !this._visible ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
-                ${(!this._visible || this._browse !== undefined) && current ? html`<button class="current-project" @click=${() => this._toggle(true)}>
-                    ${flowUIGlyph('folder', 15)}<span dir="auto">${current.name}</span>${flowUIGlyph('chevron-down', 13)}
-                </button>` : nothing}
-                ${recent ? html`<button class="resume-session" data-action="resume-session"
-                    @click=${() => this._select(recent)}>
-                    ${flowUIGlyph('rotate-ccw', 16)}
-                    <strong>${labelFor('sessions_resume')}</strong>
-                    <span dir="auto">${sessionLabel(recent, locale)}</span>
-                    ${flowUIGlyph('chevron-right', 15)}
-                </button>` : nothing}
-                <slot @flow-ui-submit-start=${() => this.requestUpdate()}
-                    @platform-document-request=${(event: CustomEvent<unknown>) => this._document.open(event, this._chat.client)}
-                    @flow-ui-opening=${() => { this._document.reset(); this._openScope(); this._projects = []; }}
-                    @flow-ui-ready=${this._ready}
-                    @flow-ui-submit-end=${() => { this.requestUpdate(); if (this._visible || this.workspace) void this._load(0); }}></slot>
-                ${this.workspace === null || this._projectId === undefined ? nothing : this._folder(locale, this.workspace)}
-            </section>
-            ${this._document.render(this._compact, this._width - rail)}
+                <section ?data-joined=${!!sharedHeader} ?inert=${overlay || covered}>
+                    <header ?data-session=${!!title}>
+                        ${inPanel ? nothing : toggle}
+                        <slot name="toolbar"></slot>
+                        ${this.workspace && showProject ? project
+                            : title ? html`<strong class="session-title" dir="auto" title=${title}>${title}</strong>` : nothing}
+                        ${inPanel ? nothing : create(false)}
+                        <slot name="actions"></slot>
+                    </header>
+                    <slot name="utilities"></slot>
+                    ${this._projectError && !this._visible ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
+                    ${this.workspace ? nothing : project}
+                    ${recent ? html`<button class="resume-session" data-action="resume-session"
+                        @click=${() => this._select(recent)}>
+                        ${flowUIGlyph('rotate-ccw', 16)}
+                        <strong>${labelFor('sessions_resume')}</strong>
+                        <span dir="auto">${sessionLabel(recent, locale)}</span>
+                        ${flowUIGlyph('chevron-right', 15)}
+                    </button>` : nothing}
+                    <slot @flow-ui-submit-start=${() => this.requestUpdate()}
+                        @platform-document-request=${(event: CustomEvent<unknown>) => this._document.open(event, this._chat.client)}
+                        @flow-ui-opening=${() => { this._document.reset(); this._openScope(); this._projects = []; }}
+                        @flow-ui-ready=${this._ready}
+                        @flow-ui-submit-end=${() => { this.requestUpdate(); if (this._visible || this.workspace) void this._load(0); }}></slot>
+                    ${this.workspace === null || this._projectId === undefined ? nothing : this._folder(locale, this.workspace)}
+                </section>
+                ${this._document.render(this._compact, this._width - rail)}
             </div>`;
     }
 }

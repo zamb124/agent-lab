@@ -60,7 +60,11 @@ export const platformFlowUIStyles = css`
         :host([data-chrome="minimal"]:is([display="page"], [display="panel"])) .shell:has(> .topbar),
         :host([data-chrome="minimal"]) .shell:has(flow-ui-files-panel, flow-ui-memory-brains) {
             grid-template-rows: auto minmax(0, 1fr);
-            & > .topbar { position: relative; inset: auto; padding: var(--flow-ui-space-2) var(--flow-ui-space-3); }
+            & > .topbar {
+                position: relative; inset: auto; box-sizing: border-box; min-height: var(--flow-ui-tools-height, 0px);
+                padding: var(--flow-ui-space-1) var(--flow-ui-space-3);
+                padding-inline-start: var(--flow-ui-tools-inset, var(--flow-ui-space-3));
+            }
             & > .viewport { grid-row: 2; }
         }
         :host([display='drawer']) .topbar {
@@ -90,7 +94,8 @@ export const platformFlowUIStyles = css`
         nav button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
         .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
         :host([display="page"][data-chrome="minimal"]) .top-actions {
-            flex-wrap: wrap; max-width: 100%; justify-content: center;
+            --tool-shadow: none; --tool-border: transparent; --tool-surface: transparent;
+            gap: var(--flow-ui-space-1); flex-wrap: wrap; max-width: 100%; justify-content: center;
         }
         @media (max-width: 767px) {
             :host([display="page"][data-chrome="minimal"]) .shell > .topbar {

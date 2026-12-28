@@ -243,13 +243,13 @@ describe('companion-shell', () => {
         await waitUntil(() => mock.callsTo('set_permission_mode').length === 1, 'mode not selected');
         expect(mock.callsTo('set_permission_mode')[0]!.args).to.deep.equal({ mode: 'auto_edit', projectId: 'garden' });
         expect(dialog.open).to.equal(false);
-        const review = root.querySelector<HTMLDialogElement>('.repository')!;
         const git = root.querySelector<HTMLButtonElement>('button.branch')!;
-        expect(review.open).to.equal(false);
+        expect(root.querySelector('.repository')).to.equal(null);
         expect(mock.callsTo('workspace_repository')).to.have.length(0);
         mock.respond('workspace_repository', new Error('git unavailable'));
         git.click();
-        await waitUntil(() => !!review.querySelector('[role=alert]'), 'Git error');
+        await waitUntil(() => !!root.querySelector('.repository[open] [role=alert]'), 'Git error');
+        const review = root.querySelector<HTMLDialogElement>('.repository')!;
         const head = 'a'.repeat(40);
         const source = { workspace: folderInfo, status: ' M file.txt', head, alternate: null,
             truncated: false, base: head, checkpoint: null, published: null,

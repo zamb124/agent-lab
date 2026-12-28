@@ -52,16 +52,15 @@ export class FlowUiModelPicker extends LitElement {
     static override styles = css`
         :host { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
         .trigger {
-            min-width: 0; max-width: 230px; height: 30px; padding: 0 8px 0 11px;
-            border-radius: var(--flow-ui-radius-full, 9999px);
-            border: 1px solid var(--flow-ui-border);
-            background: var(--flow-ui-card); color: var(--flow-ui-text);
-            font: inherit; font-size: var(--flow-ui-font-size-xs, 12px);
+            min-width: 0; max-width: min(100%, 230px); height: 36px; padding: 0 8px 0 11px;
+            border-radius: var(--flow-ui-radius-md); border: 0;
+            background: transparent; color: var(--flow-ui-text-secondary);
+            font: inherit; font-size: var(--flow-ui-font-size-sm);
             display: inline-flex; align-items: center; gap: 5px;
             cursor: pointer; transition: var(--flow-ui-transition);
         }
         .trigger:hover:not(:disabled), .trigger[aria-expanded='true'] {
-            color: var(--flow-ui-text); border-color: color-mix(in srgb, var(--flow-ui-accent) 34%, var(--flow-ui-border));
+            color: var(--flow-ui-text); background: var(--flow-ui-surface-hover);
         }
         .trigger:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
         .trigger:disabled { cursor: default; opacity: .6; }
@@ -175,10 +174,10 @@ export class FlowUiModelPicker extends LitElement {
         .check .fu-glyph { filter: none; }
         .empty { padding: 18px 12px 20px; color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-sm, 13px); text-align: center; }
         @media (pointer: coarse) {
-            .trigger { height: 40px; font-size: 13px; }
-            .menu { --control-size: 44px; }
+            .trigger { height: var(--flow-ui-tap); min-width: var(--flow-ui-tap); font-size: 13px; }
+            .menu { --control-size: var(--flow-ui-tap); }
             .search { font-size: 16px; }
-            .option, .filters button { min-height: 44px; }
+            .option, .filters button { min-height: var(--flow-ui-tap); }
         }
         @media (prefers-reduced-motion: reduce) {
             .trigger, .menu { transition: none; animation: none; }

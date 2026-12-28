@@ -16,10 +16,12 @@ from tests.timing.contention import actor, measure_wait, resource_lock
 
 
 def exclusive_slot(
-    name: Literal["telegram-poll", "livekit-egress", "desktop-e2e"],
+    name: Literal["telegram-poll", "livekit-egress", "desktop-e2e", "local-model"],
 ) -> AbstractAsyncContextManager[None]:
     """One lease per single-consumer service, independent of the worker count."""
     directory = Path(tempfile.gettempdir())
+    if name == "local-model":
+        return resource_lock(directory / "linnex-test-local-model.lock", timeout=900)
     if name == "desktop-e2e":
         return resource_lock(directory / "linnex-desktop-e2e.lock", timeout=600)
     return resource_lock(directory / f"linnex-test-{name}.lock", timeout=30)

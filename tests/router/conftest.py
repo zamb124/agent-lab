@@ -17,13 +17,13 @@ from core.billing.router import (
     RouterProjectQuotaExceeded,
     RouterReceipt,
 )
+from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
 from core.http.router_egress import NetworkPath
 from core.types import JsonObject, parse_json_object, require_json_object
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_gateway import catalog_router as catalog_router
 from tests.fixtures.router_gateway import control as control
 from tests.fixtures.router_gateway import router_executable as router_executable
-from tests.fixtures.shared_setup import SharedSetup
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import CONTROL
 from tests.router.client import Router, running_router
@@ -389,16 +389,11 @@ async def application_url(router_executable: Path, emulator_server: EmulatorServ
             yield url
 
 
-@pytest.fixture(scope="session")
-def retrieval_weights(shared_setup: SharedSetup, worker_id: str):
-    from tests.router.retrieval import RetrievalWeights
+@pytest.fixture
+def live_embedding_model(local_model_slot: None) -> InferenceTextModelEntry:
+    return InferenceInfraConfig().embedding_models[0]
 
-    # A session fixture alone is per worker. Fail before allocation if another
-    # scheduler (or a regression in the dispatch plan) splits the two consumers.
-    owner = shared_setup.directory / "retrieval-weights.owner"
-    try:
-        with owner.open("x") as stream:
-            _ = stream.write(worker_id)
-    except FileExistsError:
-        pytest.fail(f"Retrieval weights already owned by {owner.read_text()}. Use --dist=load")
-    return RetrievalWeights()
+
+@pytest.fixture
+def live_rerank_model(local_model_slot: None) -> InferenceTextModelEntry:
+    return InferenceInfraConfig().rerank_models[0]

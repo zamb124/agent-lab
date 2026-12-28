@@ -171,9 +171,12 @@ export class CompanionShell extends PlatformElement {
             background: var(--bg-primary);
         }
         button { font: inherit; color: inherit; }
+        :is(button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+        .bar .agent-switch .fu-glyph { flex: none; }
         .bar, .account, .bar .agent-switch {
             display: flex; align-items: center; gap: var(--space-2); min-width: 0;
         }
+        flow-ui-workspace { background: var(--bg-surface); }
         .bar { padding: var(--space-2) var(--space-3); }
         .bar .agent-switch { margin-inline-end: auto; font-size: var(--text-base); font-weight: var(--font-semibold); }
         .bar .agent-switch span, .account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -192,9 +195,9 @@ export class CompanionShell extends PlatformElement {
         }
         .account span { display: block; font-size: var(--text-sm); font-weight: var(--font-medium); }
         .account span + span { font-size: var(--text-xs); color: var(--text-secondary); }
-        @media (max-width: 600px) {
+        @media (max-width: 600px), (pointer: coarse) {
             .bar { padding-inline: var(--space-1); gap: 0; }
-            :is(.bar, .account) button.chip { min-height: 44px; min-width: 44px; }
+            :is(.bar, .account) button.chip { min-height: var(--control-min-tap-target); min-width: var(--control-min-tap-target); }
         }
         .chip {
             border: 1px solid var(--border-default); background: var(--bg-surface);
@@ -232,17 +235,22 @@ export class CompanionShell extends PlatformElement {
             flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
             gap: var(--space-4); padding: var(--space-8); text-align: center;
         }
-        .center img { width: 64px; height: 64px; }
+        .center img {
+            width: 64px; height: 64px; border-radius: 50%; padding: var(--space-2);
+            background: var(--flow-ui-logo-disc-bg); box-shadow: var(--glass-shadow-medium);
+        }
         h1 { margin: 0; font-size: var(--text-2xl); font-weight: var(--font-semibold); }
         .sub { margin: 0; max-width: 340px; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
         .cta {
-            border: none; border-radius: var(--radius-lg); padding: var(--space-3) var(--space-6);
+            border: none; border-radius: var(--radius-md); padding: var(--space-3) var(--space-6);
+            min-height: var(--control-min-tap-target); min-width: min(100%, 220px); transition: var(--motion-transition-interactive);
             background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); cursor: pointer;
         }
         .cta:hover:not(:disabled) { background: var(--accent-hover); }
         .cta:disabled { opacity: 0.6; cursor: default; }
         .error { color: var(--error); font-size: var(--text-sm); max-width: 420px; overflow-wrap: anywhere; }
         ${connectionStyles}
+        .pickerhead, .cards, .assistant-editor { width: min(100%, 760px); margin-inline: auto; box-sizing: border-box; }
         .pickerhead { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-2); }
         .assistant-editor { overflow-y: auto; padding: var(--space-5); }
         .pickerrow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
@@ -261,7 +269,7 @@ export class CompanionShell extends PlatformElement {
             background: var(--accent-subtle); color: var(--accent); font-weight: var(--font-semibold);
         }
         .avatar img { width: 100%; height: 100%; object-fit: cover; }
-        .agent .meta { min-width: 0; }
+        .agent .meta { min-width: 0; overflow-wrap: anywhere; }
         .agent .name { font-weight: var(--font-semibold); font-size: var(--text-sm); }
         .agent .desc { ${rowMeta} }
         ${localApprovalStyles}
@@ -443,6 +451,8 @@ export class CompanionShell extends PlatformElement {
             await this._enter();
         });
         this._loginBusy = false;
+        await this.updateComplete;
+        if (this._phase === 'login') this.renderRoot.querySelector<HTMLButtonElement>('.cta')?.focus();
     }
 
     private async _logout() {
@@ -641,7 +651,6 @@ export class CompanionShell extends PlatformElement {
     }
 
     private _renderConnections() {
-        if (this._phase !== 'picker' && this._phase !== 'chat') return nothing;
         return renderConnections({
             clients: this._mcpClients,
             connecting: this._connecting,
@@ -728,6 +737,12 @@ export class CompanionShell extends PlatformElement {
                         <span>${agent?.name ?? this._activeFlowId}</span>${flowUIGlyph('chevron-down', 15)}
                     </button>
                 </div>
+                <div slot="account" class="integrations">
+                    ${this._mcpClients.length ? html`<details>
+                        <summary>${this._text('mcp_other')}</summary>
+                        ${this._renderConnections()}
+                    </details>` : this._renderConnections()}
+                </div>
                 <div class="account" slot="account">
                     <img src=${BRAND_LOGO_PATH} alt="">
                     <div><span title=${credentials.account.user_name}>${credentials.account.user_name}</span>
@@ -797,7 +812,7 @@ export class CompanionShell extends PlatformElement {
                 <span>${this._notice.text}</span>
                 <button class="chip" @click=${() => { this._notice = null; }}>${this._text('notice_dismiss')}</button>
             </div>` : nothing}
-            ${this._renderConnections()}
+            ${this._phase === 'picker' ? this._renderConnections() : nothing}
             <div class="body">
                 ${this._phase === 'loading' ? html`<div class="center"><p class="sub">${this._text('loading')}</p></div>` : nothing}
                 ${this._phase === 'error' ? this._renderError() : nothing}

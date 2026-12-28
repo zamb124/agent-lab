@@ -44,6 +44,7 @@ pytest_plugins = [
     "tests.fixtures.auth",
     "tests.fixtures.flow_catalog",
     "tests.scheduling",
+    "scripts.testing.local_models",
     "tests.fixtures.services",
     "tests.fixtures.workers",
     "tests.fixtures.memory_banks",

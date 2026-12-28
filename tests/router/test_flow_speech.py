@@ -3,10 +3,11 @@
 import asyncio
 import json
 import threading
+from collections.abc import AsyncIterator
 from dataclasses import fields
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Literal
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -26,7 +27,6 @@ from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.services.flow_speech_resolve import attach_flow_speech_layers_to_context
 from apps.frontend.di import FrontendDi
-from apps.inference.catalog import build_seed_entries
 from apps.inference.scheduler import ExecutionStopped, check_cancelled
 from apps.voice.api.company_voice_providers import (
     CompanyVoiceProviderUpsertRequest,
@@ -53,7 +53,7 @@ from core.clients.documents_client import DocumentsClient
 from core.clients.speech_override import SpeechOverride
 from core.clients.voice_resolver import require_voice_resolver
 from core.config import ProxyConfig, get_settings
-from core.config.models import InferenceInfraConfig, InferenceVADModelEntry
+from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
 from core.context import get_context, reset_context, set_context
 from core.di.platform import PlatformDi
 from core.files.create_spec import FileSourceKind, FileSourceRef
@@ -68,7 +68,6 @@ from core.models.context_models import Context
 from core.models.flow_speech_settings import FlowSpeechSettings
 from core.models.identity_models import Company, User
 from core.models.inference_model import (
-    INFERENCE_MODEL_KINDS,
     InferenceModel,
     inference_entry_params,
 )
@@ -86,9 +85,6 @@ from tests.fixtures.services import LiveStack
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
 from tests.flows.fixtures.state import workflow_state
 from tests.router.client import running_router
-
-if TYPE_CHECKING:
-    from tests.router.retrieval import RetrievalWeights
 
 
 @pytest.mark.inference_cpu
@@ -730,25 +726,10 @@ async def _exercise_code_actions(
         _ = await files.delete(source.file_id)
 
 
-@pytest.mark.network
-@pytest.mark.slow
-@pytest.mark.timeout(720)
-async def test_router_speech_snapshots(
-    live_speech_ready,
-    live_vad_model: str,
-    live_stack: LiveStack,
-    retrieval_weights: RetrievalWeights,
-    router_executable: Path,
-    emulator_server: EmulatorServer,
-    control: RouterControl,
-    system_user_id: str,
-    authz_service: AuthzService,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Keep all five real capabilities resident and settle only the user requests."""
-    from apps.inference.http import execute
-    from apps.inference.model_ops import prepare_placement, renew_ready
-
+@pytest.fixture
+async def snapshot_company(
+    emulator_server: EmulatorServer, control: RouterControl, system_user_id: str, authz_service: AuthzService,
+) -> AsyncIterator[str]:
     cid = (await admission(system_user_id)).company_id
     company, user = await Company.get(cid), await User.get(system_user_id)
     assert company and user
@@ -757,24 +738,51 @@ async def test_router_speech_snapshots(
         "stt": {"inference": 0.0}, "tts": {"inference": 0.001}, "vad": {"inference": 0.0},
         "embedding": {"*": 0.0}, "rerank": {"*": 0.0},
     })
-    cfg = InferenceInfraConfig(accelerator="cpu")
-    runtime = retrieval_weights.runtime(cfg)
-    replica = live_stack.http("inference")
-    log = Path(live_stack.manifest.require("inference").log_file)
-
-    def audio_events() -> list[tuple[str, str, str]]:
-        prefix = f"audio-event {cid} "
-        events = []
-        for line in log.read_text().splitlines():
-            if line.startswith(prefix):
-                method, attempt, state = line.removeprefix(prefix).split()
-                events.append((method, attempt, state))
-        return events
     settings = get_settings()
     deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference")
     access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
-    app, origin = emulator_server.app, emulator_server.origin
+    app = emulator_server.app
     start = len(app.router.routes)
+    app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
+    token = set_context(Context(user=user, active_company=company, channel="test"))
+    try:
+        yield cid
+    finally:
+        reset_context(token)
+        del app.router.routes[start:]
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(420)
+async def test_router_embedding_snapshot(
+    live_embedding_model: InferenceTextModelEntry, snapshot_company: str, router_executable: Path,
+    emulator_server: EmulatorServer, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _retrieval_snapshot("embedding", live_embedding_model, snapshot_company, router_executable, emulator_server, control, monkeypatch)
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(420)
+async def test_router_rerank_snapshot(
+    live_rerank_model: InferenceTextModelEntry, snapshot_company: str, router_executable: Path,
+    emulator_server: EmulatorServer, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _retrieval_snapshot("rerank", live_rerank_model, snapshot_company, router_executable, emulator_server, control, monkeypatch)
+
+
+async def _retrieval_snapshot(
+    kind: Literal["embedding", "rerank"], entry: InferenceTextModelEntry, cid: str, router_executable: Path,
+    emulator_server: EmulatorServer, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One exact snapshot at a time, including warmup, real inference and settlement."""
+    from apps.inference.http import execute
+    from apps.inference.model_ops import prepare_placement, renew_ready
+    from apps.inference.runtime import Runtime
+
+    cfg = InferenceInfraConfig(accelerator="cpu", backend="transformers")
+    runtime = Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
+    settings = get_settings()
+    app, origin = emulator_server.app, emulator_server.origin
     requests: list[str] = []
 
     async def dispatch(method: str, request: Request) -> Response:
@@ -786,136 +794,139 @@ async def test_router_speech_snapshots(
         return build_health_payload(settings)
 
     app.add_api_route("/v1/{method:path}", dispatch, methods=["POST"])
-    app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
+    row = await InferenceModel.objects.create(instance=InferenceModel(
+        model_id=str(uuid4()), kind=kind, api_model_id=f"{kind}-{uuid4().hex}",
+        hf_model_id=entry.hf_model_id, params=inference_entry_params(entry),
+        status="downloading", generation=uuid4().hex,
+    ))
     renewal = asyncio.create_task(renew_ready(runtime))
-    token = set_context(Context(user=user, active_company=company, channel="test"))
-    rows: list[InferenceModel] = []
     try:
-        # The stack serves real audio and placeholder retrieval. The isolated
-        # Router exercises real retrieval without installing a second audio replica.
-        async with (
-            runtime.serving(),
-            running_router(router_executable, origin + "/control", replica=origin) as (url, _),
-            running_router(router_executable, origin + "/control", replica=replica) as (audio_url, _),
-        ):
+        async with runtime.serving(), running_router(router_executable, origin + "/control", replica=origin) as (url, _):
             monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
-            for kind, entry in build_seed_entries(cfg):
-                if kind not in ("embedding", "rerank"):
-                    continue
-                row = await InferenceModel.objects.create(instance=InferenceModel(
-                    model_id=str(uuid4()), kind=kind, api_model_id=f"{kind}-{uuid4().hex}",
-                    hf_model_id=entry.hf_model_id, params=inference_entry_params(entry),
-                    status="downloading", generation=uuid4().hex,
-                ))
-                rows.append(row)
-                await prepare_placement(runtime, row)
-                ready = await InferenceModel.require(row.model_id)
-                assert ready.routable, (ready.status, ready.error)
-                assert ready.artifact_digest and len(ready.artifact_digest) == 64
-                assert ready.artifact_revision and ready.artifact_revision != "test"
-                if not isinstance(entry, InferenceVADModelEntry) and entry.revision:
-                    assert ready.artifact_revision == entry.revision
+            await prepare_placement(runtime, row)
+            ready = await InferenceModel.require(row.model_id)
+            assert ready.routable, (ready.status, ready.error)
+            assert ready.artifact_digest and len(ready.artifact_digest) == 64
+            assert ready.artifact_revision == entry.revision
             assert not (await control.billing.router_project_activity(cid, "inference")).items
-            placed = {row.kind: row for row in rows}
-            assert len(runtime.residents) == len(placed)
-            stt_entry, tts_entry = live_speech_ready
-            for kind, name in (("stt", stt_entry.api_model_id), ("tts", tts_entry.api_model_id),
-                               ("vad", live_vad_model)):
-                audio_row = await InferenceModel.by_api_model_id(name)
-                assert audio_row and audio_row.kind == kind and audio_row.routable
-                assert audio_row.artifact_digest and len(audio_row.artifact_digest) == 64
-                assert audio_row.artifact_revision and audio_row.artifact_revision != "test"
-                placed[audio_row.kind] = audio_row
-            assert set(placed) == set(INFERENCE_MODEL_KINDS)
-            assert set(runtime.profiles) == {(row.api_model_id, row.generation) for row in rows}
-            endpoints = ["audio/speech", "audio/transcriptions", "audio/vad", "embeddings", "rerank"]
-            assert sorted(requests) == ["embeddings", "rerank"]
-            requests.clear()
-            monkeypatch.setattr(settings.server, "router_service_url", audio_url.removesuffix("/v1"))
-            stt, tts = placed["stt"], placed["tts"]
-            # Interrupt an active decoder. The following generation must reuse the same weights.
-            long_text = "Очень длинное сообщение. " * 80
-            interrupted = asyncio.create_task(invoke("audio/speech", {
-                "model": tts.api_model_id, "input": long_text, "response_format": "wav",
-            }, timeout=120))
-            try:
-                async with asyncio.timeout(10):
-                    while not audio_events():
-                        assert not interrupted.done()
-                        await asyncio.sleep(0.01)
-                (method, attempt, state), = audio_events()
-                assert (method, state) == ("audio/speech", "started")
-                assert interrupted.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await interrupted
-                async with asyncio.timeout(10):
-                    while len(audio_events()) < 2:
-                        await asyncio.sleep(0.01)
-                assert audio_events()[1] == ("audio/speech", attempt, "cancelled")
-            finally:
-                if not interrupted.done():
-                    _ = interrupted.cancel()
-                    _ = await asyncio.gather(interrupted, return_exceptions=True)
-            requests.clear()
-            phrase = "Проверка распознавания русской речи."
-            speech = await invoke("audio/speech", {
-                "model": tts.api_model_id, "input": phrase, "response_format": "wav",
-            }, timeout=240)
-            assert speech.status_code == 200 and speech.content.startswith(b"RIFF")
-            monkeypatch.setattr(require_voice_resolver().voice.stt.inference, "enabled", True)
-            files = MediaTranscriber(
-                company_id=cid, speech_override=SpeechOverride(provider="inference", model=stt.api_model_id, language="ru"),
-            )
-            video = await asyncio.to_thread(mp4_with_audio, speech.content)
-            heard, recorded, silence = await asyncio.gather(
-                files.transcribe_audio(audio_bytes=speech.content, file_name="speech.wav", content_type="audio/wav"),
-                files.transcribe_video(video_bytes=video, file_name="recording.mp4"),
-                invoke("audio/vad", {"model": placed["vad"].api_model_id, "sample_rate": 16000},
-                       audio=bytes(32000), timeout=90),
-            )
-            monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
-            vectors, ranking = await asyncio.gather(
-                invoke("embeddings", {"model": placed["embedding"].api_model_id, "input": ["Paris", "France"]},
-                       timeout=90),
-                invoke("rerank", {
-                    "model": placed["rerank"].api_model_id, "query": "What is the capital of France?",
+            method = "embeddings" if kind == "embedding" else "rerank"
+            assert requests == [method]
+            resident, = map(id, runtime.residents.values())
+            if kind == "embedding":
+                vectors = await invoke("embeddings", {"model": row.api_model_id, "input": ["Paris", "France"]}, timeout=90)
+                assert vectors.status_code == 200, vectors.text
+                assert [(v["index"], len(v["embedding"])) for v in vectors.json()["data"]] == [(0, 1024), (1, 1024)]
+            else:
+                ranking = await invoke("rerank", {
+                    "model": row.api_model_id, "query": "What is the capital of France?",
                     "passages": ["Bananas are yellow.", "Paris is the capital of France."],
-                }, timeout=90),
-            )
-            for response in (silence, vectors, ranking):
-                assert response.status_code == 200, response.text
-            assert silence.json()["segments"] == []
-            assert [(v["index"], len(v["embedding"])) for v in vectors.json()["data"]] == [(0, 1024), (1, 1024)]
-            irrelevant, relevant = ranking.json()["scores"]
-            assert relevant > irrelevant
-            for result in (heard, recorded):
-                assert result.language == "ru" and result.provider == "inference"
-                text = result.text.casefold()
-                assert "проверка" in text and "реч" in text, text
-            endpoints = sorted([*endpoints, "audio/transcriptions"])
-            completed_audio = [method for method, _, state in audio_events() if state == "completed"]
-            assert sorted([*requests, *completed_audio]) == endpoints
-            for kind in ("tts", "stt", "vad"):
-                model = placed[kind]
-                assert (await InferenceModel.require(model.model_id)).generation == model.generation
-            assert set(runtime.profiles) == {(row.api_model_id, row.generation) for row in rows}
-            page = await control.billing.router_project_activity(cid, "inference")
-            settled = [item for item in page.items if item.state == "settled"]
-            assert sorted(item.endpoint for item in settled) == endpoints
-            assert all(item.held_rub == 0 for item in settled)
-            uncertain, = [item for item in page.items if item.state != "settled"]
-            assert uncertain.endpoint == "audio/speech" and uncertain.state == "reconciliation"
-            assert uncertain.charged_rub is None and uncertain.held_rub == Decimal("0.001") * len(long_text)
-            assert await UsageRecord.by_span_and_rule(uncertain.operation_id, "router:inference") is None
-            completed, = [item for item in settled if item.endpoint == "audio/speech"]
-            assert completed.charged_rub == Decimal("0.001") * len(phrase)
-            usage = await UsageRecord.by_span_and_rule(completed.operation_id, "router:inference")
-            assert usage and usage.quantity == len(phrase)
-            retrieval_weights.assert_single_residency()
+                }, timeout=90)
+                assert ranking.status_code == 200, ranking.text
+                irrelevant, relevant = ranking.json()["scores"]
+                assert relevant > irrelevant
+            assert requests == [method, method]
+            assert set(runtime.profiles) == {(row.api_model_id, row.generation)}
+            assert list(map(id, runtime.residents.values())) == [resident]
+            receipt, = (await control.billing.router_project_activity(cid, "inference")).items
+            assert receipt.endpoint == method and receipt.state == "settled" and receipt.held_rub == 0
     finally:
-        reset_context(token)
         renewal.cancel()
         await asyncio.gather(renewal, return_exceptions=True)
-        del app.router.routes[start:]
-        for row in rows:
-            await row.delete()
+        await row.delete()
+
+
+@pytest.mark.network
+@pytest.mark.slow
+@pytest.mark.timeout(720)
+async def test_router_speech_snapshots(
+    live_speech_ready, live_vad_model: str, live_stack: LiveStack, snapshot_company: str,
+    router_executable: Path, emulator_server: EmulatorServer, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real audio handoff, cancellation and settlement on the stack's single CPU slot."""
+    cid = snapshot_company
+    replica = live_stack.http("inference")
+    log = Path(live_stack.manifest.require("inference").log_file)
+
+    def audio_events() -> list[tuple[str, str, str]]:
+        prefix = f"audio-event {cid} "
+        events = []
+        for line in log.read_text().splitlines():
+            if line.startswith(prefix):
+                method, attempt, state = line.removeprefix(prefix).split()
+                events.append((method, attempt, state))
+        return events
+
+    settings = get_settings()
+    async with running_router(router_executable, emulator_server.origin + "/control", replica=replica) as (url, _):
+        monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
+        placed: dict[str, InferenceModel] = {}
+        stt_entry, tts_entry = live_speech_ready
+        for kind, name in (("stt", stt_entry.api_model_id), ("tts", tts_entry.api_model_id),
+                           ("vad", live_vad_model)):
+            audio_row = await InferenceModel.by_api_model_id(name)
+            assert audio_row and audio_row.kind == kind and audio_row.routable
+            assert audio_row.artifact_digest and len(audio_row.artifact_digest) == 64
+            assert audio_row.artifact_revision and audio_row.artifact_revision != "test"
+            placed[audio_row.kind] = audio_row
+        stt, tts = placed["stt"], placed["tts"]
+        # Interrupt an active decoder. The following generation must reuse the same weights.
+        long_text = "Очень длинное сообщение. " * 80
+        interrupted = asyncio.create_task(invoke("audio/speech", {
+            "model": tts.api_model_id, "input": long_text, "response_format": "wav",
+        }, timeout=120))
+        try:
+            async with asyncio.timeout(10):
+                while not audio_events():
+                    assert not interrupted.done()
+                    await asyncio.sleep(0.01)
+            (method, attempt, state), = audio_events()
+            assert (method, state) == ("audio/speech", "started")
+            assert interrupted.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await interrupted
+            async with asyncio.timeout(10):
+                while len(audio_events()) < 2:
+                    await asyncio.sleep(0.01)
+            assert audio_events()[1] == ("audio/speech", attempt, "cancelled")
+        finally:
+            if not interrupted.done():
+                _ = interrupted.cancel()
+                _ = await asyncio.gather(interrupted, return_exceptions=True)
+        phrase = "Проверка распознавания русской речи."
+        speech = await invoke("audio/speech", {
+            "model": tts.api_model_id, "input": phrase, "response_format": "wav",
+        }, timeout=240)
+        assert speech.status_code == 200 and speech.content.startswith(b"RIFF")
+        monkeypatch.setattr(require_voice_resolver().voice.stt.inference, "enabled", True)
+        files = MediaTranscriber(
+            company_id=cid, speech_override=SpeechOverride(provider="inference", model=stt.api_model_id, language="ru"),
+        )
+        video = await asyncio.to_thread(mp4_with_audio, speech.content)
+        heard = await files.transcribe_audio(audio_bytes=speech.content, file_name="speech.wav", content_type="audio/wav")
+        recorded = await files.transcribe_video(video_bytes=video, file_name="recording.mp4")
+        silence = await invoke("audio/vad", {"model": placed["vad"].api_model_id, "sample_rate": 16000},
+                               audio=bytes(32000), timeout=90)
+        assert silence.status_code == 200, silence.text
+        assert silence.json()["segments"] == []
+        for result in (heard, recorded):
+            assert result.language == "ru" and result.provider == "inference"
+            text = result.text.casefold()
+            assert "проверка" in text and "реч" in text, text
+        endpoints = ["audio/speech", "audio/transcriptions", "audio/transcriptions", "audio/vad"]
+        completed_audio = [method for method, _, state in audio_events() if state == "completed"]
+        assert sorted(completed_audio) == endpoints
+        for kind in ("tts", "stt", "vad"):
+            model = placed[kind]
+            assert (await InferenceModel.require(model.model_id)).generation == model.generation
+        page = await control.billing.router_project_activity(cid, "inference")
+        settled = [item for item in page.items if item.state == "settled"]
+        assert sorted(item.endpoint for item in settled) == endpoints
+        assert all(item.held_rub == 0 for item in settled)
+        uncertain, = [item for item in page.items if item.state != "settled"]
+        assert uncertain.endpoint == "audio/speech" and uncertain.state == "reconciliation"
+        assert uncertain.charged_rub is None and uncertain.held_rub == Decimal("0.001") * len(long_text)
+        assert await UsageRecord.by_span_and_rule(uncertain.operation_id, "router:inference") is None
+        completed, = [item for item in settled if item.endpoint == "audio/speech"]
+        assert completed.charged_rub == Decimal("0.001") * len(phrase)
+        usage = await UsageRecord.by_span_and_rule(completed.operation_id, "router:inference")
+        assert usage and usage.quantity == len(phrase)

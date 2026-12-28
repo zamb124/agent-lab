@@ -6,10 +6,10 @@ export const chromeIconButtonStyles = css`
         .chrome-icon-btn {
             width: 36px; height: 36px; flex: none; vertical-align: middle; padding: 0; border-radius: 50%;
             display: inline-grid; place-items: center; cursor: pointer; box-sizing: border-box;
-            border: 1px solid var(--flow-ui-border);
-            background: color-mix(in srgb, var(--flow-ui-panel-strong, var(--flow-ui-panel)) 92%, transparent);
+            border: 1px solid var(--tool-border, var(--flow-ui-border));
+            background: var(--tool-surface, color-mix(in srgb, var(--flow-ui-panel-strong, var(--flow-ui-panel)) 92%, transparent));
             color: var(--flow-ui-text);
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+            box-shadow: var(--tool-shadow, var(--flow-ui-panel-shadow));
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
             transition: var(--flow-ui-transition);

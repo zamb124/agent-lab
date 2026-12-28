@@ -248,8 +248,8 @@ def test_speech_weights_are_lazy_and_voice_routing_matches_the_suite(
         monkeypatch.setenv(name, value)
     settings, _ = load_service_settings("inference", InferenceServiceSettings)
     cfg = settings.inference.infra
-    assert resolved_enabled_workers(cfg) == {"embedding", "rerank", "vad", "stt", "tts"}
-    assert not cfg.stt_models and not cfg.tts_models
+    assert resolved_enabled_workers(cfg) == {"embedding", "rerank", "vad", "stt", "tts", "chat"}
+    assert not (cfg.stt_models or cfg.tts_models or cfg.vad_models or cfg.chat_models)
     if speech:
         assert env["VOICE__STT__INFERENCE__ENABLED"] == env["VOICE__TTS__INFERENCE__ENABLED"] == "true"
 

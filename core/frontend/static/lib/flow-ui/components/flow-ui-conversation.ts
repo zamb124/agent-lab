@@ -11,8 +11,8 @@ import { composerFieldStyles, installComposerSizing } from '../../components/com
 import { renderFileInput } from '../../components/file-input.js';
 import { blockStyles, renderBlocks } from '../blocks/registry.js';
 import { activityChips } from '../blocks/platform.js';
+import { openSessionFile } from '../../utils/open-platform-file.js';
 import { presentText } from './platform-flow-ui-helpers.js';
-import { frameRecord } from '../runtime/frame-readers.js';
 import type { A2aFileSource } from '../../a2a/a2a-codec.js';
 import { A2aRejection } from '../../a2a/a2a-stream.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
@@ -69,7 +69,7 @@ export interface FlowUiConversationHost extends AgentIdentityHost {
     locale: string;
     /** Разрешённая локаль рендера: 'ru' | 'en' — НЕ сырое 'auto' атрибута. */
     readonly resolvedLocale: string;
-    assistantTitle: unknown;
+    readonly assistantName: string;
     readonly sessionNavigation?: boolean;
     contextId: string | null;
     editing: boolean;
@@ -281,19 +281,6 @@ export class FlowUIConversation extends LitElement {
         return text === null ? '' : text;
     }
 
-    private _heroTitle(): string {
-        const host = this.host;
-        if (!host) return '';
-        const override = typeof host.assistantTitle === 'string' ? host.assistantTitle.trim() : '';
-        if (override !== '') return override;
-        const face = host.interface;
-        const look = face === null ? undefined : frameRecord(face.look, 'look');
-        if (look && typeof look.assistant_title === 'string' && look.assistant_title.trim() !== '') return look.assistant_title.trim();
-        const identity = face === null ? undefined : frameRecord(face.flow_identity, 'flow_identity');
-        if (identity && typeof identity.title === 'string' && identity.title.trim() !== '') return identity.title.trim();
-        return '';
-    }
-
     private get _blockedModel() {
         const host = this.host;
         if (!host?.llmSelection || host.hitlMode !== null || host.editing) return undefined;
@@ -430,9 +417,14 @@ export class FlowUIConversation extends LitElement {
 
     private _userFiles(files: A2aFileSource[]) {
         if (files.length === 0) return nothing;
-        return html`<div class="files user">${files.map((file) => html`<span class="composer-file-chip">
-            ${flowUIGlyph('file-text', 12, this.host === null ? '' : this.host.platformUiOrigin)}${presentText(file.original_name)}
-        </span>`)}</div>`;
+        return html`<div class="files user">${files.map(file => {
+            const name = presentText(file.original_name);
+            const content = html`${flowUIGlyph('file-text', 15, this.host?.platformUiOrigin)}${name}`;
+            return this.host?.sessionNavigation && typeof file.url === 'string' && file.url
+                ? html`<button type="button" class="composer-file-chip" aria-label=${flowUIText(this._locale, 'open_file', { name })}
+                    @click=${(event: Event) => event.currentTarget && openSessionFile(event.currentTarget, { ...file })}>${content}</button>`
+                : html`<span class="composer-file-chip">${content}</span>`;
+        })}</div>`;
     }
 
     private _interrupt(turn: ConversationTurn) {
@@ -521,14 +513,20 @@ export class FlowUIConversation extends LitElement {
         const live = !turn.settled && turn.interrupt === null;
         const reasoning = reasoningActivity(turn.reasoning, this._locale);
         const items = reasoning ? [...turn.activity, reasoning] : turn.activity;
+        const firstReply = turn.entries.find(entry => entry.role === 'assistant');
+        const agent = host?.sessionNavigation && !turn.author?.name && host.assistantName && (firstReply || turn.text || items.length || live)
+            ? html`<div class="agent-byline"><img src=${hostIdentityImageSrc(host)} alt=""><span>${host.assistantName}</span></div>`
+            : nothing;
         const writing = live && !!turn.text && !items.some(item => item.status === 'running');
         const phase = live && !writing ? flowUIText(this._locale, 'assistant_thinking') : '';
         return html`<article class="task" data-task-id=${turn.taskId} data-state=${turn.state}>
             ${repeat(turn.entries, entry => entry.id, entry => entry.role === 'user'
                 ? html`${entry.text ? html`<div class="bubble user">${entry.text}</div>` : nothing}
                     ${entry.files ? this._userFiles(entry.files) : nothing}`
-                : html`${entry.activity ? activityChips(entry.activity, this._locale, host?.interface) : nothing}
+                : html`${entry === firstReply ? agent : nothing}
+                    ${entry.activity ? activityChips(entry.activity, this._locale, host?.interface) : nothing}
                     ${this._reply(entry.text, entry.question)}`)}
+            ${firstReply ? nothing : agent}
             ${activityChips(items, this._locale, host?.interface, phase)}
             ${this._assistant(turn)}
             ${writing ? activityChips([], this._locale, host?.interface, flowUIText(this._locale, 'assistant_typing')) : nothing}
@@ -570,7 +568,7 @@ export class FlowUIConversation extends LitElement {
         const prompts = (Array.isArray(this.settings.suggested_prompts) ? this.settings.suggested_prompts : [])
             .map((item) => this._label(item))
             .filter((item) => item !== '');
-        const title = this._heroTitle();
+        const title = this.host?.assistantName ?? '';
         const start = !this.editing && !this.host?.effectiveReadonly && greeting === '' && prompts.length === 0
             && this.host?.sessionNavigation === true;
         const attached = this._files.length > 0;
@@ -682,11 +680,11 @@ export class FlowUIConversation extends LitElement {
                         input.value = '';
                     } })}
                 ` : nothing}
+                ${showModels ? this._modelPicker(host, turnActive || streaming) : ''}
+                <span class="spacer"></span>
                 ${voiceAllowed ? html`<button type="button" class="icon-btn composer-voice-session" aria-pressed=${host.voiceSessionActive ? 'true' : 'false'}
                     aria-label=${voiceLabel} title=${voiceLabel}
                     @click=${() => host.toggleVoiceSession()}>${flowUIGlyph(host.voiceSessionActive ? 'mic-off' : 'mic', 18, host.platformUiOrigin)}</button>` : ''}
-                ${showModels ? this._modelPicker(host, turnActive || streaming) : ''}
-                <span class="spacer"></span>
                 ${canStop
                     ? html`<flow-ui-task-controls composer active can-cancel locale=${locale} .cancelling=${host.store.cancelling}
                         @task-cancel=${() => host.requestTaskCancellation()}></flow-ui-task-controls>`

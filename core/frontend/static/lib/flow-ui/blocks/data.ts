@@ -2,6 +2,8 @@
 
 import { isPlainRecord } from '../../events/payload.js';
 import { html, nothing, svg } from 'lit';
+import { resolveFileIconBasename, resolveFileIconKey } from '../../utils/file-icons.js';
+import { platformStaticSrc } from '../shell/brand-logo.js';
 import { formatFileSize } from '../../utils/format-file-size.js';
 import { shown, blockText as text, valueAtPath } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
@@ -75,13 +77,27 @@ function fileById(ctx: FlowUiRenderContext, fileId: unknown): FlowUiRecord | nul
     return null;
 }
 
+export function fileContent(file: FlowUiRecord, name: string, origin: string) {
+    const icon = resolveFileIconKey(name, typeof file.content_type === 'string' ? file.content_type : '');
+    return html`<span class="thumb"><img width="22" height="22" alt="" src=${platformStaticSrc(origin,
+        `/static/core/assets/icons/files_icons/${resolveFileIconBasename(icon)}.svg`)}></span>
+        <span class="file-meta"><span class="name" dir="auto">${name}</span>
+            ${typeof file.file_size === 'number' && file.file_size > 0
+                ? html`<span class="meta">${formatFileSize(file.file_size)}</span>` : nothing}
+        </span>`;
+}
+
 export function fileCard(ctx: FlowUiRenderContext, candidate: unknown) {
     const file = fileRecord(candidate);
-    return html`<a class="fu-file" href=${typeof file.url === 'string' ? file.url : '#'} data-file-id=${typeof file.file_id === 'string' ? file.file_id : nothing}
+    const name = String(file.original_name);
+    const content = fileContent(file, name, ctx.platformUiOrigin);
+    const id = typeof file.file_id === 'string' && file.file_id.trim() ? file.file_id : nothing;
+    const url = typeof file.url === 'string' ? file.url.trim() : '';
+    if (id === nothing && !url) return html`<div class="fu-file">${content}</div>`;
+    return html`<a class="fu-file" href=${url || '#'} data-file-id=${id} title=${name}
+        aria-label=${flowUIText(ctx.locale, 'open_file', { name })}
         @click=${(event: Event) => { if (!event.currentTarget) return; event.preventDefault(); openSessionFile(event.currentTarget, file); }}>
-        ${flowUIGlyph('file-text', 18, ctx.platformUiOrigin)}
-        <span class="name">${file.original_name}</span>
-        <span class="meta">${typeof file.file_size === 'number' ? formatFileSize(file.file_size) : ''}</span>
+        ${content}${flowUIGlyph('chevron-right', 17, ctx.platformUiOrigin)}
     </a>`;
 }
 

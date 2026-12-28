@@ -104,6 +104,23 @@ export const connectionStyles = css`
     @media (pointer: coarse) {
         .connections button { min-height: 44px; }
     }
+    .integrations {
+        flex: none; max-height: 34%; overflow: auto; overscroll-behavior: contain;
+        padding-block: var(--space-2); color: var(--text-secondary);
+        font: var(--font-medium) var(--text-sm)/1.45 var(--font-sans);
+    }
+    .integrations summary { padding: var(--space-2); cursor: pointer; border-radius: var(--radius-md); }
+    .integrations summary:hover { background: var(--bg-tertiary); }
+    .integrations .connections { border: none; padding: 0; gap: var(--space-1); justify-content: start; }
+    .integrations .connections .prompt { display: none; }
+    .integrations .connections button:is([data-mcp-client],.access) {
+        width: 100%; max-width: none; flex: none; padding-inline: var(--space-2);
+        justify-content: start; box-shadow: none; min-height: var(--control-height-compact);
+    }
+    .integrations .connections button:is([data-mcp-client],.access) span { display: inline; }
+    @media (pointer: coarse) {
+        .integrations .connections button:is([data-mcp-client],.access), .integrations summary { min-height: var(--control-min-tap-target); }
+    }
     @media (prefers-reduced-motion: reduce) {
         .connections button { transition: none; }
     }
