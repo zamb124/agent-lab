@@ -241,7 +241,8 @@ def configure_test_process(*, coordinator: bool = False) -> None:
         if coordinator and key == "PROXY__ENABLED":
             # The stack scopes this default per service in build_process_env.
             continue
-        if key.startswith("OPENFGA__") or (key.startswith("SERVER__") and key.endswith("_SERVICE_URL")):
+        if (key in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE") or key.startswith("OPENFGA__")
+                or (key.startswith("SERVER__") and key.endswith("_SERVICE_URL"))):
             os.environ[key] = value
         else:
             _ = os.environ.setdefault(key, value)

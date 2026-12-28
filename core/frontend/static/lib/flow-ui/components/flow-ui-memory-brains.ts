@@ -2,6 +2,7 @@
 import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 import { css, html, nothing, svg, LitElement, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
+import { memoryEntity } from '../blocks/memory.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { flowUIText } from '../utils/text.js';
 import type { MemoryActivityEvent, MemoryBankInfo } from '../runtime/memory-activity.js';
@@ -263,8 +264,7 @@ export class FlowUiMemoryBrains extends LitElement {
                 const label = isRecall
                     ? flowUIText(this.locale, 'memory_recall_hits').replace('{count}', String(event.hitCount))
                     : flowUIText(this.locale, 'memory_retain_written');
-                const names = event.entities.map((entity, index) => html`${index ? ' · ' : ''}${entity.sourceUrl
-                    ? html`<a href=${entity.sourceUrl} target="_blank" rel="noopener noreferrer">${entity.name}</a>` : entity.name}`);
+                const names = event.entities.map((entity, index) => html`${index ? ' · ' : ''}${memoryEntity(entity)}`);
                 return html`<div class="feed-item">
                     <span class="feed-dot" style="background:${color};color:${color}"></span>
                     <div class="feed-body">

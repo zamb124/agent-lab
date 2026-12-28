@@ -343,8 +343,6 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
             **single_thread_math_env(),
             "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN,
             # Real artifacts are admitted and drained by the owning pytest fixture.
-            "HF_HUB_OFFLINE": "1",
-            "TRANSFORMERS_OFFLINE": "1",
             "INFERENCE__INFRA__CHAT_MODELS": "[]",
             "INFERENCE__INFRA__VAD_MODELS": "[]",
             "INFERENCE__INFRA__ENABLED_WORKERS": "[]",

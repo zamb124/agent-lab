@@ -13,6 +13,7 @@ import {
     chatPickerItems, chatPickerView, sameSelection, visiblePickerItems, type ChatModelOption, type ModelPickerItem,
 } from '../../components/llm/model-registry.js';
 import { flowUIText } from '../utils/text.js';
+import { dismissOnOutsidePress } from './platform-flow-ui-helpers.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 
 let pickerSequence = 0;
@@ -44,11 +45,6 @@ export class FlowUiModelPicker extends LitElement {
     private _focusSearch = true;
 
     private readonly _id = `flow-ui-model-picker-${++pickerSequence}`;
-    private readonly _onDocumentPointerDown = (event: PointerEvent) => {
-        if (!this._open) return;
-        if (!event.composedPath().includes(this)) this._closeMenu(false);
-    };
-
     static override styles = css`
         :host { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
         .trigger {
@@ -65,6 +61,10 @@ export class FlowUiModelPicker extends LitElement {
         .trigger:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
         .trigger:disabled { cursor: default; opacity: .6; }
         .current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        @container (max-width: 440px) {
+            .trigger[data-compact] .current { display: none; }
+            .trigger[data-compact]::before { content: attr(data-compact); line-height: 1.2; text-wrap: balance; }
+        }
         .chevron { display: inline-flex; flex: none; opacity: .72; }
         .chevron .fu-glyph { filter: var(--flow-ui-glyph-filter); }
         .menu {
@@ -174,10 +174,11 @@ export class FlowUiModelPicker extends LitElement {
         .check .fu-glyph { filter: none; }
         .empty { padding: 18px 12px 20px; color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-sm, 13px); text-align: center; }
         @media (pointer: coarse) {
-            .trigger { height: var(--flow-ui-tap); min-width: var(--flow-ui-tap); font-size: 13px; }
-            .menu { --control-size: var(--flow-ui-tap); }
+            :host { --touch-size: var(--flow-ui-tap, var(--control-min-tap-target, 48px)); }
+            .trigger { height: var(--touch-size); min-width: var(--touch-size); font-size: 13px; }
+            .menu { --control-size: var(--touch-size); }
             .search { font-size: 16px; }
-            .option, .filters button { min-height: var(--flow-ui-tap); }
+            .option, .filters button { min-height: var(--touch-size); }
         }
         @media (prefers-reduced-motion: reduce) {
             .trigger, .menu { transition: none; animation: none; }
@@ -195,17 +196,7 @@ export class FlowUiModelPicker extends LitElement {
         this._availableOnly = false;
         this._query = '';
         this._activeIndex = 0;
-    }
-
-    override connectedCallback() {
-        super.connectedCallback();
-        document.addEventListener('pointerdown', this._onDocumentPointerDown, true);
-    }
-
-    override disconnectedCallback() {
-        this._closeMenu(false);
-        document.removeEventListener('pointerdown', this._onDocumentPointerDown, true);
-        super.disconnectedCallback();
+        dismissOnOutsidePress(this, () => this._open, () => this._closeMenu(false));
     }
 
     override updated(changed: PropertyValues<this>) {
@@ -398,6 +389,7 @@ export class FlowUiModelPicker extends LitElement {
         const label = flowUIText(this.locale, 'model_picker');
         return html`
             <button type="button" class="trigger" aria-label=${[label, description, reason].filter(Boolean).join(', ')} title=${[description, reason].filter(Boolean).join(' · ')}
+                data-compact=${this.selected === null ? flowUIText(this.locale, 'model_default_short') : nothing}
                 aria-haspopup="listbox" aria-expanded=${this._open ? 'true' : 'false'} aria-controls=${`${this._id}-list`}
                 ?disabled=${this.disabled} @click=${this._toggleMenu} @keydown=${this._onTriggerKeydown}>
                 ${reason ? html`<span class="lock">${flowUIGlyph('lock', 14, this.platformUiOrigin)}</span>` : nothing}

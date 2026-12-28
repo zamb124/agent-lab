@@ -10,18 +10,19 @@ import { formatFileSize } from '../../utils/format-file-size.js';
 import { composerFieldStyles, installComposerSizing } from '../../components/composer-field.js';
 import { renderFileInput } from '../../components/file-input.js';
 import { blockStyles, renderBlocks } from '../blocks/registry.js';
+import { memorySources } from '../blocks/memory.js';
 import { activityChips } from '../blocks/platform.js';
 import { openSessionFile } from '../../utils/open-platform-file.js';
 import { presentText } from './platform-flow-ui-helpers.js';
 import type { A2aFileSource } from '../../a2a/a2a-codec.js';
 import { A2aRejection } from '../../a2a/a2a-stream.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
-import { parseLlmSelection, type ChatPreference } from '../../components/llm/llm-selection.js';
-import { selectedModelOption, type ChatModelOption } from '../../components/llm/model-registry.js';
-import type { FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
+import { parseLlmSelection } from '../../components/llm/llm-selection.js';
+import { selectedModelOption } from '../../components/llm/model-registry.js';
+import type { PlatformFlowUI } from './platform-flow-ui.js';
 import type { ConversationDraft, ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
 import { conversationTurns, reasoningActivity } from '../runtime/conversation.js';
-import { hostIdentityImageSrc, type AgentIdentityHost } from '../runtime/agent-identity-image.js';
+import { hostIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { isPlainRecord } from '../../events/payload.js';
 import { resolvedText } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
@@ -32,22 +33,6 @@ import './flow-ui-model-picker.js';
 import './flow-ui-task-controls.js';
 
 const FIRST_COMPOSER = 'linnex.composer';
-
-function feedElement(event: Event): HTMLElement {
-    const feed = event.target;
-    if (!(feed instanceof HTMLElement)) {
-        throw new Error('flow-ui conversation: feed scroll target must be an element');
-    }
-    return feed;
-}
-
-function composerField(event: Event): HTMLTextAreaElement {
-    const target = event.target;
-    if (!(target instanceof HTMLTextAreaElement)) {
-        throw new Error('flow-ui conversation: composer target must be a textarea');
-    }
-    return target;
-}
 
 function modelPickerSelection(event: Event): LLMSelection | null {
     if (!(event instanceof CustomEvent) || !isPlainRecord(event.detail)) {
@@ -64,33 +49,11 @@ export interface ConversationDrafts {
     delete(context: string): void;
 }
 
-export interface FlowUiConversationHost extends AgentIdentityHost {
-    conversationDrafts?: ConversationDrafts | undefined;
-    locale: string;
-    /** Разрешённая локаль рендера: 'ru' | 'en' — НЕ сырое 'auto' атрибута. */
-    readonly resolvedLocale: string;
-    readonly assistantName: string;
-    readonly sessionNavigation?: boolean;
-    contextId: string | null;
-    editing: boolean;
-    effectiveReadonly: boolean;
-    capabilities: FlowUiRecord;
-    hitlMode: string | null;
-    userHandoff: { mode?: string } | null;
-    voiceSessionActive: boolean;
-    voiceSessionReady(): boolean;
-    toggleVoiceSession(): void;
-    readonly modelPicker: boolean;
-    readonly client: { readonly canSelectChatModel: boolean } | null;
-    modelOptions: ChatModelOption[];
-    llmSelection: ChatPreference;
-    refreshChatModels(): Promise<void>;
-    selectLlm(selection: LLMSelection | null): void;
-    requestTaskCancellation(): void;
-    sendText(text: string, files: File[] | FlowUiRecord[], onFilesReady?: () => void): Promise<void>;
-    blockContext(): FlowUiRenderContext;
-    dispatchEvent(event: Event): boolean;
-}
+export type FlowUiConversationHost = Pick<PlatformFlowUI,
+    'store' | 'interface' | 'platformUiOrigin' | 'conversationDrafts' | 'resolvedLocale' | 'assistantName' | 'sessionNavigation'
+    | 'contextId' | 'editing' | 'effectiveReadonly' | 'capabilities' | 'hitlMode' | 'userHandoff' | 'voiceSessionActive'
+    | 'voiceSessionReady' | 'toggleVoiceSession' | 'modelPicker' | 'client' | 'modelOptions' | 'llmSelection'
+    | 'refreshChatModels' | 'selectLlm' | 'requestTaskCancellation' | 'sendText' | 'blockContext' | 'dispatchEvent'>;
 
 interface ActionButtonExtra {
     kind?: string;
@@ -264,7 +227,8 @@ export class FlowUIConversation extends LitElement {
     }
 
     private _onFeedScroll(event: Event) {
-        const feed = feedElement(event);
+        const feed = event.currentTarget;
+        if (!(feed instanceof HTMLElement)) throw new Error('flow-ui conversation: feed must be an element');
         this._stickToBottom = this.hasAttribute('data-empty') || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
     }
 
@@ -275,10 +239,8 @@ export class FlowUIConversation extends LitElement {
     }
 
     private _label(template: unknown): string {
-        if (this.host === null) return '';
-        const source = template === undefined || template === null ? '' : template;
-        const text = resolvedText(source, this.host.store.state);
-        return text === null ? '' : text;
+        if (!this.host || template === null || template === undefined) return '';
+        return presentText(resolvedText(template, this.host.store.state));
     }
 
     private get _blockedModel() {
@@ -343,7 +305,8 @@ export class FlowUIConversation extends LitElement {
     }
 
     private _onComposerInput(event: Event) {
-        const target = composerField(event);
+        const target = event.currentTarget;
+        if (!(target instanceof HTMLTextAreaElement)) throw new Error('flow-ui conversation: composer must be a textarea');
         if (this._sendFailed && this.host?.store.error instanceof A2aRejection) this.host.store.setError(null);
         this._sendFailed = false;
         this._text = target.value;
@@ -355,58 +318,33 @@ export class FlowUIConversation extends LitElement {
         this._files = [...this._files, ...files];
     }
 
-    private _dragHasFiles(transfer: DataTransfer | null): boolean {
-        if (transfer === null) return false;
-        return Array.from(transfer.types).includes('Files');
-    }
-
-    private _resetDropTarget() {
-        this._dragDepth = 0;
-        this._dropActive = false;
-    }
-
-    private _onComposerDragEnter(event: DragEvent, filesAllowed: boolean) {
-        if (!filesAllowed || !this._dragHasFiles(event.dataTransfer)) return;
-        event.preventDefault();
-        this._dragDepth += 1;
-        if (!this._dropActive) this._dropActive = true;
-    }
-
-    private _onComposerDragOver(event: DragEvent, filesAllowed: boolean) {
-        if (!filesAllowed || !this._dragHasFiles(event.dataTransfer)) return;
-        event.preventDefault();
-        const transfer = event.dataTransfer;
-        if (transfer !== null) transfer.dropEffect = 'copy';
-    }
-
-    private _onComposerDragLeave(_event: DragEvent, filesAllowed: boolean) {
-        if (!filesAllowed) return;
-        this._dragDepth = Math.max(0, this._dragDepth - 1);
-        if (this._dragDepth === 0) this._dropActive = false;
-    }
-
-    private _onComposerDrop(event: DragEvent, filesAllowed: boolean) {
-        event.preventDefault();
-        this._resetDropTarget();
-        if (!filesAllowed) return;
-        const transfer = event.dataTransfer;
-        const list = transfer === null ? null : transfer.files;
-        this._appendComposerFiles(list === null ? [] : Array.from(list));
-    }
-
-    private _onComposerPaste(event: ClipboardEvent, filesAllowed: boolean) {
-        if (!filesAllowed) return;
-        const clipboard = event.clipboardData;
-        if (clipboard === null) return;
-        const files: File[] = [];
-        for (const item of Array.from(clipboard.items)) {
-            if (item.kind !== 'file') continue;
-            const file = item.getAsFile();
-            if (file !== null) files.push(file);
+    private _onComposerDrag(event: DragEvent) {
+        if (event.type === 'dragleave') {
+            this._dragDepth = Math.max(0, this._dragDepth - 1);
+            this._dropActive = this._dragDepth > 0;
+            return;
         }
-        if (files.length === 0) return;
+        if (!event.dataTransfer?.types.includes('Files')) return;
         event.preventDefault();
-        this._appendComposerFiles(files);
+        event.dataTransfer.dropEffect = 'copy';
+        if (event.type === 'dragenter') {
+            this._dragDepth++;
+            this._dropActive = true;
+        }
+    }
+
+    private _onFileTransfer(event: DragEvent | ClipboardEvent, filesAllowed: boolean) {
+        const drop = event instanceof DragEvent;
+        if (drop) {
+            event.preventDefault();
+            this._dragDepth = 0;
+            this._dropActive = false;
+        }
+        if (!filesAllowed) return;
+        const files = (drop ? event.dataTransfer : event.clipboardData)?.files;
+        if (!files?.length) return;
+        event.preventDefault();
+        this._appendComposerFiles(Array.from(files));
     }
 
     private async _copy(turn: ConversationTurn) {
@@ -473,27 +411,25 @@ export class FlowUIConversation extends LitElement {
             ${this._actionButton('tracing-btn', flowUIText(this._locale, 'open_logs'), 'list', () => open('logs'), { kind: 'logs' })}`;
     }
 
-    private _reply(text: string, question = false) {
-        return html`<div class="bubble assistant ${question ? 'question' : ''}">
-            <div class="assistant-response fu-prose">${unsafeHTML(markdownToHtml(text))}</div></div>`;
+    private _reply(text: string, question = false, turn?: ConversationTurn) {
+        const author = turn?.author?.name;
+        return html`<div class="bubble assistant ${question ? 'question' : ''}" data-task-id=${turn?.taskId ?? nothing}>
+            ${typeof author === 'string' && author ? html`<div class="author">${author}</div>` : nothing}
+            <div class="assistant-response fu-prose">${unsafeHTML(markdownToHtml(text))}</div>
+        </div>`;
     }
 
-    private _assistant(turn: ConversationTurn) {
-        if (turn.text === '') return nothing;
-        const author = turn.author && typeof turn.author.name === 'string' ? turn.author.name : '';
-        return html`<div class="bubble assistant" data-task-id=${turn.taskId}>
-            ${author !== '' ? html`<div class="author">${author}</div>` : ''}
-            <div class="assistant-response fu-prose">${unsafeHTML(markdownToHtml(turn.text))}</div>
-            ${turn.settled ? html`<div class="bubble-observability-actions">
-                ${this._actionButton(
-                    'copy-btn',
-                    flowUIText(this._locale, this._copiedTaskId === turn.taskId ? 'message_copied' : 'message_copy'),
-                    this._copiedTaskId === turn.taskId ? 'check' : 'copy',
-                    () => this._copy(turn),
-                    { copied: this._copiedTaskId === turn.taskId },
-                )}
-                ${this._observabilityButtons(turn)}
-            </div>` : ''}
+    private _messageActions(turn: ConversationTurn) {
+        if (!turn.settled || !turn.text) return nothing;
+        return html`<div class="bubble-observability-actions">
+            ${this._actionButton(
+                'copy-btn',
+                flowUIText(this._locale, this._copiedTaskId === turn.taskId ? 'message_copied' : 'message_copy'),
+                this._copiedTaskId === turn.taskId ? 'check' : 'copy',
+                () => this._copy(turn),
+                { copied: this._copiedTaskId === turn.taskId },
+            )}
+            ${this._observabilityButtons(turn)}
         </div>`;
     }
 
@@ -528,9 +464,12 @@ export class FlowUIConversation extends LitElement {
                     ${this._reply(entry.text, entry.question)}`)}
             ${firstReply ? nothing : agent}
             ${activityChips(items, this._locale, host?.interface, phase)}
-            ${this._assistant(turn)}
+            ${turn.text ? this._reply(turn.text, false, turn) : nothing}
             ${writing ? activityChips([], this._locale, host?.interface, flowUIText(this._locale, 'assistant_typing')) : nothing}
             ${cards}
+            ${host?.sessionNavigation && turn.state === 'TASK_STATE_COMPLETED' && (turn.text || turn.cards.length)
+                ? memorySources(turn.activity, this._locale, host.platformUiOrigin) : nothing}
+            ${this._messageActions(turn)}
             ${this._dialogue(turn)}
             ${this._interrupt(turn)}
             ${turn.error !== '' ? html`<div class="bubble error" role="alert">${turn.error}</div>` : ''}
@@ -568,7 +507,7 @@ export class FlowUIConversation extends LitElement {
         const prompts = (Array.isArray(this.settings.suggested_prompts) ? this.settings.suggested_prompts : [])
             .map((item) => this._label(item))
             .filter((item) => item !== '');
-        const title = this.host?.assistantName ?? '';
+        const title = presentText(this.host?.assistantName);
         const start = !this.editing && !this.host?.effectiveReadonly && greeting === '' && prompts.length === 0
             && this.host?.sessionNavigation === true;
         const attached = this._files.length > 0;
@@ -621,6 +560,7 @@ export class FlowUIConversation extends LitElement {
             ? flowUIText(locale, 'hitl_input_after_reply')
             : placeholderLabel || flowUIText(locale, 'composer_placeholder');
         const filesAllowed = editing || (!waitingOperator && host.capabilities.files === true);
+        const drag = filesAllowed ? this._onComposerDrag : nothing;
         const voiceAllowed = this.settings.allow_voice !== false
             && (editing || (host.capabilities.voice === true && host.hitlMode === null && host.voiceSessionReady()));
         const hasDraft = this._text.trim() !== '' || this._files.length > 0;
@@ -631,10 +571,8 @@ export class FlowUIConversation extends LitElement {
         return html`<div class="composer" data-editing=${editing ? 'true' : nothing}
             ?data-inline-actions=${!waitingOperator && !placeholderLabel && !showModels && host.hitlMode === null}
             ?data-drop-active=${filesAllowed && this._dropActive}
-            @dragenter=${(event: DragEvent) => this._onComposerDragEnter(event, filesAllowed)}
-            @dragover=${(event: DragEvent) => this._onComposerDragOver(event, filesAllowed)}
-            @dragleave=${(event: DragEvent) => this._onComposerDragLeave(event, filesAllowed)}
-            @drop=${(event: DragEvent) => this._onComposerDrop(event, filesAllowed)}>
+            @dragenter=${drag} @dragover=${drag} @dragleave=${drag}
+            @drop=${(event: DragEvent) => this._onFileTransfer(event, filesAllowed)}>
             ${filesAllowed && this._dropActive
                 ? html`<div class="composer-drop-hint" aria-hidden="true">${flowUIText(locale, 'file_upload_hint')}</div>`
                 : nothing}
@@ -665,9 +603,9 @@ export class FlowUIConversation extends LitElement {
             <textarea data-canon="composer" rows="1" .value=${this._text} placeholder=${placeholder} ?readonly=${waitingOperator}
                 aria-describedby=${remind ? 'missing-files' : nothing}
                 aria-label=${waitingOperator ? placeholder : flowUIText(locale, 'conversation_feed')}
-                @input=${(event: Event) => this._onComposerInput(event)}
-                @keydown=${(event: KeyboardEvent) => this._onKeydown(event)}
-                @paste=${(event: ClipboardEvent) => this._onComposerPaste(event, filesAllowed)}></textarea>
+                @input=${this._onComposerInput}
+                @keydown=${this._onKeydown}
+                @paste=${(event: ClipboardEvent) => this._onFileTransfer(event, filesAllowed)}></textarea>
             ${waitingOperator ? nothing : html`<div class="actions">
                 ${filesAllowed ? html`<button type="button" class="icon-btn" title=${flowUIText(locale, 'attach_files')}
                     aria-label=${flowUIText(locale, 'attach_files')}
@@ -690,7 +628,7 @@ export class FlowUIConversation extends LitElement {
                         @task-cancel=${() => host.requestTaskCancellation()}></flow-ui-task-controls>`
                     : html`<button type="button" class="icon-btn send" ?disabled=${!this._canSend} aria-label=${sendLabel} title=${sendLabel}
                         ?data-complete=${host.hitlMode === 'single_reply'} @click=${() => this._send()}>
-                        ${host.hitlMode === 'single_reply' ? sendLabel : flowUIGlyph('send', 18, host.platformUiOrigin)}</button>`}
+                        ${host.hitlMode === 'single_reply' ? sendLabel : flowUIGlyph('arrow-up', 18, host.platformUiOrigin)}</button>`}
             </div>`}
         </div>`;
     }
@@ -701,7 +639,7 @@ export class FlowUIConversation extends LitElement {
         const turns = conversationTurns(this.host.store, this.settings, this._locale);
         const empty = turns.length === 0 && this.host.store.pending === null;
         this.toggleAttribute('data-empty', empty);
-        return html`<div class="task-feed" role="log" aria-label=${flowUIText(this._locale, 'conversation_feed')} @scroll=${(event: Event) => this._onFeedScroll(event)}>
+        return html`<div class="task-feed" role="log" aria-label=${flowUIText(this._locale, 'conversation_feed')} @scroll=${this._onFeedScroll}>
             <div class="turns">
                 ${empty ? this._greeting() : repeat(turns, turn => turn.taskId, turn => this._turn(turn))}
                 ${this._pending()}

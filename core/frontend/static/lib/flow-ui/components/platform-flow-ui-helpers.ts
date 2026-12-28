@@ -1,3 +1,4 @@
+import type { LitElement } from 'lit';
 import { isPlainRecord } from '../../events/payload.js';
 import type { A2aFileSource } from '../../a2a/a2a-codec.js';
 import type { FlowUiRecord, FlowUIStore } from '../runtime/flow-ui-store.js';
@@ -25,9 +26,20 @@ export function observeFlowNetwork(host: { store: FlowUIStore }): () => void {
     return () => controller.abort();
 }
 
+export function dismissOnOutsidePress(host: LitElement, open: () => boolean, close: () => void) {
+    const outside = (event: Event) => { if (!event.composedPath().includes(host)) close(); };
+    const stop = () => document.removeEventListener('pointerdown', outside, true);
+    host.addController({
+        hostUpdated() {
+            if (open()) document.addEventListener('pointerdown', outside, true);
+            else stop();
+        },
+        hostDisconnected() { stop(); close(); },
+    });
+}
+
 export function presentText(value: unknown): string {
-    if (value === undefined || value === null) return '';
-    return String(value);
+    return value === undefined || value === null ? '' : String(value);
 }
 
 export function flowRecord(value: unknown): FlowUiRecord | undefined {

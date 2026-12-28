@@ -77,6 +77,9 @@ async def test_flows_chat_page_send_and_stream_reply(
         ).to_be_visible(timeout=5_000)
 
     await expect(page.get_by_text(f"chat-ok:{user_line}", exact=True)).to_be_visible(timeout=120_000)
+    await expect(page.locator("flows-chat-page platform-breadcrumbs[slot=breadcrumbs]")).to_have_attribute(
+        "current-label", user_line, timeout=15_000
+    )
 
 
 @pytest.mark.timeout(300)

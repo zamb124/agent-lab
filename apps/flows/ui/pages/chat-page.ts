@@ -11,7 +11,7 @@ import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
-import { leaveChatWorkspace } from '@platform/lib/components/flow-ui-workspace.js';
+import { leaveChatWorkspace, type FlowUiWorkspace } from '@platform/lib/components/flow-ui-workspace.js';
 import type { ChatSession } from '@platform/lib/flow-ui/runtime/session-page.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
@@ -50,8 +50,8 @@ export class ChatPage extends PlatformPage {
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
         .chat-topbar {
-            padding: var(--space-4) var(--island-page-inset) var(--space-2);
-            margin-bottom: var(--space-1);
+            padding: var(--space-2) var(--island-page-inset);
+            margin: 0;
         }
         .agent-switch { justify-content: center; }
         .agent-switch .label {
@@ -174,7 +174,10 @@ export class ChatPage extends PlatformPage {
         if (branchLabel.length > 0) {
             return this.t('chat_page.branch', { name: branchLabel });
         }
-        return this._flowDisplayName();
+        const title = this.renderRoot.querySelector<FlowUiWorkspace>('flow-ui-workspace')?.sessionTitle;
+        if (title) return title;
+        if (!this._conversation) return this._flowDisplayName();
+        return this.t(this._renderer()?.store.orderedTasks().length ? 'routes.flow_chat' : 'chat_page.new_chat');
     }
     _breadcrumbTrail() {
         const branchLabel = this._branchDisplayLabel();
@@ -352,6 +355,7 @@ export class ChatPage extends PlatformPage {
         return html`
             <flow-ui-workspace user-id=${owner.userId}
                 .createSessionLabel=${action} .createSessionHint=${hint}
+                @flow-ui-session-title=${() => this.requestUpdate()}
                 @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => this._navigateToSession(event.detail.session_id, event.detail.flow_id, event.detail.branch_id)}>
                 ${this._mobile ? this._mobileToolbar() : this._desktopToolbar()}
                 <platform-flow-ui

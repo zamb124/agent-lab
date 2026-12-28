@@ -18,6 +18,7 @@ _COLORS = {
 class PytestSummary(Protocol):
     verified: bool
     failed: int
+    skipped: int
 
     def describe(self) -> str: ...
 
@@ -64,6 +65,8 @@ class Terminal:
         return f"{self.elapsed(seconds)}  {name:25} {result}"
 
     def pytest_summary(self, counts: PytestSummary) -> str:
+        if counts.verified and counts.skipped:
+            return f"{self.status('SKIPPED', label='С ПРОПУСКАМИ')} · {counts.describe()}"
         verdict = "PASSED" if counts.verified else "FAILED" if counts.failed else "INCOMPLETE"
         return f"{self.status(verdict)} · {counts.describe()}"
 

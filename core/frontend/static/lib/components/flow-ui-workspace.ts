@@ -37,8 +37,12 @@ export interface LocalWorkspace {
 }
 
 /** В диалоге, начатом действием, нет первого текстового сообщения. */
+function sessionSubject({ first_message }: ChatSession): string {
+    return first_message === null ? '' : first_message.trim();
+}
+
 function sessionLabel(item: ChatSession, locale: string): string {
-    return item.first_message?.trim() || item.flow_name.trim() || flowUIText(locale, 'sessions_untitled');
+    return sessionSubject(item) || item.flow_name.trim() || flowUIText(locale, 'sessions_untitled');
 }
 
 export class FlowUiWorkspace extends PlatformElement {
@@ -190,7 +194,18 @@ export class FlowUiWorkspace extends PlatformElement {
         this.dispatchEvent(new CustomEvent('flow-ui-project-change', { detail: { projectId } }));
     }
 
+    private _sessionTitle = '';
+
+    get sessionTitle() { return this._sessionTitle; }
+
+    private _setSessionTitle(title: string) {
+        if (this._sessionTitle === title) return;
+        this._sessionTitle = title;
+        this.dispatchEvent(new Event('flow-ui-session-title'));
+    }
+
     private _openScope() {
+        this._setSessionTitle('');
         this._repository?.reset();
         window.clearTimeout(this._timer);
         this._waiting = false;
@@ -315,6 +330,9 @@ export class FlowUiWorkspace extends PlatformElement {
             const rows = new Map((offset === 0 ? [] : this._items).map(row => [row.session_id, row]));
             for (const row of page.items) rows.set(row.session_id, row);
             this._items = [...rows.values()];
+            // Keep the active subject while browsing a different project or searching history.
+            const current = page.items.find(item => this._isCurrent(item));
+            if (current) this._setSessionTitle(sessionSubject(current));
             this._next = page.next;
             this._total = page.total;
             this._projects = page.projects;
@@ -356,7 +374,7 @@ export class FlowUiWorkspace extends PlatformElement {
         if (event.isComposing || this.renderRoot.querySelector('dialog[open]')) return;
         const panel = this.renderRoot.querySelector('aside');
         const inHistory = panel && event.composedPath().includes(panel);
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || event.composedPath().some(el => el instanceof HTMLDialogElement && el.open)) return;
         if (this._document.visible && !inHistory && event.key === 'Escape') {
             event.preventDefault();
             void this._document.close();
@@ -706,11 +724,18 @@ export class FlowUiWorkspace extends PlatformElement {
         const overlay = !covered && this._drawer;
         const inPanel = this._visible && !this._floating;
         const rail = inPanel ? Math.round(Math.max(244, Math.min(280, this._width * 0.19))) : 0;
-        const session = !recent && this.workspace && this._items.find(item => this._isCurrent(item));
-        const title = session ? sessionLabel(session, locale) : '';
+        const title = this.workspace && !recent ? this._sessionTitle : '';
         const current = this._projects.find(project => project.project_id === this._projectId);
         const showProject = (!this._visible || this._browse !== undefined) && current;
-        const sharedHeader = this.workspace && !recent && !this._projectError;
+        const inlineResume = this.workspace && recent && inPanel && !showProject;
+        const sharedHeader = this.workspace && (!recent || inlineResume) && !this._projectError;
+        const resume = recent ? html`<button class="resume-session" data-action="resume-session"
+            @click=${() => this._select(recent)}>
+            ${flowUIGlyph('rotate-ccw', 16)}
+            <strong>${labelFor('sessions_resume')}</strong>
+            <span dir="auto">${sessionLabel(recent, locale)}</span>
+            ${flowUIGlyph('chevron-right', 15)}
+        </button>` : nothing;
         const project = showProject ? html`<button class="current-project" title=${showProject.name} @click=${() => this._toggle(true)}>
             ${flowUIGlyph('folder', 15)}<span dir="auto">${showProject.name}</span>${flowUIGlyph('chevron-down', 13)}
         </button>` : nothing;
@@ -735,10 +760,11 @@ export class FlowUiWorkspace extends PlatformElement {
                         @click=${() => this._load(0)}>${flowUIGlyph('refresh')}</button>
                 </div>
                 ${create(true)}
-                <platform-field class="search" mode="edit" input-type="search" pill-density="compact"
+                <platform-field class="search" aria-keyshortcuts="Control+k Meta+k" mode="edit" input-type="search" pill-density="compact"
                     .value=${this._query} .placeholder=${labelFor('sessions_search')}
                     @change=${(event: CustomEvent<{value: string}>) => { this._search(event.detail.value); }}>
                     <span slot="prefix">${flowUIGlyph('search', 16)}</span>
+                    ${this._query ? nothing : html`<kbd slot="suffix" aria-hidden="true">${navigator.userAgent.includes('Macintosh') ? '⌘ K' : 'Ctrl K'}</kbd>`}
                 </platform-field>
                 ${this._projectError ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
                 ${this._query.trim() ? nothing : this._projectList(locale)}
@@ -747,24 +773,19 @@ export class FlowUiWorkspace extends PlatformElement {
             </aside>` : nothing}
             <div class="work-area" ?inert=${overlay}>
                 <section ?data-joined=${!!sharedHeader} ?inert=${overlay || covered}>
-                    <header ?data-session=${!!title}>
+                    <header ?data-session=${!!title || !!inlineResume}>
                         ${inPanel ? nothing : toggle}
                         <slot name="toolbar"></slot>
                         ${this.workspace && showProject ? project
-                            : title ? html`<strong class="session-title" dir="auto" title=${title}>${title}</strong>` : nothing}
+                            : title ? html`<strong class="session-title" dir="auto" title=${this._visible ? nothing : title}>${title}</strong>` : nothing}
+                        ${inlineResume ? resume : nothing}
                         ${inPanel ? nothing : create(false)}
                         <slot name="actions"></slot>
                     </header>
                     <slot name="utilities"></slot>
                     ${this._projectError && !this._visible ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
                     ${this.workspace ? nothing : project}
-                    ${recent ? html`<button class="resume-session" data-action="resume-session"
-                        @click=${() => this._select(recent)}>
-                        ${flowUIGlyph('rotate-ccw', 16)}
-                        <strong>${labelFor('sessions_resume')}</strong>
-                        <span dir="auto">${sessionLabel(recent, locale)}</span>
-                        ${flowUIGlyph('chevron-right', 15)}
-                    </button>` : nothing}
+                    ${inlineResume ? nothing : resume}
                     <slot @flow-ui-submit-start=${() => this.requestUpdate()}
                         @platform-document-request=${(event: CustomEvent<unknown>) => this._document.open(event, this._chat.client)}
                         @flow-ui-opening=${() => { this._document.reset(); this._openScope(); this._projects = []; }}

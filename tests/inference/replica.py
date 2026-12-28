@@ -33,8 +33,9 @@ _seed = model_ops.sync_seed_entries
 
 async def _seed_test_replica(cfg: InferenceInfraConfig) -> int:
     """A previous interrupted test must not trigger automatic warmup after restart."""
-    if (cfg.backend != "placeholder" or not HF_HUB_OFFLINE
-            or get_settings().database.shared_url != TEST_DATABASE_ENV["DATABASE__SHARED_URL"]):
+    settings = get_settings()
+    if (not settings.testing or cfg.backend != "placeholder" or not HF_HUB_OFFLINE
+            or settings.database.shared_url != TEST_DATABASE_ENV["DATABASE__SHARED_URL"]):
         raise RuntimeError("The test replica requires an offline test stack")
     for row in await InferenceModel.list_by_created_at_desc():
         if row.kind in ("stt", "tts", "chat", "vad") and row.status not in ("deleting", "deleted"):
@@ -54,7 +55,7 @@ class _Stream:
             return self.model(audio, sample_rate)
 
 
-def _evict_other_speech(runtime: Runtime, permit: Permit) -> None:
+def _evict_other_speech(runtime: Runtime, permit: Permit, entry: InferenceCatalogEntry) -> None:
     """Preserve the routing profile but release the previous decoder before switching."""
     method = permit.intent.method
     if not method.startswith("audio/") and method != "chat/completions":
@@ -62,10 +63,11 @@ def _evict_other_speech(runtime: Runtime, permit: Permit) -> None:
     evicted = False
     for key, resident in runtime.residents.items():
         engine = resident.engine
-        if isinstance(engine, LocalTTSEngine) and (method != "audio/speech" or key[3] != permit.revision):
+        same_artifact = (key[2], key[3]) == (entry.hf_model_id, permit.revision)
+        if isinstance(engine, LocalTTSEngine) and (method != "audio/speech" or not same_artifact):
             evicted |= bool(engine._models)
             engine._models.clear()
-        elif isinstance(engine, LocalSTTEngine) and (method != "audio/transcriptions" or key[3] != permit.revision):
+        elif isinstance(engine, LocalSTTEngine) and (method != "audio/transcriptions" or not same_artifact):
             evicted |= bool(engine._gigaam_models or engine._ctc_models or engine._whisper_pipelines)
             engine._gigaam_models.clear()
             engine._ctc_models.clear()
@@ -103,7 +105,7 @@ def _observed_execute(
     self: Runtime, permit: Permit, entry: InferenceCatalogEntry, payload: JsonObject, audio: bytes,
 ) -> Response:
     with _device:
-        _evict_other_speech(self, permit)
+        _evict_other_speech(self, permit, entry)
         return _observe_audio(self, permit, entry, payload, audio)
 
 

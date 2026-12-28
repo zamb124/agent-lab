@@ -176,7 +176,7 @@ async def live_tts_ready(live_replica: None) -> AsyncIterator[InferenceTTSModelE
 
 @pytest.fixture
 def live_speech_ready(
-    live_stt_ready: InferenceSTTModelEntry, live_tts_ready: InferenceTTSModelEntry, live_vad_model: str,
+    live_vad_model: str, live_stt_ready: InferenceSTTModelEntry, live_tts_ready: InferenceTTSModelEntry,
 ) -> tuple[InferenceSTTModelEntry, InferenceTTSModelEntry]:
     """Full duplex journeys require all three audio artifacts."""
     return live_stt_ready, live_tts_ready

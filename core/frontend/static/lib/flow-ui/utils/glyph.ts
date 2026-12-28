@@ -10,8 +10,8 @@ import { platformStaticSrc } from '../shell/brand-logo.js';
 const GLYPHS = Object.freeze(new Set([
     'git-commit', 'git-merge', 'git-pull-request', 'undo', 'forward', 'save', 'layers', 'folder', 'monitor', 'search', 'panel-left', 'logout',
     'lock', 'settings', 'sparkle', 'alert-triangle', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'close', 'copy',
-    'download', 'mail', 'calendar', 'file-text', 'git-branch', 'globe', 'info', 'list', 'mic', 'mic-off', 'minimize', 'paperclip',
-    'pause', 'play', 'plus', 'refresh', 'rotate-ccw', 'send', 'share', 'square', 'trash', 'volume-off', 'volume-up',
+    'book-open', 'download', 'mail', 'calendar', 'file-text', 'git-branch', 'globe', 'info', 'list', 'mic', 'mic-off', 'minimize', 'paperclip',
+    'pause', 'play', 'plus', 'refresh', 'rotate-ccw', 'arrow-up', 'share', 'expand', 'trash', 'volume-off', 'volume-up',
 ]));
 
 function strokeGlyph(size: number, inner: unknown) {

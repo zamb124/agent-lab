@@ -3,6 +3,7 @@
 import pytest
 
 from core.authz.company_sync import sync_company_member_roles
+from core.config.models import InferenceSTTModelEntry, InferenceTTSModelEntry
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.identity_models import Company, User
 from tests.fixtures.router_billing import admission
@@ -10,7 +11,7 @@ from tests.inference.builders import STTClient, TTSClient
 
 
 @pytest.fixture
-async def audio_actor(system_user_id, authz_service):
+async def audio_actor(system_user_id, authz_service) -> tuple[Company, User]:
     """Use a fresh tenant and budget per test."""
     cid = (await admission(system_user_id)).company_id
     company = await Company.get(cid)
@@ -24,10 +25,10 @@ async def audio_actor(system_user_id, authz_service):
 
 
 @pytest.fixture
-def stt_client(live_stt_ready, audio_actor) -> STTClient:
+def stt_client(live_stt_ready: InferenceSTTModelEntry, audio_actor: tuple[Company, User]) -> STTClient:
     return STTClient(*audio_actor, live_stt_ready)
 
 
 @pytest.fixture
-def tts_client(live_tts_ready, audio_actor) -> TTSClient:
+def tts_client(live_tts_ready: InferenceTTSModelEntry, audio_actor: tuple[Company, User]) -> TTSClient:
     return TTSClient(*audio_actor, live_tts_ready)

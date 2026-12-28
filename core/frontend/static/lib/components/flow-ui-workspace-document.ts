@@ -189,7 +189,7 @@ export class WorkspaceDocument {
                     aria-label=${labels[this.wide ? 'show_chat' : 'restore']}
                     title=${labels[this.wide ? 'show_chat' : 'restore']}
                     @click=${() => { this.wide = !this.wide; this.host.requestUpdate(); }}>
-                    ${flowUIGlyph(this.wide ? 'minimize' : 'square')}</platform-button>`}
+                    ${flowUIGlyph(this.wide ? 'minimize' : 'expand')}</platform-button>`}
                 ${pending ? html`<platform-button class="document-save-close" variant="primary" density="compact"
                     ?disabled=${this.syncing} @click=${() => this.close()}>${labels['save_close']}</platform-button>` : nothing}
                 <button class="document-close" aria-label=${labels['close']} title=${labels['close']}

@@ -175,6 +175,8 @@ describe('общая навигация по личным диалогам', () 
         const dialog = qs<HTMLDialogElement>(panel, 'dialog.repository');
         const click = (kind: string) => qs<HTMLButtonElement>(dialog, `[data-action=repo-${kind}]`).click();
         await waitUntil(() => !!dialog.querySelector('.repo-file'), 'git review');
+        expect(qs(dialog, '.repo-heading .added').textContent).to.equal('+2');
+        expect(qs(dialog, '.repo-heading .removed').textContent).to.equal('−2');
         click('checkpoint');
         await elementUpdated(workspace);
         expect(actions).to.deep.equal([{ kind: 'inspect' }]);
@@ -197,6 +199,8 @@ describe('общая навигация по личным диалогам', () 
         await elementUpdated(workspace);
         expect(actions.at(-1)).to.deep.equal({ kind: 'compare', checkpoint });
         expect(dialog.querySelector('[role=alert]')?.textContent).to.include('/workspaces/review');
+        expect(qs(dialog, '[data-action=repo-confirm]').textContent).to.include('Перенести фрагмент');
+        expect(dialog.scrollWidth).to.be.at.most(dialog.clientWidth);
         click('confirm');
         await waitUntil(() => !!dialog.querySelector('.repo-done'), 'transfer');
         expect(actions.at(-1)).to.deep.equal({ kind: 'transfer', id: 'selected', base: checkpoint, hunk: 1 });
@@ -335,14 +339,17 @@ describe('общая навигация по личным диалогам', () 
         return { workspace, panel, open, attempts };
     }
 
-    it('открывает один документ из ответа и списка файлов без права делиться сессией', async () => {
+    it('открывает один документ из вложения, ответа и списка файлов без права делиться сессией', async () => {
         const { workspace, panel } = await documentWorkspace(false);
         const chat = qs<PlatformFlowUI>(workspace, 'platform-flow-ui');
         const file = { file_id: 'report', original_name: 'report.html', file_size: 2048 };
         const card = { type: 'file_card', block_id: 'report-card', file: null, file_id: file.file_id };
         chat.store.applyFrame({ result: { task: {
             id: 'report-turn', contextId: chat.contextId, status: { state: 'TASK_STATE_COMPLETED' },
-            history: [{ messageId: 'message', role: 'ROLE_USER', parts: [{ text: 'Отчёт' }] }],
+            history: [{ messageId: 'message', role: 'ROLE_USER', parts: [
+                { text: 'Отчёт' },
+                { url: '/flows/api/v1/files/download/report', filename: file.original_name, mediaType: 'text/html' },
+            ] }],
             artifacts: [
                 { artifactId: 'state', name: 'state', parts: [{ mediaType: 'application/json', data: { files: [file] } }] },
                 { artifactId: 'ui', name: 'ui', parts: [{ mediaType: 'application/vnd.platform.ui+json',
@@ -359,18 +366,25 @@ describe('общая навигация по личным диалогам', () 
         const trigger = qs(shadow(files), '.trigger');
         trigger.click();
         await elementUpdated(files);
+        expect(shadow(files).querySelectorAll('.file-row')).to.have.length(1);
         const row = qs(shadow(files), '.file-row');
         row.focus();
         key(row, 'Escape');
         await elementUpdated(files);
         expect(trigger.matches(':focus')).to.equal(true);
         expect(trigger.getAttribute('aria-expanded')).to.equal('false');
-        const conversation = shadow(qs(blockElement(chat, 'conversation')!, 'flow-ui-conversation'));
+        const block = blockElement(chat, 'conversation');
+        if (!block) throw new Error('no conversation');
+        const conversation = shadow(qs(block, 'flow-ui-conversation'));
         const link = qs(conversation, 'a.fu-file');
         expect(link.textContent?.trim()).to.equal(row.textContent?.trim());
         link.click();
         await waitUntil(() => !!panel.querySelector('platform-document-viewer-host'), 'open from answer');
         const viewer = qs(panel, 'platform-document-viewer-host');
+        qs(conversation, '.files.user button.composer-file-chip').click();
+        await elementUpdated(workspace);
+        expect(panel.querySelector('platform-document-viewer-host') === viewer).to.equal(true);
+        expect(qs(panel, '.document-close').matches(':focus')).to.equal(true);
         trigger.click();
         await elementUpdated(files);
         qs(shadow(files), '.file-row').click();
@@ -379,14 +393,60 @@ describe('общая навигация по личным диалогам', () 
         expect(trigger.getAttribute('aria-expanded')).to.equal('false');
     });
 
+    it('показывает источники текущего ответа по одному разу, учитывает видимость памяти', async () => {
+        const { workspace } = await openWorkspace();
+        const chat = qs<PlatformFlowUI>(workspace, 'platform-flow-ui');
+        const { store, contextId } = chat;
+        const href = 'https://example.org/orders#december';
+        const task = { id: 'report', contextId, status: { state: 'TASK_STATE_COMPLETED' },
+            history: [{ role: 'ROLE_USER', messageId: 'u', parts: [{ text: 'Что с заказами?' }] }],
+            artifacts: [
+                { artifactId: 'a', name: 'memory:recall:a', parts: [{ data: { hit_count: 7, top: [
+                    { name: 'Журнал заказов', entity_id: 'a', source_url: href },
+                    { name: 'Другая запись', entity_id: 'b', source_url: href },
+                    { name: 'Копия', entity_id: 'a', source_url: 'https://example.org/other' },
+                    { name: 'Без адреса' },
+                    { name: 'Некорректный адрес', source_url: 'https://' },
+                    { name: 'С паролем', source_url: 'https://user:pass@example.org' },
+                    { name: 'Внутренний', source_url: 'file:///orders' },
+                ] } }] },
+                { artifactId: 'b', name: 'memory:retain:b', parts: [{ data: { written_count: 1,
+                    top: [{ name: 'Новая запись', source_url: 'https://example.org/created' }] } }] },
+                { artifactId: 'r', name: 'response', parts: [{ text: 'Доставлено 12 заказов.' }] },
+            ] };
+        store.applyFrame({ result: { task } });
+        const block = blockElement(chat, 'conversation');
+        if (!block) throw new Error('no conversation');
+        const root = shadow(qs(block, 'flow-ui-conversation'));
+        await waitUntil(() => !!root.querySelector('.memory-sources'), 'sources');
+        const sources = qs<HTMLDetailsElement>(root, '.memory-sources');
+        expect(sources.open).to.equal(false);
+        expect(qs(sources, '.step-count').textContent).to.equal('1');
+        qs(sources, 'summary').click();
+        expect(sources.querySelectorAll('a')).to.have.length(1);
+        expect(qs<HTMLAnchorElement>(sources, 'a').href).to.equal(href);
+        expect(qs(sources, 'small').textContent).to.equal('example.org');
+        const face = store.interface;
+        if (!face) throw new Error('no interface');
+        const settings = { show_memory: false };
+        store.setInterface({ ...face, document: { start_page_id: 'p', pages: [{ page_id: 'p', title: 'A', blocks: [
+            { type: 'conversation', block_id: 'conversation', settings },
+        ] }] } });
+        await waitUntil(() => !root.querySelector('.memory-sources, .fu-memory-chip'), 'hidden sources');
+    });
+
     it('не выделяет совпавший контекст другой ветки в поиске', async () => {
         const { workspace, panel } = await openWorkspace();
         await qs<PlatformFlowUI>(workspace, 'platform-flow-ui').startNewContext('c1');
         await waitUntil(() => !!panel.querySelector('.session[aria-current]'), 'current session');
+        expect(workspace.sessionTitle).to.equal('Обзор поставок');
         qs(panel, '.search').dispatchEvent(new CustomEvent('change', { detail: { value: 'other' } }));
         await waitUntil(() => !!panel.querySelector('.session .excerpt'), 'branch result');
         expect(qs(panel, '.source').textContent).to.contain('other');
         expect(panel.querySelectorAll('.session[aria-current]')).to.have.length(0);
+        expect(workspace.sessionTitle).to.equal('Обзор поставок');
+        await qs<PlatformFlowUI>(workspace, 'platform-flow-ui').startNewContext('fresh');
+        await waitUntil(() => workspace.sessionTitle === '', 'reset session title');
     });
 
     it('оставляет историю рядом с файлом, измеряет свободное место и сохраняет редактор при сужении', async () => {
@@ -707,6 +767,13 @@ describe('общая навигация по личным диалогам', () 
         send('r2', 'response', { text: 'Предлагаю два варианта маршрута.' });
         await waitUntil(() => qs(root, '.typing').textContent?.includes('Пишу ответ') === true, 'writing');
         expect(qs<HTMLDetailsElement>(root, '[data-kind="reasoning"]').open).to.equal(true);
+        send('failed', 'node_error_lookup', { data: { error: 'internal details' } });
+        await waitUntil(() => !!root.querySelector('.fu-activity[data-error]'), 'failed step');
+        const summary = qs(root, '.fu-activity[data-error] > summary');
+        expect(summary.textContent).to.contain('Не удалось выполнить запрос');
+        expect(summary.textContent).not.to.contain('internal details');
+        expect(root.querySelectorAll('.typing')).to.have.length(1);
+        expect(qs(root, '.typing').textContent).to.contain('Пишу ответ');
         store.applyFrame({ result: { statusUpdate: { taskId: task.id, contextId, status: { state: 'TASK_STATE_COMPLETED' } } } });
         store.setStreaming(false);
         await waitUntil(() => !root.querySelector('.typing'), 'finished');

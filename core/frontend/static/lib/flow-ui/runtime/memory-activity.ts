@@ -40,7 +40,10 @@ export function memoryActivity(id: unknown, name: string, payload: Record<string
             entityType: typeof item.entity_type === 'string' ? item.entity_type : '',
         };
         if (typeof item.entity_id === 'string' && item.entity_id) hit.id = item.entity_id;
-        if (typeof item.source_url === 'string' && /^https?:\/\//i.test(item.source_url)) hit.sourceUrl = item.source_url;
+        if (typeof item.source_url === 'string' && /^https?:\/\//i.test(item.source_url) && URL.canParse(item.source_url)) {
+            const url = new URL(item.source_url);
+            if (!url.username && !url.password) hit.sourceUrl = url.href;
+        }
         entities.push(hit);
     }
     const namespaces = Array.isArray(payload.namespaces)

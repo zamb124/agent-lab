@@ -83,6 +83,7 @@ export const conversationStyles = css`
         line-height: var(--flow-ui-line-height, 1.6); color: var(--flow-ui-text-secondary);
     }
     .task { display: flex; flex-direction: column; gap: var(--flow-ui-space-3); width: 100%; }
+    .task:not(:has(> *)) { display: none; }
     .agent-byline {
         display: flex; align-items: center; gap: var(--flow-ui-space-2);
         font-size: var(--flow-ui-font-size-sm); font-weight: 600; color: var(--flow-ui-heading);
@@ -152,15 +153,32 @@ export const conversationStyles = css`
         display: inline-grid; place-items: center;
     }
     .bubble.question { border-inline-start: 2px solid var(--flow-ui-accent); padding-inline-start: var(--flow-ui-space-3); box-sizing: border-box; }
+    .memory-sources .entity-name {
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+        gap: 0 var(--flow-ui-space-3); min-height: 36px; overflow-wrap: anywhere;
+        color: var(--flow-ui-text); text-decoration: none; font-weight: 500;
+    }
+    .memory-sources small { color: var(--flow-ui-text-secondary); font-size: var(--flow-ui-font-size-xs); font-weight: 400; }
+    @container (max-width: 480px) {
+        .memory-sources .entity-name {
+            flex-direction: column; align-items: flex-start; justify-content: center;
+            padding-block: var(--flow-ui-space-1); line-height: 1.45;
+        }
+    }
+    .memory-sources a:focus-visible { outline: var(--flow-ui-focus-outline); }
+    .memory-sources a:hover { color: var(--flow-ui-accent); }
+    .memory-sources summary { cursor: pointer; font-weight: 500; }
+    .memory-sources summary:hover { color: var(--flow-ui-accent); }
+    @media (pointer: coarse), (max-width: 520px) {
+        .memory-sources .entity-name { min-height: var(--flow-ui-tap); }
+    }
     .bubble-observability-actions {
         display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
-        margin-top: 4px; margin-left: -6px;
+        margin-block-start: calc(var(--flow-ui-space-1) - var(--flow-ui-space-3)); margin-inline-start: -6px;
         opacity: 1; transition: opacity 160ms ease;
     }
     @media (hover: hover) and (pointer: fine) {
-        .bubble.assistant .bubble-observability-actions { opacity: 0; }
-        .bubble.assistant:hover .bubble-observability-actions,
-        .bubble.assistant:focus-within .bubble-observability-actions { opacity: 1; }
+        .task:not(:hover, :focus-within) .bubble-observability-actions { opacity: 0; }
     }
     .msg-action {
         width: 32px; height: 32px; padding: 0; margin: 0; border: 0; flex: none;

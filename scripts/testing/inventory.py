@@ -236,6 +236,7 @@ def _interrupted_progress(directory: Path, ids: list[str]) -> str:
 def verify_pytest(root: Path, directory: Path, inventory: PytestInventory) -> Receipt:
     """Check the controller, collected IDs and independent JUnit output together."""
     from scripts.testing.evidence import NODE_PROPERTY, SUBTEST_PROPERTY, failed_nodes
+    from scripts.testing.local_models import MODEL_SKIP_PROPERTY
 
     ids = read_collection(directory)
     if ids is None:
@@ -274,7 +275,9 @@ def verify_pytest(root: Path, directory: Path, inventory: PytestInventory) -> Re
         if [count.get("value") for count in counts] != ([str(expected)] if expected else []):
             raise ValueError(f"JUnit subtest count differs for {node} in {directory}")
         reason = summary.unavailable_models.get(node)
-        if [skip.get("message") for skip in case.findall("./skipped")] != ([reason] if reason else []):
+        recorded = case.findall(f"./properties/property[@name='{MODEL_SKIP_PROPERTY}']")
+        messages = [skip.get("message") for skip in case.findall("./skipped")]
+        if messages != ([reason] if reason else []) or [prop.get("value") for prop in recorded] != messages:
             raise ValueError(f"JUnit skip differs for {node} in {directory}")
         junit_ids.append(node)
     if Counter(junit_ids) != Counter(ids) or len(report.findall(".//skipped")) != len(summary.unavailable_models) or any(

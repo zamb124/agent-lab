@@ -11,6 +11,7 @@ import { fileContent } from '../blocks/data.js';
 import { fileStyles } from '../blocks/block.styles.js';
 import { flowUIText, resolveFlowUILocale } from '../utils/text.js';
 import { openSessionFile } from '../../utils/open-platform-file.js';
+import { dismissOnOutsidePress } from './platform-flow-ui-helpers.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 
 export class FlowUIFilesPanel extends LitElement {
@@ -53,20 +54,7 @@ export class FlowUIFilesPanel extends LitElement {
         this.locale = 'ru';
         this.platformUiOrigin = '';
         this._expanded = false;
-    }
-
-    private readonly _outside = (event: Event) => {
-        if (this._expanded && !event.composedPath().includes(this)) this._expanded = false;
-    };
-
-    override connectedCallback() {
-        super.connectedCallback();
-        document.addEventListener('pointerdown', this._outside, true);
-    }
-
-    override disconnectedCallback() {
-        document.removeEventListener('pointerdown', this._outside, true);
-        super.disconnectedCallback();
+        dismissOnOutsidePress(this, () => this._expanded, () => { this._expanded = false; });
     }
 
     private _close() {

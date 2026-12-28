@@ -84,7 +84,15 @@ async def _ready_editor(page: Page, extension: str) -> FrameLocator:
     await expect(frame.locator(".loadmask:visible, .asc-loadmask:visible")).to_have_count(
         0, timeout=30_000
     )
+    # The canvas can mount before OnlyOffice sends onDocumentReady to the host.
+    await expect(pane.locator(".editor-loading-overlay")).to_have_count(0, timeout=30_000)
     return frame
+
+
+async def _focus_editor(frame: FrameLocator, extension: str) -> None:
+    await frame.locator("#editor_sdk").click(position={"x": 180, "y": 180})
+    if extension == ".docx":
+        await expect(frame.locator("textarea:focus, [contenteditable=true]:focus")).to_have_count(1)
 
 
 async def _edit_office_file(
@@ -116,7 +124,7 @@ async def _edit_office_file(
         await layout.click()
         await expect(zoom).to_have_text(split)
         await expect(horizontal).to_be_hidden()
-    await frame.locator("#editor_sdk").click(position={"x": 180, "y": 180})
+    await _focus_editor(frame, extension)
     await page.keyboard.press("Control+Home", delay=120)
     marker = "ApprovedByDirector"
     await page.keyboard.type(marker, delay=35)
@@ -630,7 +638,7 @@ async def test_close_parallel_preview(
         await preview.locator(f'a.fu-file[data-file-id="{file_id}"]').click(timeout=20_000)
         _ = await _ready_editor(preview, ".docx")
         await editor.bring_to_front()
-        await frame.locator("#editor_sdk").click(position={"x": 180, "y": 180})
+        await _focus_editor(frame, ".docx")
         await editor.keyboard.press("Control+Home")
         await editor.keyboard.type("BeforePreviewClosed", delay=35)
         await editor.keyboard.press("Enter")
@@ -654,7 +662,7 @@ async def test_close_parallel_preview(
 
 async def _write_paragraph(page: Page, marker: str, position: str) -> None:
     frame = await _ready_editor(page, ".docx")
-    await frame.locator("#editor_sdk").click(position={"x": 180, "y": 180})
+    await _focus_editor(frame, ".docx")
     await page.keyboard.press(f"Control+{position}", delay=120)
     if position == "End":
         await page.keyboard.press("Enter", delay=120)
@@ -709,7 +717,7 @@ async def _open_shared_document(member: Page, file_id: str, extension: str = ".d
 
 async def _change_first_day(page: Page, column: int, value: str) -> None:
     frame = await _ready_editor(page, ".xlsx")
-    await frame.locator("#editor_sdk").click(position={"x": 180, "y": 180})
+    await _focus_editor(frame, ".xlsx")
     await page.keyboard.press("Control+Home", delay=120)
     await page.keyboard.press("ArrowDown", delay=100)
     for _ in range(column - 1):

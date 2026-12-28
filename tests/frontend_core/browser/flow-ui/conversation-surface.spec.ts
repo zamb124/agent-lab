@@ -212,6 +212,27 @@ describe('flow-ui conversation surface', () => {
         expect(qs(root!, '.composer-file-chip').textContent).to.contain('menu.txt');
     });
 
+    it('leaves text paste to the textarea and attaches each pasted file once', async () => {
+        const element = await fixture<TestEl>(html`<platform-flow-ui editing locale="en" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>`);
+        await waitUntil(() => !!conversationEl(element)?.shadowRoot?.querySelector('textarea'), 'composer');
+        const conversation = conversationEl(element);
+        if (!conversation) throw new Error('conversation missing');
+        const root = shadow(conversation);
+        const field = qs(root, 'textarea');
+        const transfer = new DataTransfer();
+        const paste = () => field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, cancelable: true }));
+        transfer.setData('text/plain', 'keep the text');
+        expect(paste()).to.equal(true);
+        transfer.items.add(new File(['one'], 'first.txt'));
+        transfer.items.add(new File(['two'], 'second.txt'));
+        expect(paste()).to.equal(false);
+        await elementUpdated(conversation);
+        const chips = root.querySelectorAll('.composer-file-chip');
+        expect(chips.length).to.equal(2);
+        expect(chips[0]?.textContent).to.contain('first.txt');
+        expect(chips[1]?.textContent).to.contain('second.txt');
+    });
+
     it('reveals a search hit above the latest turns and clears the target on context change', async () => {
         const element = await fixture<TestEl>(html`<platform-flow-ui editing locale="en" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>`);
         await waitUntil(() => !!conversationEl(element)?.shadowRoot?.querySelector('.task-feed'), 'feed');
@@ -292,7 +313,12 @@ describe('flow-ui conversation surface', () => {
         expect(qs(tracing!, 'svg.fu-glyph path, svg.fu-glyph circle, svg.fu-glyph line'), 'tracing stroke icon').to.exist;
         expect(logs.getAttribute('aria-label')).to.equal('Logs');
         expect(qs(logs!, 'svg.fu-glyph path'), 'logs stroke icon').to.exist;
-        expect(getComputedStyle(copy).width).to.equal('32px');
+        const touch = matchMedia('(pointer: coarse), (max-width: 520px)').matches;
+        for (const action of [copy, tracing, logs]) {
+            const { width, height } = action.getBoundingClientRect();
+            expect(width).to.equal(touch ? 48 : 32);
+            expect(height).to.equal(width);
+        }
         expect(getComputedStyle(copy).borderRadius).to.equal('8px');
     });
 });

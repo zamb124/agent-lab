@@ -72,7 +72,7 @@ def test_local(live_embedding_model):
 def test_unrelated():
     assert "torch" not in sys.modules
 """)
-    _ = run_pytest_probe(probe, "scripts.testing.local_models", env={
+    _ = run_pytest_probe(probe, "scripts.testing.local_models", workers=2, env={
         "HF_HOME": str(tmp_path), "HF_HUB_CACHE": str(cache), "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
     })
     directory = tmp_path / "report"
@@ -134,3 +134,34 @@ def test_run(kind, placement):
     _ = run_pytest_probe(probe, "scripts.testing.local_models", workers=2, env={"TMPDIR": str(tmp_path)})
     assert len(list(tmp_path.glob("ready-*"))) == 2
     assert not (tmp_path / "resident").exists()
+
+
+def test_test_process_forces_offline_mode(tmp_path: Path) -> None:
+    probe = tmp_path / "test_env.py"
+    _ = probe.write_text("""import os
+from tests.fixtures.test_database_env import configure_test_process
+
+def test_local_only():
+    configure_test_process()
+    assert os.environ["HF_HUB_OFFLINE"] == os.environ["TRANSFORMERS_OFFLINE"] == "1"
+""")
+    _ = run_pytest_probe(probe, "scripts.testing.local_models", env={
+        "HF_HUB_OFFLINE": "0", "TRANSFORMERS_OFFLINE": "0",
+    })
+
+
+def test_model_skip_is_reported_without_claiming_full_coverage(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from core.types import parse_json_object
+    from scripts.testing.inventory import PytestCounts
+    from scripts.testing.run import Run
+
+    run = Run("", reports=tmp_path)
+    run.status.update(dict.fromkeys(run.required, "OK"))
+    run.pytest_suites["pytest"] = PytestCounts(
+        collected=2, passed=1, skipped=1, failed=0, unfinished=0, ui_collected=0, ui_passed=0, subtests=0, verified=True,
+    )
+    assert run.finish() == 0
+    report = parse_json_object((run.root / "summary.json").read_bytes())
+    assert report["full_passed"] is False
+    output = capsys.readouterr().out
+    assert "С ПРОПУСКАМИ" in output and "ВСЕ ПРОВЕРКИ ПРОШЛИ" not in output

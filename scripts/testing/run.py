@@ -342,7 +342,8 @@ class Run:
             self.durations[name] = round(now - self.starts.pop(name), 2)
         elapsed = round(now - self.started, 2)
         if name not in self.gate_names or status not in {"RUNNING", "OK"}:
-            print(self.terminal.step(elapsed, name, status, checked), flush=True)
+            display = "INCOMPLETE" if name == "overall" and status == "OK" and self.pytest_skipped else status
+            print(self.terminal.step(elapsed, name, display, checked), flush=True)
         if name == "stack" and status == "OK":
             self.ready_at = now
         if name == "cleanup" and status == "RUNNING":
@@ -383,9 +384,13 @@ class Run:
             self.stack_owners.append(pid)
         self._summary(monotonic())
 
+    @property
+    def pytest_skipped(self) -> int:
+        return sum(counts.skipped for counts in self.pytest_suites.values())
+
     def _summary(self, now: float) -> None:
         active = None if self.ready_at is None else (self.completed_at or now) - self.ready_at
-        no_skips = not any(counts.skipped for counts in self.pytest_suites.values())
+        no_skips = not self.pytest_skipped
         functional_passed = (
             no_skips and self.functional_seconds is not None
             and self.status.get("network-ui", "OK") == "OK"
@@ -1283,9 +1288,12 @@ class Run:
         if "pytest" in self.pytest_suites:
             print(f"Итог pytest · {self.terminal.pytest_summary(self.pytest_suites['pytest'])}")
         if not self.only:
-            verdict = self.terminal.status(
-                "PASSED" if passed else "FAILED", label="ВСЕ ПРОВЕРКИ ПРОШЛИ" if passed else "НЕ ПРОЙДЕН",
-            )
+            if not passed:
+                verdict = self.terminal.status("FAILED", label="НЕ ПРОЙДЕН")
+            elif self.pytest_skipped:
+                verdict = self.terminal.status("SKIPPED", label=f"С ПРОПУСКАМИ · {self.pytest_skipped}")
+            else:
+                verdict = self.terminal.status("PASSED", label="ВСЕ ПРОВЕРКИ ПРОШЛИ")
             print(f"Полный прогон · {verdict}")
         if not self.only and self.completed_at is not None and self.ready_at is not None:
             print(f"С нагрузкой после готовности стека {self.completed_at - self.ready_at:.2f} с")

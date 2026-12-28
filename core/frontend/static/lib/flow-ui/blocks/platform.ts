@@ -9,6 +9,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { html, nothing } from 'lit';
 import { flowUIMediaSrc, resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
+import { memoryEntity } from './memory.js';
 import { memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import { taskActivity, type FlowUiActivityItem } from '../runtime/conversation.js';
 import { shown, blockText as text, blockUrl } from '../runtime/templating.js';
@@ -71,9 +72,7 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale = 'ru
                     ${memory.entities.length > 0 ? html`<div class="memory-entities">
                         ${memory.entities.map((entity) => html`<div class="memory-entity">
                             <span class="entity-dot" data-type=${entity.entityType}></span>
-                            ${entity.sourceUrl
-                                ? html`<a class="entity-name" href=${entity.sourceUrl} target="_blank" rel="noopener noreferrer">${entity.name}</a>`
-                                : html`<span class="entity-name">${entity.name}</span>`}
+                            ${memoryEntity(entity)}
                             ${entity.score > 0 ? html`<span class="entity-score"><span class="score-bar" style="width:${Math.round(Math.min(entity.score, 1) * 100)}%"></span></span>` : nothing}
                             ${entity.entityType !== '' ? html`<span class="entity-type">${flowUIText(locale, `memory_entity_type_${entity.entityType}`)}</span>` : nothing}
                         </div>`)}

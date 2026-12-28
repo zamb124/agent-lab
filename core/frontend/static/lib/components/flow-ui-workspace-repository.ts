@@ -1,10 +1,80 @@
-import { html, nothing, type LitElement } from 'lit';
+import { css, html, nothing, type LitElement } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { flowUIGlyph } from '../flow-ui/utils/glyph.js';
 import { flowUIText } from '../flow-ui/utils/text.js';
 import type { BranchOperation } from '../utils/desktop-ipc/BranchOperation.js';
 import type { RepositoryAction } from '../utils/desktop-ipc/RepositoryAction.js';
 import type { RepositoryReview } from '../utils/desktop-ipc/RepositoryReview.js';
+
+const repositoryStyles = css`
+    .repository { width: min(650px, 94vw); overflow: auto; overscroll-behavior: contain; }
+    .repository .revision { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+    .repository code { margin-inline-start: auto; color: var(--text-secondary); }
+    .repository pre {
+        max-height: 32dvh; margin: var(--space-2) 0; overflow: auto; background: var(--bg-secondary);
+        padding: var(--space-3); border-radius: var(--radius-md); font: var(--text-sm)/1.55 var(--font-mono);
+    }
+    .repo-heading, .repo-tools, .repo-file summary { display: flex; align-items: center; gap: var(--space-2); }
+    .repo-tools { gap: var(--space-1); }
+    .repository button { flex: none; inline-size: 34px; block-size: 34px; padding: 0; justify-content: center; }
+    .repo-path { color: var(--text-secondary); flex: 1; min-width: 0; }
+    .repository [data-action=repo-confirm], .repository [data-action=repo-change] {
+        background: var(--accent-subtle); color: var(--accent);
+    }
+    .repository [data-action=repo-restore]:hover { background: color-mix(in srgb, var(--error) 12%, transparent); }
+    .repo-confirm { display: flex; gap: var(--space-2); align-items: center;
+        padding: var(--space-2); background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .repository :is(.repo-confirm,.repo-action) p { margin: 0; flex: 1; }
+    .repo-heading { flex-wrap: wrap; color: var(--text-secondary); padding-block: var(--space-3); }
+    .repo-heading > span:first-child { flex: 1; }
+    .repo-totals { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .repo-confirm, .repo-confirm .repo-tools { flex-wrap: wrap; }
+    .repository .repo-confirm p { flex-basis: 100%; }
+    .repo-confirm .repo-tools { margin-inline-start: auto; }
+    .repo-confirm .repo-tools button {
+        inline-size: auto; block-size: auto; min-height: var(--control-height-compact);
+        max-width: 100%; padding: var(--space-2) var(--space-3);
+    }
+    .repo-file { position: relative; border-block-start: 1px solid var(--border-subtle); }
+    .repo-file .file-tools { position: absolute; inset-inline-end: 0; top: 2px; }
+    .repo-file summary { min-height: 38px; padding-block: 0; color: var(--text-primary); font-weight: var(--font-medium); }
+    .repo-file:has(.file-tools) summary { margin-inline-end: 40px; }
+    .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 80px; }
+    @media (pointer: coarse), (max-width: 560px) {
+        .repository .repo-tools button { min-height: var(--control-min-tap-target); }
+        .repository button { inline-size: var(--platform-bottom-nav-tap-target); block-size: var(--platform-bottom-nav-tap-target); }
+        .repo-file summary { min-height: 48px; }
+        .repo-file:has(.file-tools) summary { margin-inline-end: 48px; }
+        .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 96px; }
+    }
+    .repo-file summary:hover { background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .repo-file summary span:first-child { flex: 1; min-width: 0; }
+    .repo-file summary span:not(:first-child) { font: var(--text-sm) var(--font-mono); }
+    .repository .added, .repo-done { color: var(--success); }
+    .repository .removed { color: var(--error); }
+    .repo-file .hunk { color: var(--text-secondary); }
+    .repo-file pre { padding-inline: 0; tab-size: 4; }
+    .repo-file pre span { display: block; width: max-content; min-width: 100%; padding-inline: var(--space-3); }
+    .repo-file pre :is(.added,.removed) { background: color-mix(in srgb, currentColor 9%, transparent); }
+    .repo-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+        margin-top: var(--space-2); padding: var(--space-1); background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .hunk-block { background: var(--bg-secondary); margin-bottom: var(--space-2); border-radius: var(--radius-md); }
+    .hunk-block pre { margin: 0; padding-top: 0; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+    .repo-tools.hunk-tools { flex-wrap: wrap; background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .repo-tools.hunk-tools button { inline-size: auto; gap: var(--space-1); padding-inline: var(--space-2); font-size: var(--text-sm); }
+    .repo-tools.hunk-tools code { flex: 1; min-width: 0; padding-inline: var(--space-2); }
+    @media (max-width: 520px) {
+        .repo-tools.hunk-tools code { flex-basis: 100%; padding-block-start: var(--space-2); }
+        .repo-tools.hunk-tools button { flex: 1; min-width: 0; block-size: auto; }
+    }
+    .repo-form { display: grid; gap: var(--space-2); padding-block: var(--space-3); }
+    .repo-form platform-field, .repo-form p { min-width: 0; }
+    .repo-form .repo-confirm { align-items: stretch; flex-direction: column; padding: var(--space-3); }
+    .repo-form .repo-tools { justify-content: flex-end; }
+    .repo-form small { line-height: 1.5; }
+    .repository .repo-url { display: block; user-select: text; color: var(--accent); }
+    .repo-action { display: flex; align-items: center; gap: var(--space-3); border-block-start: 1px solid var(--border-subtle); margin-top: var(--space-4); padding-top: var(--space-3); }
+`;
 
 export type ReviewRepository = (action: RepositoryAction) => Promise<RepositoryReview>;
 
@@ -25,6 +95,11 @@ function changePreview(patch: string) {
     return { added, removed, rows };
 }
 
+function totals(changes: { added: number; removed: number }[]) {
+    return changes.reduce((sum, item) => ({ added: sum.added + item.added, removed: sum.removed + item.removed }),
+        { added: 0, removed: 0 });
+}
+
 /** Only the host performs Git operations. No review content goes to chat or storage. */
 export class WorkspaceRepository {
     private review: RepositoryReview | null = null;
@@ -34,7 +109,11 @@ export class WorkspaceRepository {
     private choice: Edit | null = null;
     private completed: Edit['kind'] | null = null;
 
-    constructor(private readonly host: LitElement) {}
+    constructor(private readonly host: LitElement) {
+        const sheet = repositoryStyles.styleSheet;
+        const root = host.shadowRoot;
+        if (sheet && root) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    }
 
     reset() {
         this.generation++;
@@ -84,6 +163,11 @@ export class WorkspaceRepository {
         const label = (key: string) => flowUIText(locale, key);
         const dialog = () => this.host.renderRoot.querySelector<HTMLDialogElement>('.repository');
         const review = this.review;
+        const files = review ? review.changes.map(file => {
+            const parts = (file.hunks.length ? file.hunks : [file.header]).map(changePreview);
+            return { file, parts, ...totals(parts) };
+        }) : [];
+        const sum = totals(files);
         const busy = this.pending !== null;
         const locked = busy && this.pending !== 'inspect';
         const inspect = () => void this.run(request, { kind: 'inspect' });
@@ -98,14 +182,17 @@ export class WorkspaceRepository {
         const icon = (name: string, glyph: string, hint: string, click: (event: Event) => void, disabled = busy) =>
             html`<button type="button" data-action=${'repo-' + name} title=${label(hint)}
                 aria-label=${label(hint)} ?disabled=${disabled} @click=${click}>${flowUIGlyph(glyph, 19)}
-                ${name.endsWith('-hunk') ? label(hint) : nothing}</button>`;
-        const renderConfirmation = (action: Exclude<Edit, BranchOperation>, detail: string) => html`<div class="repo-confirm">
-            <p role="alert">${label('repo_question_' + action.kind + ('hunk' in action && action.hunk !== null ? '_hunk' : ''))} <strong dir="auto">${detail}</strong></p>
-            <div class="repo-tools">
-                ${icon('cancel', 'close', 'project_cancel', () => choose(null))}
-                ${icon('confirm', 'check', 'repo_' + action.kind, () => this.run(request, action))}
-            </div>
-        </div>`;
+                ${name.endsWith('-hunk') || name === 'confirm' || name === 'cancel' ? label(hint) : nothing}</button>`;
+        const renderConfirmation = (action: Exclude<Edit, BranchOperation>, detail: string) => {
+            const operation = action.kind + ('hunk' in action && action.hunk !== null ? '_hunk' : '');
+            return html`<div class="repo-confirm">
+                <p role="alert">${label('repo_question_' + operation)} <strong dir="auto">${detail}</strong></p>
+                <div class="repo-tools">
+                    ${icon('cancel', 'close', 'project_cancel', () => choose(null))}
+                    ${icon('confirm', 'check', 'repo_' + operation, () => this.run(request, action))}
+                </div>
+            </div>`;
+        };
         const branches = review?.branches;
         const current = review?.workspace.git_branch;
         const targets = Object.keys(branches?.targets ?? {});
@@ -184,13 +271,11 @@ export class WorkspaceRepository {
                     <summary>${label('repo_status')}</summary><pre tabindex="0">${review.status}</pre>
                 </details>` : html`<p>${label('repo_clean')}</p>`}
                 ${review.changes.length ? html`<div class="repo-heading">
-                    ${label(comparing ? 'repo_since' : 'repo_diff')} · ${review.changes.length}
+                    <span>${label(comparing ? 'repo_since' : 'repo_diff')} · ${review.changes.length}</span>
                     ${comparing ? html`<code>${review.base.slice(0, 10)}</code>` : nothing}
+                    ${review.truncated ? nothing : html`<span class="repo-totals"><span class="added">+${sum.added}</span> <span class="removed">−${sum.removed}</span></span>`}
                 </div>` : comparing ? html`<p>${label('repo_same')}</p>` : nothing}
-                ${review.changes.map(file => {
-                    const parts = (file.hunks.length ? file.hunks : [file.header]).map(changePreview);
-                    const added = parts.reduce((n, part) => n + part.added, 0);
-                    const removed = parts.reduce((n, part) => n + part.removed, 0);
+                ${files.map(({ file, parts, added, removed }) => {
                     const choice = this.choice && 'id' in this.choice && this.choice.id === file.id ? this.choice : null;
                     const controls = (hunk: number | null) => {
                         const edit = (kind: 'restore' | 'transfer') => (event: Event) => {
