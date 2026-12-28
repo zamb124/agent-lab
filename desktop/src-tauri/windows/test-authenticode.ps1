@@ -27,7 +27,8 @@ $env:WINDOWS_CERTIFICATE_THUMBPRINT = '0' * 40
 Assert-Rejected { Write-LinnexSigningConfig $config }
 
 $store = 'Cert:\CurrentUser\My'
-$ca = New-SelfSignedCertificate -Subject 'CN=Linnex CI temporary root' -CertStoreLocation $store -KeyExportPolicy NonExportable -KeyUsage CertSign,CRLSign -TextExtension '2.5.29.19={critical}{text}ca=1&pathlength=0'
+$validFrom = (Get-Date).AddDays(-1)
+$ca = New-SelfSignedCertificate -NotBefore $validFrom -Subject 'CN=Linnex CI temporary root' -CertStoreLocation $store -KeyExportPolicy NonExportable -KeyUsage CertSign,CRLSign -TextExtension '2.5.29.19={critical}{text}ca=1&pathlength=0'
 try {
     # The same online chain checks apply in CI. Supply a short-lived, empty CRL for the test CA.
     $crl = [System.Security.Cryptography.X509Certificates.CertificateRevocationListBuilder]::new()
@@ -35,7 +36,7 @@ try {
     [IO.File]::WriteAllBytes($crlPath, $crl.Build($ca, [bigint]1, [DateTimeOffset]::UtcNow.AddHours(1),
         [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1))
     $point = [System.Security.Cryptography.X509Certificates.CertificateRevocationListBuilder]::BuildCrlDistributionPointExtension([string[]]@(([uri]$crlPath).AbsoluteUri), $false)
-    $cert = New-SelfSignedCertificate -Extension $point -Type CodeSigningCert -Subject 'CN=Linnex CI temporary signer' -Signer $ca -CertStoreLocation $store -KeyExportPolicy NonExportable
+    $cert = New-SelfSignedCertificate -NotBefore $validFrom -Extension $point -Type CodeSigningCert -Subject 'CN=Linnex CI temporary signer' -Signer $ca -CertStoreLocation $store -KeyExportPolicy NonExportable
     $env:WINDOWS_CERTIFICATE_THUMBPRINT = $cert.Thumbprint
     Assert-Rejected { Write-LinnexSigningConfig $config }
     $public = Export-Certificate -Cert $ca -FilePath "$env:RUNNER_TEMP/ci.cer"

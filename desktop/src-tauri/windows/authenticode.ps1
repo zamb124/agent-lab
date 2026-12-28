@@ -24,13 +24,14 @@ function Write-LinnexSigningConfig([string]$Path) {
 
 function Assert-LinnexSignature([string]$File, [string]$Thumbprint) {
     $signature = Get-AuthenticodeSignature -LiteralPath $File
+    Write-Host "$File — $($signature.Status) ($($signature.StatusMessage))"
+    $tool = Get-WindowsSdkTool 'signtool.exe'
+    & $tool verify /pa /all /tw /v $File
+    if ($LASTEXITCODE -ne 0) { throw "SignTool verification failed for $File" }
     if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode' -or
         $signature.SignerCertificate.Thumbprint -ne $Thumbprint -or !$signature.TimeStamperCertificate) {
         throw "Expected a trusted, timestamped Authenticode signature from the configured publisher on $File ($($signature.Status))"
     }
-    $tool = Get-WindowsSdkTool 'signtool.exe'
-    & $tool verify /pa /all /tw $File
-    if ($LASTEXITCODE -ne 0) { throw "SignTool verification failed for $File" }
 }
 
 function Test-LinnexInstaller {
