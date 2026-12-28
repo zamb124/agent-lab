@@ -315,8 +315,8 @@ _PROVIDER_MODULES = frozenset({
 _MODEL_IMPORT_ROOTS = frozenset(name.partition(".")[0] for name in _LOCAL_MODEL_MODULES | _PROVIDER_MODULES)
 # These tools wire the two processes or validate their deployment settings.
 _INFERENCE_WIRING = frozenset({
-    "scripts/dev/run.py", "scripts/testing/stack.py", "scripts/gates/repo/router_chart.py",
-    "scripts/gates/ai/company_ai_canon.py",
+    "scripts/dev/run.py", "scripts/testing/stack.py", "scripts/testing/local_models.py",
+    "scripts/gates/repo/router_chart.py", "scripts/gates/ai/company_ai_canon.py",
 })
 _PRIVATE_INFERENCE = re.compile(
     r"""(?x)
@@ -408,7 +408,7 @@ def check_inference_boundary(path: str, source: str) -> list[str]:
                     package = ".".join(module.split(".")[:2])
                     if root in _PROVIDER_MODULES or package in _PROVIDER_MODULES:
                         return [f"{path}:{node.lineno}: provider SDK calls must go through Router"]
-                    if not engine and (
+                    if not engine and path not in _INFERENCE_WIRING and (
                         package == "apps.inference" or root in _LOCAL_MODEL_MODULES or package in _LOCAL_MODEL_MODULES
                     ):
                         return [f"{path}:{node.lineno}: only Inference may load local models"]

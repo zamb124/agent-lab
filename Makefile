@@ -25,7 +25,8 @@ PLATFORM_RUNTIME_DIR ?= $(HOME)/.cache/agent-lab/runtimes
 PLATFORM_RUNTIME_BIN := $(PLATFORM_RUNTIME_DIR)/bin
 export PLATFORM_RUNTIME_DIR
 PYTHON_TARGETS := app dev dev-up test tests test-up test-down lint lint-ts lint-file migrate migrate-new ui-doc wire-types \
-                  runtime-bootstrap seo-build ui-watch ui-build ui-typecheck mobile-push-check _run-tests _test-browsers _lint-ruff _lint-types _lint-python-gates
+                  runtime-bootstrap seo-build ui-watch ui-build ui-typecheck mobile-push-check _run-tests _test-browsers _lint-ruff _lint-types _lint-python-gates \
+                  render-helm-app-conf k8s-deploy k8s-lint
 $(PYTHON_TARGETS): export PYTHON_GIL := 0
 export PATH := $(PLATFORM_RUNTIME_BIN):$(PATH)
 # localhost не должен уходить через HTTP(S)_PROXY окружения (httpx/urllib ходят в прокси даже на 127.0.0.1)
