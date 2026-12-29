@@ -60,11 +60,23 @@ export function networkleFiles(items: unknown): NetworkleFile[] {
     });
 }
 
+export function isMissingFile(file: NetworkleFile): boolean {
+    return file.status === 'missing' || file.status === 'deleted';
+}
+
+/** The successful DELETE has no response body. Its operation error distinguishes a rejection. */
+export async function detachFile(op: OpController, entityId: string, attachmentId: string): Promise<boolean> {
+    const pending = op.run({ entity_id: entityId, attachment_id: attachmentId });
+    const requestId = op.lastRequestId;
+    await pending;
+    return op.lastRequestId === requestId && op.error === null;
+}
+
 export function renderFiles(host: PlatformElement, files: readonly NetworkleFile[], source: string,
     busy: boolean, remove: (id: string) => void) {
     if (!files.length) return nothing;
     const rows = files.map(file => {
-        const missing = file.status === 'missing' || file.status === 'deleted';
+        const missing = isMissingFile(file);
         const failed = file.status === 'failed';
         const name = missing ? host.t('entity_modal.file_unavailable') : file.name;
         const status = failed ? host.t('toast.attachment.upload_failed')
@@ -83,6 +95,7 @@ export function renderFiles(host: PlatformElement, files: readonly NetworkleFile
                     window.open(file.url, '_blank', 'noopener');
                 }
             },
+            ...(missing ? { removeText: host.t('note_view.unlink_missing') } : {}),
             ...(file.id ? { remove: () => remove(file.id) } : {}),
         };
     });

@@ -190,7 +190,7 @@ async def test_fill_accepts_file_record(monkeypatch: pytest.MonkeyPatch) -> None
         return tpl, "tpl.docx"
 
     monkeypatch.setattr(
-        "core.files.reader.service._read_stored_file_by_id",
+        "core.files.reader.service.read_stored_file_by_id",
         fake_read_stored,
     )
     record = FileRecord(

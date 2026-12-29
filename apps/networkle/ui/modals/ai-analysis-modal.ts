@@ -32,6 +32,7 @@
  *      suggested entities/relationships.
  */
 
+import { analysisStartError, lastAnalysisError } from '../_helpers/note-analysis.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { emptyActions } from '@platform/lib/styles/shared/records.styles.js';
 import { grantIcon } from '../styles/networkle-shared.styles.js';
@@ -107,14 +108,6 @@ function _readApplyFailures(entity: Record<string, unknown> | null): Record<stri
     const raw = attrs.ai_analysis_apply_failures;
     if (!Array.isArray(raw)) return [];
     return raw.filter((x): x is Record<string, unknown> => _isObject(x) && typeof x.draft_entity_id === 'string');
-}
-
-function _analysisLastErrorText(entity: Record<string, unknown> | null): string {
-    if (entity === null) return '';
-    const attrs = entity.attributes;
-    if (!_isObject(attrs)) return '';
-    const msg = attrs.ai_analysis_last_error;
-    return typeof msg === 'string' && msg.trim().length > 0 ? msg.trim() : '';
 }
 
 function _isApplied(entity: Record<string, unknown> | null): boolean {
@@ -1963,7 +1956,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
 
         const draft = _readDraft(entity);
         if (draft === null) {
-            return this._renderEmptyState(entity);
+            return html`${this._renderStartError()}${this._renderEmptyState(entity)}`;
         }
 
         return html`
@@ -1975,8 +1968,19 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
         `;
     }
 
+    private _renderStartError() {
+        const startError = analysisStartError(this._analyzeOp, this.noteId);
+        if (!startError) return nothing;
+        return html`<div class="apply-error-banner" role="alert">
+            <platform-icon name="alert-triangle" size="20" aria-hidden="true"></platform-icon>
+            <div class="apply-error-body">${startError}</div>
+        </div>`;
+    }
+
     _renderApplyErrorBanner(entity: Record<string, unknown>) {
-        const summary = _analysisLastErrorText(entity);
+        const startError = this._renderStartError();
+        if (startError !== nothing) return startError;
+        const summary = lastAnalysisError(entity);
         const failures = _readApplyFailures(entity);
         if (!summary && failures.length === 0) {
             return nothing;

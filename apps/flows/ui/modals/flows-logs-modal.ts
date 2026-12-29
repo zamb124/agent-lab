@@ -1,9 +1,8 @@
 /**
  * flows-logs-modal — встроенный просмотр логов flows из Loki.
  *
- * Открывается по sessionId, traceId, requestId, spanId или userId.
- * Для taskId trace_id резолвится только через Tempo endpoints traces/task и
- * traces/session, после чего вкладка trace_id становится активной.
+ * Для ответа открывается вкладка трассы. Пока traces/task индексируется,
+ * используем только совпадающие по task_id данные из traces/session.
  */
 
 import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
@@ -19,32 +18,7 @@ import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-log-viewer.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-
-function arrayField(value: unknown, field: string): unknown[] {
-    if (!isPlainRecord(value)) return [];
-    const list = value[field];
-    return Array.isArray(list) ? list : [];
-}
-
-/**
- * Первый корень — как раньше для ответа traces/task.
- * @param {unknown[]} roots
- * @returns {string}
- */
-function _traceIdFromFirstRoot(roots: unknown): string {
-    if (!Array.isArray(roots) || roots.length === 0) {
-        return '';
-    }
-    const first = roots[0];
-    if (first === null || typeof first !== 'object') {
-        return '';
-    }
-    const tid = first.trace_id;
-    if (typeof tid === 'string' && tid.length > 0) {
-        return tid;
-    }
-    return '';
-}
+import { taskTrace, traceRoots } from '../_helpers/task-trace.js';
 
 /**
  * Несколько корней у ответа traces/session: trace_id корня с максимальным start_time.
@@ -79,56 +53,6 @@ function _traceIdFromLatestRoot(roots: unknown): string {
         }
     }
     return best;
-}
-
-/**
- * trace_id у любого узла дерева spans с тем же task_id, что A2A task (атрибут на span).
- * @param {unknown[]} roots
- * @param {string} taskId
- * @returns {string}
- */
-function _traceIdFromTreeMatchingTask(roots: unknown, taskId: string): string {
-    if (!Array.isArray(roots) || roots.length === 0) {
-        return '';
-    }
-    if (typeof taskId !== 'string' || taskId.length === 0) {
-        return '';
-    }
-    const stack = [...roots];
-    while (stack.length > 0) {
-        const n = stack.pop();
-        if (n === null || typeof n !== 'object') {
-            continue;
-        }
-        if (n.task_id === taskId) {
-            const tr = n.trace_id;
-            if (typeof tr === 'string' && tr.length > 0) {
-                return tr;
-            }
-        }
-        const ch = n.children;
-        if (Array.isArray(ch)) {
-            for (let i = 0; i < ch.length; i += 1) {
-                stack.push(ch[i]);
-            }
-        }
-    }
-    return '';
-}
-
-/**
- * trace_id для вкладки логов по сессии: приоритет совпадения task_id в дереве, иначе
- * последний по времени корень.
- * @param {unknown[]} roots
- * @param {string} preferredTaskId
- * @returns {string}
- */
-function _traceIdFromSessionTreeForLogs(roots: unknown, preferredTaskId: string): string {
-    const byTask = _traceIdFromTreeMatchingTask(roots, preferredTaskId);
-    if (byTask.length > 0) {
-        return byTask;
-    }
-    return _traceIdFromLatestRoot(roots);
 }
 
 export class FlowsLogsModal extends PlatformModal {
@@ -256,49 +180,10 @@ export class FlowsLogsModal extends PlatformModal {
         this._guestLogs = this.useOp('flows/code_agent_logs');
     }
 
-    _traceIdFromTaskOp() {
-        const data = this._byTaskTraces.lastResult;
-        if (!isPlainRecord(data)) {
-            return '';
-        }
-        const roots = arrayField(data, 'spans');
-        const tid = typeof this.taskId === 'string' && this.taskId.length > 0 ? this.taskId : '';
-        if (tid.length > 0) {
-            const matched = _traceIdFromTreeMatchingTask(roots, tid);
-            if (matched.length > 0) {
-                return matched;
-            }
-        }
-        return _traceIdFromFirstRoot(roots);
-    }
-
-    _traceIdFromSessionOp() {
-        const data = this._bySessionTraces.lastResult;
-        if (!isPlainRecord(data)) {
-            return '';
-        }
-        const roots = arrayField(data, 'spans');
-        const preferredTaskId =
-            typeof this.taskId === 'string' && this.taskId.length > 0 ? this.taskId : '';
-        return _traceIdFromSessionTreeForLogs(roots, preferredTaskId);
-    }
-
-    /**
-     * Итоговый trace_id для вкладки «По trace_id» и загрузки Loki by-trace.
-     */
     _effectiveTraceId() {
-        if (typeof this.traceId === 'string' && this.traceId.length > 0) {
-            return this.traceId;
-        }
-        const fromTask = this._traceIdFromTaskOp();
-        if (fromTask.length > 0) {
-            return fromTask;
-        }
-        const fromSessionTempo = this._traceIdFromSessionOp();
-        if (fromSessionTempo.length > 0) {
-            return fromSessionTempo;
-        }
-        return '';
+        if (this.traceId) return this.traceId;
+        if (this.taskId) return taskTrace(this.taskId, this._byTaskTraces.lastResult, this._bySessionTraces.lastResult).traceId;
+        return _traceIdFromLatestRoot(traceRoots(this._bySessionTraces.lastResult));
     }
 
     _isGuestRuntimeMode() {
@@ -365,6 +250,7 @@ export class FlowsLogsModal extends PlatformModal {
             this._mode = 'guest';
         } else if (
             changed.has('sessionId')
+            || changed.has('taskId')
             || changed.has('traceId')
             || changed.has('requestId')
             || changed.has('spanId')
@@ -376,7 +262,7 @@ export class FlowsLogsModal extends PlatformModal {
                 this._mode = 'request';
             } else if (this.userId) {
                 this._mode = 'user';
-            } else if (this.traceId && !this.sessionId) {
+            } else if (this.taskId || (this.traceId && !this.sessionId)) {
                 this._mode = 'trace';
             } else {
                 this._mode = 'session';
@@ -591,7 +477,8 @@ export class FlowsLogsModal extends PlatformModal {
             return this._guestLogs.lastResult;
         }
         if (this._mode === 'trace') {
-            return this._byTrace.lastResult;
+            const data = this._byTrace.lastResult;
+            return isPlainRecord(data) && data.trace_id === this._effectiveTraceId() ? data : null;
         }
         if (this._mode === 'request') {
             return this._byRequest.lastResult;

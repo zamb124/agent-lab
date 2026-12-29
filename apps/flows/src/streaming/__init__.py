@@ -1,6 +1,6 @@
 """Публикация и подписка на события A2A."""
 
-from .base import BaseEmitter, StreamEvent
+from .base import BaseEmitter, ContextActivity, StreamEvent
 from .emitter import Emitter
 from .memory import InMemoryEmitter
 from .speakable import (
@@ -14,6 +14,7 @@ from .subscriber import EventSubscriber, is_final_event
 
 __all__ = [
     "BaseEmitter",
+    "ContextActivity",
     "StreamEvent",
     "Emitter",
     "InMemoryEmitter",

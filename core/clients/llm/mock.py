@@ -25,6 +25,7 @@ from core.ai.llm_config import LLMCallConfig
 from core.ai.router_flow import RouterTurn
 from core.clients.llm.citations import resolve_source_links
 from core.clients.llm.context_layer import (
+    ContextReady,
     LLMContextInput,
     llm_context_trace_metadata,
     prepare_messages_for_context_layer,
@@ -560,6 +561,7 @@ class MockLLM:
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
         summary_handler: Callable[[LLMCallConfig | None], Summarize] | None = None,
+        on_context_ready: ContextReady | None = None,
         flow_turn: RouterTurn | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """
@@ -596,6 +598,7 @@ class MockLLM:
             llm_context_blocks=llm_context_blocks,
             llm_context_source_registry=llm_context_source_registry,
             summarize=summary_handler(None) if summary_handler else None,
+            on_context_ready=on_context_ready,
             response_format=response_format,
         )
         normalized_messages = prepared_context.messages

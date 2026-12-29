@@ -74,13 +74,13 @@ from apps.networkle.models.networkle_entity import (
 from apps.networkle.models.relationship import Relationship
 from apps.networkle.models.relationship_type import RelationshipType
 from apps.networkle.models.task import NetworkleTask
-from apps.networkle.services.attachment_service import AttachmentService
+from apps.networkle.services.attachment_service import AttachmentService, require_new_attachments
 from apps.networkle.services.daily_summary_artifact_service import DailySummaryArtifactService
 from apps.networkle.services.daily_summary_cache_service import DailySummaryCacheService
 from apps.networkle.services.entity_response_enrichment import (
     build_entity_responses_with_semantic_index,
 )
-from apps.networkle.services.file_text_reader import load_text_and_name_from_stored_file_id
+from apps.networkle.services.file_text_reader import load_attachment_text
 from apps.networkle.services.memory_evidence import (
     current_evidence,
     ensure_proof_edge,
@@ -1319,13 +1319,14 @@ class EntityService:
             relevance=relevance,
         )
 
+        attachments = await require_new_attachments(entity.company_id, entity.attachment_ids)
         attachment_text_merged = False
         # Only a file-only capture imports text. Attachments on a written note are separate sources.
         if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID and entity.attachment_ids and not (entity.description or "").strip():
             merged_desc: str | None = entity.description
             for fid in entity.attachment_ids:
                 try:
-                    text, att_name = await load_text_and_name_from_stored_file_id(fid)
+                    text = await load_attachment_text(attachments[fid])
                 except Exception as exc:
                     logger.warning(
                         "networkle.note.create.attachment.text.extract",
@@ -1338,7 +1339,7 @@ class EntityService:
                     attachment_text_merged = True
                 merged_desc = merge_attachment_extracted_into_description(
                     merged_desc,
-                    att_name,
+                    attachments[fid].original_name,
                     text,
                 )
             entity.description = merged_desc
@@ -1690,6 +1691,12 @@ class EntityService:
         if not entity:
             raise ValueError(f"Entity not found: {entity_id}")
 
+        # Existing unavailable references must not block editing the remaining note.
+        file_ids = updates.get("attachment_ids")
+        if isinstance(file_ids, list):
+            new_ids = [fid for fid in file_ids if isinstance(fid, str) and fid not in entity.attachment_ids]
+            if new_ids:
+                _ = await require_new_attachments(entity.company_id, new_ids)
         requested_attributes = updates.get("attributes")
         if not MEMORY_SOURCE_ATTRIBUTES.isdisjoint(entity.attributes) or (
             isinstance(requested_attributes, dict) and not MEMORY_SOURCE_ATTRIBUTES.isdisjoint(requested_attributes)
@@ -3544,6 +3551,7 @@ class EntityService:
         self,
         note_id: str,
         snapshot: AIAnalyzeResponse,
+        skipped_attachments: int,
     ) -> None:
         note = await NetworkleEntity.get(note_id)
         if not note:
@@ -3585,6 +3593,10 @@ class EntityService:
                 if entity_names:
                     attrs["ai_summary_entities"] = entity_names[:8]
 
+        if skipped_attachments:
+            attrs["ai_analysis_skipped_attachments"] = skipped_attachments
+        else:
+            _ = attrs.pop("ai_analysis_skipped_attachments", None)
         if snapshot.attachment_summaries:
             attrs["attachment_summaries"] = snapshot.attachment_summaries
 
@@ -4561,6 +4573,8 @@ class EntityService:
         check_duplicates: bool = True,
         note_id: str | None = None,
         progress_cb: Callable[[str, int, str], Awaitable[None]] | None = None,
+        *,
+        skipped_attachments: int = 0,
     ) -> AIAnalyzeResponse:
         """
         AI анализ текста с составными промптами.
@@ -4802,7 +4816,7 @@ class EntityService:
             known_entity_id_map=known_entity_id_map,
         )
         if note_id:
-            await self._persist_analysis_draft_to_note(note_id, ai_result)
+            await self._persist_analysis_draft_to_note(note_id, ai_result, skipped_attachments)
 
         return ai_result
 

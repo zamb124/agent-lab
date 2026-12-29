@@ -2,6 +2,7 @@
 
 import { forgetMobileChat, mobileChatFor, rememberMobileChat } from '@platform/lib/utils/mobile-chat.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
+import { canInspectChatResponse, takeChatObservation, type ChatObservation } from '@platform/lib/utils/chat-observability.js';
 import { chatSessionRoute } from '../_helpers/chat-route.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -74,6 +75,7 @@ export class ChatPage extends PlatformPage {
         .utilities span, platform-button[slot=actions] span { display: grid; width: 100%; justify-items: center; text-align: center; gap: var(--space-1); font-size: var(--text-sm); }
     `];
     private _flows: ControllerFor<'flows/flows'>;
+    private readonly _search = this.select(state => state.router.search);
     private readonly _owner: SelectController<{ userId: string; companyId: string } | null>;
 
     constructor() {
@@ -222,19 +224,28 @@ export class ChatPage extends PlatformPage {
         });
     }
     /** Кнопки «трейс»/«логи» у ответа ассистента: модалки по session_id и task_id хода. */
-    async _onOpenObservability(event: CustomEvent) {
-        const detail = event.detail;
-        if (!detail || (detail.kind !== 'tracing' && detail.kind !== 'logs')) {
-            throw new Error('chat-page: flow-ui-open-observability requires kind tracing|logs');
+    private async _openObservability({ kind, contextId, taskId }: ChatObservation) {
+        const chat = this._renderer();
+        if (!chat || (kind !== 'tracing' && kind !== 'logs') || !contextId || chat.contextId !== contextId
+            || chat.store.task(taskId)?.contextId !== contextId
+            || !canInspectChatResponse(chat.store.conversationSettings(), chat.interface?.viewer)) {
+            this.toast('chat_page.diagnostics_unavailable', { type: 'warning' });
+            return;
         }
-        if (typeof detail.contextId !== 'string' || detail.contextId === '') {
-            throw new Error('chat-page: flow-ui-open-observability requires contextId');
-        }
-        const props: { sessionId: string; taskId?: string } = { sessionId: `${this.flowId}:${detail.contextId}` };
-        if (typeof detail.taskId === 'string' && detail.taskId !== '') props.taskId = detail.taskId;
+        const sessionId = `${this.flowId}:${contextId}`;
         await import('../modals/observability.js');
-        if (!this.isConnected) return;
-        this.openModal(detail.kind === 'tracing' ? 'flows.tracing' : 'flows.logs', props);
+        if (!this.isConnected || this._sessionId() !== sessionId) return;
+        this.openModal(kind === 'tracing' ? 'flows.tracing' : 'flows.logs', { sessionId, taskId });
+    }
+
+    /** Desktop opens the existing web session. Consume the link once, after history has loaded. */
+    private _inspectLinkedResponse(contextId: string) {
+        const search = new URLSearchParams(this._search.value);
+        const observation = takeChatObservation(search, contextId);
+        if (!observation) return;
+        const { route, params } = chatSessionRoute(this.flowId, this._branch(), this.sessionId);
+        this.navigate(route, params, { replace: true, search: search.size ? `?${search}` : '' });
+        void this._openObservability(observation);
     }
     _editor() {
         if (this.branchId && this.branchId !== 'base') this.navigate('flow_editor_branch', { flowId: this.flowId, branchId: this.branchId });
@@ -282,7 +293,7 @@ export class ChatPage extends PlatformPage {
             flowId: this.flowId, branchId: this._branch(), contextId,
         });
         const sessionId = `${this.flowId}:${contextId}`;
-        if (this.sessionId === sessionId) return;
+        if (this.sessionId === sessionId) return this._inspectLinkedResponse(contextId);
         // Replace the sessionless URL so Back does not create another empty chat.
         this._navigateToSession(sessionId, this.flowId, this._branch(), !this.sessionId);
     }
@@ -364,7 +375,7 @@ export class ChatPage extends PlatformPage {
                     @flow-ui-navigation=${this._syncPageMode}
                     @flow-ui-state-changed=${this._syncPageMode}
                     @browser-preview-open=${this._onBrowserPreviewOpen}
-                    @flow-ui-open-observability=${this._onOpenObservability}
+                    @flow-ui-open-observability=${(event: CustomEvent<ChatObservation>) => this._openObservability(event.detail)}
                 ></platform-flow-ui>
             </flow-ui-workspace>
         `;

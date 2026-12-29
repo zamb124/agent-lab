@@ -29,12 +29,16 @@ from apps.networkle.models.networkle_entity import (
 )
 from apps.networkle.models.relationship import Relationship
 from apps.networkle.models.task import NetworkleTask
+from apps.networkle.services.attachment_service import attachment_records
 from apps.networkle.services.entity_service import EntityService
 from apps.networkle.services.knowledge_import_text_store import KnowledgeImportTextStore
 from apps.networkle.services.knowledge_text_split import validate_chunk_max_chars
 from apps.networkle.services.namespace_template_service import NamespaceTemplateService
 from apps.networkle.services.networkle_task_broadcast import (
     broadcast_networkle_task_updated_for_user,
+)
+from apps.networkle.services.note_attachment_description import (
+    strip_auto_merged_attachment_blocks_from_note_description,
 )
 from apps.networkle.services.note_markdown_format_schedule import (
     ActiveTaskExistsError,
@@ -53,7 +57,7 @@ from core.config.models import DatabaseConfig
 from core.context import get_context, reset_context, resolve_namespace_or_raise, set_context
 from core.db.advisory_lock import session_advisory_lock
 from core.errors.boundary import PlatformConflictError
-from core.files.models import FileRecord
+from core.i18n.service import t
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.i18n_models import Language
@@ -529,22 +533,15 @@ class TaskService:
         note = await self._entity_service.get_entity(note_id)
         if note is None:
             raise ValueError(f"Note not found: {note_id}")
+        await self._assert_no_active_task("note_analyze", {"note_id": note_id}, namespace)
         if mode == "apply":
             draft = (note.attributes or {}).get("ai_analysis_draft")
             if not isinstance(draft, dict):
                 raise ValueError("Note has no ai_analysis_draft")
-        missing_attachment_ids: list[str] = []
-        for attachment_id in note.attachment_ids:
-            file_record = await FileRecord.get(attachment_id)
-            if file_record is None:
-                missing_attachment_ids.append(attachment_id)
-        if missing_attachment_ids:
-            missing_str = ", ".join(missing_attachment_ids)
-            raise ValueError(
-                f"Cannot start analysis: the note has attachments without file metadata in shared storage ({missing_str})."
-            )
+        elif not strip_auto_merged_attachment_blocks_from_note_description(note.description or ""):
+            if not config.include_attachments or not await attachment_records(note.company_id, note.attachment_ids):
+                raise ValueError(t("networkle.note_view.analysis_no_source"))
 
-        await self._assert_no_active_task("note_analyze", {"note_id": note_id}, namespace)
         task_id = str(uuid.uuid4())
         row = NetworkleTask(
             task_id=task_id,

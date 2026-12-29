@@ -5,6 +5,7 @@
  */
 
 import { css } from 'lit';
+import { contextProgressStyles } from '../../components/llm/context-progress.js';
 import { disclosureStyles } from '../../styles/shared/disclosure.styles.js';
 import { timeChoiceStyles } from '../../utils/time-choice.js';
 
@@ -32,6 +33,7 @@ export const fileStyles = css`
 export const blockStyles = css`
     ${fileStyles}
     ${disclosureStyles}
+    ${contextProgressStyles}
     .fu-block {
         min-width: 0;
         box-sizing: border-box;

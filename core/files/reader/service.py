@@ -29,6 +29,7 @@ from typing import (
 )
 from xml.etree import ElementTree
 
+import httpx2
 from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import Message, Part, Role
 from botocore.exceptions import ClientError
@@ -49,8 +50,9 @@ from core.files.media.transcriber import MediaTranscriber
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
+from core.files.object_store.s3_client import is_missing_object
 from core.files.reader.archive import ArchiveBudget, office_units, opendocument_units
-from core.files.reader.exceptions import FileReadError
+from core.files.reader.exceptions import FileReadError, StoredFileNotFound
 from core.files.reader.markdown import markdown_table
 from core.files.reader.models import (
     CompressionMode,
@@ -265,17 +267,17 @@ async def _read_http_bytes(url: str) -> bytes:
     return response.content
 
 
-def _s3_error_code(exc: Exception) -> str | None:
-    if not isinstance(exc, ClientError):
-        return None
-    return exc.response["Error"]["Code"]
-
-
-async def _read_stored_file_by_id(file_id: str) -> tuple[bytes, str]:
+async def read_stored_file_by_id(file_id: str) -> tuple[bytes, str]:
     storage = FileStorage()
     record = await storage.get(file_id)
     if record is None:
-        raise FileReadError(f"File not found in storage: {file_id}")
+        raise StoredFileNotFound(f"File not found in storage: {file_id}")
+    return await read_stored_file_record(record)
+
+
+async def read_stored_file_record(record: FileRecord) -> tuple[bytes, str]:
+    """Read the exact record already selected in the tenant's attachment batch."""
+    file_id = record.file_id
     s3_key = record.s3_key
     if record.storage_id != "" and s3_key != "":
         if record.company_id is None or record.company_id == "":
@@ -286,30 +288,28 @@ async def _read_stored_file_by_id(file_id: str) -> tuple[bytes, str]:
                 SystemPrincipal(company_id=record.company_id),
             )
             raw = await handle.read_bytes()
-        except Exception as exc:
-            code = _s3_error_code(exc)
-            if code is None:
-                raise
-            if code in ("NoSuchKey", "404", "NotFound"):
-                raise FileReadError(
+        except ClientError as exc:
+            if is_missing_object(exc):
+                raise StoredFileNotFound(
                     "File not found in storage: metadata exists, object is missing "
                     + "(bucket cleanup, environment change, or stale identifier). "
                     + f"file_id={file_id}"
                 ) from exc
+            code = exc.response["Error"]["Code"]
             raise FileReadError(
                 f"Object storage error while reading the file (code {code}): {file_id}"
             ) from exc
         return raw, record.original_name
     storage_url = record.storage_url
     if storage_url is not None and storage_url.startswith(("http://", "https://")):
-        raw = await _read_http_bytes(storage_url)
+        try:
+            raw = await _read_http_bytes(storage_url)
+        except httpx2.HTTPStatusError as exc:
+            if exc.response.status_code not in (404, 410):
+                raise
+            raise StoredFileNotFound(f"File not found at storage URL: {file_id}") from exc
         return raw, record.original_name
     raise FileReadError(f"File source is not configured: {file_id}")
-
-
-async def read_stored_file_by_id(file_id: str) -> tuple[bytes, str]:
-    """Read a stored file by id and return raw bytes with the original file name."""
-    return await _read_stored_file_by_id(file_id)
 
 
 _TEXT_EXTENSIONS = extensions_for(FileCategory.TEXT, FileCategory.VIZ)
@@ -559,7 +559,7 @@ class FileDecoder:
         if not fid:
             fid = file_id_from_download_url(s)
         if fid:
-            data, default_name = await _read_stored_file_by_id(fid)
+            data, default_name = await read_stored_file_by_id(fid)
             name = file_name if file_name else default_name
             return data, name
 

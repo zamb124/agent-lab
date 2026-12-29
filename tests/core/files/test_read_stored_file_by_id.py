@@ -8,7 +8,8 @@ import pytest
 
 from apps.frontend.di import FrontendDi
 from core.files.models import FileRecord, FileStatus
-from core.files.reader.exceptions import FileReadError
+from core.files.object_storage import PLATFORM_STORAGE_ID
+from core.files.reader.exceptions import FileReadError, StoredFileNotFound
 from core.files.reader.service import read_stored_file_by_id
 
 
@@ -39,10 +40,26 @@ def _record(
 async def test_missing_file_raises_not_found(frontend_di: FrontendDi, unique_id: str) -> None:
     _ = frontend_di
     missing = f"file_missing_{unique_id}"
-    with pytest.raises(FileReadError, match=f"File not found in storage: {missing}"):
+    with pytest.raises(StoredFileNotFound, match=f"File not found in storage: {missing}"):
         _ = await read_stored_file_by_id(missing)
     with pytest.raises(FileReadError, match="File not found in storage:    "):
         _ = await read_stored_file_by_id("   ")
+
+
+@pytest.mark.asyncio
+async def test_missing_object_is_distinct_from_storage_failure(frontend_di: FrontendDi, unique_id: str) -> None:
+    _ = frontend_di
+    file_id = f"file_missing_object_{unique_id}"
+    _ = await FileRecord.set(_record(
+        file_id=file_id, company_id="system", storage_id=PLATFORM_STORAGE_ID,
+        s3_key=f"files/{file_id}", storage_url=None,
+    ))
+    try:
+        with pytest.raises(StoredFileNotFound, match="object is missing"):
+            _ = await read_stored_file_by_id(file_id)
+        assert await FileRecord.get(file_id) is not None
+    finally:
+        _ = await FileRecord.delete_by_id(file_id)
 
 
 @pytest.mark.asyncio

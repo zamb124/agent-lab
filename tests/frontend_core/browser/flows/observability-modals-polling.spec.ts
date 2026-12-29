@@ -6,7 +6,10 @@ import { fixture, fixtureCleanup, html, expect, waitUntil, elementUpdated } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories, registerFactory, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { chatObservationUrl } from '@platform/lib/utils/chat-observability.js';
 import '@platform/lib/components/platform-modal-stack.js';
+import '../../../../apps/flows/ui/pages/chat-page.js';
+import { flowsResource } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import {
     tracesBySessionOp,
     tracesByTaskOp,
@@ -29,6 +32,7 @@ import {
 import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 const FACTORIES = [
+    flowsResource,
     tracesBySessionOp,
     tracesByTaskOp,
     tracesByTraceOp,
@@ -114,6 +118,93 @@ describe('flows observability modals polling', () => {
         cleanupPortaledModals();
         fixtureCleanup();
     });
+
+    async function openChatLink(kind: 'tracing' | 'logs', taskId: string, allowed = true) {
+        const url = new URL(chatObservationUrl('https://team.example.test', 'lara', 'dev/2', { kind, taskId, contextId: 'c1' }));
+        expect(url.pathname).to.equal('/flows/lara/branch/dev%2F2/session/lara%3Ac1');
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, { user: { user_id: 'u1', name: 'User', company_id: 'team' } });
+        bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            routeKey: 'flow_chat_branch_session', params: { flowId: 'lara', branchId: 'dev/2', sessionId: 'lara:c1' },
+            pathname: url.pathname, search: url.search + '&view=chat',
+        });
+        window.fetch = async (input, init) => {
+            const path = new URL(input instanceof Request ? input.url : String(input), location.origin).pathname;
+            if (path.endsWith('/interface')) return Response.json({
+                flow_id: 'lara', branch_id: 'dev/2', flow_identity: { title: 'Lara', image_url: null }, look: null,
+                viewer: { can_interact: true, can_share: false, auth_mode: 'platform' },
+                capabilities: { cancel: false, voice: false, files: false },
+                document: { start_page_id: 'chat', pages: [{ page_id: 'chat', title: 'Chat', blocks: [
+                    { type: 'conversation', block_id: 'conversation', settings: { show_trace_actions: allowed } },
+                ] }] },
+            });
+            if (path.endsWith('/sessions/workspace')) return Response.json({
+                projects: [], active_project_id: null, sessions: { items: [], offset: 0, limit: 30, total: 0 },
+            });
+            if (init?.method === 'POST') return Response.json({ result: { tasks: ['t1', 'latest'].map(id => ({
+                id, contextId: 'c1', status: { state: 'TASK_STATE_COMPLETED' },
+                history: [{ role: 'ROLE_USER', taskId: id, parts: [{ text: 'Question' }] }],
+                artifacts: [{ artifactId: 'response', name: 'response', parts: [{ text: 'Answer' }] }],
+            })) } });
+            return svgResponse();
+        };
+        const navigations: unknown[] = [];
+        bus.subscribeType(CoreEvents.ROUTER_NAVIGATE_REQUESTED, event => navigations.push(event.payload));
+        await fixture(html`<div>
+            <platform-modal-stack></platform-modal-stack>
+            <flows-chat-page flow-id="lara" branch-id="dev/2" session-id="lara:c1"></flows-chat-page>
+        </div>`);
+        await waitUntil(() => navigations.length > 0, 'consume the diagnostic link after chat history loads');
+        expect(navigations).to.deep.equal([{
+            routeKey: 'flow_chat_branch_session', params: { flowId: 'lara', branchId: 'dev/2', sessionId: 'lara:c1' },
+            search: '?view=chat', replace: true,
+        }]);
+    }
+
+    for (const kind of ['tracing', 'logs'] as const) {
+        it(`desktop link opens the ${kind} modal for the selected earlier response`, async () => {
+            const requests: string[] = [];
+            platformWs.request = async opts => {
+                requests.push(opts.type);
+                if (opts.type === 'flows/traces/by_session_requested') {
+                    return { session_id: 'lara:c1', spans: [{ ...traceRoot(), task_id: 'latest', trace_id: 'other' }] };
+                }
+                if (opts.type === 'flows/traces/by_task_requested') {
+                    return { task_id: 't1', spans: [{ ...traceRoot(), task_id: 't1' }] };
+                }
+                if (opts.type === 'flows/logs/by_trace_requested') {
+                    return { trace_id: 'trace_1', count: 1, entries: [{
+                        timestamp: '2026-05-15T10:00:00.000Z', level: 'info', service: 'flows', message: 'selected reply', raw: {},
+                    }] };
+                }
+                return { items: [], count: 0 };
+            };
+            await openChatLink(kind, 't1');
+            const selector = `flows-${kind}-modal`;
+            await waitUntil(() => document.querySelector(selector), selector);
+            const modal = qs<FlowsTracingModal | FlowsLogsModal>(document, selector);
+            expect(modal.sessionId).to.equal('lara:c1');
+            expect(modal.taskId).to.equal('t1');
+            await waitUntil(() => modal.shadowRoot?.querySelector(kind === 'logs' ? 'platform-log-viewer' : 'platform-trace-viewer'),
+                'data for the selected response');
+            expect(requests).to.include('flows/traces/by_task_requested');
+            if (modal instanceof FlowsLogsModal) {
+                expect(requests).to.include('flows/logs/by_trace_requested');
+                expect(requests).not.to.include('flows/logs/by_session_requested');
+                expect(modal._effectiveTraceId()).to.equal('trace_1');
+            }
+        });
+    }
+
+    for (const allowed of [true, false]) {
+        it(`rejects a link for ${allowed ? 'a task outside the chat' : 'a viewer without diagnostics'}`, async () => {
+            const warnings: unknown[] = [];
+            getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, event => warnings.push(event.payload));
+            await openChatLink('logs', allowed ? 'other-chat' : 't1', allowed);
+            expect(warnings).to.have.length(1);
+            expect(document.querySelector('flows-logs-modal')).to.equal(null);
+        });
+    }
 
     it('tracing modal keeps loading and retries until spans appear', async () => {
         let sessionCalls = 0;

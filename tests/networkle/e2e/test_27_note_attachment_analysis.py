@@ -28,6 +28,7 @@ from httpx2 import AsyncClient
 
 from apps.networkle.config import get_networkle_settings
 from apps.networkle.di import NetworkleDi
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from tests.networkle.builders import isolated_note_date
 from tests.networkle.e2e._json_helpers import (
     http_json,
@@ -178,11 +179,13 @@ class TestResolveNoteText:
         assert note_resp.status_code in (200, 201), note_resp.text
         note_id = object_str(http_json(note_resp).get("entity_id"), field="entity_id")
 
-        text = await networkle_worker_di.note_processing_service.resolve_note_text(
+        source = await networkle_worker_di.note_processing_service.resolve_note_text(
             note_id,
             include_attachments=True,
             attachment_chars_limit=40_000,
         )
+        assert source.skipped_attachments == 0
+        text = source.text
 
         assert description in text
 
@@ -225,11 +228,13 @@ class TestResolveNoteText:
         assert upload.status_code == 200, upload.text
 
         # attachment_chars_limit=1_000_000 → суммаризация не вызывается никогда
-        text = await networkle_worker_di.note_processing_service.resolve_note_text(
+        source = await networkle_worker_di.note_processing_service.resolve_note_text(
             note_id,
             include_attachments=True,
             attachment_chars_limit=1_000_000,
         )
+        assert source.skipped_attachments == 0
+        text = source.text
 
         stored = await networkle_worker_di.entity_service.get_entity(note_id)
         assert stored is not None
@@ -237,6 +242,23 @@ class TestResolveNoteText:
         assert description in text
         assert "Иван Иванов" in text
         assert "Петр Петров" in text
+
+        # A stale link must not mask a later readable attachment, even without note text.
+        valid_ids = list(stored.attachment_ids)
+        missing_id = f"file_missing_{unique_id}"
+        stored.attachment_ids = [missing_id, *valid_ids]
+        stored.description = ""
+        _ = await NetworkleEntity.update_loaded(stored)
+        mixed = await networkle_worker_di.note_processing_service.resolve_note_text(
+            note_id, include_attachments=True, attachment_chars_limit=1_000_000,
+        )
+        assert mixed.skipped_attachments == 1
+        assert file_text in mixed.text and missing_id not in mixed.text
+        url = f"/networkle/api/v1/entities/{note_id}"
+        removed = await networkle_client.delete(f"{url}/attachments/{missing_id}", headers=auth_headers_system)
+        assert removed.status_code == 204, removed.text
+        saved = http_json(await networkle_client.get(url, headers=auth_headers_system))
+        assert saved["attachment_ids"] == valid_ids
 
     @pytest.mark.asyncio
     async def test_multiple_small_attachments_all_included(
@@ -276,11 +298,13 @@ class TestResolveNoteText:
             )
             assert upload.status_code == 200, upload.text
 
-        text = await networkle_worker_di.note_processing_service.resolve_note_text(
+        source = await networkle_worker_di.note_processing_service.resolve_note_text(
             note_id,
             include_attachments=True,
             attachment_chars_limit=1_000_000,
         )
+        assert source.skipped_attachments == 0
+        text = source.text
 
         for sig in signatures:
             assert sig in text, f"Маркер '{sig}' не найден в собранном тексте"
@@ -323,11 +347,13 @@ class TestResolveNoteText:
         )
         assert upload.status_code == 200, upload.text
 
-        text = await networkle_worker_di.note_processing_service.resolve_note_text(
+        source = await networkle_worker_di.note_processing_service.resolve_note_text(
             note_id,
             include_attachments=False,
             attachment_chars_limit=1_000_000,
         )
+        assert source.skipped_attachments == 0
+        text = source.text
 
         assert description in text
         assert file_marker not in text
@@ -339,6 +365,52 @@ class TestAnalyzeWithAttachments:
 
     Инфраструктура: реальный TaskIQ + MockLLM в Redis. Flows, RAG, NETWORKLE — реальные.
     """
+
+    @pytest.mark.asyncio
+    async def test_missing_link_does_not_block_analysis_or_require_deleting_the_note(
+        self,
+        networkle_client: AsyncClient,
+        networkle_worker_di: NetworkleDi,
+        mock_llm_redis: MockLlmRedisFactory,
+        unique_id: str,
+        auth_headers_system: dict[str, str],
+    ) -> None:
+        name = f"Ссылка на удалённый файл {unique_id}"
+        description = f"Обсудили стоимость и сроки поставки {unique_id}."
+        created = await networkle_client.post(
+            "/networkle/api/v1/entities",
+            json={
+                "entity_type": "note", "name": name, "description": description,
+                "namespace": "default", "note_date": isolated_note_date(unique_id),
+            },
+            headers=auth_headers_system,
+        )
+        note_id = object_str(http_json(created).get("entity_id"), field="entity_id")
+        stored = await networkle_worker_di.entity_service.get_entity(note_id)
+        assert stored is not None
+        missing_id = f"file_lost_{unique_id}"
+        stored.attachment_ids = [missing_id]
+        stored.attributes = {**(stored.attributes or {}), "ai_analysis_last_error": "old worker error"}
+        _ = await NetworkleEntity.update_loaded(stored)
+        url = f"/networkle/api/v1/entities/{note_id}"
+        for partial in (True, False):
+            await mock_llm_redis([
+                {"type": "text", "content": _analyze_llm_response(note_name=name, person_name=f"Проект {unique_id}")},
+            ])
+            _, draft = await _analyze_note_task(networkle_client, auth_headers_system, note_id, check_duplicates=False)
+            assert _draft_entity_count(draft) == 1
+            saved = http_json(await networkle_client.get(url, headers=auth_headers_system))
+            assert saved["description"] == description
+            attrs = object_dict(saved["attributes"], field="attributes")
+            assert attrs["ai_summary"] and "ai_analysis_last_error" not in attrs
+            if partial:
+                assert attrs["ai_analysis_skipped_attachments"] == 1
+                assert saved["attachment_ids"] == [missing_id]
+                detached = await networkle_client.delete(f"{url}/attachments/{missing_id}", headers=auth_headers_system)
+                assert detached.status_code == 204, detached.text
+            else:
+                assert "ai_analysis_skipped_attachments" not in attrs
+                assert saved["attachment_ids"] == []
 
     @pytest.mark.asyncio
     async def test_small_attachment_single_llm_call(
@@ -699,11 +771,13 @@ class TestAttachmentGuarantee:
                 content_type="text/plain",
             )
 
-        text = await networkle_worker_di.note_processing_service.resolve_note_text(
+        source = await networkle_worker_di.note_processing_service.resolve_note_text(
             note_id,
             include_attachments=True,
             attachment_chars_limit=1_000_000,
         )
+        assert source.skipped_attachments == 0
+        text = source.text
         assert good_content.decode() in text
 
 

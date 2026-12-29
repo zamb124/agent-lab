@@ -91,7 +91,7 @@ from apps.flows.src.state.cancellation import (
     get_cancellation_token,
 )
 from apps.flows.src.state.interrupt_manager import InterruptManager
-from apps.flows.src.streaming import BaseEmitter
+from apps.flows.src.streaming import BaseEmitter, ContextActivity
 from apps.flows.src.streaming.emitter import EmitterFactory
 from apps.flows.src.tools.base import BaseTool, OpenAIToolSchema, ToolArguments, sanitize_tool_name
 from apps.flows.src.tools.json_schema_parameters import validate_json_schema_instance
@@ -145,6 +145,7 @@ from core.llm_context.compaction import SummaryModel
 from core.llm_context.dialogue import (
     DialogueLine,
     DialogueWindow,
+    SummaryProgress,
     dialogue_window,
     summary_packet,
 )
@@ -972,6 +973,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
     async def _summarize_history(
         self, state: ExecutionState, llm: LLMClient | MockLLM,
         candidate: LLMCallConfig | None, job: SummaryRequest, *, max_calls: int,
+        on_progress: SummaryProgress | None,
     ) -> DialogueWindow:
         ctx = get_context()
         if ctx is None or ctx.active_company is None:
@@ -1026,7 +1028,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 for call in calls:
                     actions.called("", call.id, call.name)
             lines.append(line)
-        policy = self.llm_context_policy or LLMContextProfile()
         scope = (
             ctx.active_company.company_id, state.session_flow_id, state.session_id, state.user_id, state.branch_id, node_id,
             state.flow_config_version or "", state.initiator_user_id or "", state.durable_execution_branch_id or "",
@@ -1035,10 +1036,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         )
         result = await dialogue_window(
             lines, namespace=scope, redis=self.redis_client, summarize=summarize,
-            cache=policy.cache != "off",
+            cache=job.cache,
             through=job.end, can_reuse=job.can_reuse, output_tokens=capacity, max_chars=settings.max_chars,
             packet_tokens=packet.input_tokens, chunk_tokens=packet.chunk_tokens,
-            max_calls=max_calls,
+            max_calls=max_calls, on_progress=on_progress,
         )
         receipts = actions.before(result.start)[-3:]
         if not receipts or result.incomplete:
@@ -1663,6 +1664,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         had_reasoning_event = False
         tool_calls: list[LLMToolCall] | None = None
         resolved: dict[str, str] = {}
+        activity = ContextActivity(self._session_emitter) if self._session_emitter and not internal_summary else None
         try:
             turn_context = scheduled_turn(
                 llm, state, node_id=node_id, activity_id=activity_id, branch_id=branch_id,
@@ -1674,15 +1676,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             # cost or the time reserved for a private reduction.
             summary_calls = 0
             summary_elapsed = 0.0
-            context_started = context_finished = False
-            emitter = None if internal_summary else self._session_emitter
 
             def history_handler(candidate: LLMCallConfig | None) -> Summarize:
                 async def reduce_history(job: SummaryRequest) -> DialogueWindow:
-                    nonlocal summary_calls, summary_elapsed, context_started
-                    if emitter is not None and not context_started:
-                        await emitter.emit_context_activity()
-                        context_started = True
+                    nonlocal summary_calls, summary_elapsed
                     meeting = is_employee_meeting(state.context_id, state.user_id)
                     timeout = job.policy.timeout_seconds
                     remaining = (min(timeout, TURN_TTL / 2) if meeting else timeout) - summary_elapsed
@@ -1691,6 +1688,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         async with asyncio.timeout(max(0.0, remaining)):
                             result = await self._summarize_history(
                                 state, llm, candidate, job, max_calls=job.policy.max_calls - summary_calls,
+                                on_progress=activity.progress if activity else None,
                             )
                         summary_calls += result.calls
                     except (FlowCancelled, LLMStreamUserCancelledError):
@@ -1722,6 +1720,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 max_tokens=max_tok,
                 llm_context=context_policy,
                 summary_handler=None if internal_summary or response_format else history_handler,
+                on_context_ready=activity.finish if activity else None,
                 llm_context_blocks=None if internal_summary else self._agent_skill_context_blocks(),
                 llm_context_source_registry=None if internal_summary else self.llm_context_source_registry,
                 stream_cancel_poll=_stream_cancel_poll,
@@ -1734,13 +1733,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         chunks.extend(get_part_text(part) for part in event.artifact.parts if part_has_text(part))
                 elif event.status.message.HasField("metadata"):
                     metadata = _get_message_metadata(event.status.message)
-                    context = metadata.get("llm_context")
-                    usage = context.get("usage") if isinstance(context, dict) else None
-                    if emitter is not None and not context_finished and isinstance(usage, dict) and (
-                        context_started or usage.get("changed_tool_results") or usage.get("omitted_messages")
-                    ):
-                        await emitter.emit_context_activity(usage)
-                        context_finished = True
                     calls = _get_tool_calls_metadata(metadata, "llm.event.metadata")
                     if calls:
                         tool_calls = calls
@@ -1763,6 +1755,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 token = get_cancellation_token()
                 raise FlowCancelled(token.task_id if token is not None else task_id) from exc
             raise
+        finally:
+            # Cancellation, an exhausted budget or a failed route can bypass the ready callback.
+            if activity:
+                await activity.finish()
         turn = _LLMTurn(
             content="".join(chunks),
             tool_calls=tool_calls,

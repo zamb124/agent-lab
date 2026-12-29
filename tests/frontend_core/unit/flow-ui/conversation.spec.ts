@@ -93,6 +93,17 @@ describe('taskActivity', () => {
         expect(taskActivity(replay, { ...DEFAULT_SETTINGS, show_activity: false }, 'en')).toEqual([]);
     });
 
+    it('reports validated progress only while the dialogue is being summarized', () => {
+        const activity = (percent: unknown, state = 'TASK_STATE_WORKING') => taskActivity(task({
+            status: { state }, artifacts: [dataArtifact('context_compaction', { running: true, percent })],
+        }), DEFAULT_SETTINGS, 'en');
+        for (const invalid of [-1, 0, '42', 1.5, 100, Infinity]) expect(activity(invalid)[0]).not.toHaveProperty('percent');
+        expect(activity(99)[0]).toMatchObject({ label: 'Summarizing conversation', percent: 99 });
+        for (const state of ['TASK_STATE_CANCELED', 'TASK_STATE_FAILED', 'TASK_STATE_INPUT_REQUIRED']) {
+            expect(activity(52, state)).toEqual([]);
+        }
+    });
+
     it('tracks a tool call from running to done and hides detail unless detailed', () => {
         const running = task({ status: { state: 'TASK_STATE_WORKING' }, artifacts: [dataArtifact('tool_call', toolCall)] });
         expect(taskActivity(running, DEFAULT_SETTINGS, 'en')).toEqual([{ id: 'call-1', kind: 'tool', label: 'web_search', detail: '', status: 'running' }]);

@@ -40,8 +40,9 @@
 
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import {
-    attachmentStyles, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles, type NetworkleFile,
+    attachmentStyles, detachFile, isMissingFile, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles, type NetworkleFile,
 } from './attachments.js';
+import { lastAnalysisError } from '../_helpers/note-analysis.js';
 import { noteActionStyles } from '../styles/note-actions.styles.js';
 import { html, css, nothing, render } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -76,7 +77,7 @@ import {
 } from '../_helpers/related-entity-presenter.js';
 import { NOTE_ROOT_ENTITY_TYPE_ID } from '../_helpers/entity-type-ids.js';
 import { escapeHtml as _escapeHtmlCanon } from '@platform/lib/utils/escape-html.js';
-import { calendarToday, formatPlatformTime, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
+import { calendarToday, formatPlatformDateTime, formatPlatformTime, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
 import { stripOuterMarkdownCodeFence } from '@platform/lib/utils/strip-outer-markdown-fence.js';
 import { buildPlatformAuxiliaryFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import type {
@@ -148,6 +149,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         mode: { type: String },
         defaultNamespace: { type: String },
         mobileHeaderPanel: { type: String },
+        aiStartError: { type: String, attribute: false },
         aiAnalyzing: { type: Boolean, attribute: 'ai-analyzing' },
         aiStatusText: { type: String, attribute: 'ai-status-text' },
         aiProgressPct: { type: Number, attribute: 'ai-progress-pct' },
@@ -194,6 +196,7 @@ export class NetworkleNoteCardView extends PlatformElement {
     declare mode: string;
     declare defaultNamespace: string;
     declare mobileHeaderPanel: string;
+    declare aiStartError: string;
     declare aiAnalyzing: boolean;
     declare aiStatusText: string;
     declare aiProgressPct: number;
@@ -679,6 +682,19 @@ export class NetworkleNoteCardView extends PlatformElement {
                 color: var(--text-primary);
                 white-space: pre-wrap;
             }
+            .summary-attachment-notice {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--space-2);
+                border-radius: var(--radius-md);
+                background: color-mix(in srgb, var(--warning) 10%, transparent);
+                padding: var(--space-3);
+                color: var(--text-primary);
+                font-size: var(--text-sm);
+                line-height: 1.5;
+                overflow-wrap: anywhere;
+            }
+            .summary-attachment-notice platform-icon { color: var(--warning); flex: none; }
             .summary-analysis-error {
                 margin: 0;
                 display: flex;
@@ -1145,6 +1161,7 @@ export class NetworkleNoteCardView extends PlatformElement {
     private _lastMobileToolbarPortHost: HTMLElement | null;
     private readonly _mobile = window.matchMedia('(max-width: 767px)');
     private _editAttachmentsMeta: Record<string, NetworkleFile>;
+    private _initialAttachmentIds: readonly string[] = [];
     private _mentionedEntityIds: Set<string>;
     private _mentionIndex = 0;
     private _mentionTriggerIndex: number;
@@ -1173,6 +1190,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         this.defaultNamespace = '';
         this.mobileHeaderPanel = '';
         this.aiAnalyzing = false;
+        this.aiStartError = '';
         this.aiStatusText = '';
         this.aiProgressPct = 0;
         this.aiProgressStage = '';
@@ -1723,6 +1741,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         this._editAttachmentIds = Array.isArray(this.card?.attachments)
             ? networkleFiles(this.card.attachments).map(file => file.id).filter(Boolean)
             : Array.isArray(note.attachment_ids) ? [...note.attachment_ids] : [];
+        this._initialAttachmentIds = this._editAttachmentIds;
         this._editAttachmentsMeta = {};
         this._mentionedEntityIds = this._extractMentionedIds(this._editDescription);
         this._formError = '';
@@ -1785,22 +1804,6 @@ export class NetworkleNoteCardView extends PlatformElement {
         return items
             .filter((item) => typeof item === 'string' && item.trim().length > 0)
             .slice(0, 8);
-    }
-
-    _noteAnalysisErrorMessage() {
-        const note = this.note;
-        if (!isPlainRecord(note)) {
-            return '';
-        }
-        const attrs = note.attributes;
-        if (!isPlainRecord(attrs)) {
-            return '';
-        }
-        const msg = attrs.ai_analysis_last_error;
-        if (typeof msg !== 'string') {
-            return '';
-        }
-        return msg.trim();
     }
 
     _voiceContextChips() {
@@ -2762,9 +2765,9 @@ export class NetworkleNoteCardView extends PlatformElement {
             return;
         }
         const entityId = this.note?.entity_id;
-        if (!entityId) return;
-        const result = await this._attachmentDelete.run({ entity_id: entityId, attachment_id: id });
-        if (result !== null && this.isConnected && this.note?.entity_id === entityId) this.emit('attachments-changed');
+        if (typeof entityId !== 'string' || !entityId) return;
+        const removed = await detachFile(this._attachmentDelete, entityId, id);
+        if (removed && this.isConnected && this.note?.entity_id === entityId) this.emit('attachments-changed');
     }
 
     private _renderNoteFiles() {
@@ -2815,11 +2818,13 @@ export class NetworkleNoteCardView extends PlatformElement {
         const body: Record<string, unknown> = {
             name: this._nameForSave(this._editName),
             description: this._editDescription.trim().length > 0 ? this._editDescription.trim() : null,
-            attributes: {},
             tags: this._editTags,
-            attachment_ids: this._editAttachmentIds,
             note_date: noteDate,
         };
+        // The editor replaces the list on add/remove. Leave untouched links and AI attributes to their owners.
+        if (isCreate || this._editAttachmentIds !== this._initialAttachmentIds) {
+            body.attachment_ids = this._editAttachmentIds;
+        }
         const mentionedIds = [...this._mentionedEntityIds];
         if (mentionedIds.length > 0) {
             body.mentioned_entity_ids = mentionedIds;
@@ -3385,7 +3390,16 @@ export class NetworkleNoteCardView extends PlatformElement {
             : [];
         const summaryLookup = buildSummaryEntityLookupFromRelated(relatedForLookup);
         const typeRows = this._entityTypeItems();
-        const analysisErr = this._noteAnalysisErrorMessage();
+        const analysisErr = this.aiStartError || lastAnalysisError(this.note);
+        const attrs = this.note?.attributes;
+        const errorAt = isPlainRecord(attrs) ? attrs.ai_analysis_last_error_at : undefined;
+        const errorTime = !this.aiStartError && analysisErr && typeof errorAt === 'string'
+            ? formatPlatformDateTime(errorAt, this._activeLocale()) : '';
+        const skipped = isPlainRecord(attrs) ? attrs.ai_analysis_skipped_attachments : undefined;
+        const unavailable = networkleFiles(this.card?.attachments).some(isMissingFile);
+        const notice = !this.aiAnalyzing && typeof skipped === 'number' && skipped > 0
+            ? this.t('note_view.summary_partial', { count: String(skipped) })
+            : unavailable ? this.t('note_view.summary_missing_source') : '';
         return html`
             <section class="card summary-card">
                 <div class="card-header">
@@ -3410,27 +3424,23 @@ export class NetworkleNoteCardView extends PlatformElement {
                 ${summaryTime
                     ? html`<p class="summary-meta">${this.t('note_view.summary_generated_at', { time: summaryTime })}</p>`
                     : ''}
+                ${notice ? html`<div class="summary-attachment-notice" role="status">
+                    <platform-icon name="alert-triangle" size="16" aria-hidden="true"></platform-icon>
+                    <span>${notice}</span>
+                </div>` : nothing}
                 ${this.aiAnalyzing
                     ? html`<p class="summary-status analyzing">${this.aiStatusText}</p>`
-                    : summaryText.length > 0
-                    ? html`
-                        <p class="summary-text">${summaryText}</p>
-                        ${analysisErr.length > 0
-                            ? html`
-                                <div class="summary-analysis-error">
-                                    <p class="summary-analysis-error-title">${this.t('note_view.summary_analysis_failed_title')}</p>
-                                    <p class="summary-analysis-error-detail">${analysisErr}</p>
-                                    <p class="summary-analysis-error-hint">${this.t('note_view.summary_analysis_retry_hint')}</p>
-                                </div>`
-                            : nothing}`
-                    : analysisErr.length > 0
-                    ? html`
-                        <div class="summary-analysis-error">
-                            <p class="summary-analysis-error-title">${this.t('note_view.summary_analysis_failed_title')}</p>
-                            <p class="summary-analysis-error-detail">${analysisErr}</p>
-                            <p class="summary-analysis-error-hint">${this.t('note_view.summary_analysis_retry_hint')}</p>
-                        </div>`
+                    : summaryText ? html`<p class="summary-text">${summaryText}</p>`
+                    : analysisErr || notice ? nothing
                     : html`<p class="summary-text" style="color: var(--networkle-note-text-muted);">${this.t('note_view.no_summary')}</p>`}
+                ${!this.aiAnalyzing && analysisErr ? html`
+                    <div class="summary-analysis-error" role="alert">
+                        <p class="summary-analysis-error-title">${this.aiStartError
+                            ? this.t('note_view.summary_start_failed') : this.t('note_view.summary_analysis_failed_title')}</p>
+                        ${errorTime ? html`<p class="summary-meta">${errorTime}</p>` : nothing}
+                        <p class="summary-analysis-error-detail">${analysisErr}</p>
+                        ${this.aiStartError ? nothing : html`<p class="summary-analysis-error-hint">${this.t('note_view.summary_analysis_retry_hint')}</p>`}
+                    </div>` : nothing}
                 ${this.aiAnalyzing
                     ? html`
                         <div class="summary-progress">

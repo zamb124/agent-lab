@@ -22,6 +22,8 @@ Send the source document to the appropriate operation for Markdown conversion or
 
 The `default` example leaves 11,008 of 12,288 tokens for input. Open the settings to compare two rules. The first trims results at 60%. The second updates the summary at 80% or after 24 completed turns. The model receives six recent messages verbatim when space permits. Actual thresholds adapt to the selected model.
 
+Select “Try an example” to estimate usage without generation. Change either window, select a scenario and choose “Recalculate”. The estimate uses synthetic data and leaves the settings unchanged.
+
 ## Keyboard and accessibility
 
 Press Tab to reach the settings button and Enter to expand. Text labels identify the active mode and rule thresholds. A meter shows the share of the window reserved for input. The rule editor offers buttons for reordering.

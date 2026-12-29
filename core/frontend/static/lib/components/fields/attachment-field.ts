@@ -28,6 +28,7 @@ export interface AttachmentRow {
     unavailable?: boolean;
     open(): void;
     remove?: () => void;
+    removeText?: string;
 }
 
 export function renderAttachmentRows(files: readonly AttachmentRow[], removeLabel: string, busy: boolean) {
@@ -44,10 +45,10 @@ export function renderAttachmentRows(files: readonly AttachmentRow[], removeLabe
                     <span class="field-pill-file-ref-name">${file.name}</span>
                     ${meta ? html`<span class="field-pill-file-ref-meta">${meta}</span>` : nothing}
                 </button>
-                ${file.remove ? html`<platform-button variant="ghost" icon-only density="dense"
-                    aria-label=${removeLabel + ' · ' + file.name}
+                ${file.remove ? html`<platform-button variant="ghost" ?icon-only=${!file.removeText} density="dense"
+                    aria-label=${(file.removeText || removeLabel) + ' · ' + file.name}
                     ?disabled=${busy} @click=${file.remove}>
-                    <platform-icon name="x" size="16" aria-hidden="true"></platform-icon>
+                    ${file.removeText || html`<platform-icon name="x" size="16" aria-hidden="true"></platform-icon>`}
                 </platform-button>` : nothing}
             </div>`;
         })}

@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from itertools import accumulate
 
 from pydantic import Field, ValidationError
 
@@ -19,6 +21,8 @@ from core.llm_context.token_counter import TiktokenTokenCounter
 from core.models import StrictBaseModel
 from core.tasks.session_lock import SessionLockStore, session_lock
 from core.types import JsonObject
+
+SummaryProgress = Callable[[int], Awaitable[None]]
 
 _SUMMARY_TTL = 3600
 SUMMARY_INSTRUCTION = (
@@ -111,48 +115,60 @@ def _chunks(
     counter: TiktokenTokenCounter,
     fits: Callable[[str], bool],
     chunk_tokens: int,
-) -> Iterator[tuple[int, str]]:
+) -> Iterator[tuple[int, str, int]]:
     """Pack whole turns first. Never split a JSON record across model requests."""
-    boundaries = [i for i, line in enumerate(lines) if i and line.role == "user"]
-    packet: list[str] = []
-    start = size = 0
-    for end in [*boundaries, len(lines)]:
-        turn_size = sum(sizes[start:end])
-        if size and (size + turn_size > chunk_tokens or not fits("\n".join([*packet, *rows[start:end]]))):
-            yield start, "\n".join(packet)
-            size = 0
-            packet = []
-        for i in range(start, end):
-            tokens = sizes[i]
-            if size and (size + tokens > chunk_tokens or not fits("\n".join([*packet, rows[i]]))):
-                yield i, "\n".join(packet)
-                packet = []
-                size = 0
-            if tokens <= chunk_tokens and fits(rows[i]):
-                size += tokens
-                packet.append(rows[i])
-                continue
-            line = lines[i]
-            if not line.text:
-                raise ValueError("Summary envelope exceeds the packet budget")
-            offset = 0
-            while offset < len(line.text):
-                length = min(chunk_tokens, len(line.text) - offset)
-                while True:
-                    fragment = json.dumps(
-                        [line.role, line.text[offset : offset + length], {"part": offset}],
-                        ensure_ascii=False,
-                    )
-                    if counter.count_text(fragment) <= chunk_tokens and fits(fragment):
-                        break
-                    length //= 2
-                    if not length:
-                        raise ValueError("Dialogue role exceeds the packet budget")
-                offset += length
-                yield (i + 1 if offset == len(line.text) else 0), fragment
-        start = end
-    if size:
-        yield len(rows), "\n".join(packet)
+    # Do not re-encode a growing prefix for every message in a long session. Use
+    # row sizes for an upper bound, then verify the serialized wire payload including
+    # the digest returned by the *previous* yield.
+    offsets = list(accumulate(sizes, initial=0))
+    boundaries = [i for i, line in enumerate(lines) if i and line.role == "user"] + [len(rows)]
+    start = 0
+
+    def pack(ends: Sequence[int], low: int, high: int) -> tuple[int, str] | None:
+        best = None
+        index = high
+        while low <= high:
+            end = ends[index]
+            text = "\n".join(rows[start:end])
+            if fits(text):
+                best = (end, text)
+                low = index + 1
+            else:
+                high = index - 1
+            index = (low + high) // 2
+        return best
+
+    while start < len(rows):
+        limit = bisect_right(offsets, offsets[start] + chunk_tokens) - 1
+        first = bisect_right(boundaries, start)
+        batch = pack(boundaries, first, bisect_right(boundaries, limit) - 1)
+        if batch is None:
+            # One exchange exceeds the window. Try whole records before splitting a single line.
+            batch = pack(range(len(rows) + 1), start + 1, min(limit, boundaries[first] - 1))
+        if batch:
+            end, text = batch
+            yield end, text, sum(len(line.text) for line in lines[start:end])
+            start = end
+            continue
+        line = lines[start]
+        if not line.text:
+            raise ValueError("Summary envelope exceeds the packet budget")
+        offset = 0
+        while offset < len(line.text):
+            length = min(chunk_tokens * 4, len(line.text) - offset)
+            while True:
+                fragment = json.dumps(
+                    [line.role, line.text[offset : offset + length], {"part": offset}],
+                    ensure_ascii=False,
+                )
+                if counter.count_text(fragment) <= chunk_tokens and fits(fragment):
+                    break
+                length //= 2
+                if not length:
+                    raise ValueError("Dialogue role exceeds the packet budget")
+            offset += length
+            yield (start + 1 if offset == len(line.text) else 0), fragment, length
+        start += 1
 
 
 async def dialogue_window(
@@ -169,19 +185,22 @@ async def dialogue_window(
     output_tokens: int,
     max_chars: int | None = None,
     max_calls: int = 128,
+    on_progress: SummaryProgress | None = None,
 ) -> DialogueWindow:
     """Only reduce closed turns. Reuse a checkpoint iff the selected prefix is identical."""
     turns = [i for i, line in enumerate(lines) if line.role == "user"]
     if len(turns) < 2:
         return DialogueWindow()
-    rows = [json.dumps([line.role, line.text], ensure_ascii=False) for line in lines]
+    if through not in turns or through <= 0:
+        raise ValueError("A summary must end at a closed turn boundary")
+    rows = [json.dumps([line.role, line.text], ensure_ascii=False) for line in lines[:through]]
     key = "llm:dialogue:" + hashlib.sha256(json.dumps(namespace).encode()).hexdigest()
     # Serialize only the derived representation, never the main conversation lock.
     lock = session_lock(key, store=SessionLockStore(redis)) if cache and redis else nullcontext()
     async with lock:
         return await _reduce(
             lines, rows, turns, through, key, redis if cache else None, summarize,
-            can_reuse, packet_tokens, chunk_tokens, output_tokens, max_chars, max_calls,
+            can_reuse, packet_tokens, chunk_tokens, output_tokens, max_chars, max_calls, on_progress,
         )
 
 
@@ -190,6 +209,7 @@ async def _reduce(
     key: str, redis: RedisClient | None, summarize: Callable[[str], Awaitable[str]],
     can_reuse: Callable[[int, str], bool] | None, packet_tokens: int | None,
     chunk_tokens: int, output_tokens: int, max_chars: int | None, max_calls: int,
+    on_progress: SummaryProgress | None,
 ) -> DialogueWindow:
     # Each prefix row is hashed once, even when a cold meeting needs many checkpoints.
     fingerprint = hashlib.sha256()
@@ -204,8 +224,6 @@ async def _reduce(
         return fingerprint.hexdigest()
 
     counter = TiktokenTokenCounter()
-    if end not in turns or end <= 0:
-        raise ValueError("A summary must end at a closed turn boundary")
     previous = ""
     start = 0
     raw = await redis.get(key) if redis else None
@@ -242,13 +260,21 @@ async def _reduce(
         return packet_tokens is None or counter.count_message({"role": "user", "content": payload(chunk)}) <= packet_tokens
 
     boundaries = set(turns)
-    for consumed, chunk in _chunks(lines[start:end], rows[start:end], sizes, counter, fits, chunk_tokens):
+    # Report validated source characters, including pieces of one oversized line.
+    # No time-based estimate, cached coverage or generated digest counts as new work.
+    pending = lines[start:end]
+    total_chars = sum(len(line.text) for line in pending)
+    processed = 0
+    for consumed, chunk, chars in _chunks(pending, rows[start:end], sizes, counter, fits, chunk_tokens):
         if calls >= max_calls:
             return DialogueWindow(start, previous, incomplete=True, calls=calls)
+        if on_progress:
+            await on_progress(min(99, processed * 100 // max(1, total_chars)))
         calls += 1
         summary = (await summarize(payload(chunk))).strip()
         if not summary or counter.count_text(summary) > output_tokens or (max_chars and len(summary) > max_chars):
             return DialogueWindow(start, previous, incomplete=True, calls=calls)
+        processed += chars
         # A cold rehydration can outlive a voice turn. Resume only at complete turn boundaries.
         cursor = start + consumed
         if redis and cursor > start and cursor in boundaries:

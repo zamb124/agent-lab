@@ -1,9 +1,11 @@
 import { css, html, nothing, type PropertyDeclarations, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformElement } from '../../platform-element/index.js';
+import { isPlainRecord } from '../../events/payload.js';
 import type { ControllerFor } from '../../base/use-resource.js';
 import type { Condition, ContextEstimate, ContextRule, ContextSample, LLMContextPatch, SummaryPatch } from '../../events/wire/flows.gen.js';
 import { progressStyles, renderMeter } from '../progress.js';
+import { contextMark } from './context-mark.js';
 import { chatModelOptions, describeModel } from './model-registry.js';
 import '../fields/platform-field.js';
 import '../platform-segmented-control.js';
@@ -70,6 +72,7 @@ export class LlmCompactionEditor extends PlatformElement {
         }
         .panel, .body, .rule { display: grid; gap: var(--space-3); min-width: 0; }
         .row, .actions, .head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+        .context-mark { width: 28px; color: var(--accent); --context-paper: var(--glass-solid-medium); }
         .head { justify-content: space-between; }
         .row { flex-wrap: nowrap; }
         .copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -111,6 +114,12 @@ export class LlmCompactionEditor extends PlatformElement {
 
     private label(key: string) { return this.t(`compaction.${key}`); }
     private get rules() { return this.config.rules ?? this.resolved.rules ?? []; }
+    private origin(field: string) {
+        const origins = this.resolved.origins;
+        const source = isPlainRecord(origins) ? origins[field] : null;
+        return this.label(source === 'company' || source === 'flow' || source === 'resource'
+            ? 'from_' + source : 'from_profile');
+    }
     private setField(key: string, value: unknown) {
         const next = { ...this.config };
         if (value === undefined || value === '') delete next[key];
@@ -371,7 +380,7 @@ export class LlmCompactionEditor extends PlatformElement {
         const encode = (model: SummaryPatch['model']) => typeof model === 'object' && model
             ? JSON.stringify([model.provider, model.model]) : model ?? '';
         const options: Option[] = [
-            { value: '', label: `${this.label('inherit')} · ${name(parent.model)}` },
+            { value: '', label: `${this.origin('model')} · ${name(parent.model)}` },
             { value: 'current', label: this.label('current') },
             { value: 'company', label: this.label('company') },
         ];
@@ -407,12 +416,13 @@ export class LlmCompactionEditor extends PlatformElement {
         const number = (key: string, min: number, max: number) => html`
             <platform-field type="integer" mode="edit" .label=${this.label(key)}
                 .value=${draft[key] ?? null} .placeholder=${String(parent[key] ?? this.label('automatic'))}
+                .hint=${draft[key] == null ? this.origin(key) : this.label('custom_hint')}
                 @change=${(e: Changed) => this.setSummary(key, numeric(e, min, max))}></platform-field>`;
         return html`
             <div class="rule">
                 <div class="head">
                     <h5>${this.label('summary')}</h5>
-                    <p>${this.label(this.config.summary ? 'custom_hint' : 'inherited_hint')}</p>
+                    ${this.config.summary ? html`<p>${this.label('custom_hint')}</p>` : nothing}
                 </div>
                 ${this.modelPicker(draft, parent)}
                 <div class="grid">
@@ -426,7 +436,8 @@ export class LlmCompactionEditor extends PlatformElement {
                         this.setField('lock_summary_model', e.detail.value === true ? true : undefined);
                     }}></platform-field>` : nothing}
                 <platform-field type="text" mode="edit" .label=${this.label('prompt')}
-                    .hint=${this.label('prompt_hint')} .value=${draft.prompt ?? ''}
+                    .hint=${[this.label('prompt_hint'), draft.prompt ? this.label('custom_hint') : this.origin('prompt')].join(' ')}
+                    .value=${draft.prompt ?? ''}
                     .placeholder=${parent.prompt || this.label('standard_prompt')}
                     @change=${(e: Changed) => { e.stopPropagation(); this.setSummary('prompt', e.detail.value); }}></platform-field>
                 <div class="actions">
@@ -451,8 +462,9 @@ export class LlmCompactionEditor extends PlatformElement {
         return html`<section class="panel">
             <div class="head">
                 <div class="copy">
-                    <h4>${this.label('title')}</h4>
-                    <p role="status">${this.label(effective)} · ${this.label(effective === 'off' ? 'off_hint' : summary ? 'summary_hint' : 'tools_hint')}</p>
+                    <div class="row">${contextMark}<h4>${this.label('title')}</h4></div>
+                    <p role="status">${this.label(effective)}${!this.config.compaction && !blocked
+                        ? html` · ${this.origin('compaction')}` : nothing} · ${this.label(effective === 'off' ? 'off_hint' : summary ? 'summary_hint' : 'tools_hint')}</p>
                 </div>
                 ${this.button(this._expanded ? 'collapse' : 'configure', () => { this._expanded = !this._expanded; })}
             </div>
@@ -469,7 +481,9 @@ export class LlmCompactionEditor extends PlatformElement {
                 ${this.renderBudget()}
                 ${this.renderSample()}
                 <p>${this.label(effective === 'force' ? 'force_hint' : 'order_hint')}</p>
-                <p>${this.label(this.config.rules ? 'custom_hint' : 'inherited_hint')}</p>
+                <div class="head"><h5>${this.label('rules_title')}</h5>
+                    <p>${this.config.rules ? this.label('custom_hint') : this.origin('rules')}</p>
+                </div>
                 ${repeat(this.rules, rule => rule.id, (rule, i) => this.renderRule(rule, i))}
                 <div class="actions">
                     ${this.button('add', () => this.addRule(), this.rules.length >= 16)}

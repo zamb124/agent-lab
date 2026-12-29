@@ -1207,6 +1207,18 @@ async def _require_entity(di: Di, entity_id: str) -> NetworkleEntity:
     return entity
 
 
+async def _require_editable_entity(di: Di, entity_id: str) -> NetworkleEntity:
+    scope = _company_scope()
+    entity = await _require_entity(di, entity_id)
+    try:
+        await di.authz_service.require_can_edit(
+            AuthzObject.networkle_entity(entity.entity_id), user_id=scope.user_id
+        )
+    except AuthzDenied as exc:
+        raise_forbidden(exc)
+    return entity
+
+
 async def op_entities_create(
     payload: EntityCreate,
     *,
@@ -1280,14 +1292,7 @@ async def op_entities_update(
     di: Di,
 ) -> EntityResponse:
     _ = user
-    scope = _company_scope()
-    entity = await _require_entity(di, payload.entity_id)
-    try:
-        await di.authz_service.require_can_edit(
-            AuthzObject.networkle_entity(entity.entity_id), user_id=scope.user_id
-        )
-    except AuthzDenied as exc:
-        raise_forbidden(exc)
+    entity = await _require_editable_entity(di, payload.entity_id)
     updates = payload.model_dump(exclude_none=True)
     updates.pop("entity_id", None)
     updates.pop("voice_entity_id", None)
@@ -1328,14 +1333,7 @@ async def op_entities_remove(
     di: Di,
 ) -> None:
     _ = user
-    scope = _company_scope()
-    entity = await _require_entity(di, payload.entity_id)
-    try:
-        await di.authz_service.require_can_edit(
-            AuthzObject.networkle_entity(entity.entity_id), user_id=scope.user_id
-        )
-    except AuthzDenied as exc:
-        raise_forbidden(exc)
+    _ = await _require_editable_entity(di, payload.entity_id)
     deleted = await di.entity_service.delete_entity(payload.entity_id)
     if not deleted:
         raise_not_found(PlatformNotFoundError("Entity not found"))
@@ -2839,7 +2837,7 @@ async def op_attachments_attach(
     di: Di,
 ) -> AttachmentAttachResponse:
     _ = user
-    _ = _company_scope()
+    _ = await _require_editable_entity(di, payload.entity_id)
     try:
         row = await di.attachment_service.add_attachment(
             entity_id=payload.entity_id,
@@ -2857,7 +2855,7 @@ async def op_attachments_remove(
     di: Di,
 ) -> None:
     _ = user
-    _ = _company_scope()
+    _ = await _require_editable_entity(di, payload.entity_id)
     try:
         await di.attachment_service.remove_attachment(
             entity_id=payload.entity_id,

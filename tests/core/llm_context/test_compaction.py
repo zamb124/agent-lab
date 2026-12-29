@@ -13,6 +13,7 @@ from core.llm_context.history import SummaryRequest, plan_history
 from core.llm_context.models import CompanyContextPatch
 from core.llm_context.resolver import resolve_llm_context_policy
 from core.llm_context.token_counter import TiktokenTokenCounter
+from core.types import JsonObject
 
 
 def test_company_flow_node_inherit_only_explicit_compaction_fields():
@@ -49,7 +50,7 @@ def test_bad_plan_fails_before_generation(data):
         LLMContextPatch.model_validate(data)
 
 
-def _conversation():
+def _conversation() -> list[JsonObject]:
     return [
         {"role": "user", "content": "Read both"},
         {"role": "assistant", "content": "Reading", "tool_calls": [
@@ -86,7 +87,8 @@ async def test_whole_waves_with_exclusions_and_current_turn(action):
         assert result.messages == [original[0], {"role": "assistant", "content": "Reading"}, *original[4:]]
     else:
         assert len(result.messages) == len(original)
-        assert len(result.messages[2]["content"]) < len(original[2]["content"])
+        shortened, source = result.messages[2]["content"], original[2]["content"]
+        assert isinstance(shortened, str) and isinstance(source, str) and len(shortened) < len(source)
         assert [m["tool_call_id"] for m in result.messages if m["role"] == "tool"] == ["b", "a"]
 
 
@@ -130,29 +132,46 @@ async def test_small_summary_route_counts_envelope_and_previous_for_every_part(d
              DialogueLine("user", "Что дальше?")]
     counter = TiktokenTokenCounter()
     packets = []
+    progress: list[int] = []
+
+    async def report(percent: int) -> None:
+        progress.append(percent)
+
     async def summarize(payload):
         assert counter.count_message({"role": "user", "content": payload}) <= 256
         packets.append(json.loads(payload))
         return "сводка " * 18
-    kwargs = dict(
-        lines=lines, namespace=(unique_id,), redis=di.redis_client, through=2,
-        summarize=summarize, cache=True, packet_tokens=256, chunk_tokens=1024, output_tokens=96,
-    )
-    failed = await dialogue_window(**kwargs, max_calls=1)
+
+    async def reduce_history(max_calls: int = 128):
+        return await dialogue_window(
+            lines, namespace=(unique_id,), redis=di.redis_client, through=2, max_calls=max_calls,
+            summarize=summarize, on_progress=report, cache=True, packet_tokens=256, chunk_tokens=1024, output_tokens=96,
+        )
+
+    failed = await reduce_history(1)
     assert failed.incomplete and failed.start == 0
+    assert progress == [0]
     packets.clear()
-    result = await dialogue_window(**kwargs)
+    progress.clear()
+    result = await reduce_history()
     assert not result.incomplete and result.start == 2 and result.calls > 1
     assert packets[0]["previous"] == "" and all(p["previous"] for p in packets[1:])
     assert "".join(json.loads(row)[1] for p in packets for row in p["dialogue"].splitlines()
                    if json.loads(row)[0] == "assistant") == lines[1].text
-    assert (await dialogue_window(**kwargs)).calls == 0
-
+    total = sum(len(line.text) for line in lines[:2])
+    processed = 0
+    for packet, percent in zip(packets, progress, strict=True):
+        assert percent == processed * 100 // total
+        processed += sum(len(json.loads(row)[1]) for row in packet["dialogue"].splitlines())
+    assert processed == total and 0 < progress[-1] < 100
+    progress.clear()
+    assert (await reduce_history()).calls == 0
+    assert not progress
 
 
 @pytest.mark.asyncio
 async def test_desktop_window_with_31_tools_preserves_parameters_and_user():
-    tools = [{"type": "function", "function": {
+    tools: list[JsonObject] = [{"type": "function", "function": {
         "name": f"get_file_{i}", "description": "Список файлов " * 480,
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
     }} for i in range(31)]
@@ -160,12 +179,16 @@ async def test_desktop_window_with_31_tools_preserves_parameters_and_user():
         normalize_messages("список файлов покажи"), model_context_length=12288,
         non_reasoning_output_cap=1024, llm_context={"profile": "standard"}, tools=tools,
     )
+    assert prepared.compiled_context is not None and prepared.tools is not None
     assert prepared.compiled_context.usage.schema_tokens_saved > 0
     assert len(prepared.tools) == len(tools)
     for before, after in zip(tools, prepared.tools, strict=True):
-        assert len(before["function"]["description"]) > len(after["function"]["description"])
-        assert before["function"]["name"] == after["function"]["name"]
-        assert before["function"]["parameters"] == after["function"]["parameters"]
+        source, shortened = before["function"], after["function"]
+        assert isinstance(source, dict) and isinstance(shortened, dict)
+        full, brief = source["description"], shortened["description"]
+        assert isinstance(full, str) and isinstance(brief, str) and len(full) > len(brief)
+        assert source["name"] == shortened["name"]
+        assert source["parameters"] == shortened["parameters"]
     assert prepared.openai_messages[-1]["content"] == "список файлов покажи"
     assert prepared.compiled_context.usage.reserved_tokens + prepared.compiled_context.usage.total_input_tokens <= 12288
 
@@ -189,7 +212,9 @@ async def test_incomplete_summary_never_consumes_the_prefix_or_silently_truncate
 async def test_tools_in_canonical_shape_protect_work_receipts_and_explicit_exclusions():
     for name in ("work_item_create", "export"):
         rows = _conversation()
-        rows[1]["tool_calls"][1] = {"id": "b", "name": name, "arguments": {}}
+        calls = rows[1]["tool_calls"]
+        assert isinstance(calls, list)
+        calls[1] = {"id": "b", "name": name, "arguments": {}}
         rule = _rule("drop_completed_groups", exclude_tools=["export"])
         policy = resolve_llm_context_policy(node={"profile": "standard", "rules": [rule]})
         result = await plan_history(rows, policy=policy, counter=TiktokenTokenCounter(),
@@ -199,7 +224,7 @@ async def test_tools_in_canonical_shape_protect_work_receipts_and_explicit_exclu
 
 @pytest.mark.asyncio
 async def test_summary_never_contains_system_data_or_an_unfinished_tool_wave():
-    rows = [{"role": "system", "content": "private system instructions"}, *_conversation()]
+    rows: list[JsonObject] = [{"role": "system", "content": "private system instructions"}, *_conversation()]
     rows.pop(4)
     seen = []
 
@@ -243,7 +268,7 @@ async def test_short_followup_reuses_valid_digest_until_working_window_hits_thre
             chunk_tokens=4096, output_tokens=request.max_tokens,
         )
 
-    rows = [{"role": "user", "content": "Question"}, {"role": "assistant", "content": "old " * 1650},
+    rows: list[JsonObject] = [{"role": "user", "content": "Question"}, {"role": "assistant", "content": "old " * 1650},
             {"role": "user", "content": "Which date?"}]
 
     async def run():
@@ -262,7 +287,7 @@ async def test_short_followup_reuses_valid_digest_until_working_window_hits_thre
 
 @pytest.mark.asyncio
 async def test_desktop_large_current_result_leaves_room_for_prior_turns_and_answer():
-    rows = [{"role": "system", "content": "Desktop instructions"}]
+    rows: list[JsonObject] = [{"role": "system", "content": "Desktop instructions"}]
     for i in range(10):
         rows.extend([{"role": "user", "content": f"File {i}"}, {"role": "assistant", "content": "detail " * 920}])
     rows.extend([
@@ -270,7 +295,7 @@ async def test_desktop_large_current_result_leaves_room_for_prior_turns_and_answ
         {"role": "assistant", "content": "", "tool_calls": [{"id": "d", "name": "list_dir", "arguments": {}}]},
         {"role": "tool", "content": "FIRST " + "file.txt " * 9000 + "LAST", "tool_call_id": "d"},
     ])
-    tools = [{"type": "function", "function": {"name": f"read_{i}", "description": "help " * 180}} for i in range(31)]
+    tools: list[JsonObject] = [{"type": "function", "function": {"name": f"read_{i}", "description": "help " * 180}} for i in range(31)]
     async def summarize(request):
         assert request.history[request.end - 1]["role"] == "assistant"
         assert "FIRST" not in str(request.history[:request.end])
@@ -279,15 +304,18 @@ async def test_desktop_large_current_result_leaves_room_for_prior_turns_and_answ
         normalize_messages(rows), tools=tools, model_context_length=12288, non_reasoning_output_cap=1024,
         llm_context={"profile": "standard"}, summarize=summarize,
     )
+    assert prepared.compiled_context is not None
     usage = prepared.compiled_context.usage
     assert usage.total_input_tokens + usage.reserved_tokens <= 12288
     assert usage.summary_calls == 1 and usage.summarized_messages > 0
     assert usage.tool_result_compacted_messages == 1
     assert len(rows) == 24 and "Prior agreements" in str(prepared.openai_messages)
     assert prepared.openai_messages[-3]["content"] == rows[-3]["content"]
-    assert prepared.openai_messages[-2]["tool_calls"][0]["id"] == "d"
+    calls = prepared.openai_messages[-2]["tool_calls"]
+    assert isinstance(calls, list) and isinstance(calls[0], dict) and calls[0]["id"] == "d"
     result = prepared.openai_messages[-1]
-    assert result["tool_call_id"] == "d" and "FIRST" in result["content"] and "LAST" in result["content"]
+    content = result["content"]
+    assert result["tool_call_id"] == "d" and isinstance(content, str) and "FIRST" in content and "LAST" in content
 
 
 def test_explicit_disabled_layer_wins_over_auto_inherited_from_company():
@@ -295,8 +323,35 @@ def test_explicit_disabled_layer_wins_over_auto_inherited_from_company():
         "compaction": "auto",
         "flow_overrides": {"small": {"profile": "off"}},
     })
-    for layer in ({"resource": {"mode": "off"}}, {"node": {"profile": "off"}}, {"flow_id": "small"}):
-        resolved = resolve_llm_context_policy(company=company, **layer)
+    for resolved in (
+        resolve_llm_context_policy(company=company, resource={"mode": "off"}),
+        resolve_llm_context_policy(company=company, node={"profile": "off"}),
+        resolve_llm_context_policy(company=company, flow_id="small"),
+    ):
         assert resolved.mode == "off" and resolved.compaction == "off"
     assert resolve_llm_context_policy(company=company, flow_id="small", node={"profile": "standard"}).compaction == "off"
     assert resolve_llm_context_policy(company=company, flow_id="small", node={"compaction": "auto"}).mode == "window"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", [4096, 8192, 32768, 131072])
+@pytest.mark.parametrize("summary_window", [4096, 8192, 32768, 131072])
+async def test_answer_and_summary_windows_are_independent(window, summary_window):
+    from core.llm_context.preview import ContextSample, estimate_context
+
+    sample = ContextSample(
+        scenario="chat", window=window, summary_window=summary_window,
+        policy=LLMContextPatch.model_validate({
+            "profile": "standard", "compaction": "force", "summary": {"keep_last_messages": 6},
+            "budget": {"max_input_tokens": 131072, "active_window_tokens": 64000,
+                       "safety_buffer_tokens": 256, "output_reserve_tokens": 1024, "reasoning_reserve_tokens": 0},
+        }),
+    )
+    report = await estimate_context(sample)
+    assert report.issue is None
+    assert report.input_limit == window - 1280
+    assert report.after is not None and 0 < report.after < report.input_limit
+    assert report.summarized + report.retained == 57 and report.omitted == 0
+    assert report.retained >= 1
+    assert 0 < report.packet < summary_window
+    assert report.calls > 1 if summary_window <= 8192 else report.calls == 1

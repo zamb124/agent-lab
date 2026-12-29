@@ -23,6 +23,21 @@ export interface A2aDecodedFile {
     filename: string;
 }
 
+/** Allow only public compaction counters through the A2A boundary. */
+export function decodeCompaction(data: A2aPartObject) {
+    const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
+    const running = data.running === true;
+    const percent = count(data.percent);
+    return {
+        running,
+        ...(running && percent > 0 && percent < 100 ? { percent } : {}),
+        summarized: count(data.summarized_messages),
+        retained: count(data.retained_messages),
+        omitted: count(data.omitted_messages),
+        changed: count(data.changed_tool_results),
+    };
+}
+
 export type A2aDecodedPart =
     | { kind: 'text'; text: string }
     | { kind: 'file'; file: A2aDecodedFile }

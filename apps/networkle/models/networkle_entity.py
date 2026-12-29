@@ -58,6 +58,7 @@ _SKIP_SEARCH_ATTRIBUTE_KEYS = frozenset(
         "ai_analysis_draft",
         "ai_analysis_last_error",
         "ai_analysis_last_error_at",
+        "ai_analysis_skipped_attachments",
     }
 )
 

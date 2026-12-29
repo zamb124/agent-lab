@@ -264,7 +264,7 @@ describe('platform-llm-context-editor', () => {
             const el = await fixture<TestEl>(html`
                 <platform-llm-context-editor .config=${{ profile: 'standard' }}
                     .summaryModels=${[{ provider: { value: 'custom:team', label: 'Team' }, models: ['summary-v1'] }]}
-                    .resolved=${{ profile: 'off', compaction: 'off', rules,
+                    .resolved=${{ profile: 'off', compaction: 'off', rules, origins: { rules: 'flow', keep_last_messages: 'company' },
                         profile_options: { standard: { compaction: 'auto',
                             budget: { max_input_tokens: 12288, output_reserve_tokens: 1024, safety_buffer_tokens: 256 },
                         } },
@@ -293,6 +293,7 @@ describe('platform-llm-context-editor', () => {
             await elementUpdated(el);
             await elementUpdated(panel);
             const number = qs(shadow(panel), 'platform-field[type="integer"]');
+            expect(number.hint).to.be.oneOf(['От компании', 'From company']);
             change(number, 0);
             await elementUpdated(el);
             expect(el.config).to.deep.equal({ profile: 'standard', compaction: 'auto', summary: { keep_last_messages: 0 } });

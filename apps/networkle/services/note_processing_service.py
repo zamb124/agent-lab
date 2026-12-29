@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 from apps.networkle.models.api import (
     AIAnalysisDraftApplyResult,
@@ -16,14 +17,24 @@ from apps.networkle.models.api import (
     NoteProcessingConfig,
     NoteProcessingResult,
 )
+from apps.networkle.services.attachment_service import attachment_records
 from apps.networkle.services.entity_service import EntityService
-from apps.networkle.services.file_text_reader import load_text_and_name_from_stored_file_id
+from apps.networkle.services.file_text_reader import load_attachment_text
 from apps.networkle.services.note_attachment_description import (
     strip_auto_merged_attachment_blocks_from_note_description,
 )
 from core.context import resolve_namespace_or_raise
+from core.files.reader.exceptions import StoredFileNotFound
+from core.i18n.service import t
 
 ProgressCb = Callable[[str, int, str], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class NoteAnalysisInput:
+    text: str
+    namespace: str
+    skipped_attachments: int
 
 
 class NoteProcessingService:
@@ -37,12 +48,12 @@ class NoteProcessingService:
         include_attachments: bool = True,
         attachment_chars_limit: int = 40_000,
         progress_cb: ProgressCb | None = None,
-    ) -> str:
+    ) -> NoteAnalysisInput:
         """Собрать текст из пользовательского description + текстового содержимого вложений.
 
         Если текст вложения превышает attachment_chars_limit символов,
         он суммаризируется LLM перед добавлением в общий контекст.
-        Если любое вложение не содержит извлекаемого текста — бросает ValueError.
+        Пропускаем только недоступные ссылки. Ошибки чтения и извлечения не скрываем.
         Блоки, автоматически добавленные в description при чтении вложений,
         не являются пользовательским текстом заметки: источник содержимого
         вложений — note.attachment_ids.
@@ -51,20 +62,24 @@ class NoteProcessingService:
         if note is None:
             raise ValueError(f"Note not found: {note_id}")
 
-        parts: list[str] = []
-        desc_raw = strip_auto_merged_attachment_blocks_from_note_description(
-            note.description or ""
-        )
-        if desc_raw:
-            stripped = desc_raw.strip()
-            if stripped:
-                parts.append(stripped)
-
+        description = strip_auto_merged_attachment_blocks_from_note_description(note.description or "")
+        parts = [description] if description else []
+        skipped = 0
         if include_attachments and note.attachment_ids:
             if progress_cb:
                 await progress_cb("reading_attachments", 15, "Чтение вложений")
+            files = await attachment_records(note.company_id, note.attachment_ids)
             for i, file_id in enumerate(note.attachment_ids):
-                text, filename = await load_text_and_name_from_stored_file_id(file_id)
+                record = files.get(file_id)
+                if record is None:
+                    skipped += 1
+                    continue
+                filename = record.original_name
+                try:
+                    text = await load_attachment_text(record)
+                except StoredFileNotFound:
+                    skipped += 1
+                    continue
                 stripped = text.strip()
                 if not stripped:
                     raise ValueError(
@@ -85,8 +100,8 @@ class NoteProcessingService:
 
         combined = "\n\n---\n\n".join(parts)
         if not combined.strip():
-            raise ValueError(f"Note {note_id} has no text for analysis")
-        return combined
+            raise ValueError(t("networkle.note_view.analysis_no_source"))
+        return NoteAnalysisInput(combined, resolve_namespace_or_raise(note.namespace), skipped)
 
     async def analyze(
         self,
@@ -96,11 +111,7 @@ class NoteProcessingService:
         progress_cb: ProgressCb | None = None,
     ) -> AIAnalyzeResponse:
         """Шаг 1: AI-анализ текста заметки, сохранение черновика."""
-        note = await self._entity_service.get_entity(note_id)
-        if note is None:
-            raise ValueError(f"Note not found: {note_id}")
-
-        text = await self.resolve_note_text(
+        source = await self.resolve_note_text(
             note_id,
             include_attachments=config.include_attachments,
             attachment_chars_limit=config.attachment_chars_limit_per_file,
@@ -108,19 +119,19 @@ class NoteProcessingService:
         )
         if progress_cb:
             await progress_cb("preparing", 50, "Подготовка анализа")
-        namespace = resolve_namespace_or_raise(note.namespace)
 
         req = AIAnalyzeRequest(
-            text=text,
+            text=source.text,
             extract_entity_types=config.extract_entity_types,
             extract_relationship_types=config.extract_relationship_types,
             mentioned_entity_ids=config.mentioned_entity_ids,
-            namespace=namespace,
+            namespace=source.namespace,
         )
 
         return await self._entity_service.analyze_text_with_ai(
             req,
             check_duplicates=config.check_duplicates,
+            skipped_attachments=source.skipped_attachments,
             note_id=note_id,
             progress_cb=progress_cb,
         )

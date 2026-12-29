@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.src.models.resource import ResourceDefinition, ResourceType
+from core.types import JsonObject
 
 
 @pytest.mark.asyncio
@@ -141,7 +142,7 @@ async def test_resolve_parent_empty_key_matches_runtime_auto_inference(client, u
 
 @pytest.mark.asyncio
 async def test_synthetic_context_estimate_does_not_send_or_expose_history(client):
-    policy = {"profile": "compact", "summary": {"prompt": "private instructions"}}
+    policy: JsonObject = {"profile": "compact", "summary": {"prompt": "private instructions"}}
 
     async def estimate(scenario, window=4096):
         result = await client.post("/flows/api/v1/llm-context/estimate", json={
@@ -176,6 +177,7 @@ async def test_company_draft_inherits_without_persisting_or_unlocking(client):
     }
     result = await client.post(url, json={"company_draft": draft, "flow_id": "demo"})
     assert result.status_code == 200 and result.json()["model_locked"]
+    assert result.json()["resolved"]["origins"] == {"model": "company", "keep_last_messages": "company"}
     summary = result.json()["resolved"]["summary"]
     assert summary["model"] == "company" and summary["keep_last_messages"] == 13
     assert (await client.post(url, json={})).json()["resolved"] == original

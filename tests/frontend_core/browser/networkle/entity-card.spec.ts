@@ -25,7 +25,7 @@ import { grantsListOp } from '../../../../apps/networkle/ui/events/resources/gra
 import { relatedEntitiesOp } from '../../../../apps/networkle/ui/events/resources/graph.resource.js';
 import networkleRu from '../../../../core/i18n/translations/ru/networkle.json' with { type: 'json' };
 import '../../../../apps/networkle/ui/components/entity-card.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [
     entitiesResource,
@@ -49,7 +49,7 @@ describe('networkle-entity-card', () => {
         await bootstrapLocalizedTestBus('networkle', { factories: FACTORIES });
     });
     afterEach(() => {
-        qsa(document!, 'networkle-entity-card').forEach((el) => el.remove());
+        qsa(document, 'networkle-entity-card').forEach((el) => el.remove());
         fixtureCleanup();
     });
 
@@ -61,7 +61,7 @@ describe('networkle-entity-card', () => {
         await aTimeout(0);
         const root = shadow(el);
         expect(root, 'shadowRoot').to.exist;
-        const scroll = qs(root!, '.scroll');
+        const scroll = qs(root, '.scroll');
         expect(scroll, 'main scroll area').to.exist;
     });
 
@@ -97,6 +97,42 @@ describe('networkle-entity-card', () => {
         expect(draft()).to.deep.include({ entity_id: 'e2', name: 'Grace' });
         expect(qs(shadow(el), '.title-field').value).to.equal('Grace');
     });
+
+    for (const surface of ['page', 'sidebar']) {
+        it(`keeps index status on the left edge of the type icon without moving the name field (${surface})`, async () => {
+            await ensureTokensLoaded();
+            const entity = { entity_id: 'e1', entity_type: 'contact', name: 'Ada', status: 'active' };
+            const card = await fixture<TestEl>(html`
+                <networkle-entity-card panel-mode="edit" entity-id="e1" surface=${surface} compact-stack
+                    .cardBundle=${{ entity }}></networkle-entity-card>
+            `);
+            const root = shadow(card);
+            const nameTop = () => qs(root, '.edit-name-status-row, .title-field').getBoundingClientRect().top;
+            const top = nameTop();
+            for (const [status, tip] of [
+                ['pending_embedding', networkleRu.entity_card.semantic_text_index_pending_tooltip],
+                ['absent', networkleRu.entity_card.semantic_text_index_absent_tooltip],
+            ]) {
+                card.cardBundle = { entity: { ...entity, semantic_text_index_status: status } };
+                await elementUpdated(card);
+                const mark = qs(root, '.type-mark, .type-icon');
+                const badge = qs(mark, '[role="status"]');
+                expect(badge.title).to.equal(tip);
+                expect(badge.getAttribute('aria-label')).to.equal(tip);
+                const icon = mark.getBoundingClientRect();
+                const bolt = badge.getBoundingClientRect();
+                expect(bolt.left).to.be.at.least(card.getBoundingClientRect().left);
+                expect(bolt.left).to.be.lessThan(icon.left);
+                expect(bolt.right).to.be.greaterThan(icon.left);
+                expect(bolt.bottom).to.be.greaterThan(icon.top);
+                expect(nameTop()).to.equal(top);
+            }
+            card.cardBundle = { entity: { ...entity, semantic_text_index_status: 'ready' } };
+            await elementUpdated(card);
+            expect(q(root, 'platform-icon[name="zap"]')).to.equal(null);
+            expect(nameTop()).to.equal(top);
+        });
+    }
 
     it('keeps unsaved fields and focus when refreshing files in the full card', async () => {
         const entity = { entity_id: 'e1', entity_type: 'contact', name: 'Alex', status: 'active' };
@@ -170,9 +206,7 @@ describe('networkle-entity-card', () => {
         const root = shadow(el);
         const text = (root && root.textContent) ? root.textContent : '';
         expect(text.includes('entity_modal.status_')).to.equal(false);
-        const statusRow = q(root!, '.edit-name-status-row');
-        const sheetStatus = qs(root!, '.sheet-block platform-field[type="enum"]');
-        const statusField = (statusRow && qs(statusRow!, 'platform-field[type="enum"]')) || sheetStatus;
+        const statusField = qs(root, '.sheet-block platform-field[type="enum"]');
         expect(statusField, 'status platform-field').to.exist;
         const pfEnum = shadow(statusField) && qs(shadow(statusField), 'platform-field-enum');
         expect(pfEnum, 'platform-field-enum').to.exist;
@@ -227,11 +261,11 @@ describe('networkle-entity-card', () => {
         await elementUpdated(el);
         await aTimeout(0);
         const root = shadow(el);
-        const neighborRows = qs(root!, 'networkle-related-neighbor-rows');
+        const neighborRows = qs(root, 'networkle-related-neighbor-rows');
         expect(neighborRows, 'neighbor rows host').to.exist;
         const nrRoot = shadow(neighborRows);
         expect(nrRoot, 'neighbor rows shadow').to.exist;
-        const scoreEl = qs(nrRoot!, '.neighbor-strength-fill');
+        const scoreEl = qs(nrRoot, '.neighbor-strength-fill');
         expect(scoreEl, 'semantic match strength bar').to.exist;
     });
 });

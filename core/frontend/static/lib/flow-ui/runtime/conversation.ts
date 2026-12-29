@@ -15,7 +15,7 @@ import {
     UI_ARTIFACT_ID,
     USER_MESSAGE_ARTIFACT_NAME,
 } from '../../a2a/constants.js';
-import { decodePart, filesFromParts, firstDataFromParts, textFromParts } from '../../a2a/parts.js';
+import { decodeCompaction, decodePart, filesFromParts, firstDataFromParts, textFromParts } from '../../a2a/parts.js';
 import { platformFileIdFromDownloadUrl } from '../../utils/platform-files-url.js';
 import { flowUIText } from '../utils/text.js';
 import { memoryActivity, type MemoryActivityEvent } from './memory-activity.js';
@@ -53,6 +53,7 @@ export interface FlowUiActivityItem {
     status: string;
     label: string;
     detail: string;
+    percent?: number;
     memory?: MemoryActivityEvent;
 }
 
@@ -234,15 +235,9 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
         if (!isPlainRecord(payload)) continue;
         if (name === 'context_compaction') {
             if (settings.show_activity === false) continue;
-            const running = payload.running === true;
-            if (running && settled) continue;
-            const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
-                ? value : 0;
-            const summarized = count(payload.summarized_messages);
-            const retained = count(payload.retained_messages);
-            const omitted = count(payload.omitted_messages);
-            const tools = showTools ? count(payload.changed_tool_results) : 0;
-            if (!running && !(summarized || omitted || tools)) continue;
+            const { running, summarized, retained, omitted, changed, ...progress } = decodeCompaction(payload);
+            const tools = showTools ? changed : 0;
+            if (running ? settled : !(summarized || omitted || tools)) continue;
             const detail = running ? '' : [
                 summarized && flowUIText(locale, 'context_summarized', { count: String(summarized) }),
                 flowUIText(locale, 'context_kept', { count: String(retained) }),
@@ -253,7 +248,8 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
             // Multiple LLM calls can share one task. Show only the latest working window.
             byId.set('context_compaction', {
                 id: 'context_compaction', kind: 'context', detail,
-                label: flowUIText(locale, running ? 'context_working' : 'context_ready'),
+                label: flowUIText(locale, running ? 'context_working' : summarized ? 'context_summary_ready' : 'context_ready'),
+                ...progress,
                 status: running ? 'running' : 'done',
             });
             continue;

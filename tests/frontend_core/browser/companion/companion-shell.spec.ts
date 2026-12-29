@@ -65,6 +65,8 @@ describe('companion-shell', () => {
         delete window.__TAURI__;
         window.localStorage.clear();
         delete document.documentElement.dataset.theme;
+        document.documentElement.style.removeProperty('color-scheme');
+        document.documentElement.style.removeProperty('background-color');
     });
 
     it('показывает экран входа без сессии и не трогает агентов', async () => {
@@ -232,11 +234,11 @@ describe('companion-shell', () => {
         expect(q(shell.renderRoot, 'platform-flow-ui')!.getAttribute('flow-id')).to.equal('workspace-agent');
     });
 
-    function serveProjectCatalog(): void {
+    function serveProjectCatalog(canEditFlow = false): void {
         catalog = installFetchMock();
         catalog.respondJson('GET', (url: string) => url.includes('/interface'), {
             flow_id: 'lara', branch_id: 'default', flow_identity: { title: 'Lara', image_url: null },
-            viewer: { can_interact: true, can_share: false, auth_mode: 'platform' },
+            viewer: { can_interact: true, can_edit_flow: canEditFlow, can_share: false, auth_mode: 'platform' },
             capabilities: { cancel: false, voice: false, files: false }, look: null,
             document: { start_page_id: 'chat', pages: [{ page_id: 'chat', title: 'Lara', blocks: [
                 { type: 'conversation', block_id: 'conversation', settings: {} },
@@ -248,6 +250,52 @@ describe('companion-shell', () => {
             sessions: { items: [], offset: 0, limit: 30, total: 0 },
         });
     }
+
+    it('открывает трассировку и логи выбранного ответа на сервере текущего профиля', async () => {
+        serveProjectCatalog(true);
+        const { shell, mock } = await renderShell();
+        const credentials = credentialsFixture('https://team.example.test');
+        enterChat(mock, credentials);
+        await openAccount(shell);
+        const chat = qs<PlatformFlowUI>(shell.renderRoot, 'platform-flow-ui');
+        const conversation = () => blockElement(chat, 'conversation')?.querySelector('flow-ui-conversation')?.shadowRoot;
+        await waitUntil(() => !!conversation() && !!chat.contextId, 'chat ready');
+        for (const id of ['first+1&2', 'latest']) {
+            chat.store.applyFrame({ result: { task: {
+                id, contextId: chat.contextId, status: { state: 'TASK_STATE_COMPLETED' },
+                history: [{ role: 'ROLE_USER', taskId: id, parts: [{ text: 'Question' }] }],
+                artifacts: [{ artifactId: 'response', name: 'response', parts: [{ text: 'Answer' }] }],
+            } } });
+        }
+        await waitUntil(() => conversation()?.querySelectorAll('.tracing-btn').length === 4, 'two actions per reply');
+        const root = conversation();
+        if (!root) throw new Error('conversation missing');
+        const urls: URL[] = [];
+        const open = window.open;
+        try {
+            window.open = (url, target, features) => {
+                expect(target).to.equal('_blank');
+                expect(features).to.equal('noopener,noreferrer');
+                urls.push(new URL(String(url)));
+                return null;
+            };
+            for (const kind of ['tracing', 'logs']) {
+                const button = qs<HTMLButtonElement>(root, `.tracing-btn[data-kind="${kind}"]`);
+                expect(button.title).to.match(/браузере|browser/);
+                button.click();
+            }
+        } finally {
+            window.open = open;
+        }
+        expect(urls.map(url => url.searchParams.get('inspect'))).to.deep.equal(['tracing', 'logs']);
+        for (const url of urls) {
+            expect(url.origin).to.equal(credentials.host);
+            expect(decodeURIComponent(url.pathname)).to.equal('/flows/lara/session/lara:' + chat.contextId);
+            expect(url.searchParams.get('task_id')).to.equal('first+1&2');
+            expect(url.href).not.to.contain(credentials.account.api_key);
+        }
+        expect(chat.isConnected).to.equal(true);
+    });
 
     it('выбор рабочей папки обновляет подпись и полный путь в общей панели', async () => {
         serveProjectCatalog();
@@ -609,15 +657,30 @@ describe('companion-shell', () => {
         expect(q(shell.renderRoot, '.chip.theme svg svg')).to.not.equal(null);
     });
 
-    it('сохранённая тёмная тема применяется при старте и доступна в чате', async () => {
+    it('прокрутка истории и подключений следует сохранённой, системной и выбранной теме', async () => {
         window.localStorage.setItem('platform:frontend:companion.theme', 'dark');
         const { shell, mock } = await renderShell();
         enterChat(mock);
         const account = await openAccount(shell);
-        expect(document.documentElement.dataset.theme).to.equal('dark');
+        const workspace = qs(shell.renderRoot, 'flow-ui-workspace');
+        const history = qs(shadow(workspace), 'aside .list');
+        const integrations = qs(shell.renderRoot, '.integrations');
+        function checkScheme(theme: string) {
+            expect(document.documentElement.dataset.theme).to.equal(theme);
+            for (const region of [history, integrations]) {
+                const style = getComputedStyle(region);
+                expect(style.colorScheme).to.equal(theme);
+                expect(style.getPropertyValue('scrollbar-width')).to.equal('thin');
+            }
+        }
+        checkScheme('dark');
         qs(account, 'button.theme').click();
         await elementUpdated(shell);
         expect(window.localStorage.getItem('platform:frontend:companion.theme')).to.equal(null);
+        checkScheme(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        qs(account, 'button.theme').click();
+        await elementUpdated(shell);
+        checkScheme('light');
     });
 
     for (const width of [420, 960]) {

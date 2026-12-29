@@ -7,7 +7,7 @@
 
 from apps.networkle.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
 from apps.networkle.models.networkle_entity import NetworkleEntity, index_networkle_entity
-from apps.networkle.services.file_text_reader import load_text_from_bytes
+from apps.networkle.services.file_text_reader import load_attachment_text
 from apps.networkle.services.networkle_note_broadcast import broadcast_networkle_note_event
 from apps.networkle.services.note_attachment_description import (
     merge_attachment_extracted_into_description,
@@ -15,17 +15,35 @@ from apps.networkle.services.note_attachment_description import (
 from apps.networkle.services.note_markdown_format_schedule import schedule_note_markdown_format
 from core.authz.service import AuthzService
 from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClientError
 from core.context import get_context
 from core.errors.boundary import PlatformConflictError
-from core.files.models import FileRecord
-from core.files.object_store.gate import FileGate
-from core.files.object_store.principals import SystemPrincipal
-from core.files.service import FilesService
+from core.files.models import FileRecord, FileStatus
+from core.i18n.service import t
 from core.logging import get_logger
 from core.rag import BaseRAGProvider
 from core.types import JsonObject
 
 logger = get_logger(__name__)
+
+
+def _available(record: FileRecord, company_id: str) -> bool:
+    return record.company_id == company_id and record.deleted_at is None and record.status != FileStatus.DELETED
+
+
+async def attachment_records(company_id: str, file_ids: list[str]) -> dict[str, FileRecord]:
+    """One company-scoped view for note cards, writes and analysis, including old dangling links."""
+    if not file_ids:
+        return {}
+    files = await FileRecord.get_many(file_ids)
+    return {key: record for key, record in files.items() if _available(record, company_id)}
+
+
+async def require_new_attachments(company_id: str, file_ids: list[str]) -> dict[str, FileRecord]:
+    files = await attachment_records(company_id, file_ids)
+    if any(fid not in files for fid in file_ids):
+        raise ValueError(t("networkle.note_view.attachment_unavailable_save"))
+    return files
 
 
 class AttachmentService:
@@ -39,12 +57,10 @@ class AttachmentService:
         self,
         rag: BaseRAGProvider,
         authz: AuthzService,
-        files_service: FilesService,
         rag_client: RagClient,
     ) -> None:
         self._entity_rag: BaseRAGProvider = rag
         self._authz: AuthzService = authz
-        self._files_service: FilesService = files_service
         self._rag: RagClient = rag_client
 
     def _get_company_id(self) -> str:
@@ -76,9 +92,8 @@ class AttachmentService:
         namespace = entity.namespace.strip()
         if namespace == "":
             raise ValueError(f"Entity {entity_id} has empty namespace")
-        record = await self._files_service.get(cleaned_file_id)
-        if record.company_id != company_id:
-            raise ValueError(f"file {cleaned_file_id} belongs to another company")
+        records = await require_new_attachments(company_id, [cleaned_file_id])
+        record = records[cleaned_file_id]
 
         filename = record.original_name
         metadata: JsonObject = {
@@ -102,9 +117,8 @@ class AttachmentService:
             and not (entity.description or "").strip()
             and document_id not in entity.attachment_ids
         ):
-            file_data = await self._download_file_bytes(record)
             try:
-                raw_text = await load_text_from_bytes(file_data, filename)
+                raw_text = await load_attachment_text(record)
             except Exception as exc:
                 logger.warning(
                     "networkle.note.attachment.text.extract.failed",
@@ -182,18 +196,6 @@ class AttachmentService:
             imported_text = None
         raise PlatformConflictError("Entity changed while updating attachments")
 
-    async def _download_file_bytes(self, record: FileRecord) -> bytes:
-        if record.storage_id == "" or record.s3_key == "":
-            raise ValueError(f"file {record.file_id} has no storage location")
-        if record.company_id is None or record.company_id == "":
-            raise ValueError(f"file {record.file_id} has no company_id")
-        handle = await FileGate().open_record(
-            record,
-            SystemPrincipal(company_id=record.company_id),
-        )
-        return await handle.read_bytes()
-
-
     async def remove_attachment(
         self,
         entity_id: str,
@@ -211,7 +213,12 @@ class AttachmentService:
         namespace = entity.namespace.strip()
         if namespace == "":
             raise ValueError(f"Entity {entity_id} has empty namespace")
-        _ = await self._rag.delete_document_index(namespace, document_id)
+        try:
+            _ = await self._rag.delete_document_index(namespace, document_id)
+        except ServiceClientError as exc:
+            # The index may already be gone, independently of the original file.
+            if exc.status_code != 404:
+                raise
 
         entity = await self._change_files(entity, document_id, add=False)
         await index_networkle_entity(self._entity_rag, entity, replace=True)
@@ -243,10 +250,10 @@ class AttachmentService:
             return []
 
         attachments: list[JsonObject] = []
-        files = await FileRecord.get_many(entity.attachment_ids)
+        files = await attachment_records(entity.company_id, entity.attachment_ids)
         for doc_id in entity.attachment_ids:
             record = files.get(doc_id)
-            if record is None or record.deleted_at is not None or record.company_id != entity.company_id:
+            if record is None:
                 attachments.append({
                     "document_id": doc_id,
                     "filename": "missing",

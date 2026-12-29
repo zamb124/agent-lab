@@ -21,8 +21,9 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
-from tests.networkle.builders import insert_task
+from core.types import JsonObject
 from tests.fixtures.billing import make_test_billing_service
+from tests.networkle.builders import insert_task
 
 pytestmark = pytest.mark.timeout(30, func_only=True)
 
@@ -37,7 +38,7 @@ def _make_task(
     namespace: str,
     company_id: str,
     user_id: str,
-    data: dict | None = None,
+    data: JsonObject | None = None,
     stage: str = "running",
 ) -> NetworkleTask:
     now = _NOW()
@@ -92,15 +93,15 @@ async def _set_note_attachment_ids(
 
 class TestNoteAnalyzeDedup:
     @pytest.mark.asyncio
-    async def test_analyze_rejects_note_with_missing_file_metadata(
+    async def test_analyze_rejects_note_without_any_available_source(
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
-        """Старт анализа блокируется pre-flight проверкой, если attachment_id не найден в shared storage."""
+        """Без собственного текста и доступных вложений не ставим задачу в очередь."""
         ns = f"g_{unique_id}"
         note_resp = await networkle_client.post(
             "/networkle/api/v1/entities",
@@ -125,14 +126,24 @@ class TestNoteAnalyzeDedup:
             headers=auth_headers_system,
         )
         assert resp.status_code == 400, resp.text
-        assert missing_file_id in resp.json()["detail"]
+        assert resp.json()["detail"] and missing_file_id not in resp.json()["detail"]
+        assert "networkle.note_view." not in resp.json()["detail"]
+
+        url = f"/networkle/api/v1/entities/{note_id}"
+        detach = await networkle_client.delete(f"{url}/attachments/{missing_file_id}", headers=auth_headers_system)
+        assert detach.status_code == 204
+        empty = await networkle_client.post(
+            "/networkle/api/v1/tasks/note-analyze", json={"note_id": note_id}, headers=auth_headers_system,
+        )
+        assert empty.status_code == 400
+        assert empty.json()["detail"] == resp.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_running_task_blocks_new_analyze(
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -172,7 +183,7 @@ class TestNoteAnalyzeDedup:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -213,7 +224,7 @@ class TestNoteAnalyzeDedup:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -251,7 +262,7 @@ class TestNoteAnalyzeDedup:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -293,7 +304,7 @@ class TestKnowledgeImportDedup:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -327,7 +338,7 @@ class TestEntityCardAttachments:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -360,12 +371,33 @@ class TestEntityCardAttachments:
         assert attachments[0]["document_id"] == missing_file_id
         assert attachments[0]["status"] == "missing"
 
+        url = f"/networkle/api/v1/entities/{note_id}"
+        detached = await networkle_client.delete(f"{url}/attachments/{missing_file_id}", headers=auth_headers_system)
+        assert detached.status_code == 204, detached.text
+        refreshed = await networkle_client.get(f"{url}/card", headers=auth_headers_system)
+        assert refreshed.json()["attachments"] == []
+        reattach = await networkle_client.put(
+            url, json={"attachment_ids": [missing_file_id]}, headers=auth_headers_system,
+        )
+        assert reattach.status_code == 400, reattach.text
+        assert missing_file_id not in reattach.json()["detail"]
+        invalid = await networkle_client.post(
+            "/networkle/api/v1/entities",
+            json={
+                "entity_type": "note", "name": f"Invalid {unique_id}", "namespace": ns,
+                "description": "Сохранённый текст", "attachment_ids": [missing_file_id],
+            },
+            headers=auth_headers_system,
+        )
+        assert invalid.status_code == 400, invalid.text
+        assert invalid.json()["detail"] == reattach.json()["detail"]
+
     @pytest.mark.asyncio
     async def test_completed_import_allows_new(
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -399,7 +431,7 @@ class TestDailySummaryDedup:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -433,7 +465,7 @@ class TestDailySummaryDedup:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -466,7 +498,7 @@ class TestTaskRetry:
     async def test_retry_not_found_returns_404(
         self,
         networkle_client: AsyncClient,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
     ) -> None:
         """Retry несуществующей задачи → 404."""
@@ -482,7 +514,7 @@ class TestTaskRetry:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -514,7 +546,7 @@ class TestTaskRetry:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -544,7 +576,7 @@ class TestTaskRetry:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -592,7 +624,7 @@ class TestNewTaskEndpoints:
     async def test_start_daily_summary_returns_202(
         self,
         networkle_client: AsyncClient,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
     ) -> None:
         """POST /tasks/daily-summary возвращает 202 и task_id."""
@@ -612,7 +644,7 @@ class TestNewTaskEndpoints:
     async def test_start_period_summary_returns_202(
         self,
         networkle_client: AsyncClient,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
     ) -> None:
         """POST /tasks/period-summary возвращает 202 и task_id."""
@@ -631,7 +663,7 @@ class TestNewTaskEndpoints:
     async def test_task_appears_in_list_after_creation(
         self,
         networkle_client: AsyncClient,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
     ) -> None:
         """Созданная задача daily_summary появляется в списке задач."""
@@ -661,7 +693,7 @@ class TestNamespaceIntegrationCancelFinalize:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -745,7 +777,7 @@ class TestStaleTasksAndWorkerGuards:
         self,
         networkle_client: AsyncClient,
         networkle_di,
-        auth_headers_system: dict,
+        auth_headers_system: dict[str, str],
         unique_id: str,
         system_user_id: str,
     ) -> None:

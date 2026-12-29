@@ -5,7 +5,7 @@
  * по переданным props.
  */
 
-import { isPlainObject } from '../_helpers/flows-resolvers.js';
+import { taskTrace, traceRoots } from '../_helpers/task-trace.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -104,47 +104,10 @@ export class FlowsTracingModal extends PlatformModal {
         }
     }
 
-    _spansFromData(data: unknown) {
-        if (Array.isArray(data)) {
-            return data;
-        }
-        if (isPlainObject(data) && Array.isArray(data.spans)) {
-            return data.spans;
-        }
-        return [];
-    }
-
-    _activeData() {
-        const traceId = typeof this.traceId === 'string' ? this.traceId : '';
-        const taskId = typeof this.taskId === 'string' ? this.taskId : '';
-        const sessionId = typeof this.sessionId === 'string' ? this.sessionId : '';
-        let candidates: unknown[] = [];
-        if (traceId.length > 0) {
-            candidates = [this._byTrace.lastResult];
-        } else if (taskId.length > 0 && sessionId.length > 0) {
-            candidates = [this._byTask.lastResult, this._bySession.lastResult];
-        } else if (taskId.length > 0) {
-            candidates = [this._byTask.lastResult];
-        } else if (sessionId.length > 0) {
-            candidates = [this._bySession.lastResult];
-        } else {
-            candidates = [];
-        }
-        for (const data of candidates) {
-            if (this._spansFromData(data).length > 0) {
-                return data;
-            }
-        }
-        for (const data of candidates) {
-            if (data !== null && data !== undefined) {
-                return data;
-            }
-        }
-        return null;
-    }
-
     _activeSpans() {
-        return this._spansFromData(this._activeData());
+        if (this.traceId) return traceRoots(this._byTrace.lastResult);
+        if (this.taskId) return taskTrace(this.taskId, this._byTask.lastResult, this._bySession.lastResult).roots;
+        return this.sessionId ? traceRoots(this._bySession.lastResult) : [];
     }
 
     _hasLoadTarget() {

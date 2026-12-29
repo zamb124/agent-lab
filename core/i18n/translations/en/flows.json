@@ -666,6 +666,7 @@
     "empty_title": "Start a conversation"
   },
   "chat_page": {
+    "diagnostics_unavailable": "Diagnostics for this response are unavailable. Check your account and access to the conversation.",
     "runs": "Runs",
     "switch_agent": "{{name}}. Switch agent",
     "flow_settings": "Agent settings",
@@ -2578,7 +2579,7 @@
     "tools_section_help": "The tools list defines which actions the LLM node may call. Add only necessary tools to reduce noise and wrong calls."
   },
   "logs_modal": {
-    "count": "{{count}} entries",
+    "count": "Entries — {{count}}",
     "empty": "No log entries found",
     "mode_aria": "Log filter mode",
     "reload": "Refresh",

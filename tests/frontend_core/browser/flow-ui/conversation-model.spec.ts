@@ -1,9 +1,10 @@
 import { elementUpdated, expect, fixture, fixtureCleanup, html } from '../helpers/render.js';
+import { emulateMedia, executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, qs, shadow } from '../helpers/dom.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import { FlowUIClient } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
 
-describe('Модель ответа в общем чате', () => {
+describe('Модель и контекст в общем чате', () => {
     beforeEach(async () => { await ensureTokensLoaded(); });
     afterEach(() => fixtureCleanup());
 
@@ -42,8 +43,78 @@ describe('Модель ответа в общем чате', () => {
         const done = () => update({ statusUpdate: {
             taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_COMPLETED' },
         } });
-        return { ui, root, host, store, live, start, chunk, done, update };
+        const compaction = (data: Record<string, unknown>, artifactId = 'summary') => update({ artifactUpdate: {
+            taskId: 'turn', contextId: 'chat', append: false, lastChunk: !data.running,
+            artifact: { artifactId, name: 'context_compaction', parts: [{ data }] },
+        } });
+        return { ui, root, host, store, live, start, chunk, done, update, compaction };
     }
+
+    for (const [width, theme] of [[320, 'dark'], [760, 'light']] as const) {
+        it(`показывает сводку до ответа без перезапуска анимации, ${width}px`, async () => {
+            const htmlRoot = document.documentElement;
+            const prev = htmlRoot.dataset.theme;
+            try {
+                await setViewport({ width: width + 32, height: 560 });
+                await emulateMedia({ reducedMotion: 'no-preference' });
+                htmlRoot.dataset.theme = theme;
+                const { ui, root, start, compaction, chunk, done } = await chat(false);
+                root.style.width = `${width}px`;
+                root.style.background = 'var(--flow-ui-page-background)';
+                root.style.fontFamily = 'var(--font-sans)';
+                await start();
+                await compaction({ running: true, percent: 0 });
+                const panel = qs(ui, '.context-progress');
+                const bar = qs(panel, '[role=progressbar]');
+                const mark = qs(panel, '.glint');
+                expect(bar.getAttribute('aria-label')).to.equal('Суммирую диалог');
+                expect(bar.hasAttribute('aria-valuenow')).to.equal(false);
+                expect(getComputedStyle(mark).animationName).to.equal('collect-glint');
+                expect(ui.querySelector('.typing')).to.equal(null);
+                await emulateMedia({ reducedMotion: 'reduce' });
+                expect(panel.getAnimations({ subtree: true })).to.have.lengthOf(0);
+                await compaction({ running: true, percent: 42 });
+                expect(qs(ui, '.glint')).to.equal(mark);
+                expect(bar.getAttribute('aria-valuenow')).to.equal('42');
+                expect(panel.getAnimations({ subtree: true })).to.have.lengthOf(0);
+                expect(panel.textContent).to.contain('42%');
+                await emulateMedia({ reducedMotion: 'no-preference' });
+                await compaction({ running: true, percent: 68 });
+                expect(qs(ui, '.glint')).to.equal(mark);
+                expect(bar.getAttribute('aria-valuenow')).to.equal('68');
+                expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);
+                const rect = panel.getBoundingClientRect();
+                expect(rect.right).to.be.at.most(root.getBoundingClientRect().right);
+                await executeServerCommand('review-screenshot', {
+                    path: `artifacts/review/context-live-${theme}.png`, x: 8, y: 8, width, height: 180,
+                });
+                await compaction({ running: false, summarized_messages: 18, retained_messages: 6 });
+                expect(ui.querySelector('[role=progressbar]')).to.equal(null);
+                await chunk('answer', 'response');
+                await done();
+                expect(ui.querySelectorAll('[data-kind=context]')).to.have.lengthOf(1);
+                expect(qs(ui, '[data-kind=context] pre').textContent).to.contain('18');
+            } finally {
+                if (prev === undefined) delete htmlRoot.dataset.theme;
+                else htmlRoot.dataset.theme = prev;
+                await emulateMedia({ reducedMotion: 'no-preference' });
+            }
+        });
+    }
+
+    it('убирает индикатор при отмене и при закрытии без сводки', async () => {
+        const { ui, start, compaction, update } = await chat(false);
+        await start();
+        await compaction({ running: true });
+        await compaction({ running: false });
+        expect(ui.querySelector('[data-kind=context]')).to.equal(null);
+        await compaction({ running: true }, 'second');
+        expect(ui.querySelectorAll('[data-kind=context]')).to.have.lengthOf(1);
+        await update({ statusUpdate: {
+            taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_CANCELED' },
+        } });
+        expect(ui.querySelector('[data-kind=context]')).to.equal(null);
+    });
 
     it('в Авто следует за фактической моделью, сохраняет её под ответом и возвращает выбор', async () => {
         const { host, ui, start, live, chunk, done } = await chat();

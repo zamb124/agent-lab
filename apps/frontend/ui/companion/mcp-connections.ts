@@ -105,7 +105,7 @@ export const connectionStyles = css`
         .connections button { min-height: 44px; }
     }
     .integrations {
-        flex: none; max-height: 34%; overflow: auto; overscroll-behavior: contain;
+        flex: none; max-height: 34%; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
         padding-block: var(--space-2); color: var(--text-secondary);
         font: var(--font-medium) var(--text-sm)/1.45 var(--font-sans);
     }

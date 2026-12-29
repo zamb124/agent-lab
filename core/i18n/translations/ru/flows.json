@@ -666,6 +666,7 @@
     "empty_title": "Начните диалог"
   },
   "chat_page": {
+    "diagnostics_unavailable": "Диагностика этого ответа недоступна. Проверьте аккаунт и доступ к диалогу.",
     "runs": "Запуски",
     "switch_agent": "{{name}}. Сменить агента",
     "flow_settings": "Настройки агента",
@@ -2577,17 +2578,17 @@
     "tools_section_help": "Список tools определяет, какие действия может вызвать LLM-нода. Добавляйте только нужные инструменты: это снижает шум и риск неверного вызова."
   },
   "logs_modal": {
-    "count": "{{count}} записей",
+    "count": "Записей — {{count}}",
     "empty": "Логи не найдены",
     "mode_aria": "Режим фильтра логов",
     "reload": "Обновить",
-    "tab_request": "По request",
-    "tab_session": "По сессии",
-    "tab_span": "По span",
-    "tab_trace": "По trace_id",
-    "tab_trace_disabled_hint": "Нужен текущий task_id запуска (отправьте сообщение) или явный trace_id",
-    "tab_trace_resolving_hint": "Определяем trace в Tempo…",
-    "tab_user": "По user",
+    "tab_request": "Запрос",
+    "tab_session": "Сессия",
+    "tab_span": "Операция",
+    "tab_trace": "Трассировка",
+    "tab_trace_disabled_hint": "Откройте логи из ответа агента или укажите идентификатор трассировки",
+    "tab_trace_resolving_hint": "Ищем трассировку…",
+    "tab_user": "Пользователь",
     "title": "Логи",
     "toast_copied": "Запись скопирована",
     "toast_copy_failed": "Не удалось скопировать",
@@ -3291,9 +3292,9 @@
     "title_mcp": "Выбор MCP tool"
   },
   "tracing_modal": {
-    "empty": "Трейсы не найдены",
-    "title": "Трейс",
-    "waiting": "Трейс ещё индексируется…"
+    "empty": "Нет данных трассировки",
+    "title": "Трассировка",
+    "waiting": "Трассировка ещё индексируется…"
   },
   "trigger_editor_modal": {
     "action_create": "Создать",

@@ -6,13 +6,11 @@
 import { contrast } from '../helpers/contrast.js';
 import { mockApiFetch } from '../helpers/fake-fetch.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
-import networkleRu from '../../../../core/i18n/translations/ru/networkle.json' with { type: 'json' };
 import {
     entitiesResource,
     entityUpdateOp,
@@ -48,26 +46,12 @@ type NoteCard = HTMLElement & {
     note: Record<string, unknown> | null;
     mode: string;
     aiAnalyzing: boolean;
+    aiStartError: string;
     aiStatusText: string;
     aiProgressStage: string;
     aiProgressPct: number;
     updateComplete: Promise<boolean>;
 };
-
-function seedNetworkle(): void {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.ru;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'ru', bundle: { ...previous, networkle: networkleRu } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'ru', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
 
 function isNoteCard(el: Element): el is NoteCard {
     return el instanceof HTMLElement
@@ -119,8 +103,7 @@ describe('note action opacity', function () {
     let restoreFetch = (): void => {};
 
     beforeEach(async () => {
-        resetPlatformState();
-        bootstrapTestBus({
+        await bootstrapLocalizedTestBus('networkle', {
             factories: [
                 entitiesResource,
                 entityUpdateOp,
@@ -135,8 +118,6 @@ describe('note action opacity', function () {
                 relationshipsResource,
             ],
         });
-        setDefaultI18nNamespace('networkle');
-        seedNetworkle();
         await ensureTokensLoaded();
         platformWs.request = () => new Promise(() => {});
         restoreFetch = mockApiFetch(async () => Response.json({ items: [], total: 0 }));
@@ -164,6 +145,81 @@ describe('note action opacity', function () {
             .to.be.at.least(qs(root, '.main').getBoundingClientRect().bottom);
     });
 
+    it('показывает актуальную ошибку и позволяет убрать недоступную ссылку без удаления файла', async () => {
+        let changes = 0;
+        const previous = platformWs.request;
+        let unlink: unknown;
+        platformWs.request = opts => {
+            if (opts.type !== 'networkle/attachments/remove_requested') return previous(opts);
+            unlink = opts.payload;
+            return Promise.resolve(null);
+        };
+        const note = { ...NOTE, attributes: { ...NOTE.attributes, ai_analysis_last_error: 'Старая ошибка воркера' } };
+        const data = { attachments: [{ document_id: 'file-lost', status: 'missing' }] };
+        const card = await fixture<NoteCard>(html`
+            <networkle-note-card-view style="width:1180px;height:780px"
+                .mode=${'view'} .note=${note} .card=${data}
+                @attachments-changed=${() => { changes++; }}></networkle-note-card-view>
+        `);
+        const root = shadow(card);
+        const files = qs(root, '.networkle-files');
+        const remove = qs(files, 'platform-button');
+        expect(qs<HTMLButtonElement>(files, '.field-pill-file-ref-open').disabled).to.equal(true);
+        expect(remove.textContent?.trim()).to.equal('Убрать ссылку');
+        expect(files.textContent).not.to.contain('file-lost');
+        expect(qs(root, '.summary-attachment-notice[role="status"]').textContent).to.contain('будут пропущены');
+        await shoot(files, '/tmp/networkle-unlink.png');
+        card.aiStartError = 'Добавьте текст заметки';
+        await elementUpdated(card);
+        const alert = qs(root, '.summary-analysis-error[role="alert"]');
+        expect(alert.textContent).to.contain(card.aiStartError);
+        expect(alert.textContent).not.to.contain('Старая ошибка воркера');
+        expect(qs(root, '.summary-text').textContent).to.contain(NOTE.attributes.ai_summary);
+        card.aiStartError = '';
+        card.note = { ...NOTE, attributes: { ...NOTE.attributes, ai_analysis_skipped_attachments: 1 } };
+        await elementUpdated(card);
+        expect(root.querySelector('.summary-analysis-error')).to.equal(null);
+        expect(qs(root, '.summary-attachment-notice').textContent).to.contain('1');
+        await shoot(qs(root, '.summary-card'), '/tmp/networkle-partial.png');
+        card.style.width = '360px';
+        await elementUpdated(card);
+        expect(files.scrollWidth).to.equal(files.clientWidth);
+        await shoot(files, '/tmp/networkle-unlink-mobile.png');
+        qs<HTMLButtonElement>(shadow(remove), 'button').click();
+        await waitUntil(() => changes === 1, 'обновление карточки после отвязки', { timeout: 2000 });
+        expect(unlink).to.deep.equal({ entity_id: NOTE.entity_id, attachment_id: 'file-lost' });
+    });
+
+    it('в свойствах снимает только выбранную ссылку при сохранении и оставляет атрибуты анализа серверу', async () => {
+        const previous = platformWs.request;
+        const writes: unknown[] = [];
+        platformWs.request = opts => {
+            if (opts.type !== 'networkle/entities/update_requested') return previous(opts);
+            writes.push(opts.payload);
+            return Promise.resolve(NOTE);
+        };
+        const attachments = [
+            { document_id: 'lost', status: 'missing' },
+            { document_id: 'live', status: 'ready', filename: 'План.txt' },
+        ];
+        const card = await fixture<NoteCard>(html`
+            <networkle-note-card-view style="width:960px;height:640px"
+                .mode=${'edit'} .note=${NOTE} .card=${{ attachments }}></networkle-note-card-view>
+        `);
+        const root = shadow(card);
+        const remove = qs(root, '.networkle-files platform-button');
+        expect(remove.textContent?.trim()).to.equal('Убрать ссылку');
+        qs<HTMLButtonElement>(shadow(remove), 'button').click();
+        await elementUpdated(card);
+        expect(writes).to.have.length(0);
+        expect(qs(root, '.networkle-files').textContent).to.contain('План.txt');
+        saveButton(card).click();
+        await waitUntil(() => writes.length === 1);
+        expect(writes[0]).to.have.deep.property('attachment_ids', ['live']);
+        expect(writes[0]).not.to.have.property('attributes');
+        expect(writes[0]).to.have.property('description', NOTE.description);
+    });
+
     it('сохранение и резюме гасят кнопки общей непрозрачностью', async () => {
         let cancels = 0;
         let saved = 0;
@@ -187,7 +243,6 @@ describe('note action opacity', function () {
         const mutedOpacity = getComputedStyle(muted).opacity;
         const card = noteCard();
         await elementUpdated(card);
-        seedNetworkle();
         await waitUntil(() => saveButton(card).textContent?.includes('Сохранить') === true, 'save label', { timeout: 3000 });
 
         const island = document.querySelector('platform-island[data-shot="note"]');
@@ -221,9 +276,16 @@ describe('note action opacity', function () {
         let finishUpdate = () => {};
         const response = new Promise<typeof NOTE>(resolve => { finishUpdate = () => resolve(NOTE); });
         const previous = platformWs.request;
-        platformWs.request = opts => opts.type === 'networkle/entities/update_requested' ? response : previous(opts);
+        let patch: unknown;
+        platformWs.request = opts => {
+            if (opts.type !== 'networkle/entities/update_requested') return previous(opts);
+            patch = opts.payload;
+            return response;
+        };
         save.click();
         await waitUntil(() => saveButton(card).disabled === true, 'saving', { timeout: 3000 });
+        expect(patch).not.to.have.property('attachment_ids');
+        expect(patch).not.to.have.property('attributes');
         expect(saveButton(card).textContent?.includes('Сохранение...')).to.equal(true);
         expect(byTitle(card, 'Отмена').disabled).to.equal(true);
         expect(attach.disabled).to.equal(true);

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from a2a.types import Message, Part, Role
@@ -24,6 +25,7 @@ from core.llm_context import (
     LLMContextProfile,
     LLMContextSourceRegistry,
     LLMContextSourceRequest,
+    LLMContextUsage,
     TiktokenTokenCounter,
 )
 from core.llm_context.history import Summarize, compile_history
@@ -41,6 +43,8 @@ from core.logging.attributes import (
 from core.types import JsonObject, JsonValue, require_json_object
 
 LLMContextInput = LLMContextPatch | LLMContextProfile | JsonObject
+# None closes an unfinished compaction when the candidate cannot fit its input.
+ContextReady = Callable[[LLMContextUsage | None], Awaitable[None]]
 _OPENAI_PROVIDER = "openai"
 _OPENAI_PROMPT_CACHE_KEY_FIELD = "prompt_cache_key"
 _ANTHROPIC_CACHE_CONTROL_FIELD = "cache_control"
@@ -80,6 +84,7 @@ async def prepare_messages_for_context_layer(
     compiler: LLMContextCompiler | None = None,
     sources: ContextSources | None = None,
     summarize: Summarize | None = None,
+    on_context_ready: ContextReady | None = None,
     response_format: JsonObject | None = None,
 ) -> PreparedLLMContextMessages:
     """
@@ -160,20 +165,26 @@ async def prepare_messages_for_context_layer(
             sources.blocks = source_blocks
     compile_start = time.perf_counter()
     blocks = [*(llm_context_blocks or []), *source_blocks]
-    compiled = await compile_history(
-        LLMContextCompileRequest(
-            messages=openai_messages,
-            candidate_blocks=blocks,
-            policy=policy,
-            tools_schema_tokens=schema_tokens,
-            model_context_length=model_context_length,
-            output_token_reserve=output_token_reserve,
-            metadata=metadata or {},
-        ),
-        engine, summarize,
+    request = LLMContextCompileRequest(
+        messages=openai_messages,
+        candidate_blocks=blocks,
+        policy=policy,
+        tools_schema_tokens=schema_tokens,
+        model_context_length=model_context_length,
+        output_token_reserve=output_token_reserve,
+        metadata=metadata or {},
     )
+    try:
+        compiled = await compile_history(request, engine, summarize)
+    except LLMContextBudgetError:
+        # The next route may have a different window and start its own progress at zero.
+        if on_context_ready:
+            await on_context_ready(None)
+        raise
     compiled.usage.schema_tokens_saved = original_schema_tokens - schema_tokens
     compile_ms = round((time.perf_counter() - compile_start) * 1000.0, 2)
+    if on_context_ready:
+        await on_context_ready(compiled.usage)
     _logger.info(
         EVENT_LLM_CONTEXT_COMPILED,
         **{
@@ -375,6 +386,7 @@ def _json_safe(value: JsonValue) -> JsonValue:
 
 
 __all__ = [
+    "ContextReady",
     "LLMContextInput",
     "PreparedLLMContextMessages",
     "llm_context_trace_metadata",

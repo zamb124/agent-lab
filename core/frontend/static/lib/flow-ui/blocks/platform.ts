@@ -4,6 +4,7 @@
  */
 
 import '../../components/platform-work-item-picker.js';
+import { renderContextProgress } from '../../components/llm/context-progress.js';
 import { isPlainRecord } from '../../events/payload.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -41,7 +42,8 @@ const MEMORY_BRAIN_ICON = html`<svg class="brain-icon" viewBox="0 0 16 16" width
 
 export function activityChips(items: readonly FlowUiActivityItem[], locale = 'ru', iface?: unknown, phase = '') {
     const banks = memoryBanksOfInterface(iface);
-    const running = items.filter(item => item.status === 'running').at(-1);
+    const active = items.filter(item => item.status === 'running');
+    const running = active.find(item => item.kind === 'context') ?? active.at(-1);
     const failed = items.find(item => item.status === 'error');
     const captionFor = (item: FlowUiActivityItem) => {
         if (item.kind === 'skill') return flowUIText(locale, 'assistant_skill', { name: item.label });
@@ -59,6 +61,7 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale = 'ru
         : item.kind === 'local_tool' ? LOCAL_DEVICE_ICON : flowUIGlyph(item.kind === 'reasoning' ? 'git-branch'
             : item.kind === 'skill' ? 'list' : item.kind === 'error' ? 'close' : 'check', 14);
     const row = (item: FlowUiActivityItem) => {
+        if (item === running && item.kind === 'context') return renderContextProgress(item.label, item.percent);
         const isLocal = item.kind === 'local_tool';
         const isMemory = item.kind === 'memory' || item.kind === 'memory_retain';
         const title = isLocal

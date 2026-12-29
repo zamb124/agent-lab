@@ -22,7 +22,7 @@ import { recordShortcut } from '../_helpers/record-shortcuts.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import '@platform/lib/components/platform-button.js';
 import { emptyHint, scoreBar } from '../styles/networkle-shared.styles.js';
-import { attachmentStyles, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles } from './attachments.js';
+import { attachmentStyles, detachFile, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles } from './attachments.js';
 import { html, css, nothing } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -181,6 +181,9 @@ export class NetworkleEntityCard extends PlatformElement {
                 container-name: entity-card-sheet;
             }
 
+            .type-mark, .type-icon {
+                position: relative;
+            }
             .type-mark {
                 display: grid;
                 place-items: center;
@@ -290,6 +293,9 @@ export class NetworkleEntityCard extends PlatformElement {
                     padding: var(--space-3) var(--space-2);
                     gap: var(--space-3);
                 }
+                :host([compact-stack]) :is(.type-mark, .type-icon) {
+                    margin-inline-start: var(--space-2);
+                }
             }
 
             .empty {
@@ -343,28 +349,21 @@ export class NetworkleEntityCard extends PlatformElement {
                 padding: var(--space-2) 0;
             }
 
-            .semantic-index-ribbon {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                align-self: flex-start;
-                width: 32px;
-                height: 32px;
-                margin-bottom: var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--networkle-stroke);
-                background: color-mix(in srgb, var(--warning) 12%, transparent);
-                color: var(--text-primary);
+            .semantic-index-badge {
+                position: absolute;
+                inset-inline-start: -10px;
+                inset-block-start: -3px;
+                display: grid;
+                place-items: center;
+                width: 18px;
+                height: 18px;
+                border-radius: var(--radius-full);
+                outline: 2px solid var(--networkle-surface);
+                background: linear-gradient(155deg, var(--networkle-accent-yellow) 30%, var(--networkle-accent-orange));
+                color: var(--media-ink);
             }
-            .semantic-index-ribbon--pending_embedding platform-icon {
-                flex-shrink: 0;
-                color: var(--warning);
-            }
-            .semantic-index-ribbon--absent {
-                background: color-mix(in srgb, var(--text-tertiary) 10%, transparent);
-            }
-            .semantic-index-ribbon--absent platform-icon {
-                flex-shrink: 0;
+            .semantic-index-badge--absent {
+                background: color-mix(in srgb, currentColor 16%, var(--networkle-surface));
                 color: var(--text-tertiary);
             }
 
@@ -1532,23 +1531,16 @@ export class NetworkleEntityCard extends PlatformElement {
         return `entities.status.${v}`;
     }
 
-    _renderSemanticIndexRibbon(entity: Record<string, unknown> | null): unknown {
-        if (!entity || typeof entity !== 'object') return nothing;
-        const st = entity.semantic_text_index_status;
+    private _renderSemanticIndexBadge(entity: Record<string, unknown> | null): TemplateResult | typeof nothing {
+        const st = entity?.semantic_text_index_status;
         if (st !== 'pending_embedding' && st !== 'absent') return nothing;
-        const labelKey = st === 'pending_embedding'
-            ? 'entity_card.semantic_text_index_pending'
-            : 'entity_card.semantic_text_index_absent';
-        const tipKey = `${labelKey}_tooltip`;
+        const tip = st === 'pending_embedding'
+            ? this.t('entity_card.semantic_text_index_pending_tooltip')
+            : this.t('entity_card.semantic_text_index_absent_tooltip');
         return html`
-            <div
-                class="semantic-index-ribbon semantic-index-ribbon--${st}"
-                role="status"
-                title=${this.t(tipKey)}
-                aria-label=${this.t(tipKey)}
-            >
-                <platform-icon name="zap" size="18" ?filled=${true}></platform-icon>
-            </div>
+            <span class="semantic-index-badge semantic-index-badge--${st}" role="status" title=${tip} aria-label=${tip}>
+                <platform-icon name="zap" size="14" filled></platform-icon>
+            </span>
         `;
     }
 
@@ -1566,6 +1558,7 @@ export class NetworkleEntityCard extends PlatformElement {
             <div class="hero">
                 <div class="type-icon">
                     <platform-icon name=${this._heroIconName(entity)} size="22"></platform-icon>
+                    ${this._renderSemanticIndexBadge(entity)}
                 </div>
                 <div class="hero-main">
                     <input
@@ -1950,8 +1943,7 @@ export class NetworkleEntityCard extends PlatformElement {
     private async _removeFile(attachmentId: string) {
         const id = this._effectiveEntityId();
         if (!id) return;
-        const result = await this._attachmentDeleteOp.run({ entity_id: id, attachment_id: attachmentId });
-        if (result !== null) this._refreshFiles(id);
+        if (await detachFile(this._attachmentDeleteOp, id, attachmentId)) this._refreshFiles(id);
     }
 
     private _renderEntityAttachmentsHeader() {
@@ -2038,7 +2030,6 @@ export class NetworkleEntityCard extends PlatformElement {
         return html`
             <div class="scroll">
                 ${this._renderTypeBadge()}
-                ${this._renderSemanticIndexRibbon(entity)}
                 ${this._renderHero(entity, nameValue, descValue)}
                 <div class="sheet-block">
                     <div class="sheet-cell-head">${this.t('entity_modal.label_attributes')}</div>
@@ -2135,12 +2126,14 @@ export class NetworkleEntityCard extends PlatformElement {
         const typeIcon = type && typeof type.icon === 'string' && type.icon.length > 0 ? type.icon : 'folder';
         return html`
             <form class="scroll" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
-                ${entity ? this._renderSemanticIndexRibbon(entity) : nothing}
                 <div class="edit-page-sheet">
                     <div class="entity-card-layout-container">
                         <div class="edit-fields" @keydown=${this._onFormShortcut}>
                             <div class="edit-fields-heading-row">
-                                <span class="type-mark"><platform-icon name=${typeIcon} size="21"></platform-icon></span>
+                                <span class="type-mark">
+                                    <platform-icon name=${typeIcon} size="21"></platform-icon>
+                                    ${this._renderSemanticIndexBadge(entity)}
+                                </span>
                                 <h2 class="edit-fields-heading">${entity ? this.t('entity_card.object_data_section') : type?.name}</h2>
                                 ${entity ? nothing : this._renderChangeType()}
                                 ${this._shouldShowAttachmentsChrome()
@@ -2207,7 +2200,6 @@ export class NetworkleEntityCard extends PlatformElement {
         return html`
             <form class="scroll form-grid" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
                 ${this._renderTypeBadge()}
-                ${this._renderSemanticIndexRibbon(this._entityData)}
                 ${this._renderHero(this._entityData, draft.name, draft.description)}
                 <div class="sheet-block">
                     <platform-field

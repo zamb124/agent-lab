@@ -48,6 +48,7 @@ from core.clients.llm.candidates import (
 )
 from core.clients.llm.citations import stream_source_links
 from core.clients.llm.context_layer import (
+    ContextReady,
     ContextSources,
     LLMContextInput,
     PreparedLLMContextMessages,
@@ -376,6 +377,8 @@ class LLMClient:
         route = copy(self)
         route.model = primary.model
         route.llm_provider = primary.provider
+        route.connection_id = primary.connection_id
+        route._base_url = primary.base_url
         route.candidate_resolver = None
         route.static_candidates = tuple(options)
         route.context_length = min((item.context_length or 8192 for item in options))
@@ -408,6 +411,7 @@ class LLMClient:
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
         summary_handler: Callable[[LLMCallConfig | None], Summarize] | None = None,
+        on_context_ready: ContextReady | None = None,
         *,
         flow_turn: RouterTurn | None,
     ) -> AsyncGenerator[StreamEvent, None]:
@@ -447,6 +451,7 @@ class LLMClient:
                 model_context_length=candidate.context_length, output_token_reserve=requested,
                 non_reasoning_output_cap=(requested or local_cap) if local_cap else None,
                 summarize=summary_handler(candidate) if summary_handler else None,
+                on_context_ready=on_context_ready,
             )
 
         tracer = get_tracer()

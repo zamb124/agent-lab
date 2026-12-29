@@ -40,3 +40,9 @@ async def test_note_analyze_without_can_edit_returns_403(
         headers=auth_headers_system,
     )
     assert resp.status_code == 403, resp.text
+
+    attachments = f"/networkle/api/v1/entities/{note_id}/attachments"
+    remove = await networkle_client.delete(f"{attachments}/file_missing", headers=auth_headers_system)
+    assert remove.status_code == 403, remove.text
+    attach = await networkle_client.post(attachments, json={"file_id": "file_missing"}, headers=auth_headers_system)
+    assert attach.status_code == 403, attach.text

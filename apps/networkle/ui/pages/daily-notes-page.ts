@@ -32,6 +32,7 @@ import {
     resolveSummaryChipEntity,
     summaryChipUnresolvedIconName,
 } from '../_helpers/related-entity-presenter.js';
+import { lastAnalysisError } from '../_helpers/note-analysis.js';
 import { openNetworkleLaraAssistant } from '../_helpers/open-networkle-lara-assistant.js';
 import type {
     CSSResultGroup,
@@ -1175,13 +1176,6 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         return noteSubtypeIcon(sub);
     }
 
-    _noteHasAnalysisError(note: Record<string, unknown>) {
-        const attrs = noteAttributes(note);
-        return attrs !== null
-            && typeof attrs.ai_analysis_last_error === 'string'
-            && attrs.ai_analysis_last_error.trim().length > 0;
-    }
-
     _notePreview(note: Record<string, unknown>): string {
         const previous = this._previews.get(note);
         if (previous !== undefined) return previous;
@@ -1211,10 +1205,9 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
 
     _renderNoteCardPreview(note: Record<string, unknown>, text: string) {
         const preview = text ? html`<p class="note-text">${text}</p>` : nothing;
-        if (this._noteHasAnalysisError(note)) {
-            const attrs = noteAttributes(note);
-            const raw = attrs === null ? '' : attrs.ai_analysis_last_error;
-            const detail = this._truncate(typeof raw === 'string' ? raw.trim() : '', 220);
+        const error = lastAnalysisError(note);
+        if (error) {
+            const detail = this._truncate(error, 220);
             return html`
                 ${preview}
                 <div class="note-preview-error">
@@ -1367,7 +1360,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             : this.t('daily_notes_page.analysis_stage_fallback');
         const draft = this._hasAnalysisDraft(note);
         const applied = this._hasAnalysisApplied(note);
-        const analysisFailed = !isAnalyzing && this._noteHasAnalysisError(note);
+        const analysisFailed = !isAnalyzing && lastAnalysisError(note).length > 0;
         const analyzeBtnModifier = analysisFailed ? 'analysis-failed' : draft ? 'has-draft' : applied ? 'has-applied' : '';
         const analyzeTitle = analysisFailed
             ? this.t('daily_notes_page.analysis_tooltip_after_error')

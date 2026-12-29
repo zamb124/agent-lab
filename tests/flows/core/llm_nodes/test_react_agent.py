@@ -9,6 +9,7 @@ import asyncio
 import json
 
 import pytest
+from a2a.types import TaskArtifactUpdateEvent
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig
@@ -190,6 +191,39 @@ async def test_codegen_wave_calls_attached_calculator(
     assert calculator.name not in state.tool_results
 
 
+def _summary_events(emitter: InMemoryEmitter) -> list[TaskArtifactUpdateEvent]:
+    events = []
+    for event in emitter.events:
+        assert isinstance(event, TaskArtifactUpdateEvent)
+        assert event.artifact.name == "context_compaction"
+        events.append(event)
+    return events
+
+
+@pytest.mark.asyncio
+async def test_summary_activity_closes_once_on_abort_and_reopens_with_new_id(started_state):
+    from apps.flows.src.streaming import ContextActivity
+
+    emitter = InMemoryEmitter(started_state)
+    activity = ContextActivity(emitter)
+    await activity.finish()
+    for percent in (0, 0, 21, 21, 62):
+        await activity.progress(percent)
+    await activity.finish()
+    await activity.finish()
+    await activity.progress(0)
+    await activity.finish()
+    first, second, third, closed, restart, end = _summary_events(emitter)
+    assert [dict(event.artifact.parts[0].data.struct_value) for event in (first, second, third)] == [
+        {"running": True, "percent": value} for value in (0, 21, 62)
+    ]
+    assert all(not event.append for event in _summary_events(emitter))
+    assert all(event.artifact.artifact_id == closed.artifact.artifact_id for event in (first, second, third))
+    assert restart.artifact.artifact_id == end.artifact.artifact_id != closed.artifact.artifact_id
+    for event in (closed, end):
+        assert event.last_chunk and dict(event.artifact.parts[0].data.struct_value) == {"running": False}
+
+
 @pytest.mark.asyncio
 async def test_regular_chat_uses_private_summary_activity_once(runner, started_state):
     from apps.flows.src.runtime.a2a_messages import build_assistant_message, build_user_message
@@ -210,20 +244,27 @@ async def test_regular_chat_uses_private_summary_activity_once(runner, started_s
         build_user_message("Which deadline?", "agent", message_id="second"),
     ]
     async def read(iteration):
-        return [item async for item in runner.stream_turn(
+        items = []
+        async for item in runner.stream_turn(
             llm, None, history, None, started_state.context_id, started_state.task_id, None,
             started_state, iteration=iteration,
-        )]
+        ):
+            # Compaction is closed before the first answer delta, not at the trailing usage event.
+            assert _summary_events(emitter)[-1].last_chunk
+            items.append(item)
+        return items
     first = await read(1)
     assert first[-1].content == "final answer"
     assert "private digest" not in str(first) and "private digest" not in str(emitter.events)
-    pending, done = emitter.events
-    assert pending.artifact.name == "context_compaction"
+    pending, done = _summary_events(emitter)
+    assert dict(pending.artifact.parts[0].data.struct_value) == {"running": True, "percent": 0}
     assert pending.artifact.artifact_id == done.artifact.artifact_id and not pending.last_chunk and done.last_chunk
     assert dict(done.artifact.parts[0].data.struct_value) == {
         "running": False, "summarized_messages": 2, "retained_messages": 1,
         "omitted_messages": 0, "changed_tool_results": 0,
     }
     assert (await read(1))[-1] == first[-1]
+    assert len(emitter.events) == 2  # durable replay
     assert (await read(2))[-1].content == "second answer"
+    assert len(emitter.events) == 3 and _summary_events(emitter)[-1].last_chunk  # cached prefix, no running state
     assert len(history) == 3 and history[1].parts[0].text == "Friday. " * 300

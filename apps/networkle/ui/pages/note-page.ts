@@ -22,6 +22,7 @@
  *   - `entity-open` { entityId} → открытие заметки или карточки по типу записи.
  */
 
+import { analysisStartError } from '../_helpers/note-analysis.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { centeredPageState } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
@@ -474,12 +475,14 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
             : this.t('note_view.summary_analyzing');
     }
 
-    _onRefreshSummary() {
+    async _onRefreshSummary() {
         if (typeof this.noteId !== 'string' || this.noteId.length === 0 || this._isDraftId(this.noteId)) {
             throw new Error('NetworkleNotePage._onRefreshSummary: noteId required');
         }
-        this._analyzeOp.run({ note_id: this.noteId, mode: 'analyze' });
-        this._loadAnalyzeTasks();
+        if (this._isAnalyzingNow()) return;
+        const id = this.noteId;
+        const result = await this._analyzeOp.run({ note_id: id, mode: 'analyze' });
+        if (result !== null && this.isConnected && this.noteId === id) this._loadAnalyzeTasks();
     }
 
     _resolveNote(): Record<string, unknown> | null {
@@ -708,6 +711,7 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                     .note=${note}
                     .card=${this._card}
                     .relationshipTypes=${relationshipTypes}
+                    .aiStartError=${analysisStartError(this._analyzeOp, this.noteId)}
                     .aiAnalyzing=${this._isAnalyzingNow()}
                     .aiStatusText=${this._analyzeStatusText()}
                     .aiProgressPct=${this._analyzeProgressPct()}

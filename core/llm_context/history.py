@@ -22,6 +22,7 @@ class SummaryRequest:
     max_tokens: int
     policy: SummaryPolicy
     can_reuse: Callable[[int, str], bool]
+    cache: bool
 
 
 Summarize = Callable[[SummaryRequest], Awaitable[DialogueWindow]]
@@ -209,6 +210,7 @@ async def plan_history(
     if end == first or prefix_size - tail <= 64:
         return result
     cap = min(cap, max(32, target - tail - 64), max(32, prefix_size - tail - 64))
+
     def can_reuse(covered: int, digest: str) -> bool:
         # A long transcript can exceed the threshold forever. Recheck the *working*
         # history, so a short follow-up need not pay for one more incremental summary.
@@ -224,7 +226,9 @@ async def plan_history(
         )
         return remaining["input_tokens"] <= limit and not any(item.matches(remaining) for item in summaries)
 
-    job = SummaryRequest(messages[first:], end - first, cap, policy.summary, can_reuse)
+    job = SummaryRequest(
+        messages[first:], end - first, cap, policy.summary, can_reuse, cache=policy.cache != "off",
+    )
     window = await summarize(job)
     result.calls = window.calls
     if window.incomplete or not 0 < window.start <= job.end or first + window.start not in turns or not window.digest.strip():

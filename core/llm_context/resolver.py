@@ -125,8 +125,21 @@ def context_editor_parent(
         return require_json_object(policy.model_dump(mode="json"), "resolved context")
 
     parent = resolve()
+    origins: JsonObject = {}
+    for name, layer in (("company", company), ("resource", resource), ("flow", override)):
+        if layer is None:
+            continue
+        if layer.compaction or layer.mode == "off" or layer.profile == "off":
+            origins["compaction"] = name
+        if layer.rules is not None:
+            origins["rules"] = name
+        if layer.summary:
+            for field in layer.summary.model_dump(exclude_none=True):
+                origins[field] = name
+    if company and company.lock_summary_model:
+        origins["model"] = "company"
     return {
-        **parent, "profile": profile,
+        **parent, "profile": profile, "origins": origins,
         "profile_options": {
             name: {k: v for k, v in resolve(name).items() if v != parent.get(k)} for name in config.profiles
         },

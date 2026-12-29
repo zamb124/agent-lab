@@ -41,7 +41,14 @@ from core.config.models import (
     OpenRouterProviderConfig,
     PlatformFreePoolConfig,
 )
-from core.llm_context import LLMContextBudget, LLMContextProfile, LLMContextRetrievalPolicy
+from core.llm_context import (
+    LLMContextBudget,
+    LLMContextProfile,
+    LLMContextRetrievalPolicy,
+    LLMContextUsage,
+)
+from core.llm_context.dialogue import DialogueWindow
+from core.llm_context.history import SummaryRequest
 from core.types import JsonObject, require_json_object
 from tests.fixtures.llm_runtime import (
     make_test_cooldowns,
@@ -1647,6 +1654,8 @@ async def test_context_skip_before_transport_and_independent_packet_route(openai
     client = _client_for([primary, secondary])
     bound = await client.text_route(secondary)
     assert bound.context_length == 4096 and bound.model == "wide"
+    alternate = secondary.with_connection(router_connection_id("openai", "another-profile"), base_url=openai_api.base_url)
+    assert (await client.text_route(alternate)).connection_id == alternate.connection_id != client.connection_id
     assert client.model == "short" and client.static_candidates == (primary, secondary)
     assert (await client.text_route()).context_length == 32
     openai_api.models.update({"wide": sse_text("fits")})
@@ -1654,3 +1663,40 @@ async def test_context_skip_before_transport_and_independent_packet_route(openai
     _ = await client.chat([text_message(prompt)], llm_context=_context_profile(), flow_turn=openai_api.turn())
     assert [request.model for request in openai_api.requests] == ["wide"]
     assert openai_api.requests[0].body["messages"] == [{"role": "user", "content": prompt}]
+
+
+@pytest.mark.asyncio
+async def test_context_attempt_finishes_before_next_route_starts(openai_api: OpenAIEmulator) -> None:
+    client = _client_for([
+        _candidate("short", base_url=openai_api.base_url, context_length=256),
+        _candidate("wide", base_url=openai_api.base_url, context_length=4096),
+    ])
+    openai_api.models["wide"] = sse_text("ok")
+    policy = _context_profile()
+    policy.budget.max_input_tokens = 4096
+    policy.budget.active_window_tokens = 3072
+    policy.compaction = "force"
+    phases: list[str] = []
+
+    def handler(candidate: LLMCallConfig | None):
+        assert candidate and candidate.model
+        model = candidate.model
+
+        async def reduce_history(request: SummaryRequest) -> DialogueWindow:
+            phases.append(model)
+            if model == "short":
+                return DialogueWindow(incomplete=True, calls=1)
+            return DialogueWindow(request.end, "Done", calls=1)
+
+        return reduce_history
+
+    async def finish(usage: LLMContextUsage | None) -> None:
+        assert not openai_api.requests
+        phases.append("abort" if usage is None else f"saved {usage.summarized_messages}")
+
+    async for _ in client.stream(
+        [text_message("past " * 480), text_message("current")], llm_context=policy,
+        flow_turn=openai_api.turn(), summary_handler=handler, on_context_ready=finish,
+    ):
+        assert phases == ["short", "abort", "wide", "saved 1"]
+    assert [request.model for request in openai_api.requests] == ["wide"]

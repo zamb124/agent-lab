@@ -147,6 +147,36 @@ describe('networkle analysis draft save failure', () => {
         fixtureCleanup();
     });
 
+    it('до создания черновика показывает отказ запуска и сбрасывает его при повторе', async () => {
+        const original = platformWs.request;
+        const reason = 'Добавьте текст заметки или файл';
+        let attempts = 0;
+        platformWs.request = opts => {
+            if (opts.type === 'networkle/entities/item_requested') {
+                return Promise.resolve({ ...NOTE, attributes: { ai_analysis_last_error: 'Старая ошибка воркера' } });
+            }
+            if (opts.type === 'networkle/notes/analyze_requested') {
+                attempts++;
+                if (attempts === 1) return Promise.reject(new WsTransportError(reason, 'invalid_payload'));
+                return new Promise(() => {});
+            }
+            return original(opts);
+        };
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
+            kind: 'networkle.ai_analysis', props: { noteId: NOTE_ID },
+        });
+        await elementUpdated(stack);
+        const root = shadow(modalRoot());
+        const selector = 'platform-empty-state button';
+        await waitUntil(() => !!root.querySelector(selector));
+        qs<HTMLButtonElement>(root, selector).click();
+        await waitUntil(() => root.querySelector('[role="alert"]')?.textContent?.includes(reason) === true);
+        expect(root.textContent).not.to.contain('Старая ошибка воркера');
+        qs<HTMLButtonElement>(root, selector).click();
+        await waitUntil(() => attempts === 2 && !root.querySelector('[role="alert"]'));
+    });
+
     it('отказ оставляет правку задачи и показывает текст транспорта', async () => {
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {

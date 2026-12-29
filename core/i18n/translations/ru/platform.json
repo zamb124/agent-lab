@@ -881,7 +881,11 @@
         "issue_packet": "Порция не помещается вместе с предыдущей сводкой. Увеличьте окно суммаризатора.",
         "same_rule": "Правило с таким действием и условиями уже есть.",
         "over_limit": "Порог выше доступного входа. Защита от переполнения может сработать раньше.",
-        "inherited_hint": "Наследуется",
+        "rules_title": "Правила",
+        "from_profile": "Из профиля",
+        "from_company": "От компании",
+        "from_resource": "Из ресурса",
+        "from_flow": "Из настроек flow",
         "custom_hint": "Переопределено здесь",
         "input_room": "Доступно для входа",
         "reserved": "Резерв",
@@ -1371,10 +1375,10 @@
         "mode_timeline": "Шкала времени",
         "mode_tree": "Дерево",
         "running": "выполняется…",
-        "search_no_results": "Нет spans по фильтру",
-        "search_placeholder": "Фильтр по spans…",
+        "search_no_results": "Подходящих операций нет",
+        "search_placeholder": "Поиск по операциям…",
         "status_running": "RUNNING",
-        "timeline_unavailable": "Для шкалы времени нужны start_time у spans"
+        "timeline_unavailable": "Для шкалы времени нужно знать время начала операций"
     },
     "tree": {
         "expand": "Развернуть или свернуть",

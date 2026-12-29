@@ -27,7 +27,8 @@ import type { PlatformFlowUI } from './platform-flow-ui.js';
 import type { ConversationDraft, ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
 import { conversationTurn, reasoningActivity } from '../runtime/conversation.js';
 import { hostIdentityImageSrc } from '../runtime/agent-identity-image.js';
-import { isPlainRecord } from '../../events/payload.js';
+import { canInspectChatResponse, type ChatObservation } from '../../utils/chat-observability.js';
+import { isLinnexAgentWindow } from '../../utils/tauri-desktop-bridge.js';
 import { resolvedText } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { markdownToHtml } from '../../utils/markdown.js';
@@ -385,14 +386,14 @@ export class FlowUIConversation extends LitElement {
     }
 
     private _observabilityButtons(turn: ConversationTurn) {
-        const viewer = isPlainRecord(this.host?.interface) ? this.host?.interface?.viewer : null;
-        const canEditFlow = isPlainRecord(viewer) && viewer.can_edit_flow === true;
-        if (this.settings.show_trace_actions !== true && !canEditFlow) return nothing;
-        const open = (kind: string) => this.host?.dispatchEvent(new CustomEvent('flow-ui-open-observability', {
-            bubbles: true, composed: true, detail: { kind, taskId: turn.taskId, contextId: this.host === null ? null : this.host.contextId },
+        const host = this.host;
+        if (!host || !canInspectChatResponse(this.settings, host.interface?.viewer)) return nothing;
+        const external = isLinnexAgentWindow();
+        const open = (kind: ChatObservation['kind']) => host.dispatchEvent(new CustomEvent<ChatObservation>('flow-ui-open-observability', {
+            bubbles: true, composed: true, detail: { kind, taskId: turn.taskId, contextId: host.contextId },
         }));
-        return html`${this._actionButton('tracing-btn', flowUIText(this._locale, 'open_tracing'), 'git-branch', () => open('tracing'), { kind: 'tracing' })}
-            ${this._actionButton('tracing-btn', flowUIText(this._locale, 'open_logs'), 'list', () => open('logs'), { kind: 'logs' })}`;
+        return html`${this._actionButton('tracing-btn', flowUIText(this._locale, external ? 'open_tracing_browser' : 'open_tracing'), 'git-branch', () => open('tracing'), { kind: 'tracing' })}
+            ${this._actionButton('tracing-btn', flowUIText(this._locale, external ? 'open_logs_browser' : 'open_logs'), 'list', () => open('logs'), { kind: 'logs' })}`;
     }
 
     private _reply(text: string, question = false, turn?: ConversationTurn) {

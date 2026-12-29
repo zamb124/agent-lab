@@ -25,6 +25,8 @@ import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-c
 import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
 import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
 import { storageGet, storageGetJson, storageRemove, storageSet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
+import { syncPlatformThemeDom } from '@platform/lib/utils/platform-theme-dom.js';
+import { chatObservationUrl, type ChatObservation } from '@platform/lib/utils/chat-observability.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import {
     desktopErrorKind,
@@ -311,9 +313,9 @@ export class CompanionShell extends PlatformElement {
         const stored = storageGet(THEME_STORAGE_KEY);
         const override: ThemeMode = stored === 'light' || stored === 'dark' ? stored : 'system';
         this._themeMode = override;
-        document.documentElement.dataset.theme = override === 'system'
+        syncPlatformThemeDom(override === 'system'
             ? this._lightScheme.matches ? 'light' : 'dark'
-            : override;
+            : override);
     };
 
     private _cycleTheme() {
@@ -575,6 +577,14 @@ export class CompanionShell extends PlatformElement {
         this._phase = 'chat';
     }
 
+    private _onOpenObservability(event: CustomEvent<ChatObservation>) {
+        const chat = event.currentTarget;
+        const credentials = this._credentials;
+        if (!credentials || !(chat instanceof PlatformFlowUI) || chat.contextId !== event.detail.contextId) return;
+        const url = chatObservationUrl(credentials.host, chat.flowId, chat.branchId, event.detail);
+        window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
     /** Первый кадр чата несёт фактический contextId — фиксируем его для перезапуска окна. */
     private _onChatReady(event: CustomEvent) {
         const credentials = this._credentials;
@@ -809,6 +819,7 @@ export class CompanionShell extends PlatformElement {
                     .getExtraMetadataVariables=${() => this._flowVariables()}
                     .clientToolsHandler=${this._clientTools}
                     @flow-ui-ready=${this._onChatReady}
+                    @flow-ui-open-observability=${this._onOpenObservability}
                 ></platform-flow-ui>
             </flow-ui-workspace>`;
     }

@@ -30,6 +30,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import InterruptKind
 from core.a2a import make_task_status
 from core.a2a.codec import struct_from_mapping
+from core.llm_context import LLMContextUsage
 from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIDocument, iter_blocks
 from core.ui_document.json_patch import json_patch_operations
@@ -202,20 +203,6 @@ class BaseEmitter(ABC):
 
         await self._publish(event)
         self._closed_artifact_streams.add(stream_name)
-
-    async def emit_context_activity(self, usage: JsonObject | None = None) -> None:
-        """Only aggregate counts can enter the conversation. Never the digest, rule IDs or sources."""
-        name = "context_compaction"
-        data: JsonObject = {"running": usage is None}
-        if usage is not None:
-            for field in ("summarized_messages", "retained_messages", "omitted_messages", "changed_tool_results"):
-                count = usage.get(field)
-                if isinstance(count, (int, float)) and 0 <= count <= 2**31:
-                    data[field] = int(count)
-        await self.emit_exact_artifact(
-            Artifact(artifact_id=self._artifact_stream_id(name), name=name, parts=[_data_part(data)]),
-            last_chunk=usage is not None,
-        )
 
     async def emit_memory_recall(
         self,
@@ -791,4 +778,45 @@ class BaseEmitter(ABC):
         pass
 
 
-__all__ = ["BaseEmitter", "StreamEvent"]
+class ContextActivity:
+    """One replaceable, text-free artifact per compaction, scoped to this model turn."""
+
+    def __init__(self, emitter: BaseEmitter) -> None:
+        self._emitter = emitter
+        self._id: str | None = None
+        self._percent = -1
+
+    async def progress(self, percent: int) -> None:
+        if percent <= self._percent:
+            return
+        if self._id is None:
+            self._id = str(uuid.uuid4())
+        self._percent = percent
+        await self._publish(self._id, {"running": True, "percent": percent}, final=False)
+
+    async def finish(self, usage: LLMContextUsage | None = None) -> None:
+        changed = usage and (usage.summarized_messages or usage.omitted_messages or usage.changed_tool_results)
+        if self._id is None and not changed:
+            return
+        data: JsonObject = {"running": False}
+        if usage and changed:
+            # Never include the private digest, source text or rule identifiers.
+            data.update(
+                summarized_messages=usage.summarized_messages,
+                retained_messages=usage.retained_messages,
+                omitted_messages=usage.omitted_messages,
+                changed_tool_results=usage.changed_tool_results,
+            )
+        artifact_id = self._id or str(uuid.uuid4())
+        self._id = None
+        self._percent = -1
+        await self._publish(artifact_id, data, final=True)
+
+    async def _publish(self, artifact_id: str, data: JsonObject, *, final: bool) -> None:
+        await self._emitter.emit_exact_artifact(
+            Artifact(artifact_id=artifact_id, name="context_compaction", parts=[_data_part(data)]),
+            last_chunk=final,
+        )
+
+
+__all__ = ["BaseEmitter", "ContextActivity", "StreamEvent"]
