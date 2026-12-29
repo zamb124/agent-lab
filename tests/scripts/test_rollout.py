@@ -12,6 +12,7 @@ from deploy.scripts.rollout import (
     SURGE_CPU_M,
     SURGE_MEMORY_MI,
     Workload,
+    drain_writers,
     phases,
     workloads,
 )
@@ -104,3 +105,31 @@ def test_each_resource_bounds_surge_and_oversize_stops_before_upgrade(memory: in
     target["frontend"] = Workload("large", "new", "application", memory + 1, cpu + 1)
     with pytest.raises(ValueError, match="frontend"):
         _ = next(phases(previous, target))
+
+
+def test_database_migration_holds_old_writers_until_replaced() -> None:
+    old = render("abc0123", {})
+    target = render("0000002", {})
+    writers = {"flows", "flows-worker", "a2a-push-worker", "sync", "sync-worker"}
+    paused = drain_writers(old, target, writers)
+    assert {name for name in old if paused[name] != old[name]} == writers
+    assert render("0000002", {name: item.manifest for name, item in paused.items()}) == paused
+    assert drain_writers(paused, target, writers) == paused
+    assert drain_writers(target, target, writers) == target
+    assert drain_writers(old, target, set()) == old
+    for name in writers:
+        assert "  replicas: 0\n" in paused[name].manifest and old[name].template == paused[name].template
+    schedule = list(phases(paused, target, writers))
+    steps = {name: i for i, (batch, _) in enumerate(schedule) for name in batch}
+    assert steps["router"] < steps["inference"] < steps["flows-worker"]
+    assert steps["search"] < steps["flows"] < steps["flows-worker"] < steps["frontend"]
+    assert steps["sync"] < steps["sync-worker"] < steps["frontend"]
+    for batch, held in schedule:
+        for name in writers.intersection(held):
+            assert held[name] == paused[name].manifest
+        for name in writers.intersection(batch):
+            assert name not in held
+    with pytest.raises(ValueError, match="Unknown migration writers"):
+        _ = drain_writers(old, target, {"typo"})
+    with pytest.raises(ValueError, match="Invalid migration writer"):
+        _ = drain_writers(old, target, {"router"})

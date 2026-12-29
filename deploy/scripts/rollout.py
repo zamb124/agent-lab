@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypedDict, cast
 
 import yaml
@@ -116,7 +116,9 @@ def workloads(manifest: str) -> dict[str, Workload]:
     return result
 
 
-def groups(current: dict[str, Workload], target: dict[str, Workload]) -> Iterator[tuple[str, ...]]:
+def groups(
+    current: dict[str, Workload], target: dict[str, Workload], paused: set[str] | None = None,
+) -> Iterator[tuple[str, ...]]:
     pending = {name for name, item in target.items() if name not in current or current[name].template != item.template}
     if not pending or not current:
         yield tuple(sorted(pending))
@@ -124,7 +126,10 @@ def groups(current: dict[str, Workload], target: dict[str, Workload]) -> Iterato
     workers = {name for name in pending if target[name].component == "worker"}
     gpu = {name for name in pending if target[name].component == "gpu-inference"}
     # Router must be ready before GPU warm-up. Publish the new SPA after its APIs.
+    # Restore paused writers early. Bring up their APIs and search tools before consuming queued work.
+    priority = ({"router", "search"}, gpu | (paused - workers), paused & workers) if paused else ()
     for group in (
+        *priority,
         {"router", "realtime", "secrets", "browser", "voice"},
         gpu | {"sync", "geo", "office"},
         {"wiki", "worktracker", "search", "flows", "rag"},
@@ -139,8 +144,32 @@ def groups(current: dict[str, Workload], target: dict[str, Workload]) -> Iterato
         raise RuntimeError(f"Unscheduled deployments: {sorted(pending)}")
 
 
-def phases(current: dict[str, Workload], target: dict[str, Workload]) -> Iterator[tuple[tuple[str, ...], dict[str, str]]]:
-    batches = list(groups(current, target))
+def drain_writers(
+    current: dict[str, Workload], target: dict[str, Workload], writers: set[str],
+) -> dict[str, Workload]:
+    """Hold only outgoing writers at zero until their replacement phase, including on resume."""
+    if unknown := writers - (current.keys() & target.keys()):
+        raise ValueError(f"Unknown migration writers: {sorted(unknown)}")
+    held = current.copy()
+    for name in sorted(writers):
+        old = current[name]
+        if old.component not in ("application", "worker"):
+            raise ValueError(f"Invalid migration writer: {name}")
+        if old.template == target[name].template:
+            continue
+        manifest, count = re.subn(r"^  replicas: [0-9]+$", "  replicas: 0", old.manifest, flags=re.MULTILINE)
+        spec = cast(Deployment, yaml.safe_load(manifest))["spec"]
+        selector = cast(dict[str, dict[str, str]], spec["selector"])
+        if count != 1 or spec["replicas"] != 0 or selector["matchLabels"].get("app") != name:
+            raise ValueError(f"Missing replica count or app selector for {name}")
+        held[name] = replace(old, manifest=manifest)
+    return held
+
+
+def phases(
+    current: dict[str, Workload], target: dict[str, Workload], paused: set[str] | None = None,
+) -> Iterator[tuple[tuple[str, ...], dict[str, str]]]:
+    batches = list(groups(current, target, paused))
     pending = {name for batch in batches for name in batch}
     for batch in batches:
         pending.difference_update(batch)
@@ -193,7 +222,17 @@ def main() -> None:
     target = workloads(subprocess.check_output(render, input=json.dumps(secret_values), text=True))
     if not target or (expected and not current):
         raise RuntimeError("Missing application deployment inventory")
-    for number, (batch, held) in enumerate(phases(current, target), start=1):
+    requested = set(os.environ.get("ROLLOUT_DRAIN_WRITERS", "").split())
+    current = drain_writers(current, target, requested)
+    writers = sorted(name for name in requested if current[name].template != target[name].template)
+    schedule = list(phases(current, target, set(writers)))
+    if writers:
+        # Keep every old pod template, even for apps that would normally start migrations in phase one.
+        schedule.insert(0, ((), {name: current[name].manifest if name in current else "" for name in target}))
+    for number, (batch, held) in enumerate(schedule, start=1):
+        draining = number == 1 and bool(writers)
+        if draining:
+            print(f"Draining before database migration: {', '.join(writers)}", flush=True)
         print(f"Helm phase {number}: {', '.join(batch) or 'configuration'} (held: {len(held)})", flush=True)
         payload = json.dumps({**secret_values, **({"rolloutHold": held} if held else {})})
         if held:
@@ -209,6 +248,14 @@ def main() -> None:
         _ = subprocess.run(["helm", "upgrade", "--install", *common, "--reset-values", "--history-max", "30",
                         "--wait", "--timeout", args.timeout], input=payload, text=True, check=True)
         expected += 1
+        if draining:
+            selector = f"app in ({','.join(writers)})"
+            pods = subprocess.check_output(
+                ["kubectl", "-n", args.namespace, "get", "pods", "-l", selector, "-o", "name"], text=True,
+            ).split()
+            if pods:
+                _ = subprocess.run(["kubectl", "-n", args.namespace, "wait", "--for=delete",
+                                    "--timeout", args.timeout, *pods], check=True)
         check_ready(args.namespace, batch, args.timeout)
 
 
