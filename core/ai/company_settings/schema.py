@@ -446,7 +446,7 @@ class CompanyAIProviders(BaseModel):
 
     @field_validator("llm_context", mode="before")
     @classmethod
-    def company_context(cls, value: object) -> object:
+    def company_context(cls, value: LLMContextPatch | JsonObject | None) -> JsonObject | None:
         return value.model_dump(exclude_none=True) if isinstance(value, LLMContextPatch) else value
 
     @model_validator(mode="after")

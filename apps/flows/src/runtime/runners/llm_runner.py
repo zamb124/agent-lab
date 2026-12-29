@@ -1672,8 +1672,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 purpose="summary" if internal_summary else "chat",
             )
 
-            # Fallback candidates share one allowance. A reroute cannot multiply the
-            # cost or the time reserved for a private reduction.
+            # Все кандидаты делят общий лимит вызовов и времени на сжатие истории.
             summary_calls = 0
             summary_elapsed = 0.0
 

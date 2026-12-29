@@ -12,7 +12,7 @@ from apps.inference.artifacts import gguf_file
 from apps.inference.scheduler import DeviceStream, Overloaded, check_cancelled
 from core.ai.inference_contracts import CHAT_PARAMETERS
 from core.config.models import InferenceChatModelEntry
-from core.types import JsonObject, JsonValue
+from core.types import JsonObject, JsonValue, parse_json_object
 from core.utils.process_env import child_process_env
 
 
@@ -82,13 +82,13 @@ def check_chat_budget(client: httpx2.Client, body: JsonObject, context_length: i
     if rendered.is_client_error:
         raise ValueError("Invalid chat template input")
     _ = rendered.raise_for_status()
-    prompt = rendered.json().get("prompt")
+    prompt = parse_json_object(rendered.content, "apply-template").get("prompt")
     if not isinstance(prompt, str):
         raise Overloaded
     check_cancelled()
     encoded = client.post("/tokenize", json={"content": prompt, "add_special": True, "parse_special": True})
     _ = encoded.raise_for_status()
-    tokens = encoded.json().get("tokens")
+    tokens = parse_json_object(encoded.content, "tokenize").get("tokens")
     reserve = body["max_tokens"]
     if not isinstance(tokens, list) or type(reserve) is not int:
         raise Overloaded

@@ -126,7 +126,7 @@ describe('UI icons', () => {
     it('uses the same 24 px grid and a single path for monochrome UI icons', () => {
         const brands = new Set([
             'apple', 'clickhouse', 'csharp', 'github', 'go', 'google', 'javascript', 'mcp-browser', 'mcp-search',
-            'mysql', 'postgres', 'python', 'typescript', 'yandex',
+            'mysql', 'postgres', 'python', 'typescript', 'vk', 'yandex',
         ]);
         for (const name of fs.readdirSync(iconsDir)) {
             if (!name.endsWith('.svg') || brands.has(path.basename(name, '.svg'))) continue;

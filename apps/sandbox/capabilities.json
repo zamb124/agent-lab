@@ -10697,6 +10697,11 @@
             "lexical": {
               "title": "Lexical",
               "type": "boolean"
+            },
+            "lexical_during_rebuild": {
+              "default": false,
+              "title": "Lexical During Rebuild",
+              "type": "boolean"
             }
           },
           "required": [
@@ -11178,6 +11183,11 @@
             },
             "lexical": {
               "title": "Lexical",
+              "type": "boolean"
+            },
+            "lexical_during_rebuild": {
+              "default": false,
+              "title": "Lexical During Rebuild",
               "type": "boolean"
             }
           },

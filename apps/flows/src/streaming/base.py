@@ -782,9 +782,9 @@ class ContextActivity:
     """One replaceable, text-free artifact per compaction, scoped to this model turn."""
 
     def __init__(self, emitter: BaseEmitter) -> None:
-        self._emitter = emitter
+        self._emitter: BaseEmitter = emitter
         self._id: str | None = None
-        self._percent = -1
+        self._percent: int = -1
 
     async def progress(self, percent: int) -> None:
         if percent <= self._percent:

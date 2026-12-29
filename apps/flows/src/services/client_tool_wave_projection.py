@@ -47,7 +47,7 @@ def client_tool_replies(
     for item in state.client_tool_results or []:
         _ = results.setdefault(item.tool_call_id, item)
     written = {
-        str(message.metadata["tool_call_id"]) for message in state.messages
+        message.metadata.fields["tool_call_id"].string_value for message in state.messages
         if message.task_id == (task_id or "") and "tool_call_id" in message.metadata
     }
     for spec in body.calls:

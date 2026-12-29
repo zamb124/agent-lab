@@ -18,6 +18,7 @@ Pydantic-схема ``rag.document_indexing`` (merged ``RAGConfig``): нарез
 
 from __future__ import annotations
 
+from operator import not_
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -76,7 +77,7 @@ class SearchChannelsDefaults(BaseModel):
 
     semantic: bool
     lexical: bool
-    lexical_during_rebuild: bool = Field(default=False, exclude_if=lambda enabled: enabled is False)
+    lexical_during_rebuild: bool = Field(default=False, exclude_if=not_)
 
     @model_validator(mode="after")
     def at_least_one_channel(self) -> SearchChannelsDefaults:

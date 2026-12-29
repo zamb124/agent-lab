@@ -292,10 +292,10 @@ describe('platform trace viewer disabled opacity', function () {
         expect(getComputedStyle(modeButton(plain, 'Дерево')).opacity).to.equal('1');
         const hint = shadow(plain).querySelector('.timeline-hint');
         if (!(hint instanceof HTMLElement) || hint.textContent === null) throw new Error('timeline hint required');
-        expect(hint.textContent.trim()).to.equal('Для шкалы времени нужны start_time у spans');
+        expect(hint.textContent.trim()).to.equal(platformRu.trace_viewer.timeline_unavailable);
         const emptyText = shadow(viewer('empty')).textContent;
         if (emptyText === null) throw new Error('empty trace text required');
-        expect(emptyText.trim()).to.equal('В этом trace нет spans');
+        expect(emptyText.trim()).to.equal(platformRu.trace_viewer.empty);
 
         await shoot(TREE_SHOT);
 
@@ -339,7 +339,7 @@ describe('platform trace viewer disabled opacity', function () {
         await elementUpdated(live);
         const emptyMessage = shadow(live).querySelector('.empty');
         if (!(emptyMessage instanceof HTMLElement) || emptyMessage.textContent === null) throw new Error('search empty required');
-        expect(emptyMessage.textContent.trim()).to.equal('Нет spans по фильтру');
+        expect(emptyMessage.textContent.trim()).to.equal(platformRu.trace_viewer.search_no_results);
         expect(shadow(live).querySelector('button.mode-btn')).to.equal(null);
     });
 

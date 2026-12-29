@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from core.llm_context.compaction import (
     ContextRule,
@@ -16,6 +16,7 @@ from core.llm_context.compaction import (
 from core.models import StrictBaseModel
 from core.types import JsonObject
 
+ContextRules = Annotated[list[ContextRule], AfterValidator(validate_rules)]
 LLMContextMode = Literal["off", "window", "smart", "agent"]
 LLMContextRetrievalMode = Literal["off", "semantic", "lexical", "hybrid"]
 LLMContextCompactionMode = Literal["off", "auto", "force"]
@@ -218,7 +219,7 @@ class LLMContextProfile(StrictBaseModel):
     compaction: LLMContextCompactionMode = "auto"
     cache: LLMContextCacheMode = "auto"
     summary: SummaryPolicy = Field(default_factory=SummaryPolicy)
-    rules: list[ContextRule] = Field(default_factory=default_rules)
+    rules: ContextRules = Field(default_factory=default_rules)
 
     @classmethod
     def for_text_packet(cls, output_tokens: int) -> "LLMContextProfile":
@@ -227,8 +228,6 @@ class LLMContextProfile(StrictBaseModel):
             mode="off", compaction="off", cache="off",
             budget=LLMContextBudget(output_reserve_tokens=output_tokens, safety_buffer_tokens=256),
         )
-
-    _validate_rules = field_validator("rules")(validate_rules)
 
 
 class LLMContextPatch(StrictBaseModel):
@@ -242,9 +241,7 @@ class LLMContextPatch(StrictBaseModel):
     compaction: LLMContextCompactionMode | None = None
     cache: LLMContextCacheMode | None = None
     summary: SummaryPatch | None = None
-    rules: list[ContextRule] | None = None
-
-    _validate_rules = field_validator("rules")(validate_rules)
+    rules: ContextRules | None = None
 
     @field_validator("profile")
     @classmethod
