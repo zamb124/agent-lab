@@ -10,12 +10,13 @@ from a2a.types import Message, Part, Role
 
 from core.a2a.codec import mapping_from_struct
 from core.ai.llm_config import ReasoningEffort
-from core.ai.providers import LINNEX_LLM_PROVIDER, AICapability
+from core.ai.providers import AICapability
 from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime, require_llm_model
 from core.clients.llm.client import LLMClient
 from core.clients.llm.messages import build_a2a_message
 from core.config import get_settings
+from core.llm_context import LLMContextProfile, TiktokenTokenCounter
 from core.text_transforms.chunking import split_text_into_markdown_chunks
 from core.tracing import attributes as tattr
 from core.tracing.operation_span import traced_operation
@@ -302,14 +303,38 @@ class TextTransformService:
             raise ValueError('format_markdown: text is empty')
 
         resolved = require_llm_model(AICapability.LLM_FORMAT_MARKDOWN)
-        settings = get_settings()
-        text_transform_cfg = settings.text_transforms
-        pool = settings.llm.platform_free_pool
-        limit = text_transform_cfg.markdown_max_chunk_chars
-        local = resolved.provider == LINNEX_LLM_PROVIDER and pool.enabled and bool(pool.local_fallback)
-        # Formatting must fit the entire source back into the output window.
-        chunks = split_text_into_markdown_chunks(stripped, min(limit, 1200) if local else limit)
+        text_transform_cfg = get_settings().text_transforms
         llm = self.llm_runtime.client_from_ai_model(resolved, temperature=0.0)
+        limit = text_transform_cfg.markdown_max_chunk_chars
+        output_limit = None
+        context: LLMContextProfile | JsonObject = _INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT
+
+        def prompt(index: int, total: int, source: str) -> str:
+            return (
+                f"{_MARKDOWN_TO_MD_SYSTEM}\n\nThis is part {index} of {total}. "
+                f"Convert only the following text to Markdown:\n\n{source}"
+            )
+
+        if isinstance(llm, LLMClient):
+            llm = await llm.text_route()
+            room = LLMContextProfile.for_text_packet(0).budget.input_limit(llm.context_length, None)
+            output_limit = min(llm.max_tokens or 4096, room // 2)
+            if output_limit < 32:
+                raise ValueError("Model has no room for Markdown output")
+            context = LLMContextProfile.for_text_packet(output_limit)
+            counter = TiktokenTokenCounter()
+            # Allow for additional Markdown punctuation and the longest possible part number.
+            def fits(source: str) -> bool:
+                return (
+                    counter.count_text(source) * 5 <= output_limit * 4
+                    and counter.count_message({
+                        "role": "user", "content": prompt(len(stripped), len(stripped), source),
+                    }) + 16 <= room - output_limit
+                )
+
+            chunks = split_text_into_markdown_chunks(stripped, limit, fits=fits)
+        else:
+            chunks = split_text_into_markdown_chunks(stripped, limit)
         if not chunks:
             raise ValueError('format_markdown: no chunks after split')
 
@@ -317,20 +342,15 @@ class TextTransformService:
         formatted_parts: list[str] = []
         total = len(chunks)
         for i, chunk in enumerate(chunks):
-            user_prompt = (
-                f"This is part {i + 1} of {total}. Convert only the following text to Markdown:\n\n{chunk}"
-            )
             msg = build_a2a_message(
-                role=Role.ROLE_USER,
-                parts=[
-                    Part(text=_MARKDOWN_TO_MD_SYSTEM + "\n\n" + user_prompt),
-                ],
+                role=Role.ROLE_USER, parts=[Part(text=prompt(i + 1, total, chunk))],
             )
             out = await llm.chat(
-                [msg], flow_turn=turn.part(i), llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
-                max_tokens=1024 if local else None,
+                [msg], flow_turn=turn.part(i), llm_context=context, max_tokens=output_limit,
             )
             piece = get_message_text(out).strip()
+            if not piece:
+                raise ValueError("format_markdown: empty part")
             formatted_parts.append(piece)
 
         result = joiner.join(formatted_parts).strip()

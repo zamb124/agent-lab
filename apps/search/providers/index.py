@@ -300,6 +300,7 @@ class IndexSearchProvider:
         channels = SearchChannelsDefaults(
             semantic=definition.retrieval.semantic,
             lexical=definition.retrieval.lexical,
+            lexical_during_rebuild=definition.retrieval.semantic and definition.retrieval.lexical,
         )
         rerank = definition.retrieval.rerank if rerank_override is None else rerank_override
         per_channel_top_k = (

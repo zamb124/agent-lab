@@ -6,6 +6,13 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from core.llm_context.compaction import (
+    ContextRule,
+    SummaryPatch,
+    SummaryPolicy,
+    default_rules,
+    validate_rules,
+)
 from core.models import StrictBaseModel
 from core.types import JsonObject
 
@@ -135,6 +142,13 @@ class LLMContextBudget(StrictBaseModel):
     rag_tokens: int = Field(default=12_000, ge=0)
     tool_result_tokens: int = Field(default=4_000, ge=0)
 
+    def input_limit(self, window: int | None, output: int | None) -> int:
+        return (
+            min(self.max_input_tokens, window or self.max_input_tokens)
+            - max(self.output_reserve_tokens, output or 0)
+            - self.reasoning_reserve_tokens - self.safety_buffer_tokens
+        )
+
     @model_validator(mode="after")
     def reserves_must_leave_input_room(self) -> "LLMContextBudget":
         reserved = (
@@ -203,6 +217,18 @@ class LLMContextProfile(StrictBaseModel):
     retrieval: LLMContextRetrievalPolicy = Field(default_factory=LLMContextRetrievalPolicy)
     compaction: LLMContextCompactionMode = "auto"
     cache: LLMContextCacheMode = "auto"
+    summary: SummaryPolicy = Field(default_factory=SummaryPolicy)
+    rules: list[ContextRule] = Field(default_factory=default_rules)
+
+    @classmethod
+    def for_text_packet(cls, output_tokens: int) -> "LLMContextProfile":
+        """An internal packet owns its complete text and cannot recursively load history."""
+        return cls(
+            mode="off", compaction="off", cache="off",
+            budget=LLMContextBudget(output_reserve_tokens=output_tokens, safety_buffer_tokens=256),
+        )
+
+    _validate_rules = field_validator("rules")(validate_rules)
 
 
 class LLMContextPatch(StrictBaseModel):
@@ -215,6 +241,10 @@ class LLMContextPatch(StrictBaseModel):
     retrieval: LLMContextRetrievalPatch | LLMContextRetrievalMode | None = None
     compaction: LLMContextCompactionMode | None = None
     cache: LLMContextCacheMode | None = None
+    summary: SummaryPatch | None = None
+    rules: list[ContextRule] | None = None
+
+    _validate_rules = field_validator("rules")(validate_rules)
 
     @field_validator("profile")
     @classmethod
@@ -224,6 +254,21 @@ class LLMContextPatch(StrictBaseModel):
         if not all(ch.isalnum() or ch in ("_", "-") for ch in value):
             raise ValueError("profile must contain only letters, digits, '_' or '-'")
         return value
+
+
+class CompanyContextPatch(LLMContextPatch):
+    """Company defaults plus company-owned overrides for shared published flows."""
+
+    flow_overrides: dict[str, LLMContextPatch] | None = Field(default=None, max_length=256)
+    lock_summary_model: bool | None = None
+
+    @field_validator("flow_overrides")
+    @classmethod
+    def validate_flow_ids(cls, values: dict[str, LLMContextPatch] | None) -> dict[str, LLMContextPatch] | None:
+        for key in values or {}:
+            if not key or key.strip() != key or len(key) > 160 or key in ("__proto__", "constructor", "prototype"):
+                raise ValueError("Invalid flow ID")
+        return values
 
 
 class LLMContextConfig(StrictBaseModel):
@@ -297,6 +342,11 @@ class LLMContextUsage(StrictBaseModel):
     active_message_tokens: int
     selected_block_tokens: int
     total_input_tokens: int
+    applied_rules: list[str] = Field(default_factory=list)
+    summarized_messages: int = 0
+    retained_messages: int = 0
+    summary_calls: int = 0
+    schema_tokens_saved: int = 0
     tool_result_original_tokens: int = 0
     tool_result_compacted_tokens: int = 0
     tool_result_saved_tokens: int = 0

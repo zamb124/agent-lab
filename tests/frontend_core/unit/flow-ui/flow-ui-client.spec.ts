@@ -341,7 +341,7 @@ describe('FlowUIClient.send', () => {
         client.on('task', (task: unknown) => events.task.push(dig(task, 'status', 'state')));
         client.on('error', (error: unknown) => events.error.push(error));
         const pendingSeen: unknown[] = [];
-        client.store.subscribe(() => pendingSeen.push(client.store.pending !== null));
+        client.store.subscribe(() => pendingSeen.push(client.store.pending));
 
         const task = await client.send({ text: 'hello' });
         if (task === null) {
@@ -371,7 +371,9 @@ describe('FlowUIClient.send', () => {
         expect(client.store.streaming).toBe(false);
         expect(client.streaming).toBe(false);
         // Ход был локальным до первого кадра Task, затем pending снят кадром
-        expect(pendingSeen).toContain(true);
+        expect(pendingSeen).toContainEqual(expect.objectContaining({
+            createdTaskId: dig(sent, 'params', 'message', 'taskId'), messageId: dig(sent, 'params', 'message', 'messageId'),
+        }));
         expect(server.rpcCalls('SubscribeToTask')).toHaveLength(0);
         // Сообщение пользователя пришло в history Task-снимка: лента не теряет его после отправки
         expect(prop(client.store.task('t1'), 'history')).toEqual([
@@ -472,7 +474,9 @@ describe('FlowUIClient.send', () => {
             submittedTaskFrame('t1', submittedMessage(params)),
             statusFrame(String(prop(submittedMessage(params), 'taskId')), 'TASK_STATE_COMPLETED', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
         ], init.signal);
-        await client.send({ text: 'Ann', taskId: 't1' });
+        const sending = client.send({ text: 'Ann', taskId: 't1' });
+        expect(client.store.pending?.createdTaskId).toBeNull();
+        await sending;
         expect(dig(server.rpcCalls('SendStreamingMessage')[1], 'body', 'params', 'message', 'taskId')).toBe('t1');
         expect(dig(client.store.task('t1'), 'status', 'state')).toBe('TASK_STATE_COMPLETED');
         expect(client.store.orderedTasks().map((task) => task.id)).toEqual(['t1']);

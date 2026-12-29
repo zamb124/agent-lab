@@ -559,6 +559,24 @@ export interface CloseDeletionRequest {
 }
 
 /**
+ * Company defaults plus company-owned overrides for shared published flows.
+ */
+export interface CompanyContextPatch {
+    "profile"?: string | null | undefined;
+    "source_links_only"?: boolean | null | undefined;
+    "mode"?: "off" | "window" | "smart" | "agent" | null | undefined;
+    "budget"?: LLMContextBudgetPatch | "tiny" | "small" | "medium" | "large" | "max" | null | undefined;
+    "retrieval"?: LLMContextRetrievalPatch | "off" | "semantic" | "lexical" | "hybrid" | null | undefined;
+    "compaction"?: "off" | "auto" | "force" | null | undefined;
+    "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
+    "summary"?: SummaryPatch | null | undefined;
+    "rules"?: ContextRule[] | null | undefined;
+    "flow_overrides"?: Record<string, LLMContextPatch> | null | undefined;
+    "lock_summary_model"?: boolean | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * CompanyCreatePayload
  */
 export interface CompanyCreatePayload {
@@ -727,6 +745,15 @@ export interface CompanyStorageRoutePayload {
 }
 
 /**
+ * Condition
+ */
+export interface Condition {
+    "metric": "input_percent" | "input_tokens" | "remaining_tokens" | "messages" | "turns" | "tool_tokens" | "tool_percent" | "tool_calls" | "largest_result";
+    "value": number;
+    [key: string]: unknown;
+}
+
+/**
  * Lightweight company_workspace без NETWORKLE template.
  */
 export interface ConsoleNamespaceCreatePayload {
@@ -745,6 +772,20 @@ export interface ConsoleNamespacesListPayload {
      * Технические пространства в консоли не показываются
      */
     "kinds"?: NamespaceKind[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ContextRule
+ */
+export interface ContextRule {
+    "id": string;
+    "enabled"?: boolean | undefined;
+    "when": Condition[][];
+    "action": "trim_results" | "hide_results" | "drop_completed_groups" | "summarize";
+    "keep_waves"?: number | undefined;
+    "target_percent"?: number | undefined;
+    "exclude_tools"?: string[] | undefined;
     [key: string]: unknown;
 }
 
@@ -1356,6 +1397,8 @@ export interface LLMContextPatch {
     "retrieval"?: LLMContextRetrievalPatch | "off" | "semantic" | "lexical" | "hybrid" | null | undefined;
     "compaction"?: "off" | "auto" | "force" | null | undefined;
     "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
+    "summary"?: SummaryPatch | null | undefined;
+    "rules"?: ContextRule[] | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1550,9 +1593,9 @@ export interface LocalModelCreateRequest {
     "expected_generation"?: string | null | undefined;
     "rollback"?: boolean | undefined;
     /**
-     * embedding | rerank | stt | tts | vad
+     * embedding | rerank | stt | tts | vad | chat
      */
-    "kind": "embedding" | "rerank" | "stt" | "tts" | "vad";
+    "kind": "embedding" | "rerank" | "stt" | "tts" | "vad" | "chat";
     "hf_model_id": string;
     "api_model_id": string;
     /**
@@ -1590,6 +1633,7 @@ export interface LocalModelItem {
     "artifact_revision": string | null;
     "generation": string | null;
     "routable": boolean;
+    "local_fallback": boolean;
     "candidate_id": string | null;
     "candidate_status": string;
     "candidate_error": string | null;
@@ -2640,6 +2684,30 @@ export interface SuggestsSettings {
 }
 
 /**
+ * SummaryModel
+ */
+export interface SummaryModel {
+    "provider": string;
+    "model": string;
+    [key: string]: unknown;
+}
+
+/**
+ * SummaryPatch
+ */
+export interface SummaryPatch {
+    "model"?: "current" | "company" | SummaryModel | null | undefined;
+    "keep_last_messages"?: number | null | undefined;
+    "max_output_tokens"?: number | null | undefined;
+    "max_chars"?: number | null | undefined;
+    "chunk_tokens"?: number | null | undefined;
+    "max_calls"?: number | null | undefined;
+    "timeout_seconds"?: number | null | undefined;
+    "prompt"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * SystemAccessGrantPayload
  */
 export interface SystemAccessGrantPayload {
@@ -2850,7 +2918,7 @@ export interface FrontendCommandMap {
     "frontend/ai_providers/custom_remove_requested": { payload: CustomProviderIdPayload; result: AIProvidersMutationResult },
     "frontend/ai_providers/custom_update_requested": { payload: CustomProviderUpdatePayload; result: AIProvidersMutationResult },
     "frontend/ai_providers/llm_context_remove_requested": { payload: EmptyPayload; result: AIProvidersMutationResult },
-    "frontend/ai_providers/llm_context_update_requested": { payload: LLMContextPatch; result: AIProvidersMutationResult },
+    "frontend/ai_providers/llm_context_update_requested": { payload: CompanyContextPatch; result: AIProvidersMutationResult },
     "frontend/ai_providers/network_update_requested": { payload: AIProviderNetworkUpdate; result: AIProviderNetwork },
     "frontend/ai_providers/resolved_requested": { payload: EmptyPayload; result: Record<string, JsonValue> },
     "frontend/ai_providers/snapshot_requested": { payload: AIProvidersSnapshotPayload; result: Record<string, JsonValue> },

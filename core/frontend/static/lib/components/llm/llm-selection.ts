@@ -21,6 +21,15 @@ export function parseLlmSelection(value: unknown): LLMSelection | null {
     return { provider, model };
 }
 
+export function modelPickerSelection(event: Event): LLMSelection | null {
+    if (!(event instanceof CustomEvent) || !isPlainRecord(event.detail)) {
+        throw new Error('flow-ui conversation: model-select detail must be an object');
+    }
+    const selection = parseLlmSelection(event.detail.selection);
+    if (!selection && event.detail.selection !== null) throw new Error('flow-ui conversation: invalid model selection');
+    return selection;
+}
+
 function readSelectionMap(): Record<string, unknown> {
     const stored = storageGetJson(llmSelectionKey);
     if (stored === null) return {};

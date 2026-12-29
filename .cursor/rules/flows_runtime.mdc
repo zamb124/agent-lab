@@ -64,8 +64,9 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 4. HITL: `hitl_node` и tool `hitl_operator_task` через `HitlWorkItemService` создают `WorkItem(kind=operator_handoff, blocking=True)`; resume находит завершённый WorkItem по `correlation_id` (`any_by_correlation_id`, `core/worktracker/models/work_item.py`), идемпотентен; HTTP wake запрещён → `worktracker.mdc`. `handoff_mode` (`single_reply`/`takeover`) — режим HITL, не agent handoff.
 5. OAuth: `OAuthInterrupt` → `TASK_STATE_INPUT_REQUIRED` с `metadata.platform_oauth_continue=true`; после callback — `enqueue_continuation(FlowRun(..., is_resume=True))` без участия пользователя.
 6. Agent handoff: `HandoffInterrupt`; ответ пользователя маршрутизирует channel layer (`require_handoff_child`) → `handoff.mdc`.
-7. Resume: projection через `workflow_runtime.get_state`, ответ пользователя, новое событие `user_input_applied`; после `OperatorTaskInterrupt` worker выходит, продолжение — `SubscribeToTask`.
+7. Resume: подготовка и исполнение входящего хода через `DurableWorkflowRuntime.get_turn_state` (`apps/flows/src/durable_execution/manager.py`), ответ пользователя, новое событие `user_input_applied`; после `OperatorTaskInterrupt` worker выходит, продолжение — `SubscribeToTask`.
 8. `Flow.run` не обнуляет `ClientToolsInterrupt`: волну закрывает и interrupt чистит `LlmNodeRunner._handle_client_tools_resume` (`apps/flows/src/runtime/runners/llm_runner.py`) → `desktop.mdc` § Инварианты. Для вызовов Desktop владельца проверяет `ClientToolWave.accept_results`. Состояние вызова публикует `publish_wave_phase` с `expected_sequence` исходного снимка, чтобы запоздалое обновление не переписало следующий этап.
+9. Завершённая задача не владеет ожиданием. При завершении и подготовке нового хода рантайм снимает устаревшие ожидания в рабочей проекции после проверки снимка. После сбоя принятые ответы устройства восстанавливает `client_tool_replies` (`apps/flows/src/services/client_tool_wave_projection.py`) без повторного вызова устройства и дублирования событий.
 
 ### Состояние
 

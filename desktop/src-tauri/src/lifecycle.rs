@@ -6,8 +6,10 @@ use std::time::Duration;
 use linnex_core::platform_client::{PlatformApi, PlatformConnection};
 use linnex_core::{auth_store, brand, device, routing};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 
 use crate::host::GuiHost;
@@ -22,11 +24,34 @@ const SESSION_EXPIRED_EVENT: &str = "desktop://session-expired";
 const IDE_AGENT_BINARY: &str = "linnex-agent";
 const ROUTING_INTERVAL: Duration = Duration::from_secs(5);
 
+fn browser_link(url: &Url) -> bool {
+    matches!(url.scheme(), "https" | "http")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str().is_some_and(|host| {
+            !matches!(
+                host.trim_end_matches('.'),
+                "tauri.localhost" | "ipc.localhost"
+            )
+        })
+}
+
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("companion.html".into()))
         .title(brand::PRODUCT_NAME)
         .inner_size(1100.0, 760.0)
         .min_inner_size(420.0, 600.0)
+        // Both target="_blank" and window.open arrive here. Keep the privileged window on the chat.
+        .on_new_window(|url, _| {
+            if browser_link(&url) {
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(error) = linnex_core::login::open_browser(url.as_str()) {
+                        tracing::warn!(%error, "could not open web link in the system browser");
+                    }
+                });
+            }
+            NewWindowResponse::Deny
+        })
         .build()?;
     create_tray(app)?;
     install_ide_agent()?;
@@ -209,5 +234,35 @@ async fn route_browser_waves(app: AppHandle) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{browser_link, Url};
+
+    #[test]
+    fn only_web_links_leave_the_main_window() -> Result<(), Box<dyn std::error::Error>> {
+        for target in [
+            "https://platform.example/ai-router/providers?capability=llm_chat&builtin=openai",
+            "https://team.platform.example/networkle/namespaces/example#notes",
+            "http://127.0.0.1:8080/ai-router/providers?provider=team",
+        ] {
+            assert!(browser_link(&Url::parse(target)?), "{target}");
+        }
+        for target in [
+            "file:///etc/hosts",
+            "javascript:alert(1)",
+            "data:text/html,test",
+            "tauri://localhost/companion.html",
+            "https://tauri.localhost/companion.html",
+            "http://ipc.localhost/run",
+            "https://user:password@platform.example/",
+            "https://platform.example@other.example/",
+            "vscode://file/path",
+        ] {
+            assert!(!browser_link(&Url::parse(target)?), "{target}");
+        }
+        Ok(())
     }
 }

@@ -319,7 +319,9 @@ export class FlowUIClient {
         this.store.setStreaming(true);
         if (this.store.error) this.store.setError(null);
         this.stopTail();
-        this.store.setPending({ text, files, action, messageId: message.messageId });
+        // A reply to a clarification belongs after the existing question until history confirms it.
+        const createdTaskId = this.store.task(id) ? null : id;
+        this.store.setPending({ text, files, action, createdTaskId, messageId: message.messageId });
         let deviceTask: string | null = null;
         try {
             const fields = action && isPlainRecord(action.fields) ? Object.keys(action.fields) : [];

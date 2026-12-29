@@ -17,6 +17,7 @@ from core.ai.models.contracts import AICostOrigin
 from core.ai.providers import PROVIDER_INFERENCE
 from core.ai.retrieval_contracts import EmbeddingResponsePayload
 from core.billing.exceptions import BillingBalanceBlockedError
+from core.billing.router import is_free_local_retrieval
 from core.billing.service import BALANCE_BLOCK_OPERATION_EMBEDDING, BillingService
 from core.context import get_context
 from core.errors.boundary import PlatformUnavailableError
@@ -103,6 +104,10 @@ class AIEmbeddingClient:
         """Модель embeddings."""
         return self.model_name
 
+    @property
+    def requires_balance(self) -> bool:
+        return self.cost_origin == "platform" and not is_free_local_retrieval(self.provider, "embeddings")
+
     async def defer_background_batch(self) -> bool:
         return self.provider == PROVIDER_INFERENCE and await InferenceModel.preparing_for_background_work(self.model)
 
@@ -188,7 +193,7 @@ class AIEmbeddingClient:
         for offset in range(0, len(texts), self.BATCH_SIZE):
             batch = texts[offset : offset + self.BATCH_SIZE]
             token_count = self.count_tokens(batch)
-            if self.provider != PROVIDER_INFERENCE:
+            if self.requires_balance:
                 await self.billing_service.require_balance_for_billable_operation(
                     company_id,
                     user_id,

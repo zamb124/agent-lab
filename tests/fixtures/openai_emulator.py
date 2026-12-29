@@ -13,7 +13,13 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from core.ai.router_flow import ProxyScope, ProxyTurn, SignedRoute, authenticate_turn, turn_body_digest
+from core.ai.router_flow import (
+    ProxyScope,
+    ProxyTurn,
+    SignedRoute,
+    authenticate_turn,
+    turn_body_digest,
+)
 from core.types import JsonObject, parse_json_object
 from tests.fixtures.emulators import EmulatorServer
 
@@ -92,6 +98,7 @@ def rate_limited(seconds: int, *, http_date: bool = False) -> Reply:
 def sse_text(
     text: str | None,
     *,
+    preceding_deltas: tuple[JsonObject, ...] = (),
     delay_before_first_chunk: float = 0,
     end: Literal["done", "invalid", "eof"] = "done",
 ) -> Reply:
@@ -108,6 +115,8 @@ def sse_text(
     async def stream() -> AsyncIterator[str]:
         if delay_before_first_chunk:
             await asyncio.sleep(delay_before_first_chunk)
+        for delta in preceding_deltas:
+            yield event(delta, None)
         if text is not None:
             yield event({"content": text}, None)
         if end == "invalid":

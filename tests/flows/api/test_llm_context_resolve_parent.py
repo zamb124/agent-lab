@@ -104,8 +104,8 @@ async def test_resolve_parent_unknown_key_is_400(client, unique_id):
 
 
 @pytest.mark.asyncio
-async def test_resolve_parent_empty_key_does_not_auto_infer(client, unique_id):
-    """Без явного key — только platform+company, даже если в flow один context resource."""
+async def test_resolve_parent_empty_key_matches_runtime_auto_inference(client, unique_id):
+    """Без явного ключа предпросмотр использует единственный ресурс контекста графа."""
     _ = unique_id
     with_key = await client.post(
         "/flows/api/v1/llm-context/resolve-parent",
@@ -136,4 +136,4 @@ async def test_resolve_parent_empty_key_does_not_auto_infer(client, unique_id):
     assert with_key.status_code == 200
     assert without_key.status_code == 200
     assert with_key.json()["resolved"]["retrieval"]["top_k"] == 99
-    assert without_key.json()["resolved"]["retrieval"]["top_k"] != 99
+    assert without_key.json()["resolved"] == with_key.json()["resolved"]

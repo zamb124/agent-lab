@@ -7,6 +7,7 @@ from core.types import JsonObject
 
 
 class LlmContextResolveParentRequest(StrictBaseModel):
+    flow_id: str | None = None
     llm_context_resource_key: str | None = None
     flow_resources: dict[str, JsonObject] = {}
     node_resources: dict[str, JsonObject] = {}
@@ -14,5 +15,7 @@ class LlmContextResolveParentRequest(StrictBaseModel):
 
 class LlmContextResolveParentResponse(StrictBaseModel):
     resolved: JsonObject
+    summary_models: list[JsonObject]
+    model_locked: bool
     profiles: list[str]
     budgets: list[str]

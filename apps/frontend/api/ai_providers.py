@@ -32,7 +32,7 @@ from apps.frontend.realtime.ai_providers_operations import (
     op_ai_providers_snapshot,
 )
 from core.context import require_context
-from core.llm_context import LLMContextPatch
+from core.llm_context.models import CompanyContextPatch
 from core.types import JsonObject
 from core.websocket import EmptyPayload
 
@@ -54,7 +54,7 @@ async def put_network(payload: AIProviderNetworkUpdate, di: Di) -> AIProviderNet
 
 
 @router.put("/llm-context", response_model=AIProvidersMutationResult)
-async def put_llm_context(payload: LLMContextPatch, di: Di) -> AIProvidersMutationResult:
+async def put_llm_context(payload: CompanyContextPatch, di: Di) -> AIProvidersMutationResult:
     return await op_ai_providers_llm_context_update(payload, user=require_context().user, di=di)
 
 

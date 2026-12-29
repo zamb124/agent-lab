@@ -40,6 +40,11 @@ _TARIFF = TypeAdapter(ModelTariff | TokenTariff)
 _ZERO = Decimal(0)
 
 
+def is_free_local_retrieval(provider: str, endpoint: str) -> bool:
+    """Only our own retrieval replicas are free, independent of the model name or tenant."""
+    return provider == PROVIDER_INFERENCE and endpoint in ("embeddings", "rerank")
+
+
 class RouterConflictError(Exception):
     """An operation has already been admitted or its immutable binding changed."""
 
@@ -252,6 +257,10 @@ class RouterAdmission(RouterBinding):
     selection_digest: Digest | None = None
     parent_id: UUID | None = None
     model_attempt: Annotated[StrictInt, Field(ge=0, le=3)] = 0
+
+    @property
+    def free_local_retrieval(self) -> bool:
+        return self.inference_units is not None and is_free_local_retrieval(self.unit_provider, self.endpoint)
 
     def scope_digest(self, attempt: int | None = None) -> str:
         key = self.idempotency_digest or str(self.parent_id or self.operation_id)

@@ -1319,6 +1319,7 @@ class LlmNode(BaseNode):
             skill_resources=skill_resources,
             node_resources_raw=node_resources_raw,
             node=base.llm_context,
+            flow_id=state.session_flow_id if state else None,
             employee_meeting=state is not None and is_employee_meeting(state.context_id, state.user_id),
         )
         if policy.mode == "off" or state is None:

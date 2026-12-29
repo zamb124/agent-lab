@@ -25,7 +25,6 @@ from core.ai.runtime import create_embedding_client_from_runtime
 from core.api.router_control import RouterControlHttp
 from core.authz import AuthzService
 from core.authz.company_sync import sync_company_member_roles
-from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.router import RouterProjectLimits, RouterReceipt
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, ProxyConfig, get_settings
@@ -186,9 +185,9 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     from apps.inference.http import execute
     from apps.inference.runtime import Runtime
 
-    account = await admission(principal, balance=100)
+    account = await admission(principal, balance=-1)
     company = account.company_id
-    await BillingResourcePrice.replace_catalog(company, {"embedding": {"*": 0.125}, "vad": {"inference": 0.0}, "rerank": {"*": 0.0}})
+    await BillingResourcePrice.replace_catalog(company, {"embedding": {"*": 0.125}, "vad": {"inference": 0.0}, "rerank": {"*": 1.0}})
     _ = await ledger.billing.update_router_project_limits(company, principal, RouterProjectLimits(
         project_id="inference", revision=0, managed_daily_limit_rub=Decimal("0.25"), byok_daily_requests=None,
     ))
@@ -261,38 +260,31 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                     forbidden = await invoke("embeddings", payload, timeout=10)
                     assert forbidden.status_code == 403
                     await sync_company_member_roles(authz, company_id=company, user_id=principal, roles=["owner"])
-                    paid = await invoke("embeddings", payload, timeout=10)
-                    assert paid.status_code == 200, paid.text
-                    assert [v["index"] for v in paid.json()["data"]] == [0, 1]
-                    operation = await RouterOperation.get(str(UUID(hex=paid.headers["x-linnex-attempt"])))
+                    embedded = await invoke("embeddings", payload, timeout=10)
+                    assert embedded.status_code == 200, embedded.text
+                    assert [v["index"] for v in embedded.json()["data"]] == [0, 1]
+                    operation = await RouterOperation.get(str(UUID(hex=embedded.headers["x-linnex-attempt"])))
                     assert operation and operation.state == "settled" and operation.project_id == "inference"
-                    assert operation.charged_rub == Decimal("0.25") and operation.held_rub == 0
+                    assert operation.charged_rub == 0 and operation.held_rub == 0
                     receipt = RouterReceipt.model_validate(operation.receipt)
                     assert receipt.inference_units == 2
                     assert (await ledger.finish(receipt)).usage_id == operation.usage_id
                     usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
-                    assert usage and usage.quantity == 2 and usage.cost == 0.25
-                    assert paid.json()["usage"] == {"prompt_tokens": 2, "total_tokens": 2}
+                    assert usage and usage.quantity == 2 and usage.cost == 0
+                    assert embedded.json()["usage"] == {"prompt_tokens": 2, "total_tokens": 2}
                     async with httpx2.AsyncClient(trust_env=False) as client:
                         metrics = await client.get(url.removesuffix("/v1") + "/metrics")
                     for stage in ("queue", "compute"):
                         assert f"router_inference_embedding_{stage}_seconds_count 1" in metrics.text
-                    sent = len(attempts)
-                    over = await invoke("embeddings", payload, timeout=10)
-                    assert over.status_code == 402 and len(attempts) == sent
-                    assert over.json()["error"]["code"] == "project_daily_limit_exceeded"
-                    blocked = create_embedding_client_from_runtime(
+                    embedding = create_embedding_client_from_runtime(
                         provider="inference", billing_service=ledger.billing, cost_origin="platform", model="local/embedding",
                     )
-                    with patch("core.ai.embedding_client.get_context", return_value=scope), pytest.raises(BillingBalanceBlockedError):
-                        await blocked.generate_embedding("over budget")
-                    assert len(attempts) == sent
+                    with patch("core.ai.embedding_client.get_context", return_value=scope):
+                        assert len(await embedding.generate_embedding("no balance")) == dimension
                     current = await Company.get(company)
-                    assert current and current.balance == 99.75
+                    assert current and current.balance == -1
                     if real_weights:
-                        await ledger.billing.update_router_project_limits(company, principal, RouterProjectLimits(
-                            project_id="inference", revision=1, managed_daily_limit_rub=Decimal("100"), byok_daily_requests=None,
-                        ))
+                        sent = len(attempts)
                         row.ready_until = InferenceModel.deadline()
                         attempt = await assert_semantic_paraphrases(row.api_model_id, company)
                         assert attempts[sent:] == ["embeddings"]
@@ -318,6 +310,11 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                 with (patch("core.ai.inference.get_context", return_value=scope),
                       patch("core.ai.rerank_client.get_context", return_value=scope)):
                     await _check_rerank_cache(row, attempts, scope, principal, authz, redis, real_weights=real_weights)
+                    activity = await ledger.billing.router_project_activity(company, "inference")
+                    ranked = [item for item in activity.items if item.endpoint == "rerank"]
+                    assert ranked and all(item.charged_rub == 0 and item.state == "settled" for item in ranked)
+                    current = await Company.get(company)
+                    assert current and current.balance == -1
                     if real_weights:
                         await _assert_context_rejection(
                             ledger, company, "rerank", {"model": row.api_model_id, "query": "q", "passages": ["ok", "word " * 220]},

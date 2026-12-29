@@ -21,6 +21,7 @@ from a2a.types import (
 from pydantic import BaseModel
 
 from core.a2a.codec import mapping_from_struct, part_has_raw, part_has_text, struct_from_mapping
+from core.ai.llm_config import LLMCallConfig
 from core.ai.router_flow import RouterTurn
 from core.clients.llm.citations import resolve_source_links
 from core.clients.llm.context_layer import (
@@ -39,6 +40,7 @@ from core.clients.llm.messages import (
 from core.clients.llm.structured_output import resolve_structured_output_source_text
 from core.clients.redis_client import RedisClient
 from core.llm_context import LLMContextBlock, LLMContextSourceRegistry
+from core.llm_context.history import Summarize
 from core.logging import get_logger
 from core.test_scope import resolve_test_scope
 from core.types import (
@@ -557,6 +559,7 @@ class MockLLM:
         llm_context_blocks: list[LLMContextBlock] | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
+        summary_handler: Callable[[LLMCallConfig | None], Summarize] | None = None,
         flow_turn: RouterTurn | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """
@@ -592,13 +595,15 @@ class MockLLM:
             llm_context=llm_context,
             llm_context_blocks=llm_context_blocks,
             llm_context_source_registry=llm_context_source_registry,
+            summarize=summary_handler(None) if summary_handler else None,
+            response_format=response_format,
         )
         normalized_messages = prepared_context.messages
         context_metadata = llm_context_trace_metadata(prepared_context.compiled_context)
 
         await self._capture_call_to_redis(
             messages=normalized_messages,
-            tools=tools,
+            tools=prepared_context.tools,
             response_format=response_format,
             model=model,
             llm_context=context_metadata,

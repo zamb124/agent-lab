@@ -44,13 +44,17 @@ from apps.flows.src.durable_execution.models import (
 from apps.flows.src.durable_execution.models.contracts import build_projection_delta
 from apps.flows.src.models import SessionConfig
 from apps.flows.src.models.enums import SessionStatus
-from apps.flows.src.services.client_tool_wave_projection import project_client_tool_wave
+from apps.flows.src.services.client_tool_wave_projection import (
+    client_tool_replies,
+    project_client_tool_wave,
+)
 from apps.flows.src.state.cancellation import FlowCancelled
 from apps.flows.src.state.execution_state import (
     TERMINAL_TASK_STATES,
     ExecutionState,
     ExecutionTaskState,
 )
+from apps.flows.src.state.interrupt import ClientToolsInterrupt
 from core.a2a import message_to_json_dict
 from core.clients.redis_client import RedisClient
 from core.context import get_context
@@ -72,6 +76,31 @@ class WorkflowStateEventSpec:
 
 # Скользящий TTL projection-кэша (14 суток). Terminal-сессии удаляются из Redis сразу.
 _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS = 14 * 24 * 60 * 60
+
+_FINISHED_TASK_STATES: frozenset[ExecutionTaskState] = frozenset({"completed", "failed", "canceled", "rejected"})
+
+
+def _clear_finished_waits(state: ExecutionState) -> None:
+    """Only a suspended turn can own a continuation, including after a failed client tool resume."""
+    if state.terminal_task_state not in _FINISHED_TASK_STATES:
+        return
+    # A failed node can roll back its working copy after the device already replied.
+    # Close the tool calls in model history without emitting a second public reply.
+    if (
+        state.terminal_task_state == "failed" and state.client_tool_results
+        and state.interrupt is not None and isinstance(state.interrupt.body, ClientToolsInterrupt)
+        and state.interrupt.system.task_id == state.task_id
+    ):
+        for _, reply in client_tool_replies(
+            state, state.interrupt.body, context_id=state.context_id, task_id=state.task_id,
+        ):
+            state.messages.append(reply)
+    state.interrupt = None
+    state.interrupt_path = []
+    state.breakpoint_hit = None
+    state.remote_wait = None
+    state.client_tool_results = None
+
 
 _TERMINAL_WORKFLOW_STATUSES: frozenset[WorkflowStatus] = frozenset(
     {
@@ -177,6 +206,13 @@ class DurableWorkflowRuntime:
             session_id=session_id,
         )
         return loaded[0] if loaded is not None else None
+
+    async def get_turn_state(self, session_id: str) -> ExecutionState | None:
+        """Normalize the working copy only after verifying the immutable ledger projection."""
+        state = await self.get_state(session_id)
+        if state is not None:
+            _clear_finished_waits(state)
+        return state
 
     async def get_active_execution_position(
         self, session_id: str
@@ -496,11 +532,7 @@ class DurableWorkflowRuntime:
             raise ValueError("Terminal state session does not match projection")
         state.terminal_task_state = terminal_task_state
         state.terminal_task_error = error
-        if terminal_task_state == "canceled":
-            state.interrupt = None
-            state.breakpoint_hit = None
-            state.remote_wait = None
-            state.client_tool_results = None
+        _clear_finished_waits(state)
 
         status = self._workflow_status_for_terminal(terminal_task_state)
         company_id = self._company_id()
@@ -519,12 +551,7 @@ class DurableWorkflowRuntime:
             and before.terminal_task_state == "canceled" and terminal_task_state != "canceled"
         ):
             raise FlowCancelled(state.task_id)
-        if before is not None and before.task_id == state.task_id and before.terminal_task_state in (
-            "completed",
-            "failed",
-            "canceled",
-            "rejected",
-        ):
+        if before is not None and before.task_id == state.task_id and before.terminal_task_state in _FINISHED_TASK_STATES:
             return True
         state_json = projection_json(state)
         delta = build_projection_delta(projection_json(before) if before is not None else None, state_json)

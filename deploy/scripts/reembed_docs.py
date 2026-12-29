@@ -66,8 +66,6 @@ async def migrate_docs(*, apply: bool) -> int:
                 if not apply:
                     print("next batch", len(chunks))
                     return total
-                if not await billing.company_may_incur_billable_operation_charge(SYSTEM_COMPANY_ID):
-                    raise RuntimeError("Billing declined operation")
                 texts = [chunk.content for chunk in chunks if not chunk.ready]
                 vectors = await client.generate_embeddings(texts) if texts else []
                 written = await VectorDocument.stage_embeddings(

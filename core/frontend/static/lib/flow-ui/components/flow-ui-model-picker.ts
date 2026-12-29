@@ -29,7 +29,6 @@ export class FlowUiModelPicker extends LitElement {
         _query: { state: true },
         _availableOnly: { state: true },
         _activeIndex: { state: true },
-        _menu: { state: true },
     };
 
     declare options: ChatModelOption[];
@@ -41,7 +40,6 @@ export class FlowUiModelPicker extends LitElement {
     declare _query: string;
     declare _availableOnly: boolean;
     declare _activeIndex: number;
-    declare _menu: { placement: 'up' | 'down'; left: number; width: number; maxHeight: number };
     private _focusSearch = true;
 
     private readonly _id = `flow-ui-model-picker-${++pickerSequence}`;
@@ -69,6 +67,7 @@ export class FlowUiModelPicker extends LitElement {
         .chevron .fu-glyph { filter: var(--flow-ui-glyph-filter); }
         .menu {
             position: absolute; bottom: calc(100% + 8px); z-index: 50; box-sizing: border-box;
+            margin: 0; padding: 0;
             display: flex; flex-direction: column; overflow: hidden;
             border-radius: var(--flow-ui-radius-lg, 16px);
             border: 1px solid var(--flow-ui-border);
@@ -77,7 +76,7 @@ export class FlowUiModelPicker extends LitElement {
             box-shadow: var(--flow-ui-panel-shadow);
             animation: model-menu-in .14s ease-out;
         }
-        .menu[data-placement='down'] { top: calc(100% + 8px); bottom: auto; }
+        .menu:popover-open { position: fixed; }
         @keyframes model-menu-in {
             from { opacity: 0; transform: translateY(5px) scale(.98); }
             to { opacity: 1; transform: none; }
@@ -85,7 +84,7 @@ export class FlowUiModelPicker extends LitElement {
         .lens { position: absolute; inset-inline-start: 20px; top: 50%; transform: translateY(-50%); display: flex;
             pointer-events: none; filter: var(--flow-ui-glyph-filter); }
         .menu { --control-size: 40px; }
-        .search-row { position: relative; padding: 8px; border-bottom: 1px solid var(--flow-ui-border); }
+        .search-row { flex: none; position: relative; padding: 8px; border-bottom: 1px solid var(--flow-ui-border); }
         .search {
             width: 100%; box-sizing: border-box; height: var(--control-size); padding: 0 var(--control-size) 0 36px;
             border-radius: var(--flow-ui-radius-md, 12px);
@@ -120,8 +119,8 @@ export class FlowUiModelPicker extends LitElement {
         .selection-issue .reason { color: var(--flow-ui-text-secondary); }
         .selection-issue provider-settings-link { grid-column: 2; margin-inline-start: -4px; }
         .list {
-            overflow-y: auto; min-height: 0; padding: 5px;
-            scrollbar-width: thin;
+            flex: 1 1 auto; overflow-y: auto; min-height: 0; padding: 5px;
+            scrollbar-width: thin; overscroll-behavior: contain;
         }
         .option {
             width: 100%; border: 0; border-radius: var(--flow-ui-radius-md, 12px);
@@ -167,7 +166,7 @@ export class FlowUiModelPicker extends LitElement {
         .option[data-active='true'] { background: var(--flow-ui-accent-muted); }
         .option[data-selected='true'] .label { color: var(--flow-ui-accent); font-weight: 620; }
         .text { min-width: 0; display: grid; gap: 1px; }
-        .label { font-weight: 540; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--flow-ui-font-size-sm, 13px); }
+        .label { font-weight: 540; overflow-wrap: anywhere; font-size: var(--flow-ui-font-size-sm, 13px); }
         .meta.hint { white-space: normal; overflow-wrap: anywhere; }
         .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-xs, 12px); line-height: 1.25; }
         .check { display: inline-flex; color: var(--flow-ui-accent); }
@@ -200,16 +199,14 @@ export class FlowUiModelPicker extends LitElement {
     }
 
     override updated(changed: PropertyValues<this>) {
-        if (changed.has('_open') && this._open && this._focusSearch) {
-            const input = this.renderRoot.querySelector<HTMLInputElement>('.search');
-            input?.focus();
-            input?.select();
-        }
-        if (this._open) {
-            if (changed.has('options') || changed.has('selected') || changed.has('_query') || changed.has('_availableOnly')) {
-                this.renderRoot.querySelector('.list')?.scrollTo(0, 0);
-            }
+        if (!this._open) return;
+        if (changed.has('_open')) {
+            this._positionMenu();
+            const input = this._focusSearch && this.renderRoot.querySelector<HTMLInputElement>('.search');
+            if (input) { input.focus({ preventScroll: true }); input.select(); }
             this._scrollActiveIntoView();
+        } else if (changed.has('options') || changed.has('selected') || changed.has('_query') || changed.has('_availableOnly')) {
+            this.renderRoot.querySelector('.list')?.scrollTo(0, 0);
         }
     }
 
@@ -242,20 +239,27 @@ export class FlowUiModelPicker extends LitElement {
     }
 
     private readonly _positionMenu = () => {
+        const menu = this.renderRoot.querySelector<HTMLElement>('.menu');
+        if (!menu) return;
+        const floating = typeof menu.showPopover === 'function';
+        if (floating && !menu.matches(':popover-open')) menu.showPopover();
         const viewport = readViewportSize();
         const rect = this.getBoundingClientRect();
         const left = rect.left - (window.visualViewport?.offsetLeft ?? 0);
         const top = rect.top - (window.visualViewport?.offsetTop ?? 0);
-        const width = Math.max(0, Math.min(380, viewport.width - 32));
+        const width = Math.max(0, Math.min(456, viewport.width - 32));
         const height = 540;
         const position = computeFloatingPosition({
             anchorRect: { left, top, width: rect.width, height: rect.height },
             floatingRect: { width, height }, placement: 'top-start', offset: 8, viewport, viewportPadding: 16,
         });
-        this._menu = {
-            placement: position.placement.startsWith('top') ? 'up' : 'down',
-            left: position.x - left, width, maxHeight: Math.min(height, position.maxHeight),
-        };
+        // Tauri's CSP blocks inline style attributes. Write individual CSSOM properties.
+        const above = position.placement.startsWith('top');
+        menu.style.width = `${width}px`;
+        menu.style.maxHeight = `${Math.min(height, position.maxHeight)}px`;
+        menu.style.left = `${position.x - left + (floating ? rect.left : 0)}px`;
+        menu.style.bottom = above ? `${(floating ? window.innerHeight - rect.top : rect.height) + 8}px` : 'auto';
+        menu.style.top = above ? 'auto' : `${(floating ? rect.bottom : rect.height) + 8}px`;
     };
 
     private readonly _refreshCatalog = () => { this.dispatchEvent(new CustomEvent('model-catalog-refresh')); };
@@ -265,7 +269,6 @@ export class FlowUiModelPicker extends LitElement {
         if (this.disabled) return;
         this._refreshCatalog();
         this._focusSearch = focusSearch;
-        this._positionMenu();
         window.addEventListener('resize', this._positionMenu);
         window.visualViewport?.addEventListener('resize', this._positionMenu);
         window.visualViewport?.addEventListener('scroll', this._positionMenu);
@@ -339,6 +342,7 @@ export class FlowUiModelPicker extends LitElement {
         if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
             event.preventDefault();
             this._activeIndex = nextSelectableOption(event.key, this._activeIndex, items);
+            void this.updateComplete.then(() => this._scrollActiveIntoView());
             return;
         }
         if (event.key === 'Enter') {
@@ -366,10 +370,10 @@ export class FlowUiModelPicker extends LitElement {
                     ? flowUIGlyph(item.disabledReason ? 'lock' : 'sparkle', 16, this.platformUiOrigin) : nothing}
             </span>
             <span class="text">
-                <span class="label" title=${item.label}>${item.label}</span>
+                <span class="label" title=${item.selection?.model ?? item.label}>${item.label}</span>
                 ${item.hint ? html`<span class="meta hint">${item.meta}</span>`
                     : item.selection && item.meta !== item.label
-                        ? html`<span class="meta">${item.label === item.selection.model ? item.provider : item.meta}</span>`
+                        ? html`<span class="meta">${item.meta}</span>`
                         : nothing}
                 ${item.disabledReason ? html`<span class="reason">${item.disabledReason}</span>` : nothing}
             </span>
@@ -396,8 +400,7 @@ export class FlowUiModelPicker extends LitElement {
                 <span class="current">${current}</span>
                 <span class="chevron">${flowUIGlyph(this._open ? 'chevron-up' : 'chevron-down', 12, this.platformUiOrigin)}</span>
             </button>
-            ${this._open ? html`<div class="menu" @keydown=${this._onEscape} data-placement=${this._menu.placement}
-                style="left:${this._menu.left}px;width:${this._menu.width}px;max-height:${this._menu.maxHeight}px">
+            ${this._open ? html`<div class="menu" popover="manual" @keydown=${this._onEscape}>
                 <div class="search-row">
                     <span class="lens">${flowUIGlyph('search', 16, this.platformUiOrigin)}</span>
                     <input class="search" data-canon="search-as-you-type" type="text" role="combobox"

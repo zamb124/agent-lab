@@ -274,6 +274,10 @@ class TestSettingsAPI:
         from core.ai.company_settings import CompanyAIProviders
 
         payload = {
+            "compaction": "auto",
+            "summary": {"model": "company", "keep_last_messages": 9, "max_calls": 5},
+            "lock_summary_model": True,
+            "flow_overrides": {"lara": {"summary": {"keep_last_messages": 0}, "rules": []}},
             "profile": "agent",
             "retrieval": {"mode": "hybrid", "top_k": 24, "rerank": True},
             "budget": "large",
@@ -307,6 +311,10 @@ class TestSettingsAPI:
         assert body["configured"] is True
         assert config["profile"] == "agent"
         assert require_json_object(config["retrieval"])["rerank"] is True
+        assert config["flow_overrides"] == payload["flow_overrides"]
+        assert config["lock_summary_model"] is True
+        assert require_json_object(resolved["summary"])["model"] == "company"
+        assert "standard" in require_json_object(resolved["profile_options"])
         assert resolved["profile"] == "agent"
         assert require_json_object(resolved["retrieval"])["top_k"] == 24
 

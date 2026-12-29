@@ -487,7 +487,7 @@ class BillingService:
             prior = await RouterOperation.for_settlement(company.company_id, str(request.operation_id))
             if prior is None or not network_path:
                 raise ValueError("Missing original Router admission")
-        elif request.free_pool:
+        elif request.free_pool or request.free_local_retrieval:
             prior = await RouterOperation.by_scope_digest(company.company_id, scope)
         else:
             held, prior, project_limit = await RouterOperation.admission_snapshot(
@@ -577,31 +577,25 @@ class BillingService:
                 maximum = request.maximum_token_rub
             else:
                 raise ValueError("Missing applicable Managed tariff")
-            if held is None:
-                raise ValueError("Missing Managed admission snapshot")
-            if (
-                request.inference_units is not None
-                and request.unit_provider == PROVIDER_INFERENCE
-                and operation.tariff is not None
-                and self._system_embedding(operation)
-            ):
-                operation.tariff["balance_exempt"] = True
-            elif maximum + held > Decimal(str(company.balance)):
-                raise BillingBalanceBlockedError("insufficient_balance")
-            spent = Decimal(str(company.current_month_spent))
-            if company.monthly_budget > 0 and spent + held + maximum > Decimal(str(company.monthly_budget)):
-                raise BillingBalanceBlockedError("company_budget_exceeded")
-            operation.held_rub = maximum
-            await self._check_router_project_limit(operation, project_limit)
-            if request.daily_limit_rub is not None:
-                budgets = await self.router_key_budgets(
-                    company.company_id, {request.principal_id: request.daily_limit_rub}, at=operation.created_at,
-                )
-                remaining = budgets[request.principal_id].remaining_rub
-                if remaining is None or maximum > remaining:
-                    raise BillingBalanceBlockedError("key_daily_limit_exceeded")
-            if request.maximum_token_rub is not None:
-                operation.tariff = snapshot(frozen if frozen is not None else await self._token_tariff(company))
+            if not request.free_local_retrieval:
+                if held is None:
+                    raise ValueError("Missing Managed admission snapshot")
+                if maximum + held > Decimal(str(company.balance)):
+                    raise BillingBalanceBlockedError("insufficient_balance")
+                spent = Decimal(str(company.current_month_spent))
+                if company.monthly_budget > 0 and spent + held + maximum > Decimal(str(company.monthly_budget)):
+                    raise BillingBalanceBlockedError("company_budget_exceeded")
+                operation.held_rub = maximum
+                await self._check_router_project_limit(operation, project_limit)
+                if request.daily_limit_rub is not None:
+                    budgets = await self.router_key_budgets(
+                        company.company_id, {request.principal_id: request.daily_limit_rub}, at=operation.created_at,
+                    )
+                    remaining = budgets[request.principal_id].remaining_rub
+                    if remaining is None or maximum > remaining:
+                        raise BillingBalanceBlockedError("key_daily_limit_exceeded")
+                if request.maximum_token_rub is not None:
+                    operation.tariff = snapshot(frozen if frozen is not None else await self._token_tariff(company))
             operation.reservation_id = str(uuid.uuid4())
         else:
             await self._check_router_project_limit(operation, project_limit)
@@ -689,8 +683,10 @@ class BillingService:
                 if price.total == 0:
                     await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_COMPANY, decision)
                 return
-            charge = price.total
-            await self._confirm_router_charge(company, operation, charge, decision)
+            if price.unit_rub == 0:
+                await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_PLATFORM, decision)
+                return
+            await self._confirm_router_charge(company, operation, price.total, decision)
             return
         if receipt.usage is None:
             return
@@ -724,27 +720,13 @@ class BillingService:
                 return
             await self._confirm_router_charge(company, operation, charge, decision)
 
-    def _system_embedding(self, operation: RouterOperation) -> bool:
-        return (
-            operation.company_id == SYSTEM_COMPANY_ID
-            and operation.company_id in self._balance_enforcement_exempt_company_ids
-            and operation.endpoint == "embeddings"
-            and operation.principal_id == f"inference:{operation.user_id}"
-            and operation.cost_origin == COST_ORIGIN_PLATFORM
-        )
-
     async def _confirm_router_charge(
         self, company: Company, operation: RouterOperation, charge: Decimal, decision: RouterReconciliation | None,
     ) -> None:
         within_budget = company.monthly_budget <= 0 or (
             Decimal(str(company.current_month_spent)) + charge <= Decimal(str(company.monthly_budget))
         )
-        exempt = (
-            operation.tariff is not None
-            and operation.tariff.get("balance_exempt") is True
-            and self._system_embedding(operation)
-        )
-        if within_budget and (exempt or await self.available_balance(company) >= 0):
+        if within_budget and await self.available_balance(company) >= 0:
             await self._settle_router_charge(company, operation, charge, COST_ORIGIN_PLATFORM, decision)
 
     async def _inference_price(self, company: Company, request: RouterAdmission) -> tuple[str, Decimal]:
@@ -755,6 +737,8 @@ class BillingService:
         }.get(request.endpoint)
         if not resource or request.model_id == "byok":
             raise ValueError("Unsupported local resource")
+        if request.free_local_retrieval:
+            return resource, Decimal(0)
         category, name = resource.split(":", 1)
         prices = (await self.get_effective_resource_base_prices_for_company(company.company_id)).get(category, {})
         base = prices.get(name, prices.get("*"))
@@ -995,7 +979,7 @@ class BillingService:
         )
 
         _ = await UsageRecord.set(usage_record)
-        if not is_company:
+        if effective_cost != 0:
             company.balance -= effective_cost
             company.current_month_spent += effective_cost
             _ = await company.save(update_fields=["balance", "current_month_spent"])

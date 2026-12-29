@@ -109,6 +109,7 @@ from core.ai.requirements import LLMSelection
 from core.auth.errors import PermissionDeniedA2AError
 from core.authz.errors import AuthzDenied
 from core.authz.service import AuthzService
+from core.clients.llm.errors import LLMOutputLimitError
 from core.clients.llm.mock_control import (
     parse_mock_control_metadata,
     setup_mock_control,
@@ -117,6 +118,7 @@ from core.clients.redis_client import RedisClient
 from core.context import get_context
 from core.errors import CodeExecutionRuntimeError
 from core.files.file_ref import FileRef
+from core.llm_context import LLMContextBudgetError
 from core.logging import bind_session_agent, get_logger
 from core.mail.service import MailService
 from core.models.context_models import Context
@@ -464,7 +466,7 @@ class BaseChannel(ABC):
         # (desktop core, коммит client_tool_results) — резюме наследует scope создателя.
         await sync_session_test_scope(self._redis_client, session_id)
 
-        state = await self._workflow_runtime.get_state(session_id)
+        state = await self._workflow_runtime.get_turn_state(session_id)
 
         takeover_work_item_id: str | None = None
         handoff_parent: ExecutionState | None = None
@@ -777,7 +779,7 @@ class BaseChannel(ABC):
         bind_session_agent(params.session_id)
 
         # Загружаем state для resume и закреплённой версии flow
-        saved_state = await self._workflow_runtime.get_state(params.session_id)
+        saved_state = await self._workflow_runtime.get_turn_state(params.session_id)
         if (
             saved_state is not None
             and saved_state.task_id == params.task_id
@@ -1265,7 +1267,11 @@ class BaseChannel(ABC):
                 and e.payload.get("stage") == "security"
                 and e.payload.get("exception_type") == "PermissionError"
             )
-            await emitter.emit_error(str(e), access_denied=access_denied)
+            await emitter.emit_error(
+                str(e), access_denied=access_denied,
+                llm_limit="input" if isinstance(e, LLMContextBudgetError)
+                else "output" if isinstance(e, LLMOutputLimitError) else None,
+            )
             await self._send_push_notification(params.task_id, params.context_id, "failed", str(e))
             raise
         finally:

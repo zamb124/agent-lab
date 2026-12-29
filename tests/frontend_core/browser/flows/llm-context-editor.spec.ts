@@ -4,23 +4,20 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { collectFactories } from '@platform/lib/events/factories/register.js';
-import { registerFactory } from '@platform/lib/events/factory-registry.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { llmContextResolveParentOp } from '../../../../apps/flows/ui/events/resources/llm-context.resource.js';
 import { renderResourceDefinitionEditor } from '../../../../apps/flows/ui/components/editor/flows-resource-definition-editor-surface.js';
 import '../../../../core/frontend/static/lib/components/llm/llm-context-editor.js';
-import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, loadStylesheet, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-llm-context-editor', () => {
     let originalWsRequest: typeof platformWs.request;
 
-    beforeEach(() => {
-        resetPlatformState();
-        registerFactory(llmContextResolveParentOp);
-        const collected = collectFactories([llmContextResolveParentOp]);
-        bootstrapTestBus({ slices: collected.slices, effects: [] });
+    beforeEach(async () => {
+        await ensureTokensLoaded();
+        await loadStylesheet('/core/frontend/static/assets/css/reset.css');
+        await bootstrapLocalizedTestBus('flows', { factories: [llmContextResolveParentOp] });
         originalWsRequest = platformWs.request;
         platformWs.request = async (opts) => {
             if (opts.type === 'flows/llm_context/resolve_parent_requested') {
@@ -75,7 +72,7 @@ describe('platform-llm-context-editor', () => {
         await elementUpdated(el);
 
         const fields = Array.from(qsa(shadow(el), 'platform-field'));
-        expect(fields.length).to.equal(22);
+        expect(fields.length).to.equal(21);
         expect(fields.every((field) => typeof field.hint === 'string' && field.hint.length > 0)).to.equal(true);
         expect(fields.some((field) => field.type === 'integer' && (field as TestEl).value === 16)).to.equal(true);
         expect(fields.some((field) => field.type === 'number' && (field as TestEl).value === 0.7)).to.equal(true);
@@ -217,6 +214,68 @@ describe('platform-llm-context-editor', () => {
         await elementUpdated(editor);
         expect(qs(shadow(editor), 'platform-llm-context-editor')).to.not.be.null;
     });
+
+    for (const width of [390, 840]) {
+        it(`сжатие • правила и наследование • ${width}px`, async () => {
+            await setViewport({ width, height: 1100 });
+            const rules = [
+                { id: 'tool', action: 'trim_results', when: [[{ metric: 'input_percent', value: 60 }]], keep_waves: 2, target_percent: 50 },
+                { id: 'summary', action: 'summarize', when: [[{ metric: 'input_percent', value: 80 }], [{ metric: 'turns', value: 24 }]], target_percent: 65 },
+            ];
+            const el = await fixture<TestEl>(html`
+                <platform-llm-context-editor .config=${{ profile: 'standard' }}
+                    .summaryModels=${[{ provider: { value: 'custom:team', label: 'Team' }, models: ['summary-v1'] }]}
+                    .resolved=${{ profile: 'off', compaction: 'off', rules,
+                        profile_options: { standard: { compaction: 'auto',
+                            budget: { max_input_tokens: 12288, output_reserve_tokens: 1024, safety_buffer_tokens: 256 },
+                        } },
+                        summary: { keep_last_messages: 6, max_output_tokens: 640 } }}>
+                </platform-llm-context-editor>`);
+            const panel = qs(shadow(el), 'platform-llm-compaction-editor');
+            el.addEventListener('change', (event) => {
+                el.config = (event as CustomEvent).detail.config;
+            });
+            await elementUpdated(panel);
+            qs(shadow(panel), 'glass-button').click();
+            await elementUpdated(panel);
+            await document.fonts.ready;
+            expect(qs(shadow(panel), 'h4').textContent).to.equal('История и сжатие');
+            expect(qsa(shadow(panel), '.rule').length).to.equal(3);
+            expect(qs(shadow(panel), '[role="meter"]').getAttribute('aria-valuenow')).to.equal(String(100 * 11008 / 12288));
+            expect(qs(shadow(panel), '.budget').textContent?.replace(/\D/g, '')).to.contain('11008');
+            expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);
+            await executeServerCommand('review-screenshot', {
+                path: `artifacts/review/context-rules-${width}.png`, x: 0, y: 0, width, height: 1070,
+            });
+            const control = qs(shadow(panel), 'platform-segmented-control');
+            const change = (field: Element, value: unknown) =>
+                field.dispatchEvent(new CustomEvent('change', { detail: { value }, bubbles: true, composed: true }));
+            change(control, 'auto');
+            await elementUpdated(el);
+            await elementUpdated(panel);
+            const number = qs(shadow(panel), 'platform-field[type="integer"]');
+            change(number, 0);
+            await elementUpdated(el);
+            expect(el.config).to.deep.equal({ profile: 'standard', compaction: 'auto', summary: { keep_last_messages: 0 } });
+            await elementUpdated(panel);
+            const model = qs(shadow(panel), 'platform-field[type="enum"]');
+            const selection = ['custom:team', 'summary-v1'];
+            expect(model.config.values.some((row: { value: string }) => row.value === JSON.stringify(selection))).to.equal(true);
+            change(model, JSON.stringify(selection));
+            await elementUpdated(el);
+            expect(el.config.summary).to.deep.equal({ keep_last_messages: 0, model: { provider: 'custom:team', model: 'summary-v1' } });
+            await elementUpdated(panel);
+            qs(shadow(panel), '.rule glass-button').click();
+            await elementUpdated(panel);
+            change(qs(shadow(panel), '.rule platform-field[type="boolean"]'), false);
+            await elementUpdated(el);
+            expect(el.config.rules[0].enabled).to.equal(false);
+            expect(rules[0]).not.to.have.property('enabled');
+            expect(el.config.rules[1].when).to.deep.equal(rules[1]?.when);
+            await elementUpdated(panel);
+            expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);
+        });
+    }
 
     it('визуальный кадр: три базовых поля без дропдауна памяти', async () => {
         await setViewport({ width: 1360, height: 900 });

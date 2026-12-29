@@ -55,8 +55,8 @@ from core.config.models import PlatformBrandConfig
 from core.config.router_egress import ProviderEgress
 from core.context import require_active_company, reset_context, set_context
 from core.errors.boundary import PlatformNotFoundError
-from core.llm_context import LLMContextPatch
-from core.llm_context.resolver import resolve_llm_context_policy
+from core.llm_context.models import CompanyContextPatch
+from core.llm_context.resolver import context_editor_parent, resolve_llm_context_policy
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.context_models import Context
@@ -572,17 +572,8 @@ def _public_capabilities(aip: CompanyAIProviders) -> list[JsonObject]:
 
 def _public_llm_context(aip: CompanyAIProviders) -> JsonObject:
     settings = get_settings().llm_context
-    resolved = resolve_llm_context_policy(config=settings, company=aip.llm_context)
-    resolved_public = require_json_object(
-        resolved.model_dump(mode="json"),
-        "resolved LLM context policy",
-    )
-    resolved_public["profile"] = (
-        aip.llm_context.profile
-        if aip.llm_context is not None and aip.llm_context.profile is not None
-        else settings.default_profile
-    )
     return {
+        "inherited": context_editor_parent(settings),
         "configured": aip.llm_context is not None,
         "config": (
             require_json_object(
@@ -592,7 +583,7 @@ def _public_llm_context(aip: CompanyAIProviders) -> JsonObject:
             if aip.llm_context is not None
             else {}
         ),
-        "resolved": resolved_public,
+        "resolved": context_editor_parent(settings, company=aip.llm_context),
         "default_profile": settings.default_profile,
         "profiles": list(settings.profiles.keys()),
         "budgets": list(settings.budgets.keys()),
@@ -678,16 +669,18 @@ async def op_ai_providers_snapshot(
 
 
 async def op_ai_providers_llm_context_update(
-    payload: LLMContextPatch, *, user: User, di: Di
+    payload: CompanyContextPatch, *, user: User, di: Di
 ) -> AIProvidersMutationResult:
     _ = user
     company = await _require_admin_company(di)
     aip = _load_aip(company)
     try:
-        patch = LLMContextPatch.model_validate(
-            require_json_object(payload.model_dump(mode="json", exclude_none=True), "LLMContextPatch")
+        patch = CompanyContextPatch.model_validate(
+            require_json_object(payload.model_dump(mode="json", exclude_none=True), "CompanyContextPatch")
         )
         _ = resolve_llm_context_policy(config=get_settings().llm_context, company=patch)
+        for flow_id in patch.flow_overrides or {}:
+            _ = resolve_llm_context_policy(company=patch, flow_id=flow_id)
         updated_aip = _validated_ai_providers(aip.model_copy(update={"llm_context": patch}))
     except (ValueError, ValidationError) as exc:
         raise_invalid(exc)

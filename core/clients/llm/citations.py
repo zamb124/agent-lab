@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
 
@@ -57,7 +57,7 @@ def _resolve_fragment(text: str, sources: dict[str, str]) -> str:
 
 async def stream_source_links(
     events: AsyncIterator[StreamEvent], sources: dict[str, str],
-) -> AsyncIterator[StreamEvent]:
+) -> AsyncGenerator[StreamEvent, None]:
     """Удерживаем последнее слово, чтобы адрес не просочился по частям в SSE."""
     pending = ""
     last: TaskArtifactUpdateEvent | None = None

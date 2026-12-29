@@ -548,18 +548,36 @@ async def test_model_attempt_freezes_price_and_only_one_child_can_win(
     assert await RouterOperation.held_for_company(request.company_id) == original_hold
 
 
-async def test_local_embeddings_cannot_overdraw_an_exempt_customer(system_user_id: str) -> None:
-    account = await admission(system_user_id, balance=0)
-    billing = BillingService(
-        tariff_prices={TariffPlan.BASIC: {"billing": {"rub": 1}}},
-        resource_base_prices={"embedding": {"*": 1}},
-        balance_enforcement_exempt_company_ids=[account.company_id],
-    )
+@pytest.mark.parametrize("endpoint", ["embeddings", "rerank"])
+@pytest.mark.parametrize("balance", [-10, 0, 100])
+async def test_local_retrieval_records_units_without_spending(
+    system_user_id: str, endpoint: str, balance: int,
+) -> None:
+    account = await admission(system_user_id, balance=balance, budget=1)
+    billing = service()
+    await BillingResourcePrice.replace_catalog(account.company_id, {"embedding": {"*": 1}, "rerank": {"*": 1}})
     request = RouterAdmission(
         operation_id=uuid4(), request_digest="e" * 64, company_id=account.company_id,
         user_id=system_user_id, project_id="inference", principal_id=f"inference:{system_user_id}",
-        connection_revision="g1", cost_origin="platform", inference_units=4, endpoint="embeddings",
+        connection_revision="g1", cost_origin="platform", inference_units=4, endpoint=endpoint,
         model_id="local",
     )
-    with pytest.raises(BillingBalanceBlockedError, match="insufficient_balance"):
-        _ = await admit(billing, request, max_age=AGE)
+    operation = await admit(billing, request, max_age=AGE)
+    assert operation.held_rub == 0
+    receipt = RouterReceipt(operation_id=request.operation_id, outcome="completed", inference_units=4)
+    settled, fresh = await billing.settle_router_operation(account.company_id, receipt)
+    assert fresh and settled.state == "settled" and settled.charged_rub == 0
+    repeated, fresh = await billing.settle_router_operation(account.company_id, receipt)
+    assert not fresh and repeated.usage_id == settled.usage_id
+    usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
+    assert usage and usage.quantity == 4 and usage.cost == 0
+    row, = (await billing.router_project_activity(request.company_id, request.project_id)).items
+    assert isinstance(row.pricing, RouterUnitPrice) and row.pricing.unit_rub == 0 and row.pricing.units == 4
+    company = await Company.get(account.company_id)
+    assert company and company.balance == balance and company.current_month_spent == 0
+
+    # An external connection may advertise the very same model ID.
+    external = request.model_copy(update={"operation_id": uuid4(), "unit_provider": "external"})
+    reason = "insufficient_balance" if balance <= 0 else "company_budget_exceeded"
+    with pytest.raises(BillingBalanceBlockedError, match=reason):
+        _ = await admit(billing, external, max_age=AGE)

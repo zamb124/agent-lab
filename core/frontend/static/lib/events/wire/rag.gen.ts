@@ -592,6 +592,7 @@ export interface RagNamespaceSearchPayload {
 export interface SearchChannelsDefaults {
     "semantic": boolean;
     "lexical": boolean;
+    "lexical_during_rebuild"?: boolean | undefined;
     [key: string]: unknown;
 }
 

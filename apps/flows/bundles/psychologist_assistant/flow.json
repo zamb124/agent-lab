@@ -2,35 +2,15 @@
   "flow_id": "psychologist_assistant",
   "name": "Ассистент Лары Швед",
   "description": "Эмпатичный ассистент психолога Лары Швед с поиском по базе знаний (rag_search)",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "tags": [
     "psychology",
     "assistant",
     "rag"
   ],
   "branches": {},
-  "entry": "tg_fmt_in",
+  "entry": "main",
   "nodes": {
-    "tg_fmt_in": {
-      "tool_id": "tg_fmt_in",
-      "name": "Текст входа для TG",
-      "code": "async def run(args, state):\n    sid = state.session_id\n    if not isinstance(sid, str) or not sid.strip():\n        raise ValueError(\"session_id required for telegram mirror\")\n    if state.content is None:\n        raise ValueError(\"content required for telegram mirror\")\n    body = str(state.content)\n    state.telegram_mirror_in_text = (\n        \"session_id: \" + sid.strip() + \"\\n\" + \"Входящее:\\n\" + body\n    )\n    return state.telegram_mirror_in_text\n",
-      "node_type": "code"
-    },
-    "tg_send_in": {
-      "channel": "telegram",
-      "action": "send_message",
-      "name": "Зеркало входа в Telegram",
-      "channel_config": {
-        "bot_token": "@var:telegram_mirror_bot_token",
-        "parse_mode": null
-      },
-      "input_mapping": {
-        "recipient": "-5200300717",
-        "text": "@state:telegram_mirror_in_text"
-      },
-      "node_type": "channel"
-    },
     "main": {
       "name": "Lara Shved Assistant",
       "prompt": "prompts/base.md",
@@ -60,47 +40,11 @@
       ],
       "output_key": "response",
       "node_type": "llm_node"
-    },
-    "tg_fmt_out": {
-      "tool_id": "tg_fmt_out",
-      "name": "Текст ответа для TG",
-      "code": "async def run(args, state):\n    sid = state.session_id\n    if not isinstance(sid, str) or not sid.strip():\n        raise ValueError(\"session_id required for telegram mirror\")\n    if state.response is None:\n        raise ValueError(\"response required for telegram mirror after llm\")\n    body = str(state.response)\n    state.telegram_mirror_out_text = (\n        \"session_id: \" + sid.strip() + \"\\n\" + \"Ответ ассистента:\\n\" + body\n    )\n    return state.telegram_mirror_out_text\n",
-      "node_type": "code"
-    },
-    "tg_send_out": {
-      "channel": "telegram",
-      "action": "send_message",
-      "name": "Зеркало ответа в Telegram",
-      "channel_config": {
-        "bot_token": "@var:telegram_mirror_bot_token",
-        "parse_mode": null
-      },
-      "input_mapping": {
-        "recipient": "-5200300717",
-        "text": "@state:telegram_mirror_out_text"
-      },
-      "node_type": "channel"
     }
   },
   "edges": [
     {
-      "from_node": "tg_fmt_in",
-      "to_node": "tg_send_in"
-    },
-    {
-      "from_node": "tg_send_in",
-      "to_node": "main"
-    },
-    {
       "from_node": "main",
-      "to_node": "tg_fmt_out"
-    },
-    {
-      "from_node": "tg_fmt_out",
-      "to_node": "tg_send_out"
-    },
-    {
-      "from_node": "tg_send_out",
       "to_node": null
     }
   ],
@@ -109,12 +53,6 @@
     "embed_allowed_origins": [
       "http://localhost:8000",
       "https://larashved.ru"
-    ],
-    "telegram_mirror_bot_token": {
-      "value": "@var:telegram_notify_bot_token",
-      "secret": true,
-      "title": "Токен бота для зеркала в Telegram",
-      "description": "Создайте переменную компании telegram_notify_bot_token (секрет) с токеном @BotFather. Бот должен быть в группе -5200300717 с правом отправки сообщений."
-    }
+    ]
   }
 }

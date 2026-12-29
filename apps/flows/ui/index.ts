@@ -24,7 +24,6 @@ import './app/flows-app.js';
 
 // Shell pages
 import './pages/flows-home-page.js';
-import './pages/chat-page.js';
 
 // Shell components
 import './components/flows-sidebar.js';

@@ -15,6 +15,10 @@ class LLMStreamIncompleteError(Exception):
     """Поставщик принял запрос, но не подтвердил завершение. Повтор небезопасен."""
 
 
+class LLMOutputLimitError(LLMStreamIncompleteError):
+    """The provider stopped generation at the output limit. Keep delivered chunks."""
+
+
 class LLMStreamIdleTimeoutError(TimeoutError):
     """SSE stream не отдавал чанки дольше настроенного idle-лимита."""
 
@@ -36,6 +40,7 @@ INTER_CHUNK_WARN_SECONDS: float = 5.0
 
 __all__ = [
     "INTER_CHUNK_WARN_SECONDS",
+    "LLMOutputLimitError",
     "LLMSelectionUnavailableError",
     "LLMStreamIdleTimeoutError",
     "LLMStreamIncompleteError",

@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from fastapi import Response
 from huggingface_hub.errors import LocalEntryNotFoundError
 
 from apps.inference import artifacts
-from apps.inference.chat import chat_request
+from apps.inference.chat import chat_request, check_chat_budget
 from apps.inference.scheduler import DeviceStream, Scheduler
 from core.config.models import InferenceChatModelEntry, InferenceInfraConfig
 from core.models.inference_model import InferenceModel, inference_entry_params
@@ -70,6 +71,28 @@ def test_native_options_are_private(entry: InferenceChatModelEntry) -> None:
             _ = chat_request(entry, {**payload, "max_tokens": invalid})
     with pytest.raises(ValueError, match="text"):
         _ = chat_request(entry, {"messages": [{"role": "user", "content": [{"type": "image_url"}]}]})
+
+
+def test_server_template_and_generation_reserve(entry: InferenceChatModelEntry) -> None:
+    body = chat_request(entry, {
+        "messages": [{"role": "user", "content": "Какие файлы?"}],
+        "tools": [{"type": "function", "function": {"name": "list_dir"}}], "max_tokens": 64,
+    })
+
+    def server(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/apply-template":
+            assert json.loads(request.content) == body
+            return httpx2.Response(200, json={"prompt": "rendered with list_dir"})
+        assert request.url.path == "/tokenize"
+        assert json.loads(request.content) == {
+            "content": "rendered with list_dir", "add_special": True, "parse_special": True,
+        }
+        return httpx2.Response(200, json={"tokens": list(range(36))})
+
+    with httpx2.Client(transport=httpx2.MockTransport(server), base_url="http://llama", trust_env=False) as client:
+        check_chat_budget(client, body, 100)
+        with pytest.raises(ValueError, match="context length"):
+            check_chat_budget(client, body, 99)
 
 
 def test_strict_schema_preserves_open_attributes(entry: InferenceChatModelEntry) -> None:

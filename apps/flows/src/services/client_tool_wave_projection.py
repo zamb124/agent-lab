@@ -8,18 +8,27 @@ tool_result волны; ``closing``-строка sweeper'а сохраняет �
 
 from __future__ import annotations
 
-from a2a.helpers.proto_helpers import get_message_text
+import uuid
+from collections.abc import Iterator
 
+from a2a.helpers.proto_helpers import get_message_text
+from a2a.types import Message
+
+from apps.flows.src.files.state_file_refs import upsert_state_file
 from apps.flows.src.models.client_tool_wave import (
     ClientToolWave,
     ClientToolWaveCloseReason,
 )
+from apps.flows.src.runtime.a2a_messages import build_tool_result_message
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import ClientToolsInterrupt
 from core.a2a import mapping_from_struct
 from core.a2a.client_tools import (
     CLIENT_TOOL_CANCELLED_CONTENT,
     CLIENT_TOOL_USER_CANCELLED_CONTENT,
+    ClientToolCallSpec,
+    ClientToolResultItem,
+    client_tool_result_content,
 )
 from core.context import get_context
 from core.logging import get_logger
@@ -28,6 +37,36 @@ from core.types import JsonObject, require_json_object
 logger = get_logger(__name__)
 
 _CLOSE_PREFIXES_CANCELLED = (CLIENT_TOOL_CANCELLED_CONTENT, CLIENT_TOOL_USER_CANCELLED_CONTENT)
+
+
+def client_tool_replies(
+    state: ExecutionState, body: ClientToolsInterrupt, *, context_id: str, task_id: str | None,
+) -> Iterator[tuple[ClientToolCallSpec, Message]]:
+    """Project accepted results in call order. Never run or emit a device action here."""
+    results: dict[str, ClientToolResultItem] = {}
+    for item in state.client_tool_results or []:
+        _ = results.setdefault(item.tool_call_id, item)
+    written = {
+        str(message.metadata["tool_call_id"]) for message in state.messages
+        if message.task_id == (task_id or "") and "tool_call_id" in message.metadata
+    }
+    for spec in body.calls:
+        if spec.tool_call_id in written:
+            continue
+        item = results.get(spec.tool_call_id)
+        if item is not None:
+            content = client_tool_result_content(item)
+            for ref in item.files:
+                upsert_state_file(state, ref)
+        else:
+            content = CLIENT_TOOL_USER_CANCELLED_CONTENT
+        written.add(spec.tool_call_id)
+        # A failed resume can be projected several times before the next durable write.
+        identity = f"client-tool-result:{state.session_id}:{task_id}:{spec.tool_call_id}"
+        yield spec, build_tool_result_message(
+            spec.tool_call_id, content, spec.node_id, context_id=context_id, task_id=task_id,
+            message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, identity)),
+        )
 
 
 def _close_reason_from_messages(state: ExecutionState, wave_calls: list[str]) -> ClientToolWaveCloseReason:

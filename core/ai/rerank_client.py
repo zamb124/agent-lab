@@ -9,6 +9,7 @@ import core.tracing.attributes as trace_attributes
 from core.ai.inference import count_input_tokens, invoke
 from core.ai.models import AICostOrigin
 from core.ai.retrieval_contracts import RerankResponseBody
+from core.billing.exceptions import BillingBalanceBlockedError
 from core.context import get_context
 from core.models.billing_models import UsageType
 from core.tracing.operation_span import traced_operation
@@ -50,7 +51,7 @@ class AIRerankerHTTPClient:
         return count_input_tokens([query, *passages])
 
     async def _record_usage_span(self, token_count: int) -> None:
-        """Billing span `rerank.{model}`: quantity — токены; цена — `billing.resource_base_prices.rerank`."""
+        """Record token counts for tracing. Router owns pricing and settlement."""
         context = get_context()
         if context is None or context.active_company is None:
             raise ValueError('Rerank: Context with active_company is required for billing')
@@ -99,6 +100,8 @@ class AIRerankerHTTPClient:
                 detail={"reason": "request_error", "message": str(e)},
             ) from e
 
+        if response.status_code == 402 and self.cost_origin == "platform":
+            raise BillingBalanceBlockedError("Router declined the platform rerank charge")
         if response.status_code == 503:
             raise AIRerankerClientError(
                 status_code=503,

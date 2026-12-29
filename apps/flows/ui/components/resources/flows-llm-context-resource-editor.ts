@@ -2,7 +2,7 @@
  * flows-llm-context-resource-editor — ресурс типа llm_context.
  */
 
-import type { OpController } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/llm/llm-context-editor.js';
@@ -19,7 +19,7 @@ export class FlowsLlmContextResourceEditor extends PlatformElement {
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
     declare compactHeader: boolean;
-    private _llmContextParent: OpController;
+    private _llmContextParent: ControllerFor<'flows/llm_context_resolve_parent'>;
     private _parentLoaded: boolean;
 
     constructor() {
@@ -92,10 +92,12 @@ export class FlowsLlmContextResourceEditor extends PlatformElement {
                 <div slot="settings">
                     <platform-llm-context-editor
                         .config=${cfg}
+                        .summaryModels=${this._llmContextParent.lastResult?.summary_models ?? []}
+                        .modelLocked=${this._llmContextParent.lastResult?.model_locked === true}
                         .resolved=${this._parentResolved()}
                         .profiles=${this._parentProfiles()}
                         .budgets=${this._parentBudgets()}
-                        @change=${(e: CustomEvent) => this._emitConfig(e.detail.config)}
+                        @change=${(e: CustomEvent) => { e.stopPropagation(); this._emitConfig(e.detail.config); }}
                     ></platform-llm-context-editor>
                 </div>
             </flows-base-resource-editor>

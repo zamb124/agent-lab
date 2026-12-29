@@ -1250,6 +1250,29 @@ export interface CompanyInitScheduledResponse {
 }
 
 /**
+ * Condition
+ */
+export interface Condition {
+    "metric": "input_percent" | "input_tokens" | "remaining_tokens" | "messages" | "turns" | "tool_tokens" | "tool_percent" | "tool_calls" | "largest_result";
+    "value": number;
+    [key: string]: unknown;
+}
+
+/**
+ * ContextRule
+ */
+export interface ContextRule {
+    "id": string;
+    "enabled"?: boolean | undefined;
+    "when": Condition[][];
+    "action": "trim_results" | "hide_results" | "drop_completed_groups" | "summarize";
+    "keep_waves"?: number | undefined;
+    "target_percent"?: number | undefined;
+    "exclude_tools"?: string[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * ControlHumanTakeoverResponse
  */
 export interface ControlHumanTakeoverResponse {
@@ -5977,6 +6000,8 @@ export interface LLMContextPatch {
     "retrieval"?: LLMContextRetrievalPatch | "off" | "semantic" | "lexical" | "hybrid" | null | undefined;
     "compaction"?: "off" | "auto" | "force" | null | undefined;
     "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
+    "summary"?: SummaryPatch | null | undefined;
+    "rules"?: ContextRule[] | null | undefined;
     [key: string]: unknown;
 }
 
@@ -6248,6 +6273,7 @@ export interface ListResponse_str_ {
  * LlmContextResolveParentRequest
  */
 export interface LlmContextResolveParentRequest {
+    "flow_id"?: string | null | undefined;
     "llm_context_resource_key"?: string | null | undefined;
     "flow_resources"?: Record<string, Record<string, JsonValue>> | undefined;
     "node_resources"?: Record<string, Record<string, JsonValue>> | undefined;
@@ -6259,6 +6285,8 @@ export interface LlmContextResolveParentRequest {
  */
 export interface LlmContextResolveParentResponse {
     "resolved": Record<string, JsonValue>;
+    "summary_models": Record<string, JsonValue>[];
+    "model_locked": boolean;
     "profiles": string[];
     "budgets": string[];
     [key: string]: unknown;
@@ -8069,6 +8097,30 @@ export interface Span {
 export interface StartProjectChatPayload {
     "project_id": string;
     "flow_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * SummaryModel
+ */
+export interface SummaryModel {
+    "provider": string;
+    "model": string;
+    [key: string]: unknown;
+}
+
+/**
+ * SummaryPatch
+ */
+export interface SummaryPatch {
+    "model"?: "current" | "company" | SummaryModel | null | undefined;
+    "keep_last_messages"?: number | null | undefined;
+    "max_output_tokens"?: number | null | undefined;
+    "max_chars"?: number | null | undefined;
+    "chunk_tokens"?: number | null | undefined;
+    "max_calls"?: number | null | undefined;
+    "timeout_seconds"?: number | null | undefined;
+    "prompt"?: string | null | undefined;
     [key: string]: unknown;
 }
 

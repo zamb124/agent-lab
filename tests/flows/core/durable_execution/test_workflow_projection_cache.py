@@ -12,6 +12,68 @@ from core.context import require_context
 from tests.flows.fixtures.state import workflow_state
 
 
+@pytest.mark.parametrize("stale_snapshot", [False, True])
+async def test_failed_client_tool_resume_releases_next_message(di, unique_id: str, stale_snapshot: bool) -> None:
+    from a2a.helpers.proto_helpers import get_message_text
+
+    from apps.flows.src.channels.base import effective_stream_task_id_for_session
+    from apps.flows.src.runtime.a2a_messages import build_assistant_message
+    from apps.flows.src.state.interrupt import (
+        ClientToolsInterrupt,
+        InterruptData,
+        InterruptSystemContext,
+    )
+    from core.a2a.client_tools import ClientToolCallSpec, ClientToolOutcome, ClientToolResultItem
+    from core.clients.llm.messages import LLMToolCall
+
+    runtime = di.workflow_runtime
+    state = workflow_state(
+        flow_id="lara", context_id=unique_id, task_id=f"failed-{unique_id}",
+        user_id=require_context().user.user_id, content="list files",
+    )
+    state.messages.append(build_assistant_message(
+        "", "main", [LLMToolCall(id="call", name="local_list_dir")], context_id=unique_id, task_id=state.task_id,
+    ))
+    state.interrupt = InterruptData(
+        body=ClientToolsInterrupt(question="List?", calls=[
+            ClientToolCallSpec(tool_call_id="call", name="local_list_dir", node_id="main"),
+        ]),
+        system=InterruptSystemContext(task_id=state.task_id, context_id=unique_id),
+    )
+    sid = state.session_id
+    event = WorkflowEventType.state_projection_committed
+    state.terminal_task_state = "input-required"
+    _ = await runtime.record_state_event(sid, state, event_type=event, snapshot=True)
+    parked = await runtime.get_turn_state(sid)
+    assert effective_stream_task_id_for_session("next", parked) == state.task_id
+
+    state.client_tool_results = [ClientToolResultItem(tool_call_id="call", outcome=ClientToolOutcome.OK, output="file")]
+    if stale_snapshot:
+        state.terminal_task_state = "failed"
+        state.terminal_task_error = "llm.stream.output_limit"
+        _ = await runtime.record_state_event(sid, state, event_type=event, snapshot=True)
+    else:
+        _ = await runtime.save_terminal_state(sid, state, "failed", error="llm.stream.output_limit")
+
+    restored = await runtime.get_turn_state(sid)
+    assert restored and restored.interrupt is None and restored.client_tool_results is None
+    assert restored.terminal_task_error == "llm.stream.output_limit"
+    assert len(restored.messages) == 2 and get_message_text(restored.messages[-1]) == "file"
+    assert restored.messages[-1].metadata["tool_call_id"] == "call"
+    assert effective_stream_task_id_for_session("next", restored) == "next"
+    replay = await runtime.get_turn_state(sid)
+    assert replay and replay.messages == restored.messages
+    snapshot = await runtime.get_state(sid)
+    assert snapshot and (snapshot.interrupt is not None) == stale_snapshot
+    restored.task_id = "next"
+    restored.terminal_task_state = None
+    restored.terminal_task_error = None
+    _ = await runtime.record_state_event(sid, restored, event_type=event)
+    loaded = await runtime.get_state(sid)
+    assert loaded and loaded.task_id == "next" and loaded.interrupt is None
+    assert len(loaded.messages) == 2
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("damage", ["stale", "content", "branch"])
 async def test_projection_cache_follows_durable_head(di, unique_id: str, damage: str) -> None:

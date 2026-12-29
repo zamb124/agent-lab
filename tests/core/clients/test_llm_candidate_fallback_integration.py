@@ -24,6 +24,7 @@ from a2a.types.a2a_pb2 import (
     ROLE_USER,
 )
 
+from core.a2a.artifact_accumulator import ArtifactAccumulator
 from core.a2a.codec import mapping_from_struct
 from core.ai.llm_config import LLMCallConfig, router_connection_id
 from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
@@ -187,11 +188,37 @@ async def test_stream_status_metadata_uses_resolved_candidate_model_provider_and
     async for event in client.stream([text_message("hello")], flow_turn=openai_api.turn()):
         events.append(event)
 
+    first = events[0]
+    assert isinstance(first, TaskArtifactUpdateEvent)
+    assert mapping_from_struct(first.artifact.metadata) == {"model": "fallback-fast", "provider": "openai"}
     status_events = [event for event in events if isinstance(event, TaskStatusUpdateEvent)]
     final_metadata = status_events[-1].status.message.metadata
     assert final_metadata["model"] == "fallback-fast"
     assert final_metadata["provider"] == "openai"
     assert final_metadata["source"] == "fallback-source"
+
+
+@pytest.mark.asyncio
+async def test_auto_identity_survives_reasoning_and_response_appends(openai_api: OpenAIEmulator) -> None:
+    model = "auto-chosen"
+    openai_api.models[model] = sse_text(
+        "world",
+        preceding_deltas=({"reasoning": "step"}, {"reasoning": " two"}, {"content": "hello "}),
+    )
+    client = _client_for([_candidate(model, base_url=openai_api.base_url, source="platform_free")])
+    identity = {"model": model, "provider": "openai"}
+    accumulator = ArtifactAccumulator()
+    chunks: list[tuple[str, bool]] = []
+    async for event in client.stream([text_message("hello")], flow_turn=openai_api.turn()):
+        if isinstance(event, TaskArtifactUpdateEvent):
+            accumulator.apply(event)
+            chunks.append((event.artifact.name, event.artifact.HasField("metadata")))
+
+    assert chunks == [("reasoning", True), ("reasoning", False), ("response", True), ("response", False)]
+    assert {artifact.name: mapping_from_struct(artifact.metadata) for artifact in accumulator.artifacts()} == {
+        "reasoning": identity,
+        "response": identity,
+    }
 
 
 @pytest.mark.asyncio
@@ -1611,3 +1638,19 @@ async def test_stream_uses_redis_cooldown_and_http_date_retry_after(
         ]
     finally:
         _ = await redis.delete(cooldown_redis_key(fail_on_server))
+
+
+@pytest.mark.asyncio
+async def test_context_skip_before_transport_and_independent_packet_route(openai_api: OpenAIEmulator) -> None:
+    primary = _candidate("short", base_url=openai_api.base_url, context_length=32)
+    secondary = _candidate("wide", base_url=openai_api.base_url, context_length=4096)
+    client = _client_for([primary, secondary])
+    bound = await client.text_route(secondary)
+    assert bound.context_length == 4096 and bound.model == "wide"
+    assert client.model == "short" and client.static_candidates == (primary, secondary)
+    assert (await client.text_route()).context_length == 32
+    openai_api.models.update({"wide": sse_text("fits")})
+    prompt = ("обязательный вопрос " * 16).strip()
+    _ = await client.chat([text_message(prompt)], llm_context=_context_profile(), flow_turn=openai_api.turn())
+    assert [request.model for request in openai_api.requests] == ["wide"]
+    assert openai_api.requests[0].body["messages"] == [{"role": "user", "content": prompt}]

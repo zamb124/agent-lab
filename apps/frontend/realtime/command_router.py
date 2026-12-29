@@ -202,7 +202,7 @@ from core.identity.badge_operations import (
     BADGES_UNBIND_OPERATION,
 )
 from core.identity.team_operations import TEAM_MEMBERS_LIST_OPERATION
-from core.llm_context import LLMContextPatch
+from core.llm_context.models import CompanyContextPatch
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
 FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
@@ -404,7 +404,7 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
         payload_model=AIProvidersSnapshotPayload, fn=op_ai_providers_snapshot
     ),
     "frontend/ai_providers/llm_context_update_requested": Operation(
-        payload_model=LLMContextPatch, fn=op_ai_providers_llm_context_update
+        payload_model=CompanyContextPatch, fn=op_ai_providers_llm_context_update
     ),
     "frontend/ai_providers/llm_context_remove_requested": Operation(
         payload_model=EmptyPayload, fn=op_ai_providers_llm_context_remove

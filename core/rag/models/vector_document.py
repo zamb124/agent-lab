@@ -450,6 +450,7 @@ class VectorDocument(PlatformModel):
         filter_sql: str,
         filter_params: list[str | int | float | bool | datetime | None],
         per_channel: int,
+        lexical_during_rebuild: bool = False,
     ) -> tuple[list[str], list[str], dict[str, VectorDocument], dict[str, str]]:
         """Один снимок для обеих выдач, содержимого и подсветки. Векторы остаются в PostgreSQL."""
         limit = 7 + len(filter_params)
@@ -457,9 +458,11 @@ class VectorDocument(PlatformModel):
             await cls._configure_vector_scan()
             rows = await execute_raw(
                 f"""
-                WITH visible AS NOT MATERIALIZED (
+                WITH scoped AS NOT MATERIALIZED (
                     SELECT * FROM vector_documents
-                    WHERE namespace_id = $2 AND embedding_space = $3 {filter_sql}
+                    WHERE namespace_id = $2 {filter_sql}
+                ), visible AS NOT MATERIALIZED (
+                    SELECT * FROM scoped WHERE embedding_space = $3
                 ), nearest AS MATERIALIZED (
                     SELECT vector_document_id, embedding <=> $1::vector AS distance
                     FROM visible WHERE embedding IS NOT NULL
@@ -467,7 +470,13 @@ class VectorDocument(PlatformModel):
                 ), matching AS MATERIALIZED (
                     SELECT vector_document_id,
                            ts_rank_cd(content_tsv, websearch_to_tsquery($4::regconfig, $5)) AS relevance
-                    FROM visible WHERE content_tsv @@ websearch_to_tsquery($4::regconfig, $5)
+                    FROM scoped
+                    WHERE content_tsv @@ websearch_to_tsquery($4::regconfig, $5)
+                      AND (embedding_space = $3 OR (
+                          ${limit + 1}::boolean AND embedding_space IS NOT NULL AND embedding IS NOT NULL
+                          AND NOT EXISTS (SELECT 1 FROM visible)
+                          AND EXISTS (SELECT 1 FROM scoped WHERE alternate_embedding_space = $3)
+                      ))
                     ORDER BY relevance DESC, vector_document_id LIMIT ${limit}
                 ), ranks AS (
                     SELECT vector_document_id, row_number() OVER (ORDER BY distance, vector_document_id) AS semantic_rank
@@ -479,10 +488,10 @@ class VectorDocument(PlatformModel):
                 SELECT {_CHUNK_COLUMNS}, semantic_rank, lexical_rank,
                        ts_headline($4::regconfig, content, websearch_to_tsquery($4::regconfig, $5), $6) AS headline
                 FROM ranks FULL JOIN hits USING (vector_document_id)
-                JOIN visible USING (vector_document_id)
+                JOIN scoped USING (vector_document_id)
                 """,
                 [_vector_literal(query_embedding), namespace_id, embedding_space, lexical_config,
-                 query, headline_options, *filter_params, per_channel],
+                 query, headline_options, *filter_params, per_channel, lexical_during_rebuild],
                 using="rag",
             )
         semantic: list[tuple[int, str]] = []

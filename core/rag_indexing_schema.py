@@ -76,11 +76,14 @@ class SearchChannelsDefaults(BaseModel):
 
     semantic: bool
     lexical: bool
+    lexical_during_rebuild: bool = Field(default=False, exclude_if=lambda enabled: enabled is False)
 
     @model_validator(mode="after")
     def at_least_one_channel(self) -> SearchChannelsDefaults:
         if not self.semantic and not self.lexical:
             raise ValueError('At least one channel is required: semantic or lexical')
+        if self.lexical_during_rebuild and not (self.semantic and self.lexical):
+            raise ValueError("Lexical search during rebuild requires hybrid retrieval")
         return self
 
 

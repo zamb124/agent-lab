@@ -188,3 +188,34 @@ async def test_codegen_wave_calls_attached_calculator(
     ], state)
     assert "42" in result["content"]
     assert calculator.name not in state.tool_results
+
+
+@pytest.mark.asyncio
+async def test_regular_chat_uses_private_summary_activity_once(runner, started_state):
+    from apps.flows.src.runtime.a2a_messages import build_assistant_message, build_user_message
+    from core.llm_context.resolver import resolve_llm_context_policy
+
+    runner.llm_context_policy = resolve_llm_context_policy(node={
+        "profile": "standard",
+        "summary": {"keep_last_messages": 1, "prompt": "Preserve deadlines", "max_output_tokens": 128},
+        "rules": [{
+            "id": "every-two", "action": "summarize", "when": [[{"metric": "messages", "value": 2}]],
+        }],
+    })
+    llm = MockLLM().configure(response_queue=["private digest", "final answer", "second answer"])
+    history = [
+        build_user_message("When?", "agent", message_id="first"),
+        build_assistant_message("Friday. " * 300, "agent"),
+        build_user_message("Which deadline?", "agent", message_id="second"),
+    ]
+    async def read(iteration):
+        return [item async for item in runner.stream_turn(
+            llm, None, history, None, started_state.context_id, started_state.task_id, None,
+            started_state, iteration=iteration,
+        )]
+    first = await read(1)
+    assert first[-1].content == "final answer"
+    assert "private digest" not in str(first)
+    assert (await read(1))[-1] == first[-1]
+    assert (await read(2))[-1].content == "second answer"
+    assert len(history) == 3 and history[1].parts[0].text == "Friday. " * 300

@@ -32,6 +32,7 @@ from core.clients.llm.errors import (
 )
 from core.clients.llm.errors import (
     STREAM_IDLE_TIMEOUT_SECONDS,
+    LLMOutputLimitError,
     LLMStreamIdleTimeoutError,
     LLMStreamIncompleteError,
     LLMStreamUserCancelledError,
@@ -211,12 +212,25 @@ async def stream_once(
     )
     full_content = ""
     reasoning_length = 0
-    content_artifact_id = str(uuid.uuid4())
-    reasoning_artifact_id = str(uuid.uuid4())
+    artifact_ids: dict[str, str] = {}
+    identity: JsonObject = {"model": route.model, "provider": route.provider}
     tool_calls_buffer: dict[int, dict[str, str]] = {}
     usage_data: JsonObject = {"usage_unconfirmed": True, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
     stream_start_time = time.monotonic()
     ttft_ms: float | None = None
+
+    def _text_event(name: str, text: str) -> TaskArtifactUpdateEvent:
+        # Bind the actual candidate to each stream only once, after it produces output.
+        # A2A retains this metadata across appends, replay and ListTasks.
+        first = name not in artifact_ids
+        if first:
+            artifact_ids[name] = str(uuid.uuid4())
+        artifact = Artifact(artifact_id=artifact_ids[name], name=name, parts=[Part(text=text)])
+        if first:
+            artifact.metadata.CopyFrom(struct_from_mapping(identity))
+        return TaskArtifactUpdateEvent(
+            context_id=context_id, task_id=task_id, artifact=artifact, append=True, last_chunk=False,
+        )
 
     def _mark_ttft(*, useful: bool = True) -> None:
         nonlocal ttft_ms
@@ -375,34 +389,14 @@ async def stream_once(
                             ):
                                 full_content = message_content
                                 _mark_ttft()
-                                yield TaskArtifactUpdateEvent(
-                                    context_id=context_id,
-                                    task_id=task_id,
-                                    artifact=Artifact(
-                                        artifact_id=content_artifact_id,
-                                        name="response",
-                                        parts=[Part(text=message_content)],
-                                    ),
-                                    append=True,
-                                    last_chunk=False,
-                                )
+                                yield _text_event("response", message_content)
 
                         content_delta = delta.get("content")
                         if isinstance(content_delta, str) and content_delta:
                             text = content_delta
                             full_content += text
                             _mark_ttft()
-                            yield TaskArtifactUpdateEvent(
-                                context_id=context_id,
-                                task_id=task_id,
-                                artifact=Artifact(
-                                    artifact_id=content_artifact_id,
-                                    name="response",
-                                    parts=[Part(text=text)],
-                                ),
-                                append=True,
-                                last_chunk=False,
-                            )
+                            yield _text_event("response", text)
 
                         # Обработка reasoning для моделей o1/o3
                         # Reasoning может приходить в разных форматах:
@@ -427,17 +421,7 @@ async def stream_once(
                                 "llm.reasoning_chunk",
                                 content_length=len(reasoning_text),
                             )
-                            yield TaskArtifactUpdateEvent(
-                                context_id=context_id,
-                                task_id=task_id,
-                                artifact=Artifact(
-                                    artifact_id=reasoning_artifact_id,
-                                    name="reasoning",
-                                    parts=[Part(text=reasoning_text)],
-                                ),
-                                append=True,
-                                last_chunk=False,
-                            )
+                            yield _text_event("reasoning", reasoning_text)
 
                         tool_calls_raw = delta.get("tool_calls")
                         if tool_calls_raw is not None:
@@ -492,7 +476,7 @@ async def stream_once(
                         if not saw_finish:
                             raise LLMStreamIncompleteError("llm.stream.incomplete")
                     if truncated and route.provider == PROVIDER_INFERENCE:
-                        raise LLMStreamIncompleteError("llm.stream.output_limit")
+                        raise LLMOutputLimitError("llm.stream.output_limit")
                 except (
                     httpx2.HTTPError,
                     OSError,
@@ -562,8 +546,7 @@ async def stream_once(
             metadata={
                 "tool_calls": tool_call_payloads,
                 "usage": usage_data,
-                "model": route.model,
-                "provider": route.provider,
+                **identity,
                 "source": route.source,
             },
         )
@@ -595,8 +578,7 @@ async def stream_once(
             struct_from_mapping(
                 {
                     "usage": usage_data,
-                    "model": route.model,
-                    "provider": route.provider,
+                    **identity,
                     "source": route.source,
                     "ttft_ms": ttft_ms,
                     "output_tokens_per_second": output_tokens_per_second,

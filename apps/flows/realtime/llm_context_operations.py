@@ -6,16 +6,18 @@ from apps.flows.di import Di
 from apps.flows.realtime.operations import (
     require_company_member,
 )
+from apps.flows.realtime.registry_operations import op_flows_registry_providers_list
 from apps.flows.src.models.llm_context_api import (
     LlmContextResolveParentRequest,
     LlmContextResolveParentResponse,
 )
+from apps.flows.src.models.registry_contracts import RegistryProvidersPayload
 from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_resource_patch
 from core.config import get_settings
 from core.llm_context import LLMContextPatch
 from core.llm_context.resolver import (
+    context_editor_parent,
     resolve_company_llm_context_patch,
-    resolve_llm_context_policy,
 )
 from core.logging import get_logger
 from core.models.identity_models import User
@@ -24,19 +26,6 @@ from core.websocket import (
 )
 
 logger = get_logger(__name__)
-
-
-def _parent_profile_key(
-    *,
-    default_profile: str,
-    company: LLMContextPatch | None,
-    resource: LLMContextPatch | None,
-) -> str:
-    if resource is not None and resource.profile is not None:
-        return resource.profile
-    if company is not None and company.profile is not None:
-        return company.profile
-    return default_profile
 
 
 async def op_flows_llm_context_resolve_parent(
@@ -51,7 +40,7 @@ async def op_flows_llm_context_resolve_parent(
     company_patch = resolve_company_llm_context_patch()
     resource_patch: LLMContextPatch | None = None
     key = payload.llm_context_resource_key.strip() if payload.llm_context_resource_key else ""
-    if key:
+    if key or payload.flow_resources or payload.node_resources:
         try:
             resource_patch = await resolve_llm_context_resource_patch(
                 llm_context_resource_key=key,
@@ -62,22 +51,17 @@ async def op_flows_llm_context_resolve_parent(
         except ValueError as exc:
             raise_invalid(exc)
 
-    resolved = resolve_llm_context_policy(
-        config=settings,
-        company=company_patch,
-        resource=resource_patch,
-        node=None,
-        call=None,
-    )
-    resolved_public = resolved.model_dump(mode="json")
-    resolved_public["profile"] = _parent_profile_key(
-        default_profile=settings.default_profile,
-        company=company_patch,
-        resource=resource_patch,
+    resolved_public = context_editor_parent(
+        settings, company=company_patch, flow_id=payload.flow_id, resource=resource_patch,
     )
     logger.info("flows.llm_context", key=key if key else '-', has_resource=resource_patch is not None)
+    catalog = await op_flows_registry_providers_list(
+        RegistryProvidersPayload(capability="llm_summarize", include_models=True), user=user, di=di,
+    )
     return LlmContextResolveParentResponse(
         resolved=resolved_public,
+        model_locked=bool(company_patch and company_patch.lock_summary_model),
+        summary_models=[group.model_dump(mode="json", exclude_none=True) for group in catalog.items],
         profiles=list(settings.profiles.keys()),
         budgets=list(settings.budgets.keys()),
     )

@@ -5,7 +5,7 @@
 import uuid
 from abc import ABC, abstractmethod
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from a2a.helpers.proto_helpers import new_data_part, new_text_part
 from a2a.types import (
@@ -415,8 +415,14 @@ class BaseEmitter(ABC):
         message_id: str | None = None,
         *,
         access_denied: bool = False,
+        llm_limit: Literal["input", "output"] | None = None,
     ) -> None:
         """Публикует событие ошибки."""
+        metadata: JsonObject = {}
+        if access_denied:
+            metadata["access_denied"] = True
+        if llm_limit is not None:
+            metadata["llm_limit"] = llm_limit
         resolved_message_id = message_id or f"status:{self.state.task_id}:failed"
         event = TaskStatusUpdateEvent(
             task_id=self.state.task_id,
@@ -425,7 +431,7 @@ class BaseEmitter(ABC):
                 TaskState.TASK_STATE_FAILED,
                 message=self._create_message(
                     error, message_id=resolved_message_id,
-                    metadata={"access_denied": True} if access_denied else None,
+                    metadata=metadata or None,
                 ),
             ),
         )

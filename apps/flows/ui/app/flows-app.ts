@@ -3,6 +3,7 @@ import { mobileChatFor, mobileResumeHash, forgetMobileChat } from '@platform/lib
 import { chatSessionRoute } from '../_helpers/chat-route.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { routeModule } from '@platform/lib/utils/route-module.js';
+const chatPage = routeModule(() => import('../pages/chat-page.js'));
 const skillsPage = routeModule(() => import('../pages/flows-agent-skills-page.js'));
 const editorPage = routeModule(() => import('../pages/flow-editor-page.js'));
 const evaluationPage = routeModule(() => import('../pages/flows-evaluation-page.js'));
@@ -559,13 +560,13 @@ export class FlowsApp extends PlatformApp {
             case 'flow_chat_branch':
             case 'flow_chat_session':
             case 'flow_chat_branch_session':
-                return this.renderIsland(html`
+                return this.renderIsland(chatPage(html`
                     <flows-chat-page
                         .flowId=${params.flowId}
                         .branchId=${typeof params.branchId === 'string' && params.branchId.length > 0 ? params.branchId : 'base'}
                         .sessionId=${asString(params.sessionId)}
                     ></flows-chat-page>
-                `, { sidebar, padding: 'none', safeBottom: true, contentNoScroll: true });
+                `), { sidebar, padding: 'none', safeBottom: true, contentNoScroll: true });
             case 'flow_canvas':
                 return editorPage(html`<flow-editor-page blank .flowId=${params.draftId} branch-id="base"></flow-editor-page>`);
             case 'flow_editor':

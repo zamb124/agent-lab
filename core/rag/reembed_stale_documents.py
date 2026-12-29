@@ -2,7 +2,7 @@
 Оркестрация перевекторизации stale chunks `vector_documents` с группировкой по
 ``company_id``: ``execute_reembed_tick`` в очереди RAG обслуживает все пространства.
 
-Биллинг: ``BillingService.company_may_incur_billable_operation_charge`` (без notify_user).
+Проверка остатка нужна только для платного внешнего маршрута.
 Контекст на каждую компанию: ``build_job_context`` + ``pick_company_billing_user``.
 NULL ``company_id`` строки в reembed НЕ попадают (SQL-фильтр на стороне провайдера);
 для них существует отдельный maintenance — ``rag_cleanup_orphan_company_chunks_tick``.
@@ -15,7 +15,7 @@ from itertools import batched
 
 from core.ai.company_settings import METADATA_KEY
 from core.billing.exceptions import BillingBalanceBlockedError
-from core.billing.service import COST_ORIGIN_PLATFORM, BillingService
+from core.billing.service import BillingService
 from core.config import get_settings
 from core.context import reset_context, set_context
 from core.context.job_context import build_job_context, pick_company_billing_user
@@ -170,7 +170,7 @@ async def _run_reembed_round(
                     if texts and await embedding_client.defer_background_batch():
                         logger.info("reembed_stale.deferred_warmup", company_id=cid, chunk_count=len(part))
                         break
-                    if texts and embedding_client.cost_origin == COST_ORIGIN_PLATFORM and not (
+                    if texts and embedding_client.requires_balance and not (
                         await billing_service.company_may_incur_billable_operation_charge(cid)
                     ):
                         logger.info("reembed_stale.skipped_low_balance", company_id=cid, chunk_count=len(part))

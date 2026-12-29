@@ -76,6 +76,26 @@ def chat_request(entry: InferenceChatModelEntry, payload: JsonObject) -> JsonObj
     return body
 
 
+def check_chat_budget(client: httpx2.Client, body: JsonObject, context_length: int) -> None:
+    """Use the loaded server's template and tokenizer on the exact generation request."""
+    rendered = client.post("/apply-template", json=body)
+    if rendered.is_client_error:
+        raise ValueError("Invalid chat template input")
+    _ = rendered.raise_for_status()
+    prompt = rendered.json().get("prompt")
+    if not isinstance(prompt, str):
+        raise Overloaded
+    check_cancelled()
+    encoded = client.post("/tokenize", json={"content": prompt, "add_special": True, "parse_special": True})
+    _ = encoded.raise_for_status()
+    tokens = encoded.json().get("tokens")
+    reserve = body["max_tokens"]
+    if not isinstance(tokens, list) or type(reserve) is not int:
+        raise Overloaded
+    if len(tokens) + reserve > context_length:
+        raise ValueError("Chat input and requested output exceed model context length")
+
+
 class LocalChatEngine:
     def __init__(self, entry: InferenceChatModelEntry, device: str, *, timeout: float) -> None:
         self.entry: InferenceChatModelEntry = entry
@@ -140,6 +160,8 @@ class LocalChatEngine:
         if not self.alive:
             raise Overloaded
         try:
+            check_chat_budget(self.client, body, self.entry.context_length)
+            check_cancelled()
             request = self.client.build_request("POST", "/v1/chat/completions", json=body)
             response = self.client.send(request, stream=True)
             if response.is_success and body["stream"] and response.headers.get("content-type", "").startswith("text/event-stream"):

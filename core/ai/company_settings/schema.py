@@ -38,7 +38,7 @@ from core.ai.providers import (
 from core.ai.providers.specs import CUSTOM_PROVIDER_REF_PREFIX, validate_provider_ref
 from core.clients.speech_provider_catalog import validate_synthesis_output
 from core.config.router_egress import ProviderEgress
-from core.llm_context.models import LLMContextPatch
+from core.llm_context.models import CompanyContextPatch, LLMContextPatch
 from core.models.billing_models import BillingCostOrigin
 from core.models.identity_models.contracts import AI_PROVIDERS_METADATA_KEY as METADATA_KEY
 from core.types import JsonObject, require_json_object
@@ -437,12 +437,17 @@ class CompanyAIProviders(BaseModel):
     llm_vision: CompanyLLMOverride | None = None
     embedding: CompanyEmbeddingOverride | None = None
     rerank: CompanyRerankOverride | None = None
-    llm_context: LLMContextPatch | None = None
+    llm_context: CompanyContextPatch | None = None
     image_gen: CompanyLLMOverride | None = None
     image_edit: CompanyLLMOverride | None = None
     voice_stt: CompanyVoiceOverride | None = None
     voice_tts: CompanyVoiceOverride | None = None
     voice_vad: CompanyVoiceOverride | None = None
+
+    @field_validator("llm_context", mode="before")
+    @classmethod
+    def company_context(cls, value: object) -> object:
+        return value.model_dump(exclude_none=True) if isinstance(value, LLMContextPatch) else value
 
     @model_validator(mode="after")
     def _v_unique_custom_ids_and_refs(self) -> "CompanyAIProviders":

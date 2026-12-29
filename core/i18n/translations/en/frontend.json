@@ -942,6 +942,10 @@
     "err_save_failed": "Failed to save settings",
     "ai_providers": {
       "section_context": "Default context",
+      "context_catalog": "Load available flows",
+      "context_override": "Changes apply only to {flow} in this company.",
+      "context_scope": "Scope",
+      "context_all": "Company default",
       "section_context_help": "These settings apply to text requests unless the request specifies its own settings.",
       "save_context": "Save context",
       "clear_context": "Reset",

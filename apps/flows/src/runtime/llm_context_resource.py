@@ -137,6 +137,7 @@ async def resolve_llm_context_policy_for_runtime(
     call: LLMContextPatch | JsonObject | None = None,
     company: LLMContextPatch | JsonObject | None = None,
     config: LLMContextConfig | None = None,
+    flow_id: str | None = None,
     employee_meeting: bool = False,
 ) -> LLMContextProfile:
     """Разрешает platform -> company -> resource -> node -> inline call для flow runtime."""
@@ -155,7 +156,7 @@ async def resolve_llm_context_policy_for_runtime(
         effective = effective.model_copy(update={"default_profile": "compact"})
     policy = resolve_llm_context_policy(
         config=effective,
-        company=company_patch,
+        company=company_patch, flow_id=flow_id,
         resource=resource,
         node=node,
         call=call,
@@ -175,7 +176,7 @@ async def resolve_llm_context_policy_for_runtime(
         elevated = effective.model_copy(update={"default_profile": "standard"})
         policy = resolve_llm_context_policy(
             config=elevated,
-            company=company_patch,
+            company=company_patch, flow_id=flow_id,
             resource=resource,
             node=node,
             call=call,

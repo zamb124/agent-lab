@@ -2,13 +2,13 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import '../fields/platform-field.js';
 import '../glass-button.js';
+import './llm-compaction-editor.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
 const PROFILE_VALUES = Object.freeze(['off', 'compact', 'standard', 'agent']);
 const MODE_VALUES = Object.freeze(['off', 'window', 'smart', 'agent']);
 const BUDGET_VALUES = Object.freeze(['tiny', 'small', 'medium', 'large', 'max']);
 const RETRIEVAL_VALUES = Object.freeze(['off', 'semantic', 'lexical', 'hybrid']);
-const COMPACTION_VALUES = Object.freeze(['off', 'auto', 'force']);
 const CACHE_VALUES = Object.freeze(['off', 'auto', 'provider_hints']);
 const BUDGET_CUSTOM_VALUE = '__custom__';
 function valueLabelFallback(value: string): string | undefined {
@@ -173,6 +173,9 @@ export class PlatformLlmContextEditor extends PlatformElement {
         resolved: { type: Object },
         profiles: { type: Array },
         budgets: { type: Array },
+        summaryModels: { attribute: false },
+        modelLocked: { type: Boolean },
+        company: { type: Boolean },
         compact: { type: Boolean, reflect: true },
         clearable: { type: Boolean },
         _advanced: { state: true },
@@ -181,6 +184,9 @@ export class PlatformLlmContextEditor extends PlatformElement {
     declare resolved: Record<string, unknown>;
     declare profiles: string[];
     declare budgets: string[];
+    declare summaryModels: unknown[];
+    declare modelLocked: boolean;
+    declare company: boolean;
     declare compact: boolean;
     declare clearable: boolean;
     declare _advanced: unknown;
@@ -249,6 +255,9 @@ export class PlatformLlmContextEditor extends PlatformElement {
         this.resolved = {};
         this.profiles = [];
         this.budgets = [];
+        this.summaryModels = [];
+        this.modelLocked = false;
+        this.company = false;
         this.compact = false;
         this.clearable = false;
         this._advanced = false;
@@ -427,8 +436,13 @@ export class PlatformLlmContextEditor extends PlatformElement {
         const patch = this._patch();
         const retrieval = retrievalPatch(patch);
         const budgetPatchValue = budgetPatch(patch);
-        const resolved = isObject(this.resolved) ? this.resolved : {};
-        const effectiveBudget = resolvedBudget(resolved);
+        const parent = isObject(this.resolved) ? this.resolved : {};
+        const profiles = isObject(parent.profile_options) ? parent.profile_options : {};
+        const selected = typeof patch.profile === 'string' ? profiles[patch.profile] : undefined;
+        const resolved = isObject(selected) ? { ...parent, ...selected } : parent;
+        const presets = isObject(parent.budget_options) ? parent.budget_options : {};
+        const selectedBudget = typeof patch.budget === 'string' ? presets[patch.budget] : undefined;
+        const effectiveBudget = isObject(selectedBudget) ? selectedBudget : resolvedBudget(resolved);
         const effectiveRetrieval = resolvedRetrieval(resolved);
         const hasCustomBudget = isObject(patch.budget);
         const inherit = this.t('llm_context_editor.inherit');
@@ -437,7 +451,6 @@ export class PlatformLlmContextEditor extends PlatformElement {
         const inheritRetrieval = this._effectiveLabel(inherit, effectiveRetrieval.mode);
         const inheritBudget = this._effectiveLabel(inherit, tokenLabel(effectiveBudget.max_input_tokens));
         const inheritRerank = this._effectiveLabel(inherit, effectiveRetrieval.rerank);
-        const inheritCompaction = this._effectiveLabel(inherit, resolved.compaction);
         const inheritCache = this._effectiveLabel(inherit, resolved.cache);
         const profile = typeof patch.profile === 'string' ? patch.profile : '';
         const mode = typeof patch.mode === 'string' ? patch.mode : '';
@@ -459,7 +472,6 @@ export class PlatformLlmContextEditor extends PlatformElement {
             ? retrieval.freshness_half_life_days
             : null;
         const rerank = typeof retrieval.rerank === 'boolean' ? String(retrieval.rerank) : '';
-        const compaction = typeof patch.compaction === 'string' ? patch.compaction : '';
         const cache = typeof patch.cache === 'string' ? patch.cache : '';
         const profileValues = Array.isArray(this.profiles) && this.profiles.length > 0
             ? this.profiles
@@ -506,6 +518,14 @@ export class PlatformLlmContextEditor extends PlatformElement {
                     ></platform-field>
                 </div>
 
+                <platform-llm-compaction-editor
+                    .config=${patch} .resolved=${{ ...resolved, budget: { ...effectiveBudget, ...budgetPatchValue } }}
+                    .models=${this.summaryModels} .locked=${this.modelLocked} .company=${this.company}
+                    @change=${(e: CustomEvent<{ config: Record<string, unknown> }>) => {
+                        e.stopPropagation();
+                        this._emitConfig(e.detail.config);
+                    }}
+                ></platform-llm-compaction-editor>
                 <div class="actions">
                     <glass-button
                         size="sm"
@@ -616,15 +636,6 @@ export class PlatformLlmContextEditor extends PlatformElement {
                                         .value=${freshnessHalfLifeDays}
                                         .placeholder=${typeof effectiveRetrieval.freshness_half_life_days === 'number' ? String(effectiveRetrieval.freshness_half_life_days) : ''}
                                         @change=${this._onRetrievalNumber('freshness_half_life_days')}
-                                    ></platform-field>
-                                    <platform-field
-                                        type="enum"
-                                        mode="edit"
-                                        .label=${this.t('llm_context_editor.compaction')}
-                                        .hint=${this._hint('compaction')}
-                                        .value=${compaction}
-                                        .config=${enumConfig(COMPACTION_VALUES, inheritCompaction, (value: string) => this._valueLabel(value))}
-                                        @change=${this._onEnum('compaction')}
                                     ></platform-field>
                                     <platform-field
                                         type="enum"

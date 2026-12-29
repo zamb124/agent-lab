@@ -29,15 +29,15 @@
 import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { resourcesBundleResource } from '../../events/resources/resources-bundle.resource.js';
-import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import '@platform/lib/components/llm/llm-context-editor.js';
 import '@platform/lib/components/fields/platform-field.js';
 import './flows-base-node-editor.js';
 import '@platform/lib/components/platform-markdown-editor.js';
 import '../editors/flows-llm-config-editor.js';
 import '@platform/lib/components/schema/platform-schema-editor.js';
-import '@platform/lib/components/llm/llm-context-editor.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-button.js';
 import { modelChoice } from '@platform/lib/components/llm/model-choice.js';
@@ -482,7 +482,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     private _editor: ControllerFor<'flows/editor'>;
     private readonly _resourceItems;
     private _agentSkills: ResourceController;
-    private _llmContextParent: OpController;
+    private _llmContextParent: ControllerFor<'flows/llm_context_resolve_parent'>;
     private _memoryAggregateOp: ControllerFor<'networkle/entity_aggregate'> | null;
     private _branchResourcesSlice: SelectController<Record<string, unknown> | null>;
     private _branchDataSlice: SelectController<Record<string, unknown> | null>;
@@ -574,6 +574,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         const nodeRes = this.nodeConfig?.resources;
         const node_resources = isPlainObject(nodeRes) ? nodeRes : {};
         return {
+            flow_id: this.flowId,
             llm_context_resource_key: key,
             flow_resources,
             node_resources,
@@ -1701,6 +1702,8 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                     <platform-llm-context-editor
                         compact
                         .config=${cfg}
+                        .summaryModels=${this._llmContextParent.lastResult?.summary_models ?? []}
+                        .modelLocked=${this._llmContextParent.lastResult?.model_locked === true}
                         .resolved=${this._parentContextResolved()}
                         .profiles=${this._parentContextProfiles()}
                         .budgets=${this._parentContextBudgets()}

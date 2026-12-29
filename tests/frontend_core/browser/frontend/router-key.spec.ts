@@ -1,5 +1,6 @@
 import { emulateMedia, executeServerCommand, setViewport, sendKeys } from '@web/test-runner-commands';
 import type { PlatformLlmConfigEditor } from '@platform/lib/components/llm/llm-config-editor.js';
+import { flowsListOp } from '@platform/lib/events/resources/flows-flows-list.resource.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
@@ -36,7 +37,7 @@ describe('Router application grants', function () {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
-        bootstrapTestBus({ factories: [apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationOp, routerKeyHistoryOp, routerKeyArchiveOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
+        bootstrapTestBus({ factories: [flowsListOp, apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationOp, routerKeyHistoryOp, routerKeyArchiveOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
             aiProvidersLoadOp, aiProviderNetworkPutOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
             aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp] });
         await ensureTokensLoaded();
@@ -210,6 +211,54 @@ describe('Router application grants', function () {
         expect(el._grants).to.deep.equal({});
         expect(el.validateForm()).to.have.property('grants');
         expect(reads).to.equal(2);
+    });
+
+    it('selects a named flow and saves only its overrides with company model enforcement', async () => {
+        const bus = getPlatformBus();
+        const writes: unknown[] = [];
+        platformWs.request = (opts) => {
+            if (opts.type === 'frontend/ai_providers/snapshot_requested') return Promise.resolve({
+                network: { system: false, proxy_configured: false, providers: [] },
+                catalog: {}, capabilities: [], custom_capabilities: [], custom_providers: [],
+                llm_context: {
+                    configured: true, config: { lock_summary_model: true, summary: { model: 'company' } },
+                    resolved: { compaction: 'auto', summary: { model: 'company' }, rules: [
+                        { id: 'reduce', action: 'summarize', when: [[{ metric: 'messages', value: 16 }]] },
+                    ] },
+                },
+            });
+            if (opts.type === 'flows/flows/list_requested') return Promise.resolve({
+                items: [{ flow_id: 'lara', name: 'Lara' }], total: 1, limit: 500, offset: 0,
+            });
+            if (opts.type === 'frontend/ai_providers/llm_context_update_requested') {
+                writes.push(opts.payload);
+                return Promise.resolve({ success: true });
+            }
+            throw new Error(opts.type);
+        };
+        bus.dispatch(CoreEvents.AUTH_LOGIN_SUCCEEDED, {
+            user: { user_id: 'admin', company_id: 'company', canAdmin: true },
+        }, { source: 'local' });
+        const page = await fixture<TestEl>(html`<company-ai-providers></company-ai-providers>`);
+        const root = shadow(page);
+        await waitUntil(() => Boolean(root.querySelector('.context-card')));
+        qs(root, '.context-card .two-col platform-button').click();
+        const scope = qs(root, '.context-card .two-col platform-field');
+        await waitUntil(() => JSON.stringify(scope.config).includes('Lara'));
+        scope.dispatchEvent(new CustomEvent('change', { detail: { value: 'lara' } }));
+        await elementUpdated(page);
+        const editor = qs(root, 'platform-llm-context-editor');
+        await elementUpdated(editor);
+        const panel = qs(shadow(editor), 'platform-llm-compaction-editor');
+        await elementUpdated(panel);
+        expect(panel.locked).to.equal(true);
+        qs(shadow(panel), 'platform-segmented-control').dispatchEvent(new CustomEvent('change', { detail: { value: 'off' } }));
+        await elementUpdated(page);
+        qs(root, '.context-actions platform-button:last-child').click();
+        await waitUntil(() => writes.length === 1);
+        expect(writes[0]).to.deep.equal({
+            lock_summary_model: true, summary: { model: 'company' }, flow_overrides: { lara: { compaction: 'off' } },
+        });
     });
 
     it('keeps a company route closed until an administrator resolves a new platform restriction', async () => {

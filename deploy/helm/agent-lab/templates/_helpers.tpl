@@ -720,6 +720,9 @@ imagePullSecrets:
 
 {{- define "agentlab.confChecksum" -}}
 checksum/app-conf: {{ .Files.Get "files/app-conf.json" | sha256sum | quote }}
+{{- with .Values.platformSecrets.authVkClientId }}
+checksum/auth-vk-client-id: {{ . | toString | sha256sum | quote }}
+{{- end }}
 {{- end -}}
 
 {{/*

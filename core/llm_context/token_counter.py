@@ -51,6 +51,11 @@ class TiktokenTokenCounter(SimpleTokenCounter):
         self._encoding: tiktoken.Encoding = tiktoken.get_encoding("cl100k_base")
 
     @override
+    def count_message(self, message: JsonObject) -> int:
+        # Arguments, names and identifiers are part of the chat template, even for empty content.
+        return 4 + self.count_text(json.dumps(message, ensure_ascii=False, separators=(",", ":")))
+
+    @override
     def count_text(self, text: str) -> int:
         if not text:
             return 0

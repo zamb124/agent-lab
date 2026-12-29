@@ -404,6 +404,53 @@ describe('flow-ui-model-picker', () => {
         });
     }
 
+    it('прокручивает длинный каталог независимо от узкой кнопки и сохраняет полный URI при выборе', async () => {
+        const el = await pickerFixture();
+        el.style.cssText = 'position:fixed;left:48px;bottom:18px;max-width:132px';
+        el.platformUiOrigin = 'https://team.example.org';
+        const folder = 'gpt://folder-shared-by-all-models/';
+        const models = Array.from({ length: 60 }, (_, i) => folder + 'yandexgpt/' + i);
+        el.options = chatModelOptions({ items: [
+            { provider: { value: 'yandex', label: 'Yandex LLM' }, models },
+            { provider: { value: 'openai', label: 'OpenAI', unavailable_reason: 'not_connected' }, models: [] },
+        ] });
+        const sent: unknown[] = [];
+        el.addEventListener('model-select', e => sent.push((e as CustomEvent).detail));
+        qs(shadow(el), '.trigger').click();
+        await elementUpdated(el);
+        const menu = qs<HTMLElement>(shadow(el), '.menu');
+        const list = qs<HTMLElement>(menu, '.list');
+        const search = input(el);
+        const settings = qs<HTMLElement>(menu, '.menu > provider-settings-link');
+        const connection = qs<HTMLAnchorElement>(shadow(qs(menu, '.locked-row provider-settings-link')), 'a');
+        expect(connection.href).to.equal('https://team.example.org/ai-router/providers?capability=llm_chat&builtin=openai');
+        expect(qs<HTMLAnchorElement>(shadow(settings), 'a').href).to.equal('https://team.example.org/ai-router/providers?capability=llm_chat');
+        expect(menu.offsetWidth).to.be.at.least(Math.min(400, innerWidth - 32));
+        expect(list.scrollHeight).to.be.greaterThan(list.clientHeight * 2);
+        expect(qs(menu, '[data-model] .label').textContent).to.equal('yandexgpt/0');
+        const rows = options(el);
+        expect(qs(rows[2]!, '.label').textContent).to.equal('yandexgpt/1');
+        const top = search.offsetTop;
+        const bottom = settings.offsetTop;
+        list.scrollTop = list.scrollHeight;
+        expect(list.scrollTop).to.be.greaterThan(500);
+        expect(search.offsetTop).to.equal(top);
+        expect(settings.offsetTop).to.equal(bottom);
+        press(search, 'Home');
+        await elementUpdated(el);
+        expect(list.scrollTop).to.be.lessThan(10);
+        press(search, 'End');
+        await elementUpdated(el);
+        expect(list.scrollTop).to.be.greaterThan(500);
+        search.value = folder + 'yandexgpt/59';
+        search.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        await elementUpdated(el);
+        expect(options(el)).to.have.length(1);
+        expect(list.scrollTop).to.equal(0);
+        press(search, 'Enter');
+        expect(sent).to.deep.equal([{ selection: { provider: 'yandex', model: models[59] } }]);
+    });
+
     it('keeps the whole picker on screen beside attachment controls and after rotation', async () => {
         const initial = { width: innerWidth, height: innerHeight };
         try {

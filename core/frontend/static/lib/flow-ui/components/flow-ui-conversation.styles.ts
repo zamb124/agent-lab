@@ -18,7 +18,8 @@ export const conversationStyles = css`
         padding: var(--flow-ui-space-6) max(var(--feed-inset), calc((100% - var(--flow-ui-feed-width)) / 2)) var(--flow-ui-space-3);
         scrollbar-gutter: stable;
     }
-    .turns { display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--flow-ui-space-8); }
+    .turns { flex: 1 0 auto; }
+    .turns, .turn-group { display: flex; flex-direction: column; gap: var(--flow-ui-space-8); }
     :host([data-empty]:not([editing])) .task-feed { container: welcome / size; }
     :host([editing]) .task-feed {
         flex: 1 1 auto; min-height: 160px; overflow: visible; scrollbar-gutter: auto;
@@ -175,16 +176,15 @@ export const conversationStyles = css`
     .bubble-observability-actions {
         display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
         margin-block-start: calc(var(--flow-ui-space-1) - var(--flow-ui-space-3)); margin-inline-start: -6px;
-        opacity: 1; transition: opacity 160ms ease;
     }
     @media (hover: hover) and (pointer: fine) {
-        .task:not(:hover, :focus-within) .bubble-observability-actions { opacity: 0; }
+        .task:not(:hover, :focus-within) .bubble-observability-actions .msg-action { opacity: 0; }
     }
     .msg-action {
         width: 32px; height: 32px; padding: 0; margin: 0; border: 0; flex: none;
         border-radius: 8px; background: transparent; color: var(--flow-ui-muted);
         display: inline-grid; place-items: center; cursor: pointer;
-        transition: background-color 120ms ease, color 120ms ease;
+        transition: opacity 160ms ease, background-color 120ms ease, color 120ms ease;
     }
     .msg-action:hover {
         color: var(--flow-ui-text); background: color-mix(in srgb, var(--flow-ui-text) 8%, transparent);
@@ -310,6 +310,6 @@ export const conversationStyles = css`
     flow-ui-task-controls::part(control):focus-visible { box-shadow: var(--flow-ui-focus-ring); }
     .icon-btn[aria-pressed='true'] { background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); }
     @media (prefers-reduced-motion: reduce) {
-        .composer, .icon-btn, .msg-action, .bubble-observability-actions { transition: none; }
+        .composer, .icon-btn, .msg-action { transition: none; }
     }
 `;

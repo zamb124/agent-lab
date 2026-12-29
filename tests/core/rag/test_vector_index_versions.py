@@ -101,6 +101,33 @@ async def test_new_changed_deleted_and_same_text_new_acl_during_rebuild(index_sc
     assert await VectorDocument.count_rows_for_namespace(scope) == 3
 
 
+async def test_rebuild_lexical_channel_only_reads_published_authorized_text(index_scope: str) -> None:
+    scope = index_scope
+    await _write(scope, "published")
+    await _write(scope, "hidden", acl="deny")
+    await _write(scope, "foreign", owner=f"other_{scope}")
+
+    async def find(target: str) -> tuple[int, set[str]]:
+        semantic, lexical, docs, highlights = await VectorDocument.hybrid_candidates_by_rank_asc(
+            namespace_id=scope, embedding_space=target, query_embedding=_SECOND, query="договор",
+            lexical_config=LEXICAL_TS_CONFIG, headline_options=TS_HEADLINE_OPTIONS,
+            filter_sql=" AND company_id = $7 AND metadata ->> 'acl' = $8", filter_params=[scope, "read"],
+            per_channel=10, lexical_during_rebuild=True,
+        )
+        assert set(lexical) == set(docs) == set(highlights)
+        assert all(doc.embedding is None for doc in docs.values())
+        return len(semantic), {doc.document_id for doc in docs.values()}
+
+    assert await find("b") == (0, set())
+    await _write(scope, "staged", model="b")
+    assert await _visible(scope, "b") == set()
+    assert await find("b") == (0, {"published"})
+    assert await find("unrelated") == (0, set())
+    work = await _pending(scope)
+    assert await VectorDocument.stage_embeddings(work, [_SECOND] * len(work), "b", company_id=scope) == 2
+    assert await find("b") == (2, {"published", "staged"})
+
+
 async def test_delete_last_missing_chunk_publishes_without_router(index_scope: str) -> None:
     scope = index_scope
     await _write(scope, "one")

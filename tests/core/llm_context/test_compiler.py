@@ -161,11 +161,9 @@ def test_active_window_also_stops_at_global_available_budget() -> None:
         )
     )
 
-    assert compiled.messages == [
-        {"role": "assistant", "content": "three four"},
-        {"role": "ROLE_USER", "content": "five"},
-    ]
-    assert compiled.usage.active_message_tokens == 5
+    # The earlier answer cannot be kept without the request it belongs to.
+    assert compiled.messages == [{"role": "ROLE_USER", "content": "five"}]
+    assert compiled.usage.active_message_tokens == 2
 
 
 def test_compiler_dedupes_blocks_orders_sections_and_respects_scope_budgets() -> None:

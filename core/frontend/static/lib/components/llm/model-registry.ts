@@ -12,6 +12,11 @@ export type ChatModelOption = {
     | { selection: null; providerId: string; unavailableReason: UnavailableReason }
 );
 
+/** A Yandex model URI starts with a folder id shared by the whole catalogue. */
+export function modelDisplayName(model: string): string {
+    return model.replace(/^(?:gpt|emb):\/\/[^/]+\/(?=.)/, '');
+}
+
 export function selectedModelOption(options: ChatModelOption[], selection: ChatPreference) {
     if (selection === 'invalid') return { selection: null, unavailableReason: 'incomplete' as const };
     if (!selection) return undefined;
@@ -21,7 +26,7 @@ export function selectedModelOption(options: ChatModelOption[], selection: ChatP
     return options.find(option => option.selection
         ? sameSelection(option.selection, selection)
         : option.providerId === selection.provider) ?? {
-        selection, label: selection.model, providerLabel: selection.provider, unavailableReason: 'unavailable' as const,
+        selection, label: modelDisplayName(selection.model), providerLabel: selection.provider, unavailableReason: 'unavailable' as const,
     };
 }
 
@@ -29,7 +34,8 @@ function modelEntry(provider: CatalogOption, model: CatalogOption) {
     const reason = model.unavailableReason ?? provider.unavailableReason;
     return {
         selection: { provider: provider.value, model: model.value },
-        label: model.label, providerLabel: provider.label,
+        label: model.label === model.value ? modelDisplayName(model.value) : model.label,
+        providerLabel: provider.label,
         ...(reason ? { unavailableReason: reason } : {}),
     };
 }
@@ -96,7 +102,8 @@ export function chatPickerItems(options: ChatModelOption[], locale: string): Mod
         const providerId = option.selection ? option.selection.provider : option.providerId;
         const provider = option.providerLabel ?? providerId;
         const { label, hint, disabledReason } = describeModel(option.selection, option, locale);
-        const meta = hint ?? (option.selection ? `${provider} · ${option.selection.model}` : '');
+        const id = option.selection?.model;
+        const meta = hint ?? (id && label !== modelDisplayName(id) ? `${provider} · ${id}` : provider);
         items.push({ label, meta, hint: !!hint, provider, providerId, selection: option.selection, disabledReason });
     }
     return items.sort(availableFirst);

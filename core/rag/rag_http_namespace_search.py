@@ -109,10 +109,7 @@ def build_namespace_search_json_body(
         body["filters"] = filters
     if merged_search_options is not None:
         if merged_search_options.channels is not None:
-            body["channels"] = {
-                "semantic": merged_search_options.channels.semantic,
-                "lexical": merged_search_options.channels.lexical,
-            }
+            body["channels"] = merged_search_options.channels.model_dump(mode="json")
         if merged_search_options.rrf_k is not None:
             body["rrf_k"] = merged_search_options.rrf_k
         if merged_search_options.per_channel_top_k is not None:

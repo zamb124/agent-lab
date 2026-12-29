@@ -42,7 +42,6 @@ export interface FlowUiSettings extends Record<string, unknown> {
 
 export interface FlowUiStoreLike {
     orderedTasks(): FlowUiTask[];
-    resumingTaskId?: string | null;
     state: { files?: unknown };
     task(id: string | null): FlowUiTask | null | undefined;
     activeTaskId: string | null;
@@ -341,6 +340,10 @@ export function taskErrorText(task: FlowUiTask, settings: FlowUiSettings, locale
     const status = taskStatus(task);
     if (status?.state !== 'TASK_STATE_FAILED') return '';
     const message = statusMessage(status);
+    if (isPlainRecord(message?.metadata)) {
+        if (message.metadata.llm_limit === 'input') return flowUIText(locale, 'turn_input_limit');
+        if (message.metadata.llm_limit === 'output') return flowUIText(locale, 'turn_output_limit');
+    }
     if (settings.errors === 'detailed') {
         const detail = textFromParts(message?.parts);
         if (detail !== '') return detail;
@@ -442,10 +445,6 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
         interrupt: interruptWithoutEcho(interrupt, text),
         error,
     };
-}
-
-export function conversationTurns(store: FlowUiStoreLike, settings: FlowUiSettings, locale: string): ConversationTurn[] {
-    return store.orderedTasks().map(task => conversationTurn(task, settings, locale, store.resumingTaskId));
 }
 
 /** Уникальные FileRef сессии: вложения пользователя и файлы из проекции ``state.files``. */

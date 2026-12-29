@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import {
     conversationLog,
     conversationTurn,
-    conversationTurns,
     sessionFiles,
     taskActivity,
     taskCards,
@@ -25,6 +24,10 @@ import { deriveTurnToasts } from '@platform/lib/flow-ui/runtime/turn-activity.js
 const UI_MEDIA_TYPE = 'application/vnd.platform.ui+json';
 const ACTION_MEDIA_TYPE = 'application/vnd.platform.ui-action+json';
 const DEFAULT_SETTINGS = { show_activity: true, tool_calls: 'compact', errors: 'generic', show_reasoning: false, show_skill_loads: true };
+
+function storedTurns(store: FlowUIStore, locale = 'en') {
+    return store.orderedTasks().map(task => conversationTurn(task, DEFAULT_SETTINGS, locale, store.resumingTaskId));
+}
 
 function textArtifact(name: string, text: string, { artifactId = `${name}-1`, metadata = undefined }: { artifactId?: string; metadata?: unknown } = {}) {
     const artifact: Record<string, unknown> = { artifactId, name, parts: [{ text }] };
@@ -194,6 +197,14 @@ describe('cards, text, dialogue and error text', () => {
             },
         });
         expect(taskErrorText(denied, DEFAULT_SETTINGS, 'en')).toBe('Check your access to this resource and try again.');
+        for (const limit of ['input', 'output']) {
+            const limited = task({ status: {
+                state: 'TASK_STATE_FAILED',
+                message: { role: 'ROLE_AGENT', metadata: { llm_limit: limit }, parts: [{ text: 'private trace' }] },
+            } });
+            expect(taskErrorText(limited, DEFAULT_SETTINGS, 'ru')).toContain(limit === 'input' ? 'контекст модели' : 'лимита ответа');
+            expect(taskErrorText(limited, { ...DEFAULT_SETTINGS, errors: 'detailed' }, 'en')).not.toContain('private trace');
+        }
         const silentFailure = task({ status: { state: 'TASK_STATE_FAILED' } });
         expect(taskErrorText(silentFailure, { ...DEFAULT_SETTINGS, errors: 'detailed' }, 'ru')).toBe('Не удалось выполнить запрос');
         expect(taskErrorText(task(), { ...DEFAULT_SETTINGS, errors: 'detailed' }, 'en')).toBe('');
@@ -284,7 +295,7 @@ describe('conversationTurn', () => {
         expect(store.pending).not.toBeNull();
         store.applyFrame({ result: { task: asking } });
         expect(store.pending?.messageId).toBe('local');
-        const resumed = conversationTurns(store, DEFAULT_SETTINGS, 'ru')[0];
+        const resumed = storedTurns(store, 'ru')[0];
         if (resumed === undefined) throw new Error('conversation turn is required');
         expect(resumed.entries.map((entry) => entry.text)).toEqual([
             'zambas124',
@@ -313,7 +324,7 @@ describe('conversationTurn', () => {
             status: { state: 'TASK_STATE_INPUT_REQUIRED', message: { parts: [{ text: 'When?' }] } }, history, artifacts,
         }) } });
         store.activeTaskId = 't1';
-        const resumed = conversationTurns(store, DEFAULT_SETTINGS, 'en')[0];
+        const resumed = storedTurns(store)[0];
         expect(resumed).toMatchObject({ settled: false, interrupt: null, text: '', activity: [] });
         expect(resumed?.entries.map(e => e.text)).toEqual(['Plan', 'First step', 'When?', 'July']);
         expect(resumed?.entries[1]?.activity?.map(item => item.kind)).toEqual(['memory']);
@@ -374,9 +385,9 @@ describe('conversationTurn', () => {
         expect(store.pending).toBeNull();
         store.applyFrame({ result: { statusUpdate: { taskId: 't1', contextId: 'c1', status: { state: 'TASK_STATE_WORKING' } } } });
         store.applyFrame({ result: { artifactUpdate: { taskId: 't1', contextId: 'c1', append: true, lastChunk: false, artifact: textArtifact('response', 'Hi') } } });
-        expect(conversationTurns(store, DEFAULT_SETTINGS, 'en')[0]).toMatchObject({ user: { text: 'hello' }, text: 'Hi', settled: false });
+        expect(storedTurns(store)[0]).toMatchObject({ user: { text: 'hello' }, text: 'Hi', settled: false });
         store.applyFrame({ result: { statusUpdate: { taskId: 't1', contextId: 'c1', status: { state: 'TASK_STATE_COMPLETED' } } } });
-        expect(conversationTurns(store, DEFAULT_SETTINGS, 'en')[0]).toMatchObject({ user: { text: 'hello' }, text: 'Hi', settled: true });
+        expect(storedTurns(store)[0]).toMatchObject({ user: { text: 'hello' }, text: 'Hi', settled: true });
     });
 
     it('maps every ordered task of the store and dedupes session files by file_id or url', () => {
@@ -392,7 +403,7 @@ describe('conversationTurn', () => {
                 { file_id: 'f2', file_size: 25 },
                 'garbage', { url: '' },
             ] }, mediaType: 'application/json' }] }] }) } });
-        const turns = conversationTurns(store, DEFAULT_SETTINGS, 'en');
+        const turns = storedTurns(store);
         expect(turns.map((turn) => [turn.taskId, turn.user?.text])).toEqual([['t1', 'first'], ['t2', 'second']]);
         const files = sessionFiles(store);
         expect(files).toHaveLength(3);

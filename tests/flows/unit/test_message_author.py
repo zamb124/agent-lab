@@ -62,6 +62,14 @@ async def test_production_in_memory_emitter_preserves_subagent_author_on_chunks_
     assert terminal.status.message.metadata == chunk.artifact.metadata
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["input", "output"])
+async def test_terminal_failure_exposes_a_safe_model_limit(reason) -> None:
+    emitter = InMemoryEmitter(workflow_state(flow_id="lara", user_id="user-1"))
+    await emitter.emit_error("private trace", llm_limit=reason)
+    assert emitter.events[-1].status.message.metadata["llm_limit"] == reason
+
+
 @pytest.mark.parametrize(
     ("overrides", "error_fragment"),
     [

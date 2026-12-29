@@ -837,17 +837,14 @@ class PgVectorProvider(BaseRAGProvider):
     ) -> list[RAGSearchResult]:
         embedding_space = self.embedding_space
         channels = search_options.channels if search_options is not None else None
-        use_hybrid_rrf = channels is not None and channels.semantic and channels.lexical
-
-        if use_hybrid_rrf:
-            if search_options is None:
-                raise ValueError("hybrid search requires search_options")
+        if search_options is not None and channels is not None and channels.semantic and channels.lexical:
             return await self._hybrid_search_rrf(
                 namespace_id=namespace_id,
                 query=query,
                 limit=limit,
                 filters=filters,
                 embedding_space=embedding_space,
+                lexical_during_rebuild=channels.lexical_during_rebuild,
                 rrf_k=search_options.rrf_k,
                 per_channel_top_k=search_options.per_channel_top_k,
                 freshness_weight=search_options.freshness_weight,
@@ -920,6 +917,7 @@ class PgVectorProvider(BaseRAGProvider):
         limit: int,
         filters: RAGMetadataFilter | None,
         embedding_space: str,
+        lexical_during_rebuild: bool,
         rrf_k: int | None = None,
         per_channel_top_k: int | None = None,
         freshness_weight: float | None = None,
@@ -951,6 +949,7 @@ class PgVectorProvider(BaseRAGProvider):
             filter_sql=filter_sql,
             filter_params=binder.params,
             per_channel=per_channel,
+            lexical_during_rebuild=lexical_during_rebuild,
         )
         fused = reciprocal_rank_fusion([semantic_ids, lexical_ids], k=rrf_k_int)
         if not fused:
@@ -980,7 +979,8 @@ class PgVectorProvider(BaseRAGProvider):
         ordered: list[RAGSearchResult] = []
         for doc_id, final_score in top:
             doc = by_id[doc_id]
-            provenance: RAGMetadata = {"channel": "hybrid_rrf", "rrf_k": rrf_k_int}
+            channel = "hybrid_rrf" if doc.embedding_space == embedding_space else "lexical_during_rebuild"
+            provenance: RAGMetadata = {"channel": channel, "rrf_k": rrf_k_int}
             if doc_id in freshness_provenance:
                 provenance.update(freshness_provenance[doc_id])
             headline = headline_by_id.get(doc_id)

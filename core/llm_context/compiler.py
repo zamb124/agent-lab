@@ -33,7 +33,7 @@ _BLOCK_OUTPUT_ORDER = {
 }
 
 
-class _ToolCompactionStats(TypedDict):
+class ToolCompactionStats(TypedDict):
     original_tokens: int
     compacted_tokens: int
     saved_tokens: int
@@ -46,32 +46,29 @@ class LLMContextCompiler:
     def __init__(self, token_counter: TokenCounter | None = None) -> None:
         self._token_counter: TokenCounter = token_counter or TiktokenTokenCounter()
 
-    def compile(self, request: LLMContextCompileRequest) -> CompiledLLMContext:
+    @property
+    def counter(self) -> TokenCounter:
+        return self._token_counter
+
+    def compile(
+        self, request: LLMContextCompileRequest, *, tool_stats: ToolCompactionStats | None = None,
+    ) -> CompiledLLMContext:
         policy = request.policy
         messages = [dict(message) for message in request.messages]
-        tool_compaction: _ToolCompactionStats = {
+        tool_compaction: ToolCompactionStats = tool_stats or {
             "original_tokens": 0,
             "compacted_tokens": 0,
             "saved_tokens": 0,
             "compacted_messages": 0,
         }
-        if policy.mode != "off" and policy.compaction != "off":
-            messages, tool_compaction = self._compact_tool_result_messages(messages, policy)
-
-        policy_max_input_tokens = policy.budget.max_input_tokens
-        max_input_tokens = policy_max_input_tokens
-        if request.model_context_length is not None:
-            max_input_tokens = min(max_input_tokens, request.model_context_length)
-        output_reserve_tokens = policy.budget.output_reserve_tokens
-        if request.output_token_reserve is not None:
-            output_reserve_tokens = max(output_reserve_tokens, request.output_token_reserve)
-        reserved_tokens = (
-            output_reserve_tokens
-            + policy.budget.reasoning_reserve_tokens
-            + policy.budget.safety_buffer_tokens
-            + request.tools_schema_tokens
+        budget = policy.budget
+        policy_max_input_tokens = budget.max_input_tokens
+        max_input_tokens = min(policy_max_input_tokens, request.model_context_length or policy_max_input_tokens)
+        available_input_tokens = (
+            budget.input_limit(request.model_context_length, request.output_token_reserve)
+            - request.tools_schema_tokens
         )
-        available_input_tokens = max_input_tokens - reserved_tokens
+        reserved_tokens = max_input_tokens - available_input_tokens
         if available_input_tokens <= 0:
             raise LLMContextBudgetError("LLM context reserves leave no input token budget")
 
@@ -99,10 +96,20 @@ class LLMContextCompiler:
         if system_prefix_tokens > available_input_tokens:
             raise LLMContextBudgetError("System LLM context prefix exceeds available input token budget")
 
+        _, _, required = self._select_blocks(
+            [block for block in request.candidate_blocks if block.required],
+            remaining_tokens=available_input_tokens - system_prefix_tokens,
+            request=request,
+        )
+        conversation_limit = available_input_tokens - system_prefix_tokens - required
+        if tool_stats is None and policy.compaction != "off":
+            conversation_messages, tool_compaction = self.compact_tool_results(
+                conversation_messages, policy, conversation_limit,
+            )
         active_messages, active_message_tokens = self._select_active_messages(
             conversation_messages,
-            active_window_tokens=policy.budget.active_window_tokens,
-            available_input_tokens=available_input_tokens - system_prefix_tokens,
+            active_window_tokens=policy.budget.active_window_tokens if policy.compaction != "off" else None,
+            available_input_tokens=conversation_limit,
         )
         active_total_tokens = system_prefix_tokens + active_message_tokens
         remaining = available_input_tokens - active_total_tokens
@@ -141,11 +148,12 @@ class LLMContextCompiler:
             provider_hints=provider_hints,
         )
 
-    def _compact_tool_result_messages(
+    def compact_tool_results(
         self,
         messages: list[JsonObject],
         policy: LLMContextProfile,
-    ) -> tuple[list[JsonObject], _ToolCompactionStats]:
+        available_tokens: int,
+    ) -> tuple[list[JsonObject], ToolCompactionStats]:
         tool_indexes: list[tuple[int, int]] = []
         original_tokens = 0
         for index, message in enumerate(messages):
@@ -158,7 +166,7 @@ class LLMContextCompiler:
             tool_indexes.append((index, token_count))
             original_tokens += token_count
 
-        stats: _ToolCompactionStats = {
+        stats: ToolCompactionStats = {
             "original_tokens": original_tokens,
             "compacted_tokens": original_tokens,
             "saved_tokens": 0,
@@ -167,7 +175,10 @@ class LLMContextCompiler:
         if not tool_indexes:
             return messages, stats
 
-        budget = int(policy.budget.tool_result_tokens)
+        # Bound large results by the remaining capacity of the active turn as well as by policy.
+        last = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0)
+        fixed = sum(self._token_counter.count_message(m) for m in messages[last:] if m.get("role") != "tool")
+        budget = min(policy.budget.tool_result_tokens, max(1, available_tokens - fixed))
         if budget <= 0 or original_tokens <= budget:
             return messages, stats
 
@@ -214,9 +225,16 @@ class LLMContextCompiler:
             prefix_lines.append(f"tool_call_id={tool_call_id}")
         prefix_lines.extend((f"original_tokens={original_tokens}", f"sha256={digest}"))
         prefix = "\n".join(prefix_lines)
-        compacted = prefix
-        if self._token_counter.count_text(compacted) <= target_tokens:
-            return compacted
+        # Keep useful evidence from both ends of a large output when the budget permits.
+        room = target_tokens - self._token_counter.count_message({**message, "content": prefix})
+        length = min(len(content) // 2, max(0, room) * 2)
+        while length >= 8:
+            preview = f"{prefix}\n{content[:length]}\n…\n{content[-length:]}"
+            if self._token_counter.count_message({**message, "content": preview}) <= target_tokens:
+                return preview
+            length //= 2
+        if room >= 0:
+            return prefix
 
         return f"[tool result compacted] sha256={digest} original_tokens={original_tokens}"
 
@@ -253,31 +271,31 @@ class LLMContextCompiler:
         self,
         messages: list[JsonObject],
         *,
-        active_window_tokens: int,
+        active_window_tokens: int | None,
         available_input_tokens: int,
     ) -> tuple[list[JsonObject], int]:
         if not messages:
             return [], 0
 
-        selected_reversed: list[JsonObject] = []
-        selected_tokens = 0
-        last_message = messages[-1]
-        last_tokens = self._token_counter.count_message(last_message)
-        if last_tokens > available_input_tokens:
-            raise LLMContextBudgetError("Last LLM message exceeds available input token budget")
-        selected_reversed.append(last_message)
-        selected_tokens += last_tokens
-
-        for message in reversed(messages[:-1]):
-            token_count = self._token_counter.count_message(message)
-            if selected_tokens + token_count > active_window_tokens:
+        # A user request and its tool waves are indivisible. A summary before the
+        # first retained request is kept whenever the planned window fits.
+        starts = [i for i, m in enumerate(messages) if m.get("role") in ("user", "ROLE_USER")]
+        if not starts or starts[0]:
+            starts.insert(0, 0)
+        if active_window_tokens is None:
+            starts = [0]
+        end = len(messages)
+        total = 0
+        for start in reversed(starts):
+            cost = self._count_messages(messages[start:end])
+            if end == len(messages):
+                if cost > available_input_tokens:
+                    raise LLMContextBudgetError("Last LLM message group exceeds available input token budget")
+            elif total + cost > min(available_input_tokens, active_window_tokens or 0):
                 break
-            if selected_tokens + token_count > available_input_tokens:
-                break
-            selected_reversed.append(message)
-            selected_tokens += token_count
-
-        return list(reversed(selected_reversed)), selected_tokens
+            total += cost
+            end = start
+        return messages[end:], total
 
     def _select_blocks(
         self,
@@ -358,7 +376,7 @@ class LLMContextCompiler:
     def _block_token_count(self, block: LLMContextBlock) -> int:
         if block.token_count is not None:
             return block.token_count
-        return self._token_counter.count_text(block.content) + self._token_counter.count_text(block.role)
+        return self._token_counter.count_message({"content": block.content, "role": block.role})
 
     def _count_messages(self, messages: list[JsonObject]) -> int:
         return sum(self._token_counter.count_message(message) for message in messages)
@@ -451,4 +469,4 @@ def _memory_created_at_key(block: LLMContextBlock) -> str:
     return ""
 
 
-__all__ = ["LLMContextBudgetError", "LLMContextCompiler"]
+__all__ = ["LLMContextBudgetError", "LLMContextCompiler", "ToolCompactionStats"]

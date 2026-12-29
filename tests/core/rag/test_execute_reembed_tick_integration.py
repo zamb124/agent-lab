@@ -149,12 +149,14 @@ async def _run_rounds_until_chunk_embedded(
 
 
 @pytest.mark.asyncio
-async def test_run_reembed_round_embeds_chunk_for_solvent_company(
+@pytest.mark.parametrize("balance", [-10.0, 0.0, 50.0])
+async def test_run_reembed_round_local_embedding_is_free(
+    balance: float,
     frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
 ) -> None:
     cid = f"co_reembed_ok_{unique_id}"
     chunk_id = f"reembed_ok_chunk_{unique_id}"
-    _ = await _seed_company(frontend_di, cid=cid, balance=50.0)
+    _ = await _seed_company(frontend_di, cid=cid, balance=balance)
     await _insert_stale_chunk(
         chunk_id=chunk_id, namespace_id=reembed_namespace, company_id=cid, content="reembed me",
     )
@@ -169,29 +171,8 @@ async def test_run_reembed_round_embeds_chunk_for_solvent_company(
     assert exists is True
     assert model == target
     assert has_emb is True
-
-
-@pytest.mark.asyncio
-async def test_run_reembed_round_skips_low_balance_company(
-    frontend_di: FrontendDi, rag_provider_pgvector: PgVectorProvider, unique_id: str, reembed_namespace: str,
-) -> None:
-    cid = f"co_reembed_zero_{unique_id}"
-    chunk_id = f"reembed_zero_chunk_{unique_id}"
-    _ = await _seed_company(frontend_di, cid=cid, balance=0.0)
-    await _insert_stale_chunk(
-        chunk_id=chunk_id, namespace_id=reembed_namespace, company_id=cid, content="stays stale",
-    )
-    target = rag_provider_pgvector.embedding_space
-    _, _ = await _run_reembed_round(
-        batch_size=2000,
-        target_space=target,
-        schedule_task_id=f"t_{unique_id}",
-        channel="test_worker",
-        billing_service=make_test_billing_service(balance_enforcement_enabled=True),
-    )
-    model, _, exists = await _chunk_state(chunk_id)
-    assert exists is True
-    assert model is None
+    company = await Company.get(cid)
+    assert company and company.balance == balance
 
 
 @pytest.mark.asyncio
@@ -433,6 +414,12 @@ async def _exercise_company_reembed(
         await _insert_stale_chunk(
             chunk_id=f"chunk_{cid}", namespace_id=f"ns_{cid}", company_id=cid, content="company document",
         )
+    rows = await VectorDocument.stale_chunks_by_company_rank_asc(
+        limit=10000, target_space=target, company_spaces=await Company.embedding_space_overrides(),
+    )
+    managed = next(row for row in rows if row.company_id == companies[1])
+    with pytest.raises(ValueError, match="company boundaries"):
+        _ = await VectorDocument.stage_embeddings([managed], [[1.0] * 1024], target, company_id=companies[0])
     async with asyncio.TaskGroup() as jobs:
         for worker in range(2):
             _ = jobs.create_task(_run_reembed_round(
@@ -443,15 +430,11 @@ async def _exercise_company_reembed(
     private_id = f"chunk_{companies[0]}"
     private_space = EmbeddingSpace(provider="aitunnel", model="private/batch", dimension=1024).space_id
     assert await _chunk_state(private_id) == (private_space, True, True)
-    assert await _chunk_state(f"chunk_{companies[1]}") == (None, False, True)
+    assert await _chunk_state(f"chunk_{companies[1]}") == (target, True, True)
     rows = await VectorDocument.stale_chunks_by_company_rank_asc(
         limit=10000, target_space=target, company_spaces=await Company.embedding_space_overrides(),
     )
-    assert private_id not in {row.vector_document_id for row in rows}
-    managed = next(row for row in rows if row.company_id == companies[1])
-    with pytest.raises(ValueError, match="company boundaries"):
-        _ = await VectorDocument.stage_embeddings([managed], [[1.0] * 1024], target, company_id=companies[0])
-    assert await _chunk_state(private_id) == (private_space, True, True)
+    assert not {companies[0], companies[1]}.intersection(row.company_id for row in rows)
 
 
 @pytest.mark.asyncio

@@ -224,7 +224,10 @@ class TestAllFlowsExecution:
         assert EXECUTABLE_FLOW_IDS
         for kind in SIDE_EFFECT_NODE_TYPES:
             assert _flow_external_requirements({"nodes": {"step": {"node_type": kind}}}) == [f"step:node:{kind}"]
-        assert "psychologist_assistant" in EXTERNAL_REQUIREMENTS_BY_FLOW
+        assert BUNDLE_CONFIGS["psychologist_assistant"]["entry"] == "main"
+        assert EXTERNAL_REQUIREMENTS_BY_FLOW["psychologist_assistant"] == [
+            "main:tool_code_capability:search_knowledge_base",
+        ]
         assert "simple_crawler" in EXTERNAL_REQUIREMENTS_BY_FLOW
         assert "lara" in EXTERNAL_REQUIREMENTS_BY_FLOW
         assert "example_external" in EXTERNAL_REQUIREMENTS_BY_FLOW

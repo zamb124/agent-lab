@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from core.config import get_settings
 from core.context import get_context
+from core.llm_context.compaction import SummaryModel
 from core.llm_context.merge import deep_merge_dict
 from core.llm_context.models import (
+    CompanyContextPatch,
     LLMContextConfig,
     LLMContextPatch,
     LLMContextProfile,
@@ -18,7 +20,7 @@ _COMPANY_AI_METADATA_KEY = "ai_providers"
 def _patch_to_dict(config: LLMContextConfig, patch: LLMContextPatch | JsonObject) -> JsonObject:
     typed = patch if isinstance(patch, LLMContextPatch) else LLMContextPatch.model_validate(patch)
     patch_data = require_json_object(
-        typed.model_dump(mode="python", exclude_none=True),
+        typed.model_dump(mode="python", exclude_none=True, exclude={"flow_overrides", "lock_summary_model"}),
         "llm_context.patch",
     )
     profile_key = patch_data.pop("profile", None)
@@ -54,6 +56,7 @@ def resolve_llm_context_policy(
     *,
     config: LLMContextConfig | None = None,
     company: LLMContextPatch | JsonObject | None = None,
+    flow_id: str | None = None,
     resource: LLMContextPatch | JsonObject | None = None,
     node: LLMContextPatch | JsonObject | None = None,
     call: LLMContextPatch | JsonObject | None = None,
@@ -61,20 +64,74 @@ def resolve_llm_context_policy(
     """
     Разрешает поведение контекста в каноническом порядке платформы.
 
-    Порядок: platform default profile -> company -> resource -> node -> inline call.
+    Порядок: platform default profile -> company -> resource -> company flow override -> node -> inline call.
     Поздние слои — намеренно узкие patch поверх разрешённой политики.
     """
     effective_config = config or get_settings().llm_context
     base = effective_config.profiles[effective_config.default_profile]
     merged = require_json_object(base.model_dump(mode="python"), "llm_context.base_profile")
-    for layer in (company, resource, node, call):
+    inherited: JsonObject = {}
+    scoped = company if isinstance(company, CompanyContextPatch) else (
+        CompanyContextPatch.model_validate(company) if isinstance(company, dict) else None
+    )
+    override = scoped.flow_overrides.get(flow_id) if scoped and scoped.flow_overrides and flow_id else None
+    for layer in (scoped or company, resource, override, node, call):
         if layer is None:
             continue
-        merged = deep_merge_dict(merged, _patch_to_dict(effective_config, layer))
+        typed = layer if isinstance(layer, LLMContextPatch) else LLMContextPatch.model_validate(layer)
+        patch = _patch_to_dict(effective_config, typed)
+        # A preset on a published node must not reset explicit company/flow compaction settings.
+        if typed.profile is not None:
+            for name in ("summary", "rules", "compaction"):
+                if name in inherited:
+                    patch[name] = inherited[name]
+        explicit = require_json_object(typed.model_dump(
+            mode="json", include={"summary", "rules", "compaction"}, exclude_none=True,
+        ), "llm_context.compaction")
+        inherited = deep_merge_dict(inherited, explicit)
+        merged = deep_merge_dict(deep_merge_dict(merged, patch), explicit)
+    if scoped and scoped.lock_summary_model:
+        selected = (scoped.summary.model if scoped.summary else None) or base.summary.model
+        merged = deep_merge_dict(merged, {"summary": {"model": (
+            selected.model_dump(mode="json") if isinstance(selected, SummaryModel)
+            else selected
+        )}})
+    if merged.get("mode") == "off" and inherited.get("compaction") in ("auto", "force"):
+        if not any((layer.get("mode") == "off" or layer.get("profile") == "off") if isinstance(layer, dict)
+                   else (layer.mode == "off" or layer.profile == "off") for layer in (node, call) if layer):
+            merged["mode"] = "window"
     return LLMContextProfile.model_validate(merged)
 
 
-def resolve_company_llm_context_patch() -> LLMContextPatch | None:
+def context_editor_parent(
+    config: LLMContextConfig, *, company: CompanyContextPatch | None = None,
+    resource: LLMContextPatch | None = None, flow_id: str | None = None,
+) -> JsonObject:
+    """Preview presets through the same inheritance and locks used for actual generation."""
+    override = company.flow_overrides.get(flow_id) if company and company.flow_overrides and flow_id else None
+    profile = next(
+        (layer.profile for layer in (override, resource, company) if layer and layer.profile),
+        config.default_profile,
+    )
+
+    def resolve(name: str | None = None) -> JsonObject:
+        policy = resolve_llm_context_policy(
+            config=config, company=company, resource=resource, flow_id=flow_id,
+            node=LLMContextPatch(profile=name) if name else None,
+        )
+        return require_json_object(policy.model_dump(mode="json"), "resolved context")
+
+    parent = resolve()
+    return {
+        **parent, "profile": profile,
+        "profile_options": {
+            name: {k: v for k, v in resolve(name).items() if v != parent.get(k)} for name in config.profiles
+        },
+        "budget_options": {k: v.model_dump(mode="json") for k, v in config.budgets.items()},
+    }
+
+
+def resolve_company_llm_context_patch() -> CompanyContextPatch | None:
     """Читает patch контекста на уровне company из metadata активной компании."""
     ctx = get_context()
     if ctx is None or ctx.active_company is None:
@@ -87,7 +144,7 @@ def resolve_company_llm_context_patch() -> LLMContextPatch | None:
     raw_patch = raw_ai_object.get("llm_context")
     if raw_patch is None:
         return None
-    return LLMContextPatch.model_validate(raw_patch)
+    return CompanyContextPatch.model_validate(raw_patch)
 
 
-__all__ = ["resolve_company_llm_context_patch", "resolve_llm_context_policy"]
+__all__ = ["context_editor_parent", "resolve_company_llm_context_patch", "resolve_llm_context_policy"]

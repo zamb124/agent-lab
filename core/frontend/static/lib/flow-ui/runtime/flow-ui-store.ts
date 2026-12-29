@@ -125,6 +125,7 @@ function isEmptyFieldValue(value: unknown): boolean {
 }
 
 interface PendingMessage {
+    createdTaskId?: string | null;
     messageId: string;
     text: string;
     files: A2aFileSource[];

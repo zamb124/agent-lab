@@ -37,7 +37,7 @@ async def test_checkpoint_scope(dialogue_redis, unique_id, change):
             namespace=tuple(namespace),
             redis=dialogue_redis,
             summarize=summarize,
-            active_tokens=4000,
+            through=2, chunk_tokens=4800, output_tokens=640,
             cache=change != "cache_off",
         )
 
@@ -70,7 +70,7 @@ async def test_chunked_reduction_preserves_current_tool_round(dialogue_redis, un
         namespace=(unique_id,),
         redis=dialogue_redis,
         summarize=summarize,
-        active_tokens=3100,
+        through=3, chunk_tokens=4800, output_tokens=640,
         cache=True,
     )
     assert result.start == 3 and result.digest == "complete"
@@ -104,7 +104,7 @@ async def test_oversized_turn_reassembled_after_partial_failure(dialogue_redis, 
             namespace=(unique_id,),
             redis=dialogue_redis,
             summarize=summarize,
-            active_tokens=8000,
+            through=4, chunk_tokens=4800, output_tokens=640,
             cache=True,
         )
 
@@ -146,7 +146,7 @@ async def test_whole_turn_checkpoint_before_tool_packet_failure(dialogue_redis, 
             namespace=(unique_id,),
             redis=dialogue_redis,
             summarize=summarize,
-            active_tokens=3500,
+            through=5, chunk_tokens=4800, output_tokens=640,
             cache=True,
         )
 
@@ -191,7 +191,7 @@ async def test_thousand_exchanges_cover_every_line_and_reuse_the_prefix(dialogue
             namespace=(unique_id,),
             redis=dialogue_redis,
             summarize=summarize,
-            active_tokens=8100,
+            through=len(lines) - 5, chunk_tokens=4800, output_tokens=640,
             cache=True,
         )
 
@@ -224,14 +224,31 @@ async def test_expanded_window_recovers_recent_correction_from_original_history(
         return get_message_text(await llm.chat(payload))
 
     async def window(active_tokens):
-        return await dialogue_window(
-            lines,
-            namespace=(unique_id,),
-            redis=dialogue_redis,
-            summarize=summarize,
-            active_tokens=active_tokens,
-            cache=True,
+        from core.llm_context.history import plan_history
+        from core.llm_context.resolver import resolve_llm_context_policy
+        from core.llm_context.token_counter import TiktokenTokenCounter
+
+        windows = []
+
+        async def reduce_history(job):
+            view = await dialogue_window(
+                lines, namespace=(unique_id,), redis=dialogue_redis, summarize=summarize,
+                through=job.end, chunk_tokens=4800, output_tokens=job.max_tokens, cache=True,
+            )
+            windows.append(view)
+            return view
+
+        policy = resolve_llm_context_policy(node={
+            "profile": "compact", "compaction": "force", "budget": {"active_window_tokens": active_tokens},
+        })
+        result = await plan_history(
+            [{"role": line.role, "content": line.text} for line in lines],
+            policy=policy, counter=TiktokenTokenCounter(), limit=active_tokens,
+            fixed=0, summarize=reduce_history,
         )
+        assert result.messages[-1]["content"] == lines[-1].text
+        assert result.covered == windows[0].start
+        return windows[0]
 
     small = await window(1700)
     assert small.start == 4 and not small.incomplete

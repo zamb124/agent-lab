@@ -128,21 +128,19 @@ def build_tool_result_message(
     context_id: str | None = None,
     task_id: str | None = None,
     *,
+    message_id: str | None = None,
     extra_parts: Sequence[Part] | None = None,
 ) -> Message:
-    parts: list[Part] = [Part(text=content)]
-    if extra_parts:
-        parts.extend(extra_parts)
-    message = Message(
-        message_id=str(uuid.uuid4()),
+    message = _build_message(
+        message_id=message_id,
         role=ROLE_AGENT,
-        parts=parts,
+        content=content,
+        metadata={"tool_call_id": tool_call_id, "node_id": source_node_id},
         context_id=context_id,
         task_id=task_id,
     )
-    message.metadata.CopyFrom(
-        struct_from_mapping({"tool_call_id": tool_call_id, "node_id": source_node_id})
-    )
+    if extra_parts:
+        message.parts.extend(extra_parts)
     return message
 
 

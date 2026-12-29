@@ -17,14 +17,16 @@ from core.llm_context import (
     CompiledLLMContext,
     IdentityLLMContextProfileSource,
     LLMContextBlock,
+    LLMContextBudgetError,
     LLMContextCompiler,
     LLMContextCompileRequest,
     LLMContextPatch,
     LLMContextProfile,
     LLMContextSourceRegistry,
     LLMContextSourceRequest,
-    SimpleTokenCounter,
+    TiktokenTokenCounter,
 )
+from core.llm_context.history import Summarize, plan_history
 from core.llm_context.resolver import (
     resolve_company_llm_context_patch,
     resolve_llm_context_policy,
@@ -46,12 +48,19 @@ _ANTHROPIC_CACHE_CONTROL_FIELD = "cache_control"
 _logger = get_logger(__name__)
 
 
+@dataclass(slots=True)
+class ContextSources:
+    """One immutable retrieval snapshot shared by the candidates of this call."""
+    blocks: list[LLMContextBlock] | None = None
+
+
 @dataclass(frozen=True)
 class PreparedLLMContextMessages:
     """Messages, подготовленные для одного LLM transport-вызова."""
 
     messages: list[Message]
     openai_messages: list[JsonObject]
+    tools: list[JsonObject] | None = None
     compiled_context: CompiledLLMContext | None = None
     compile_ms: float | None = None
     source_links: dict[str, str] | None = None
@@ -69,6 +78,9 @@ async def prepare_messages_for_context_layer(
     non_reasoning_output_cap: int | None = None,
     metadata: JsonObject | None = None,
     compiler: LLMContextCompiler | None = None,
+    sources: ContextSources | None = None,
+    summarize: Summarize | None = None,
+    response_format: JsonObject | None = None,
 ) -> PreparedLLMContextMessages:
     """
     Компилирует текстовые messages через generic context layer при явном запросе.
@@ -82,8 +94,9 @@ async def prepare_messages_for_context_layer(
         and llm_context_source_registry.has_sources
     )
     company_patch = resolve_company_llm_context_patch()
-    if llm_context is None and company_patch is None and not llm_context_blocks and not has_sources:
-        return PreparedLLMContextMessages(messages=messages, openai_messages=openai_messages)
+    if (llm_context is None and company_patch is None and not llm_context_blocks
+            and not has_sources and model_context_length is None):
+        return PreparedLLMContextMessages(messages=messages, openai_messages=openai_messages, tools=tools)
     policy = _resolve_context_policy(llm_context, company_patch=company_patch)
     if non_reasoning_output_cap is not None:
         # Large profiles reserve more than the entire window of small non-reasoning models.
@@ -93,14 +106,36 @@ async def prepare_messages_for_context_layer(
             "safety_buffer_tokens": min(policy.budget.safety_buffer_tokens, 256),
         })
         policy = policy.model_copy(update={"budget": budget})
+    engine = compiler or LLMContextCompiler()
+    budget = policy.budget
+    schema_tokens = _estimate_tools_schema_tokens(tools, response_format)
+    limit = budget.input_limit(model_context_length, output_token_reserve)
+    original_schema_tokens = schema_tokens
+    if tools and policy.mode != "off" and policy.compaction != "off" and not response_format:
+        # Keep tools callable. Only shorten help text, never names, validation or required properties.
+        for length in (512, 192, 80):
+            if schema_tokens <= limit * 2 // 5:
+                break
+            compact = [_compact_tool_description(tool, length) for tool in tools]
+            cost = _estimate_tools_schema_tokens(compact)
+            if cost < schema_tokens:
+                tools, schema_tokens = compact, cost
     if messages_have_non_text_parts(openai_messages):
+        # A provider-specific media token cost can only increase this lower bound.
+        text_cost = sum(engine.counter.count_message({
+            **message, "content": _content_to_text(message.get("content")),
+        }) for message in openai_messages)
+        if text_cost + schema_tokens > limit:
+            raise LLMContextBudgetError("Text and schemas already exceed multimodal input budget")
         return PreparedLLMContextMessages(
-            messages=messages, openai_messages=openai_messages,
+            messages=messages, openai_messages=openai_messages, tools=tools,
             source_links={} if policy.source_links_only else None,
         )
 
     source_blocks: list[LLMContextBlock] = []
-    if policy.mode != "off":
+    if sources is not None and sources.blocks is not None:
+        source_blocks = sources.blocks
+    elif policy.mode != "off":
         profile_blocks = await IdentityLLMContextProfileSource().collect(
             LLMContextSourceRequest(
                 messages=openai_messages,
@@ -121,18 +156,36 @@ async def prepare_messages_for_context_layer(
                     )
                 )
             )
+        if sources is not None:
+            sources.blocks = source_blocks
     compile_start = time.perf_counter()
-    compiled = (compiler or LLMContextCompiler()).compile(
+    blocks = [*(llm_context_blocks or []), *source_blocks]
+    required = sum(engine.counter.count_message({"role": b.role, "content": b.content}) for b in blocks if b.required)
+    history = await plan_history(
+        openai_messages, policy=policy, counter=engine.counter, limit=limit,
+        fixed=schema_tokens + required, summarize=summarize,
+    )
+    compiled = engine.compile(
         LLMContextCompileRequest(
-            messages=openai_messages,
-            candidate_blocks=[*(llm_context_blocks or []), *source_blocks],
+            messages=history.messages,
+            candidate_blocks=blocks,
             policy=policy,
-            tools_schema_tokens=_estimate_tools_schema_tokens(tools),
+            tools_schema_tokens=schema_tokens,
             model_context_length=model_context_length,
             output_token_reserve=output_token_reserve,
             metadata=metadata or {},
-        )
+        ),
+        tool_stats=history.tool_stats,
     )
+    if sum(engine.counter.count_message(m) for m in compiled.messages) + schema_tokens > limit:
+        raise LLMContextBudgetError("Final request exceeds model input budget")
+    compiled.usage.schema_tokens_saved = original_schema_tokens - schema_tokens
+    compiled.usage.applied_rules = history.applied
+    compiled.usage.summarized_messages = history.covered
+    compiled.usage.retained_messages = (
+        len(compiled.messages) - len(compiled.selected_blocks) - int(history.covered > 0)
+    )
+    compiled.usage.summary_calls = history.calls
     compile_ms = round((time.perf_counter() - compile_start) * 1000.0, 2)
     _logger.info(
         EVENT_LLM_CONTEXT_COMPILED,
@@ -150,6 +203,7 @@ async def prepare_messages_for_context_layer(
     return PreparedLLMContextMessages(
         messages=openai_messages_to_a2a_messages(compiled.messages),
         openai_messages=compiled.messages,
+        tools=tools,
         source_links={
             key: url for block in compiled.selected_blocks for key, url in block.source_links.items()
         } if policy.source_links_only else None,
@@ -277,11 +331,24 @@ def _resolve_context_policy(
     )
 
 
-def _estimate_tools_schema_tokens(tools: list[JsonObject] | None) -> int:
-    if not tools:
-        return 0
-    encoded = json.dumps(tools, ensure_ascii=False, sort_keys=True, default=str)
-    return SimpleTokenCounter().count_text(encoded)
+def _compact_tool_description(tool: JsonObject, length: int) -> JsonObject:
+    function = tool.get("function")
+    if not isinstance(function, dict):
+        return tool
+    text = function.get("description")
+    if not isinstance(text, str) or len(text) <= length:
+        return tool
+    return {**tool, "function": {**function, "description": text[:length].rstrip() + "…"}}
+
+
+def _estimate_tools_schema_tokens(
+    tools: list[JsonObject] | None, response_format: JsonObject | None = None,
+) -> int:
+    counter = TiktokenTokenCounter()
+    return sum(
+        counter.count_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+        for value in (tools, response_format) if value
+    )
 
 
 def _content_to_text(content: JsonValue | None) -> str:

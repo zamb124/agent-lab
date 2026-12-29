@@ -87,11 +87,15 @@ alwaysApply: false
 ### Контекстный слой
 
 1. `core/llm_context/**` + `core/clients/llm/context_layer.py` компилируют system/profile, активное окно, память, RAG и результаты tools в лимит токенов для `LLMClient.chat/stream` (`llm_context`, `llm_context_blocks`, `llm_context_source_registry`); самодельные «большие промпты» в `apps/*` запрещены.
-2. Слои политики: `settings.llm_context` → `CompanyAIProviders.llm_context` → ресурс `llm_context` → `NodeConfig.llm_context` → `llm.chat(llm_context=...)`; поздний слой — patch раннего.
+2. Политика разрешается через `core.llm_context.resolver` в порядке `settings.llm_context` → компания → ресурс графа → `flow_overrides[flow_id]` активной компании → нода → вызов. `summary` наследуется по полям, `rules` заменяется целиком. `lock_summary_model` фиксирует назначение компании. Предпросмотр профилей использует `context_editor_parent`. Отдельного уровня сервиса нет.
 3. Профиль — `IdentityLLMContextProfileSource` (блок `kind=profile` stable prefix).
 4. Память: блок `kind=memory` наполняет recall NetWorkle (`EntityService.recall_memory` через `NetworkleClient`) по имени пространства из `agent_memory` ресурса ноды после склейки слоёв; закрытый префикс окна пишется retain (`TaskService.retain_memory`) заметкой в то же пространство durable-активностью после успешного хода. Хранилища памяти у компилятора нет: `llm_context_memory_cursor` — только отметка префикса сообщений, уже отданного в retain; `llm-memory-*` и режимов памяти не существует.
 5. Известный `context_length` модели — жёсткий clamp; selected/dropped/usage пишутся в metadata и traces; большие результаты tools сжимаются детерминированно без LLM.
 6. Prompt caching — stable-prefix hash компилятора; provider-native controls мержатся только в `context_layer.py`.
+
+7. `plan_history` преобразует копию запроса для конкретного кандидата. Завершённые вызовы и результаты образуют целые группы, текущий вопрос сохраняется. Повторный выбор маршрута использует общий снимок источников. Перед локальной генерацией Inference проверяет размер через шаблон и токенизатор загруженного движка.
+8. История Flows сворачивается приватной durable-активностью `purpose=summary`. Модель сводки получает отдельный бюджет. `dialogue_window` измеряет порции с учётом предшествующей сводки, кеширует только границы целых обменов и сверяет префикс. Исходная история и квитанции сохраняются. Внутренние пакеты, структурированные преобразования и медиа не запускают рекурсивную сводку.
+9. `platform-llm-context-editor` включает единый `platform-llm-compaction-editor` в UI компании, flow, ресурса и ноды. Назначение суммаризатора использует каталог `llm_summarize`. [без гейта]
 
 ### Словарь LLM
 
