@@ -13,9 +13,12 @@ from pydantic import Field, ValidationError
 
 from core.clients.redis_client import RedisClient, RedisOperationError
 from core.llm_context.compaction import SummaryPolicy
+from core.llm_context.compiler import LLMContextBudgetError
+from core.llm_context.models import LLMContextProfile
 from core.llm_context.token_counter import TiktokenTokenCounter
 from core.models import StrictBaseModel
 from core.tasks.session_lock import SessionLockStore, session_lock
+from core.types import JsonObject
 
 _SUMMARY_TTL = 3600
 SUMMARY_INSTRUCTION = (
@@ -43,9 +46,41 @@ def summary_instruction(policy: SummaryPolicy, tokens: int) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class SummaryPacket:
+    instruction: str
+    capacity: int
+    input_tokens: int
+    chunk_tokens: int
+
+
+def summary_packet(settings: SummaryPolicy, capacity: int, window: int | None) -> SummaryPacket:
+    available = LLMContextProfile.for_text_packet(0).budget.input_limit(window or 8192, None)
+    counter = TiktokenTokenCounter()
+    instruction = summary_instruction(settings, capacity)
+    system_cost = counter.count_message({"role": "system", "content": instruction})
+    # The next packet must admit both a previous digest and new data.
+    capacity = min(capacity, (available - system_cost - 64) // 3)
+    if capacity < 32:
+        raise LLMContextBudgetError("summary_prompt_too_large")
+    instruction = summary_instruction(settings, capacity)
+    packet_tokens = available - capacity - counter.count_message({"role": "system", "content": instruction})
+    if packet_tokens < 32:
+        raise LLMContextBudgetError("summary_prompt_too_large")
+    return SummaryPacket(instruction, capacity, packet_tokens, min(settings.chunk_tokens or packet_tokens, packet_tokens))
+
+
+@dataclass(frozen=True, slots=True)
 class DialogueLine:
     role: str
     text: str
+
+    @classmethod
+    def from_message(cls, row: JsonObject) -> "DialogueLine":
+        text = row.get("content")
+        content = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False)
+        if row.get("tool_calls"):
+            content = json.dumps(row["tool_calls"], ensure_ascii=False) + content
+        return cls(str(row.get("role")), content)
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +159,7 @@ async def dialogue_window(
     lines: Sequence[DialogueLine],
     *,
     namespace: tuple[str, ...],
-    redis: RedisClient,
+    redis: RedisClient | None,
     summarize: Callable[[str], Awaitable[str]],
     cache: bool,
     through: int,
@@ -142,7 +177,7 @@ async def dialogue_window(
     rows = [json.dumps([line.role, line.text], ensure_ascii=False) for line in lines]
     key = "llm:dialogue:" + hashlib.sha256(json.dumps(namespace).encode()).hexdigest()
     # Serialize only the derived representation, never the main conversation lock.
-    lock = session_lock(key, store=SessionLockStore(redis)) if cache else nullcontext()
+    lock = session_lock(key, store=SessionLockStore(redis)) if cache and redis else nullcontext()
     async with lock:
         return await _reduce(
             lines, rows, turns, through, key, redis if cache else None, summarize,

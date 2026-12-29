@@ -90,16 +90,19 @@ def resolve_llm_context_policy(
         ), "llm_context.compaction")
         inherited = deep_merge_dict(inherited, explicit)
         merged = deep_merge_dict(deep_merge_dict(merged, patch), explicit)
+        if merged.get("mode") == "off":
+            if typed.mode == "off" or (typed.profile and patch.get("mode") == "off"):
+                merged["compaction"] = "off"
+                inherited["compaction"] = "off"
+            elif typed.compaction in ("auto", "force"):
+                # An explicit opt-in can activate an otherwise disabled platform default.
+                merged["mode"] = "window"
     if scoped and scoped.lock_summary_model:
         selected = (scoped.summary.model if scoped.summary else None) or base.summary.model
         merged = deep_merge_dict(merged, {"summary": {"model": (
             selected.model_dump(mode="json") if isinstance(selected, SummaryModel)
             else selected
         )}})
-    if merged.get("mode") == "off" and inherited.get("compaction") in ("auto", "force"):
-        if not any((layer.get("mode") == "off" or layer.get("profile") == "off") if isinstance(layer, dict)
-                   else (layer.mode == "off" or layer.profile == "off") for layer in (node, call) if layer):
-            merged["mode"] = "window"
     return LLMContextProfile.model_validate(merged)
 
 

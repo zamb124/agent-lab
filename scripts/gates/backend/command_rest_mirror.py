@@ -120,7 +120,9 @@ CORE_FACTORY_RESOURCES = ROOT / "core" / "frontend" / "static" / "lib" / "events
 # Фабрики core: файл → сервис, в чьём прогоне он проверяется; REST-зеркало ищется у владельца из имени фабрики.
 CORE_FACTORY_FILE_SERVICE: dict[str, str] = {
     "account-deletion.resource.ts": "frontend",
+    "flows-context-estimate.resource.ts": "flows",
     "flows-flows-list.resource.ts": "flows",
+    "flows-llm-context.resource.ts": "flows",
     "geo-addresses.resource.ts": "geo",
     "geo-admin.resource.ts": "geo",
     "geo-coverage.resource.ts": "geo",

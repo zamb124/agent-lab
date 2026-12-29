@@ -657,6 +657,10 @@ async def _setup_data_table(ctx: LiveCtx) -> JsonObject:
     }
 
 
+async def _setup_context_estimate(_ctx: LiveCtx) -> JsonObject:
+    return {"policy": {"profile": "compact"}, "window": 16384, "summary_window": 4096}
+
+
 async def _setup_llm_context(_ctx: LiveCtx) -> JsonObject:
     return {"llm_context_resource_key": None, "flow_resources": {}, "node_resources": {}}
 
@@ -1784,6 +1788,9 @@ _CASES: dict[str, OpCase[LiveCtx]] = {
     ),
     "flows/data_tables/create_requested": _op(
         "POST", f"{_API}/data-tables", "body", _setup_data_table, same=False,
+    ),
+    "flows/llm_context/estimate_requested": _op(
+        "POST", f"{_API}/llm-context/estimate", "body", _setup_context_estimate, same=True,
     ),
     "flows/llm_context/resolve_parent_requested": _op(
         "POST", f"{_API}/llm-context/resolve-parent", "body", _setup_llm_context, same=True,

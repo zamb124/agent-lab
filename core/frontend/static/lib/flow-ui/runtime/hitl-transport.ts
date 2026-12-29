@@ -47,12 +47,7 @@ function fieldValueText(value: unknown, locale: FlowUiLocale): string {
  * Ход оператора из ui-action. HITL REST принимает только текст и файлы, поэтому значения
  * полей идут строками «подпись: значение» в порядке страницы, файлы ``file_upload`` —
  * вложениями, а действие без полей уходит своим именем.
- *
- * @param {{ name: string }} action
- * @param {Record<string, unknown>} fields
- * @param {object[]} inputBlocks блоки активной страницы, пишущие поле state
- * @param {'ru' | 'en'} locale
- * @returns {{ text: string, files: object[] }}
+ * inputBlocks — блоки активной страницы, пишущие поле state.
  */
 export function operatorTurnFromAction(
     action: { name?: unknown } | null | undefined,

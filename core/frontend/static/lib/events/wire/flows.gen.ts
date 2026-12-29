@@ -1231,6 +1231,24 @@ export interface CodeToolSourcePayload {
 }
 
 /**
+ * Company defaults plus company-owned overrides for shared published flows.
+ */
+export interface CompanyContextPatch {
+    "profile"?: string | null | undefined;
+    "source_links_only"?: boolean | null | undefined;
+    "mode"?: "off" | "window" | "smart" | "agent" | null | undefined;
+    "budget"?: LLMContextBudgetPatch | "tiny" | "small" | "medium" | "large" | "max" | null | undefined;
+    "retrieval"?: LLMContextRetrievalPatch | "off" | "semantic" | "lexical" | "hybrid" | null | undefined;
+    "compaction"?: "off" | "auto" | "force" | null | undefined;
+    "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
+    "summary"?: SummaryPatch | null | undefined;
+    "rules"?: ContextRule[] | null | undefined;
+    "flow_overrides"?: Record<string, LLMContextPatch> | null | undefined;
+    "lock_summary_model"?: boolean | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * CompanyInitPayload
  */
 export interface CompanyInitPayload {
@@ -1259,6 +1277,30 @@ export interface Condition {
 }
 
 /**
+ * ContextEstimate
+ */
+export interface ContextEstimate {
+    "input_limit": number;
+    "before": number;
+    "after"?: number | null | undefined;
+    "instructions": number;
+    "schemas": number;
+    "history": number;
+    "tools": number;
+    "memory"?: number | undefined;
+    "rag"?: number | undefined;
+    "applied"?: string[] | undefined;
+    "retained"?: number | undefined;
+    "summarized"?: number | undefined;
+    "omitted"?: number | undefined;
+    "tool_changes"?: number | undefined;
+    "calls"?: number | undefined;
+    "packet"?: number | undefined;
+    "issue"?: "input" | "prompt" | "calls" | "packet" | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * ContextRule
  */
 export interface ContextRule {
@@ -1269,6 +1311,17 @@ export interface ContextRule {
     "keep_waves"?: number | undefined;
     "target_percent"?: number | undefined;
     "exclude_tools"?: string[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ContextSample
+ */
+export interface ContextSample {
+    "policy": LLMContextPatch;
+    "scenario"?: "chat" | "tools" | "file" | undefined;
+    "window": number;
+    "summary_window": number;
     [key: string]: unknown;
 }
 
@@ -6273,6 +6326,7 @@ export interface ListResponse_str_ {
  * LlmContextResolveParentRequest
  */
 export interface LlmContextResolveParentRequest {
+    "company_draft"?: CompanyContextPatch | null | undefined;
     "flow_id"?: string | null | undefined;
     "llm_context_resource_key"?: string | null | undefined;
     "flow_resources"?: Record<string, Record<string, JsonValue>> | undefined;
@@ -9128,6 +9182,7 @@ export interface FlowsCommandMap {
     "flows/integrations/workspace_company_put_requested": { payload: GoogleWorkspaceCompanyCredentialPut; result: GoogleWorkspaceCompanyCredentialPublic },
     "flows/lara/pending_actions_apply_requested": { payload: LaraPendingActionApplyPayload; result: PendingAction },
     "flows/lara/pending_actions_reject_requested": { payload: LaraDecisionPayload; result: PendingAction },
+    "flows/llm_context/estimate_requested": { payload: ContextSample; result: ContextEstimate },
     "flows/llm_context/resolve_parent_requested": { payload: LlmContextResolveParentRequest; result: LlmContextResolveParentResponse },
     "flows/logs/by_request_requested": { payload: ObservabilityLogsQueryPayload; result: ObservabilityLogsResponse },
     "flows/logs/by_session_requested": { payload: ObservabilityLogsQueryPayload; result: ObservabilityLogsResponse },
@@ -9681,6 +9736,9 @@ export interface FlowsEventMap {
     "flows/lara/pending_actions_reject_failed": PlatformCommandEventPayload,
     "flows/lara/pending_actions_reject_requested": PlatformCommandEventPayload,
     "flows/lara/pending_actions_reject_succeeded": PlatformCommandEventPayload,
+    "flows/llm_context/estimate_failed": PlatformCommandEventPayload,
+    "flows/llm_context/estimate_requested": PlatformCommandEventPayload,
+    "flows/llm_context/estimate_succeeded": PlatformCommandEventPayload,
     "flows/llm_context/resolve_parent_failed": PlatformCommandEventPayload,
     "flows/llm_context/resolve_parent_requested": PlatformCommandEventPayload,
     "flows/llm_context/resolve_parent_succeeded": PlatformCommandEventPayload,

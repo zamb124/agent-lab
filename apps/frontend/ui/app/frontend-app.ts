@@ -85,6 +85,8 @@ import {
     publicSearchSerpMoreOp,
     publicSearchSourceDescribeOp,
 } from '../events/resources/public-search.resource.js';
+import { contextEstimateOp } from '@platform/lib/events/resources/flows-context-estimate.resource.js';
+import { llmContextResolveParentOp } from '@platform/lib/events/resources/flows-llm-context.resource.js';
 import { flowsListOp } from '@platform/lib/events/resources/flows-flows-list.resource.js';
 import {
     schedulerTasksResource,
@@ -305,6 +307,8 @@ export class FrontendApp extends PlatformApp {
         publicSearchSerpClickOp,
         publicSearchSerpMoreOp,
         publicSearchSourceDescribeOp,
+        contextEstimateOp,
+        llmContextResolveParentOp,
         flowsListOp,
         schedulerTasksResource,
         schedulerPauseOp,

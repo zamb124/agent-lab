@@ -137,3 +137,46 @@ async def test_resolve_parent_empty_key_matches_runtime_auto_inference(client, u
     assert without_key.status_code == 200
     assert with_key.json()["resolved"]["retrieval"]["top_k"] == 99
     assert without_key.json()["resolved"] == with_key.json()["resolved"]
+
+
+@pytest.mark.asyncio
+async def test_synthetic_context_estimate_does_not_send_or_expose_history(client):
+    policy = {"profile": "compact", "summary": {"prompt": "private instructions"}}
+
+    async def estimate(scenario, window=4096):
+        result = await client.post("/flows/api/v1/llm-context/estimate", json={
+            "policy": policy, "window": 16384, "summary_window": window, "scenario": scenario,
+        })
+        assert result.status_code == 200, result.text
+        assert "private instructions" not in result.text
+        return result.json()
+
+    cleaned = await estimate("tools")
+    assert cleaned["calls"] == 0 and cleaned["tool_changes"] > 0
+    assert cleaned["after"] < cleaned["input_limit"] < cleaned["before"]
+    chat = await estimate("chat")
+    assert chat["calls"] > 1 and chat["summarized"] + chat["retained"] == 57
+    assert chat["applied"] == ["history"] and chat["omitted"] == 0
+    assert (await estimate("chat", 512))["issue"] == "prompt"
+    assert (await estimate("chat", 1024))["issue"] == "calls"
+    assert (await estimate("file"))["issue"] == "input"
+    policy["compaction"] = "off"
+    assert (await estimate("chat"))["after"] == chat["before"] + chat["memory"]
+    policy["rules"] = []
+    assert (await estimate("tools"))["issue"] == "input"
+
+
+@pytest.mark.asyncio
+async def test_company_draft_inherits_without_persisting_or_unlocking(client):
+    url = "/flows/api/v1/llm-context/resolve-parent"
+    original = (await client.post(url, json={})).json()["resolved"]
+    draft = {
+        "profile": "compact", "lock_summary_model": True, "summary": {"model": "company", "keep_last_messages": 13},
+        "flow_overrides": {"demo": {"summary": {"model": "current"}}},
+    }
+    result = await client.post(url, json={"company_draft": draft, "flow_id": "demo"})
+    assert result.status_code == 200 and result.json()["model_locked"]
+    summary = result.json()["resolved"]["summary"]
+    assert summary["model"] == "company" and summary["keep_last_messages"] == 13
+    assert (await client.post(url, json={})).json()["resolved"] == original
+    assert (await client.post(url, json={"company_draft": {"profile": "missing"}})).status_code == 400

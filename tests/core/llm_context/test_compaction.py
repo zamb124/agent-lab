@@ -288,3 +288,15 @@ async def test_desktop_large_current_result_leaves_room_for_prior_turns_and_answ
     assert prepared.openai_messages[-2]["tool_calls"][0]["id"] == "d"
     result = prepared.openai_messages[-1]
     assert result["tool_call_id"] == "d" and "FIRST" in result["content"] and "LAST" in result["content"]
+
+
+def test_explicit_disabled_layer_wins_over_auto_inherited_from_company():
+    company = CompanyContextPatch.model_validate({
+        "compaction": "auto",
+        "flow_overrides": {"small": {"profile": "off"}},
+    })
+    for layer in ({"resource": {"mode": "off"}}, {"node": {"profile": "off"}}, {"flow_id": "small"}):
+        resolved = resolve_llm_context_policy(company=company, **layer)
+        assert resolved.mode == "off" and resolved.compaction == "off"
+    assert resolve_llm_context_policy(company=company, flow_id="small", node={"profile": "standard"}).compaction == "off"
+    assert resolve_llm_context_policy(company=company, flow_id="small", node={"compaction": "auto"}).mode == "window"

@@ -128,6 +128,7 @@ export class CompanyAiProviders extends PlatformElement {
         _capabilityDrafts: { state: true },
         _llmContextDraft: { state: true },
         _contextFlow: { state: true },
+        _contextParent: { state: true },
         _flowNames: { state: true },
         routerPage: { type: Boolean, attribute: 'router-page' },
         _ready: { state: true },
@@ -136,6 +137,7 @@ export class CompanyAiProviders extends PlatformElement {
     };
     declare _capabilityDrafts: Record<string, Record<string, unknown>>;
     declare private _contextFlow: string;
+    declare private _contextParent: Record<string, unknown> | null;
     declare private _flowNames: Map<string, string>;
     declare _llmContextDraft: Record<string, unknown> | null;
     declare routerPage: boolean;
@@ -146,6 +148,7 @@ export class CompanyAiProviders extends PlatformElement {
     private readonly _aiLoad = this.useOp('frontend/ai_providers_load');
     private readonly _capPut = this.useOp('frontend/ai_provider_capability_put');
     private readonly _capDelete = this.useOp('frontend/ai_provider_capability_delete');
+    private readonly _resolveParent = this.useOp('flows/llm_context_resolve_parent');
     private readonly _flowCatalog = this.useOp('flows/flows_list');
     private readonly _contextPut = this.useOp('frontend/ai_provider_llm_context_put');
     private readonly _contextDelete = this.useOp('frontend/ai_provider_llm_context_delete');
@@ -164,6 +167,7 @@ export class CompanyAiProviders extends PlatformElement {
         super();
         this._capabilityDrafts = {};
         this._contextFlow = '';
+        this._contextParent = null;
         this._flowNames = new Map();
         this._llmContextDraft = null;
         this._ready = false;
@@ -177,6 +181,7 @@ export class CompanyAiProviders extends PlatformElement {
             this._ready = false;
             this._capabilityDrafts = {};
             this._contextFlow = '';
+            this._contextParent = null;
             this._flowNames = new Map();
             this._llmContextDraft = null;
             this._lastSeededAiRef = null;
@@ -315,11 +320,27 @@ export class CompanyAiProviders extends PlatformElement {
         if (company === this._loadedCompany) this._flowNames = names;
     }
 
+    private async _selectContextScope(flow: string, defaults: Record<string, unknown>) {
+        if (this._resolveParent.busy) return;
+        this._contextParent = null;
+        if (flow && this._llmContextDraft) {
+            // Resolve unsaved company values through exactly the same profile/lock path as a published flow.
+            const draft = this._llmContextDraft;
+            const result = await this._resolveParent.run({ company_draft: defaults });
+            if (draft !== this._llmContextDraft || !result) return;
+            this._contextParent = result.resolved;
+        }
+        this._contextFlow = flow;
+    }
+
     private async _saveLlmContext(config: Record<string, unknown>) {
         if (this._contextDelete.busy || this._contextPut.busy) return;
         const draft = this._llmContextDraft;
         const result = await (Object.keys(config).length ? this._contextPut.run(config) : this._contextDelete.run());
-        if (result !== null && this._llmContextDraft === draft) this._llmContextDraft = null;
+        if (result !== null && this._llmContextDraft === draft) {
+            this._llmContextDraft = null;
+            this._contextParent = null;
+        }
     }
 
     _renderLlmContextCard(data: Record<string, unknown>) {
@@ -338,7 +359,7 @@ export class CompanyAiProviders extends PlatformElement {
         const ids = new Set([...Object.keys(flows), ...this._flowNames.keys(), ...(flow ? [flow] : [])]);
         const scoped = flows[flow];
         const patch = flow ? (isPlainRecord(scoped) ? scoped : {}) : defaults;
-        const inherited = flow ? info.resolved : info.inherited;
+        const inherited = flow ? this._contextParent ?? info.resolved : info.inherited;
         const change = (next: Record<string, unknown>) => {
             const overrides = new Map(Object.entries(flows));
             if (flow) {
@@ -363,13 +384,14 @@ export class CompanyAiProviders extends PlatformElement {
                                     value, label: this._flowNames.has(value) ? `${this._flowNames.get(value)} · ${value}` : value,
                                 })),
                             ] }}
-                            @change=${(e: CustomEvent<{value: string}>) => { this._contextFlow = e.detail.value ?? ''; }}></platform-field>
+                            @change=${(e: CustomEvent<{value: string}>) => { void this._selectContextScope(e.detail.value ?? '', defaults); }}></platform-field>
                         <platform-button variant="ghost" ?disabled=${this._flowCatalog.busy}
                             @click=${() => this._loadContextFlows()}>
                             ${this.t('settings_page.ai_providers.context_catalog')}
                         </platform-button>
                     </div>
-                    ${flow ? html`<div class="section-help">${this.t('settings_page.ai_providers.context_override', { flow })}</div>` : nothing}
+                    ${this._resolveParent.error ? html`<p role="alert">${this.t('settings_page.ai_providers.context_invalid')}</p>` : nothing}
+                    ${flow ? html`<div class="section-help">${this.t('settings_page.ai_providers.context_override', { flow: this._flowNames.get(flow) ?? flow })}</div>` : nothing}
                     <platform-llm-context-editor
                         .config=${patch}
                         .company=${!flow}

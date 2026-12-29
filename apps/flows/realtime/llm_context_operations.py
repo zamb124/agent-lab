@@ -15,6 +15,7 @@ from apps.flows.src.models.registry_contracts import RegistryProvidersPayload
 from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_resource_patch
 from core.config import get_settings
 from core.llm_context import LLMContextPatch
+from core.llm_context.preview import ContextEstimate, ContextSample, estimate_context
 from core.llm_context.resolver import (
     context_editor_parent,
     resolve_company_llm_context_patch,
@@ -34,10 +35,9 @@ async def op_flows_llm_context_resolve_parent(
     user: User,
     di: Di,
 ) -> LlmContextResolveParentResponse:
-    _ = user
     _ = await require_company_member(di)
     settings = get_settings().llm_context
-    company_patch = resolve_company_llm_context_patch()
+    company_patch = payload.company_draft or resolve_company_llm_context_patch()
     resource_patch: LLMContextPatch | None = None
     key = payload.llm_context_resource_key.strip() if payload.llm_context_resource_key else ""
     if key or payload.flow_resources or payload.node_resources:
@@ -51,9 +51,12 @@ async def op_flows_llm_context_resolve_parent(
         except ValueError as exc:
             raise_invalid(exc)
 
-    resolved_public = context_editor_parent(
-        settings, company=company_patch, flow_id=payload.flow_id, resource=resource_patch,
-    )
+    try:
+        resolved_public = context_editor_parent(
+            settings, company=company_patch, flow_id=payload.flow_id, resource=resource_patch,
+        )
+    except ValueError as exc:
+        raise_invalid(exc)
     logger.info("flows.llm_context", key=key if key else '-', has_resource=resource_patch is not None)
     catalog = await op_flows_registry_providers_list(
         RegistryProvidersPayload(capability="llm_summarize", include_models=True), user=user, di=di,
@@ -65,3 +68,14 @@ async def op_flows_llm_context_resolve_parent(
         profiles=list(settings.profiles.keys()),
         budgets=list(settings.budgets.keys()),
     )
+
+
+async def op_flows_llm_context_estimate(
+    payload: ContextSample, *, user: User, di: Di,
+) -> ContextEstimate:
+    _ = user
+    _ = await require_company_member(di)
+    try:
+        return await estimate_context(payload)
+    except ValueError as exc:
+        raise_invalid(exc)

@@ -19,19 +19,6 @@ function objectOrEmpty(value: unknown): FlowUiRecord {
     return {};
 }
 
-/**
- * @returns {{
- *   kind: string,
- *   question: string,
- *   continues: boolean,
- *   handoffMode: string,
- *   workItemId: string | null,
- *   taskTitle: string,
- *   authUrl: string,
- *   provider: string,
- *   service: string,
- * } | null}
- */
 export interface FlowUiTaskInterrupt {
     kind: string;
     question: string;
@@ -74,9 +61,6 @@ export function taskInterrupt(task: FlowUiRecord | null | undefined): FlowUiTask
     };
 }
 
-/**
- * @returns {{ mode: 'single_reply' | 'takeover', workItemId: string | null, taskId: string } | null}
- */
 export interface OperatorHandoff {
     mode: 'single_reply' | 'takeover';
     workItemId: string | null;

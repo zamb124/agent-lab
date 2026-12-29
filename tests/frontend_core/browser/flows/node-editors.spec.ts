@@ -37,7 +37,7 @@ import { toolsResource } from '../../../../apps/flows/ui/events/resources/tools.
 import {
     agentSkillsResource,
 } from '../../../../apps/flows/ui/events/resources/agent-skills.resource.js';
-import { llmContextResolveParentOp } from '../../../../apps/flows/ui/events/resources/llm-context.resource.js';
+import { llmContextResolveParentOp } from '@platform/lib/events/resources/flows-llm-context.resource.js';
 import { exceptionAbsorbAllowNamesOp, executionLimitsOp } from '../../../../apps/flows/ui/events/resources/metadata.resource.js';
 import { workQueuesResource } from '@platform/lib/events/resources/work-queues.resource.js';
 import {

@@ -943,6 +943,7 @@
     "ai_providers": {
       "section_context": "Default context",
       "context_catalog": "Load available flows",
+      "context_invalid": "Could not check the company settings. Review the fields and select the flow again.",
       "context_override": "Changes apply only to {flow} in this company.",
       "context_scope": "Scope",
       "context_all": "Company default",

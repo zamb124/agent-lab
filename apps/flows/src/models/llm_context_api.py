@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from core.llm_context.models import CompanyContextPatch
 from core.models import StrictBaseModel
 from core.types import JsonObject
 
 
 class LlmContextResolveParentRequest(StrictBaseModel):
+    company_draft: CompanyContextPatch | None = None
     flow_id: str | None = None
     llm_context_resource_key: str | None = None
     flow_resources: dict[str, JsonObject] = {}

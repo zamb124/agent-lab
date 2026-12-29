@@ -1,7 +1,8 @@
 import { css, html, nothing, type PropertyDeclarations, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformElement } from '../../platform-element/index.js';
-import type { Condition, ContextRule, LLMContextPatch, SummaryPatch } from '../../events/wire/frontend.gen.js';
+import type { ControllerFor } from '../../base/use-resource.js';
+import type { Condition, ContextEstimate, ContextRule, ContextSample, LLMContextPatch, SummaryPatch } from '../../events/wire/flows.gen.js';
 import { progressStyles, renderMeter } from '../progress.js';
 import { chatModelOptions, describeModel } from './model-registry.js';
 import '../fields/platform-field.js';
@@ -29,6 +30,7 @@ export class LlmCompactionEditor extends PlatformElement {
     static override properties: PropertyDeclarations = {
         config: { attribute: false }, resolved: { attribute: false }, models: { attribute: false },
         locked: { type: Boolean }, company: { type: Boolean },
+        _sample: { state: true }, _result: { state: true }, _pending: { state: true },
         _expanded: { state: true }, _editing: { state: true }, _details: { state: true },
     };
     declare config: LLMContextPatch;
@@ -37,6 +39,10 @@ export class LlmCompactionEditor extends PlatformElement {
     declare locked: boolean;
     declare company: boolean;
     declare private _expanded: boolean;
+    declare private _sample: Pick<ContextSample, 'scenario' | 'window' | 'summary_window'> | null;
+    declare private _result: { signature: string; estimate: ContextEstimate | null } | null;
+    declare private _pending: boolean;
+    private _calculator?: ControllerFor<'flows/llm_context_estimate'>;
     declare private _editing: string;
     declare private _details: boolean;
 
@@ -48,6 +54,9 @@ export class LlmCompactionEditor extends PlatformElement {
         this.locked = false;
         this.company = false;
         this._expanded = false;
+        this._sample = null;
+        this._result = null;
+        this._pending = false;
         this._editing = '';
         this._details = false;
     }
@@ -78,6 +87,15 @@ export class LlmCompactionEditor extends PlatformElement {
             border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 6%, transparent);
             font-variant-numeric: tabular-nums;
         }
+        .sample { display: grid; gap: var(--space-3); min-width: 0; }
+        .report { display: grid; gap: var(--space-2); padding: var(--space-3);
+            border-radius: var(--radius-md); background: var(--glass-bg-subtle); }
+        .report strong { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+        .figures { display: grid; gap: var(--space-1) var(--space-3);
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+        .figures p { display: flex; justify-content: space-between; gap: var(--space-2); }
+        .figures b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+        .warning { color: var(--text-primary); border-inline-start: 2px solid var(--accent); padding-inline-start: var(--space-2); }
         .budget strong { color: var(--text-primary); font-weight: var(--font-semibold); }
         .budget .head { gap: var(--space-1); }
         .muted { color: var(--text-tertiary); }
@@ -153,6 +171,104 @@ export class LlmCompactionEditor extends PlatformElement {
             <p>${this.label(input ? 'budget_hint' : 'no_room')}</p>
         </div>`;
     }
+    private example(): ContextSample {
+        const { summary, mode, budget, retrieval } = this.resolved;
+        const effective = { ...summary, ...this.config.summary };
+        if (this.locked) effective.model = summary?.model ?? 'current';
+        const disabled = this.config.mode === 'off' || (this.config.profile === 'off' && !this.config.mode);
+        const compaction = disabled ? 'off' : this.config.compaction ?? this.resolved.compaction;
+        const total = Math.min(16384, this.budget?.total ?? 16384);
+        const window = this._sample?.window ?? total;
+        return {
+            scenario: this._sample?.scenario ?? 'tools', window,
+            summary_window: this._sample?.summary_window ?? (effective.model && effective.model !== 'current' ? 4096 : window),
+            policy: {
+                budget, retrieval: this.config.retrieval ?? retrieval, compaction, rules: this.rules,
+                mode: this.config.mode ?? (mode === 'off' && compaction !== 'off' ? 'window' : mode),
+                summary: effective,
+            },
+        };
+    }
+
+    private async calculate() {
+        if (this._pending) return;
+        const input = this.example();
+        const { policy: _policy, ...params } = input;
+        this._sample = params;
+        this._pending = true;
+        try {
+            this._calculator ??= this.useOp('flows/llm_context_estimate');
+            const estimate = await this._calculator.run(input);
+            this._result = { signature: JSON.stringify(input), estimate };
+        } finally {
+            this._pending = false;
+        }
+    }
+
+    private report(result: ContextEstimate) {
+        const { before, after, input_limit: limit } = result;
+        const steps = (result.applied ?? []).flatMap(id => {
+            const rule = this.rules.find(r => r.id === id);
+            return rule ? [this.label(rule.action)] : [];
+        });
+        const figures = (keys: (keyof ContextEstimate & string)[]) => html`<div class="figures">
+            ${keys.map(key => {
+                const value = result[key];
+                return typeof value === 'number' && value > 0
+                    ? html`<p>${this.label('sample_' + key)} <b>${this.format(value)}</b></p>` : nothing;
+            })}
+        </div>`;
+        return html`<div class="report" role="status">
+            <div class="head">
+                <strong>${this.format(before)} → ${after == null ? this.label('no_fit') : this.format(after)}</strong>
+                <p>${this.label('input_room')} ${this.format(limit)}</p>
+            </div>
+            ${renderMeter(this.label('sample_load'), Math.min(100, (after ?? before) * 100 / Math.max(1, limit)),
+                after == null ? 'error' : 'success')}
+            ${result.issue ? html`<p class="warning">${this.label('issue_' + result.issue)}</p>` : nothing}
+            <p>${steps.join(' → ') || (after != null ? this.label('sample_unchanged') : '')}</p>
+            ${figures(['summarized', 'retained', 'omitted', 'tool_changes', 'calls', 'packet'])}
+            <h5>${this.label('sample_initial')}</h5>
+            ${figures(['instructions', 'history', 'tools', 'schemas'])}
+            ${result.memory || result.rag ? html`<h5>${this.label('sample_sources')}</h5>
+                ${figures(['memory', 'rag'])}` : nothing}
+        </div>`;
+    }
+
+    private renderSample() {
+        const sample = this._sample;
+        const value = this._result?.signature === JSON.stringify(this.example()) ? this._result.estimate : undefined;
+        const field = (key: 'window' | 'summary_window') => sample ? html`
+            <platform-field type="integer" mode="edit" .label=${this.label('sample_' + key)} .value=${sample[key]}
+                @change=${(e: Changed) => {
+                    this._sample = { ...sample, [key]: numeric(e, 512, 2000000) ?? sample[key] };
+                }}></platform-field>` : nothing;
+        return html`<div class="sample" aria-busy=${this._pending}>
+            <div class="head">
+                ${this.button(this._pending ? 'calculating' : sample ? 'recalculate' : 'try',
+                    () => { void this.calculate(); }, this._pending)}
+                ${sample ? this.button('close_sample', () => { this._sample = null; this._result = null; }) : nothing}
+            </div>
+            ${sample ? html`
+                <p>${this.label('sample_hint')}</p>
+                <div class="grid">
+                    <platform-field type="enum" mode="edit" .label=${this.label('sample_type')}
+                        .config=${this.choices(['chat', 'tools', 'file'])} .value=${sample.scenario}
+                        @change=${(e: Changed) => {
+                            e.stopPropagation();
+                            const scenario = e.detail.value;
+                            if (scenario === 'chat' || scenario === 'tools' || scenario === 'file') {
+                                this._sample = { ...sample, scenario };
+                            }
+                        }}></platform-field>
+                    ${field('window')}${field('summary_window')}
+                </div>
+                ${this._pending ? nothing : value === undefined ? html`<p>${this.label('recheck')}</p>`
+                    : value ? this.report(value) : html`<p class="warning" role="alert">${this.label('sample_invalid')}</p>`}
+            ` : nothing}
+        </div>`;
+    }
+
     private metricText(item: Condition) {
         const ratio = item.metric.endsWith('_percent');
         const budget = this.budget;
@@ -200,6 +316,11 @@ export class LlmCompactionEditor extends PlatformElement {
     private renderRule(rule: ContextRule, index: number) {
         const editing = this._editing === rule.id;
         const enabled = rule.enabled !== false;
+        const duplicate = this.rules.slice(0, index).some(previous => previous.enabled !== false
+            && previous.action === rule.action && JSON.stringify(previous.when) === JSON.stringify(rule.when));
+        const input = this.budget?.input;
+        const unreachable = input != null && rule.when.some(group => group.some(item =>
+            ['input_tokens', 'tool_tokens', 'largest_result'].includes(item.metric) && item.value > input));
         return html`<div class="rule">
             <div class="row">
                 <span class="number">${index + 1}</span>
@@ -209,6 +330,8 @@ export class LlmCompactionEditor extends PlatformElement {
                 </div>
                 ${this.button(editing ? 'done' : 'edit', () => { this._editing = editing ? '' : rule.id; })}
             </div>
+            ${enabled && duplicate ? html`<p class="warning">${this.label('same_rule')}</p>` : nothing}
+            ${enabled && unreachable ? html`<p class="warning">${this.label('over_limit')}</p>` : nothing}
             ${editing ? html`
                 <div class="grid">
                     <platform-field type="boolean" mode="edit" .label=${this.label('enabled')} .value=${enabled}
@@ -287,7 +410,10 @@ export class LlmCompactionEditor extends PlatformElement {
                 @change=${(e: Changed) => this.setSummary(key, numeric(e, min, max))}></platform-field>`;
         return html`
             <div class="rule">
-                <h5>${this.label('summary')}</h5>
+                <div class="head">
+                    <h5>${this.label('summary')}</h5>
+                    <p>${this.label(this.config.summary ? 'custom_hint' : 'inherited_hint')}</p>
+                </div>
                 ${this.modelPicker(draft, parent)}
                 <div class="grid">
                     ${number('keep_last_messages', 0, 10000)}
@@ -341,7 +467,9 @@ export class LlmCompactionEditor extends PlatformElement {
             ${blocked ? html`<p role="status">${this.label('profile_off')}</p>` : nothing}
             ${this._expanded ? html`<div class="body">
                 ${this.renderBudget()}
+                ${this.renderSample()}
                 <p>${this.label(effective === 'force' ? 'force_hint' : 'order_hint')}</p>
+                <p>${this.label(this.config.rules ? 'custom_hint' : 'inherited_hint')}</p>
                 ${repeat(this.rules, rule => rule.id, (rule, i) => this.renderRule(rule, i))}
                 <div class="actions">
                     ${this.button('add', () => this.addRule(), this.rules.length >= 16)}

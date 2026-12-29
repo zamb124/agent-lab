@@ -167,7 +167,10 @@ from apps.flows.realtime.lara_operations import (
     op_flows_lara_pending_actions_apply,
     op_flows_lara_pending_actions_reject,
 )
-from apps.flows.realtime.llm_context_operations import op_flows_llm_context_resolve_parent
+from apps.flows.realtime.llm_context_operations import (
+    op_flows_llm_context_estimate,
+    op_flows_llm_context_resolve_parent,
+)
 from apps.flows.realtime.mcp_operations import (
     op_flows_mcp_branding_list,
     op_flows_mcp_branding_remove,
@@ -461,6 +464,7 @@ from core.integrations.operations import (
     INTEGRATIONS_WORKSPACE_COMPANY_GET_OPERATION,
     INTEGRATIONS_WORKSPACE_COMPANY_PUT_OPERATION,
 )
+from core.llm_context.preview import ContextSample
 from core.logging import get_logger
 from core.models.flow_ui_share import (
     FlowUIShareCreatePayload,
@@ -687,6 +691,10 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     ),
     "flows/data_tables/create_requested": Operation(
         payload_model=DataTableCreateRequest, fn=op_flows_data_tables_create
+    ),
+    "flows/llm_context/estimate_requested": Operation(
+        payload_model=ContextSample,
+        fn=op_flows_llm_context_estimate,
     ),
     "flows/llm_context/resolve_parent_requested": Operation(
         payload_model=LlmContextResolveParentRequest,

@@ -146,10 +146,9 @@ from core.llm_context.dialogue import (
     DialogueLine,
     DialogueWindow,
     dialogue_window,
-    summary_instruction,
+    summary_packet,
 )
 from core.llm_context.history import Summarize, SummaryRequest
-from core.llm_context.token_counter import TiktokenTokenCounter
 from core.logging import get_logger
 from core.logging.attributes import (
     EVENT_FLOW_REACT_COMPLETED,
@@ -994,23 +993,13 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             if llm.max_tokens:
                 capacity = min(capacity, llm.max_tokens)
         window = llm.context_length if isinstance(llm, LLMClient) else None
-        available = LLMContextProfile.for_text_packet(0).budget.input_limit(window or 8192, None)
-        counter = TiktokenTokenCounter()
-        instruction = summary_instruction(settings, capacity)
-        system_cost = counter.count_message({"role": "system", "content": instruction})
-        # The next packet must admit both a previous digest and new data.
-        capacity = min(capacity, (available - system_cost - 64) // 3)
-        if capacity < 32:
-            raise LLMContextBudgetError("summary_prompt_too_large")
-        instruction = summary_instruction(settings, capacity)
-        packet_tokens = available - capacity - counter.count_message({"role": "system", "content": instruction})
-        if packet_tokens < 32:
-            raise LLMContextBudgetError("summary_prompt_too_large")
+        packet = summary_packet(settings, capacity, window)
+        capacity = packet.capacity
 
         async def summarize(payload: str) -> str:
             await check_cancellation(state)
             request = [
-                build_system_message(instruction),
+                build_system_message(packet.instruction),
                 build_user_message(payload, node_id, message_id=hashlib.sha256(payload.encode()).hexdigest()),
             ]
             async for event in self.stream_turn(
@@ -1026,31 +1015,29 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         actions = WorkItemReceipts()
         for row in job.history:
             role = str(row.get("role"))
-            text = row.get("content")
-            content = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False)
+            line = DialogueLine.from_message(row)
             if role == "user":
                 actions.reset_pending()
             if role == "tool":
-                actions.completed("", str(row.get("tool_call_id")), content, position=len(lines))
+                actions.completed("", str(row.get("tool_call_id")), line.text, position=len(lines))
             if row.get("tool_calls"):
                 calls = _get_tool_calls_metadata(row, "summary.tool_calls") or []
                 actions.reset_pending()
                 for call in calls:
                     actions.called("", call.id, call.name)
-                content = json.dumps(row["tool_calls"], ensure_ascii=False) + content
-            lines.append(DialogueLine(role, content))
+            lines.append(line)
         policy = self.llm_context_policy or LLMContextProfile()
         scope = (
             ctx.active_company.company_id, state.session_flow_id, state.session_id, state.user_id, state.branch_id, node_id,
             state.flow_config_version or "", state.initiator_user_id or "", state.durable_execution_branch_id or "",
             llm.llm_provider, llm.model, (llm.connection_id or "") if isinstance(llm, LLMClient) else "",
-            instruction, settings.model_dump_json(), str(window),
+            packet.instruction, settings.model_dump_json(), str(window),
         )
         result = await dialogue_window(
             lines, namespace=scope, redis=self.redis_client, summarize=summarize,
             cache=policy.cache != "off",
             through=job.end, can_reuse=job.can_reuse, output_tokens=capacity, max_chars=settings.max_chars,
-            packet_tokens=packet_tokens, chunk_tokens=settings.chunk_tokens or packet_tokens,
+            packet_tokens=packet.input_tokens, chunk_tokens=packet.chunk_tokens,
             max_calls=max_calls,
         )
         receipts = actions.before(result.start)[-3:]

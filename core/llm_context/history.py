@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from core.llm_context.compaction import ContextRule, SummaryPolicy
 from core.llm_context.compiler import LLMContextBudgetError, LLMContextCompiler, ToolCompactionStats
 from core.llm_context.dialogue import DialogueWindow
-from core.llm_context.models import LLMContextProfile
+from core.llm_context.models import CompiledLLMContext, LLMContextCompileRequest, LLMContextProfile
 from core.llm_context.token_counter import TokenCounter
 from core.types import JsonObject
 from core.worktracker.receipts import CREATE_WORK_ITEM
@@ -245,3 +245,40 @@ async def plan_history(
     result.cache_hit = window.cache_hit
     result.applied.extend(item.id for item in matching or [rule])
     return result
+
+
+async def compile_history(
+    request: LLMContextCompileRequest, engine: LLMContextCompiler, summarize: Summarize | None,
+) -> CompiledLLMContext:
+    """One path for the live client and offline policy previews. No I/O except the supplied reducer."""
+    openai_messages = request.messages
+    schema_tokens = request.tools_schema_tokens
+    limit = request.policy.budget.input_limit(request.model_context_length, request.output_token_reserve)
+    required = sum(
+        engine.counter.count_message({"role": b.role, "content": b.content}) for b in request.candidate_blocks if b.required
+    )
+    history = await plan_history(
+        openai_messages, policy=request.policy, counter=engine.counter, limit=limit,
+        fixed=schema_tokens + required, summarize=summarize,
+    )
+    compiled = engine.compile(request.model_copy(update={"messages": history.messages}), tool_stats=history.tool_stats)
+    if sum(engine.counter.count_message(m) for m in compiled.messages) + schema_tokens > limit:
+        raise LLMContextBudgetError("Final request exceeds model input budget")
+    compiled.usage.applied_rules = history.applied
+    compiled.usage.summarized_messages = history.summarized_messages
+    compiled.usage.summary_cache_hit = history.cache_hit
+    # Count human-readable turns only. Retrieval blocks and tool envelopes are not replies.
+    compiled.usage.retained_messages = (
+        sum(map(is_visible_message, compiled.messages)) - int(history.covered > 0)
+        - sum(is_visible_message({"role": b.role, "content": b.content}) for b in compiled.selected_blocks)
+    )
+    compiled.usage.omitted_messages = max(
+        0, sum(map(is_visible_message, openai_messages))
+        - compiled.usage.retained_messages - history.summarized_messages,
+    )
+    kept_results = {str(m.get("tool_call_id")): m for m in compiled.messages if m.get("role") == "tool"}
+    compiled.usage.changed_tool_results = sum(
+        m != kept_results.get(str(m.get("tool_call_id"))) for m in openai_messages if m.get("role") == "tool"
+    )
+    compiled.usage.summary_calls = history.calls
+    return compiled

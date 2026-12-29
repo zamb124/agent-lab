@@ -1,5 +1,6 @@
 import { emulateMedia, executeServerCommand, setViewport, sendKeys } from '@web/test-runner-commands';
 import type { PlatformLlmConfigEditor } from '@platform/lib/components/llm/llm-config-editor.js';
+import { llmContextResolveParentOp } from '@platform/lib/events/resources/flows-llm-context.resource.js';
 import { flowsListOp } from '@platform/lib/events/resources/flows-flows-list.resource.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -37,7 +38,7 @@ describe('Router application grants', function () {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
-        bootstrapTestBus({ factories: [flowsListOp, apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationOp, routerKeyHistoryOp, routerKeyArchiveOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
+        bootstrapTestBus({ factories: [llmContextResolveParentOp, flowsListOp, apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationOp, routerKeyHistoryOp, routerKeyArchiveOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
             aiProvidersLoadOp, aiProviderNetworkPutOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
             aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp] });
         await ensureTokensLoaded();
@@ -230,6 +231,12 @@ describe('Router application grants', function () {
             if (opts.type === 'flows/flows/list_requested') return Promise.resolve({
                 items: [{ flow_id: 'lara', name: 'Lara' }], total: 1, limit: 500, offset: 0,
             });
+            if (opts.type === 'flows/llm_context/resolve_parent_requested') {
+                expect(opts.payload).to.deep.equal({ company_draft: {
+                    lock_summary_model: true, summary: { model: 'company', keep_last_messages: 13 },
+                } });
+                return Promise.resolve({ resolved: { compaction: 'auto', summary: { model: 'company', keep_last_messages: 13 } } });
+            }
             if (opts.type === 'frontend/ai_providers/llm_context_update_requested') {
                 writes.push(opts.payload);
                 return Promise.resolve({ success: true });
@@ -245,9 +252,14 @@ describe('Router application grants', function () {
         qs(root, '.context-card .two-col platform-button').click();
         const scope = qs(root, '.context-card .two-col platform-field');
         await waitUntil(() => JSON.stringify(scope.config).includes('Lara'));
-        scope.dispatchEvent(new CustomEvent('change', { detail: { value: 'lara' } }));
-        await elementUpdated(page);
         const editor = qs(root, 'platform-llm-context-editor');
+        editor.dispatchEvent(new CustomEvent('change', { detail: { config: {
+            lock_summary_model: true, summary: { model: 'company', keep_last_messages: 13 },
+        } } }));
+        await elementUpdated(page);
+        scope.dispatchEvent(new CustomEvent('change', { detail: { value: 'lara' } }));
+        await waitUntil(() => editor.resolved?.summary?.keep_last_messages === 13);
+        expect(writes).to.have.lengthOf(0);
         await elementUpdated(editor);
         const panel = qs(shadow(editor), 'platform-llm-compaction-editor');
         await elementUpdated(panel);
@@ -257,7 +269,7 @@ describe('Router application grants', function () {
         qs(root, '.context-actions platform-button:last-child').click();
         await waitUntil(() => writes.length === 1);
         expect(writes[0]).to.deep.equal({
-            lock_summary_model: true, summary: { model: 'company' }, flow_overrides: { lara: { compaction: 'off' } },
+            lock_summary_model: true, summary: { model: 'company', keep_last_messages: 13 }, flow_overrides: { lara: { compaction: 'off' } },
         });
     });
 

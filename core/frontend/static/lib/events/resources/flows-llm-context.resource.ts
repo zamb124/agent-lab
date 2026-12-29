@@ -3,9 +3,10 @@
  * Для placeholders «Наследовать (…)» в platform-llm-context-editor.
  */
 
-import { createAsyncOp } from '@platform/lib/events/index.js';
+import { createAsyncOp } from '../index.js';
+import type { LlmContextResolveParentResponse } from '../wire/flows.gen.js';
 
-export const llmContextResolveParentOp = createAsyncOp({
+export const llmContextResolveParentOp = createAsyncOp<LlmContextResolveParentResponse>({
     name: 'flows/llm_context_resolve_parent',
     silent: true,
     transport: 'ws',
@@ -14,7 +15,7 @@ export const llmContextResolveParentOp = createAsyncOp({
     restMirror: { method: 'POST', path: '/flows/api/v1/llm-context/resolve-parent' },
 });
 
-declare module '@platform/lib/events/factory-registry.js' {
+declare module '../factory-registry.js' {
     interface PlatformFactoryRegistry {
         'flows/llm_context_resolve_parent': typeof llmContextResolveParentOp;
     }

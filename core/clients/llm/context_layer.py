@@ -26,7 +26,7 @@ from core.llm_context import (
     LLMContextSourceRequest,
     TiktokenTokenCounter,
 )
-from core.llm_context.history import Summarize, is_visible_message, plan_history
+from core.llm_context.history import Summarize, compile_history
 from core.llm_context.resolver import (
     resolve_company_llm_context_patch,
     resolve_llm_context_policy,
@@ -160,14 +160,9 @@ async def prepare_messages_for_context_layer(
             sources.blocks = source_blocks
     compile_start = time.perf_counter()
     blocks = [*(llm_context_blocks or []), *source_blocks]
-    required = sum(engine.counter.count_message({"role": b.role, "content": b.content}) for b in blocks if b.required)
-    history = await plan_history(
-        openai_messages, policy=policy, counter=engine.counter, limit=limit,
-        fixed=schema_tokens + required, summarize=summarize,
-    )
-    compiled = engine.compile(
+    compiled = await compile_history(
         LLMContextCompileRequest(
-            messages=history.messages,
+            messages=openai_messages,
             candidate_blocks=blocks,
             policy=policy,
             tools_schema_tokens=schema_tokens,
@@ -175,28 +170,9 @@ async def prepare_messages_for_context_layer(
             output_token_reserve=output_token_reserve,
             metadata=metadata or {},
         ),
-        tool_stats=history.tool_stats,
+        engine, summarize,
     )
-    if sum(engine.counter.count_message(m) for m in compiled.messages) + schema_tokens > limit:
-        raise LLMContextBudgetError("Final request exceeds model input budget")
     compiled.usage.schema_tokens_saved = original_schema_tokens - schema_tokens
-    compiled.usage.applied_rules = history.applied
-    compiled.usage.summarized_messages = history.summarized_messages
-    compiled.usage.summary_cache_hit = history.cache_hit
-    # Count human-readable turns only. Retrieval blocks and tool envelopes are not replies.
-    compiled.usage.retained_messages = (
-        sum(map(is_visible_message, compiled.messages)) - int(history.covered > 0)
-        - sum(is_visible_message({"role": b.role, "content": b.content}) for b in compiled.selected_blocks)
-    )
-    compiled.usage.omitted_messages = max(
-        0, sum(map(is_visible_message, openai_messages))
-        - compiled.usage.retained_messages - history.summarized_messages,
-    )
-    kept_results = {str(m.get("tool_call_id")): m for m in compiled.messages if m.get("role") == "tool"}
-    compiled.usage.changed_tool_results = sum(
-        m != kept_results.get(str(m.get("tool_call_id"))) for m in openai_messages if m.get("role") == "tool"
-    )
-    compiled.usage.summary_calls = history.calls
     compile_ms = round((time.perf_counter() - compile_start) * 1000.0, 2)
     _logger.info(
         EVENT_LLM_CONTEXT_COMPILED,

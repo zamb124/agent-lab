@@ -376,7 +376,7 @@ class LLMContextCompiler:
     def _block_token_count(self, block: LLMContextBlock) -> int:
         if block.token_count is not None:
             return block.token_count
-        return self._token_counter.count_message({"content": block.content, "role": block.role})
+        return self._token_counter.count_message({"role": block.role, "content": block.content})
 
     def _count_messages(self, messages: list[JsonObject]) -> int:
         return sum(self._token_counter.count_message(message) for message in messages)

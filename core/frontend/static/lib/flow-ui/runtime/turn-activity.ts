@@ -6,10 +6,6 @@
 import { conversationTurn, type FlowUiSettings } from './conversation.js';
 import { flowUIText } from '../utils/text.js';
 
-/**
- * @returns {readonly { id: string, kind: 'working' | 'response' | 'error', title: string, body: string,
- *   streaming: boolean, canCancel: boolean, dismissible: boolean }[]}
- */
 export interface TurnToast {
     id: string;
     kind: 'working' | 'response' | 'error';

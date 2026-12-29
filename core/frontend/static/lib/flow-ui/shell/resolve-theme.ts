@@ -1,12 +1,6 @@
 /**
  * Resolve Flow UI theme from explicit override or platform html[data-theme].
  */
-
-/**
- * @param {string | null | undefined} theme
- * @param {Document | null | undefined} [doc]
- * @returns {'light' | 'dark'}
- */
 export function resolveFlowUITheme(
     theme: string | null | undefined,
     doc: Document | null = typeof document !== 'undefined' ? document : null,

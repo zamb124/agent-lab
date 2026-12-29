@@ -98,7 +98,8 @@ import { codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
          codeDebugOp, codeExecuteOp } from '../events/resources/code.resource.js';
 import { promptRenderOp } from '../events/resources/prompts.resource.js';
 import { dataflowInspectOp } from '../events/resources/dataflow.resource.js';
-import { llmContextResolveParentOp } from '../events/resources/llm-context.resource.js';
+import { contextEstimateOp } from '@platform/lib/events/resources/flows-context-estimate.resource.js';
+import { llmContextResolveParentOp } from '@platform/lib/events/resources/flows-llm-context.resource.js';
 import { namespacesResource } from '@platform/lib/events/resources/rag-namespaces.resource.js';
 import {
     documentsResource,
@@ -359,6 +360,7 @@ export class FlowsApp extends PlatformApp {
         codeDebugOp,
         codeExecuteOp,
         dataflowInspectOp,
+        contextEstimateOp,
         llmContextResolveParentOp,
         namespacesResource,
         searchDefaultsOp,

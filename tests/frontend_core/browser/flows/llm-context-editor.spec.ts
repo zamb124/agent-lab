@@ -2,11 +2,12 @@
  * Smoke: platform-llm-context-editor — compact context policy editor.
  */
 
-import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { llmContextResolveParentOp } from '../../../../apps/flows/ui/events/resources/llm-context.resource.js';
+import { contextEstimateOp } from '@platform/lib/events/resources/flows-context-estimate.resource.js';
+import { llmContextResolveParentOp } from '@platform/lib/events/resources/flows-llm-context.resource.js';
 import { renderResourceDefinitionEditor } from '../../../../apps/flows/ui/components/editor/flows-resource-definition-editor-surface.js';
 import '../../../../core/frontend/static/lib/components/llm/llm-context-editor.js';
 import { ensureTokensLoaded, loadStylesheet, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
@@ -17,7 +18,7 @@ describe('platform-llm-context-editor', () => {
     beforeEach(async () => {
         await ensureTokensLoaded();
         await loadStylesheet('/core/frontend/static/assets/css/reset.css');
-        await bootstrapLocalizedTestBus('flows', { factories: [llmContextResolveParentOp] });
+        await bootstrapLocalizedTestBus('flows', { factories: [llmContextResolveParentOp, contextEstimateOp] });
         originalWsRequest = platformWs.request;
         platformWs.request = async (opts) => {
             if (opts.type === 'flows/llm_context/resolve_parent_requested') {
@@ -214,6 +215,44 @@ describe('platform-llm-context-editor', () => {
         await elementUpdated(editor);
         expect(qs(shadow(editor), 'platform-llm-context-editor')).to.not.be.null;
     });
+
+    for (const width of [390, 840]) {
+        it(`синтетический пример • ${width}px • не сохраняет настройки, устаревшие цифры исчезают`, async () => {
+            await setViewport({ width, height: 1100 });
+            const calls: unknown[] = [];
+            platformWs.request = async opts => {
+                if (opts.type !== 'flows/llm_context/estimate_requested') throw new Error(opts.type);
+                calls.push(opts.payload);
+                return { before: 12492, after: 7063, input_limit: 12384, instructions: 166, schemas: 640,
+                    history: 4306, tools: 7380, memory: 120, retained: 21, tool_changes: 9, applied: ['trim'] };
+            };
+            const el = await fixture<TestEl>(html`
+                <platform-llm-compaction-editor .config=${{ summary: { keep_last_messages: 0, model: 'current' } }}
+                    locked .resolved=${{ mode: 'window', compaction: 'auto', budget: {
+                        max_input_tokens: 32000, output_reserve_tokens: 2000, reasoning_reserve_tokens: 1000, safety_buffer_tokens: 1000,
+                    }, summary: { model: 'company', max_calls: 8 }, rules: [
+                        { id: 'trim', action: 'trim_results', when: [[{ metric: 'input_percent', value: 60 }]] },
+                    ] }}>
+                </platform-llm-compaction-editor>`);
+            const root = shadow(el);
+            qs(root, 'glass-button').click();
+            await elementUpdated(el);
+            qs(root, '.sample glass-button').click();
+            await waitUntil(() => Boolean(root.querySelector('.report')));
+            expect(calls).to.have.lengthOf(1);
+            expect(calls[0]).to.deep.include({ window: 16384, summary_window: 4096, scenario: 'tools' });
+            expect(calls[0]).to.have.deep.nested.property('policy.summary',
+                { model: 'company', max_calls: 8, keep_last_messages: 0 });
+            expect(el.scrollWidth).to.be.at.most(el.clientWidth + 1);
+            await executeServerCommand('review-screenshot', {
+                path: `artifacts/review/context-estimate-${width}.png`, x: 0, y: 0, width, height: 1070,
+            });
+            qs(root, '.sample platform-field').dispatchEvent(new CustomEvent('change', { detail: { value: 'file' } }));
+            await elementUpdated(el);
+            expect(root.querySelector('.report')).to.equal(null);
+            expect(calls).to.have.lengthOf(1);
+        });
+    }
 
     for (const width of [390, 840]) {
         it(`сжатие • правила и наследование • ${width}px`, async () => {
