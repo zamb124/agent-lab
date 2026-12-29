@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -120,6 +121,22 @@ async def _check_window(folder: Path, output: Path) -> Path:
         await app.close()
 
 
+def _cleanup_profile(profile: TemporaryDirectory[str]) -> None:
+    # WebView2 может держать файлы профиля ещё некоторое время после выхода окна.
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            profile.cleanup()
+            return
+        except PermissionError as error:
+            if sys.platform != "win32" or error.winerror != 32 or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+
+
 if __name__ == "__main__":
-    with TemporaryDirectory(prefix="linnex-window-") as directory:
-        asyncio.run(check_window(Path(directory), Path(sys.argv[1])))
+    profile = TemporaryDirectory(prefix="linnex-window-")
+    try:
+        asyncio.run(check_window(Path(profile.name), Path(sys.argv[1])))
+    finally:
+        _cleanup_profile(profile)
