@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import AfterValidator, Field, field_validator, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, field_validator, model_validator
 
 from core.llm_context.compaction import (
     ContextRule,
@@ -143,9 +143,32 @@ class LLMContextBudget(StrictBaseModel):
     rag_tokens: int = Field(default=12_000, ge=0)
     tool_result_tokens: int = Field(default=4_000, ge=0)
 
+    def document_output(self, window: int | None, output_cap: int | None) -> int:
+        """Choose an explicit wire maximum when the caller did not specify one."""
+        bound = min(self.max_input_tokens, window or self.max_input_tokens)
+        return min(self.output_reserve_tokens or bound, output_cap or bound, bound // 4)
+
+    def for_attempt(
+        self, *, window: int | None, output: int | None,
+        input_cap: int | None = None, separate_reasoning: bool = True,
+    ) -> "LLMContextBudget":
+        """Resolve the actual wire limit. An input-only cap does not include generation."""
+        combined = min(self.max_input_tokens, window if window is not None else self.max_input_tokens)
+        reserve = self.output_reserve_tokens if output is None else output
+        reasoning = self.reasoning_reserve_tokens if separate_reasoning else 0
+        safety = min(self.safety_buffer_tokens, max(32, min(256, combined // 16))) if not separate_reasoning else self.safety_buffer_tokens
+        if input_cap is not None:
+            combined = min(combined, input_cap + reserve + reasoning)
+        return self.model_copy(update={
+            "max_input_tokens": combined,
+            "output_reserve_tokens": reserve,
+            "reasoning_reserve_tokens": reasoning,
+            "safety_buffer_tokens": safety,
+        })
+
     def input_limit(self, window: int | None, output: int | None) -> int:
         return (
-            min(self.max_input_tokens, window or self.max_input_tokens)
+            min(self.max_input_tokens, self.max_input_tokens if window is None else window)
             - max(self.output_reserve_tokens, output or 0)
             - self.reasoning_reserve_tokens - self.safety_buffer_tokens
         )
@@ -219,6 +242,8 @@ class LLMContextProfile(StrictBaseModel):
     compaction: LLMContextCompactionMode = "auto"
     cache: LLMContextCacheMode = "auto"
     summary: SummaryPolicy = Field(default_factory=SummaryPolicy)
+    document_strategy: Literal["auto", "whole"] = "auto"
+    document_max_calls: int = Field(default=24, ge=1, le=128)
     rules: ContextRules = Field(default_factory=default_rules)
 
     @classmethod
@@ -241,6 +266,8 @@ class LLMContextPatch(StrictBaseModel):
     compaction: LLMContextCompactionMode | None = None
     cache: LLMContextCacheMode | None = None
     summary: SummaryPatch | None = None
+    document_strategy: Literal["auto", "whole"] | None = None
+    document_max_calls: int | None = Field(default=None, ge=1, le=128)
     rules: ContextRules | None = None
 
     @field_validator("profile")
@@ -319,6 +346,9 @@ class LLMContextBlock(StrictBaseModel):
 class LLMContextCompileRequest(StrictBaseModel):
     """Входные данные для компилятора контекста платформы."""
 
+    # Whitespace at a packet boundary belongs to the source, including Markdown indentation.
+    model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
+
     messages: list[JsonObject] = Field(default_factory=list)
     candidate_blocks: list[LLMContextBlock] = Field(default_factory=list)
     policy: LLMContextProfile = Field(default_factory=LLMContextProfile)
@@ -355,6 +385,9 @@ class LLMContextUsage(StrictBaseModel):
 
 class CompiledLLMContext(StrictBaseModel):
     """Итоговые messages и отладочные данные после компиляции контекста."""
+
+    # Whitespace at a packet boundary belongs to the source, including Markdown indentation.
+    model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
 
     messages: list[JsonObject]
     selected_blocks: list[LLMContextBlock] = Field(default_factory=list)

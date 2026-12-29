@@ -75,8 +75,10 @@ COMMAND_WS_SERVICES = {
 
 COMMAND_WS_HTTP_ALLOWLIST: frozenset[str] = frozenset(
     {
+        "sync/call_token",  # private, short-lived JWT and ICE credentials never enter the event log
         "sync/call_join_info",
         "sync/call_join_accept",
+        "sync/call_device",  # possession proof for a connected endpoint, including guests
         "wiki/public_page",
         "wiki/public_tree",
         "wiki/public_site_page",

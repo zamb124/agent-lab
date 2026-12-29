@@ -14,12 +14,10 @@ from apps.sync.models.calls import (
     CallsEmployeeInvitePayload,
     CallsHangupPayload,
     CallsInvitePayload,
-    CallsJoinAcceptPayload,
-    CallsJoinInfoPayload,
     CallsLinksListPayload,
     CallsLinksRemovePayload,
     CallsLinksUpdatePayload,
-    CallsSignalPayload,
+    CallsMediaPayload,
 )
 from apps.sync.models.channels import ChannelCreate
 from apps.sync.realtime.operations import (
@@ -28,8 +26,6 @@ from apps.sync.realtime.operations import (
     CallsRecordingsListPayload,
     CallsRecordingStartPayload,
     CallsRecordingStopPayload,
-    CallsTokenPayload,
-    CallsTurnCredentialsPayload,
     ChannelCompanyGrantsListPayload,
     ChannelCompanyGrantsUpdatePayload,
     ChannelInvitesGetPayload,
@@ -71,18 +67,14 @@ from apps.sync.realtime.operations import (
     op_calls_get,
     op_calls_hangup,
     op_calls_invite,
-    op_calls_join_accept,
-    op_calls_join_info,
     op_calls_links_create,
     op_calls_links_list,
     op_calls_links_remove,
     op_calls_links_update,
+    op_calls_media,
     op_calls_recording_start,
     op_calls_recording_stop,
     op_calls_recordings_list,
-    op_calls_signal,
-    op_calls_token,
-    op_calls_turn_credentials,
     op_channel_company_grants_list,
     op_channel_company_grants_update,
     op_channel_invites_get,
@@ -292,14 +284,16 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
         payload_model=CallsRecordingStopPayload,
         fn=op_calls_recording_stop,
     ),
-    "sync/calls/employee_invite_requested": Operation(payload_model=CallsEmployeeInvitePayload, fn=op_calls_employee_invite),
+    "sync/calls/employee_invite_requested": Operation(
+        payload_model=CallsEmployeeInvitePayload, fn=op_calls_employee_invite
+    ),
     "sync/calls/admin_transfer_requested": Operation(
         payload_model=CallsAdminTransferPayload,
         fn=op_calls_admin_transfer,
     ),
-    "sync/calls/signal_requested": Operation(
-        payload_model=CallsSignalPayload,
-        fn=op_calls_signal,
+    "sync/calls/media_requested": Operation(
+        payload_model=CallsMediaPayload,
+        fn=op_calls_media,
     ),
     # звонки (чтение + ссылки + join)
     "sync/calls/get_requested": Operation(
@@ -309,14 +303,6 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
     "sync/calls/recordings_list_requested": Operation(
         payload_model=CallsRecordingsListPayload,
         fn=op_calls_recordings_list,
-    ),
-    "sync/calls/token_requested": Operation(
-        payload_model=CallsTokenPayload,
-        fn=op_calls_token,
-    ),
-    "sync/calls/turn_credentials_requested": Operation(
-        payload_model=CallsTurnCredentialsPayload,
-        fn=op_calls_turn_credentials,
     ),
     "sync/calls/links_list_requested": Operation(
         payload_model=CallsLinksListPayload,
@@ -333,14 +319,6 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
     "sync/calls/links_remove_requested": Operation(
         payload_model=CallsLinksRemovePayload,
         fn=op_calls_links_remove,
-    ),
-    "sync/calls/join_info_requested": Operation(
-        payload_model=CallsJoinInfoPayload,
-        fn=op_calls_join_info,
-    ),
-    "sync/calls/join_accept_requested": Operation(
-        payload_model=CallsJoinAcceptPayload,
-        fn=op_calls_join_accept,
     ),
     # компания
     "sync/company_members/list_requested": Operation(

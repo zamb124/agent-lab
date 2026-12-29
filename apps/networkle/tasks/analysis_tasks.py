@@ -106,6 +106,10 @@ async def process_note_task(
         raise ValueError(format_validation_for_taskiq(exc)) from exc
 
     async def _progress(stage: str, pct: int, msg: str = "") -> None:
+        nonlocal last_stage, last_pct
+        if pct < last_pct:
+            return
+        last_stage, last_pct = stage, pct
         await NetworkleTask.patch_progress(
             task_id, company_id,
             status="running", stage=stage, progress_pct=pct,
@@ -142,11 +146,17 @@ async def process_note_task(
             return True
         return False
 
+    task = await NetworkleTask.by_company_and_task_id(company_id, task_id)
+    if task is None or task.status in {"completed", "cancelled", "failed"}:
+        return {"status": "ignored", "task_id": task_id}
+    last_stage, last_pct = task.stage, task.progress_pct
+    revision = task.payload.get("analysis_revision")
+    expected = revision if isinstance(revision, str) else None
     if await _check_cancel():
         return {"status": "cancelled", "task_id": task_id}
 
     try:
-        await di.entity_service.clear_note_analysis_error(note_id)
+        await di.entity_service.clear_note_analysis_error(note_id, expected_revision=expected)
         async with traced_operation(
             f"networkle.worker.note_{mode}",
             event_type="networkle.worker",
@@ -162,7 +172,7 @@ async def process_note_task(
                 await _progress("reading_attachments", 15, "Чтение вложений")
                 if await _check_cancel():
                     return {"status": "cancelled", "task_id": task_id}
-                result = await pipeline.analyze(note_id, config, progress_cb=_progress)
+                result = await pipeline.analyze(note_id, config, progress_cb=_progress, expected_revision=expected)
                 result_data = require_json_object(
                     result.model_dump(mode="json"), "note_processing.analyze_result"
                 )
@@ -182,7 +192,7 @@ async def process_note_task(
                 await _progress("reading_attachments", 15, "Чтение вложений")
                 if await _check_cancel():
                     return {"status": "cancelled", "task_id": task_id}
-                result = await pipeline.process(note_id, config, progress_cb=_progress)
+                result = await pipeline.process(note_id, config, progress_cb=_progress, expected_revision=expected)
                 _ = await di.suggest_service.create_memory_contradiction_suggests_for_note(
                     note_id, result.created_relationship_ids
                 )
@@ -194,7 +204,8 @@ async def process_note_task(
             else:
                 raise ValueError(f"Unknown mode: {mode}")
     except A2ACallPending:
-        await _progress("waiting_ai", 60, "Ожидание ответа AI")
+        if last_stage != "summarizing":
+            await _progress("waiting_ai", 60, "Ожидание ответа AI")
         logger.info("networkle.note.a2a_parked", task_id=task_id, note_id=note_id, mode=mode)
         return {"status": "waiting_ai", "task_id": task_id}
     except ApplyAnalysisDraftEntityFailuresError as exc:
@@ -241,7 +252,7 @@ async def process_note_task(
             error_message=err_msg,
             completed_at=utcnow(),
         )
-        await di.entity_service.record_note_analysis_failure(note_id, err_msg)
+        await di.entity_service.record_note_analysis_failure(note_id, err_msg, expected_revision=expected)
         await _notify_analyze_stage(
             user_id,
             company_id,
@@ -262,7 +273,7 @@ async def process_note_task(
             error_message=err_msg,
             completed_at=utcnow(),
         )
-        await di.entity_service.record_note_analysis_failure(note_id, err_msg)
+        await di.entity_service.record_note_analysis_failure(note_id, err_msg, expected_revision=expected)
         await _notify_analyze_stage(
             user_id,
             company_id,

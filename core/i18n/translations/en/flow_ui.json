@@ -345,6 +345,7 @@
   "value_no": "no",
   "oauth_authorize": "Authorize",
   "operator_label": "Operator",
+  "subagent_label": "Subagent",
   "open_tracing": "Tracing",
   "open_logs": "Logs",
   "open_tracing_browser": "Open response trace in browser",

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
+import json
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal, Self
 
@@ -14,7 +16,7 @@ from core.ai.providers.specs import (
     split_linnex_llms_model_ref,
 )
 from core.models import StrictBaseModel
-from core.types import JsonObject, JsonValue, require_json_object
+from core.types import JsonObject, JsonValue, TokenLimit, require_json_object
 
 # Identifiers must survive round trips unchanged, including model IDs containing colons.
 LLMIdentifier = Annotated[str, StringConstraints(strip_whitespace=False, min_length=1, pattern=r"^\S(.*\S)?$")]
@@ -73,7 +75,9 @@ class LLMCallConfig(StrictBaseModel):
     supported_parameters: frozenset[str] = Field(default_factory=frozenset, exclude=True)
     input_modalities: frozenset[str] = Field(default_factory=frozenset, exclude=True)
     output_modalities: frozenset[str] = Field(default_factory=frozenset, exclude=True)
-    context_length: int | None = Field(default=None, exclude=True)
+    context_length: TokenLimit | None = Field(default=None, exclude=True)
+    input_token_limit: TokenLimit | None = Field(default=None, exclude=True)
+    output_token_limit: TokenLimit | None = Field(default=None, exclude=True)
     capability_metadata_verified: bool = Field(default=False, exclude=True)
 
     _connection_id: str | None = PrivateAttr(default=None)
@@ -96,6 +100,14 @@ class LLMCallConfig(StrictBaseModel):
     @property
     def folder_id(self) -> str | None:
         return self._folder_id
+
+    def delivery_fingerprint(self) -> str:
+        """Stable identity for continuing a multi-call job without persisting credentials."""
+        fields = (
+            self.model_dump(mode="json"), self.connection_id, self.base_url, self.folder_id,
+            self.context_length, self.input_token_limit, self.output_token_limit,
+        )
+        return hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def with_connection(
         self, reference: str | None, *, base_url: str | None = None, folder_id: str | None = None,

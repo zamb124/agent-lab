@@ -11,7 +11,7 @@ from oxyde import Field as DbField
 from oxyde import Index, atomic, execute_raw
 from oxyde.queries.select import Query
 
-from apps.sync.models.lane_preview import ChannelLaneSummary, lane_preview_from_content
+from apps.sync.models.lane_preview import ChannelLaneSummary, lane_preview
 from apps.sync.models.message_content import SyncMessageContent
 from apps.sync.models.messages import MessageContentModel, ReactionEntry
 from core.models.platform_model import PlatformModel, instant_field
@@ -44,6 +44,7 @@ class SyncMessage(PlatformModel):
         ]
 
     message_id: str = DbField(db_pk=True, max_length=64)
+    local_id: str | None = DbField(default=None, max_length=128)
     company_id: str = DbField(max_length=100)
     channel_id: str = DbField(max_length=64)
     sender_user_id: str = DbField(max_length=200)
@@ -66,7 +67,7 @@ class SyncMessage(PlatformModel):
         return await cls.objects.filter(message_id=message_id).get_or_none()
 
     @classmethod
-    async def list_root_lane_by_sent_at_desc(
+    async def list_root_lane_by_sent_at_and_message_id_desc(
         cls,
         channel_id: str,
         *,
@@ -79,7 +80,7 @@ class SyncMessage(PlatformModel):
                 thread_id=None,
                 deleted_at=None,
             )
-            .order_by("-sent_at")
+            .order_by("-sent_at", "-message_id")
             .limit(limit)
             .offset(offset)
             .all()
@@ -225,6 +226,7 @@ class SyncMessage(PlatformModel):
         parent_message_id: str | None,
         call_id: str | None = None,
         sender_user_id: str,
+        local_id: str | None = None,
         status: str,
         sent_at: datetime,
         contents: list[MessageContentModel],
@@ -239,6 +241,7 @@ class SyncMessage(PlatformModel):
             parent_message_id=parent_message_id,
             call_id=call_id,
             sender_user_id=sender_user_id,
+            local_id=local_id,
             status=status,
             sent_at=sent_at,
             forwarded_from_channel_id=forwarded_from_channel_id,
@@ -294,23 +297,6 @@ class SyncMessage(PlatformModel):
         _ = await cls.objects.filter(message_id=message_id).update(using="sync", reactions=payload)
 
     @classmethod
-    async def max_root_lane_sent_at(cls, channel_id: str) -> datetime | None:
-        fetched = await execute_raw(
-            """SELECT max(sent_at) AS sent_at FROM sync_messages
-            WHERE channel_id = $1
-            AND thread_id IS NULL AND deleted_at IS NULL""",
-            [channel_id],
-            using="sync",
-        )
-        if len(fetched) != 1:
-            raise ValueError("sync message max sent_at returned an unexpected row count")
-        parsed = require_json_object(fetched[0], "sync message max sent_at")
-        raw_sent_at = parsed.get("sent_at")
-        if raw_sent_at is None:
-            return None
-        return _datetime_cell(raw_sent_at, "sync message max sent_at")
-
-    @classmethod
     async def channel_lane_summaries_by_channel_id_asc_and_sent_at_desc(
         cls,
         *,
@@ -332,7 +318,14 @@ class SyncMessage(PlatformModel):
             for channel_id in channel_ids
         }
         unread_rows = await execute_raw(
-            """SELECT m.channel_id, count(*)::int AS unread_count
+            """SELECT m.channel_id, count(*)::int AS unread_count,
+                (count(*) FILTER (WHERE EXISTS (
+                    SELECT 1 FROM sync_message_contents smc
+                    WHERE smc.message_id = m.message_id AND smc.content_type = 'text/plain'
+                    AND smc.payload->'mentions' @> $"""
+            + str(mention_param)
+            + """::jsonb
+                )))::int AS mention_unread_count
             FROM sync_messages m
             JOIN sync_channel_members mem
             ON mem.channel_id = m.channel_id AND mem.user_id = $1
@@ -341,54 +334,20 @@ class SyncMessage(PlatformModel):
             + """)
             AND m.thread_id IS NULL AND m.deleted_at IS NULL
             AND m.sender_user_id <> $1
-            AND (mem.last_read_at IS NULL OR m.sent_at > mem.last_read_at)
+            AND (mem.last_read_at IS NULL OR
+                (m.sent_at, m.message_id) > (mem.last_read_at, mem.last_read_message_id))
             GROUP BY m.channel_id""",
-            [viewer_user_id, *channel_ids],
+            [viewer_user_id, *channel_ids, dumps([viewer_user_id])],
             using="sync",
         )
         for row in unread_rows:
             parsed = require_json_object(row, "sync unread count")
             channel_id = _str_cell(parsed.get("channel_id"), "sync unread channel_id")
-            count = _int_cell(parsed.get("unread_count"), "sync unread count")
-            prev = base[channel_id]
             base[channel_id] = ChannelLaneSummary(
-                unread_count=count,
-                last_message_preview=prev.last_message_preview,
-                last_message_at=prev.last_message_at,
-                mention_unread_count=prev.mention_unread_count,
-            )
-        mention_rows = await execute_raw(
-            """SELECT m.channel_id, count(*)::int AS mention_unread_count
-            FROM sync_messages m
-            JOIN sync_channel_members mem
-            ON mem.channel_id = m.channel_id AND mem.user_id = $1
-            WHERE m.channel_id IN ("""
-            + id_sql
-            + """)
-            AND m.thread_id IS NULL AND m.deleted_at IS NULL
-            AND m.sender_user_id <> $1
-            AND (mem.last_read_at IS NULL OR m.sent_at > mem.last_read_at)
-            AND EXISTS (
-            SELECT 1 FROM sync_message_contents smc
-            WHERE smc.message_id = m.message_id AND smc.content_type = 'text/plain'
-            AND smc.payload->'mentions' IS NOT NULL
-            AND smc.payload->'mentions' @> $"""
-            + str(mention_param)
-            + """::jsonb
-            ) GROUP BY m.channel_id""",
-            [viewer_user_id, *channel_ids, dumps([viewer_user_id])],
-            using="sync",
-        )
-        for row in mention_rows:
-            parsed = require_json_object(row, "sync mention unread")
-            channel_id = _str_cell(parsed.get("channel_id"), "sync mention channel_id")
-            count = _int_cell(parsed.get("mention_unread_count"), "sync mention unread")
-            prev = base[channel_id]
-            base[channel_id] = ChannelLaneSummary(
-                unread_count=prev.unread_count,
-                last_message_preview=prev.last_message_preview,
-                last_message_at=prev.last_message_at,
-                mention_unread_count=count,
+                unread_count=_int_cell(parsed.get("unread_count"), "sync unread count"),
+                mention_unread_count=_int_cell(parsed.get("mention_unread_count"), "sync mention unread"),
+                last_message_preview=None,
+                last_message_at=None,
             )
         last_rows = await execute_raw(
             """SELECT DISTINCT ON (m.channel_id) m.channel_id, m.message_id, m.sent_at
@@ -397,23 +356,25 @@ class SyncMessage(PlatformModel):
             + last_id_sql
             + """)
             AND m.thread_id IS NULL AND m.deleted_at IS NULL
-            ORDER BY m.channel_id, m.sent_at DESC""",
+            ORDER BY m.channel_id, m.sent_at DESC, m.message_id DESC""",
             [*channel_ids],
             using="sync",
         )
+        latest: dict[str, tuple[str, datetime]] = {}
         for row in last_rows:
             parsed = require_json_object(row, "sync last message")
             channel_id = _str_cell(parsed.get("channel_id"), "sync last channel_id")
-            message_id = _str_cell(parsed.get("message_id"), "sync last message_id")
-            sent_at = _datetime_cell(parsed.get("sent_at"), "sync last sent_at")
-            blocks = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
-                message_id
+            latest[channel_id] = (
+                _str_cell(parsed.get("message_id"), "sync last message_id"),
+                _datetime_cell(parsed.get("sent_at"), "sync last sent_at"),
             )
-            preview = lane_preview_from_content(blocks[0]) if len(blocks) > 0 else None
+        blocks = await SyncMessageContent.content_models_by_message_id_order_index_and_content_id_asc([key for key, _ in latest.values()])
+        for channel_id, (message_id, sent_at) in latest.items():
             prev = base[channel_id]
             base[channel_id] = ChannelLaneSummary(
                 unread_count=prev.unread_count,
-                last_message_preview=preview,
+                last_message_id=message_id,
+                last_message_preview=lane_preview(blocks[message_id]),
                 last_message_at=sent_at,
                 mention_unread_count=prev.mention_unread_count,
             )

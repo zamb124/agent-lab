@@ -1,3 +1,4 @@
+import { observeStreamRender } from '@platform/lib/a2a/render-timing.js';
 import { publicSearchStyles, renderPublicSearchForm } from '../components/public-search-form.js';
 import { html, nothing } from 'lit';
 import { publicSearchPageStyles } from '../styles/public-search.styles.js';
@@ -73,6 +74,7 @@ export class PublicSearchPage extends PlatformPage {
     constructor() {
         super();
         this._search = this.useOp('frontend/public_search_run');
+        observeStreamRender(this, 'search', () => this._search.busy);
         this._serpMore = this.useOp('frontend/public_search_serp_more');
         this._serpClick = this.useOp('frontend/public_search_serp_click');
         this._sourceDescribe = this.useOp('frontend/public_search_source_describe');

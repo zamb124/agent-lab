@@ -95,10 +95,10 @@ class ArtifactAccumulator:
         sequence: int | None = None,
     ) -> None:
         """Apply one update; repeated identities/sequences are idempotent."""
+        fingerprint = _event_fingerprint(event) if event_identity is not None or sequence is not None else b""
         if event_identity is not None:
             if event_identity == "":
                 raise ArtifactAccumulationError("event_identity must be non-empty")
-            fingerprint = _event_fingerprint(event)
             previous = self._event_fingerprints.get(event_identity)
             if previous is not None:
                 if previous != fingerprint:
@@ -110,7 +110,6 @@ class ArtifactAccumulator:
         if sequence is not None:
             if sequence < 1:
                 raise ArtifactAccumulationError("sequence must be >= 1")
-            fingerprint = _event_fingerprint(event)
             previous_sequence = self._sequence_fingerprints.get(sequence)
             if previous_sequence is not None:
                 if previous_sequence != fingerprint:
@@ -138,13 +137,13 @@ class ArtifactAccumulator:
 
         if event.last_chunk:
             self._closed_artifact_ids.add(artifact_id)
-        materialized = self._artifacts[artifact_id]
-        self._payload_hashes[artifact_id] = artifact_payload_hash(materialized)
+        # Replay and stream consumers do not request a digest for each partial revision.
+        _ = self._payload_hashes.pop(artifact_id, None)
         if sequence is not None:
             self._latest_sequences[artifact_id] = sequence
-            self._sequence_fingerprints[sequence] = _event_fingerprint(event)
+            self._sequence_fingerprints[sequence] = fingerprint
         if event_identity is not None:
-            self._event_fingerprints[event_identity] = _event_fingerprint(event)
+            self._event_fingerprints[event_identity] = fingerprint
 
     def apply_all(
         self,
@@ -152,6 +151,26 @@ class ArtifactAccumulator:
     ) -> None:
         for event in events:
             self.apply(event)
+
+    def _payload_hash(self, artifact_id: str) -> str:
+        if artifact_id not in self._payload_hashes:
+            self._payload_hashes[artifact_id] = artifact_payload_hash(self._artifacts[artifact_id])
+        return self._payload_hashes[artifact_id]
+
+    @classmethod
+    def apply_delta(
+        cls, event: TaskArtifactUpdateEvent, *, previous: Artifact | None, closed: bool,
+    ) -> Artifact:
+        """Materialize one independent stream with the same validation as full replay."""
+        accumulator = cls()
+        if previous is not None:
+            if previous.artifact_id != event.artifact.artifact_id:
+                raise ArtifactAccumulationError("Stored artifact identity changed")
+            accumulator.apply(TaskArtifactUpdateEvent(
+                task_id=event.task_id, context_id=event.context_id, artifact=previous, last_chunk=closed,
+            ))
+        accumulator.apply(event)
+        return accumulator._artifacts[event.artifact.artifact_id.strip()]
 
     def artifacts(self) -> list[Artifact]:
         """Return defensive copies in first-encounter order."""
@@ -166,7 +185,7 @@ class ArtifactAccumulator:
                     artifact_id=artifact_id,
                     ordinal=ordinal,
                     revision=self._revisions[artifact_id],
-                    payload_hash=self._payload_hashes[artifact_id],
+                    payload_hash=self._payload_hash(artifact_id),
                     last_chunk=artifact_id in self._closed_artifact_ids,
                 )
             )
@@ -179,7 +198,7 @@ class ArtifactAccumulator:
             artifact_id=artifact_id,
             ordinal=self._order.index(artifact_id),
             revision=self._revisions[artifact_id],
-            payload_hash=self._payload_hashes[artifact_id],
+            payload_hash=self._payload_hash(artifact_id),
             last_chunk=artifact_id in self._closed_artifact_ids,
         )
 

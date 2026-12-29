@@ -44,16 +44,13 @@ async def channel_read_from_entity(
     )
     pids = entity.pinned_message_ids
     peer: UserBrief | None = None
-    peer_last_read_at = None
+    peer_membership = None
     if entity.channel_type == ChannelType.DIRECT.value:
         member_ids = await channel_access.list_member_user_ids(entity.channel_id)
         others = [uid for uid in member_ids if uid != viewer_user_id]
         if len(others) >= 1:
             peer = await _user_brief(others[0], resolve_user=resolve_user)
-            peer_last_read_at = await SyncChannelMember.peer_last_read_at(
-                entity.channel_id,
-                viewer_user_id,
-            )
+            peer_membership = await SyncChannelMember.find_membership(entity.channel_id, others[0])
     membership = await SyncChannelMember.find_membership(entity.channel_id, viewer_user_id)
     notifications_muted = membership.notifications_muted if membership is not None else False
     membership_kind = "direct" if membership is not None else "company_cascade"
@@ -73,9 +70,13 @@ async def channel_read_from_entity(
         avatar_url=entity.avatar_url,
         unread_count=summ.unread_count,
         mention_unread_count=summ.mention_unread_count,
+        last_message_id=summ.last_message_id,
         last_message_preview=summ.last_message_preview,
         last_message_at=summ.last_message_at,
-        peer_last_read_at=peer_last_read_at,
+        last_read_at=membership.last_read_at if membership else None,
+        last_read_message_id=membership.last_read_message_id if membership else None,
+        peer_last_read_at=peer_membership.last_read_at if peer_membership else None,
+        peer_last_read_message_id=peer_membership.last_read_message_id if peer_membership else None,
         notifications_muted=notifications_muted,
         transcribe_voice_messages=entity.transcribe_voice_messages,
         speech_to_chat_enabled=entity.speech_to_chat_enabled,

@@ -30,7 +30,7 @@ from core.ai.providers import (
 from core.config.router_egress import RouterEgressPolicy
 from core.models.billing_models import DEFAULT_TARIFF_PRICES
 from core.rag_indexing_schema import IndexProfileConfig
-from core.types import JsonObject, JsonValue, SpeechProvider, VadProvider
+from core.types import JsonObject, JsonValue, SpeechProvider, TokenLimit, VadProvider
 from core.utils.time import Instant
 from core.utils.tts_input_steps import TTS_INPUT_STEP_IDS
 
@@ -971,6 +971,10 @@ class RerankerRuntimeConfig(BaseModel):
 GIGAAM_CODE_REVISION = "7655ad717f8122257385bb4b2f373db3697e8680"
 
 
+def _single_chat_slot(value: int) -> bool:
+    return value == 1
+
+
 class InferenceChatModelEntry(BaseModel):
     """Single-file GGUF placement. All hosts install exactly the same bytes."""
 
@@ -982,10 +986,21 @@ class InferenceChatModelEntry(BaseModel):
     filename: str = Field(pattern=r"^[\w-][\w.-]*\.gguf$")
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     size_bytes: int = Field(gt=0)
-    context_length: int = Field(default=12288, ge=2048, le=12288)
-    max_tokens: int = Field(default=1024, ge=32, le=1024)
+    context_length: TokenLimit = Field(ge=2048)
+    max_tokens: TokenLimit = Field(ge=32)
+    parallel_slots: int = Field(default=1, strict=True, ge=1, le=8, exclude_if=_single_chat_slot)
     gpu_mib: int = Field(default=4096, gt=0)
     host_mib: int = Field(default=3072, gt=0)
+
+    @model_validator(mode="after")
+    def _check_token_limits(self) -> Self:
+        if self.parallel_slots * self.context_length > 2**31 - 1:
+            raise ValueError("Total chat context exceeds native capacity")
+        if self.parallel_slots > 1 and not {"gpu_mib", "host_mib"}.issubset(self.model_fields_set):
+            raise ValueError("Parallel chat requires explicit peak gpu_mib and host_mib for the entire placement")
+        if self.max_tokens >= self.context_length:
+            raise ValueError("Chat max_tokens must leave room for input in context_length")
+        return self
 
 
 class InferenceTextModelEntry(BaseModel):
@@ -2043,7 +2058,7 @@ class ModelConfig(BaseModel):
 
     temperature: float = Field(default=0.2)
     max_tokens: int | None = Field(default=None)
-    context_length: int | None = Field(default=None, gt=0)
+    context_length: TokenLimit | None = None
 
 
 class ZeroSpendApproval(BaseModel):
@@ -2370,11 +2385,6 @@ class SpeechToChatConfig(BaseModel):
         default=60.0,
         ge=5.0,
         description="Таймаут aiohttp для Twirp LiveKit в тике poll и при stop_egresses.",
-    )
-    segment_http_download_timeout_seconds: float = Field(
-        default=120.0,
-        ge=10.0,
-        description="Таймаут httpx2 при скачивании байт сегмента по URL (не S3 SDK).",
     )
     s3_segment_list_page_size: int = Field(
         default=128,

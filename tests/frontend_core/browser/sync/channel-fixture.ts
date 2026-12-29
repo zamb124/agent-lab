@@ -1,6 +1,5 @@
 import { fixture, fixtureCleanup, html, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { setViewport } from '@web/test-runner-commands';
@@ -12,8 +11,6 @@ import { threadsResource } from '../../../../apps/sync/ui/events/resources/threa
 import {
     messagesEditOp,
     messagesDeleteOp,
-    messagesLoadNewerOp,
-    messagesLoadOlderOp,
     messagesPinOp,
     messagesReactOp,
     messagesResource,
@@ -23,7 +20,6 @@ import {
     messagesTranscribeCallOp,
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import { seedSyncTranslations } from './fixtures.js';
 import '../../../../apps/sync/ui/pages/sync-channel-page.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -45,8 +41,6 @@ const FACTORIES = [
     messagesDeleteOp,
     messagesPinOp,
     messagesReactOp,
-    messagesLoadOlderOp,
-    messagesLoadNewerOp,
     messagesTranscribeAudioOp,
     messagesTranscribeVideoOp,
     messagesTranscribeCallOp,
@@ -94,15 +88,13 @@ export function useChannel(options: ChannelOptions) {
     }
 
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('sync');
         requests.length = 0;
         platformWs.request = ({ type }) => {
             requests.push(type);
             switch (type) {
                 case 'sync/messages/list_requested':
                     return options.pending === 'load' ? hold()
-                        : Promise.resolve({ items: options.messages, has_older: false, has_newer: false });
+                        : Promise.resolve({ items: options.messages, next_cursor: null, prev_cursor: null, has_more: false });
                 case 'sync/channels/mark_read_requested':
                     return options.pending === 'read' ? hold() : Promise.resolve({});
                 case 'sync/channels/list_requested':
@@ -113,8 +105,7 @@ export function useChannel(options: ChannelOptions) {
                     return Promise.reject(new WsTransportError(`unexpected command ${type}`, 'ws_stub'));
             }
         };
-        bootstrapTestBus({ factories: FACTORIES });
-        seedSyncTranslations();
+        await bootstrapLocalizedTestBus('sync', { factories: FACTORIES }, 'en');
         await Promise.all([ensureTokensLoaded(), setViewport({ width: 520, height: 640 })]);
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
@@ -135,11 +126,11 @@ export function useChannel(options: ChannelOptions) {
         await elementUpdated(stage);
         const page = qs(stage, 'sync-channel-page');
         const root = shadow(page);
-        seedSyncTranslations();
         return { stage, page, root, list: qs(root, 'sync-message-list') };
     }
 
     return {
+        channel,
         mount,
         requests,
         confirm: () => take().confirm(),

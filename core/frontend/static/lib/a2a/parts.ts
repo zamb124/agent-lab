@@ -141,13 +141,17 @@ function cloneJson(value: unknown): unknown {
     return parsed;
 }
 
-/** Применяет add/replace/remove к копии ``target``; чужой путь при remove — ошибка (как в Python). */
+function setJsonField(parent: Record<string, unknown>, key: string, value: unknown): void {
+    // All JSON pointer segments are data, including "__proto__".
+    Object.defineProperty(parent, key, { value, writable: true, enumerable: true, configurable: true });
+}
+
+/** Persistent JSON state. Only the ancestors of a changed path need new identities. */
 export function applyJsonPatch(target: Record<string, unknown>, operations: unknown): Record<string, unknown> {
     if (!isObject(target)) throw new Error('flow-ui: json patch target must be an object');
     if (!Array.isArray(operations)) throw new Error('flow-ui: json patch operations must be an array');
-    const cloned = cloneJson(target);
-    if (!isObject(cloned)) throw new Error('flow-ui: json patch clone must be an object');
-    let result: Record<string, unknown> = cloned;
+    let result = { ...target };
+    const owned = new WeakSet<object>();
     for (const operation of operations) {
         if (!isObject(operation) || typeof operation.path !== 'string') {
             throw new Error('flow-ui: json patch operation requires path');
@@ -165,17 +169,18 @@ export function applyJsonPatch(target: Record<string, unknown>, operations: unkn
         }
         let parent = result;
         for (const segment of segments.slice(0, -1)) {
-            const child = parent[segment];
-            if (!isObject(child)) {
-                if (operation.op === 'remove') {
-                    throw new Error(`flow-ui: json patch path ${operation.path} does not exist`);
-                }
-                const created: Record<string, unknown> = {};
-                parent[segment] = created;
-                parent = created;
+            const child = Object.prototype.hasOwnProperty.call(parent, segment) ? parent[segment] : undefined;
+            if (isObject(child) && owned.has(child)) {
+                parent = child;
                 continue;
             }
-            parent = child;
+            if (!isObject(child) && operation.op === 'remove') {
+                throw new Error(`flow-ui: json patch path ${operation.path} does not exist`);
+            }
+            const branch = isObject(child) ? { ...child } : {};
+            owned.add(branch);
+            setJsonField(parent, segment, branch);
+            parent = branch;
         }
         const key = segments[segments.length - 1];
         if (key === undefined) throw new Error(`flow-ui: json patch path ${operation.path} is empty`);
@@ -185,8 +190,20 @@ export function applyJsonPatch(target: Record<string, unknown>, operations: unkn
             }
             delete parent[key];
         } else {
-            parent[key] = cloneJson(operation.value);
+            setJsonField(parent, key, cloneJson(operation.value));
         }
     }
     return result;
+}
+
+
+/** Apply one state delta from the shared A2A wire format. */
+export function applyStateParts(state: Record<string, unknown>, parts: unknown): Record<string, unknown> {
+    for (const part of Array.isArray(parts) ? parts : []) {
+        const decoded = decodePart(part);
+        if (decoded.kind === 'json') state = decoded.value;
+        else if (decoded.kind === 'json_patch') state = applyJsonPatch(state, decoded.operations);
+        else throw new Error('flow-ui: state artifact accepts only json snapshot or json patch');
+    }
+    return state;
 }

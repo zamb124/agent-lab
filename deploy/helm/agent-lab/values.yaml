@@ -996,7 +996,7 @@ centrifugo:
 livekit:
   enabled: true
   nodeName: master
-  image: livekit/livekit-server:v1.13.11
+  image: livekit/livekit-server:v1.14.1
   imagePullPolicy: IfNotPresent
   apiKey: devkey
   publicUrl: wss://livekit.linnex.io
@@ -1011,7 +1011,7 @@ livekit:
 livekitEgress:
   enabled: true
   nodeName: master
-  image: livekit/egress:v1.15.0
+  image: livekit/egress:v1.16.0
   imagePullPolicy: IfNotPresent
   resources:
     requests:

@@ -78,7 +78,10 @@ def json_reply(status: int, payload: JsonObject) -> Reply:
 
 def router_refusal(status: int, *, retry_after: str | None = None) -> Response:
     request_id = str(uuid4())
-    code = {429: "provider_rate_limited", 404: "provider_model_not_found"}[status]
+    code = {
+        429: "provider_rate_limited", 404: "provider_model_not_found",
+        400: "provider_context_length", 422: "provider_context_length",
+    }[status]
     headers = {"x-request-id": request_id, "x-linnex-model-refused": "true"}
     if retry_after:
         headers["retry-after"] = retry_after
@@ -100,6 +103,7 @@ def sse_text(
     *,
     preceding_deltas: tuple[JsonObject, ...] = (),
     delay_before_first_chunk: float = 0,
+    delay_after_deltas: float = 0,
     end: Literal["done", "invalid", "eof"] = "done",
 ) -> Reply:
     def event(delta: JsonObject, reason: str | None) -> str:
@@ -117,6 +121,8 @@ def sse_text(
             await asyncio.sleep(delay_before_first_chunk)
         for delta in preceding_deltas:
             yield event(delta, None)
+        if delay_after_deltas:
+            await asyncio.sleep(delay_after_deltas)
         if text is not None:
             yield event({"content": text}, None)
         if end == "invalid":

@@ -440,3 +440,104 @@ async def test_canceled_task_rejects_late_worker_updates(di, unique_id: str) -> 
     )
     assert task.status.state == TASK_STATE_CANCELED
     assert sequence == 1
+
+
+@pytest.mark.asyncio
+async def test_batched_response_is_lossless_through_postgres_redis_and_resume(di, unique_id: str) -> None:
+    from core.clients.llm.stream_buffer import buffered_stream
+
+    company = f"stream-{unique_id}"
+    task_id = str(uuid.uuid4())
+    initial = [
+        Artifact(artifact_id=str(i), name="context", parts=[Part(text="я" * 5500)])
+        for i in range(24)
+    ]
+    assert await A2ATaskProjection.ensure_task(
+        task=Task(id=task_id, context_id=task_id, status=TaskStatus(state=TASK_STATE_WORKING), artifacts=initial),
+        company_id=company, session_id=task_id, flow_id="search", owner_user_id="reader",
+    )
+    service = A2ATaskProjectionService(redis_client=di.redis_client)
+    expected = "Сохранить текст и порядок 🙂\n" * 12
+
+    async def source():
+        for ch in expected:
+            yield TaskArtifactUpdateEvent(
+                task_id=task_id, context_id=task_id, append=True,
+                artifact=Artifact(artifact_id="answer", name="response", parts=[Part(text=ch)]),
+            )
+        yield _status_event(state=TASK_STATE_COMPLETED, task_id=task_id, context_id=task_id)
+
+    written = []
+    async with buffered_stream(source()) as events:
+        async for event in events:
+            written.append(await service.publish(company_id=company, event=event))
+    assert 2 < len(written) < len(expected) // 4
+    first = written[0]
+    assert isinstance(first, TaskArtifactUpdateEvent) and first.artifact.parts[0].text == expected[0]
+    task, sequence = await A2ATaskProjection.require_any_task_with_sequence(company_id=company, task_id=task_id)
+    assert sequence == len(written) and task.status.state == TASK_STATE_COMPLETED
+    assert list(task.artifacts[:-1]) == initial
+    assert "".join(p.text for p in task.artifacts[-1].parts) == expected
+    assert await A2ATaskProjection.rebuild_task(company_id=company, task_id=task_id) == task
+    resumed = EventSubscriber(di.redis_client).updates(
+        company_id=company, task_id=task_id, after_sequence=1, timeout=1.5,
+    )
+    assert [event async for event in resumed] == written[1:]
+
+
+@pytest.mark.asyncio
+async def test_committed_event_is_leased_and_republished_after_redis_failure(
+    di, unique_id: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import timedelta
+
+    from a2a.helpers.proto_helpers import new_data_part
+    from oxyde import atomic
+
+    from apps.flows.src.models.a2a_projection import A2ATaskEvent
+    from core.utils.time import utcnow
+
+    company = f"outbox-{unique_id}"
+    task_id = str(uuid.uuid4())
+    service = A2ATaskProjectionService(redis_client=di.redis_client)
+    assert await A2ATaskProjection.ensure_task(
+        task=Task(id=task_id, context_id=task_id, status=TaskStatus(state=TASK_STATE_WORKING)),
+        company_id=company, session_id=task_id, flow_id="search", owner_user_id="me",
+    )
+    event = TaskArtifactUpdateEvent(
+        task_id=task_id, context_id=task_id, append=True,
+        artifact=Artifact(artifact_id="answer", name="response", parts=[new_data_part({"score": 1 / 65})]),
+    )
+    attempts: list[str] = []
+    publish = di.redis_client.publish
+
+    async def interrupt_once(channel: str, message: str) -> int:
+        attempts.append(message)
+        if len(attempts) == 1:
+            raise ConnectionError("interrupted after commit")
+        return await publish(channel, message)
+
+    monkeypatch.setattr(di.redis_client, "publish", interrupt_once)
+    with pytest.raises(ConnectionError, match="after commit"):
+        await service.publish(company_id=company, event=event)
+    stored, = await A2ATaskProjection.list_events_after_sequence_asc(
+        company_id=company, task_id=task_id, after_sequence=0,
+    )
+    assert stored.published_at is None and stored.sequence == 1
+    assert parse_event(attempts[0]) == stored.event
+    query = A2ATaskEvent.objects.filter(task_id=task_id, sequence=1)
+    # Simulate the passage of time without sleeping. Isolate lease updates from
+    # the running worker and other tests that use the same test stack.
+    async with atomic(using="flows"):
+        expired_at = utcnow() - timedelta(days=365)
+        assert await query.update(returning=False, created_at=expired_at) == 1
+        leased, = await A2ATaskEvent.reserve_pending_events_by_created_at_asc(limit=1)
+        assert leased.task_id == task_id and leased.publish_lease_until is not None
+        assert all(row.task_id != task_id for row in await A2ATaskEvent.reserve_pending_events_by_created_at_asc(limit=1))
+        assert await query.update(returning=False, publish_lease_until=expired_at) == 1
+        assert await service.recover_unpublished(limit=1) == 1
+        delivered = await query.get()
+        assert delivered.published_at and delivered.publish_lease_until is None
+    assert len(attempts) == 2 and parse_event(attempts[1]) == stored.event
+    task, cursor = await A2ATaskProjection.require_any_task_with_sequence(company_id=company, task_id=task_id)
+    assert cursor == 1 and task.artifacts[0] == event.artifact

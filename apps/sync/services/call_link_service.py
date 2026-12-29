@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 from apps.sync.constants import CHANNEL_TYPE_CALENDAR_MEETING
+from apps.sync.events import event_call_participant_joined
 from apps.sync.models.call import SyncCall
 from apps.sync.models.call_link import SyncCallLink
 from apps.sync.models.call_participant import SyncCallParticipant
@@ -23,13 +24,24 @@ from apps.sync.models.calls import (
 )
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channel_member import SyncChannelMember
+from apps.sync.realtime.handlers import channel_recipient_user_ids
+from apps.sync.services.call_service import boundary_event
+from apps.sync.services.call_sessions import (
+    CallSessions,
+    issue_device,
+    join_participant,
+    open_call,
+    require_sfu,
+)
+from apps.sync.services.channel_scope import load_channel_row, require_channel_scope
 from apps.sync.services.channel_service import SyncChannelService
-from apps.sync.services.livekit_client import livekit_client, livekit_public_url
+from apps.sync.services.livekit_client import livekit_client
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.config.models import CallsConfig
+from core.events import publish_events
 from core.identity.flow_employee import is_flow_employee_user_id
 from core.models.identity_models import User
 from core.pagination import OffsetPage
@@ -51,6 +63,7 @@ class SyncCallLinkService:
     def __init__(
         self,
         authz: AuthzService,
+        sessions: CallSessions,
         channel_access: SyncChannelAccessService,
         short_links: ShortLinkService,
         channels: SyncChannelService,
@@ -58,6 +71,7 @@ class SyncCallLinkService:
         calls: CallsConfig,
     ) -> None:
         self._authz: AuthzService = authz
+        self._sessions: CallSessions = sessions
         self._channel_access: SyncChannelAccessService = channel_access
         self._short_links: ShortLinkService = short_links
         self._channels: SyncChannelService = channels
@@ -127,8 +141,12 @@ class SyncCallLinkService:
         page = rows[payload.offset : payload.offset + payload.limit]
         if payload.ids_only:
             return OffsetPage[str](
-                items=[item.calendar_event_id for item in page if item.calendar_event_id is not None],
-                total=len(rows), limit=payload.limit, offset=payload.offset,
+                items=[
+                    item.calendar_event_id for item in page if item.calendar_event_id is not None
+                ],
+                total=len(rows),
+                limit=payload.limit,
+                offset=payload.offset,
             )
         out: list[CallScheduledLinkRead] = []
         # Mint short URLs only for links on this page.
@@ -243,11 +261,12 @@ class SyncCallLinkService:
                     error_code="ws_invalid_payload",
                 )
             channel_id = body.channel_id
-            if not await self._authz.can_view(
-                AuthzObject.sync_channel(channel_id), user_id=actor_id
-            ):
-                raise WsCommandError("forbidden", "No access to channel.", error_code="forbidden")
+            scope = await require_channel_scope(channel_id, user_id=actor_id, authz=self._authz)
+            company_id = scope.tenant_company_id
             expires_at = utcnow() + timedelta(hours=ttl_hours)
+            current = await SyncCall.find_open_in_channel(channel_id)
+            if current is not None:
+                require_sfu(current)
             if body.call_id:
                 existing = await SyncCall.require_call(body.call_id)
                 if existing.channel_id != channel_id:
@@ -262,21 +281,13 @@ class SyncCallLinkService:
                         "Conference link is available only for an active or incoming call.",
                         error_code="forbidden",
                     )
-                if existing.mode != "sfu":
-                    raise WsCommandError(
-                        "forbidden",
-                        "Guest link is supported only for SFU calls.",
-                        error_code="forbidden",
-                    )
                 if not existing.livekit_room_name:
                     raise WsCommandError(
                         "forbidden", "Call has no LiveKit room.", error_code="forbidden"
                     )
                 attached_call_id = existing.call_id
             else:
-                ch = await SyncChannel.get(channel_id)
-                if ch is None:
-                    raise WsCommandError("not_found", "Channel not found.", error_code="not_found")
+                ch = scope.channel
                 if ch.channel_type == CHANNEL_TYPE_CALENDAR_MEETING:
                     raise WsCommandError(
                         "ws_invalid_payload",
@@ -360,9 +371,8 @@ class SyncCallLinkService:
                 "Patch is supported only for calendar links.",
                 error_code="forbidden",
             )
-        if not await self._authz.can_view(
-            AuthzObject.sync_channel(link.channel_id), user_id=user.user_id
-        ):
+        scope = await require_channel_scope(link.channel_id, user_id=user.user_id, authz=self._authz)
+        if scope.tenant_company_id != link.company_id:
             raise WsCommandError("forbidden", "No access to the link.", error_code="forbidden")
 
         raw_start = (
@@ -398,9 +408,6 @@ class SyncCallLinkService:
             expires_at=expires_at,
         )
         if body.scheduled_title is not None:
-            ch = await SyncChannel.get(link.channel_id)
-            if ch is None:
-                raise WsCommandError("not_found", "Link channel not found.", error_code="not_found")
             name = body.scheduled_title.strip()
             if name == "":
                 raise WsCommandError(
@@ -408,7 +415,7 @@ class SyncCallLinkService:
                     "scheduled_title must not be empty.",
                     error_code="ws_invalid_payload",
                 )
-            _ = await SyncChannel.update_name(ch, name)
+            _ = await SyncChannel.update_name(scope.channel, name)
         if body.calendar_member_user_ids is not None:
             await self._reconcile_calendar_meeting_channel_members(
                 channel_id=link.channel_id,
@@ -469,8 +476,9 @@ class SyncCallLinkService:
         except ValueError as exc:
             raise WsCommandError("not_found", str(exc), error_code="not_found") from exc
 
-        channel = await SyncChannel.get(link.channel_id)
-        channel_name = channel.name if channel else None
+        channel = await load_channel_row(link.channel_id)
+        if channel is None or channel.company_id != link.company_id:
+            raise WsCommandError("not_found", "Link channel not found.", error_code="not_found")
 
         creator_name = link.created_by_user_id
         creator_avatar_url: str | None = None
@@ -483,7 +491,7 @@ class SyncCallLinkService:
             link_token=payload.link_token,
             company_id=link.company_id,
             channel_id=link.channel_id,
-            channel_name=channel_name,
+            channel_name=channel.name,
             creator_display_name=creator_name,
             creator_avatar_url=creator_avatar_url,
             call_type="video",
@@ -517,71 +525,55 @@ class SyncCallLinkService:
                     error_code="ws_invalid_payload",
                 )
             display_name = payload.body.guest_name.strip().replace(":", "_")
-            participant_identity = f"guest:{uuid4().hex[:8]}:{display_name}"
+            participant_identity = f"guest:{uuid4().hex[:16]}:{display_name[:41]}"
 
-        if link.call_id:
-            call = await SyncCall.require_call(link.call_id)
-            if call.status == "ended":
-                livekit_room = call.livekit_room_name
-                if not livekit_room:
-                    raise WsCommandError(
-                        "internal",
-                        "Ended call has no LiveKit room.",
-                        error_code="internal",
-                    )
-                await livekit_client(self._calls, self._billing_service).create_room(
-                    livekit_room,
-                    company_id=link.company_id,
-                    user_id=participant_identity,
-                )
-                started_call = SyncCall(
-                    call_id=uuid4().hex,
+        async with self._sessions.channel(link.channel_id):
+            link = await SyncCallLink.require_active_call_link(payload.link_token)
+            call = await SyncCall.find_open_in_channel(link.channel_id)
+            created = call is None
+            if call is None:
+                call = await open_call(
+                    livekit_client(self._calls, self._billing_service),
                     company_id=link.company_id,
                     channel_id=link.channel_id,
-                    mode="sfu",
-                    call_type="video",
-                    status="active",
-                    livekit_room_name=livekit_room,
-                    started_at=utcnow(),
-                    created_by_user_id=link.created_by_user_id,
+                    owner=link.created_by_user_id,
+                    direct=False,
+                    ringing=False,
                 )
-                _ = await SyncCall.set(started_call)
-                await SyncCallLink.attach_call(payload.link_token, started_call.call_id)
-                call = started_call
-        else:
-            livekit_room_name = f"link-{payload.link_token[:16]}"
-            await livekit_client(self._calls, self._billing_service).create_room(
-                livekit_room_name,
-                company_id=link.company_id,
-                user_id=participant_identity,
+            elif call.company_id != link.company_id:
+                raise WsCommandError("forbidden", "Invalid call.", error_code="forbidden")
+            require_sfu(call)
+            if not call.livekit_room_name:
+                raise WsCommandError("internal", "Missing room.", error_code="internal")
+            channel = await load_channel_row(call.channel_id)
+            if channel is None or channel.company_id != call.company_id:
+                raise WsCommandError("forbidden", "Unknown call.", error_code="forbidden")
+            device = await issue_device(
+                call, channel, livekit_client(self._calls, self._billing_service), self._calls,
+                identity=participant_identity, name=display_name,
             )
-            call = SyncCall(
-                call_id=uuid4().hex,
-                company_id=link.company_id,
-                channel_id=link.channel_id,
-                mode="sfu",
-                call_type="video",
-                status="active",
-                livekit_room_name=livekit_room_name,
-                started_at=utcnow(),
-                created_by_user_id=link.created_by_user_id,
-            )
-            _ = await SyncCall.set(call)
-            await SyncCallLink.attach_call(payload.link_token, call.call_id)
-
-        if not call.livekit_room_name:
-            raise WsCommandError("internal", "Call has no LiveKit room.", error_code="internal")
-
-        token = livekit_client(self._calls, self._billing_service).generate_token(
-            room_name=call.livekit_room_name, identity=participant_identity, display_name=display_name
-        )
-        participant_names = await self._participant_names_for_call(call)
+            if link.call_id != call.call_id:
+                await SyncCallLink.attach_call(payload.link_token, call.call_id)
+            joined = await join_participant(call, participant_identity)
+            events = [await boundary_event(call, "started", self._channel_access)] if created else []
+            if joined:
+                events.append(event_call_participant_joined(
+                    call.call_id, participant_identity, company_id=call.company_id,
+                    recipient_user_ids=await channel_recipient_user_ids(self._channel_access, call.channel_id),
+                ))
+            if events:
+                await publish_events(events)
+            participant_names = await self._participant_names_for_call(call)
 
         return JoinResponse(
+            device_proof=device.device_proof,
+            speech_to_chat=device.speech_to_chat,
+            recording_id=device.recording_id,
+            ice=device.ice,
             call_id=call.call_id,
             call_type="video",
-            livekit_token=token,
-            livekit_url=livekit_public_url(self._calls),
+            livekit_token=device.token,
+            livekit_url=device.livekit_url,
             participant_identity=participant_identity,
             meeting_admin_user_id=call.created_by_user_id,
             mode="sfu",

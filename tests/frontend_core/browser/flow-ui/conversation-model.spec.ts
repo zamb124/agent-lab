@@ -50,6 +50,124 @@ describe('Модель и контекст в общем чате', () => {
         return { ui, root, host, store, live, start, chunk, done, update, compaction };
     }
 
+    for (const [width, height, theme] of [[840, 640, 'dark'], [390, 740, 'light']] as const) {
+        it(`не повторяет имя основного агента и сохраняет модель и действия, ${width}px`, async () => {
+            const page = document.documentElement;
+            const previous = page.dataset.theme;
+            try {
+                await setViewport({ width: width + 16, height: height + 16 });
+                page.dataset.theme = theme;
+                const { host, root, ui, update } = await chat(false);
+                host.assistantTitle = 'Lara';
+                root.style.width = `${width}px`;
+                root.style.height = `${height}px`;
+                root.style.background = 'var(--flow-ui-page-background)';
+                root.style.fontFamily = 'var(--font-sans)';
+                for (const [id, question, answer] of [
+                    ['first', 'Что изменилось в проекте?', 'Вчера команда обновила план запуска и согласовала бюджет.'],
+                    ['second', 'Когда запуск?', 'Запуск запланирован на **15 апреля**.'],
+                ] as const) {
+                    await update({ task: {
+                        id, contextId: 'chat', status: { state: 'TASK_STATE_COMPLETED' },
+                        history: [{ role: 'ROLE_USER', taskId: id, parts: [{ text: question }] }],
+                        artifacts: [
+                            { artifactId: 'tool', name: 'tool_result:search',
+                                parts: [{ data: { tool: 'search', tool_call_id: 'search', result: 'План запуска' } }] },
+                            { artifactId: 'read', name: 'tool_result:read',
+                                parts: [{ data: { tool: 'read_file', tool_call_id: 'read', result: '15 апреля' } }] },
+                            { artifactId: 'answer', name: 'response', parts: [{ text: answer }],
+                                metadata: { provider: 'openai', model: id === 'first' ? 'gpt-mini' : 'gpt-pro',
+                                    author: { flow_id: 'chat', kind: 'agent', name: '' } } },
+                        ],
+                    } });
+                }
+                await executeServerCommand('review-screenshot', {
+                    path: `artifacts/review/chat-agent-${theme}.png`, x: 8, y: 8, width, height,
+                });
+                const feed = qs(ui, '.task-feed');
+                expect(feed.textContent).not.to.contain('Lara');
+                expect(feed.querySelectorAll('.bubble.assistant')).to.have.length(2);
+                expect(feed.querySelectorAll('.fu-activity')).to.have.length(2);
+                expect([...feed.querySelectorAll('.model-name')].map(el => el.textContent)).to.deep.equal(['gpt-mini', 'gpt-pro']);
+                expect(feed.scrollWidth).to.be.at.most(feed.clientWidth + 1);
+            } finally {
+                if (previous === undefined) delete page.dataset.theme;
+                else page.dataset.theme = previous;
+            }
+        });
+    }
+
+    it('подписывает только смену агента, в том числе на границе групп истории', async () => {
+        const { host, ui, root, store } = await chat(false);
+        host.assistantTitle = 'Lara';
+        const main = { kind: 'agent', flow_id: 'chat', name: 'Lara' };
+        const analyst = { kind: 'subagent', flow_id: 'analysis', name: 'Аналитик' };
+        const reply = (index: number, author?: typeof main) => {
+            const id = `task-${index}`;
+            store.applyFrame({ result: { task: {
+                id, contextId: 'chat', status: { state: 'TASK_STATE_COMPLETED' },
+                history: [{ role: 'ROLE_USER', taskId: id, parts: [{ text: 'Вопрос' }] }],
+                artifacts: [{ artifactId: 'answer', name: 'response', parts: [{ text: 'Ответ' }],
+                    metadata: author ? { author } : {} }],
+            } } });
+        };
+        for (let i = 0; i < 63; i++) reply(i, main);
+        reply(63, analyst);
+        reply(64, analyst);
+        reply(65, { ...analyst, flow_id: 'review', name: 'Редактор' });
+        reply(66);
+        reply(67, main);
+        await elementUpdated(root);
+        const labels = () => [...ui.querySelectorAll('.assistant .author')].map(el => el.textContent);
+        expect(labels()).to.deep.equal(['Аналитик', 'Редактор', 'Lara']);
+        expect(qs(ui, '[data-task-id="task-64"]').querySelector('.author')).to.equal(null);
+        reply(63, main);
+        await elementUpdated(root);
+        expect(qs(ui, '[data-task-id="task-64"] .author').textContent).to.equal('Аналитик');
+        expect(labels()).to.deep.equal(['Аналитик', 'Редактор', 'Lara']);
+        store.resetContext('another');
+        await elementUpdated(root);
+        expect(labels()).to.deep.equal([]);
+        expect(qs(ui, '.greeting .greeting-mark')).to.be.instanceOf(HTMLImageElement);
+    });
+
+    it('различает авторов в истории одного хода и сохраняет подпись оператора', async () => {
+        const { host, ui, update } = await chat(false);
+        host.assistantTitle = 'Lara';
+        const author = { kind: 'subagent', flow_id: 'research', name: 'Исследователь' };
+        await update({ task: {
+            id: 'handoff', contextId: 'chat', status: { state: 'TASK_STATE_COMPLETED' },
+            history: ['Нашёл отчёт', 'Проверил данные'].map((text, index) => ({
+                role: 'ROLE_AGENT', messageId: String(index), parts: [{ text }], metadata: { author },
+            })),
+            artifacts: [
+                { artifactId: 'response', name: 'response', parts: [{ text: 'Готово' }] },
+                { artifactId: 'operator', name: 'operator_reply', parts: [{ text: 'Подтверждаю' }],
+                    metadata: { author: { name: 'Анна' } } },
+            ],
+        } });
+        expect([...ui.querySelectorAll('.assistant .author')].map(el => el.textContent))
+            .to.deep.equal(['Исследователь', 'Lara']);
+        expect(qs(ui, '.operator .author').textContent).to.equal('Оператор · Анна');
+    });
+
+    it('при стриминге не показывает заголовок до ответа и не раскрывает служебный ID субагента', async () => {
+        const { host, ui, start, update, done } = await chat(false);
+        host.assistantTitle = 'Lara';
+        await start();
+        expect(qs(ui, '.task').textContent).not.to.contain('Lara');
+        for (const text of ['План', ' готов']) {
+            await update({ artifactUpdate: {
+                taskId: 'turn', contextId: 'chat', append: true,
+                artifact: { artifactId: 'answer', name: 'response', parts: [{ text }],
+                    metadata: { author: { kind: 'subagent', flow_id: 'internal-id', name: '' } } },
+            } });
+        }
+        await done();
+        expect(qs(ui, '.assistant .author').textContent).to.equal('Субагент');
+        expect(qs(ui, '.task').textContent).not.to.contain('internal-id');
+    });
+
     for (const [width, theme] of [[320, 'dark'], [760, 'light']] as const) {
         it(`показывает сводку до ответа без перезапуска анимации, ${width}px`, async () => {
             const htmlRoot = document.documentElement;

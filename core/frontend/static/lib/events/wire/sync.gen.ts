@@ -85,6 +85,7 @@ export interface CallBoundaryContent {
      * Фаза сессии.
      */
     "phase": "started" | "ended";
+    "has_speech"?: boolean | undefined;
     /**
      * Для phase=ended: есть успешно завершённая серверная запись (status uploaded).
      */
@@ -143,24 +144,6 @@ export interface CallLinkCreate {
      * Для channel без calendar: вернуть существующую постоянную ссылку и продлить TTL.
      */
     "reuse_channel_link"?: boolean | undefined;
-    [key: string]: unknown;
-}
-
-/**
- * Публичная информация о ссылке (без auth).
- */
-export interface CallLinkInfo {
-    "link_token": string;
-    "company_id": string;
-    "channel_id": string;
-    "channel_name": string | null;
-    "creator_display_name": string;
-    /**
-     * URL аватара создателя ссылки (если задан в профиле).
-     */
-    "creator_avatar_url"?: string | null | undefined;
-    "call_type": "video";
-    "expires_at": string;
     [key: string]: unknown;
 }
 
@@ -232,11 +215,9 @@ export interface CallRecordingRead {
     "channel_id": string;
     "namespace": string;
     "started_by_user_id"?: string | null | undefined;
-    "status": "requested" | "recording" | "uploaded" | "failed";
+    "status": "requested" | "recording" | "finalizing" | "uploaded" | "failed";
     "provider_job_id"?: string | null | undefined;
     "raw_file_id"?: string | null | undefined;
-    "raw_file_storage_url"?: string | null | undefined;
-    "raw_file_download_url"?: string | null | undefined;
     "started_at"?: string | null | undefined;
     "ended_at"?: string | null | undefined;
     "created_at": string;
@@ -271,6 +252,10 @@ export interface CallTranscriptContent {
      * Реплики в хронологическом порядке.
      */
     "entries": CallTranscriptEntry[];
+    /**
+     * Фрагменты и общая запись без общей шкалы времени.
+     */
+    "coverage_uncertain"?: boolean | undefined;
     [key: string]: unknown;
 }
 
@@ -279,9 +264,9 @@ export interface CallTranscriptContent {
  */
 export interface CallTranscriptEntry {
     /**
-     * Идентификатор участника (user_id или guest:...).
+     * Идентификатор участника. У общей записи встречи нет единственного автора.
      */
-    "user_id": string;
+    "user_id": string | null;
     /**
      * Отображаемое имя участника.
      */
@@ -364,23 +349,6 @@ export interface CallsInvitePayload {
 }
 
 /**
- * CallsJoinAcceptPayload
- */
-export interface CallsJoinAcceptPayload {
-    "link_token": string;
-    "body"?: GuestJoinRequest | null | undefined;
-    [key: string]: unknown;
-}
-
-/**
- * CallsJoinInfoPayload
- */
-export interface CallsJoinInfoPayload {
-    "link_token": string;
-    [key: string]: unknown;
-}
-
-/**
  * CallsLinksListPayload
  */
 export interface CallsLinksListPayload {
@@ -411,9 +379,21 @@ export interface CallsLinksUpdatePayload {
 }
 
 /**
+ * Решение Sync для конкретной сессии устройства. Никаких SDP и ICE.
+ */
+export interface CallsMediaPayload {
+    "call_id": string;
+    "mode": "p2p" | "sfu";
+    "participant_sid": string;
+    "peer_sid"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * CallsRecordingStartPayload
  */
 export interface CallsRecordingStartPayload {
+    "request_id"?: string | null | undefined;
     "call_id": string;
     [key: string]: unknown;
 }
@@ -433,41 +413,6 @@ export interface CallsRecordingsListPayload {
     "call_id": string;
     [key: string]: unknown;
 }
-
-/**
- * CallsSignalPayload
- */
-export interface CallsSignalPayload {
-    "call_id": string;
-    "target_user_id": string;
-    "signal_type": "offer" | "answer" | "ice_candidate";
-    "data": Record<string, JsonValue>;
-    [key: string]: unknown;
-}
-
-/**
- * CallsTokenPayload
- */
-export interface CallsTokenPayload {
-    "call_id": string;
-    [key: string]: unknown;
-}
-
-/**
- * CallsTokenResult
- */
-export interface CallsTokenResult {
-    "token": string;
-    "livekit_url": string;
-    [key: string]: unknown;
-}
-
-/**
- * CallsTurnCredentialsPayload
- */
-export type CallsTurnCredentialsPayload = {
-    [key: string]: unknown;
-};
 
 /**
  * ChannelCompanyGrantsListPayload
@@ -633,6 +578,10 @@ export interface ChannelMemberRead {
  */
 export interface ChannelRead {
     /**
+     * Открытый звонок, доступный адресату списка.
+     */
+    "active_call_id"?: string | null | undefined;
+    /**
      * Идентификатор канала.
      */
     "channel_id": string;
@@ -678,6 +627,10 @@ export interface ChannelRead {
      */
     "mention_unread_count"?: number | undefined;
     /**
+     * Последнее сообщение основной ленты для сверки повторных событий.
+     */
+    "last_message_id"?: string | null | undefined;
+    /**
      * Краткий текст последнего сообщения основной ленты.
      */
     "last_message_preview"?: string | null | undefined;
@@ -685,6 +638,9 @@ export interface ChannelRead {
      * Время последнего сообщения основной ленты.
      */
     "last_message_at"?: string | null | undefined;
+    "last_read_at"?: string | null | undefined;
+    "last_read_message_id"?: string | null | undefined;
+    "peer_last_read_message_id"?: string | null | undefined;
     /**
      * Время, до которого собеседник прочитал основную ленту (только для direct).
      */
@@ -780,6 +736,7 @@ export interface ChannelsListPayload {
  * ChannelsMarkReadPayload
  */
 export interface ChannelsMarkReadPayload {
+    "through_message_id"?: string | null | undefined;
     "channel_id": string;
     [key: string]: unknown;
 }
@@ -1105,32 +1062,6 @@ export interface GitResourcesUpsertPayload {
     [key: string]: unknown;
 }
 
-/**
- * GuestJoinRequest
- */
-export interface GuestJoinRequest {
-    "guest_name": string;
-    [key: string]: unknown;
-}
-
-/**
- * Ответ при входе в звонок (зарегистрированный пользователь или гость).
- */
-export interface JoinResponse {
-    "call_id": string;
-    "call_type": "video";
-    "livekit_token": string;
-    "livekit_url": string;
-    "participant_identity": string;
-    "meeting_admin_user_id": string;
-    "mode": "p2p" | "sfu";
-    /**
-     * LiveKit participant_identity -> отображаемое имя (для гостя без карты участников компании).
-     */
-    "participant_names"?: Record<string, string> | undefined;
-    [key: string]: unknown;
-}
-
 export type JsonValue = unknown;
 
 /**
@@ -1202,7 +1133,7 @@ export interface MessageCreate {
      */
     "call_id"?: string | null | undefined;
     /**
-     * Клиентский идентификатор optimistic-сообщения. Не сохраняется в БД, но эхо-возвращается в payload push-события sync/message/created, чтобы UI отправителя удалил pending optimistic-запись и не показывал дубль.
+     * Ключ повтора клиента. Возвращается в sync/message/created для подтверждения доставки.
      */
     "local_id"?: string | null | undefined;
     [key: string]: unknown;
@@ -1215,6 +1146,10 @@ export interface MessageCreate {
  * (триггеры flows, routing flow-сотрудников: DM или @mention).
  */
 export interface MessageCreatedEventPayload {
+    /**
+     * Ключ подтверждения отправки. В истории доступен только автору.
+     */
+    "local_id"?: string | null | undefined;
     /**
      * Идентификатор сообщения.
      */
@@ -1264,9 +1199,9 @@ export interface MessageCreatedEventPayload {
      * Привязка к сессии звонка (агрегация транскрипции по митингу).
      */
     "call_id"?: string | null | undefined;
+    "preview"?: string | null | undefined;
     "channel_type": string;
     "recipient_user_ids": string[];
-    "local_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1294,6 +1229,10 @@ export interface MessageEdit {
  * Сообщение, возвращаемое из API.
  */
 export interface MessageRead {
+    /**
+     * Ключ подтверждения отправки. В истории доступен только автору.
+     */
+    "local_id"?: string | null | undefined;
     /**
      * Идентификатор сообщения.
      */
@@ -1357,6 +1296,67 @@ export type MessageStatus = "sent" | "delivered" | "read" | "failed";
 export interface MessageStatusChangedPayload {
     "message_id": string;
     "status": MessageStatus;
+    [key: string]: unknown;
+}
+
+/**
+ * MessageUpdatedEventPayload
+ */
+export interface MessageUpdatedEventPayload {
+    /**
+     * Ключ подтверждения отправки. В истории доступен только автору.
+     */
+    "local_id"?: string | null | undefined;
+    /**
+     * Идентификатор сообщения.
+     */
+    "message_id": string;
+    /**
+     * Канал, в котором находится сообщение.
+     */
+    "channel_id": string;
+    /**
+     * Тред, к которому относится сообщение (если есть).
+     */
+    "thread_id"?: string | null | undefined;
+    /**
+     * Сообщение, на которое дан ответ (если есть).
+     */
+    "parent_message_id"?: string | null | undefined;
+    /**
+     * Отправитель сообщения.
+     */
+    "sender": UserBrief;
+    "status": MessageStatus;
+    /**
+     * Время отправки сообщения.
+     */
+    "sent_at": string;
+    /**
+     * Время последнего редактирования сообщения.
+     */
+    "edited_at"?: string | null | undefined;
+    /**
+     * Список блоков контента сообщения.
+     */
+    "contents": MessageContentModel[];
+    /**
+     * Реакции пользователей.
+     */
+    "reactions"?: ReactionEntry[] | undefined;
+    /**
+     * Если сообщение переслано из другого канала.
+     */
+    "forwarded_from"?: ForwardedFromChannel | null | undefined;
+    /**
+     * Дублирует mentions из первого блока text/plain для клиента.
+     */
+    "mentioned_user_ids"?: string[] | null | undefined;
+    /**
+     * Привязка к сессии звонка (агрегация транскрипции по митингу).
+     */
+    "call_id"?: string | null | undefined;
+    "preview"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1797,18 +1797,6 @@ export interface SuggestsSettings {
 }
 
 /**
- * SyncCallSignaledPayload
- */
-export interface SyncCallSignaledPayload {
-    "call_id": string;
-    "signal_type": "offer" | "answer" | "ice_candidate";
-    "data"?: Record<string, JsonValue> | undefined;
-    "target_user_id": string;
-    "sender_user_id": string;
-    [key: string]: unknown;
-}
-
-/**
  * SyncCallUserPayload
  */
 export interface SyncCallUserPayload {
@@ -1833,6 +1821,7 @@ export interface SyncChannelReadUpdatedPayload {
     "channel_id": string;
     "reader_user_id": string;
     "read_at": string;
+    "message_id": string;
     [key: string]: unknown;
 }
 
@@ -1998,17 +1987,6 @@ export interface ThreadsListPayload {
 }
 
 /**
- * Временные TURN credentials для клиента (coturn REST API).
- */
-export interface TurnCredentials {
-    "username": string;
-    "credential": string;
-    "ttl": number;
-    "uris": string[];
-    [key: string]: unknown;
-}
-
-/**
  * Краткая информация о пользователе (общая для всей платформы).
  */
 export interface UserBrief {
@@ -2078,18 +2056,14 @@ export interface SyncCommandMap {
     "sync/calls/get_requested": { payload: CallsGetPayload; result: CallRead },
     "sync/calls/hangup_requested": { payload: CallsHangupPayload; result: CallRead },
     "sync/calls/invite_requested": { payload: CallsInvitePayload; result: CallRead },
-    "sync/calls/join_accept_requested": { payload: CallsJoinAcceptPayload; result: JoinResponse },
-    "sync/calls/join_info_requested": { payload: CallsJoinInfoPayload; result: CallLinkInfo },
     "sync/calls/links_create_requested": { payload: CallLinkCreate; result: CallLinkRead },
     "sync/calls/links_list_requested": { payload: CallsLinksListPayload; result: OffsetPage_CallScheduledLinkRead_ | OffsetPage_str_ },
     "sync/calls/links_remove_requested": { payload: CallsLinksRemovePayload; result: unknown },
     "sync/calls/links_update_requested": { payload: CallsLinksUpdatePayload; result: CallLinkRead },
+    "sync/calls/media_requested": { payload: CallsMediaPayload; result: CallRead },
     "sync/calls/recording_start_requested": { payload: CallsRecordingStartPayload; result: CallRecordingRead },
     "sync/calls/recording_stop_requested": { payload: CallsRecordingStopPayload; result: CallRecordingRead },
     "sync/calls/recordings_list_requested": { payload: CallsRecordingsListPayload; result: ListResponse_CallRecordingRead_ },
-    "sync/calls/signal_requested": { payload: CallsSignalPayload; result: unknown },
-    "sync/calls/token_requested": { payload: CallsTokenPayload; result: CallsTokenResult },
-    "sync/calls/turn_credentials_requested": { payload: CallsTurnCredentialsPayload; result: TurnCredentials },
     "sync/channel_company_grants/list_requested": { payload: ChannelCompanyGrantsListPayload; result: ChannelCompanyGrantsRead },
     "sync/channel_company_grants/update_requested": { payload: ChannelCompanyGrantsUpdatePayload; result: ChannelCompanyGrantsRead },
     "sync/channel_invites/get_requested": { payload: ChannelInvitesGetPayload; result: ChannelInviteRead },
@@ -2145,7 +2119,6 @@ export interface SyncEventMap {
     "sync/call/recording_failed": CallRecordingRead,
     "sync/call/recording_started": CallRecordingRead,
     "sync/call/recording_stopped": CallRecordingRead,
-    "sync/call/signaled": SyncCallSignaledPayload,
     "sync/calls/accept_failed": PlatformCommandEventPayload,
     "sync/calls/accept_requested": PlatformCommandEventPayload,
     "sync/calls/accept_succeeded": PlatformCommandEventPayload,
@@ -2167,12 +2140,6 @@ export interface SyncEventMap {
     "sync/calls/invite_failed": PlatformCommandEventPayload,
     "sync/calls/invite_requested": PlatformCommandEventPayload,
     "sync/calls/invite_succeeded": PlatformCommandEventPayload,
-    "sync/calls/join_accept_failed": PlatformCommandEventPayload,
-    "sync/calls/join_accept_requested": PlatformCommandEventPayload,
-    "sync/calls/join_accept_succeeded": PlatformCommandEventPayload,
-    "sync/calls/join_info_failed": PlatformCommandEventPayload,
-    "sync/calls/join_info_requested": PlatformCommandEventPayload,
-    "sync/calls/join_info_succeeded": PlatformCommandEventPayload,
     "sync/calls/links_create_failed": PlatformCommandEventPayload,
     "sync/calls/links_create_requested": PlatformCommandEventPayload,
     "sync/calls/links_create_succeeded": PlatformCommandEventPayload,
@@ -2185,6 +2152,9 @@ export interface SyncEventMap {
     "sync/calls/links_update_failed": PlatformCommandEventPayload,
     "sync/calls/links_update_requested": PlatformCommandEventPayload,
     "sync/calls/links_update_succeeded": PlatformCommandEventPayload,
+    "sync/calls/media_failed": PlatformCommandEventPayload,
+    "sync/calls/media_requested": PlatformCommandEventPayload,
+    "sync/calls/media_succeeded": PlatformCommandEventPayload,
     "sync/calls/recording_start_failed": PlatformCommandEventPayload,
     "sync/calls/recording_start_requested": PlatformCommandEventPayload,
     "sync/calls/recording_start_succeeded": PlatformCommandEventPayload,
@@ -2194,15 +2164,6 @@ export interface SyncEventMap {
     "sync/calls/recordings_list_failed": PlatformCommandEventPayload,
     "sync/calls/recordings_list_requested": PlatformCommandEventPayload,
     "sync/calls/recordings_list_succeeded": PlatformCommandEventPayload,
-    "sync/calls/signal_failed": PlatformCommandEventPayload,
-    "sync/calls/signal_requested": PlatformCommandEventPayload,
-    "sync/calls/signal_succeeded": PlatformCommandEventPayload,
-    "sync/calls/token_failed": PlatformCommandEventPayload,
-    "sync/calls/token_requested": PlatformCommandEventPayload,
-    "sync/calls/token_succeeded": PlatformCommandEventPayload,
-    "sync/calls/turn_credentials_failed": PlatformCommandEventPayload,
-    "sync/calls/turn_credentials_requested": PlatformCommandEventPayload,
-    "sync/calls/turn_credentials_succeeded": PlatformCommandEventPayload,
     "sync/channel/created": ChannelRead,
     "sync/channel/member_added": SyncChannelMemberAddedPayload,
     "sync/channel/pins_changed": ChannelRead,
@@ -2270,7 +2231,7 @@ export interface SyncEventMap {
     "sync/message/deleted": MessageDeletedEventPayload,
     "sync/message/reaction_changed": SyncMessageReactionChangedPayload,
     "sync/message/status_changed": MessageStatusChangedPayload,
-    "sync/message/updated": MessageRead,
+    "sync/message/updated": MessageUpdatedEventPayload,
     "sync/messages/delete_failed": PlatformCommandEventPayload,
     "sync/messages/delete_requested": PlatformCommandEventPayload,
     "sync/messages/delete_succeeded": PlatformCommandEventPayload,

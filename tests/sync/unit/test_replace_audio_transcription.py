@@ -7,11 +7,13 @@ from apps.sync.models.messages import (
     MessageContentType,
     TextPlainContent,
 )
-from apps.sync.realtime.tasks import _replace_audio_transcription
+from apps.sync.realtime.tasks import _meeting_source, _replace_audio_transcription, _transcript_text
+from apps.sync.services.message_service import _submission_contents
 from core.files.models import (
     STT_FAILED_ERROR_CODE,
     AudioAttachmentContent,
     AudioTranscriptionStatus,
+    VideoAttachmentContent,
 )
 
 
@@ -90,3 +92,42 @@ def test_replace_audio_transcription_failed_uses_stt_code_and_drops_speech_text(
     assert contents[0].data.transcription_status == AudioTranscriptionStatus.FAILED
     assert contents[0].data.transcription_error == STT_FAILED_ERROR_CODE
     assert "500" not in (contents[0].data.transcription_error or "")
+
+
+def test_transcript_keeps_actual_repetitions_and_excludes_display_text() -> None:
+    phrase = "Да, да."
+    first = _replace_audio_transcription(
+        contents=[_audio_block()], status=AudioTranscriptionStatus.DONE,
+        transcription_text=phrase, transcription_error=None,
+    )
+    second = first[1].model_copy(deep=True)
+    assert isinstance(second.data, AudioAttachmentContent)
+    second.data.file_id = "independent-second-clip"
+    second.order = 2
+    typed = MessageContentModel(
+        type=MessageContentType.TEXT_PLAIN, data=TextPlainContent(body="личный чат"), order=3
+    )
+    assert _transcript_text(first) == phrase
+    assert _transcript_text([second, typed, *first]) == "Да, да. Да, да."
+    assert _transcript_text([first[0], typed]) == ""
+    assert _transcript_text([_audio_block(transcript="processing")]) == ""
+
+
+def test_replayed_audio_survives_server_transcription_and_keeps_user_text() -> None:
+    typed = MessageContentModel(
+        type=MessageContentType.TEXT_PLAIN, data=TextPlainContent(body="Ответ", origin="typed"), order=1,
+    )
+    before = [_audio_block(), typed]
+    after = _replace_audio_transcription(
+        contents=before, status=AudioTranscriptionStatus.DONE, transcription_text="Ответ", transcription_error=None,
+    )
+    assert _submission_contents(before) == _submission_contents(after)
+    assert _submission_contents(after) != _submission_contents([before[0]])
+    assert _meeting_source(after, {"mp4"}) == "microphone"
+    video = MessageContentModel(
+        type=MessageContentType.FILE_VIDEO, order=0, data=VideoAttachmentContent(
+            file_id="mp4", original_name="full.mp4", content_type="video/mp4", file_size=4096,
+        ),
+    )
+    assert _meeting_source([video], {"other"}) is None
+    assert _meeting_source([video], {"mp4"}) == "recording"

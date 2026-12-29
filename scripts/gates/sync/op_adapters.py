@@ -64,16 +64,16 @@ _SPECS: tuple[OpBodySpec, ...] = (
         names=(
             "op_calls_get",
             "op_calls_recordings_list",
-            "op_calls_token",
-            "op_calls_turn_credentials",
             "op_calls_admin_transfer",
-            "op_calls_signal",
+            "op_calls_media",
+            "op_calls_token",
+            "op_calls_device",
         ),
     ),
     OpBodySpec(
         "recording ops",
         "call_recording_service",
-        ("SyncCallRecording", "build_livekit_recording_client", "stop_and_finalize_recording"),
+        ("SyncCallRecording", "livekit_client", "stop_and_finalize_recording"),
         names=("op_calls_recording_start", "op_calls_recording_stop"),
     ),
     OpBodySpec(
@@ -109,7 +109,7 @@ _SPECS: tuple[OpBodySpec, ...] = (
 _RECORDING_HANDLER_FORBIDDEN = frozenset(
     {
         "stop_and_finalize_recording",
-        "build_livekit_recording_client",
+        "livekit_client",
         "normalize_s3_egress_endpoint",
     }
 )

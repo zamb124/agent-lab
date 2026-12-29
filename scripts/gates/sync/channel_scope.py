@@ -29,11 +29,9 @@ _PATTERN = re.compile(r"\bSyncChannel\.(?:get|require_channel|by_channel_id)\(")
 
 # Baseline: текущие счётчики на файл. Снижать — можно и нужно; расти — нельзя.
 _BASELINE: dict[str, int] = {
-    "apps/sync/services/call_service.py": 3,
-    "apps/sync/services/call_link_service.py": 4,
+    "apps/sync/services/call_service.py": 2,
+    "apps/sync/services/call_link_service.py": 1,
     "apps/sync/services/message_service.py": 8,
-    "apps/sync/services/recording_service.py": 1,
-    "apps/sync/realtime/call_handlers.py": 2,
     "apps/sync/realtime/handlers.py": 1,
     "apps/sync/realtime/speech_to_chat_workflow.py": 2,
 }

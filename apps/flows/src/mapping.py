@@ -14,6 +14,7 @@ input_mapping ячейки: resolve_value / build_mapped_state.
 
 Синтаксис:
 - "@state:field" -> state.field
+- "@state:files.*.original_name" -> список имён, без остальных полей файлов
 - "@state:user.profile.name" -> state.user.profile.name
 - "@state" -> весь state (model_dump JSON)
 - "@var:name" -> state.variables["name"] (или overlay variables=)
@@ -134,7 +135,16 @@ class MappingResolver:
         keys = path.split(".")
         value: MappingState | ExecutionStateValue = data
 
-        for key in keys:
+        for index, key in enumerate(keys):
+            if key == "*" and isinstance(value, list) and index == len(keys) - 2:
+                field = keys[-1]
+                projected: list[JsonValue] = []
+                for item in value:
+                    row = item.model_dump(mode="json") if isinstance(item, BaseModel) else item
+                    if not isinstance(row, dict) or field not in row:
+                        raise ValueError(f"Missing field in list projection: {path}")
+                    projected.append(require_json_value(row[field], path))
+                return projected
             mapping = MappingResolver._as_mapping(value)
             if mapping is None or key not in mapping:
                 return None

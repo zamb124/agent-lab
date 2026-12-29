@@ -44,10 +44,24 @@ describe('a2a task accumulator edge cases', () => {
         applyA2AFrame(accumulator, statusUpdate('t1', 'TASK_STATE_COMPLETED', { metadata: { platformEventId: 'evt-2' } }));
         // Повторная доставка того же события не откатывает статус назад
         const redelivered = applyA2AFrame(accumulator, structuredClone(first));
-        expect(redelivered).toEqual({ accumulator, changedTaskId: 't1', frameKind: 'statusUpdate' });
+        expect(redelivered).toEqual({ accumulator, changedTaskId: null, frameKind: null });
         expect(prop(prop(accumulator.tasksById['t1'], 'status'), 'state')).toBe('TASK_STATE_COMPLETED');
         const collision = statusUpdate('t1', 'TASK_STATE_FAILED', { metadata: { platformEventId: 'evt-1' } });
         expect(() => applyA2AFrame(accumulator, collision)).toThrow(/A2A event collision evt-1/);
+    });
+
+    it('uses a per-task identity and accepts the same payload reordered by JSONB', () => {
+        const accumulator = createA2ATaskAccumulator();
+        const metadata = { platformEventId: 'same', nested: { score: 1 / 65, items: [1, 2] } };
+        applyA2AFrame(accumulator, statusUpdate('a', 'TASK_STATE_WORKING', { metadata }));
+        const replay = statusUpdate('a', 'TASK_STATE_WORKING', {
+            metadata: { nested: { items: [1, 2], score: 1 / 65 }, platformEventId: 'same' },
+        });
+        expect(applyA2AFrame(accumulator, replay).changedTaskId).toBeNull();
+        expect(applyA2AFrame(accumulator, statusUpdate('b', 'TASK_STATE_COMPLETED', { metadata })).changedTaskId).toBe('b');
+        metadata.nested.items.reverse();
+        expect(() => applyA2AFrame(accumulator, statusUpdate('a', 'TASK_STATE_WORKING', { metadata }))).toThrow(/collision/);
+        expect(accumulator.taskOrder).toEqual(['a', 'b']);
     });
 
     it('deep-merges status metadata and keeps arrays and scalars as replacements', () => {
@@ -79,7 +93,7 @@ describe('a2a task accumulator edge cases', () => {
             artifact: { artifactId: 'a', parts: [] },
         };
         expect(() => applyA2AFrame(accumulator, { result: { artifactUpdate: update } })).toThrow(/scope/);
-        expect(accumulator.eventFingerprints.size).toBe(0);
+        expect(accumulator.taskOrder).toEqual([]);
         expect(() => applyA2AFrame(accumulator, { result: { task: {
             id: 't1', context_id: 'c1',
         } } })).toThrow(/scope/);

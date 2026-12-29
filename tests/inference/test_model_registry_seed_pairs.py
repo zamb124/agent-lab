@@ -40,7 +40,7 @@ def test_empty_seed_has_no_implicit_models() -> None:
 def test_duplicate_public_id_fails_before_writes(kind: InferenceModelKind) -> None:
     cfg = InferenceInfraConfig(chat_models=[InferenceChatModelEntry(
         api_model_id="test/chat", hf_model_id="org/test", revision="a" * 40,
-        filename="chat.gguf", sha256="a" * 64, size_bytes=1,
+        filename="chat.gguf", sha256="a" * 64, size_bytes=1, context_length=4096, max_tokens=512,
     )])
     entry = ModelCatalog.from_seed(cfg).entries(kind)[0]
     cfg.embedding_models.append(InferenceTextModelEntry(api_model_id=entry.api_model_id.upper(), hf_model_id="org/other"))

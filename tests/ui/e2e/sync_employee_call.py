@@ -8,6 +8,7 @@ from tests.ui.browser_auth import add_auth_token_cookie
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_api_add_channel_member,
     sync_api_channel_id_by_name,
+    sync_click_channel_call_button,
     sync_e2e_create_topic_channel_and_open,
     sync_e2e_open,
 )
@@ -40,9 +41,7 @@ async def employee_call(
         await sync_api_add_channel_member(
             sync_ui.origin, ui_user_system.token, channel_id, ui_user_system_member.user_id
         )
-        await page.locator(
-            'sync-chat-header button:has(platform-icon[name="video"])'
-        ).first.click()
+        await sync_click_channel_call_button(page)
         overlay = page.locator("sync-call-overlay-modal")
         picker = overlay.locator(".employee-picker")
         await expect(picker).to_be_visible(timeout=60_000)

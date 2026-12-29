@@ -82,11 +82,11 @@ def resolve_llm_context_policy(
         patch = _patch_to_dict(effective_config, typed)
         # A preset on a published node must not reset explicit company/flow compaction settings.
         if typed.profile is not None:
-            for name in ("summary", "rules", "compaction"):
+            for name in ("summary", "rules", "compaction", "document_strategy", "document_max_calls"):
                 if name in inherited:
                     patch[name] = inherited[name]
         explicit = require_json_object(typed.model_dump(
-            mode="json", include={"summary", "rules", "compaction"}, exclude_none=True,
+            mode="json", include={"summary", "rules", "compaction", "document_strategy", "document_max_calls"}, exclude_none=True,
         ), "llm_context.compaction")
         inherited = deep_merge_dict(inherited, explicit)
         merged = deep_merge_dict(deep_merge_dict(merged, patch), explicit)
@@ -131,6 +131,9 @@ def context_editor_parent(
             continue
         if layer.compaction or layer.mode == "off" or layer.profile == "off":
             origins["compaction"] = name
+        for field in ("document_strategy", "document_max_calls"):
+            if getattr(layer, field) is not None:
+                origins[field] = name
         if layer.rules is not None:
             origins["rules"] = name
         if layer.summary:

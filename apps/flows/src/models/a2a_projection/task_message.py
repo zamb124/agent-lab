@@ -8,6 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
+from apps.flows.src.models.a2a_projection.contracts import read_projection_rows
 from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
@@ -40,4 +41,9 @@ class A2ATaskMessage(PlatformModel):
     @classmethod
     async def list_for_task_by_ordinal_asc(cls, *, company_id: str, task_id: str) -> list[Self]:
         """Read the complete, tenant-scoped history in replay order."""
-        return await cls.objects.filter(company_id=company_id, task_id=task_id).order_by("ordinal").all()
+        return await read_projection_rows(
+            cls,
+            """SELECT row_to_json(m)::text AS document FROM a2a_task_messages m
+               WHERE company_id = $1 AND task_id = $2 ORDER BY ordinal""",
+            [company_id, task_id],
+        )

@@ -2,24 +2,24 @@
  * sync-message-list — лента сообщений канала.
  *
  * Источник: slice `sync/messages_store.byChannelId[channelId]`
- * (`select((s) => s.syncMessagesStore)`).
+ * через общий контроллер с чатом звонка.
  * Группировка: по дням (sync-day-grouping helper) + по отправителю
  * (window 120s) — `position` прокидывается в каждый bubble.
  *
  * Прилипание к низу: при добавлении новых сообщений лента скроллится вниз,
  * если пользователь не отскроллил вверх вручную.
  *
- * Бесконечная прокрутка вверх: при scrollTop <= 60 → useOp('sync/messages_load_older')
- * + slice action `loadedOlder` для merge в slice. Компенсация scroll.
+ * Дозагрузка по курсору сохраняет положение первого сообщения.
  *
- * Скрытое API для родителя: scrollToMessageId(id, { flash }) — листает
+ * Скрытое API для родителя: scrollToMessageId(id) — листает
  * до сообщения, при необходимости подгружает историю циклом, диспатчит
  * `flash` action slice'а.
  */
 
-import type { SyncChannelsSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import { peerPosition } from '../_helpers/read-position.js';
+import { MessageViewport, messageViewportStyles } from '../_helpers/message-viewport.js';
+import { loadInitial, loadOlder, messageLane } from '../_helpers/message-actions.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { skeletonStyles } from '@platform/lib/styles/shared/motion.styles.js';
@@ -32,15 +32,6 @@ import '@platform/lib/components/platform-empty-state.js';
 import './sync-message-bubble.js';
 import { groupMessagesForRender } from '../_helpers/sync-day-grouping.js';
 
-const SCROLL_TOP_THRESHOLD = 60;
-
-function isMessagesStore(value: unknown): value is SyncMessagesStoreSlice {
-    return isPlainRecord(value) && isPlainRecord(value.byChannelId);
-}
-
-function isChannelsSlice(value: unknown): value is SyncChannelsSlice {
-    return isPlainRecord(value) && Array.isArray(value.items);
-}
 
 export class SyncMessageList extends PlatformElement {
     static override properties: PropertyDeclarations = {
@@ -56,6 +47,7 @@ export class SyncMessageList extends PlatformElement {
 
     static override styles: CSSResultGroup = css`
         ${skeletonStyles}
+        ${messageViewportStyles}
         :host {
             display: flex;
             flex-direction: column;
@@ -76,6 +68,7 @@ export class SyncMessageList extends PlatformElement {
             align-items: stretch;
             gap: var(--space-3);
         }
+        .unread-jump { margin-block: var(--space-1); }
         .scroll > sync-message-bubble {
             flex: 0 0 auto;
             width: 100%;
@@ -113,6 +106,17 @@ export class SyncMessageList extends PlatformElement {
             font-size: var(--text-sm);
             line-height: 1.4;
         }
+        .retry-history {
+            padding: var(--space-1) var(--space-2);
+            border: 0;
+            border-radius: var(--radius-sm);
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            font-weight: 600;
+            text-decoration: underline;
+            cursor: pointer;
+        }
         .initial-error platform-icon { color: var(--error); }
         .older-error {
             color: var(--error);
@@ -145,38 +149,15 @@ export class SyncMessageList extends PlatformElement {
         }
         .skeleton-row.short { width: 50%; }
         .skeleton-row.own { align-self: flex-end; width: 60%; }
-        .unread-jump {
-            position: absolute;
-            right: var(--space-6);
-            bottom: var(--space-4);
-            z-index: 5;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 8px 14px;
-            background: var(--accent);
-            color: var(--text-on-accent);
-            border: none;
-            border-radius: var(--radius-full);
-            font-size: var(--text-sm);
-            font-weight: var(--font-semibold);
-            cursor: pointer;
-            box-shadow: 0 6px 18px var(--accent-subtle);
-            transition: transform var(--motion-duration-micro), background var(--motion-duration-micro);
-        }
-        .unread-jump:hover { background: var(--accent-hover); transform: translateY(-1px); }
-        .unread-jump:active { transform: translateY(0); }
     `;
     private _store: ControllerFor<'sync/messages_store'>;
-    private _messagesStoreSel: SelectController<SyncMessagesStoreSlice | undefined>;
-    private _channelsSel: SelectController<SyncChannelsSlice | undefined>;
+    private readonly _channels = this.useResource('sync/channels');
     private _members: ResourceController;
-    private _loadOlder: OpController;
-    private _stickToBottom: boolean;
-    private _lastItemsLength: number;
-    private _lastItemId: string;
-    private _scrollEl: Element | null;
-    private _observer: ResizeObserver | null;
+    private _history: OpController;
+    private readonly _viewport = new MessageViewport(() => this.requestUpdate(), () => void this._maybeLoadOlder(), this.useOp('sync/channel_mark_read'));
+    private readonly _callUi = this.useSlice('sync/call_ui');
+
+    private get _laneKey() { return JSON.stringify([this.channelId, this.threadId]); }
 
     constructor() {
         super();
@@ -185,21 +166,8 @@ export class SyncMessageList extends PlatformElement {
         this.myUserId = '';
         this.channelType = '';
         this._store = this.useSlice('sync/messages_store');
-        this._messagesStoreSel = this.select((s) => {
-            const store = s.syncMessagesStore;
-            return isMessagesStore(store) ? store : undefined;
-        });
-        this._channelsSel = this.select((s) => {
-            const channels = s.syncChannels;
-            return isChannelsSlice(channels) ? channels : undefined;
-        });
         this._members = this.useResource('sync/company_members');
-        this._loadOlder = this.useOp('sync/messages_load_older');
-        this._stickToBottom = true;
-        this._lastItemsLength = 0;
-        this._lastItemId = '';
-        this._scrollEl = null;
-        this._observer = null;
+        this._history = this.useOp('sync/messages');
     }
 
     override connectedCallback(): void {
@@ -209,160 +177,26 @@ export class SyncMessageList extends PlatformElement {
 
     override disconnectedCallback(): void {
         this.removeEventListener('jump-to-message', this._onJumpToMessage);
-        this._scrollEl?.removeEventListener('scroll', this._onScroll);
-        this._scrollEl = null;
-        if (this._observer) {
-            this._observer.disconnect();
-            this._observer = null;
-        }
+        this._viewport.disconnect();
         super.disconnectedCallback();
     }
 
-    override firstUpdated(changed: PropertyValues<this>): void {
-        this._ensureScrollBindings();
-    }
-
-    _ensureScrollBindings() {
-        const el = this.renderRoot.querySelector('.scroll');
-        if (!el) return false;
-        if (this._scrollEl === el) return true;
-        // Если нашли новый .scroll (например, после skeleton → реальный список),
-        // переподписываемся: отвязываемся от старого, привязываемся к новому.
-        if (this._scrollEl) {
-            this._scrollEl.removeEventListener('scroll', this._onScroll);
-        }
-        if (this._observer) {
-            this._observer.disconnect();
-            this._observer = null;
-        }
-        this._scrollEl = el;
-        this._scrollEl.addEventListener('scroll', this._onScroll);
-        if (typeof ResizeObserver === 'function') {
-            this._observer = new ResizeObserver(() => this._maybeStickBottom());
-            this._observer.observe(this._scrollEl);
-        }
-        // Сразу к низу — после skeleton мы хотим показать самые свежие сообщения.
-        this._scrollEl.scrollTop = this._scrollEl.scrollHeight;
-        this._stickToBottom = true;
-        return true;
-    }
-
     _items() {
-        const slice = this._messagesStoreSel.value;
-        if (!slice || !slice.byChannelId) return [];
-        const channelData = slice.byChannelId[this.channelId];
-        if (!channelData || !Array.isArray(channelData.items)) return [];
-        const targetThreadId = typeof this.threadId === 'string' ? this.threadId : '';
-        const items = channelData.items.filter((item) => {
-            const itemThreadId = typeof item.thread_id === 'string' ? item.thread_id : '';
-            return targetThreadId ? itemThreadId === targetThreadId : itemThreadId === '';
-        });
-        if (channelData.pendingByLocalId && typeof channelData.pendingByLocalId === 'object') {
-            for (const pending of Object.values(channelData.pendingByLocalId)) {
-                if (!pending || typeof pending !== 'object') continue;
-                const pendingThreadId = typeof pending.thread_id === 'string' ? pending.thread_id : '';
-                if (targetThreadId ? pendingThreadId === targetThreadId : pendingThreadId === '') {
-                    items.push(pending);
-                }
-            }
-        }
-        items.sort((a, b) => {
-            const ta = typeof a.sent_at === 'string' ? a.sent_at : '';
-            const tb = typeof b.sent_at === 'string' ? b.sent_at : '';
-            if (ta < tb) return -1;
-            if (ta > tb) return 1;
-            return 0;
-        });
-        return items;
+        return messageLane(this._channelData(), this.threadId);
     }
 
     _channelData() {
-        const slice = this._messagesStoreSel.value;
-        if (!slice || !slice.byChannelId) return null;
-        return slice.byChannelId[this.channelId];
+        return this._store.value.byChannelId[this.channelId];
     }
-
-    _onScroll = () => {
-        if (!this._scrollEl) return;
-        const distanceFromBottom = this._scrollEl.scrollHeight - this._scrollEl.scrollTop - this._scrollEl.clientHeight;
-        this._stickToBottom = distanceFromBottom < 80;
-        if (this._scrollEl.scrollTop <= SCROLL_TOP_THRESHOLD) {
-            this._maybeLoadOlder();
-        }
-    };
 
     async _maybeLoadOlder() {
-        const channelData = this._channelData();
-        if (!channelData) return;
-        if (channelData.loadingOlder) return;
-        if (!channelData.pagination || channelData.pagination.hasOlder !== true) return;
-        const oldestCursor = channelData.pagination.oldestCursor;
-        if (typeof oldestCursor !== 'string' || oldestCursor === '') return;
-        const scroll = this._scrollEl;
-        if (!scroll) return;
-        const prevHeight = scroll.scrollHeight;
-        const prevTop = scroll.scrollTop;
-        this._store.startOlder({ channelId: this.channelId });
-        await this._loadOlder.run({
-            channel_id: this.channelId,
-            limit: 50,
-            before: oldestCursor,
-            direction: 'older',
-        });
-        const result = this._loadOlder.lastResult;
-        if (!isPlainRecord(result) || !Array.isArray(result.items)) {
-            const error = this._loadOlder.error;
-            if (error === null || error === '') {
-                throw new Error('sync list: older page failure message required');
-            }
-            this._store.failOlder({ channelId: this.channelId, message: error });
-            return;
-        }
-        const hasOlderValue = result.has_older;
-        const prevCursor = result.prev_cursor;
-        const oldestCursorValue = result.oldest_cursor;
-        const hasOlder = typeof hasOlderValue === 'boolean'
-            ? hasOlderValue
-            : (typeof prevCursor === 'string' && prevCursor !== '');
-        const oldestCursorNext = typeof oldestCursorValue === 'string'
-            ? oldestCursorValue
-            : (typeof prevCursor === 'string' ? prevCursor : null);
-        this._store.loadedOlder({
-            channelId: this.channelId,
-            items: result.items,
-            hasOlder,
-            oldestCursor: oldestCursorNext,
-        });
-        await this.updateComplete;
-        if (this._scrollEl !== scroll) return;
-        const nextHeight = scroll.scrollHeight;
-        this._scrollEl.scrollTop = prevTop + (nextHeight - prevHeight);
-    }
-
-    _maybeStickBottom() {
-        if (!this._scrollEl) return;
-        if (!this._stickToBottom) return;
-        this._scrollEl.scrollTo({ top: this._scrollEl.scrollHeight, behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
-    }
-
-    _scrollToBottomSmooth() {
-        if (!this._scrollEl) return;
-        this._stickToBottom = true;
-        this._maybeStickBottom();
-    }
-
-    _channelUnread() {
-        const slice = this._channelsSel.value;
-        if (!slice || !Array.isArray(slice.items)) return 0;
-        const ch = slice.items.find((c: Record<string, unknown>) => c && c.channel_id === this.channelId);
-        if (!ch) return 0;
-        const n = typeof ch.unread_count === 'number' ? ch.unread_count : 0;
-        return n > 0 ? n : 0;
+        const scroll = this._viewport.scroll;
+        if (scroll) await loadOlder(this._store, this._history, this.channelId, scroll, () => this.updateComplete);
     }
 
     /** Закрепы хранятся на канале (`pinned_message_ids`), не в теле MessageRead. */
     _pinnedIdsSet(): Set<string> {
-        const slice = this._channelsSel.value;
+        const slice = this._channels.state;
         if (!slice || !Array.isArray(slice.items)) return new Set<string>();
         const ch = slice.items.find((c: Record<string, unknown>) => c && c.channel_id === this.channelId);
         if (!ch || !Array.isArray(ch.pinned_message_ids)) return new Set<string>();
@@ -376,24 +210,11 @@ export class SyncMessageList extends PlatformElement {
     }
 
     override updated(changed: PropertyValues<this>): void {
-        // Скролл-контейнер может появиться позже первого render'а
-        // (skeleton → реальный список). Подвязываемся как только увидим .scroll.
-        const bound = this._ensureScrollBindings();
-        const items = this._items();
-        const lastId = items.length > 0
-            ? (() => {
-                const last = items[items.length - 1];
-                if (typeof last.message_id === 'string' && last.message_id.length > 0) return last.message_id;
-                if (typeof last.local_id === 'string' && last.local_id.length > 0) return last.local_id;
-                return '';
-            })()
-            : '';
-        const itemsChanged = items.length !== this._lastItemsLength || lastId !== this._lastItemId;
-        if (bound && itemsChanged) {
-            this._lastItemsLength = items.length;
-            this._lastItemId = lastId;
-            requestAnimationFrame(() => this._maybeStickBottom());
-        }
+        super.updated(changed);
+        const {activeCall, overlayMinimized} = this._callUi.value;
+        const reading = !this.threadId && (!activeCall || overlayMinimized) && this._channelData()?.loadedId;
+        this._viewport.bind(this.renderRoot.querySelector<HTMLElement>('.scroll'), this._laneKey, this._items(),
+            reading ? this.channelId : '', this._channelData()?.loadedId ?? null);
     }
 
     _onJumpToMessage = (e: Event) => {
@@ -417,7 +238,7 @@ export class SyncMessageList extends PlatformElement {
                 return;
             }
             const channelData = this._channelData();
-            if (!channelData || !channelData.pagination || channelData.pagination.hasOlder !== true) return;
+            if (!channelData?.pagination.oldestCursor || channelData.page || channelData.olderError) return;
             await this._maybeLoadOlder();
         }
     }
@@ -425,7 +246,7 @@ export class SyncMessageList extends PlatformElement {
     override render(): TemplateResult {
         const channelData = this._channelData();
         const items = this._items();
-        if (!channelData || (channelData.loading && items.length === 0)) {
+        if (!channelData || (channelData.page && items.length === 0)) {
             return html`
                 <p class="loading-banner" role="status">${this.t('message_list.loading_messages')}</p>
                 <div class="skeleton motion-skeleton-group" aria-hidden="true">
@@ -439,12 +260,15 @@ export class SyncMessageList extends PlatformElement {
         const initialError = typeof channelData.error === 'string' && channelData.error !== ''
             ? channelData.error
             : null;
+        const retry = html`<button type="button" class="retry-history"
+            @click=${() => loadInitial(this._store, this._history, this.channelId)}>${this.t('message_list.retry')}</button>`;
         if (items.length === 0 && initialError !== null) {
             return html`
                 <div class="scroll">
                     <div class="initial-error" role="alert">
                         <platform-icon name="alert-circle" size="28"></platform-icon>
                         <p>${this.t('message_list.load_failed', { error: initialError })}</p>
+                        ${retry}
                     </div>
                 </div>
             `;
@@ -454,23 +278,25 @@ export class SyncMessageList extends PlatformElement {
         }
         const grouped = groupMessagesForRender(items, (k: string) => this.t(k), this.platformLocale);
         const pinnedSet = this._pinnedIdsSet();
-        const hasOlder = channelData.pagination && channelData.pagination.hasOlder === true;
-        const loadingOlder = channelData.loadingOlder === true;
+        const peerRead = peerPosition(this._channels.state, this.channelId);
+        const loadingOlder = channelData.page?.older;
         const olderError = typeof channelData.olderError === 'string' && channelData.olderError !== ''
             ? channelData.olderError
             : null;
-        const unread = this._channelUnread();
-        const showJump = unread > 0 && !this._stickToBottom;
         return html`
             <div class="scroll">
                 ${loadingOlder ? html`<div class="loading-banner" role="status"><platform-spinner size="xs"></platform-spinner><span>${this.t('message_list.loading_history')}</span></div>` : ''}
-                ${olderError !== null ? html`<div class="older-error" role="alert">${this.t('message_list.older_failed', { error: olderError })}</div>` : ''}
-                ${!hasOlder && items.length > 0 ? '' : ''}
+                ${initialError ? html`<div class="older-error" role="alert">${this.t('message_list.load_failed', {error: initialError})} ${retry}</div>` : ''}
+                ${olderError ? html`<div class="older-error" role="alert">
+                    ${this.t('message_list.older_failed', {error: olderError})}
+                    <button type="button" class="retry-history" @click=${this._maybeLoadOlder}>${this.t('message_list.retry')}</button>
+                </div>` : ''}
                 ${grouped.map((entry) => entry.kind === 'day'
                     ? html`<div class="day" data-day-key=${entry.key}><span class="day-pill">${entry.label}</span></div>`
                     : html`<sync-message-bubble
                         .message=${this._messageForBubble(entry.message, pinnedSet)}
                         .members=${this._members.items}
+                        .peerRead=${peerRead}
                         my-user-id=${this.myUserId}
                         channel-type=${this.channelType}
                         data-position=${entry.position}
@@ -478,22 +304,10 @@ export class SyncMessageList extends PlatformElement {
                     ></sync-message-bubble>`
                 )}
             </div>
-            ${showJump ? html`
-                <button
-                    class="unread-jump"
-                    @click=${this._onUnreadJump}
-                    title=${this.t('message_list.unread_jump_title', { count: unread })}
-                >
-                    <span>${unread}</span>
-                    <platform-icon name="arrow-down" size="14"></platform-icon>
-                </button>
-            ` : ''}
+            ${this._viewport.button(items, this._laneKey, count => count
+                ? this.t('message_list.unread_jump_title', {count}) : this.t('message_list.jump_latest'))}
         `;
     }
-
-    _onUnreadJump = () => {
-        this._scrollToBottomSmooth();
-    };
 }
 
 customElements.define('sync-message-list', SyncMessageList);

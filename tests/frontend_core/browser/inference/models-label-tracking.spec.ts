@@ -109,6 +109,93 @@ describe('inference models label tracking', function () {
         });
     });
 
+    for (const width of [390, 1180]) {
+        it(`binds chat limits to the current deployment and blocks invalid values at ${width}px`, async () => {
+            await setViewport({ width, height: 1100 });
+            const list = platformWs.request;
+            let sent: unknown;
+            const params = {
+                filename: 'model.gguf', sha256: 'b'.repeat(64), revision: 'a'.repeat(40),
+                size_bytes: 4096, context_length: 8192, max_tokens: 512, gpu_mib: 4096, host_mib: 3072,
+            };
+            platformWs.request = async opts => {
+                const data = await list({ ...opts, type: 'frontend/local_models/list_requested', payload: {} }) as { items: Record<string, unknown>[] };
+                const current = {
+                    ...data.items[0], kind: 'chat', api_model_id: 'text', hf_model_id: 'org/model',
+                    params, candidate_status: 'idle',
+                };
+                if (opts.type === 'frontend/local_models/create_requested') {
+                    sent = opts.payload;
+                    return { ...current, candidate_status: 'pending' };
+                }
+                return { items: [current] };
+            };
+            const page = await fixture<TestEl>(html`<linnex-local-models-page></linnex-local-models-page>`);
+            const root = page.shadowRoot!;
+            await waitUntil(() => !!root.querySelector('.status-ready'));
+            root.querySelector<HTMLElement>('.model-header platform-button')!.click();
+            await waitUntil(() => !!root.querySelector('.token-limits'));
+            const area = root.querySelector<HTMLElement>('.token-limits')!;
+            const limits = area.querySelectorAll('platform-field');
+            const publish = root.querySelector<HTMLElement>('.add-card platform-button')!;
+            const change = (index: number, value: number) => limits[index]!.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+            expect(limits[0]).to.have.property('value', 8192);
+            expect(limits[1]).to.have.property('value', 512);
+            expect(area.querySelector('output')!.textContent).to.contain('7,680');
+            for (const [window, max] of [[0, 100], [4096, 4096], [4096, 0], [2048, 4096], [8192, 1.5]] as const) {
+                change(0, window);
+                change(1, max);
+                await page.updateComplete;
+                expect(publish.hasAttribute('disabled')).to.equal(true);
+                publish.click();
+                expect(sent).to.equal(undefined);
+            }
+            change(0, 131072);
+            change(1, 8192);
+            await waitUntil(() => !publish.hasAttribute('disabled'));
+            expect(area.querySelector('output')!.textContent).to.contain('122,880');
+            expect(area.scrollWidth).to.be.at.most(area.clientWidth + 1);
+            const capacity = root.querySelector<HTMLElement>('.capacity')!;
+            const setCapacity = (index: number, value: number) => capacity.querySelectorAll('platform-field')[index]!
+                .dispatchEvent(new CustomEvent('change', { detail: { value } }));
+            for (const slots of [2, 3]) {
+                setCapacity(0, slots);
+                await page.updateComplete;
+                expect(publish.hasAttribute('disabled')).to.equal(true);
+                setCapacity(1, 6200);
+                setCapacity(2, 4100);
+                await page.updateComplete;
+                expect(publish.hasAttribute('disabled')).to.equal(false);
+            }
+            change(0, 65536);
+            await page.updateComplete;
+            expect(publish.hasAttribute('disabled')).to.equal(true);
+            change(0, 131072);
+            setCapacity(0, 2);
+            await page.updateComplete;
+            expect(publish.hasAttribute('disabled')).to.equal(true);
+            setCapacity(1, 6200);
+            setCapacity(2, 4100);
+            await page.updateComplete;
+            expect(publish.hasAttribute('disabled')).to.equal(false);
+            expect(capacity.scrollWidth).to.be.at.most(capacity.clientWidth + 1);
+            const form = root.querySelector<HTMLElement>('.add-card')!;
+            expect(form.scrollWidth).to.be.at.most(form.clientWidth + 1);
+            await Promise.all(form.getAnimations().map(animation => animation.finished));
+            const box = form.getBoundingClientRect();
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/linnex-chat-limits-${width}.png`,
+                x: box.x, y: box.y, width: box.width, height: box.height,
+            });
+            publish.click();
+            await waitUntil(() => !!sent);
+            expect(sent).to.deep.equal({
+                kind: 'chat', api_model_id: 'text', hf_model_id: 'org/model', expected_generation: 'g1',
+                params: { ...params, context_length: 131072, max_tokens: 8192, parallel_slots: 2, gpu_mib: 6200, host_mib: 4100 },
+            });
+        });
+    }
+
     for (const action of ['restore', 'remove'] as const) {
         it('confirms the displayed model before ' + action + ' and sends exactly one command', async () => {
             const list = platformWs.request;

@@ -92,11 +92,7 @@ from apps.networkle.services.networkle_summary_broadcast import (
     broadcast_networkle_period_summary_updated,
 )
 from apps.networkle.services.note_attachment_description import (
-    ATTACHMENT_SUMMARIZE_CHUNK_MAX_CHARS,
-    ATTACHMENT_SUMMARIZE_MERGE_PASS_THRESHOLD_CHARS,
     merge_attachment_extracted_into_description,
-    split_text_into_summarize_chunks,
-    truncate_attachment_text_for_note,
 )
 from apps.networkle.services.publication_search import recall_release
 from apps.networkle.services.saga import EntityDeletionSaga, SagaCompensationError, SagaStep
@@ -137,13 +133,7 @@ from core.clients.networkle_models import (
 from core.context import get_context, require_context, resolve_namespace_or_raise
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.files.checksum import compute_content_checksum_sha256
-from core.llm_context import (
-    LLMContextBudgetError,
-    LLMContextCompiler,
-    LLMContextCompileRequest,
-    LLMContextPatch,
-)
-from core.llm_context.resolver import resolve_llm_context_policy
+from core.i18n.service import t
 from core.llm_context.token_counter import SimpleTokenCounter
 from core.logging import get_logger
 from core.models.i18n_models import Language
@@ -206,7 +196,7 @@ from core.worktracker.models import UserActor  # noqa: E402
 class EntityTypePromptField(TypedDict):
     name: str
     label: str
-    required: bool
+    requirement: str
     description: NotRequired[str]
     type: NotRequired[str]
     values: NotRequired[list[JsonValue]]
@@ -256,36 +246,6 @@ _A2A_STRUCTURED_DATA_KEYS: frozenset[str] = frozenset(
         "action",
         "patch_entities",
     }
-)
-
-_ANALYZE_LLM_CONTEXT_NODE = LLMContextPatch(profile="compact", budget="medium")
-
-_ANALYZE_PROMPT_STATIC_PREFIX = """# NetWorkle Text Analyzer
-
-## ЯЗЫК ОТВЕТА
-
-## ВХОД
-
-## РАЗРЕШЁННЫЕ ИДЕНТИФИКАТОРЫ СУЩНОСТЕЙ
-
-## ТИПЫ ENTITIES (промпты извлечения)
-
-## РАЗРЕШЁННЫЕ ИДЕНТИФИКАТОРЫ СВЯЗЕЙ
-
-## ТИПЫ RELATIONSHIPS (промпты)
-
-## ПОЛЯ РЕЗУЛЬТАТА
-
-## АБСОЛЮТНЫЕ ЗАПРЕТЫ
-
-## КАЧЕСТВО
-
-## ВЛОЖЕНИЯ
-"""
-
-_ANALYZE_BUDGET_USER_MESSAGE = (
-    "Текст заметки с вложениями слишком большой для AI-анализа. "
-    "Сократите текст, уменьшите число вложений или разделите материал на несколько заметок."
 )
 
 _INTERFACE_LANGUAGE_NAMES_RU: dict[str, str] = {
@@ -402,7 +362,7 @@ def _extract_entity_type_fields(entity_type: EntityType) -> list[EntityTypePromp
             field: EntityTypePromptField = {
                 "name": name,
                 "label": label_raw if isinstance(label_raw, str) and label_raw.strip() else name,
-                "required": required,
+                "requirement": " [обязательное]" if required else "",
             }
             description = defn.get("description")
             if isinstance(description, str) and description.strip():
@@ -3552,10 +3512,13 @@ class EntityService:
         note_id: str,
         snapshot: AIAnalyzeResponse,
         skipped_attachments: int,
+        source_revision: str | None,
     ) -> None:
         note = await NetworkleEntity.get(note_id)
         if not note:
             raise ValueError(f"Note not found: {note_id}")
+        if source_revision is not None and note.analysis_revision() != source_revision:
+            raise PlatformConflictError(t("networkle.note_view.analysis_source_changed"))
         if note.entity_type != NOTE_ROOT_ENTITY_TYPE_ID:
             raise ValueError(
                 f"Saving an analyze draft is allowed only for note, got: {note.entity_type}"
@@ -3618,9 +3581,10 @@ class EntityService:
         error_message: str,
         *,
         apply_failures: list[dict[str, str]] | None = None,
+        expected_revision: str | None = None,
     ) -> None:
         note = await NetworkleEntity.get(note_id)
-        if note is None:
+        if note is None or (expected_revision is not None and note.analysis_revision() != expected_revision):
             return
         if note.entity_type != NOTE_ROOT_ENTITY_TYPE_ID:
             return
@@ -3648,9 +3612,9 @@ class EntityService:
             _ = attrs.pop("ai_analysis_apply_failures", None)
         _ = await self._persist_note_analysis_attributes(note, attrs)
 
-    async def clear_note_analysis_error(self, note_id: str) -> None:
+    async def clear_note_analysis_error(self, note_id: str, *, expected_revision: str | None = None) -> None:
         note = await NetworkleEntity.get(note_id)
-        if note is None:
+        if note is None or (expected_revision is not None and note.analysis_revision() != expected_revision):
             return
         attrs = dict(note.attributes or {})
         error_keys = (
@@ -3672,6 +3636,7 @@ class EntityService:
         stored = await NetworkleEntity.update_attributes(
             note.entity_id,
             require_json_object(attrs, "note.attributes"),
+            expected_updated_at=note.updated_at,
         )
         await index_networkle_entity(self._rag, stored, replace=True)
         return stored
@@ -4575,6 +4540,7 @@ class EntityService:
         progress_cb: Callable[[str, int, str], Awaitable[None]] | None = None,
         *,
         skipped_attachments: int = 0,
+        source_revision: str | None = None,
     ) -> AIAnalyzeResponse:
         """
         AI анализ текста с составными промптами.
@@ -4592,18 +4558,13 @@ class EntityService:
         """
         namespace = self._resolve_namespace_for_write(request.namespace)
         await self._ensure_namespace_exists(namespace)
-        entity_types = await EntityType.catalog_by_is_system_desc_and_type_id_asc(
-            namespace=namespace
-        )
+        entity_types = await self._load_all_entity_types_for_namespace(namespace)
         relationship_types = await RelationshipType.list_unordered_with_prompt(
             self._get_company_id(),
         )
 
-        prompt = self._build_composite_prompt(
-            entity_types,
-            relationship_types,
-            request.extract_entity_types,
-            request.extract_relationship_types,
+        catalog = self.analysis_catalog(
+            entity_types, relationship_types, request.extract_entity_types, request.extract_relationship_types,
         )
         ctx = get_context()
         known_entities: list[JsonObject] = []
@@ -4699,39 +4660,19 @@ class EntityService:
                 known_entity_rows.append(memory_row)
                 recalled_ids.add(memory_row.entity_id)
 
-        prefix_parts: list[str] = []
-        anchor_types = [et for et in entity_types if et.is_context_anchor]
-        if anchor_types:
-            anchor_lines = "\n".join(f"- {et.name} ({et.type_id})" for et in anchor_types)
-            prefix_parts.append(
-                "ТИПЫ-ЯКОРЯ КОНТЕКСТА (привязка заметок к сделке, лиду и т.д.):\n" + anchor_lines
-            )
         if memory_observation_mission:
-            prefix_parts.append(
-                "МИССИЯ НАБЛЮДЕНИЙ (политика формирования observation в этом пространстве):\n"
-                + memory_observation_mission
-            )
-        if prefix_parts:
-            prompt = "\n\n".join(prefix_parts) + "\n\n" + prompt
-
-        self._assert_analyze_text_fits_llm_budget(
-            text=request.text,
-            entity_types=entity_types,
-            relationship_types=relationship_types,
-            extract_entity_types=request.extract_entity_types,
-            extract_relationship_types=request.extract_relationship_types,
-            known_entities=known_entities if known_entities else None,
-        )
+            catalog["observation_mission"] = memory_observation_mission
+        if known_entities:
+            catalog["known_entities"] = known_entities
 
         if progress_cb:
             await progress_cb("analyzing", 57, "Извлечение данных")
         t_analyze = time.perf_counter()
         state = await self._call_ai_agent(
             text=request.text,
-            prompt=prompt,
+            catalog=catalog,
+            source_id=note_id,
             entity_types=entity_types,
-            relationship_types=relationship_types,
-            known_entities=known_entities if known_entities else None,
             namespace=namespace,
         )
         logger.info("networkle.analyze.flow_llm_ms", flow_llm_ms=(time.perf_counter() - t_analyze) * 1000)
@@ -4754,11 +4695,29 @@ class EntityService:
         # неприменимы по построению (промпт их не объявляет). Отбраковываем их
         # и зависящие связи до dedup/черновика — иначе одна отравленная строка
         # валит весь apply с "Entity type not found".
-        catalog_type_ids = {et.type_id for et in entity_types}
-        dropped_rows = [e for e in state.entities if e.entity_type not in catalog_type_ids]
-        if dropped_rows:
-            dropped_keys = {(e.entity_type, e.name) for e in dropped_rows}
-            state.entities = [e for e in state.entities if e.entity_type in catalog_type_ids]
+        def allowed(key: str) -> set[str]:
+            rows = catalog[key]
+            if not isinstance(rows, list):
+                raise ValueError("Invalid analysis catalog")
+            return {str(row["type"]) for row in rows if isinstance(row, dict)}
+
+        catalog_type_ids = allowed("entity_types")
+        link_ids = allowed("relationship_types")
+        definitions = {et.type_id: et for et in entity_types if et.type_id in catalog_type_ids}
+        if state.note and not self._admit_extraction(state.note, definitions):
+            state.note = None
+        state.relationships_extracted = [
+            link for link in state.relationships_extracted if link.relationship_type in link_ids
+        ]
+        accepted: list[AIExtractedEntity] = []
+        dropped_keys: set[tuple[str, str]] = set()
+        for entity in state.entities:
+            if self._admit_extraction(entity, definitions):
+                accepted.append(entity)
+            else:
+                dropped_keys.add((entity.entity_type, entity.name))
+        state.entities = accepted
+        if dropped_keys:
             state.relationships_extracted = [
                 r
                 for r in state.relationships_extracted
@@ -4767,9 +4726,7 @@ class EntityService:
             ]
             logger.warning(
                 "networkle.analyze.unknown_entity_types_dropped",
-                count=len(dropped_rows),
-                types=sorted({e.entity_type for e in dropped_rows}),
-                namespace=namespace,
+                count=len(dropped_keys),
             )
 
         known_index = self._relationship_index(known_entity_rows)
@@ -4816,226 +4773,77 @@ class EntityService:
             known_entity_id_map=known_entity_id_map,
         )
         if note_id:
-            await self._persist_analysis_draft_to_note(note_id, ai_result, skipped_attachments)
+            await self._persist_analysis_draft_to_note(note_id, ai_result, skipped_attachments, source_revision)
 
         return ai_result
 
     async def _load_all_entity_types_for_namespace(self, namespace: str) -> list[EntityType]:
         return await EntityType.catalog_by_is_system_desc_and_type_id_asc(namespace=namespace)
 
-    def _build_composite_prompt(
-        self,
+    @staticmethod
+    def _admit_extraction(entity: AIExtractedEntity, definitions: dict[str, EntityType]) -> bool:
+        """Check model output against the same selected catalog before matching."""
+        definition = definitions.get(entity.entity_type)
+        if definition is None:
+            return False
+        if entity.entity_subtype:
+            subtype = definitions.get(entity.entity_subtype)
+            if subtype is None or subtype.parent_type_id != entity.entity_type:
+                return False
+            definition = subtype
+        if entity.attributes:
+            for field in _extract_entity_type_fields(definition):
+                values = field.get("values")
+                name = field["name"]
+                if values and all(isinstance(value, str) for value in values) and name in entity.attributes:
+                    if entity.attributes[name] not in values:
+                        # Keep the draft repairable without inventing a replacement value.
+                        _ = entity.attributes.pop(name)
+        return True
+
+    @staticmethod
+    def analysis_catalog(
         entity_types: list[EntityType],
         relationship_types: list[RelationshipType],
         extract_entity_types: list[str] | None,
         extract_relationship_types: list[str] | None,
-    ) -> str:
-        """Строит составной промпт из типов"""
-        prompt_parts = [
-            "Проанализируй текст и извлеки следующие сущности и связи:",
-            "",
-            "ТИПЫ СУЩНОСТЕЙ:",
-        ]
-
-        for et in entity_types:
-            if not et.extractable:
-                continue
-            if extract_entity_types and et.type_id not in extract_entity_types:
-                continue
-
-            if et.prompt:
-                prompt_parts.append(f"\n{et.name} ({et.type_id}):")
-                prompt_parts.append(et.prompt)
-                fields = _extract_entity_type_fields(et)
-                if fields:
-                    prompt_parts.append("  Поля attributes:")
-                    for field in fields:
-                        req_mark = " [обязательное]" if field["required"] else ""
-                        field_description = field.get("description")
-                        desc_part = f": {field_description}" if field_description else ""
-                        field_values = field.get("values")
-                        values_part = (
-                            f" Допустимые значения: {field_values}" if field_values else ""
-                        )
-                        prompt_parts.append(
-                            f"  - `{field['name']}` ({field['label']}){req_mark}{desc_part}{values_part}"
-                        )
-
-        prompt_parts.append("\nТИПЫ СВЯЗЕЙ:")
-
-        for rt in relationship_types:
-            if extract_relationship_types and rt.type_id not in extract_relationship_types:
-                continue
-
-            if rt.prompt:
-                prompt_parts.append(f"\n{rt.name} ({rt.type_id}):")
-                prompt_parts.append(rt.prompt)
-
-        return "\n".join(prompt_parts)
-
-    def _build_analyze_system_catalog_text(
-        self,
-        entity_types: list[EntityType],
-        relationship_types: list[RelationshipType],
-        extract_entity_types: list[str] | None,
-        extract_relationship_types: list[str] | None,
-        known_entities: list[JsonObject] | None,
-    ) -> str:
-        parts = [_ANALYZE_PROMPT_STATIC_PREFIX]
-        extractable = [
-            entity_type
-            for entity_type in entity_types
-            if entity_type.prompt and entity_type.extractable
-        ]
-        if extract_entity_types:
-            allowed_types = set(extract_entity_types)
-            extractable = [
-                entity_type for entity_type in extractable if entity_type.type_id in allowed_types
-            ]
-
-        for entity_type in extractable:
-            parts.append(f"- `{entity_type.type_id}`")
-
-        for entity_type in extractable:
-            parts.append(f"- **`{entity_type.type_id}`**: {entity_type.prompt}")
-            fields = _extract_entity_type_fields(entity_type)
-            if fields:
-                parts.append("  Поля `attributes` для этого типа:")
-                for field in fields:
-                    req_mark = " [обязательное]" if field["required"] else ""
-                    field_description = field.get("description")
-                    desc_part = f": {field_description}" if field_description else ""
-                    field_values = field.get("values")
-                    values_part = f" Допустимые значения: {field_values}" if field_values else ""
-                    field_type = field.get("type")
-                    type_part = f" [{field_type}]" if field_type else ""
-                    parts.append(
-                        f"  - `{field['name']}` ({field['label']}){req_mark}{type_part}"
-                        + f"{desc_part}{values_part}"
-                    )
-
-        for relationship_type in relationship_types:
-            if (
-                extract_relationship_types
-                and relationship_type.type_id not in extract_relationship_types
-            ):
-                continue
-            if relationship_type.prompt:
-                parts.append(f"- `{relationship_type.type_id}`")
-
-        for relationship_type in relationship_types:
-            if (
-                extract_relationship_types
-                and relationship_type.type_id not in extract_relationship_types
-            ):
-                continue
-            if relationship_type.prompt:
-                parts.append(f"- **`{relationship_type.type_id}`**: {relationship_type.prompt}")
-
-        if known_entities:
-            parts.append("## KNOWN ENTITIES (существующие сущности)")
-            for known_entity in known_entities:
-                entity_type = known_entity.get("type")
-                name = known_entity.get("name")
-                entity_id = known_entity.get("entity_id")
-                if (
-                    not isinstance(entity_type, str)
-                    or not isinstance(name, str)
-                    or not isinstance(entity_id, str)
-                ):
-                    raise ValueError(
-                        "known_entities entry must include string type, name, entity_id"
-                    )
-                line = f"- **{entity_type}**: `{name}` (entity_id: `{entity_id}`)"
-                description = known_entity.get("description")
-                if isinstance(description, str) and description.strip():
-                    line = f"{line} — {description.strip()}"
-                parts.append(line)
-
-        return "\n".join(parts)
-
-    def _assert_analyze_text_fits_llm_budget(
-        self,
-        *,
-        text: str,
-        entity_types: list[EntityType],
-        relationship_types: list[RelationshipType],
-        extract_entity_types: list[str] | None,
-        extract_relationship_types: list[str] | None,
-        known_entities: list[JsonObject] | None,
-    ) -> None:
-        stripped = text.strip()
-        if not stripped:
-            raise ValueError("Text for AI analysis must not be empty")
-
-        system_catalog = self._build_analyze_system_catalog_text(
-            entity_types,
-            relationship_types,
-            extract_entity_types,
-            extract_relationship_types,
-            known_entities,
-        )
-        messages: list[JsonObject] = [
-            {"role": "system", "content": system_catalog},
-            {"role": "user", "content": stripped},
-        ]
-        policy = resolve_llm_context_policy(node=_ANALYZE_LLM_CONTEXT_NODE)
-        compiler = LLMContextCompiler()
-        try:
-            _ = compiler.compile(
-                LLMContextCompileRequest(
-                    messages=messages,
-                    candidate_blocks=[],
-                    policy=policy,
-                    tools_schema_tokens=0,
-                    model_context_length=None,
-                )
-            )
-        except LLMContextBudgetError as exc:
-            raise ValueError(_ANALYZE_BUDGET_USER_MESSAGE) from exc
+    ) -> JsonObject:
+        """One ordered allowlist for rendering and accepting extracted facts."""
+        selected = set(extract_entity_types or ())
+        links = set(extract_relationship_types or ())
+        return require_json_object({
+            "entity_types": [
+                {
+                    "type": et.type_id,
+                    "label": et.name,
+                    "prompt": et.prompt,
+                    "fields": _extract_entity_type_fields(et),
+                    "anchor": " [якорь контекста]" if et.is_context_anchor else "",
+                }
+                for et in entity_types
+                if et.extractable and (extract_entity_types is None or et.type_id in selected)
+            ],
+            "relationship_types": [
+                {"type": rt.type_id, "prompt": rt.prompt}
+                for rt in sorted(relationship_types, key=lambda row: row.type_id)
+                if rt.prompt and (extract_relationship_types is None or rt.type_id in links)
+            ],
+        }, "networkle.analyze.catalog")
 
     async def _call_ai_agent(
         self,
         text: str,
-        prompt: str,
+        catalog: JsonObject,
+        source_id: str | None,
         entity_types: list[EntityType],
-        relationship_types: list[RelationshipType],
-        known_entities: list[JsonObject] | None = None,
         *,
         namespace: str,
     ) -> _AnalyzePipelineState:
-        """Вызывает AI agent через A2A API для анализа"""
-        extractable_entity_types = [et for et in entity_types if et.prompt and et.extractable]
-        variables = require_json_object(
-            {
-                **_networkle_llm_interface_language_vars(),
-                "text": text,
-                "prompt": prompt,
-                "entity_types": [
-                    {
-                        "type": et.type_id,
-                        "prompt": et.prompt or "",
-                        "fields": _extract_entity_type_fields(et),
-                    }
-                    for et in extractable_entity_types
-                ],
-                "relationship_types": [
-                    {"type": rt.type_id, "prompt": rt.prompt or ""}
-                    for rt in relationship_types
-                    if rt.prompt
-                ],
-            },
-            "networkle.analyze.variables",
-        )
-
-        if known_entities:
-            variables["known_entities"] = known_entities
-
         result_data = await self._call_networkle_a2a_skill(
-            call_id="analyze",
+            call_id="analyze:" + _a2a_call_id_fragment([source_id, text]),
             content=text,
             branch_id="analyze",
-            variables=variables,
+            variables={**_networkle_llm_interface_language_vars(), **catalog},
             deadline_seconds=float(get_networkle_settings().analysis_a2a_timeout_seconds),
         )
         if NOTE_ROOT_ENTITY_TYPE_ID not in result_data and "entities" not in result_data:
@@ -5110,7 +4918,11 @@ class EntityService:
 
     def _normalize_entity_payload(self, payload: JsonObject) -> JsonObject:
         """Приводит entity payload к ожидаемому контракту NetWorkle."""
-        normalized = dict(payload)
+        # Only the trusted matching stage may issue draft IDs or nominate an existing row.
+        normalized = {
+            key: value for key, value in payload.items()
+            if key != "draft_entity_id" and not key.startswith("dedup_")
+        }
         if "entity_type" not in normalized and "type" in normalized:
             normalized["entity_type"] = normalized["type"]
         return normalized
@@ -5300,9 +5112,30 @@ class EntityService:
     def _a2a_result_data_from_payload(self, payload: JsonObject) -> JsonObject:
         status = payload.get("status")
         if status != "completed":
-            error = payload.get("error")
-            detail = error if isinstance(error, str) and error else "unknown"
-            raise A2AClientError(f"NetWorkle A2A task ended with status {status!r}: {detail}")
+            task_data = _as_json_object(payload.get("task")) or {}
+            state = _as_json_object(task_data.get("status")) or {}
+            message = _as_json_object(state.get("message")) or {}
+            meta = _as_json_object(message.get("metadata")) or {}
+            limit = meta.get("llm_limit")
+            reason = meta.get("llm_limit_reason")
+            if limit == "input":
+                if reason == "document_calls":
+                    raise A2AClientError(t("networkle.note_view.analysis_call_limit"))
+                if reason == "document_whole":
+                    raise A2AClientError(t("networkle.note_view.analysis_whole_limit"))
+                if reason == "document_progress":
+                    raise A2AClientError(t("networkle.note_view.analysis_no_progress"))
+                if reason == "document_record":
+                    raise A2AClientError(t("networkle.note_view.analysis_record_limit"))
+                if reason == "document_changed":
+                    raise A2AClientError(t("networkle.note_view.analysis_changed"))
+                if reason == "document_window":
+                    raise A2AClientError(t("networkle.note_view.analysis_unknown_window"))
+                raise A2AClientError(t("networkle.note_view.analysis_input_limit"))
+            if limit == "output":
+                raise A2AClientError(t("networkle.note_view.analysis_output_limit"))
+            logger.warning("networkle.a2a.failed", status=status, task_id=task_data.get("id"))
+            raise A2AClientError(t("networkle.note_view.analysis_unavailable"))
         task = require_json_object(payload.get("task"), "a2a.payload.task")
         return self._extract_data_from_a2a_task(task)
 
@@ -5867,6 +5700,10 @@ class EntityService:
             "snippet": snippet,
         }
 
+    @staticmethod
+    def _document_records(rows: list[JsonObject]) -> str:
+        return "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
+
     async def _call_summarize_chunk_skill(
         self,
         cards: list[JsonObject],
@@ -5876,13 +5713,12 @@ class EntityService:
         company_id = self._get_company_id()
         variables: JsonObject = {
             **_networkle_llm_interface_language_vars(),
-            "notes_json": json.dumps(cards, ensure_ascii=False),
             "date": date_str,
             "namespace": self._normalize_namespace(namespace),
         }
         return await self._call_networkle_a2a_skill(
             call_id=(f"summarize_chunk:{date_str}:" + _a2a_call_id_fragment(cards)),
-            content="Daily summary: chunk",
+            content=self._document_records(cards),
             branch_id="summarize_chunk",
             variables=variables,
             deadline_seconds=float(get_networkle_settings().analysis_a2a_timeout_seconds),
@@ -5898,13 +5734,12 @@ class EntityService:
         company_id = self._get_company_id()
         variables: JsonObject = {
             **_networkle_llm_interface_language_vars(),
-            "partials_json": json.dumps(partial_payloads, ensure_ascii=False),
             "date": date_str,
             "namespace": self._normalize_namespace(namespace),
         }
         return await self._call_networkle_a2a_skill(
             call_id=(f"summarize_merge:{date_str}:" + _a2a_call_id_fragment(partial_payloads)),
-            content="Daily summary: merge partials",
+            content=self._document_records(partial_payloads),
             branch_id="summarize_merge",
             variables=variables,
             deadline_seconds=float(get_networkle_settings().analysis_a2a_timeout_seconds),
@@ -5921,7 +5756,6 @@ class EntityService:
         company_id = self._get_company_id()
         variables: JsonObject = {
             **_networkle_llm_interface_language_vars(),
-            "partials_json": json.dumps(partial_payloads, ensure_ascii=False),
             "date_from": date_from,
             "date_to": date_to,
             "namespace": self._normalize_namespace(namespace),
@@ -5931,7 +5765,7 @@ class EntityService:
                 f"period_summarize_merge:{date_from}:{date_to}:"
                 + _a2a_call_id_fragment(partial_payloads)
             ),
-            content="Period summary: merge daily summaries",
+            content=self._document_records(partial_payloads),
             branch_id="period_summarize_merge",
             variables=variables,
             deadline_seconds=float(get_networkle_settings().analysis_a2a_timeout_seconds),
@@ -5939,43 +5773,14 @@ class EntityService:
         )
 
     async def call_summarize_attachment(self, text: str, filename: str) -> str:
-        """Суммаризировать текст вложения до компактного резюме через NetWorkle flows skill.
-
-        Длинный текст режется на чанки в пределах контекстного окна локального LLM (~32k токенов),
-        каждый чанк суммарируется отдельно; при необходимости выполняется финальное слияние резюме.
-        """
-        safe_text = truncate_attachment_text_for_note(text)
-        chunks = split_text_into_summarize_chunks(safe_text, ATTACHMENT_SUMMARIZE_CHUNK_MAX_CHARS)
-        if not chunks:
-            return ""
-
-        partials: list[str] = []
-        total = len(chunks)
-        for i, chunk in enumerate(chunks):
-            chunk_label = filename if total == 1 else f"{filename} (фрагмент {i + 1}/{total})"
-            partials.append(await self._summarize_attachment_fragment(chunk, chunk_label))
-
-        merged = "\n\n---\n\n".join(s.strip() for s in partials if s.strip())
-        merged = merged.strip()
-        if not merged:
-            raise ValueError("Attachment summarization returned no text for any chunk")
-        if len(merged) <= ATTACHMENT_SUMMARIZE_MERGE_PASS_THRESHOLD_CHARS:
-            return merged
-        return await self._summarize_attachment_fragment(
-            merged,
-            f"{filename} (объединённое резюме фрагментов)",
-        )
-
-    async def _summarize_attachment_fragment(self, text: str, filename: str) -> str:
         company_id = self._get_company_id()
         variables: JsonObject = {
             **_networkle_llm_interface_language_vars(),
-            "text": text,
             "filename": filename,
         }
         data = await self._call_networkle_a2a_skill(
             call_id=(f"summarize_attachment:{filename}:" + _a2a_call_id_fragment(text)),
-            content="Summarize attachment",
+            content=text,
             branch_id="summarize_attachment",
             variables=variables,
             deadline_seconds=float(get_networkle_settings().analysis_a2a_timeout_seconds),
@@ -6156,8 +5961,6 @@ class EntityService:
             summary_link_entries,
         )
         summary_entities = self._extract_string_list_from_payload(structured, "entities")
-        if not summary_entities:
-            summary_entities = self._extract_string_list_from_payload(structured, "entities")
         if not summary_entities:
             summary_entities = self._extract_entities_from_text_mentions(summary_text)
         if not summary_entities:
@@ -7323,7 +7126,7 @@ class EntityService:
         self,
         chunk: list[tuple[int, AIExtractedEntity, NetworkleEntity, float]],
     ) -> dict[int, DeduplicateResult]:
-        """Один LLM-вызов для нескольких пар (извлечённая vs кандидат из RAG)."""
+        """Проверка пар извлечённых сущностей и кандидатов RAG с устойчивыми индексами."""
         pairs_for_prompt: list[JsonObject] = []
         for pair_index, (list_idx, extracted, candidate, similarity) in enumerate(chunk):
             pairs_for_prompt.append(
@@ -7348,16 +7151,11 @@ class EntityService:
                 }
             )
 
-        variables: JsonObject = {
-            **_networkle_llm_interface_language_vars(),
-            "pairs_json": json.dumps(pairs_for_prompt, ensure_ascii=False),
-        }
-
         raw = await self._call_networkle_a2a_skill(
             call_id=("deduplicate_batch:" + _a2a_call_id_fragment(pairs_for_prompt)),
-            content="Batch deduplicate entity pairs",
+            content=self._document_records(pairs_for_prompt),
             branch_id="deduplicate_batch",
-            variables=variables,
+            variables={**_networkle_llm_interface_language_vars()},
             deadline_seconds=float(get_networkle_settings().analysis_a2a_timeout_seconds),
         )
         result_data = self._normalize_deduplicate_batch_dict(raw)

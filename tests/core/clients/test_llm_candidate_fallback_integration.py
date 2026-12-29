@@ -9,7 +9,8 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
+import asyncio
+from contextlib import aclosing, suppress
 
 import httpx2
 import pytest
@@ -26,13 +27,21 @@ from a2a.types.a2a_pb2 import (
 
 from core.a2a.artifact_accumulator import ArtifactAccumulator
 from core.a2a.codec import mapping_from_struct
+from core.ai.free_pool import PlatformFreeModelRecord
 from core.ai.llm_config import LLMCallConfig, router_connection_id
-from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
+from core.ai.models import AIModelRecord
+from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER, AICapability
 from core.billing.service import COST_ORIGIN_COMPANY
 from core.clients.llm.candidates import FreeCandidate
 from core.clients.llm.client import LLMClient
-from core.clients.llm.errors import LLMStreamIncompleteError
+from core.clients.llm.errors import (
+    STREAM_IDLE_TIMEOUT_SECONDS,
+    LLMStreamIdleTimeoutError,
+    LLMStreamIncompleteError,
+    LLMStreamUserCancelledError,
+)
 from core.clients.llm.messages import StreamEvent
+from core.clients.llm.platform_pool import PoolCandidate
 from core.config import BaseSettings, get_settings, set_settings
 from core.config.models import (
     LLMConfig,
@@ -43,6 +52,7 @@ from core.config.models import (
 )
 from core.llm_context import (
     LLMContextBudget,
+    LLMContextBudgetError,
     LLMContextProfile,
     LLMContextRetrievalPolicy,
     LLMContextUsage,
@@ -63,6 +73,7 @@ from tests.fixtures.openai_emulator import (
     router_refusal,
     sse_text,
 )
+from tests.fixtures.platform_redis_stores import FreeCatalog
 
 _NO_PARAMETERS: frozenset[str] = frozenset()
 _TEXT_INPUT = frozenset({"text"})
@@ -89,7 +100,7 @@ def _candidate(
     })
 
 
-def _client_for(candidates: list[LLMCallConfig]) -> LLMClient:
+def _client_for(candidates: list[LLMCallConfig], *, timeout: float = 5.0) -> LLMClient:
     primary = candidates[0]
     assert primary.model is not None
     return LLMClient(
@@ -101,7 +112,7 @@ def _client_for(candidates: list[LLMCallConfig]) -> LLMClient:
         candidates=candidates,
         first_token_timeout=0.5,
         candidate_cooldown_seconds=0.0,
-        timeout=5.0,
+        timeout=timeout,
     )
 
 
@@ -203,6 +214,57 @@ async def test_stream_status_metadata_uses_resolved_candidate_model_provider_and
     assert final_metadata["model"] == "fallback-fast"
     assert final_metadata["provider"] == "openai"
     assert final_metadata["source"] == "fallback-source"
+
+
+@pytest.mark.asyncio
+async def test_paused_consumer_never_triggers_provider_idle_timeout(openai_api: OpenAIEmulator) -> None:
+    model = "paused-consumer"
+    parts = tuple(f"{i}🌍" for i in range(256))
+    openai_api.models[model] = sse_text(
+        "!", preceding_deltas=tuple({"content": part} for part in parts), delay_after_deltas=1,
+    )
+    client = _client_for([_candidate(model, base_url=openai_api.base_url)])
+    async with aclosing(client.stream([text_message("hello")], flow_turn=openai_api.turn())) as stream:
+        first = await anext(stream)
+        assert isinstance(first, TaskArtifactUpdateEvent)
+        assert first.artifact.parts[0].text == parts[0]
+        # Saturate the real queue for longer than the provider silence limit.
+        await asyncio.sleep(STREAM_IDLE_TIMEOUT_SECONDS + 1.25)
+        events = [first, *[event async for event in stream]]
+    assert isinstance(events[-1], TaskStatusUpdateEvent)
+    assert "".join(
+        event.artifact.parts[0].text for event in events if isinstance(event, TaskArtifactUpdateEvent)
+    ) == "".join(parts) + "!"
+    assert [request.model for request in openai_api.requests] == [model]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel", [True, False], ids=["user-cancel", "network-idle"])
+async def test_stalled_stream_terminates_without_replay(openai_api: OpenAIEmulator, cancel: bool) -> None:
+    model = "paused-provider"
+    openai_api.models[model] = sse_text(
+        "late", preceding_deltas=({"content": "partial"},), delay_after_deltas=STREAM_IDLE_TIMEOUT_SECONDS + 2,
+    )
+    client = _client_for(
+        [_candidate(name, base_url=openai_api.base_url) for name in (model, "other")],
+        timeout=STREAM_IDLE_TIMEOUT_SECONDS + 5,
+    )
+
+    async def poll() -> bool:
+        return cancel
+
+    async with aclosing(client.stream(
+        [text_message("hello")], flow_turn=openai_api.turn(), stream_cancel_poll=poll if cancel else None,
+    )) as stream:
+        first = await anext(stream)
+        assert isinstance(first, TaskArtifactUpdateEvent)
+        assert first.artifact.parts[0].text == "partial"
+        with pytest.raises(LLMStreamUserCancelledError if cancel else LLMStreamIdleTimeoutError) as raised:
+            _ = await anext(stream)
+        if isinstance(raised.value, LLMStreamIdleTimeoutError):
+            assert raised.value.chunks_received == 1
+            assert raised.value.idle_seconds == STREAM_IDLE_TIMEOUT_SECONDS
+    assert [request.model for request in openai_api.requests] == [model]
 
 
 @pytest.mark.asyncio
@@ -1700,3 +1762,215 @@ async def test_context_attempt_finishes_before_next_route_starts(openai_api: Ope
     ):
         assert phases == ["short", "abort", "wide", "saved 1"]
     assert [request.model for request in openai_api.requests] == ["wide"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("windows", [(128000, 4096), (4096, 128000)])
+async def test_structured_packet_replanned_on_confirmed_refusal(
+    openai_api: OpenAIEmulator, unique_id: str, windows: tuple[int, int],
+) -> None:
+    models = [f"first-{unique_id}", f"second-{unique_id}"]
+    candidates = [
+        _candidate(name, base_url=openai_api.base_url, context_length=size)
+        for name, size in zip(models, windows, strict=True)
+    ]
+    openai_api.models.update({models[0]: lambda: router_refusal(429), models[1]: sse_text('{"n":1}')})
+    client = _client_for(candidates)
+    assert (await client.text_route()).context_length == windows[0]
+    seen: list[tuple[int, int]] = []
+    schema: JsonObject = {"type": "json_object"}
+    source = "Счёт 832.  甲\n" * 25
+
+    def prepare(
+        candidate: LLMCallConfig | None, policy: LLMContextProfile, limit: int, schema_tokens: int,
+    ) -> list[Message]:
+        assert candidate and candidate.context_length and schema_tokens > 0
+        assert policy.budget.output_reserve_tokens == 512
+        seen.append((candidate.context_length, limit))
+        return [text_message(f"{limit}\n{source}")]
+
+    events = [event async for event in client.stream(
+        [text_message(source)], llm_context={"profile": "standard"}, packet_factory=prepare,
+        max_tokens=512, response_format=schema, flow_turn=openai_api.turn(),
+    )]
+    assert events
+    assert seen == [(n, n - 512 - 256) for n in windows]
+    assert [r.model for r in openai_api.requests] == models
+    for request, (_, limit) in zip(openai_api.requests, seen, strict=True):
+        assert request.body["messages"] == [{"role": "user", "content": f"{limit}\n{source}"}]
+        assert request.body["response_format"] == schema
+        assert request.body["max_tokens"] == 512
+
+
+@pytest.mark.asyncio
+async def test_impossible_document_never_reaches_transport(openai_api: OpenAIEmulator) -> None:
+    candidate = _candidate("tiny-doc", base_url=openai_api.base_url, context_length=512)
+    client = _client_for([candidate])
+
+    def cannot_prepare(
+        _candidate: LLMCallConfig | None, _policy: LLMContextProfile, _limit: int, _schema_tokens: int,
+    ) -> list[Message]:
+        raise AssertionError("A model with no room for its schema cannot run the document planner")
+
+    with pytest.raises(LLMContextBudgetError) as error:
+        _ = [e async for e in client.stream(
+            [text_message("body")], max_tokens=500, llm_context={"profile": "compact"},
+            response_format={"type": "json_object"}, packet_factory=cannot_prepare, flow_turn=openai_api.turn(),
+        )]
+    assert error.value.code == "document_catalog"
+    assert not openai_api.requests
+
+
+@pytest.mark.asyncio
+async def test_unknown_window_is_skipped_before_dispatch_and_prompt_cap_is_not_double_charged(
+    openai_api: OpenAIEmulator, unique_id: str,
+) -> None:
+    unknown = _candidate(f"unlisted-{unique_id}", base_url=openai_api.base_url, context_length=None)
+    unknown.input_token_limit = 3000
+    only_unknown = _client_for([unknown])
+    only_unknown.require_model_window = True
+    with pytest.raises(LLMContextBudgetError, match="window"):
+        _ = await only_unknown.text_route()
+    with pytest.raises(LLMContextBudgetError, match="window"):
+        _ = await only_unknown.chat([text_message("body")], flow_turn=openai_api.turn())
+    assert not openai_api.requests
+    model = f"limited-{unique_id}"
+    bounded = _candidate(model, base_url=openai_api.base_url, context_length=64000)
+    bounded.input_token_limit = 1500
+    bounded.output_token_limit = 600
+    openai_api.models.update({model: sse_text('{"n":1}')})
+    client = _client_for([unknown, bounded])
+    route = await client.text_route()
+    assert route.model == model and route.input_token_limit == 1500
+    limits: list[int] = []
+
+    def prepare(
+        candidate: LLMCallConfig | None, _policy: LLMContextProfile, limit: int, schema_tokens: int,
+    ) -> list[Message]:
+        assert candidate and candidate.model == model and schema_tokens > 0
+        limits.append(limit)
+        return [text_message("body")]
+
+    _ = [e async for e in client.stream(
+        [text_message("body")], max_tokens=600, llm_context={"profile": "standard"},
+        response_format={"type": "json_object"}, packet_factory=prepare, flow_turn=openai_api.turn(),
+    )]
+    assert limits == [1500 - 256]
+    assert [(r.model, r.body["max_tokens"]) for r in openai_api.requests] == [(model, 600)]
+    with pytest.raises(LLMContextBudgetError) as info:
+        _ = [e async for e in client.stream(
+            [text_message("body")], max_tokens=601, llm_context={"profile": "standard"},
+            response_format={"type": "json_object"}, packet_factory=prepare, flow_turn=openai_api.turn(),
+        )]
+    assert info.value.code == "output_limit"
+    assert len(openai_api.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_auto_checks_context_before_binding_one_connection_per_slot(
+    openai_api: OpenAIEmulator, unique_id: str,
+) -> None:
+    def choice(name: str, window: int, slot: int = 0) -> PoolCandidate:
+        model = f"{name}-{unique_id}"
+        return PoolCandidate(
+            provider="openai", model=model, context_length=window, automatic=True, pool_slot=slot,
+            supported_parameters=frozenset({"response_format"}),
+            record=PlatformFreeModelRecord("openai", model, 1, window, ("response_format",), ("text",), ("text",)),
+        ).with_connection(router_connection_id("openai", "test-key"), base_url=openai_api.base_url)
+
+    tiny = choice("tiny", 1024)
+    fits = choice("fits", 8192)
+    extra = choice("not-authorized-after-post", 16384)
+    reserve = choice("reserve", 4096, 1)
+    openai_api.models.update({fits.record.id: lambda: router_refusal(429), reserve.record.id: sse_text('{"n":1}')})
+    client = _client_for([tiny, fits, extra, reserve])
+    client.max_candidates_total = 2
+    measured: list[int] = []
+
+    def prepare(
+        candidate: LLMCallConfig | None, _policy: LLMContextProfile, limit: int, _schema_tokens: int,
+    ) -> list[Message]:
+        assert candidate and candidate.context_length
+        measured.append(candidate.context_length)
+        if limit < 2000:
+            raise LLMContextBudgetError("Not enough text capacity", code="document_whole")
+        return [text_message("body")]
+
+    _ = [e async for e in client.stream(
+        [text_message("body")], max_tokens=300, llm_context={"profile": "standard"},
+        response_format={"type": "json_object"}, packet_factory=prepare, flow_turn=openai_api.turn(),
+    )]
+    assert measured == [1024, 8192, 4096]
+    assert [(r.model, r.route.attempt) for r in openai_api.requests] == [(fits.record.id, 0), (reserve.record.id, 1)]
+
+
+@pytest.mark.asyncio
+async def test_fixed_summary_uses_catalog_window_and_wire_limit_without_borrowing_it_on_override(
+    openai_api: OpenAIEmulator, unique_id: str, free_catalog: FreeCatalog,
+) -> None:
+    model = f"small-summary-{unique_id}"
+    row = AIModelRecord(
+        provider="openai", model_id=model, capabilities=(AICapability.LLM_SUMMARIZE,),
+        context_length=4096, payload={"top_provider": {"max_completion_tokens": 384}, "max_input_tokens": 3000},
+    )
+    await free_catalog.put(row)
+    client = _client_for([_candidate(model, base_url=openai_api.base_url, context_length=65536)])
+    client.require_model_window = True
+    client.context_length = 65536
+    route = await client.text_route()
+    assert (route.context_length, route.input_token_limit, route.max_tokens) == (4096, 3000, 384)
+    openai_api.models[model] = sse_text("summary")
+    result = await client.chat(
+        [text_message("body")], llm_context={"profile": "off", "budget": "max"}, flow_turn=openai_api.turn(),
+    )
+    assert get_message_text(result) == "summary"
+    assert openai_api.requests[0].body["max_tokens"] == 384
+    with pytest.raises(LLMContextBudgetError) as error:
+        _ = await client.chat([text_message("body")], model=f"missing-{unique_id}", flow_turn=openai_api.turn())
+    assert error.value.code == "document_window"
+    assert len(openai_api.requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("case", "count", "reason"), [
+    ("smaller", 2, None),
+    ("same", 1, "document_progress"),
+    ("veto", 1, "input_limit"),
+    ("exhausted", 1, "document_calls"),
+    ("twice", 2, "input_limit"),
+])
+async def test_only_confirmed_context_refusal_can_rebuild_one_strictly_smaller_packet(
+    openai_api: OpenAIEmulator, case: str, count: int, reason: str | None,
+) -> None:
+    model = "sizing"
+    client = _client_for([_candidate(name, base_url=openai_api.base_url, context_length=4096) for name in [model, "other"]])
+    rejected = router_refusal(400)
+    if case == "veto":
+        del rejected.headers["x-linnex-model-refused"]
+    replies = iter([rejected, router_refusal(422) if case == "twice" else sse_text("ok")()])
+    openai_api.models[model] = lambda: next(replies)
+    plans: list[tuple[int, int]] = []
+
+    def prepare(
+        candidate: LLMCallConfig | None, policy: LLMContextProfile, limit: int, schema_tokens: int,
+    ) -> list[Message]:
+        assert candidate and candidate.model == model and schema_tokens
+        plans.append((limit, policy.document_max_calls))
+        return [text_message(" test" * (800 if len(plans) == 1 or case == "same" else 360))]
+
+    async def run() -> None:
+        _ = [e async for e in client.stream(
+            [text_message(" test" * 800)], llm_context={"document_max_calls": 1 if case == "exhausted" else 5},
+            max_tokens=300, response_format={"type": "json_object"}, packet_factory=prepare, flow_turn=openai_api.turn(),
+        )]
+
+    if reason:
+        with pytest.raises(LLMContextBudgetError) as error:
+            await run()
+        assert error.value.code == reason
+    else:
+        await run()
+    assert [(r.model, r.route.attempt) for r in openai_api.requests] == [(model, n) for n in range(count)]
+    if count == 2:
+        assert plans[1][0] < plans[0][0] and plans[1][1] == plans[0][1] - 1
+        assert openai_api.requests[1].body["messages"] == [{"role": "user", "content": " test" * 360}]

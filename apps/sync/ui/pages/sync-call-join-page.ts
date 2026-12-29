@@ -254,10 +254,6 @@ export class SyncCallJoinPage extends PlatformPage {
     _openOverlayFromAccepted(accepted: Record<string, unknown>) {
         const callId = accepted.call_id;
         if (typeof callId !== 'string' || callId === '') return;
-        const callTypeValue = accepted.call_type;
-        const callType = typeof callTypeValue === 'string' && callTypeValue !== ''
-            ? callTypeValue
-            : 'video';
         const livekitTokenValue = accepted.livekit_token;
         const livekitToken = typeof livekitTokenValue === 'string' ? livekitTokenValue : '';
         const livekitUrlValue = accepted.livekit_url;
@@ -268,10 +264,14 @@ export class SyncCallJoinPage extends PlatformPage {
         const participantIdentity = typeof identity === 'string' ? identity : '';
         this.openModal('sync.call_overlay', {
             callId,
-            callType,
             channelId: '',
             livekitToken,
             livekitUrl,
+            deviceProof: accepted.device_proof,
+            meetingAdmin: accepted.meeting_admin_user_id,
+            initialRecording: accepted.recording_id,
+            initialIce: accepted.ice,
+            initialSpeech: accepted.speech_to_chat === true,
             participantNames,
             participantIdentity,
         });

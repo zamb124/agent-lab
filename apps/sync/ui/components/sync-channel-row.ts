@@ -15,7 +15,8 @@
 import { browserTimeZone, calendarToday, formatPlatformDate, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import { dateAt, readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import { readInstantDate } from '@platform/lib/utils/instant.js';
-import type { SyncCallUiSlice, SyncPresenceSlice } from '../events/sync.types.js';
+import { joinCall } from '../_helpers/call-actions.js';
+import type { SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { ResourceController, ControllerFor, OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
@@ -34,10 +35,6 @@ import { findCompanyMember, isOnline } from '../_helpers/sync-presence.js';
 import { getTypingIndicatorLine } from '../_helpers/sync-typing.js';
 
 function isSyncPresenceSlice(value: unknown): value is SyncPresenceSlice {
-    return isPlainRecord(value);
-}
-
-function isSyncCallUiSlice(value: unknown): value is SyncCallUiSlice {
     return isPlainRecord(value);
 }
 
@@ -246,7 +243,6 @@ export class SyncChannelRow extends PlatformElement {
         ${chatShortcutStyles}
     `;
     private _presenceSel: SelectController<SyncPresenceSlice | undefined>;
-    private _callUiSel: SelectController<SyncCallUiSlice | undefined>;
     private _accept: OpController;
     private _callUi: ControllerFor<'sync/call_ui'>;
     private _openChannel: SelectController<string | undefined>;
@@ -262,7 +258,6 @@ export class SyncChannelRow extends PlatformElement {
         this._avatarImgFailed = false;
         this._avatarRowSig = '';
         this._presenceSel = this.select((s) => isSyncPresenceSlice(s.syncPresence) ? s.syncPresence : undefined);
-        this._callUiSel = this.select((s) => isSyncCallUiSlice(s.syncCallUi) ? s.syncCallUi : undefined);
         this._accept = this.useOp('sync/calls_accept');
         this._callUi = this.useSlice('sync/call_ui');
         this._openChannel = this.select(({ router }) => router.routeKey === 'channel' ? router.params.channelId : undefined);
@@ -311,11 +306,7 @@ export class SyncChannelRow extends PlatformElement {
         if (!this.channel || !callInfo || typeof callInfo.call_id !== 'string' || callInfo.call_id === '') {
             return;
         }
-        if (this._callUiSel.value?.activeCall?.call_id === callInfo.call_id) {
-            this._callUi.expandOverlay(null);
-        } else if (!this._accept.busy) {
-            void this._accept.run({ call_id: callInfo.call_id });
-        }
+        void joinCall(this._callUi, this._accept, callInfo.call_id);
         this.navigate('channel', { channelId: this.channel.channel_id });
     }
 
@@ -392,7 +383,7 @@ export class SyncChannelRow extends PlatformElement {
             members: this._members.items,
             t: (k: string, v?: Record<string, string | number> | null) => this.t(k, v),
         });
-        const callUi = this._callUiSel.value;
+        const callUi = this._callUi.value;
         const activeCall = !this.pickMode && callUi && callUi.activeCallChannels && callUi.activeCallChannels[this.channel.channel_id];
         const unread = typeof this.channel.unread_count === 'number' ? this.channel.unread_count : 0;
         const mentions = typeof this.channel.mention_unread_count === 'number' ? this.channel.mention_unread_count : 0;

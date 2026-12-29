@@ -15,11 +15,24 @@
   "nodes": {
     "prepare_search_inputs": {
       "name": "Prepare Search Inputs",
-      "language": "python",
-      "entrypoint": "run",
-      "code": "import re\n\nMAX_QUERY_CHARS = 500\nFILE_BLOCK_PATTERN = r\"\\n?\\[FILE\\]\\n.*?\\n\\[/FILE\\]\"\n\n\ndef _require_string(value, label):\n    if not isinstance(value, str):\n        raise TypeError(f\"public_search inputs: {label} must be string\")\n    return value\n\n\ndef _clean_user_query(content):\n    text = re.sub(FILE_BLOCK_PATTERN, \"\", content, flags=re.DOTALL)\n    text = re.sub(r\"\\n{3,}\", \"\\n\\n\", text).strip()\n    if text == \"\":\n        return \"проанализировать приложенные файлы\"\n    return text\n\n\nasync def run(args, state):\n    content = _require_string(state[\"content\"], \"state.content\")\n    files = state[\"files\"]\n    if not isinstance(files, list):\n        raise TypeError(\"public_search inputs: state.files must be array\")\n\n    file_names = []\n    for index, item in enumerate(files):\n        if not isinstance(item, dict):\n            raise TypeError(f\"public_search inputs: state.files[{index}] must be object\")\n        original_name = item[\"original_name\"]\n        if not isinstance(original_name, str) or original_name.strip() == \"\":\n            raise TypeError(f\"public_search inputs: state.files[{index}].original_name must be non-empty string\")\n        file_names.append(original_name.strip())\n\n    user_query = _clean_user_query(content)\n    history = state[\"variables\"][\"search_history\"]\n    if not isinstance(history, list) or len(history) > 4:\n        raise ValueError(\"public_search inputs: invalid search_history\")\n    for turn in history:\n        if not isinstance(turn, dict) or set(turn) != {\"question\", \"answer\"}:\n            raise ValueError(\"public_search inputs: invalid history entry\")\n        question = _require_string(turn[\"question\"], \"history.question\")\n        answer = _require_string(turn[\"answer\"], \"history.answer\")\n        if not question.strip() or len(question) > MAX_QUERY_CHARS or len(answer) > 1600:\n            raise ValueError(\"public_search inputs: invalid history content\")\n    # Plain searches are ready here. Only generated text and attachments\n    # need an extra step after the corresponding model has responded.\n    standalone = \" \".join(user_query.split())[:MAX_QUERY_CHARS].strip()\n    return {\n        \"search_query_limit\": MAX_QUERY_CHARS,\n        \"search_effective_query\": standalone,\n        \"search_input_step\": \"files\" if file_names else (\"followup\" if history else \"query\"),\n        \"search_has_history\": bool(history),\n        \"search_standalone_query\": standalone,\n        \"search_user_query\": user_query,\n        \"search_has_files\": len(file_names) > 0,\n        \"search_file_names\": file_names,\n        \"search_file_context\": \"\",\n    }\n",
+      "server_id": "search",
+      "tool_name": "prepare_search_inputs",
+      "input_mapping": {
+        "content": "@state:content",
+        "file_names": "@state:files.*.original_name",
+        "history": "@var:search_history"
+      },
+      "output_mapping": {
+        "search_standalone_query": "search_standalone_query",
+        "search_effective_query": "search_effective_query",
+        "search_input_step": "search_input_step",
+        "search_has_history": "search_has_history",
+        "search_user_query": "search_user_query",
+        "search_file_names": "search_file_names",
+        "search_file_context": "search_file_context"
+      },
       "node_timeout_seconds": 300,
-      "node_type": "code"
+      "node_type": "mcp"
     },
     "summarize_attached_files": {
       "name": "Summarize Attached Files For Search",
@@ -49,11 +62,18 @@
     },
     "build_search_query": {
       "name": "Build Effective Search Query",
-      "language": "python",
-      "entrypoint": "run",
-      "code": "def _require_non_empty_string(value, label):\n    if not isinstance(value, str):\n        raise TypeError(f\"public_search query: {label} must be string\")\n    text = value.strip()\n    if text == \"\":\n        raise ValueError(f\"public_search query: {label} must be non-empty\")\n    return text\n\n\ndef _require_string(value, label):\n    if not isinstance(value, str):\n        raise TypeError(f\"public_search query: {label} must be string\")\n    return value\n\n\nasync def run(args, state):\n    user_query = _require_non_empty_string(state[\"search_standalone_query\"], \"state.search_standalone_query\")\n    limit = state[\"search_query_limit\"]\n    user_query = \" \".join(user_query.split())[:limit].strip()\n    file_context = _require_string(state[\"search_file_context\"], \"state.search_file_context\").strip()\n    effective_query = user_query\n    if file_context:\n        effective_query += f\"\\n\\nКраткий контекст приложенных файлов для поиска:\\n{file_context}\"\n    return {\n        \"search_standalone_query\": user_query,\n        \"search_effective_query\": effective_query[:limit].strip(),\n    }\n",
+      "server_id": "search",
+      "tool_name": "build_search_query",
+      "input_mapping": {
+        "query": "@state:search_standalone_query",
+        "file_context": "@state:search_file_context"
+      },
+      "output_mapping": {
+        "search_standalone_query": "search_standalone_query",
+        "search_effective_query": "search_effective_query"
+      },
       "node_timeout_seconds": 300,
-      "node_type": "code"
+      "node_type": "mcp"
     },
     "primary_search": {
       "name": "Primary Search",
@@ -102,47 +122,30 @@
         "result": "serp_results_refined"
       }
     },
-    "search_suggestions": {
-      "name": "Search Suggestions",
-      "server_id": "search",
-      "tool_name": "search_suggest",
-      "input_mapping": {
-        "query": "@state:search_standalone_query",
-        "results": "@state:search_results",
-        "mode": "@var:search_mode",
-        "language": "@var:search_language",
-        "limit": "@var:search_suggestion_limit"
-      },
-      "output_mapping": {
-        "suggestions": "search_suggestions",
-        "followups": "search_followups"
-      },
-      "node_timeout_seconds": 300,
-      "node_type": "mcp"
-    },
-    "search_result_insights": {
-      "name": "Search Result Insights",
-      "server_id": "search",
-      "tool_name": "search_result_insights",
-      "input_mapping": {
-        "query": "@state:search_effective_query",
-        "results": "@state:search_results",
-        "mode": "@var:search_mode",
-        "limit": "@var:search_result_limit"
-      },
-      "output_mapping": {
-        "insights": "search_result_insights"
-      },
-      "node_timeout_seconds": 300,
-      "node_type": "mcp"
-    },
     "prepare_search_prompt": {
       "name": "Prepare Search Prompt Context",
-      "language": "python",
-      "entrypoint": "run",
-      "code": "import json\n\nVALID_SEARCH_MODES = {\"quick\", \"deep\", \"research\"}\nMAX_MARKDOWN_SOURCES = 10\n\n\ndef _require_results(value):\n    if not isinstance(value, list):\n        raise TypeError(\"public_search prompt: search_results must be array\")\n    return value\n\n\ndef _result_text(item, key, index):\n    value = item[key]\n    if not isinstance(value, str):\n        raise TypeError(f\"public_search prompt: search_results[{index}].{key} must be string\")\n    text = value.strip()\n    if text == \"\":\n        raise ValueError(f\"public_search prompt: search_results[{index}].{key} must be non-empty\")\n    return text\n\n\ndef _markdown_label(text):\n    return \" \".join(text.replace(\"[\", \"(\").replace(\"]\", \")\").split())\n\n\ndef _markdown_url(url):\n    return url.replace(\" \", \"%20\").replace(\"(\", \"%28\").replace(\")\", \"%29\")\n\n\ndef _source_host(url):\n    rest = url\n    marker = \"://\"\n    if marker in rest:\n        rest = rest.split(marker, 1)[1]\n    host = rest.split(\"/\", 1)[0].split(\"?\", 1)[0].split(\"#\", 1)[0].lower()\n    if \"@\" in host:\n        host = host.rsplit(\"@\", 1)[1]\n    if host.startswith(\"www.\"):\n        host = host[4:]\n    return host\n\n\ndef _markdown_sources(results):\n    lines = []\n    for index, item in enumerate(results[:MAX_MARKDOWN_SOURCES], start=1):\n        if not isinstance(item, dict):\n            raise TypeError(f\"public_search prompt: search_results[{index}] must be object\")\n        title = _result_text(item, \"title\", index)\n        url = _result_text(item, \"url\", index)\n        provider = _result_text(item, \"provider\", index)\n        host = _source_host(url)\n        meta = provider if host == \"\" else f\"{provider}, {host}\"\n        lines.append(f\"{index}. [{_markdown_label(title)}]({_markdown_url(url)}) — {meta}\")\n    if not lines:\n        return \"Источники отсутствуют.\"\n    return \"\\n\".join(lines)\n\n\nasync def run(args, state):\n    raw_variables = state[\"variables\"]\n    if not isinstance(raw_variables, dict):\n        raise TypeError(\"public_search prompt: state.variables must be object\")\n    variables = dict(raw_variables)\n    mode = variables[\"search_mode\"]\n    if mode not in VALID_SEARCH_MODES:\n        raise ValueError(\"public_search prompt: variables.search_mode is invalid\")\n\n    search_results = _require_results(state[\"search_results\"])\n    markdown_sources = _markdown_sources(search_results)\n    variables[\"search_query\"] = state[\"search_user_query\"]\n    variables[\"search_effective_query\"] = state[\"search_effective_query\"]\n    variables[\"search_file_context\"] = state[\"search_file_context\"]\n    # Titles, links and domains are already in the numbered source list.\n    evidence = [\n        {\"source\": index, \"snippet\": item[\"snippet\"], \"published_at\": item.get(\"published_at\")}\n        for index, item in enumerate(search_results[:MAX_MARKDOWN_SOURCES], 1)\n    ]\n    variables[\"search_evidence_json\"] = json.dumps(evidence, ensure_ascii=False)\n    variables[\"search_markdown_sources\"] = markdown_sources\n    variables[\"search_providers_status_json\"] = json.dumps(state[\"search_providers_status\"], ensure_ascii=False, indent=2)\n    update = {\n        \"kind\": \"public_search_serp_update\",\n        \"version\": 1,\n        \"flow_id\": \"public_search\",\n        \"mode\": mode,\n        \"query\": state[\"search_user_query\"],\n    }\n    return {\n        \"serp_suggestions\": {\n            **update,\n            \"phase\": \"suggestions\",\n            \"suggestions\": state[\"search_suggestions\"],\n            \"followups\": state[\"search_followups\"],\n        },\n        \"serp_insights\": {\n            **update,\n            \"phase\": \"insights\",\n            \"result_insights\": state[\"search_result_insights\"],\n        },\n        \"search_markdown_sources\": markdown_sources,\n        \"variables\": variables,\n    }\n",
+      "server_id": "search",
+      "tool_name": "prepare_search_prompt",
+      "input_mapping": {
+        "mode": "@var:search_mode",
+        "query": "@state:search_user_query",
+        "effective_query": "@state:search_effective_query",
+        "results": "@state:search_results",
+        "providers": "@state:search_providers_status",
+        "standalone_query": "@state:search_standalone_query",
+        "language": "@var:search_language",
+        "suggestion_limit": "@var:search_suggestion_limit",
+        "result_limit": "@var:search_result_limit"
+      },
+      "output_mapping": {
+        "serp_suggestions": "serp_suggestions",
+        "serp_insights": "serp_insights",
+        "search_markdown_sources": "search_markdown_sources",
+        "search_evidence_json": "search_evidence_json",
+        "search_providers_status_json": "search_providers_status_json"
+      },
       "node_timeout_seconds": 300,
-      "node_type": "code"
+      "node_type": "mcp"
     },
     "search_answer": {
       "name": "Public Search Agent",
@@ -154,15 +157,34 @@
         "temperature": 0.15
       },
       "node_timeout_seconds": 300,
-      "node_type": "llm_node"
+      "node_type": "llm_node",
+      "input_mapping": {
+        "search_query": "@state:search_user_query"
+      }
     },
     "build_search_artifact": {
       "name": "Build Public Search SERP Artifact",
-      "language": "python",
-      "entrypoint": "run",
-      "code": "import json\n\nVALID_SEARCH_MODES = {\"quick\", \"deep\", \"research\"}\n\n\ndef _require_dict(state, key):\n    if key not in state:\n        raise ValueError(f\"public_search artifact: state.{key} is required\")\n    value = state[key]\n    if not isinstance(value, dict):\n        raise TypeError(f\"public_search artifact: state.{key} must be object\")\n    return value\n\n\ndef _require_list(state, key):\n    if key not in state:\n        raise ValueError(f\"public_search artifact: state.{key} is required\")\n    value = state[key]\n    if not isinstance(value, list):\n        raise TypeError(f\"public_search artifact: state.{key} must be array\")\n    return value\n\n\ndef _require_bool(state, key):\n    if key not in state:\n        raise ValueError(f\"public_search artifact: state.{key} is required\")\n    value = state[key]\n    if not isinstance(value, bool):\n        raise TypeError(f\"public_search artifact: state.{key} must be boolean\")\n    return value\n\n\ndef _require_string(state, key):\n    if key not in state:\n        raise ValueError(f\"public_search artifact: state.{key} is required\")\n    value = state[key]\n    if not isinstance(value, str):\n        raise TypeError(f\"public_search artifact: state.{key} must be string\")\n    return value.strip()\n\n\ndef _require_str(state, key):\n    text = _require_string(state, key)\n    if text == \"\":\n        raise ValueError(f\"public_search artifact: state.{key} must be non-empty\")\n    return text\n\n\nasync def run(args, state):\n    variables = _require_dict(state, \"variables\")\n    if \"search_mode\" not in variables:\n        raise ValueError(\"public_search artifact: variables.search_mode is required\")\n    mode = variables[\"search_mode\"]\n    if mode not in VALID_SEARCH_MODES:\n        raise ValueError(\"public_search artifact: variables.search_mode is invalid\")\n    has_files = _require_bool(state, \"search_has_files\")\n    results = _require_list(state, \"search_results\")\n\n    artifact = {\n        \"kind\": \"public_search_serp\",\n        \"version\": 1,\n        \"flow_id\": \"public_search\",\n        \"mode\": mode,\n        \"query\": _require_str(state, \"search_user_query\"),\n        \"effective_query\": _require_str(state, \"search_effective_query\"),\n        \"file_context\": _require_string(state, \"search_file_context\") if has_files else \"\",\n        \"answer\": _require_str(state, \"response\"),\n        \"markdown_sources\": _require_str(state, \"search_markdown_sources\"),\n        \"results\": results,\n        \"providers\": _require_dict(state, \"search_providers_status\"),\n        \"suggestions\": _require_list(state, \"search_suggestions\"),\n        \"followups\": _require_list(state, \"search_followups\"),\n        \"result_insights\": _require_list(state, \"search_result_insights\"),\n    }\n    response = json.dumps(artifact, ensure_ascii=False, separators=(\",\", \":\"))\n    return {\"serp_completed\": artifact, \"response\": response}\n",
+      "server_id": "search",
+      "tool_name": "build_search_artifact",
+      "input_mapping": {
+        "mode": "@var:search_mode",
+        "query": "@state:search_user_query",
+        "effective_query": "@state:search_effective_query",
+        "results": "@state:search_results",
+        "providers": "@state:search_providers_status",
+        "answer": "@state:response",
+        "file_context": "@state:search_file_context",
+        "markdown_sources": "@state:search_markdown_sources",
+        "suggestions": "@state:serp_suggestions.suggestions",
+        "followups": "@state:serp_suggestions.followups",
+        "result_insights": "@state:serp_insights.result_insights"
+      },
+      "output_mapping": {
+        "serp_completed": "serp_completed",
+        "response": "response"
+      },
       "node_timeout_seconds": 300,
-      "node_type": "code"
+      "node_type": "mcp"
     },
     "resolve_followup": {
       "name": "Resolve Search Follow-up",
@@ -238,7 +260,7 @@
     },
     {
       "from_node": "primary_search",
-      "to_node": "search_suggestions",
+      "to_node": "prepare_search_prompt",
       "condition": {
         "type": "simple",
         "variable": "search_serp_total_count",
@@ -258,14 +280,6 @@
     },
     {
       "from_node": "refine_search",
-      "to_node": "search_suggestions"
-    },
-    {
-      "from_node": "search_suggestions",
-      "to_node": "search_result_insights"
-    },
-    {
-      "from_node": "search_result_insights",
       "to_node": "prepare_search_prompt"
     },
     {

@@ -59,6 +59,20 @@ export class LinnexLocalModelsPage extends PlatformPage {
                 gap: var(--space-3);
                 align-items: end;
             }
+            .add-card > strong, .add-card > .meta-value { grid-column: 1 / -1; }
+            .add-card > platform-button { grid-column: -2 / -1; justify-self: end; }
+            .token-limits {
+                grid-column: 1 / -1;
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+                gap: var(--space-3);
+                align-items: center;
+                padding: var(--space-3);
+                border-radius: var(--radius-lg);
+                background: var(--glass-solid-subtle);
+            }
+            .token-limits > * { min-width: 0; }
+            .token-limits output { font-variant-numeric: tabular-nums; }
             @media (prefers-reduced-motion: no-preference) {
                 .add-card { animation: platformMotionEnterUp var(--motion-duration-enter) var(--motion-ease-decelerate); }
             }
@@ -154,6 +168,11 @@ export class LinnexLocalModelsPage extends PlatformPage {
     declare private _filename: string;
     declare private _sha256: string;
     declare private _bytes: number;
+    declare private _contextLength: number;
+    declare private _maxTokens: number;
+    declare private _hostMib: number;
+    declare private _gpuMib: number;
+    declare private _parallelSlots: number;
     declare private _editing: ResourceItem | null;
     declare private _voice: string;
     declare private _language: string;
@@ -167,6 +186,11 @@ export class LinnexLocalModelsPage extends PlatformPage {
         _filename: { state: true },
         _sha256: { state: true },
         _bytes: { state: true },
+        _contextLength: { state: true },
+        _maxTokens: { state: true },
+        _hostMib: { state: true },
+        _gpuMib: { state: true },
+        _parallelSlots: { state: true },
         _editing: { state: true },
         _voice: { state: true },
         _language: { state: true },
@@ -179,16 +203,13 @@ export class LinnexLocalModelsPage extends PlatformPage {
     constructor() {
         super();
         this._adding = false;
-        this._filename = '';
-        this._sha256 = '';
-        this._bytes = 0;
+        this._resetArtifact();
         this._kind = 'embedding';
         this._editing = null;
         this._voice = 'serena';
         this._language = 'ru';
         this._backend = 'gigaam';
         this._hfModelId = '';
-        this._revision = '';
         this._apiModelId = '';
         this._models = this.useResource('frontend/local_models', { autoload: true });
         this._threshold = 0.5;
@@ -231,6 +252,18 @@ export class LinnexLocalModelsPage extends PlatformPage {
         };
     }
 
+    private _resetArtifact() {
+        this._filename = '';
+        this._sha256 = '';
+        this._bytes = 0;
+        this._contextLength = 0;
+        this._maxTokens = 0;
+        this._hostMib = 0;
+        this._gpuMib = 0;
+        this._parallelSlots = 1;
+        this._revision = '';
+    }
+
     private _onKindChange(event: CustomEvent<{ value?: unknown }>) {
         const v = event.detail && typeof event.detail.value === 'string' ? event.detail.value : '';
         if (!(KIND_ENUM_VALUES as readonly string[]).includes(v)) {
@@ -238,16 +271,13 @@ export class LinnexLocalModelsPage extends PlatformPage {
         }
         this._kind = v;
         this._rate = v === 'tts' ? 24000 : 16000;
-        this._filename = '';
-        this._sha256 = '';
-        this._bytes = 0;
-        this._revision = '';
+        this._resetArtifact();
         this._hfModelId = v === 'vad' ? 'snakers4/silero-vad' : '';
     }
 
     private _onHfModelChange(event: CustomEvent<{ value?: unknown }>) {
         const v = event.detail && typeof event.detail.value === 'string' ? event.detail.value : '';
-        if (v.trim() !== this._hfModelId.trim()) this._revision = '';
+        if (v.trim() !== this._hfModelId.trim()) this._resetArtifact();
         this._hfModelId = v;
     }
 
@@ -267,6 +297,11 @@ export class LinnexLocalModelsPage extends PlatformPage {
         this._filename = String(params?.filename ?? '');
         this._sha256 = String(params?.sha256 ?? '');
         this._bytes = Number(params?.size_bytes ?? 0);
+        this._contextLength = Number(params?.context_length ?? 0);
+        this._maxTokens = Number(params?.max_tokens ?? 0);
+        this._hostMib = Number(params?.host_mib ?? 0);
+        this._gpuMib = Number(params?.gpu_mib ?? 0);
+        this._parallelSlots = Number(params?.parallel_slots ?? 1);
         this._voice = String(params?.voice ?? 'serena');
         this._language = String(params?.synthesis_locale ?? 'ru');
         this._threshold = Number(params?.threshold ?? 0.5);
@@ -287,6 +322,63 @@ export class LinnexLocalModelsPage extends PlatformPage {
         }
     }
 
+    private _setCapacity(windowTokens: number, slots: number) {
+        if (windowTokens === this._contextLength && slots === this._parallelSlots) return;
+        this._contextLength = windowTokens;
+        this._parallelSlots = slots;
+        // The measured peak covers one specific KV cache allocation.
+        this._gpuMib = 0;
+        this._hostMib = 0;
+    }
+
+    private get _validLimits() {
+        return Number.isSafeInteger(this._contextLength) && this._contextLength >= 2048 && this._contextLength <= 2147483647
+            && Number.isSafeInteger(this._maxTokens) && this._maxTokens >= 32 && this._maxTokens < this._contextLength;
+    }
+
+    private _renderTokenLimits() {
+        const invalid = !this._validLimits && !!(this._contextLength && this._maxTokens);
+        return html`<div class="token-limits">
+            <platform-field type="integer" mode="edit" .label=${this.t('models.context_length')}
+                .value=${this._contextLength || null} .config=${{ min: 2048, max: 2147483647, step: 1 }}
+                @change=${(e: CustomEvent<{ value: number }>) => { this._setCapacity(Number(e.detail.value), this._parallelSlots); }}></platform-field>
+            <platform-field type="integer" mode="edit" .label=${this.t('models.max_tokens')}
+                .value=${this._maxTokens || null} .config=${{ min: 32, step: 1 }}
+                @change=${(e: CustomEvent<{ value: number }>) => { this._maxTokens = Number(e.detail.value); }}></platform-field>
+            <output class=${invalid ? 'error-text' : 'meta-value'} aria-live="polite">
+                ${this._validLimits
+                    ? this.t('models.input_capacity', { count: (this._contextLength - this._maxTokens).toLocaleString(this.platformLocale) })
+                    : this.t('models.limits_hint')}
+            </output>
+        </div>`;
+    }
+
+    private get _validCapacity() {
+        return Number.isSafeInteger(this._parallelSlots) && this._parallelSlots >= 1 && this._parallelSlots <= 8
+            && this._parallelSlots * this._contextLength <= 2147483647
+            && (this._parallelSlots === 1 || [this._gpuMib, this._hostMib].every(v => Number.isSafeInteger(v) && v > 0));
+    }
+
+    private _renderCapacity() {
+        const parallel = this._parallelSlots > 1;
+        return html`<div class="token-limits capacity">
+            <platform-field type="integer" mode="edit" .label=${this.t('models.parallel_slots')}
+                .value=${this._parallelSlots} .config=${{ min: 1, max: 8, step: 1 }}
+                @change=${(e: CustomEvent<{ value: number }>) => { this._setCapacity(this._contextLength, Number(e.detail.value)); }}></platform-field>
+            ${parallel ? html`
+                <platform-field type="integer" mode="edit" .label=${this.t('models.gpu_mib')}
+                    .value=${this._gpuMib || null} .config=${{ min: 1, step: 1 }}
+                    @change=${(e: CustomEvent<{ value: number }>) => { this._gpuMib = Number(e.detail.value); }}></platform-field>
+                <platform-field type="integer" mode="edit" .label=${this.t('models.host_mib')}
+                    .value=${this._hostMib || null} .config=${{ min: 1, step: 1 }}
+                    @change=${(e: CustomEvent<{ value: number }>) => { this._hostMib = Number(e.detail.value); }}></platform-field>
+            ` : nothing}
+            <output class=${this._validCapacity ? 'meta-value' : 'error-text'} aria-live="polite">
+                ${this.t(parallel ? 'models.parallel_hint' : 'models.single_hint')}
+            </output>
+        </div>`;
+    }
+
     private get _validProfile() {
         if (!this._hfModelId.trim() || !this._apiModelId.trim()) return false;
         if (this._kind === 'vad') return this._threshold >= 0 && this._threshold <= 1;
@@ -296,18 +388,13 @@ export class LinnexLocalModelsPage extends PlatformPage {
             && /^[a-f0-9]{40}$/.test(this._revision.trim())
             && /^[a-f0-9]{64}$/.test(this._sha256.trim())
             && /^[\w-][\w.-]*\.gguf$/.test(this._filename.trim())
-            && Number.isSafeInteger(this._bytes) && this._bytes > 0;
+            && Number.isSafeInteger(this._bytes) && this._bytes > 0 && this._validLimits && this._validCapacity;
     }
 
     private async _addModel() {
+        if (!this._validProfile) return;
         const hfModelId = this._hfModelId.trim();
         const apiModelId = this._apiModelId.trim();
-        if (!hfModelId) {
-            throw new Error('hf_model_id is required');
-        }
-        if (!apiModelId) {
-            throw new Error('api_model_id is required');
-        }
         const id = await this._models.createAndWait({
             kind: this._kind,
             hf_model_id: hfModelId,
@@ -315,7 +402,13 @@ export class LinnexLocalModelsPage extends PlatformPage {
             ...(this._editing ? { expected_generation: this._editing.generation } : {}),
             params: {
                 ...(this._kind !== 'vad' ? { revision: this._revision.trim() || null } : {}),
-                ...(this._kind === 'chat' ? { filename: this._filename.trim(), sha256: this._sha256.trim(), size_bytes: this._bytes } : {}),
+                ...(this._kind === 'chat' ? {
+                    filename: this._filename.trim(), sha256: this._sha256.trim(), size_bytes: this._bytes,
+                    context_length: this._contextLength, max_tokens: this._maxTokens,
+                    ...(this._parallelSlots > 1 ? {
+                        parallel_slots: this._parallelSlots, gpu_mib: this._gpuMib, host_mib: this._hostMib,
+                    } : {}),
+                } : {}),
                 ...(this._kind === 'stt' ? { backend: this._backend } : {}),
                 ...(this._kind === 'vad' ? { threshold: this._threshold } : {}),
                 ...(['tts', 'vad'].includes(this._kind) ? { sample_rate: this._rate } : {}),
@@ -323,8 +416,8 @@ export class LinnexLocalModelsPage extends PlatformPage {
             },
         });
         if (id === null) return;
+        this._resetArtifact();
         this._hfModelId = '';
-        this._revision = '';
         this._apiModelId = '';
         this._adding = false;
         this._editing = null;
@@ -389,6 +482,10 @@ export class LinnexLocalModelsPage extends PlatformPage {
                     <div class="meta-row">
                         <span class="meta-label">${this.t('models.tokens')}</span>
                         <p class="meta-value">${params?.context_length} / ${params?.max_tokens}</p>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label">${this.t('models.parallel_slots')}</span>
+                        <p class="meta-value">${params?.parallel_slots ?? 1}</p>
                     </div>
                     <p class="meta-value">${this.t(item.local_fallback
                         ? (item.routable ? 'models.fallback' : 'models.fallback_pending')
@@ -517,6 +614,8 @@ export class LinnexLocalModelsPage extends PlatformPage {
                             <platform-field type="number" mode="edit" .label=${this.t('models.size_bytes')} .value=${this._bytes}
                                 @change=${(e: CustomEvent<{ value: number }>) => { this._bytes = Number(e.detail.value); }}></platform-field>
                             <span class="meta-value">${this.t('models.gguf_hint')}</span>
+                            ${this._renderTokenLimits()}
+                            ${this._renderCapacity()}
                         ` : nothing}
                         <platform-button ?disabled=${!this._validProfile}
                             @click=${() => this._addModel()}>${this.t(this._editing ? 'models.publish' : 'models.add')}</platform-button>

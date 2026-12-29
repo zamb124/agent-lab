@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from typing import LiteralString
 
 from a2a.types import (
     Message,
     Task,
     TaskState,
 )
+from oxyde import execute_raw
 
 from core.a2a.task_projection import TaskProjectionEvent
+from core.models.platform_model import PlatformModel
+from core.types import require_json_object
 from core.utils.time import Instant
 
 A2A_TASK_SNAPSHOT_KIND = "task"
@@ -36,22 +40,12 @@ class A2AEventAppendResult:
 
 
 @dataclass(frozen=True)
-class A2APendingEvent:
-    company_id: str
-    task_id: str
-    event_identity: str
-    sequence: int
-    event: TaskProjectionEvent
-
-
-@dataclass(frozen=True)
 class A2AStoredEvent:
     sequence: int
     event_identity: str
     event: TaskProjectionEvent
     source_fingerprint: str
     published_at: Instant | None
-
 
 
 def fingerprint_proto(message: Message | Task | TaskProjectionEvent) -> str:
@@ -64,6 +58,19 @@ def task_state_name(task: Task) -> str:
     return TaskState.Name(task.status.state)
 
 
+async def read_projection_rows[T: PlatformModel](
+    model: type[T], query: LiteralString, params: list[str | int],
+) -> list[T]:
+    """Decode row_to_json(row)::text once, preserving binary64 protobuf values.
 
-
-
+    A JSONB round trip through the driver's number decoder can change a score
+    by one ULP. Even that change invalidates a deterministic protobuf digest.
+    """
+    rows = await execute_raw(query, params, using="flows")
+    result: list[T] = []
+    for row in rows:
+        document = require_json_object(row, "A2A row")["document"]
+        if not isinstance(document, str):
+            raise A2ATaskProjectionMismatchError("Invalid A2A row encoding")
+        result.append(model.model_validate_json(document))
+    return result

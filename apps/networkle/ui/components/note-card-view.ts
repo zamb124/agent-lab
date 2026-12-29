@@ -38,7 +38,8 @@
  * Markdown: edit через `<platform-markdown-editor>`; view — `markdownToHtml` + mention chips.
  */
 
-import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
+import { renderProgress } from '@platform/lib/components/progress.js';
+import { contextProgressStyles, renderContextProgress } from '@platform/lib/components/llm/context-progress.js';
 import {
     attachmentStyles, detachFile, isMissingFile, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles, type NetworkleFile,
 } from './attachments.js';
@@ -154,7 +155,6 @@ export class NetworkleNoteCardView extends PlatformElement {
         aiStatusText: { type: String, attribute: 'ai-status-text' },
         aiProgressPct: { type: Number, attribute: 'ai-progress-pct' },
         aiProgressStage: { type: String, attribute: 'ai-progress-stage' },
-        aiProgressStatus: { type: String, attribute: 'ai-progress-status' },
         markdownFormatting: { type: Boolean, attribute: 'markdown-formatting' },
         markdownFormatProgress: { attribute: false },
         /** Узел в slot actions у page-header на мобилке; тулбар портится через lit render(). */
@@ -201,7 +201,6 @@ export class NetworkleNoteCardView extends PlatformElement {
     declare aiStatusText: string;
     declare aiProgressPct: number;
     declare aiProgressStage: string;
-    declare aiProgressStatus: string;
     declare markdownFormatting: boolean;
     declare markdownFormatProgress: Record<string, unknown> | null;
     declare mobileHeaderActionsHost: HTMLElement | null;
@@ -241,7 +240,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         relatedEntityCardSharedStyles,
         noteActionStyles,
         attachmentStyles,
-        progressStyles,
+        contextProgressStyles,
         css`
             :host {
                 container: note / inline-size;
@@ -724,38 +723,8 @@ export class NetworkleNoteCardView extends PlatformElement {
                 line-height: 16px;
                 color: var(--networkle-note-text-muted);
             }
-            .summary-status {
-                margin: 0;
-                font-size: 14px;
-                line-height: 18px;
-                color: var(--text-secondary);
-            }
-            .summary-status.analyzing {
-                animation: summaryPulse 1.25s ease-in-out infinite;
-            }
-            .summary-refresh-icon.spinning {
-                animation: summarySpin 1s linear infinite;
-            }
-            .summary-progress {
-                margin: 0;
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-            }
-            .summary-progress-head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-            }
-            .summary-progress-stage {
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
-            }
-            .summary-progress-pct {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                font-weight: var(--font-medium);
+            @media (prefers-reduced-motion: no-preference) {
+                .summary-refresh-icon.spinning { animation: summarySpin 1s linear infinite; }
             }
             .summary-tags {
                 display: flex;
@@ -1137,10 +1106,6 @@ export class NetworkleNoteCardView extends PlatformElement {
                 to { transform: rotate(360deg); }
             }
 
-            @keyframes summaryPulse {
-                0%, 100% { opacity: 0.55; }
-                50% { opacity: 1; }
-            }
         `,
     ];
 
@@ -1194,7 +1159,6 @@ export class NetworkleNoteCardView extends PlatformElement {
         this.aiStatusText = '';
         this.aiProgressPct = 0;
         this.aiProgressStage = '';
-        this.aiProgressStatus = '';
         this.markdownFormatting = false;
         this.markdownFormatProgress = null;
         this.mobileHeaderActionsHost = null;
@@ -3379,12 +3343,11 @@ export class NetworkleNoteCardView extends PlatformElement {
 
     _renderSummaryCard(summaryText: string, summaryTime: string, summaryEntities: readonly string[]): unknown {
         const stage = typeof this.aiProgressStage === 'string' ? this.aiProgressStage : '';
-        const status = typeof this.aiProgressStatus === 'string' ? this.aiProgressStatus : '';
-        const progressPctRaw = typeof this.aiProgressPct === 'number' ? this.aiProgressPct : 0;
-        const progressPct = Math.max(0, Math.min(100, progressPctRaw));
-        const stageOrStatus = stage.length > 0
-            ? stage
-            : (status.length > 0 ? status : this.t('note_view.summary_progress_stage_fallback'));
+        const progressPct = Math.max(0, Math.min(100, this.aiProgressPct));
+        const activeStage = ['reading_attachments', 'summarizing', 'preparing', 'analyzing', 'waiting_ai', 'processing_results',
+            'deduplicating', 'building_draft', 'applying'];
+        const stageLabel = activeStage.includes(stage) ? this.t(`note_view.stage_${stage}`)
+            : this.aiStatusText || this.t('note_view.summary_progress_stage_fallback');
         const relatedForLookup = this.card !== null && Array.isArray(this.card.related_entities)
             ? this.card.related_entities
             : [];
@@ -3429,7 +3392,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                     <span>${notice}</span>
                 </div>` : nothing}
                 ${this.aiAnalyzing
-                    ? html`<p class="summary-status analyzing">${this.aiStatusText}</p>`
+                    ? renderContextProgress(stageLabel, progressPct || undefined)
                     : summaryText ? html`<p class="summary-text">${summaryText}</p>`
                     : analysisErr || notice ? nothing
                     : html`<p class="summary-text" style="color: var(--networkle-note-text-muted);">${this.t('note_view.no_summary')}</p>`}
@@ -3441,17 +3404,6 @@ export class NetworkleNoteCardView extends PlatformElement {
                         <p class="summary-analysis-error-detail">${analysisErr}</p>
                         ${this.aiStartError ? nothing : html`<p class="summary-analysis-error-hint">${this.t('note_view.summary_analysis_retry_hint')}</p>`}
                     </div>` : nothing}
-                ${this.aiAnalyzing
-                    ? html`
-                        <div class="summary-progress">
-                            <div class="summary-progress-head">
-                                <span class="summary-progress-stage">${stageOrStatus}</span>
-                                <span class="summary-progress-pct">${progressPct}%</span>
-                            </div>
-                            ${renderProgress(stageOrStatus, progressPct)}
-                        </div>
-                    `
-                    : nothing}
                 ${summaryEntities.length > 0 ? html`
                     <div class="summary-tags">
                         ${summaryEntities.map((tag, idx) => {

@@ -30,7 +30,7 @@ async def test_platform_search_mcp_test_endpoint(search_service, client) -> None
     assert test_response.status_code == 200, test_response.text
     body = test_response.json()
     assert body["success"] is True
-    assert body["tools_count"] == 4
+    assert body["tools_count"] == 8
     assert body["transport_type"] == "http"
     assert body["url"] == expected_url
 
@@ -45,17 +45,21 @@ async def test_platform_search_mcp_sync_endpoint(search_service, client) -> None
     assert sync_response.status_code == 200, sync_response.text
     body = sync_response.json()
     assert body["success"] is True
-    assert body["tools_count"] == 4
+    assert body["tools_count"] == 8
     tool_names = sorted(tool["tool_name"] for tool in body["tools"])
     assert tool_names == [
+        "build_search_artifact",
+        "build_search_query",
         "meta_web_search",
+        "prepare_search_inputs",
+        "prepare_search_prompt",
         "refine_serp",
         "search_result_insights",
         "search_suggest",
     ]
 
     mcp_tools = await list_server_tools(client, "search")
-    assert len(mcp_tools) == 4
+    assert len(mcp_tools) == 8
     assert mcp_tool_reference_id("search", "meta_web_search") in {
         tool["tool_id"] for tool in mcp_tools
     }

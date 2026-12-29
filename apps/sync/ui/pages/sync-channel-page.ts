@@ -7,14 +7,14 @@
  *
  * Mount-логика: при смене channelId — `useOp('sync/messages').run({ channel_id })`,
  * `useResource('sync/channels').selectChannel({ channelId })` (channel_selected)
- * + `useOp('sync/channel_mark_read').run` для обнуления unread.
+ * Отметку чтения отправляет MessageViewport после отображения конца ленты.
  */
 
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
-import type { PlatformEvent } from '@platform/lib/events/contract.js';
+import { loadInitial } from '../_helpers/message-actions.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -25,7 +25,6 @@ import { SyncMessageList } from '../components/sync-message-list.js';
 import '../components/sync-message-composer.js';
 import '../components/sync-message-context-menu.js';
 import '../components/sync-thread-drawer.js';
-import { SYNC_MESSAGE_CREATED } from '../events/types.js';
 
 export class SyncChannelPage extends PlatformPage {
     static override properties: PropertyDeclarations = {
@@ -70,7 +69,6 @@ export class SyncChannelPage extends PlatformPage {
     private _messagesStore: ControllerFor<'sync/messages_store'>;
     private _markRead: OpController;
     private _authSel: SelectController<AuthUser | null>;
-    private _loadSeq: number;
 
     constructor() {
         super();
@@ -82,8 +80,6 @@ export class SyncChannelPage extends PlatformPage {
         this._messagesStore = this.useSlice('sync/messages_store');
         this._markRead = this.useOp('sync/channel_mark_read');
         this._authSel = this.select((s) => s.auth.user);
-        this._loadSeq = 0;
-        this.useEvent(SYNC_MESSAGE_CREATED, (event) => this._onMessageCreated(event));
     }
 
     override connectedCallback(): void {
@@ -119,32 +115,8 @@ export class SyncChannelPage extends PlatformPage {
         if (changed.has('channelId') && this.channelId) {
             const channelId = this.channelId;
             this._channels.selectChannel({ channelId });
-            void this._loadMessagesForChannel(channelId);
+            void loadInitial(this._messagesStore, this._messages, channelId);
         }
-    }
-
-    async _loadMessagesForChannel(channelId: string) {
-        const seq = ++this._loadSeq;
-        this._messagesStore.startInitial({ channelId });
-        await this._messages.run({ channel_id: channelId, limit: 50 });
-        if (seq !== this._loadSeq || this.channelId !== channelId) return;
-        const result = this._messages.lastResult;
-        if (!isPlainRecord(result) || !Array.isArray(result.items)) {
-            const error = this._messages.error;
-            if (error === null || error === '') {
-                throw new Error('sync channel: message list failure message required');
-            }
-            this._messagesStore.failInitial({ channelId, message: error });
-            return;
-        }
-        this._messagesStore.loadedInitial({ channelId, result });
-        if (this.isConnected) void this._markRead.run({ channel_id: channelId });
-    }
-
-    _onMessageCreated(event: PlatformEvent) {
-        if (!isPlainRecord(event.payload)) return;
-        if (event.payload.channel_id !== this.channelId) return;
-        this._markRead.run({ channel_id: this.channelId });
     }
 
     _markReadChannelId(): string {

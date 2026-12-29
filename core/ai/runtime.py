@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 from core.ai.embedding_client import AIEmbeddingClient
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort, llm_connection_error
+from core.ai.model_limits import WINDOW_REQUIRED
 from core.ai.models import AICostOrigin, ResolvedAIModel
 from core.ai.providers import (
     LLM_CAPABILITIES,
@@ -137,7 +138,7 @@ class LLMRuntime:
         if error := llm_connection_error(resolved.headers, defaults, resolved.api_key):
             raise ValueError(error)
         _validate_llm_payer(resolved.cost_origin, resolved.connection_id, resolved.fallback_models)
-        return _with_llm_billing(
+        client = _with_llm_billing(
             self._client_factory.create(
                 model_name=resolved.model,
                 provider=resolved.provider,
@@ -157,6 +158,10 @@ class LLMRuntime:
             ),
             billing_from_resolved_model(resolved),
         )
+
+        if isinstance(client, LLMClient) and resolved.capability in WINDOW_REQUIRED:
+            client.require_model_window = True
+        return client
 
     def client_from_call_config(
         self,

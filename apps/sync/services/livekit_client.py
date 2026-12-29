@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+from datetime import timedelta
+from hashlib import sha256
+from secrets import compare_digest
+
 from livekit.api import (
     AccessToken,
     LiveKitAPI,
@@ -9,22 +14,33 @@ from livekit.api import (
 )
 from livekit.api.twirp_client import TwirpError, TwirpErrorCode
 from livekit.protocol.egress import (
+    AudioConfig,
+    AudioRoute,
     EgressInfo,
     EgressStatus,
-    EncodedFileOutput,
     EncodedFileType,
     EncodingOptions,
+    FileOutput,
     ListEgressRequest,
-    RoomCompositeEgressRequest,
+    MediaSource,
+    Output,
     S3Upload,
     SegmentedFileOutput,
-    SegmentedFileProtocol,
     SegmentedFileSuffix,
+    StartEgressRequest,
     StopEgressRequest,
-    TrackCompositeEgressRequest,
+    StorageConfig,
+    TemplateSource,
 )
-from livekit.protocol.models import AudioCodec
-from livekit.protocol.room import CreateRoomRequest, DeleteRoomRequest
+from livekit.protocol.models import AudioCodec, ParticipantInfo, ParticipantPermission
+from livekit.protocol.room import (
+    CreateRoomRequest,
+    DeleteRoomRequest,
+    ListParticipantsRequest,
+    ListRoomsRequest,
+    UpdateParticipantRequest,
+    UpdateRoomMetadataRequest,
+)
 
 import core.tracing.attributes as trace_attributes
 from core.billing.service import (
@@ -42,6 +58,11 @@ from core.types import OtelAttributeValue
 from core.utils.domain import is_local
 
 logger = get_logger(__name__)
+
+
+def _room_status(admin: str, recording_id: str | None) -> str:
+    """The room is scoped to one call. No transcript, user profile or capability goes to guests."""
+    return json.dumps({"admin": admin, "recording_id": recording_id}, separators=(",", ":"))
 
 
 def livekit_client(calls: CallsConfig, billing_service: BillingService) -> LiveKitClient:
@@ -87,6 +108,18 @@ def _livekit_traced_attrs(
         trace_attributes.ATTR_USER_ID: uid,
         **base,
     }
+
+
+def _egress_storage(
+    access_key: str, secret_key: str, region: str, bucket: str, endpoint: str | None,
+) -> StorageConfig:
+    if not all((access_key, secret_key, region, bucket)):
+        raise ValueError("Incomplete S3 storage for egress.")
+    upload = S3Upload(access_key=access_key, secret=secret_key, region=region, bucket=bucket)
+    if endpoint:
+        upload.endpoint = endpoint
+        upload.force_path_style = True
+    return StorageConfig(s3=upload)
 
 
 class LiveKitClient:
@@ -142,7 +175,21 @@ class LiveKitClient:
             ),
         ):
             async with LiveKitAPI(self._api_url(), self._api_key, self._api_secret) as api:
-                _ = await api.room.create_room(CreateRoomRequest(name=room_name))
+                _ = await api.room.create_room(CreateRoomRequest(
+                    name=room_name, metadata=_room_status(user_id, None),
+                ))
+
+    async def set_room_status(
+        self, room: str, admin: str, recording_id: str | None, *, repair: bool = False,
+    ) -> None:
+        """Room metadata carries the same meeting state to people without a Sync event subscription."""
+        expected = _room_status(admin, recording_id)
+        async with LiveKitAPI(self._api_url(), self._api_key, self._api_secret) as api:
+            if repair:
+                result = await api.room.list_rooms(ListRoomsRequest(names=[room]))
+                if not any(item.name == room and item.metadata != expected for item in result.rooms):
+                    return
+            _ = await api.room.update_room_metadata(UpdateRoomMetadataRequest(room=room, metadata=expected))
 
     async def delete_room(self, room_name: str, *, company_id: str, user_id: str) -> None:
         """Удаляет LiveKit комнату."""
@@ -182,7 +229,7 @@ class LiveKitClient:
             response = await inner.egress.list_egress(request)
         return list(response.items)
 
-    async def start_room_composite_egress_to_s3(
+    async def start_recording(
         self,
         *,
         room_name: str,
@@ -194,43 +241,17 @@ class LiveKitClient:
         company_id: str,
         user_id: str,
         s3_endpoint: str | None = None,
-        audio_only: bool = False,
     ) -> EgressInfo:
         """Запускает room egress и пишет файл сразу в S3."""
         if room_name == "":
             raise ValueError("room_name is required to start egress.")
         if filepath == "":
             raise ValueError("filepath is required to start egress.")
-        if s3_access_key == "":
-            raise ValueError("s3_access_key is required to start egress.")
-        if s3_secret_key == "":
-            raise ValueError("s3_secret_key is required to start egress.")
-        if s3_region == "":
-            raise ValueError("s3_region is required to start egress.")
-        if s3_bucket == "":
-            raise ValueError("s3_bucket is required to start egress.")
-
-        s3_upload = S3Upload(
-            access_key=s3_access_key,
-            secret=s3_secret_key,
-            region=s3_region,
-            bucket=s3_bucket,
-        )
-        if s3_endpoint is not None and s3_endpoint != "":
-            s3_upload.endpoint = s3_endpoint
-            s3_upload.force_path_style = True
-
-        request = RoomCompositeEgressRequest(
+        request = StartEgressRequest(
             room_name=room_name,
-            layout="grid",
-            audio_only=audio_only,
-            file_outputs=[
-                EncodedFileOutput(
-                    file_type=EncodedFileType.MP4,
-                    filepath=filepath,
-                    s3=s3_upload,
-                )
-            ],
+            template=TemplateSource(layout="grid"),
+            outputs=[Output(file=FileOutput(file_type=EncodedFileType.MP4, filepath=filepath))],
+            storage=_egress_storage(s3_access_key, s3_secret_key, s3_region, s3_bucket, s3_endpoint),
         )
         await self._billing_service.require_balance_for_billable_operation(
             company_id,
@@ -248,18 +269,17 @@ class LiveKitClient:
                 base={
                     trace_attributes.ATTR_LIVEKIT_OPERATION: "start_room_composite_egress",
                     trace_attributes.ATTR_LIVEKIT_ROOM: room_name,
-                    "platform.livekit.audio_only": audio_only,
                 },
             ),
         ) as span:
             async with LiveKitAPI(self._api_url(), self._api_key, self._api_secret) as api:
-                info = await api.egress.start_room_composite_egress(request)
+                info = await api.egress.start_egress(request)
             eid = info.egress_id
             if eid:
                 span.set_attribute(trace_attributes.ATTR_LIVEKIT_EGRESS_ID, eid)
             return info
 
-    async def start_track_composite_segmented_audio_to_s3(
+    async def start_speech_segments(
         self,
         *,
         room_name: str,
@@ -284,40 +304,16 @@ class LiveKitClient:
             raise ValueError("filepath_prefix is required to start track composite egress.")
         if segment_duration_seconds <= 0:
             raise ValueError("segment_duration_seconds must be greater than 0.")
-        if s3_access_key == "":
-            raise ValueError("s3_access_key is required to start track composite egress.")
-        if s3_secret_key == "":
-            raise ValueError("s3_secret_key is required to start track composite egress.")
-        if s3_region == "":
-            raise ValueError("s3_region is required to start track composite egress.")
-        if s3_bucket == "":
-            raise ValueError("s3_bucket is required to start track composite egress.")
-
-        s3_upload = S3Upload(
-            access_key=s3_access_key,
-            secret=s3_secret_key,
-            region=s3_region,
-            bucket=s3_bucket,
-        )
-        if s3_endpoint is not None and s3_endpoint != "":
-            s3_upload.endpoint = s3_endpoint
-            s3_upload.force_path_style = True
-
-        segment_out = SegmentedFileOutput(
-            protocol=SegmentedFileProtocol.DEFAULT_SEGMENTED_FILE_PROTOCOL,
-            filename_prefix=filepath_prefix,
-            segment_duration=segment_duration_seconds,
-            filename_suffix=SegmentedFileSuffix.TIMESTAMP,
-            s3=s3_upload,
-        )
-        request = TrackCompositeEgressRequest(
+        request = StartEgressRequest(
             room_name=room_name,
-            audio_track_id=audio_track_id,
-            segment_outputs=[segment_out],
-            advanced=EncodingOptions(
-                audio_codec=AudioCodec.AAC,
-                audio_bitrate=128,
-            ),
+            media=MediaSource(audio=AudioConfig(routes=[AudioRoute(track_id=audio_track_id)])),
+            outputs=[Output(segments=SegmentedFileOutput(
+                filename_prefix=filepath_prefix,
+                segment_duration=segment_duration_seconds,
+                filename_suffix=SegmentedFileSuffix.TIMESTAMP,
+            ))],
+            advanced=EncodingOptions(audio_codec=AudioCodec.AAC, audio_bitrate=128),
+            storage=_egress_storage(s3_access_key, s3_secret_key, s3_region, s3_bucket, s3_endpoint),
         )
         await self._billing_service.require_balance_for_billable_operation(
             company_id,
@@ -339,20 +335,27 @@ class LiveKitClient:
             ),
         ) as span:
             if api is not None:
-                info = await api.egress.start_track_composite_egress(request)
+                info = await api.egress.start_egress(request)
             else:
                 async with LiveKitAPI(self._api_url(), self._api_key, self._api_secret) as inner:
-                    info = await inner.egress.start_track_composite_egress(request)
+                    info = await inner.egress.start_egress(request)
             eid = info.egress_id
             if eid:
                 span.set_attribute(trace_attributes.ATTR_LIVEKIT_EGRESS_ID, eid)
             return info
 
     async def find_egress(
-        self, *, room_name: str, egress_id: str, api: LiveKitAPI | None = None,
+        self,
+        *,
+        room_name: str,
+        egress_id: str,
+        api: LiveKitAPI | None = None,
     ) -> EgressInfo | None:
         items = await self.list_egress(room_name=room_name, api=api)
-        return next((item for item in items if item.egress_id == egress_id and item.room_name == room_name), None)
+        return next(
+            (item for item in items if item.egress_id == egress_id and item.room_name == room_name),
+            None,
+        )
 
     async def stop_egress(
         self,
@@ -377,16 +380,24 @@ class LiveKitClient:
                 base={trace_attributes.ATTR_LIVEKIT_EGRESS_ID: egress_id},
             ),
         ):
+
             async def stop(client: LiveKitAPI) -> EgressInfo:
                 try:
                     return await client.egress.stop_egress(request)
                 except (TimeoutError, TwirpError) as exc:
                     # A timed-out StopEgress may have committed. Do not repeat the
                     # command or let an unconfirmed recording proceed to billing.
-                    if not room_name or (isinstance(exc, TwirpError) and exc.code != TwirpErrorCode.DEADLINE_EXCEEDED):
+                    if not room_name or (
+                        isinstance(exc, TwirpError) and exc.code != TwirpErrorCode.DEADLINE_EXCEEDED
+                    ):
                         raise
-                    info = await self.find_egress(room_name=room_name, egress_id=egress_id, api=client)
-                    if info is None or info.status not in (EgressStatus.EGRESS_ENDING, EgressStatus.EGRESS_COMPLETE):
+                    info = await self.find_egress(
+                        room_name=room_name, egress_id=egress_id, api=client
+                    )
+                    if info is None or info.status not in (
+                        EgressStatus.EGRESS_ENDING,
+                        EgressStatus.EGRESS_COMPLETE,
+                    ):
                         raise
                     return info
 
@@ -398,7 +409,9 @@ class LiveKitClient:
     def employee_token(self, *, room_name: str, employee: User, metadata: str) -> str:
         """Server-only credentials. Selective mic subscription and audio publishing."""
         grants = VideoGrants(
-            room_join=True, room=room_name, can_publish_sources=["microphone"],
+            room_join=True,
+            room=room_name,
+            can_publish_sources=["microphone"],
             can_update_own_metadata=True,
         )
         # Admit with an AI label from the very first participant update.
@@ -411,24 +424,57 @@ class LiveKitClient:
             .to_jwt()
         )
 
-    def generate_token(self, *, room_name: str, identity: str, display_name: str) -> str:
-        """
-        Генерирует JWT access token для подключения клиента к LiveKit комнате.
+    async def participants(self, room_name: str) -> list[ParticipantInfo]:
+        async with LiveKitAPI(self._api_url(), self._api_key, self._api_secret) as api:
+            roster = await api.room.list_participants(ListParticipantsRequest(room=room_name))
+            return list(roster.participants)
 
-        Токен подписывается api_secret и содержит VideoGrants.
-        """
+    async def session_ids(self, room_name: str) -> dict[str, str]:
+        return {p.identity: p.sid for p in await self.participants(room_name)}
+
+    async def device_identity(self, room_name: str, sid: str, proof: str) -> str | None:
+        digest = sha256(proof.encode()).hexdigest()
+        for p in await self.participants(room_name):
+            if p.sid == sid and not p.permission.can_update_metadata and compare_digest(
+                p.attributes.get("sync.device", ""), digest
+            ):
+                return p.identity
+        return None
+
+    async def enable_publication(self, room_name: str, identity: str, sid: str) -> None:
+        """Выдать право только запрашивающему клиенту. SID перепроверяется после RPC."""
+        async with LiveKitAPI(self._api_url(), self._api_key, self._api_secret) as api:
+            request = UpdateParticipantRequest(
+                room=room_name,
+                identity=identity,
+                permission=ParticipantPermission(
+                    can_publish=True, can_subscribe=True, can_publish_data=True
+                ),
+            )
+            updated = await api.room.update_participant(request)
+            if updated.sid != sid or not updated.permission.can_publish:
+                request.permission.can_publish = False
+                _ = await api.room.update_participant(request)
+                raise PermissionError("Participant session changed")
+
+    def generate_token(
+        self, *, room_name: str, identity: str, display_name: str, device_proof: str
+    ) -> str:
         if is_flow_employee_user_id(identity):
             raise PermissionError("Employees require explicit server-side admission")
         grants = VideoGrants(
             room_join=True,
             room=room_name,
-            can_publish=True,
+            can_publish=False,
+            can_publish_data=True,
             can_subscribe=True,
             can_update_own_metadata=False,
         )
         token = (
             AccessToken(self._api_key, self._api_secret)
             .with_identity(identity)
+            .with_attributes({"sync.device": sha256(device_proof.encode()).hexdigest()})
+            .with_ttl(timedelta(minutes=2))
             .with_name(display_name)
             .with_grants(grants)
         )

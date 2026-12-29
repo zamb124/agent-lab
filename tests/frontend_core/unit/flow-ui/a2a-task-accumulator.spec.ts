@@ -51,6 +51,33 @@ describe('a2a-task-accumulator', () => {
         expect(taskBoundary(task)).toBeNull();
     });
 
+    it('owns incoming deltas and shares every unchanged part of a long response', () => {
+        const accumulator = createA2ATaskAccumulator();
+        const id = 'answer';
+        const frame = (part: unknown, metadata: unknown = undefined) => ({
+            result: { artifactUpdate: { taskId: 't', contextId: 'c', append: true,
+                artifact: { artifactId: id, name: 'response', parts: [part], metadata } } },
+        });
+        const source = { data: { rows: Array.from({ length: 500 }, (_, n) => n) } };
+        const metadata = { stable: { rows: [1, 2] }, nested: { first: 1 } };
+        applyA2AFrame(accumulator, frame(source, metadata));
+        const first = accumulator.tasksById.t!.artifactsById[id]!;
+        const parts = first.parts as unknown[];
+        const initial = parts[0];
+        source.data.rows.length = 0;
+        metadata.stable.rows.length = 0;
+        for (let n = 0; n < 300; n++) applyA2AFrame(accumulator, frame({ text: String(n) }));
+        applyA2AFrame(accumulator, frame({ text: 'end' }, { nested: { last: 2 } }));
+        const latest = accumulator.tasksById.t!.artifactsById[id]!;
+        expect(latest.parts).toHaveLength(302);
+        expect(parts).toHaveLength(1);
+        expect((latest.parts as unknown[])[0]).toBe(initial);
+        expect(prop(prop(initial, 'data'), 'rows')).toHaveLength(500);
+        expect(prop(latest.metadata, 'stable')).toBe(prop(first.metadata, 'stable'));
+        expect(latest.metadata).toEqual({ stable: { rows: [1, 2] }, nested: { first: 1, last: 2 } });
+        expect(prop(first.metadata, 'nested')).toEqual({ first: 1 });
+    });
+
     it('rejects append after lastChunk closed the artifact', () => {
         const accumulator = createA2ATaskAccumulator();
         applyA2AFrame(accumulator, {

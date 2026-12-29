@@ -38,6 +38,7 @@ pub(super) enum DeliveryFailure {
     Rejected {
         failure: Failure,
         allow_next: bool,
+        allow_replan: bool,
         retry_after: Option<HeaderValue>,
     },
 }
@@ -161,6 +162,7 @@ impl Delivery<'_> {
                     failure,
                     allow_next: permitted
                         && (limited || failure.code == "provider_model_not_found"),
+                    allow_replan: permitted && failure.code == "provider_context_length",
                     retry_after: if limited { delay } else { None },
                 });
             }

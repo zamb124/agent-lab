@@ -9,7 +9,6 @@ from a2a.types import Task, TaskState, TaskStatus
 
 from apps.flows.src.models.a2a_projection.task_projection import (
     A2ATaskProjection,
-    task_from_row,
 )
 from core.a2a.codec import task_to_json_dict
 
@@ -131,7 +130,7 @@ async def test_a2a_task_pages_keep_owner_context_and_state(unique_id: str) -> No
         assert owner_page.limit == 1
         assert owner_page.offset == 0
         assert [row.task_id for row in owner_page.items] == [other_context_id_task]
-        assert task_from_row(owner_page.items[0]).id == other_context_id_task
+        assert (await owner_page.items[0].snapshot())[0].id == other_context_id_task
         second = await A2ATaskProjection.tasks_for_owner_and_total_by_updated_at_desc(
             company_id=company_id,
             owner_user_id=owner_id,

@@ -85,6 +85,15 @@ async def test_blocked_providers_drop_out_before_refresh(seeded_pool: SeededPool
     record = AIModelRecord(provider=item.provider, model_id=item.id, capabilities=(AICapability.LLM_CHAT,))
     try:
         _ = await AIModelRecord.set(record)
+        assert await cache.read_records(catalog_router.llm) == []
+        record.context_length = 4096
+        record.payload = {"max_input_tokens": 2000, "max_completion_tokens": 500}
+        _ = await AIModelRecord.set(record)
+        updated, = await cache.read_records(catalog_router.llm)
+        assert (updated.context_length, updated.input_token_limit, updated.max_tokens) == (4096, 2000, 500)
+        record.context_length = item.context_length
+        record.payload = {}
+        _ = await AIModelRecord.set(record)
         assert await cache.read_records(catalog_router.llm) == [item]
         catalog_router.llm.platform_free_pool.allow_training = False
         assert await cache.read_records(catalog_router.llm) == []
@@ -143,6 +152,7 @@ async def test_refresh_aa_http_500_still_publishes_healthy_provider(
         confirm_emulated_free(catalog_router.llm, "groq")
         item, = parse_platform_free_models(seeded_pool.snapshot)
         record = AIModelRecord(
+            context_length=8192,
             provider="groq", model_id=f"new-{item.id}", capabilities=(AICapability.LLM_CHAT,),
             input_modalities=("text",), output_modalities=("text",),
         )
@@ -177,6 +187,7 @@ async def test_refresh_cannot_renew_expired_prices(
     llm.platform_free_pool.enabled = True
     cache = PlatformFreeModelsCache(seeded_pool.client, catalog_router)
     model = AIModelRecord(
+        context_length=8192,
         provider="openrouter", model_id=unique_id, is_free=True, capabilities=(AICapability.LLM_CHAT,),
         input_modalities=("text",), output_modalities=("text",),
     )
@@ -219,6 +230,7 @@ async def test_rescore_removes_last_disabled_candidate(
     unique_id: str,
 ) -> None:
     groq_model = AIModelRecord(
+        context_length=8192,
         provider="groq",
         model_id=f"disabled-{unique_id}",
         capabilities=(AICapability.LLM_CHAT,),
@@ -266,6 +278,7 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
     unique_id: str,
 ) -> None:
     groq_model = AIModelRecord(
+        context_length=8192,
         provider="groq",
         model_id=f"live-{unique_id}",
         capabilities=(AICapability.LLM_CHAT,),
@@ -273,6 +286,7 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
         output_modalities=("text",),
     )
     openrouter_model = AIModelRecord(
+        context_length=8192,
         provider="openrouter",
         model_id=f"ignored-{unique_id}:free",
         capabilities=(AICapability.LLM_CHAT,),

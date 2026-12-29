@@ -1,3 +1,4 @@
+import { observeStreamRender } from '../../a2a/render-timing.js';
 /**
  * Блок ``conversation``: лента ходов (Task → ход) и композер. Читает store хоста и подписывается
  * на него; отправка, отмена, загрузка файлов и голос — методы хоста ``<platform-flow-ui>``.
@@ -25,7 +26,7 @@ import { modelPickerSelection } from '../../components/llm/llm-selection.js';
 import { selectedModelOption } from '../../components/llm/model-registry.js';
 import type { PlatformFlowUI } from './platform-flow-ui.js';
 import type { ConversationDraft, ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
-import { conversationTurn, reasoningActivity } from '../runtime/conversation.js';
+import { conversationTurn, lastReplyAuthor, reasoningActivity } from '../runtime/conversation.js';
 import { hostIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { canInspectChatResponse, type ChatObservation } from '../../utils/chat-observability.js';
 import { isLinnexAgentWindow } from '../../utils/tauri-desktop-bridge.js';
@@ -69,7 +70,7 @@ export class FlowUIConversation extends LitElement {
     declare _missingFiles: number;
     declare _copiedTaskId: string;
     declare _dropActive: boolean;
-    private _unsubscribe: (() => void) | null = null;
+    private _unsubscribe: (() => void) | undefined;
     private _feed: FeedScroll | null = null;
     private _renderedContext: string | null | undefined;
     private _firstInput: { field: HTMLTextAreaElement; observer: IntersectionObserver } | null = null;
@@ -124,15 +125,13 @@ export class FlowUIConversation extends LitElement {
     constructor() {
         super();
         installComposerSizing(this);
+        observeStreamRender(this, 'conversation', () => this.host?.store.streaming === true);
         this.host = null;
         this.settings = {};
         this.blockId = '';
         this.editing = false;
-        this._text = '';
+        this._setDraft();
         this._sending = false;
-        this._sendFailed = false;
-        this._files = [];
-        this._missingFiles = 0;
         this._copiedTaskId = '';
         this._dropActive = false;
     }
@@ -150,7 +149,7 @@ export class FlowUIConversation extends LitElement {
         this._feed?.disconnect();
         this._feed = null;
         this._unsubscribe?.();
-        this._unsubscribe = null;
+        this._unsubscribe = undefined;
         this._dragDepth = 0;
         this._dropActive = false;
     }
@@ -173,10 +172,13 @@ export class FlowUIConversation extends LitElement {
         }
         this._draftContext = context;
         this._drafts = drafts;
-        const saved = context ? drafts?.get(context) : undefined;
-        this._text = saved?.text ?? '';
-        this._files = saved?.files ?? [];
-        this._missingFiles = saved?.missingFiles ?? 0;
+        this._setDraft(context ? drafts?.get(context) : undefined);
+    }
+
+    private _setDraft(draft: ConversationDraft = { text: '', files: [], missingFiles: 0 }) {
+        this._text = draft.text;
+        this._files = draft.files;
+        this._missingFiles = draft.missingFiles;
         this._sendFailed = false;
     }
 
@@ -214,7 +216,7 @@ export class FlowUIConversation extends LitElement {
 
     private _subscribe() {
         this._unsubscribe?.();
-        this._unsubscribe = this.host?.store.subscribe(() => this.requestUpdate()) ?? null;
+        this._unsubscribe = this.host?.store.subscribe(() => this.requestUpdate());
     }
 
     private get _locale(): string {
@@ -260,9 +262,7 @@ export class FlowUIConversation extends LitElement {
         } : undefined;
         if (key && !files.length) drafts?.delete(key);
         this._sending = true;
-        this._sendFailed = false;
-        this._text = '';
-        this._files = [];
+        this._setDraft();
         try {
             await host.sendText(text, files, onFilesReady);
         } catch (error) {
@@ -357,7 +357,7 @@ export class FlowUIConversation extends LitElement {
             const question = interrupt.question.trim();
             const last = turn.entries.at(-1);
             return !question || question === turn.text.trim() || (last?.role === 'assistant' && last.text.trim() === question)
-                ? nothing : this._reply(question, true);
+                ? nothing : this._reply(question, '', true);
         }
         if (interrupt.kind === 'breakpoint') {
             return html`<div class="interrupt-card">
@@ -396,10 +396,9 @@ export class FlowUIConversation extends LitElement {
             ${this._actionButton('tracing-btn', flowUIText(this._locale, external ? 'open_logs_browser' : 'open_logs'), 'list', () => open('logs'), { kind: 'logs' })}`;
     }
 
-    private _reply(text: string, question = false, turn?: ConversationTurn) {
-        const author = turn?.author?.name;
+    private _reply(text: string, author?: string, question = false, turn?: ConversationTurn) {
         return html`<div class="bubble assistant ${question ? 'question' : ''}" data-task-id=${turn?.taskId ?? nothing}>
-            ${typeof author === 'string' && author ? html`<div class="author">${author}</div>` : nothing}
+            ${author ? html`<div class="author">${author}</div>` : nothing}
             <div class="assistant-response fu-prose">${unsafeHTML(markdownToHtml(text))}</div>
         </div>`;
     }
@@ -429,29 +428,38 @@ export class FlowUIConversation extends LitElement {
             </div>`);
     }
 
-    private _turn(turn: ConversationTurn) {
+    private _agentLabel(author: ConversationTurn['author']) {
+        if (typeof author?.name === 'string' && author.name.trim()) return author.name.trim();
+        if (author?.kind === 'subagent') return flowUIText(this._locale, 'subagent_label');
+        return this.host?.assistantName;
+    }
+
+    private _turn(turn: ConversationTurn, previous: ConversationTurn['author']) {
         const host = this.host;
         const cards = turn.cards.length > 0 && host ? html`<div class="cards">${renderBlocks(turn.cards, { ...host.blockContext(), state: host.store.taskState(turn.taskId) })}</div>` : nothing;
         const live = !turn.settled && turn.interrupt === null;
         const reasoning = reasoningActivity(turn.reasoning, this._locale);
         const items = reasoning ? [...turn.activity, reasoning] : turn.activity;
         const pending = host?.store.pending;
-        const firstReply = turn.entries.find(entry => entry.role === 'assistant');
-        const agent = host?.sessionNavigation && !turn.author?.name && host.assistantName && (firstReply || turn.text || items.length || live)
-            ? html`<div class="agent-byline"><img src=${hostIdentityImageSrc(host)} alt=""><span>${host.assistantName}</span></div>`
-            : nothing;
+        const byline = (author: ConversationTurn['author'] = null) => {
+            const name = this._agentLabel(author);
+            const changed = name !== this._agentLabel(previous)
+                || (author?.kind === 'subagent') !== (previous?.kind === 'subagent')
+                || (author?.kind === 'subagent' && author.flow_id !== previous?.flow_id);
+            previous = author;
+            return changed && name ? name : '';
+        };
+        const labels = turn.entries.map(entry => entry.role === 'assistant' ? byline(entry.author) : '');
         const writing = live && !!turn.text && !items.some(item => item.status === 'running');
         const phase = live && !writing ? flowUIText(this._locale, 'assistant_thinking') : '';
         return html`<article class="task" data-task-id=${turn.taskId} data-state=${turn.state}>
-            ${repeat(turn.entries, entry => entry.id, entry => entry.role === 'user'
+            ${repeat(turn.entries, entry => entry.id, (entry, index) => entry.role === 'user'
                 ? this._user(entry.text, entry.files)
-                : html`${entry === firstReply ? agent : nothing}
-                    ${entry.activity ? activityChips(entry.activity, this._locale, host?.interface) : nothing}
-                    ${this._reply(entry.text, entry.question)}`)}
+                : html`${entry.activity ? activityChips(entry.activity, this._locale, host?.interface) : nothing}
+                    ${this._reply(entry.text, labels[index], entry.question)}`)}
             ${pending?.createdTaskId === turn.taskId ? this._user(pending.text, pending.files) : nothing}
-            ${firstReply ? nothing : agent}
             ${activityChips(items, this._locale, host?.interface, phase)}
-            ${turn.text ? this._reply(turn.text, false, turn) : nothing}
+            ${turn.text ? this._reply(turn.text, byline(turn.author), false, turn) : nothing}
             ${writing ? activityChips([], this._locale, host?.interface, flowUIText(this._locale, 'assistant_typing')) : nothing}
             ${cards}
             ${host?.sessionNavigation && turn.state === 'TASK_STATE_COMPLETED' && (turn.text || turn.cards.length)
@@ -620,7 +628,7 @@ export class FlowUIConversation extends LitElement {
         const tasks = store.orderedTasks();
         const { pending } = store;
         const empty = tasks.length === 0 && pending === null;
-        const pendingTask = store.task(pending?.createdTaskId ?? null);
+        const pendingTask = pending?.createdTaskId ? store.task(pending.createdTaskId) : null;
         // The editor can mutate settings in place. Snapshot them once for the whole feed.
         const presentation = [JSON.stringify(this.settings), this._locale, host.interface, store.document,
             host.assistantName, host.sessionNavigation, host.platformUiOrigin, host.modelOptions];
@@ -628,18 +636,23 @@ export class FlowUIConversation extends LitElement {
         const groups = Array.from({ length: Math.ceil(tasks.length / TURNS_PER_GROUP) },
             (_, i) => tasks.slice(i * TURNS_PER_GROUP, (i + 1) * TURNS_PER_GROUP));
         this.toggleAttribute('data-empty', empty);
+        let lastAuthor: ConversationTurn['author'] = null;
         return html`<div class="task-feed" role="log" aria-label=${flowUIText(this._locale, 'conversation_feed')}>
             <div class="turns">
                 ${empty ? this._greeting() : groups.map(group => {
-                    const inputs = group.map(task => ({ task, keys: [
-                        task, task.history, task.status, task.metadata, task.artifacts, task.artifacts.length,
-                        ...presentation, this._copiedTaskId === task.id, store.resumingTaskId === task.id,
-                        // Live cards and the local prompt depend on state outside the task.
-                        task.artifactsById[UI_ARTIFACT_ID] || task === pendingTask ? group : null,
-                    ] }));
+                    const inputs = group.map(task => {
+                        const previous = lastAuthor;
+                        lastAuthor = lastReplyAuthor(task, previous);
+                        return { task, previous, keys: [
+                            task, task.history, task.status, task.metadata, task.artifacts, task.artifacts.length, previous,
+                            ...presentation, this._copiedTaskId === task.id, store.resumingTaskId === task.id,
+                            // Live cards and the local prompt depend on state outside the task.
+                            task.artifactsById[UI_ARTIFACT_ID] || task === pendingTask ? group : null,
+                        ] };
+                    });
                     return guard(inputs.flatMap(input => input.keys), () => html`<div class="turn-group">
-                        ${repeat(inputs, input => input.task.id, ({ task, keys }) => guard(keys, () =>
-                            this._turn(conversationTurn(task, this.settings, this._locale, store.resumingTaskId))))}
+                        ${repeat(inputs, input => input.task.id, ({ task, previous, keys }) => guard(keys, () =>
+                            this._turn(conversationTurn(task, this.settings, this._locale, store.resumingTaskId), previous)))}
                     </div>`);
                 })}
                 ${pending && !pendingTask ? html`<article class="task" data-pending="true">

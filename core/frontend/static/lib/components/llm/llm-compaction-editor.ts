@@ -74,6 +74,7 @@ export class LlmCompactionEditor extends PlatformElement {
         .row, .actions, .head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
         .context-mark { width: 28px; color: var(--accent); --context-paper: var(--glass-solid-medium); }
         .head { justify-content: space-between; }
+        .documents { padding-block-start: var(--space-3); border-block-start: 1px solid var(--glass-border-subtle); }
         .row { flex-wrap: nowrap; }
         .copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
         h4, h5 { margin: 0; font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--text-primary); }
@@ -195,6 +196,8 @@ export class LlmCompactionEditor extends PlatformElement {
                 budget, retrieval: this.config.retrieval ?? retrieval, compaction, rules: this.rules,
                 mode: this.config.mode ?? (mode === 'off' && compaction !== 'off' ? 'window' : mode),
                 summary: effective,
+                document_strategy: this.config.document_strategy ?? this.resolved.document_strategy,
+                document_max_calls: this.config.document_max_calls ?? this.resolved.document_max_calls,
             },
         };
     }
@@ -216,6 +219,9 @@ export class LlmCompactionEditor extends PlatformElement {
 
     private report(result: ContextEstimate) {
         const { before, after, input_limit: limit } = result;
+        const isDocument = this._sample?.scenario === 'document';
+        const issue = result.issue && (isDocument ? this.label(result.issue === 'calls'
+            ? 'document_calls_limit' : 'document_no_fit') : this.label('issue_' + result.issue));
         const steps = (result.applied ?? []).flatMap(id => {
             const rule = this.rules.find(r => r.id === id);
             return rule ? [this.label(rule.action)] : [];
@@ -223,8 +229,10 @@ export class LlmCompactionEditor extends PlatformElement {
         const figures = (keys: (keyof ContextEstimate & string)[]) => html`<div class="figures">
             ${keys.map(key => {
                 const value = result[key];
+                const label = isDocument && (key === 'calls' || key === 'history')
+                    ? 'document_' + key : 'sample_' + key;
                 return typeof value === 'number' && value > 0
-                    ? html`<p>${this.label('sample_' + key)} <b>${this.format(value)}</b></p>` : nothing;
+                    ? html`<p>${this.label(label)} <b>${this.format(value)}</b></p>` : nothing;
             })}
         </div>`;
         return html`<div class="report" role="status">
@@ -234,8 +242,8 @@ export class LlmCompactionEditor extends PlatformElement {
             </div>
             ${renderMeter(this.label('sample_load'), Math.min(100, (after ?? before) * 100 / Math.max(1, limit)),
                 after == null ? 'error' : 'success')}
-            ${result.issue ? html`<p class="warning">${this.label('issue_' + result.issue)}</p>` : nothing}
-            <p>${steps.join(' → ') || (after != null ? this.label('sample_unchanged') : '')}</p>
+            ${issue ? html`<p class="warning">${issue}</p>`
+                : html`<p>${isDocument ? this.label('document_report') : steps.join(' → ') || this.label('sample_unchanged')}</p>`}
             ${figures(['summarized', 'retained', 'omitted', 'tool_changes', 'calls', 'packet'])}
             <h5>${this.label('sample_initial')}</h5>
             ${figures(['instructions', 'history', 'tools', 'schemas'])}
@@ -259,18 +267,18 @@ export class LlmCompactionEditor extends PlatformElement {
                 ${sample ? this.button('close_sample', () => { this._sample = null; this._result = null; }) : nothing}
             </div>
             ${sample ? html`
-                <p>${this.label('sample_hint')}</p>
+                <p>${this.label(sample.scenario === 'document' ? 'document_sample_hint' : 'sample_hint')}</p>
                 <div class="grid">
                     <platform-field type="enum" mode="edit" .label=${this.label('sample_type')}
-                        .config=${this.choices(['chat', 'tools', 'file'])} .value=${sample.scenario}
+                        .config=${this.choices(['chat', 'tools', 'file', 'document'])} .value=${sample.scenario}
                         @change=${(e: Changed) => {
                             e.stopPropagation();
                             const scenario = e.detail.value;
-                            if (scenario === 'chat' || scenario === 'tools' || scenario === 'file') {
+                            if (scenario === 'chat' || scenario === 'tools' || scenario === 'file' || scenario === 'document') {
                                 this._sample = { ...sample, scenario };
                             }
                         }}></platform-field>
-                    ${field('window')}${field('summary_window')}
+                    ${field('window')}${sample.scenario === 'document' ? nothing : field('summary_window')}
                 </div>
                 ${this._pending ? nothing : value === undefined ? html`<p>${this.label('recheck')}</p>`
                     : value ? this.report(value) : html`<p class="warning" role="alert">${this.label('sample_invalid')}</p>`}
@@ -410,6 +418,32 @@ export class LlmCompactionEditor extends PlatformElement {
             }}></platform-field>`;
     }
 
+    private documentSettings() {
+        const strategy = this.config.document_strategy ?? this.resolved.document_strategy ?? 'auto';
+        const options = ['inherit', 'auto', 'whole'].map(value => ({
+            value, label: this.label(value === 'auto' ? 'document_auto' : value),
+        }));
+        return html`<section class="documents body">
+            <div class="head"><h5>${this.label('documents')}</h5>
+                <p>${this.config.document_strategy ? this.label('custom_hint') : this.origin('document_strategy')}</p>
+            </div>
+            <platform-segmented-control density="compact" .items=${options}
+                aria-label=${this.label('documents')} .value=${this.config.document_strategy ?? 'inherit'}
+                @change=${(e: Changed) => {
+                    e.stopPropagation();
+                    const next = e.detail.value;
+                    this.setField('document_strategy', next === 'inherit' ? undefined : next);
+                }}></platform-segmented-control>
+            <p>${this.label(strategy === 'auto' ? 'document_auto_hint' : 'document_whole_hint')}</p>
+            ${strategy === 'auto' ? html`<platform-field type="integer" mode="edit"
+                .label=${this.label('document_max_calls')} .value=${this.config.document_max_calls ?? null}
+                .placeholder=${String(this.resolved.document_max_calls ?? this.label('inherit'))}
+                .hint=${this.config.document_max_calls == null ? this.origin('document_max_calls') : this.label('custom_hint')}
+                @change=${(e: Changed) => this.setField('document_max_calls', numeric(e, 1, 128))}
+            ></platform-field>` : nothing}
+        </section>`;
+    }
+
     private summarySettings() {
         const parent = this.resolved.summary ?? {};
         const draft = this.config.summary ?? {};
@@ -490,6 +524,7 @@ export class LlmCompactionEditor extends PlatformElement {
                     ${this.config.rules ? this.button('reset_rules', () => this.setField('rules', undefined)) : nothing}
                 </div>
                 ${summary || this.company ? this.summarySettings() : nothing}
+                ${this.documentSettings()}
             </div>` : nothing}
         </section>`;
     }

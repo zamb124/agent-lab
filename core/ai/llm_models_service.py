@@ -11,6 +11,7 @@ from core.ai.company_settings import (
     CompanyCustomOpenAICompatibleProvider,
 )
 from core.ai.free_pool import PlatformFreeModelsCache, free_options_for_capability
+from core.ai.model_limits import custom_model_eligible
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
@@ -253,7 +254,9 @@ class LLMModelsService:
         return [
             provider
             for provider in company_ai.custom_providers
-            if capability.value in provider.capabilities
+            if capability.value in provider.capabilities and custom_model_eligible(
+                self._settings.llm, capability, provider.base_url, provider.model_by_capability.get(capability.value),
+            )
         ]
 
     async def get_company_model_ids_by_capability(
@@ -284,7 +287,8 @@ class LLMModelsService:
                 except KeyError as exc:
                     raise ValueError(f"Unknown custom provider: {custom_id!r}") from exc
                 model = custom.model_by_capability.get(capability.value)
-                groups[ref] = [model] if model else []
+                eligible = custom_model_eligible(self._settings.llm, capability, custom.base_url, model)
+                groups[ref] = [model] if model and eligible else []
         return groups
 
     async def require_company_catalog_model(

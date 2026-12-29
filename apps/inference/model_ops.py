@@ -192,6 +192,9 @@ async def _delete(runtime: Runtime, row: InferenceModel) -> None:
 
 async def report_memory_failures(runtime: Runtime) -> None:
     for binding in runtime.memory_failures.copy():
+        # A failed parallel request must not unload weights beneath another stream.
+        if binding in runtime.profiles:
+            await runtime.queue.drain(lambda key=binding: runtime.drop(*key))
         if await InferenceModel.fail_placement(*binding, "memory_exhausted"):
             logger.warning("inference.memory.exhausted", model=binding[0], generation=binding[1])
         del runtime.memory_failures[binding]
@@ -222,6 +225,8 @@ async def renew_ready(runtime: Runtime) -> None:
             ready: list[str] = []
             stopped: list[tuple[str, str]] = []
             for binding, key in runtime.profiles.copy().items():
+                if binding in runtime.memory_failures:
+                    continue
                 resident = runtime.residents.get(key)
                 if resident is None:
                     continue

@@ -105,7 +105,7 @@ async def test_channel_members(
 
 
 @pytest.mark.asyncio
-async def test_peer_last_read_at_returns_other_member_time(
+async def test_read_position_is_monotone_and_isolated_between_members(
     sync_database: None,
     company_id: str,
     unique_id: str,
@@ -113,11 +113,17 @@ async def test_peer_last_read_at_returns_other_member_time(
     channel_id = f"{unique_id}_peer"
     at = datetime(2026, 4, 1, tzinfo=UTC)
     await SyncChannelMember.ensure_member(channel_id, "viewer", company_id=company_id)
-    assert await SyncChannelMember.peer_last_read_at(channel_id, "viewer") is None
+    assert await SyncChannelMember.find_membership(channel_id, "peer") is None
     await SyncChannelMember.ensure_member(channel_id, "peer", company_id=company_id)
-    assert await SyncChannelMember.peer_last_read_at(channel_id, "viewer") is None
-    await SyncChannelMember.update_last_read_at(channel_id, "peer", at)
-    assert await SyncChannelMember.peer_last_read_at(channel_id, "viewer") == at
+    assert await SyncChannelMember.update_last_read_at(channel_id, "peer", at, message_id="a")
+    assert await SyncChannelMember.update_last_read_at(channel_id, "peer", at, message_id="b")
+    assert not await SyncChannelMember.update_last_read_at(channel_id, "peer", at, message_id="a")
+    assert not await SyncChannelMember.update_last_read_at(channel_id, "peer", at, message_id="b")
+    assert not await SyncChannelMember.update_last_read_at(channel_id, "peer", at.replace(year=2025), message_id="z")
+    viewer = await SyncChannelMember.find_membership(channel_id, "viewer")
+    peer = await SyncChannelMember.find_membership(channel_id, "peer")
+    assert viewer and viewer.last_read_at is None and viewer.last_read_message_id is None
+    assert peer and peer.last_read_at == at and peer.last_read_message_id == "b"
 
 
 @pytest.mark.asyncio

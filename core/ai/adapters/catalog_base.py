@@ -12,6 +12,7 @@ from httpx2 import HTTPError
 from core.ai.adapters.base import AIProviderAdapter
 from core.ai.inference import invoke, router_root
 from core.ai.inference_contracts import dimension_probe
+from core.ai.model_limits import ModelTokenLimits, deployment_window, lower_limit
 from core.ai.models import AIModelRecord
 from core.ai.platform_config import AiPlatformConfig
 from core.ai.provider_error import router_error_code
@@ -317,7 +318,9 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             input_modalities=input_modalities,
             output_modalities=output_modalities,
             supported_parameters=supported_parameters,
-            context_length=self._json_int(item.get("context_length")) or self._json_int(item.get("inputTokenLimit")),
+            context_length=ModelTokenLimits.from_catalog(
+                item, provider=provider, window=deployment_window(self._settings.llm, provider, model_id),
+            ).window,
             created=self._json_int(item.get("created")),
             native_dimension=native_dimension,
             storage_dimension=storage_dimension,
@@ -408,7 +411,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                         existing.supported_parameters,
                         record.supported_parameters,
                     ),
-                    "context_length": record.context_length or existing.context_length,
+                    "context_length": lower_limit(record.context_length, existing.context_length),
                     "created": existing.created or record.created,
                     "native_dimension": record.native_dimension or existing.native_dimension,
                     "storage_dimension": record.storage_dimension or existing.storage_dimension,

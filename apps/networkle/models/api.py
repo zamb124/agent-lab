@@ -729,8 +729,8 @@ class NoteProcessingConfig(BaseModel):
         default=True,
         description="Включать текст из attachment_ids заметки",
     )
-    attachment_chars_limit_per_file: int = Field(
-        default=40_000,
+    attachment_chars_limit_per_file: int | None = Field(
+        default=None,
         ge=5_000,
         description=(
             "Порог символов для текста одного вложения. "
@@ -876,7 +876,7 @@ class StartNoteAnalyzeRequest(BaseModel):
     note_id: str
     mode: Literal["analyze", "apply", "process"] = Field(default="analyze")
     include_attachments: bool = Field(default=True)
-    attachment_chars_limit_per_file: int = Field(default=40_000, ge=5_000)
+    attachment_chars_limit_per_file: int | None = Field(default=None, ge=5_000)
     check_duplicates: bool = Field(default=True)
     extract_entity_types: list[str] | None = Field(default=None)
     extract_relationship_types: list[str] | None = Field(default=None)

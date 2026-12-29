@@ -555,6 +555,7 @@ class TaskService:
             payload={
                 "note_id": note_id,
                 "note_name": note_name,
+                "analysis_revision": note.analysis_revision(),
                 "mode": mode,
                 "config_payload": config.model_dump(mode="json"),
                 "result_entities_count": None,

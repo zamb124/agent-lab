@@ -76,6 +76,10 @@ def chat_request(entry: InferenceChatModelEntry, payload: JsonObject) -> JsonObj
     return body
 
 
+class ChatContextExceeded(ValueError):
+    """The loaded tokenizer rejected this packet before generation."""
+
+
 def check_chat_budget(client: httpx2.Client, body: JsonObject, context_length: int) -> None:
     """Use the loaded server's template and tokenizer on the exact generation request."""
     rendered = client.post("/apply-template", json=body)
@@ -93,7 +97,24 @@ def check_chat_budget(client: httpx2.Client, body: JsonObject, context_length: i
     if not isinstance(tokens, list) or type(reserve) is not int:
         raise Overloaded
     if len(tokens) + reserve > context_length:
-        raise ValueError("Chat input and requested output exceed model context length")
+        raise ChatContextExceeded("Chat input and requested output exceed model context length")
+
+
+def chat_capacity(entry: InferenceChatModelEntry) -> list[str]:
+    """The catalog publishes a per-request window. The process allocates a shared total."""
+    return [
+        "--ctx-size", str(entry.context_length * entry.parallel_slots),
+        "--parallel", str(entry.parallel_slots), "--cont-batching",
+        "--batch-size", str(min(1024, 256 * entry.parallel_slots)), "--ubatch-size", "128",
+    ]
+
+
+def verify_chat_capacity(entry: InferenceChatModelEntry, props: JsonObject) -> None:
+    settings = props.get("default_generation_settings")
+    window = settings.get("n_ctx") if isinstance(settings, dict) else None
+    slots = props.get("total_slots")
+    if type(slots) is not int or slots != entry.parallel_slots or type(window) is not int or window < entry.context_length:
+        raise Overloaded("Incompatible llama-server slot capacity")
 
 
 class LocalChatEngine:
@@ -111,12 +132,11 @@ class LocalChatEngine:
             self.process = subprocess.Popen(
                 [
                     "llama-server", "--model", str(weights), "--alias", entry.api_model_id, "--host", socket,
-                    "--ctx-size", str(entry.context_length), "--parallel", "1", "--batch-size", "256",
-                    "--ubatch-size", "128", "--threads", "2", "--threads-batch", "2",
+                    *chat_capacity(entry), "--threads", "2", "--threads-batch", "2",
                     *(["--device", "CUDA0"] if device.startswith("cuda") else []),
                     "--n-gpu-layers", "0" if device == "cpu" else "all", "--fit", "off", "--flash-attn", "on",
                     "--jinja", "--reasoning", "off", "--no-context-shift", "--no-cache-prompt", "--cache-ram", "0",
-                    "--offline", "--no-webui", "--no-agent", "--no-slots", "--log-disable",
+                    "--offline", "--no-webui", "--no-agent", "--no-slots", "--metrics", "--log-disable",
                 ],
                 cwd=self.directory.name, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 env={
@@ -129,6 +149,10 @@ class LocalChatEngine:
                 check_cancelled()
                 try:
                     if self.client.get("/health", timeout=1).is_success:
+                        props = self.client.get("/props", timeout=2)
+                        if not props.is_success:
+                            raise Overloaded
+                        verify_chat_capacity(entry, parse_json_object(props.content, "llama.props"))
                         return
                 except httpx2.TransportError as exc:
                     # The socket is created during startup. Stop retrying when the process exits.
@@ -174,5 +198,9 @@ class LocalChatEngine:
                 return Response(response.read(), media_type="application/json")
             finally:
                 response.close()
+        except ChatContextExceeded:
+            return Response(
+                content=b'{"error":{"code":"context_length_exceeded"}}', status_code=422, media_type="application/json",
+            )
         except httpx2.HTTPError as exc:
             raise Overloaded from exc

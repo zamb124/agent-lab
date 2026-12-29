@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import Message, Part, Role
@@ -15,9 +16,13 @@ from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime, require_llm_model
 from core.clients.llm.client import LLMClient
 from core.clients.llm.messages import build_a2a_message
+from core.clients.llm.mock import MockLLM
 from core.config import get_settings
-from core.llm_context import LLMContextProfile, TiktokenTokenCounter
-from core.text_transforms.chunking import split_text_into_markdown_chunks
+from core.llm_context import LLMContextBudgetError, LLMContextProfile, TiktokenTokenCounter
+from core.llm_context.documents import DocumentPacket, DocumentPlan, execute_document, plan_document
+from core.llm_context.resolver import resolve_company_llm_context_patch, resolve_llm_context_policy
+from core.text_transforms.chunking import plan_markdown, validate_markdown
+from core.text_transforms.strip_outer_markdown_fence import strip_outer_markdown_code_fence
 from core.tracing import attributes as tattr
 from core.tracing.operation_span import traced_operation
 from core.types import (
@@ -54,6 +59,56 @@ _STRUCTURED_SUMMARY_INSTRUCTION = (
 )
 
 
+@dataclass(slots=True)
+class TextSummarySession:
+    """One resolved route and a single call budget across a document's text batches."""
+
+    llm: LLMClient | MockLLM
+    profile: LLMContextProfile
+    counter: TiktokenTokenCounter
+    limit: int
+    whole: bool
+    remaining: int
+
+    def plan(self, source: str, instruction: str, *, whole: bool = False) -> DocumentPlan:
+        return plan_document(
+            source, instructions=[("full", instruction)], counter=self.counter, limit=self.limit,
+            schema_tokens=0, max_calls=self.remaining, whole=whole or self.whole,
+        )
+
+    def fits(self, source: str, instruction: str) -> bool:
+        try:
+            _ = self.plan(source, instruction, whole=True)
+        except LLMContextBudgetError as exc:
+            if exc.code != "document_whole":
+                raise
+            return False
+        return True
+
+    async def summarize(self, source: str, plan: DocumentPlan, *, turn: ProxyTurn, reserved: int = 0) -> str:
+        async def generate(packet: DocumentPacket, text: str, ordinal: int) -> str:
+            self.remaining -= 1
+            messages = [
+                build_a2a_message(role=Role.ROLE_AGENT, parts=[Part(text=packet.instruction)], metadata={"system": True}),
+                build_a2a_message(role=Role.ROLE_USER, parts=[Part(text=text)]),
+            ]
+            out = await self.llm.chat(
+                messages, flow_turn=turn if len(plan.packets) == 1 else turn.part(ordinal - 1),
+                llm_context=self.profile, max_tokens=self.profile.budget.output_reserve_tokens, reasoning_effort=_SUMMARIZATION_REASONING_EFFORT,
+            )
+            result = get_message_text(out).strip()
+            if not result:
+                raise ValueError("summarize: empty model response")
+            return result
+
+        async with asyncio.timeout(_SUMMARIZE_ATTEMPT_TIMEOUT_SECONDS):
+            result, = await execute_document(
+                source, plan, counter=self.counter, schema_tokens=0, max_calls=self.remaining - reserved,
+                generate=generate, reduce="\n\n".join,
+            )
+        return result
+
+
 class TextTransformService:
     """
     Выбор через resolve_ai_model. Явная пара provider/model, затем настройка
@@ -83,10 +138,13 @@ class TextTransformService:
                 resolved, max_tokens=max_output_tokens,
             )
         if isinstance(llm, LLMClient):
+            if capability in {AICapability.LLM_VISION, AICapability.LLM_SUMMARIZE}:
+                llm.require_model_window = True
             llm.first_token_timeout = _SUMMARIZE_FIRST_TOKEN_TIMEOUT_SECONDS
         async with asyncio.timeout(_SUMMARIZE_ATTEMPT_TIMEOUT_SECONDS):
             return await llm.chat(
-                messages, flow_turn=turn, tools=tools, extra_body=extra_body, llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
+                messages, flow_turn=turn, tools=tools, extra_body=extra_body, max_tokens=max_output_tokens,
+                llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
                 reasoning_effort=_SUMMARIZATION_REASONING_EFFORT,
             )
 
@@ -139,6 +197,9 @@ class TextTransformService:
             if instruction is not None and instruction.strip()
             else _DEFAULT_SUMMARY_INSTRUCTION
         )
+        if not media:
+            session = await self.summary_session(provider=provider, model=model, max_output_tokens=max_output_tokens)
+            return await session.summarize(stripped, session.plan(stripped, sys_text), turn=turn)
         lead = sys_text if not stripped else f"{sys_text}\n\n{stripped}"
         parts: list[Part] = [Part(text=lead), *media]
         messages: list[Message] = [
@@ -148,13 +209,39 @@ class TextTransformService:
             ),
         ]
         out = await self._generate(
-            AICapability.LLM_VISION if media else AICapability.LLM_SUMMARIZE,
+            AICapability.LLM_VISION,
             messages, turn=turn, provider=provider, model=model, max_output_tokens=max_output_tokens,
         )
         summary = get_message_text(out).strip()
         if not summary:
             raise ValueError('summarize: empty model response')
         return summary
+
+    async def summary_session(
+        self, *, provider: str | None = None, model: str | None = None, max_output_tokens: int | None = None,
+        policy: LLMContextProfile | None = None,
+    ) -> TextSummarySession:
+        resolved = require_llm_model(AICapability.LLM_SUMMARIZE, provider=provider, model=model)
+        llm = self.llm_runtime.client_from_ai_model(resolved, max_tokens=max_output_tokens)
+        policy = policy or resolve_llm_context_policy(company=resolve_company_llm_context_patch())
+        window = policy.budget.max_input_tokens
+        if isinstance(llm, LLMClient):
+            llm = await llm.text_route()
+            if not llm.context_length:
+                raise LLMContextBudgetError("Unknown summary window", code="document_window")
+            window = llm.context_length
+            llm.first_token_timeout = _SUMMARIZE_FIRST_TOKEN_TIMEOUT_SECONDS
+        output = max_output_tokens or min(
+            llm.max_tokens if isinstance(llm, LLMClient) and llm.max_tokens else policy.summary.max_output_tokens,
+            window // 4,
+        )
+        profile = LLMContextProfile.for_text_packet(output)
+        limit = profile.budget.for_attempt(
+            window=window, output=output, input_cap=llm.input_token_limit if isinstance(llm, LLMClient) else None,
+        ).input_limit(window, output)
+        return TextSummarySession(
+            llm, profile, TiktokenTokenCounter(), limit, policy.document_strategy == "whole", policy.document_max_calls,
+        )
 
     async def complete(
         self,
@@ -306,6 +393,8 @@ class TextTransformService:
         text_transform_cfg = get_settings().text_transforms
         llm = self.llm_runtime.client_from_ai_model(resolved, temperature=0.0)
         limit = text_transform_cfg.markdown_max_chunk_chars
+        policy = resolve_llm_context_policy(company=resolve_company_llm_context_patch())
+        fits = None
         output_limit = None
         context: LLMContextProfile | JsonObject = _INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT
 
@@ -317,45 +406,54 @@ class TextTransformService:
 
         if isinstance(llm, LLMClient):
             llm = await llm.text_route()
+            if not llm.context_length:
+                raise LLMContextBudgetError("Unknown Markdown window", code="document_window")
             room = LLMContextProfile.for_text_packet(0).budget.input_limit(llm.context_length, None)
             output_limit = min(llm.max_tokens or 4096, room // 2)
             if output_limit < 32:
                 raise ValueError("Model has no room for Markdown output")
             context = LLMContextProfile.for_text_packet(output_limit)
+            input_limit = context.budget.for_attempt(
+                window=llm.context_length, output=output_limit, input_cap=llm.input_token_limit,
+            ).input_limit(llm.context_length, output_limit)
             counter = TiktokenTokenCounter()
             # Allow for additional Markdown punctuation and the longest possible part number.
-            def fits(source: str) -> bool:
+            def fits_part(source: str) -> bool:
                 return (
                     counter.count_text(source) * 5 <= output_limit * 4
                     and counter.count_message({
                         "role": "user", "content": prompt(len(stripped), len(stripped), source),
-                    }) + 16 <= room - output_limit
+                    }) + 16 <= input_limit
                 )
 
-            chunks = split_text_into_markdown_chunks(stripped, limit, fits=fits)
-        else:
-            chunks = split_text_into_markdown_chunks(stripped, limit)
-        if not chunks:
-            raise ValueError('format_markdown: no chunks after split')
+            fits = fits_part
 
-        joiner = text_transform_cfg.markdown_chunk_join
-        formatted_parts: list[str] = []
-        total = len(chunks)
-        for i, chunk in enumerate(chunks):
-            msg = build_a2a_message(
-                role=Role.ROLE_USER, parts=[Part(text=prompt(i + 1, total, chunk))],
-            )
-            out = await llm.chat(
-                [msg], flow_turn=turn.part(i), llm_context=context, max_tokens=output_limit,
-            )
-            piece = get_message_text(out).strip()
-            if not piece:
-                raise ValueError("format_markdown: empty part")
-            formatted_parts.append(piece)
+        sections = plan_markdown(
+            stripped, limit, fits=fits, max_calls=policy.document_max_calls, whole=policy.document_strategy == "whole",
+        )
+        total = sum(len(section.chunks) for section in sections)
+        formatted: list[str] = []
+        ordinal = 0
+        for section in sections:
+            formatted.append(section.literal)
+            parts: list[str] = []
+            for chunk in section.chunks:
+                msg = build_a2a_message(
+                    role=Role.ROLE_USER, parts=[Part(text=prompt(ordinal + 1, total, chunk))],
+                )
+                out = await llm.chat(
+                    [msg], flow_turn=turn.part(ordinal), llm_context=context, max_tokens=output_limit,
+                )
+                ordinal += 1
+                piece = strip_outer_markdown_code_fence(get_message_text(out))
+                if not piece:
+                    raise ValueError("format_markdown: empty part")
+                validate_markdown(piece)
+                parts.append(piece)
+            formatted.append(text_transform_cfg.markdown_chunk_join.join(parts))
 
-        result = joiner.join(formatted_parts).strip()
-        if not result:
-            raise ValueError('format_markdown: empty LLM-path result')
+        result = "".join(formatted)
+        validate_markdown(result)
         return result, total
 
 

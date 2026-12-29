@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from core.ai.inference import router_root
 from core.ai.llm_config import LLMCallConfig, router_connection_id
+from core.ai.model_limits import deployment_window, lower_limit
 from core.ai.providers import (
     LLM_PROVIDER_DEFAULT_BASE_URLS,
     LLM_ROUTING_PROVIDER_SLUGS,
@@ -114,11 +115,9 @@ def _resolve_llm_call_config(
     folder_id = config.folder_id
     candidate_model = str(config.model).strip()
     resolved_source = source or config.source
-    configured_model = settings.llm.models.get(candidate_model)
-    resolved_context_length = (
-        config.context_length
-        if config.context_length is not None
-        else (configured_model.context_length if configured_model else None)
+    resolved_context_length = lower_limit(
+        config.context_length,
+        deployment_window(settings.llm, resolved_provider, candidate_model, base_url=resolved_base_url),
     )
 
     connection_id = config.connection_id

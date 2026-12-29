@@ -80,6 +80,25 @@ class SyncCall(PlatformModel):
         )
 
     @classmethod
+    async def use_sfu(cls, call_id: str) -> None:
+        """Однонаправленное решение. Повтор и запоздалый отчёт не открывают звонок."""
+        _ = await cls.objects.filter(
+            call_id=call_id, mode="p2p", status__in=["ringing", "active"]
+        ).update(using="sync", mode="sfu")
+
+    @classmethod
+    async def open_in_channels(cls, channel_ids: list[str]) -> list[Self]:
+        if not channel_ids:
+            return []
+        return await cls.objects.filter(channel_id__in=channel_ids, status__in=["ringing", "active"]).all()
+
+    @classmethod
+    async def open_before_by_created_at_asc(cls, before: datetime) -> list[Self]:
+        return await cls.objects.filter(
+            status__in=["ringing", "active"], created_at__lt=before,
+        ).order_by("created_at").all()
+
+    @classmethod
     async def find_open_in_channel(cls, channel_id: str) -> Self | None:
         return await cls.objects.filter(
             channel_id=channel_id,

@@ -7,10 +7,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from apps.sync.models.calls import CallRead, SignalType
+from apps.sync.models.calls import CallRead
 from apps.sync.models.channels import ChannelRead
 from apps.sync.models.common import UserBrief
 from apps.sync.models.git import GitResourceRefRead
+from apps.sync.models.lane_preview import lane_preview
 from apps.sync.models.meetings import CallRecordingRead
 from apps.sync.models.messages import MessageRead, MessageStatus, ReactionEntry
 from apps.sync.models.threads import ThreadRead
@@ -34,7 +35,6 @@ EventType = Literal[
     "sync/channel/pins_changed",
     "sync/git_resource/upserted",
     "sync/call/incoming",
-    "sync/call/signaled",
     "sync/call/accepted",
     "sync/call/declined",
     "sync/call/ended",
@@ -75,7 +75,11 @@ class MessageStatusChangedPayload(BaseModel):
     status: MessageStatus
 
 
-class MessageCreatedEventPayload(MessageRead):
+class MessageUpdatedEventPayload(MessageRead):
+    preview: str | None = None
+
+
+class MessageCreatedEventPayload(MessageUpdatedEventPayload):
     """Payload `sync/message/created`: сообщение + контекст канала.
 
     `channel_type` и `recipient_user_ids` нужны durable-потребителям шины
@@ -84,7 +88,6 @@ class MessageCreatedEventPayload(MessageRead):
 
     channel_type: str
     recipient_user_ids: list[str]
-    local_id: str | None = None
 
 
 class MessageDeletedEventPayload(BaseModel):
@@ -130,6 +133,7 @@ def event_channel_read_updated(
     reader_user_id: str,
     read_at: datetime,
     *,
+    message_id: str,
     company_id: str,
     recipient_user_ids: list[str],
 ) -> PlatformEvent:
@@ -140,6 +144,7 @@ def event_channel_read_updated(
             "channel_id": channel_id,
             "reader_user_id": reader_user_id,
             "read_at": format_instant(read_at),
+            "message_id": message_id,
         },
         company_id=company_id,
         recipient_user_ids=recipient_user_ids,
@@ -198,6 +203,7 @@ def event_message_created(
             "channel_type": channel_type,
             "recipient_user_ids": recipient_user_ids,
             "local_id": local_id,
+            "preview": lane_preview(message.contents),
         }
     )
     return sync_platform_event(
@@ -241,10 +247,13 @@ def event_message_updated(
     company_id: str,
     recipient_user_ids: list[str],
 ) -> PlatformEvent:
+    updated = MessageUpdatedEventPayload.model_validate({
+        **message.model_dump(), "preview": lane_preview(message.contents),
+    })
     return sync_platform_event(
         type="sync/message/updated",
         channel_id=message.channel_id,
-        payload=parse_json_object(message.model_dump_json(), "MessageRead"),
+        payload=parse_json_object(updated.model_dump_json(), "MessageUpdatedEventPayload"),
         company_id=company_id,
         recipient_user_ids=recipient_user_ids,
     )
@@ -335,31 +344,6 @@ def event_call_incoming(
         type="sync/call/incoming",
         channel_id=call.channel_id,
         payload=parse_json_object(payload.model_dump_json(), "CallIncomingEventPayload"),
-        company_id=company_id,
-        recipient_user_ids=recipient_user_ids,
-    )
-
-
-def event_call_signal(
-    call_id: str,
-    signal_type: SignalType,
-    data: JsonObject,
-    *,
-    company_id: str,
-    recipient_user_ids: list[str],
-    target_user_id: str,
-    sender_user_id: str,
-) -> PlatformEvent:
-    return sync_platform_event(
-        type="sync/call/signaled",
-        channel_id=None,
-        payload={
-            "call_id": call_id,
-            "signal_type": signal_type,
-            "data": data,
-            "target_user_id": target_user_id,
-            "sender_user_id": sender_user_id,
-        },
         company_id=company_id,
         recipient_user_ids=recipient_user_ids,
     )
@@ -513,6 +497,7 @@ class SyncChannelReadUpdatedPayload(BaseModel):
     channel_id: str
     reader_user_id: str
     read_at: InstantText
+    message_id: str
 
 
 class SyncChannelTypingPayload(BaseModel):
@@ -528,14 +513,6 @@ class SyncMessageReactionChangedPayload(BaseModel):
     reactions: list[ReactionEntry] = Field(default_factory=list)
 
 
-class SyncCallSignaledPayload(BaseModel):
-    call_id: str
-    signal_type: SignalType
-    data: JsonObject = Field(default_factory=dict)
-    target_user_id: str
-    sender_user_id: str
-
-
 class SyncCallUserPayload(BaseModel):
     call_id: str
     user_id: str
@@ -548,7 +525,7 @@ register_platform_event(
 )
 register_platform_event(
     "sync/message/updated",
-    MessageRead,
+    MessageUpdatedEventPayload,
     description="Сообщение Sync изменено (edit/transcription/react side effects).",
 )
 register_platform_event(
@@ -605,11 +582,6 @@ register_platform_event(
     "sync/call/incoming",
     CallIncomingEventPayload,
     description="Входящий звонок Sync.",
-)
-register_platform_event(
-    "sync/call/signaled",
-    SyncCallSignaledPayload,
-    description="Сигнал WebRTC/LiveKit в звонке Sync.",
 )
 register_platform_event(
     "sync/call/accepted",

@@ -19,6 +19,7 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.sync.realtime.command_router import SYNC_OPERATIONS
+from core.config import get_settings
 from core.di.platform import PlatformDi
 from core.types import JsonObject, require_json_object
 from tests.files.chunked_upload_helpers import (
@@ -39,6 +40,7 @@ from tests.realtime.contracts import (
     str_field,
 )
 from tests.sync.api._helpers import seed_namespace_via_repo
+from tests.sync.employee_rtc import enable_microphone_and_camera, livekit_room, microphone
 
 _API = "/sync/api/v1"
 _COMPANY_ID = "system"
@@ -199,7 +201,7 @@ async def _create_thread(ctx: LiveCtx, root_message_id: str) -> JsonObject:
 
 async def _invite_call(ctx: LiveCtx, channel_id: str) -> JsonObject:
     invited = await ctx.client.post(
-        f"{_API}/calls/any/invite",
+        f"{_API}/calls/invite",
         headers=ctx.headers,
         json={"channel_id": channel_id},
     )
@@ -443,6 +445,15 @@ async def _setup_invite_then_call(ctx: LiveCtx) -> JsonObject:
     return {"call_id": str_field(call, "call_id")}
 
 
+async def _setup_incoming_call(ctx: LiveCtx) -> JsonObject:
+    channel_id = await _create_topic(ctx, member_user_id=ctx.system_user2_id)
+    response = await ctx.client.post(
+        f"{_API}/calls/invite", headers=ctx.headers_user2, json={"channel_id": channel_id}
+    )
+    call = expect_json(response, ok=(200,), label="incoming call")
+    return {"call_id": str_field(call, "call_id")}
+
+
 async def _hangup(ctx: LiveCtx, call_id: str) -> None:
     response = await ctx.client.post(f"{_API}/calls/{call_id}/hangup", headers=ctx.headers)
     _ = expect_json(response, ok=(200,), label="hangup solo call")
@@ -458,7 +469,9 @@ async def _setup_solo_invite_call(ctx: LiveCtx) -> JsonObject:
 async def _setup_recording_start(ctx: LiveCtx) -> JsonObject:
     # Acquire before registering hangup so the next job can only start after cleanup.
     _ = await ctx.cleanup.enter_async_context(exclusive_slot("livekit-egress"))
-    return await _setup_solo_invite_call(ctx)
+    call = await _setup_solo_invite_call(ctx)
+    _ = await _connect_room(ctx, call, publish=True)
+    return call
 
 
 async def _setup_recording_stop(ctx: LiveCtx) -> JsonObject:
@@ -488,14 +501,22 @@ async def _setup_admin_transfer(ctx: LiveCtx) -> JsonObject:
     return {"call_id": call_id, "target_user_id": ctx.system_user2_id}
 
 
-async def _setup_signal(ctx: LiveCtx) -> JsonObject:
-    call_payload = await _setup_invite_then_call(ctx)
-    return {
-        "call_id": str_field(call_payload, "call_id"),
-        "target_user_id": ctx.system_user2_id,
-        "signal_type": "offer",
-        "data": {"sdp": "live-identity"},
-    }
+async def _connect_room(ctx: LiveCtx, call: JsonObject, *, publish: bool = False) -> str:
+    call_id = str_field(call, "call_id")
+    token = await ctx.client.get(f"{_API}/calls/{call_id}/token", headers=ctx.headers)
+    bundle = expect_json(token, ok=(200,), label="get media admission")
+    room = await ctx.cleanup.enter_async_context(
+        livekit_room(get_settings().calls.livekit_url, str_field(bundle, "token"))
+    )
+    await enable_microphone_and_camera(ctx.client, call_id, str_field(bundle, "device_proof"), room)
+    if publish:
+        _ = await ctx.cleanup.enter_async_context(microphone(room))
+    return room.local_participant.sid
+
+
+async def _setup_media(ctx: LiveCtx) -> JsonObject:
+    call = await _setup_invite_then_call(ctx)
+    return {**call, "participant_sid": await _connect_room(ctx, call), "mode": "sfu"}
 
 
 async def _setup_links_create(ctx: LiveCtx) -> JsonObject:
@@ -540,12 +561,6 @@ async def _setup_links_update(ctx: LiveCtx) -> JsonObject:
 async def _setup_links_remove(ctx: LiveCtx) -> JsonObject:
     link = await _setup_calendar_link(ctx)
     return {"link_token": str_field(link, "link_token")}
-
-
-async def _setup_join(ctx: LiveCtx) -> JsonObject:
-    channel_id = await _create_topic(ctx)
-    link = await _create_link(ctx, channel_id)
-    return {"link_token": str_field(link, "link_token"), "body": None}
 
 
 async def _setup_upload_completed(ctx: LiveCtx) -> JsonObject:
@@ -814,13 +829,13 @@ _CASES: dict[str, OpCase] = {
         "GET", f"{_API}/git/resources/{{git_ref_id}}", "none", _setup_git_get, same=True,
     ),
     "sync/calls/invite_requested": _op(
-        "POST", f"{_API}/calls/any/invite", "body", _setup_invite, same=False,
+        "POST", f"{_API}/calls/invite", "body", _setup_invite, same=False,
     ),
     "sync/calls/accept_requested": _op(
-        "POST", f"{_API}/calls/{{call_id}}/accept", "none", _setup_invite_then_call, same=True,
+        "POST", f"{_API}/calls/{{call_id}}/accept", "none", _setup_incoming_call, same=True,
     ),
     "sync/calls/decline_requested": _op(
-        "POST", f"{_API}/calls/{{call_id}}/decline", "none", _setup_invite_then_call, same=True,
+        "POST", f"{_API}/calls/{{call_id}}/decline", "none", _setup_incoming_call, same=False,
     ),
     "sync/calls/hangup_requested": _op(
         "POST", f"{_API}/calls/{{call_id}}/hangup", "none", _setup_invite_then_call, same=False,
@@ -850,8 +865,8 @@ _CASES: dict[str, OpCase] = {
         _setup_admin_transfer,
         same=False,
     ),
-    "sync/calls/signal_requested": _op(
-        "POST", f"{_API}/calls/{{call_id}}/signal", "body", _setup_signal, same=True,
+    "sync/calls/media_requested": _op(
+        "POST", f"{_API}/calls/{{call_id}}/media", "body", _setup_media, same=True,
     ),
     "sync/calls/get_requested": _op(
         "GET", f"{_API}/calls/{{call_id}}", "none", _setup_invite_then_call, same=True,
@@ -862,12 +877,6 @@ _CASES: dict[str, OpCase] = {
         "none",
         _setup_invite_then_call,
         same=True,
-    ),
-    "sync/calls/token_requested": _op(
-        "GET", f"{_API}/calls/{{call_id}}/token", "none", _setup_invite_then_call, same=True,
-    ),
-    "sync/calls/turn_credentials_requested": _op(
-        "GET", f"{_API}/calls/turn-credentials", "none", empty_payload, same=True,
     ),
     "sync/calls/links_list_requested": _op(
         "GET", f"{_API}/calls/links/scheduled", "query", _setup_links_list, same=True,
@@ -884,12 +893,6 @@ _CASES: dict[str, OpCase] = {
     ),
     "sync/calls/links_remove_requested": _op(
         "DELETE", f"{_API}/calls/links/{{link_token}}", "none", _setup_links_remove, same=False,
-    ),
-    "sync/calls/join_info_requested": _op(
-        "GET", f"{_API}/calls/join/{{link_token}}", "none", _setup_join, same=True,
-    ),
-    "sync/calls/join_accept_requested": _op(
-        "POST", f"{_API}/calls/join/{{link_token}}", "none", _setup_join, same=False,
     ),
     "sync/company_members/list_requested": _op(
         "GET", f"{_API}/company/members", "query", _setup_company_members, same=True,

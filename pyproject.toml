@@ -177,7 +177,7 @@ inference = [
 
 sync = [
     "livekit>=1.4.0",
-    "livekit-api>=1.2.2",
+    "livekit-api>=2.1.0",
     "websockets>=17.3",
 ]
 

@@ -41,12 +41,23 @@ class SyncMessageContent(PlatformModel):
         cls, message_id: str
     ) -> list[MessageContentModel]:
         """Модели содержимого сообщения, не строки таблицы, ORDER BY order_index, content_id ASC. Предела нет. Пустой message_id не проверяется."""
+        page = await cls.content_models_by_message_id_order_index_and_content_id_asc([message_id])
+        return page[message_id]
+
+    @classmethod
+    async def content_models_by_message_id_order_index_and_content_id_asc(cls, message_ids: list[str]) -> dict[str, list[MessageContentModel]]:
+        """One ordered query per history page, including empty messages."""
+        contents: dict[str, list[MessageContentModel]] = {key: [] for key in message_ids}
+        if not contents:
+            return contents
         rows = (
-            await cls.objects.filter(message_id=message_id)
-            .order_by("order_index", "content_id")
+            await cls.objects.filter(message_id__in=message_ids)
+            .order_by("message_id", "order_index", "content_id")
             .all()
         )
-        return [_content_model(row) for row in rows]
+        for row in rows:
+            contents[row.message_id].append(_content_model(row))
+        return contents
 
 
 def _content_model(row: SyncMessageContent) -> MessageContentModel:

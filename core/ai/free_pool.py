@@ -10,7 +10,7 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from core.ai.adapters.catalog_base import AIProviderAdapterError, catalog_error_fields
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
@@ -18,6 +18,7 @@ from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
 from core.ai.free_quota import FreeQuotaExceeded, free_quota_wait
 from core.ai.inference_contracts import CHAT_PARAMETERS
 from core.ai.llm_config import router_connection_id
+from core.ai.model_limits import ModelTokenLimits, positive_tokens
 from core.ai.models import AIModelRecord, ArtificialAnalysisIndices, LLMModelScore
 from core.ai.models.model_record import CatalogEntry, model_is_blocked
 from core.ai.providers import (
@@ -95,6 +96,7 @@ class PlatformFreeModelRecord:
     output_modalities: tuple[str, ...]
     created: int | None = None
     max_tokens: int | None = None
+    input_token_limit: int | None = None
     free_reason: str = "verified_zero_price"
     reasoning_mandatory: bool = False
     local_connection: str | None = None
@@ -133,7 +135,11 @@ async def local_chat(pool: PlatformFreePoolConfig) -> LocalChat | None:
     row = await InferenceModel.by_api_model_id(pool.local_fallback)
     if row is None or row.kind != "chat" or not row.routable or not row.generation:
         return None
-    entry = row.to_entry()
+    try:
+        entry = row.to_entry()
+    except ValidationError:
+        logger.warning("platform_free_models.invalid_local_profile", model=row.api_model_id)
+        return None
     if (not isinstance(entry, InferenceChatModelEntry) or entry.api_model_id != pool.local_fallback
             or entry.revision != row.artifact_revision or entry.sha256 != row.artifact_digest):
         return None
@@ -326,7 +332,7 @@ def platform_free_model_policy_for_provider(provider: str) -> str:
 
 
 def _text_chat_record(record: AIModelRecord) -> bool:
-    if AICapability.LLM_CHAT not in record.capabilities:
+    if AICapability.LLM_CHAT not in record.capabilities or positive_tokens(record.context_length) is None:
         return False
     input_modalities = {value.lower() for value in record.input_modalities}
     output_modalities = {value.lower() for value in record.output_modalities}
@@ -337,33 +343,20 @@ def _text_chat_record(record: AIModelRecord) -> bool:
     return True
 
 
-def _record_max_tokens(record: AIModelRecord) -> int | None:
-    raw_top_provider = record.payload.get("top_provider")
-    if isinstance(raw_top_provider, dict):
-        top_provider = raw_top_provider
-        value = _json_int(top_provider.get("max_completion_tokens"))
-        if value is not None:
-            return value
-    for key in ("maxTokens", "max_tokens", "max_completion_tokens", "max_output_tokens", "outputTokenLimit"):
-        value = _json_int(record.payload.get(key))
-        if value is not None:
-            return value
-    return None
-
-
 def platform_free_record_from_model_record(
     record: AIModelRecord,
     *,
     free_reason: str,
 ) -> PlatformFreeModelRecord:
+    limits = ModelTokenLimits.from_catalog(record.payload, provider=record.provider, window=record.context_length)
     reasoning = record.payload.get("reasoning")
     return PlatformFreeModelRecord(
         reasoning_mandatory=isinstance(reasoning, dict) and reasoning.get("mandatory") is True,
         provider=record.provider,
         id=record.model_id,
         score=0.0,
-        context_length=record.context_length,
-        max_tokens=_record_max_tokens(record),
+        context_length=limits.window,
+        max_tokens=limits.output, input_token_limit=limits.input,
         supported_parameters=tuple(sorted(record.supported_parameters)),
         input_modalities=tuple(sorted(record.input_modalities)),
         output_modalities=tuple(sorted(record.output_modalities)),
@@ -535,6 +528,7 @@ def serialize_platform_free_models(records: Sequence[PlatformFreeModelRecord]) -
             "score": record.score,
             "context_length": record.context_length,
             "max_tokens": record.max_tokens,
+            "input_token_limit": record.input_token_limit,
             "supported_parameters": list(record.supported_parameters),
             "input_modalities": list(record.input_modalities),
             "output_modalities": list(record.output_modalities),
@@ -589,7 +583,8 @@ def parse_platform_free_models(raw_cache_payload: str | None) -> list[PlatformFr
         free_reason = _json_str(item.get("free_reason"))
         if free_reason is None:
             raise ValueError(f"platform.free_models.cache.models[{idx}].free_reason is required")
-        if free_reason != expected_reason:
+        window = positive_tokens(item.get("context_length"))
+        if free_reason != expected_reason or window is None:
             continue
         records.append(
             PlatformFreeModelRecord(
@@ -597,8 +592,9 @@ def parse_platform_free_models(raw_cache_payload: str | None) -> list[PlatformFr
                 id=model_id,
                 score=float(score_value),
                 reasoning_mandatory=item.get("reasoning_mandatory") is True,
-                context_length=_json_int(item.get("context_length")),
-                max_tokens=_json_int(item.get("max_tokens")),
+                context_length=window,
+                max_tokens=positive_tokens(item.get("max_tokens")),
+                input_token_limit=positive_tokens(item.get("input_token_limit")),
                 supported_parameters=tuple(
                     str(parameter)
                     for parameter in require_json_array(
@@ -633,6 +629,7 @@ def free_options_for_capability(
     """Project verified pins once. Virtual choices never count towards availability."""
     if capability not in FREE_POOL_CAPABILITIES:
         return []
+    pins = [pin for pin in pins if positive_tokens(pin.get("context_length")) is not None]
     if capability == AICapability.LLM_VISION:
         pins = [
             pin for pin in pins
@@ -652,6 +649,8 @@ def linnex_llms_model_options_from_records(
     items: list[JsonObject] = []
     seen: set[str] = set()
     for record in sort_platform_free_records(list(records), max_candidates=0):
+        if positive_tokens(record.context_length) is None:
+            continue
         value = linnex_llms_model_ref(record.provider, record.id)
         if value in seen:
             continue
@@ -769,7 +768,7 @@ class PlatformFreeModelsCache:
         pool = llm.platform_free_pool
         catalog = await AIModelRecord.catalog_entries_by_id_unordered(
             {linnex_llms_model_ref(record.provider, record.id) for record in candidates},
-            include_payload=not pool.allow_training or pool.max_retention_days is not None,
+            include_payload=True,
         )
         allowed: list[PlatformFreeModelRecord] = []
         now = utcnow()
@@ -781,7 +780,13 @@ class PlatformFreeModelsCache:
                 continue
             if not _current_price(entry, now=now, pool=pool):
                 continue
-            allowed.append(candidate)
+            # A cache hit must not extend or resurrect a withdrawn context window.
+            if positive_tokens(entry.context_length) is None:
+                continue
+            limits = ModelTokenLimits.from_catalog(entry.payload, provider=entry.provider, window=entry.context_length)
+            allowed.append(replace(
+                candidate, context_length=limits.window, input_token_limit=limits.input, max_tokens=limits.output,
+            ))
         if local:
             allowed.append(local.record())
         return sort_platform_free_records(allowed, max_candidates=0)

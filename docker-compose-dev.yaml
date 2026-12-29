@@ -269,7 +269,7 @@ services:
 
   # Redis в конфиге обязателен для связки livekit-server + livekit-egress (запись, speech-to-chat).
   livekit:
-    image: livekit/livekit-server:v1.13.11
+    image: livekit/livekit-server:v1.14.1
     container_name: agentlab_livekit_dev
     environment:
       LIVEKIT_CONFIG: |
@@ -302,7 +302,7 @@ services:
       - dev-net
 
   livekit-egress:
-    image: livekit/egress:v1.15.0
+    image: livekit/egress:v1.16.0
     container_name: agentlab_livekit_egress_dev
     environment:
       EGRESS_CONFIG_BODY: |

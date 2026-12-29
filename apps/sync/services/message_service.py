@@ -6,7 +6,7 @@ import base64
 import json
 from datetime import datetime
 from typing import Literal
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from apps.sync.events import (
     MessageStatusChangedPayload,
@@ -53,6 +53,8 @@ from apps.sync.services.sync_channel_access_service import SyncChannelAccessServ
 from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
+from core.config.models import DatabaseConfig
+from core.db.advisory_lock import session_advisory_lock
 from core.errors.boundary import PlatformAccessDeniedError
 from core.events import publish_events
 from core.events.contract import PlatformEvent
@@ -115,6 +117,19 @@ async def _listed_message_sender_brief(
     if u is None:
         return await sender_brief_for_message(sender_user_id, resolve_user=False)
     return UserBrief(user_id=sender_user_id, display_name=u.name, avatar_url=u.avatar_url)
+
+
+async def _history_items(rows: list[SyncMessage], reader_id: str) -> list[MessageRead]:
+    users = await User.get_many(list({row.sender_user_id for row in rows}))
+    blocks = await SyncMessageContent.content_models_by_message_id_order_index_and_content_id_asc([row.message_id for row in rows])
+    result: list[MessageRead] = []
+    for row in rows:
+        sender = await _listed_message_sender_brief(users, row.sender_user_id)
+        item = message_read_from_entity(m=row, contents=blocks[row.message_id], sender=sender)
+        if row.sender_user_id == reader_id:
+            item.local_id = row.local_id
+        result.append(item)
+    return result
 
 
 def _apply_reaction_json(
@@ -218,102 +233,24 @@ async def _normalize_message_create_mentions(
                 raise ValueError("Cannot mention yourself.")
         return ordered
 
-    sorted_items = sorted(enumerate(body.contents), key=lambda t: t[1].order)
-    first_text_idx: int | None = None
-    for orig_idx, c in sorted_items:
-        if c.type == MessageContentType.TEXT_PLAIN:
-            first_text_idx = orig_idx
-            break
-
-    raw_mentions = body.mentioned_user_ids
-    if raw_mentions is not None and len(raw_mentions) == 0:
-        if first_text_idx is None:
-            return MessageCreate(
-                thread_id=body.thread_id,
-                parent_message_id=body.parent_message_id,
-                contents=body.contents,
-                mentioned_user_ids=None,
-                call_id=body.call_id,
-            )
-        c = body.contents[first_text_idx]
-        if c.type != MessageContentType.TEXT_PLAIN:
-            return MessageCreate(
-                thread_id=body.thread_id,
-                parent_message_id=body.parent_message_id,
-                contents=body.contents,
-                mentioned_user_ids=None,
-                call_id=body.call_id,
-            )
-        d = c.data
-        if not isinstance(d, TextPlainContent):
-            raise ValueError("text/plain: expected TextPlainContent.")
-        normalized_text = TextPlainContent(body=d.body, mentions=None, origin=d.origin)
-        normalized_contents: list[MessageContentModel] = []
-        for i, x in enumerate(body.contents):
-            if i == first_text_idx:
-                normalized_contents.append(
-                    MessageContentModel(type=x.type, data=normalized_text, order=x.order)
-                )
-            else:
-                normalized_contents.append(x)
-        return MessageCreate(
-            thread_id=body.thread_id,
-            parent_message_id=body.parent_message_id,
-            contents=normalized_contents,
-            mentioned_user_ids=None,
-            call_id=body.call_id,
-        )
-
-    if raw_mentions is None:
-        if first_text_idx is None:
-            return body
-        c = body.contents[first_text_idx]
-        d = c.data
-        if not isinstance(d, TextPlainContent):
-            raise ValueError("text/plain: expected TextPlainContent.")
-        if d.mentions is None or len(d.mentions) == 0:
-            return body
-        mids = validate_mention_ids(list(d.mentions))
-        normalized_text = TextPlainContent(body=d.body, mentions=mids, origin=d.origin)
-        normalized_contents = []
-        for i, x in enumerate(body.contents):
-            if i == first_text_idx:
-                normalized_contents.append(
-                    MessageContentModel(type=x.type, data=normalized_text, order=x.order)
-                )
-            else:
-                normalized_contents.append(x)
-        return MessageCreate(
-            thread_id=body.thread_id,
-            parent_message_id=body.parent_message_id,
-            contents=normalized_contents,
-            mentioned_user_ids=None,
-            call_id=body.call_id,
-        )
-
-    if first_text_idx is None:
-        raise ValueError("Mentions require a text/plain block.")
-    mids = validate_mention_ids(list(raw_mentions))
-    c = body.contents[first_text_idx]
-    d = c.data
-    if not isinstance(d, TextPlainContent):
-        raise ValueError("text/plain: expected TextPlainContent.")
-    normalized_text = TextPlainContent(body=d.body, mentions=mids, origin=d.origin)
-    normalized_contents = []
-    for i, x in enumerate(body.contents):
-        if i == first_text_idx:
-            normalized_contents.append(
-                MessageContentModel(type=x.type, data=normalized_text, order=x.order)
-            )
-        else:
-            normalized_contents.append(x)
-    return MessageCreate(
-        thread_id=body.thread_id,
-        parent_message_id=body.parent_message_id,
-        contents=normalized_contents,
-        mentioned_user_ids=None,
-        call_id=body.call_id,
+    first = min(
+        (i for i, block in enumerate(body.contents) if block.type == MessageContentType.TEXT_PLAIN),
+        key=lambda i: body.contents[i].order, default=None,
     )
+    if first is None:
+        if body.mentioned_user_ids:
+            raise ValueError("Mentions require a text/plain block.")
+        return body
+    data = body.contents[first].data
+    if not isinstance(data, TextPlainContent):
+        raise ValueError("text/plain: expected TextPlainContent.")
+    raw = body.mentioned_user_ids if body.mentioned_user_ids is not None else data.mentions
+    if raw is None:
+        return body
+    normalized = data.model_copy(update={"mentions": validate_mention_ids(list(raw)) or None})
+    contents = list(body.contents)
+    contents[first] = contents[first].model_copy(update={"data": normalized})
+    return body.model_copy(update={"contents": contents, "mentioned_user_ids": None})
 
 
 def _find_first_audio_content_index(contents: list[MessageContentModel]) -> int | None:
@@ -473,7 +410,7 @@ async def send_message(
     forwarded_from_channel_id: str | None = None,
     forwarded_from_channel_name: str | None = None,
 ) -> MessageRead:
-    message_id = _message_id(company_id, actor_user_id, body) if body.request_id else uuid4().hex
+    message_id = _message_id(company_id, actor_user_id, body) if body.request_id or body.local_id else uuid4().hex
     sent_at = utcnow()
     row = await SyncMessage.create_with_contents(
         message_id=message_id,
@@ -483,6 +420,7 @@ async def send_message(
         parent_message_id=body.parent_message_id,
         call_id=body.call_id,
         sender_user_id=actor_user_id,
+        local_id=body.local_id,
         status=MessageStatus.SENT.value,
         sent_at=sent_at,
         contents=body.contents,
@@ -493,15 +431,34 @@ async def send_message(
 
 
 def _message_id(company_id: str, user_id: str, body: MessageCreate) -> str:
-    if body.request_id is None:
-        raise ValueError("Missing request id")
-    return request_entity_id(body.request_id, "sync", company_id, user_id)
+    if body.request_id:
+        return request_entity_id(body.request_id, "sync", company_id, user_id)
+    if body.local_id:
+        return request_entity_id(uuid5(NAMESPACE_URL, body.local_id), "sync:chat", company_id, user_id)
+    raise ValueError("Missing message identifier")
 
 
-async def _existing_reply(
-    company_id: str, actor_id: str, channel_id: str, body: MessageCreate
-) -> MessageRead | None:
-    """Check the exact conversation after authorizing the sender, before notifying anyone."""
+def _submission_contents(contents: list[MessageContentModel]) -> list[MessageContentModel]:
+    """Server transcription may have advanced while the sender waited for acknowledgement."""
+    result: list[MessageContentModel] = []
+    for block in sorted(contents, key=lambda value: value.order):
+        data = block.data
+        if isinstance(data, TextPlainContent) and data.origin == "speech":
+            continue
+        if isinstance(data, (AudioAttachmentContent, VideoAttachmentContent)):
+            data = data.model_copy(update={
+                "transcription_status": AudioTranscriptionStatus.IDLE,
+                "transcription_text": None, "transcription_error": None,
+            })
+            block = block.model_copy(update={"data": data})
+        result.append(block.model_copy(update={"order": len(result)}))
+    return result
+
+
+async def _validate_reply(
+    company_id: str, channel_id: str, body: MessageCreate
+) -> None:
+    """The service integration for idempotent thread replies is intentionally text-only."""
     if (
         not body.thread_id or not body.parent_message_id or body.call_id or body.mentioned_user_ids
         or len(body.contents) != 1 or not isinstance(body.contents[0].data, TextPlainContent)
@@ -520,6 +477,11 @@ async def _existing_reply(
         or root.channel_id != channel_id or root.thread_id is not None
     ):
         raise ValueError("Reply source unavailable")
+
+
+async def _existing_submission(
+    company_id: str, actor_id: str, channel_id: str, body: MessageCreate,
+) -> MessageRead | None:
     previous = await SyncMessage.by_message_id(_message_id(company_id, actor_id, body))
     if previous is None:
         return None
@@ -527,12 +489,12 @@ async def _existing_reply(
         previous.company_id != company_id or previous.sender_user_id != actor_id
         or previous.channel_id != channel_id or previous.thread_id != body.thread_id
         or previous.parent_message_id != body.parent_message_id or previous.deleted_at is not None
-        or previous.edited_at is not None
+        or previous.call_id != body.call_id or (body.request_id is not None and previous.edited_at is not None)
     ):
-        raise ValueError("Reply no longer matches the request")
+        raise WsCommandError("conflict", "Message no longer matches the request", error_code="conflict")
     result = await message_read_from_db(previous, resolve_user=True)
-    if len(result.contents) != 1 or result.contents[0].data != body.contents[0].data:
-        raise ValueError("Reply text no longer matches the request")
+    if _submission_contents(result.contents) != _submission_contents(body.contents):
+        raise WsCommandError("conflict", "Message content no longer matches the request", error_code="conflict")
     return result
 
 
@@ -567,8 +529,9 @@ async def send_message_with_side_effects(
         channel_access=channel_access,
     )
     if body.request_id is not None:
-        normalized_body.request_id = body.request_id
-        existing = await _existing_reply(company_id, user.user_id, channel_id, normalized_body)
+        await _validate_reply(company_id, channel_id, normalized_body)
+    if body.request_id or body.local_id:
+        existing = await _existing_submission(company_id, user.user_id, channel_id, normalized_body)
         if existing is not None:
             return existing
     message = await send_message(
@@ -644,6 +607,17 @@ async def send_message_with_side_effects(
     return message
 
 
+def _require_user_contents(contents: list[MessageContentModel]) -> None:
+    for block in contents:
+        data = block.data
+        if (
+            block.type in (MessageContentType.CALL_BOUNDARY, MessageContentType.CALL_TRANSCRIPT)
+            or (isinstance(data, AudioAttachmentContent) and data.source_speech_to_chat)
+            or (isinstance(data, TextPlainContent) and data.origin == "speech")
+        ):
+            raise WsCommandError("forbidden", "Reserved call content.", error_code="forbidden")
+
+
 class SyncMessageService:
     """Команды сообщений: лента, правка, пересылка, реакции, закрепление, транскрипция."""
 
@@ -651,7 +625,9 @@ class SyncMessageService:
         self,
         authz: AuthzService,
         channel_access: SyncChannelAccessService,
+        database: DatabaseConfig,
     ) -> None:
+        self._database: DatabaseConfig = database
         self._authz: AuthzService = authz
         self._channel_access: SyncChannelAccessService = channel_access
 
@@ -662,6 +638,28 @@ class SyncMessageService:
         channel_id: str,
         body: MessageCreate,
     ) -> MessageRead:
+        _require_user_contents(body.contents)
+        for block in body.contents:
+            data = block.data
+            if isinstance(data, (AudioAttachmentContent, VideoAttachmentContent)) and (
+                data.transcription_status != AudioTranscriptionStatus.IDLE
+                or data.transcription_text or data.transcription_error
+            ):
+                raise WsCommandError("forbidden", "Reserved transcription.", error_code="forbidden")
+        return await self.send_from_service(user=user, channel_id=channel_id, body=body)
+
+    async def send_from_service(
+        self, *, user: User, channel_id: str, body: MessageCreate
+    ) -> MessageRead:
+        if body.request_id and body.local_id:
+            raise WsCommandError("conflict", "Ambiguous submission identifier.", error_code="conflict")
+        if body.request_id or body.local_id:
+            key = _message_id("", user.user_id, body)
+            async with session_advisory_lock(self._database.sync_url, "sync:send", key, wait_timeout=10):
+                return await self._send_once(user=user, channel_id=channel_id, body=body)
+        return await self._send_once(user=user, channel_id=channel_id, body=body)
+
+    async def _send_once(self, *, user: User, channel_id: str, body: MessageCreate) -> MessageRead:
         return await send_message_with_side_effects(
             channel_id=channel_id,
             body=body,
@@ -713,17 +711,8 @@ class SyncMessageService:
                 has_more=False,
             )
 
-        user_ids = list({m.sender_user_id for m in rows})
-        users_by_id = await User.get_many(user_ids)
-
         chronological = list(reversed(rows))
-        items: list[MessageRead] = []
-        for m in chronological:
-            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
-                m.message_id
-            )
-            sender = await _listed_message_sender_brief(users_by_id, m.sender_user_id)
-            items.append(message_read_from_entity(m=m, contents=contents, sender=sender))
+        items = await _history_items(chronological, user_id)
 
         oldest = chronological[0]
         newest = chronological[-1]
@@ -777,15 +766,7 @@ class SyncMessageService:
                 limit=limit,
                 offset=offset,
             )
-        user_ids = list({m.sender_user_id for m in rows})
-        users_by_id = await User.get_many(user_ids)
-        items: list[MessageRead] = []
-        for m in rows:
-            contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
-                m.message_id
-            )
-            sender = await _listed_message_sender_brief(users_by_id, m.sender_user_id)
-            items.append(message_read_from_entity(m=m, contents=contents, sender=sender))
+        items = await _history_items(rows, user_id)
         return OffsetPage[MessageRead](
             items=items,
             total=len(items),
@@ -802,6 +783,10 @@ class SyncMessageService:
     ) -> None:
         scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
         company_id = scope.tenant_company_id
+        message = await SyncMessage.by_message_id(message_id)
+        if (message is None or message.channel_id != channel_id or message.company_id != company_id
+            or message.deleted_at is not None):
+            raise WsCommandError("not_found", "Message not found.", error_code="not_found")
         recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         await publish_events(
             [
@@ -834,6 +819,10 @@ class SyncMessageService:
             raise WsCommandError("forbidden", "Message is deleted.", error_code="forbidden")
         if m.sender_user_id != user_id:
             raise WsCommandError("forbidden", "Only the author can edit.", error_code="forbidden")
+        _require_user_contents(contents)
+        _require_user_contents(
+            await SyncMessageContent.content_models_by_order_index_and_content_id_asc(message_id)
+        )
         edited_at = utcnow()
         await SyncMessage.replace_contents(message_id, contents, edited_at)
         m2 = await SyncMessage.by_message_id(message_id)
@@ -932,6 +921,7 @@ class SyncMessageService:
         contents = await SyncMessageContent.content_models_by_order_index_and_content_id_asc(
             m.message_id
         )
+        _require_user_contents(contents)
         body = MessageCreate(
             thread_id=thread_id,
             parent_message_id=None,

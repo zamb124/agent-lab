@@ -12,13 +12,13 @@
 
 import { plainDay, utcInstant } from '../../utils/instant.js';
 import type { TaskWorkspace } from '../../utils/created-task-catalog.js';
-import { isPlainRecord, recordField } from '../../events/payload.js';
+import { isPlainRecord } from '../../events/payload.js';
 import { isInterruptedTaskState, isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
 import type { A2aFileSource, A2aUiActionInput } from '../../a2a/a2a-codec.js';
 import { historyHasUserMessage } from '../../a2a/a2a-task-queries.js';
-import { applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
+import { type A2aFrameResult, applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
 import { CONVERSATION_SLOT_ID, INPUT_BLOCK_TYPES, STATE_ARTIFACT_ID, UI_ARTIFACT_ID } from '../../a2a/constants.js';
-import { applyJsonPatch, decodePart } from '../../a2a/parts.js';
+import { applyStateParts, decodePart } from '../../a2a/parts.js';
 import { resolvedText, valueAtPath } from './templating.js';
 
 export type FlowUiRecord = Record<string, unknown>;
@@ -99,11 +99,7 @@ export interface FlowUiRenderContext {
 
 export type FlowUiBlockRenderer = (block: FlowUiBlock, ctx: FlowUiRenderContext) => unknown;
 
-export interface ApplyFrameResult {
-    accumulator: ReturnType<typeof createA2ATaskAccumulator>;
-    changedTaskId: string | null;
-    frameKind: string | null;
-    message?: FlowUiRecord;
+export interface ApplyFrameResult extends A2aFrameResult {
     uiEvents: FlowUiUiEvent[];
 }
 
@@ -456,27 +452,20 @@ export class FlowUIStore {
      * список декодированных ui-событий кадра, чтобы клиент оповестил подписчиков.
      */
     applyFrame(frame: FlowUiRecord): ApplyFrameResult {
+        const previousCount = this.tasks.taskOrder.length;
         const applied = applyA2AFrame(this.tasks, frame);
         const uiEvents: FlowUiUiEvent[] = [];
-        if (applied.frameKind === 'artifactUpdate') {
-            const result = isPlainRecord(frame.result) ? frame.result : undefined;
-            const artifactUpdate = result !== undefined && isPlainRecord(result.artifactUpdate) ? result.artifactUpdate : undefined;
-            const artifact = recordField(artifactUpdate === undefined ? undefined : artifactUpdate.artifact, 'flow-ui artifact');
-            const artifactId = artifact.artifactId;
-            if (artifactId === STATE_ARTIFACT_ID) this._foldState();
-            if (artifactId === UI_ARTIFACT_ID) {
-                const parts = Array.isArray(artifact.parts) ? artifact.parts : [];
-                for (const part of parts) {
-                    const decoded = decodePart(part);
-                    if (decoded.kind !== 'ui') throw new Error('flow-ui: ui artifact part must be a ui event');
-                    if (!isUiEvent(decoded.event)) throw new Error('flow-ui: ui event kind required');
-                    this._applyUiEvent(decoded.event);
-                    uiEvents.push(decoded.event);
-                }
-            }
-        } else if (applied.frameKind === 'task') {
-            this._foldState();
-            this._foldSlots();
+        if (applied.frameKind === null) return { ...applied, uiEvents };
+        if (applied.delta && applied.changedTaskId) {
+            const { artifact, append } = applied.delta;
+            if (artifact.artifactId === STATE_ARTIFACT_ID) this._foldState(applied.changedTaskId, append ? artifact : undefined);
+            if (artifact.artifactId === UI_ARTIFACT_ID) this._applyUiParts(artifact.parts, uiEvents);
+        } else if (applied.frameKind === 'task' && applied.changedTaskId) {
+            this._foldState(applied.changedTaskId);
+            const replacing = this.tasks.taskOrder.length === previousCount;
+            if (replacing) this.slots = {};
+            const ids = replacing ? this.tasks.taskOrder : [applied.changedTaskId];
+            for (const id of ids) this._applyUiParts(this.tasks.tasksById[id]?.artifactsById[UI_ARTIFACT_ID]?.parts);
         }
         if (applied.changedTaskId) {
             const task = this.tasks.tasksById[applied.changedTaskId];
@@ -503,34 +492,36 @@ export class FlowUIStore {
         return this._taskStates.get(taskId) ?? {};
     }
 
-    private _foldState(): void {
-        let state: FlowUiRecord = {};
-        this._taskStates.clear();
-        for (const task of this.orderedTasks()) {
-            const artifact = task.artifactsById[STATE_ARTIFACT_ID];
-            if (!artifact || !Array.isArray(artifact.parts)) continue;
-            for (const part of artifact.parts) {
-                const decoded = decodePart(part);
-                if (decoded.kind === 'json') state = decoded.value;
-                else if (decoded.kind === 'json_patch') state = applyJsonPatch(state, decoded.operations);
-                else throw new Error('flow-ui: state artifact accepts only json snapshot or json patch');
+    /** Reuse the prefix. A late revision only invalidates the dependent suffix. */
+    private _foldState(changed: string, appended?: FlowUiRecord): void {
+        const { taskOrder, tasksById } = this.tasks;
+        const index = taskOrder.lastIndexOf(changed);
+        if (index < 0) throw new Error('flow-ui: unknown state task');
+        let state = appended ? this._taskStates.get(changed) : undefined;
+        for (let i = index - 1; state === undefined && i >= 0; i--) {
+            state = this._taskStates.get(taskOrder[i]!);
+        }
+        state ??= {};
+        for (let i = index; i < taskOrder.length; i++) {
+            const id = taskOrder[i]!;
+            const artifact = i === index && appended ? appended : tasksById[id]?.artifactsById[STATE_ARTIFACT_ID];
+            if (!artifact || !Array.isArray(artifact.parts)) {
+                if (!appended || i !== index) this._taskStates.delete(id);
+                continue;
             }
-            this._taskStates.set(task.id, state);
+            state = applyStateParts(state, artifact.parts);
+            this._taskStates.set(id, state);
         }
         this.state = state;
     }
 
-    private _foldSlots(): void {
-        this.slots = {};
-        for (const task of this.orderedTasks()) {
-            const artifact = task.artifactsById[UI_ARTIFACT_ID];
-            if (!artifact || !Array.isArray(artifact.parts)) continue;
-            for (const part of artifact.parts) {
-                const decoded = decodePart(part);
-                if (decoded.kind !== 'ui') throw new Error('flow-ui: ui artifact part must be a ui event');
-                if (!isUiEvent(decoded.event)) throw new Error('flow-ui: ui event kind required');
-                this._applyUiEvent(decoded.event);
-            }
+    private _applyUiParts(parts: unknown, events?: FlowUiUiEvent[]): void {
+        if (!Array.isArray(parts)) return;
+        for (const part of parts) {
+            const decoded = decodePart(part);
+            if (decoded.kind !== 'ui' || !isUiEvent(decoded.event)) throw new Error('flow-ui: ui artifact part must be a ui event');
+            this._applyUiEvent(decoded.event);
+            events?.push(decoded.event);
         }
     }
 

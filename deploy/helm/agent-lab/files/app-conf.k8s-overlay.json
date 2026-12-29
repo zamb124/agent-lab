@@ -8,7 +8,9 @@
      "filename": "gemma-4-E4B-it-Q4_0.gguf",
      "revision": "8903cb408c7df39cde2ed15fac397e6d7be92951",
      "sha256": "a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2",
-     "size_bytes": 4590807392
+     "size_bytes": 4590807392,
+     "context_length": 12288,
+     "max_tokens": 1024
     }
    ]
   }

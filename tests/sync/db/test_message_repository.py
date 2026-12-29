@@ -56,7 +56,7 @@ async def test_message_create_and_list(
     )
     assert msg.message_id == msg_1
 
-    listed = await SyncMessage.list_root_lane_by_sent_at_desc(ch_msg)
+    listed = await SyncMessage.list_root_lane_by_sent_at_and_message_id_desc(ch_msg)
     assert len(listed) == 1
     assert listed[0].message_id == msg_1
 
@@ -192,7 +192,7 @@ async def test_main_channel_feed_includes_reply_with_parent(
         ],
     )
 
-    listed = await SyncMessage.list_root_lane_by_sent_at_desc(ch_main, limit=50)
+    listed = await SyncMessage.list_root_lane_by_sent_at_and_message_id_desc(ch_main, limit=50)
     ids = {m.message_id for m in listed}
     assert ids == {root_a, reply_b}
 
@@ -248,10 +248,10 @@ async def test_channel_lane_summaries_batch_unread_and_preview(
     assert summ.last_message_preview == "hello lane"
     assert summ.last_message_at is not None
 
-    await SyncChannelMember.update_last_read_at(
+    assert await SyncChannelMember.update_last_read_at(
         ch_lane,
         "u_viewer",
-        datetime(2026, 3, 1, 13, 0, 0, tzinfo=UTC),
+        t_msg, message_id=m1,
     )
     batch2 = await SyncMessage.channel_lane_summaries_by_channel_id_asc_and_sent_at_desc(
         channel_ids=[ch_lane],
@@ -259,6 +259,22 @@ async def test_channel_lane_summaries_batch_unread_and_preview(
     )
     assert batch2[ch_lane].unread_count == 0
     assert batch2[ch_lane].mention_unread_count == 0
+    # The next row has exactly the same timestamp as the last read message.
+    m2 = f"{unique_id}_m2"
+    _ = await SyncMessage.create_with_contents(
+        message_id=m2, company_id=company_id, channel_id=ch_lane, thread_id=None,
+        parent_message_id=None, sender_user_id="u_other", status="sent", sent_at=t_msg,
+        contents=[MessageContentModel(
+            type=MessageContentType.TEXT_PLAIN,
+            data=TextPlainContent(body="visible later", mentions=["u_viewer"]), order=0,
+        )],
+    )
+    tied = await SyncMessage.channel_lane_summaries_by_channel_id_asc_and_sent_at_desc(
+        channel_ids=[ch_lane], viewer_user_id="u_viewer",
+    )
+    assert tied[ch_lane].unread_count == tied[ch_lane].mention_unread_count == 1
+    assert tied[ch_lane].last_message_id == m2
+    assert tied[ch_lane].last_message_preview == "visible later"
 
 
 @pytest.mark.asyncio

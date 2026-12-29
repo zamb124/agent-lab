@@ -1,24 +1,6 @@
 {{- if .Values.livekit.enabled }}
 ---
 apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: livekit-config
-  namespace: {{ .Values.namespace }}
-data:
-  livekit.yaml: |
-    port: 7880
-    keys:
-      ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
-    redis:
-      address: redis:6379
-      db: 2
-    rtc:
-      tcp_port: 7882
-      udp_port: 7881
-      use_external_ip: true
----
-apiVersion: v1
 kind: Service
 metadata:
   name: livekit

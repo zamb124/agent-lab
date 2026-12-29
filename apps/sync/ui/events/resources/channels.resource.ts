@@ -10,7 +10,8 @@
  * 'sync/channel/pins_changed' — обрабатываются в extraReducer.
  */
 
-import { createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';
+import { covers, viewerPosition } from '../../_helpers/read-position.js';
+import { createAsyncOp, createResourceCollection, reloadLastList } from '@platform/lib/events/index.js';
 import type { ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
 import type { SyncChannelsSlice } from '../sync.types.js';
 import { isPlainRecord, isPlatformEventType } from '@platform/lib/events/payload.js';
@@ -71,16 +72,66 @@ export const channelsResource = createResourceCollection({
     mapItem: _normalizeChannel,
     extraInitial: {
         selectedChannelId: null,
-        readByChannelUser: Object.freeze({}),
+        peerReadByChannel: Object.freeze({}),
         membersByChannel: Object.freeze({}),
     },
     extraEvents: {
         SELECTED: 'channel_selected',
-        OWN_READ_SET: 'own_read_set',
+        READ_RECEIVED: 'read_received',
+        LANE_CHANGED: 'lane_changed',
     },
     actions: {
         selectChannel: 'channel_selected',
-        setOwnRead: 'own_read_set',
+    },
+    extraEffect(event, ctx, events): boolean {
+        const created = isPlatformEventType(event, 'sync/message/created');
+        const updated = isPlatformEventType(event, 'sync/message/updated');
+        const deleted = isPlatformEventType(event, 'sync/message/deleted');
+        const receipt = isPlatformEventType(event, 'sync/channel/read_updated');
+        if (!created && !updated && !deleted && !receipt) return false;
+        const root = eventRecord(ctx.getState());
+        if (!root) return false;
+        const viewer = eventRecord(eventRecord(root.auth)?.user)?.user_id;
+        const channels = channelsResource.selectors.slice(root);
+        const channel = channels.items.find(item => item.channel_id === event.payload.channel_id);
+        if (!channel || typeof viewer !== 'string' || !viewer) return false;
+        if (receipt) {
+            const row = event.payload;
+            const own = row.reader_user_id === viewer;
+            const previous = own ? viewerPosition(channel) : channels.peerReadByChannel[row.channel_id];
+            if (!row.reader_user_id || covers(previous, row.read_at, row.message_id)) return true;
+            if (events.READ_RECEIVED) ctx.dispatch(events.READ_RECEIVED, {
+                ...row, own,
+            }, {causation_id: event.id, source: 'local'});
+            if (own && channel.unread_count && channel.last_message_at && channel.last_message_id
+                && !covers({at: row.read_at, id: row.message_id}, channel.last_message_at, channel.last_message_id)) {
+                // A newer arrival raced this receipt. Only the server knows which remaining rows mention us.
+                reloadLastList(ctx, channelsResource);
+            }
+            return true;
+        }
+        const latest = channel.last_message_id === event.payload.message_id;
+        if (deleted) {
+            // Previous content may be outside the loaded messages. The server owns the read horizon.
+            if (latest || channel.unread_count) reloadLastList(ctx, channelsResource);
+            return true;
+        }
+        const row = event.payload;
+        if (row.thread_id || (updated && !latest) || (created && latest)) return true;
+        if (!latest && channel.last_message_at && channel.last_message_id
+            && covers({at: channel.last_message_at, id: channel.last_message_id}, row.sent_at, row.message_id)) return true;
+        const incoming = created && row.sender.user_id !== viewer
+            && !covers(viewerPosition(channel), row.sent_at, row.message_id);
+        const mentioned = incoming && row.mentioned_user_ids?.includes(viewer);
+        if (events.LANE_CHANGED) ctx.dispatch(events.LANE_CHANGED, {
+            channel_id: row.channel_id,
+            last_message_id: row.message_id,
+            last_message_at: row.sent_at,
+            last_message_preview: row.preview,
+            unread_count: (channel.unread_count ?? 0) + (incoming ? 1 : 0),
+            mention_unread_count: (channel.mention_unread_count ?? 0) + (mentioned ? 1 : 0),
+        }, {causation_id: event.id, source: 'local'});
+        return true;
     },
     extraReducer: (state: SyncChannelsSlice, event, events) => {
         const s = state;
@@ -95,7 +146,7 @@ export const channelsResource = createResourceCollection({
                     busyIds: Object.freeze({}),
                     lastError: Object.freeze({}),
                     selectedChannelId: null,
-                    readByChannelUser: Object.freeze({}),
+                    peerReadByChannel: Object.freeze({}),
                     membersByChannel: Object.freeze({}),
                 };
             }
@@ -111,20 +162,21 @@ export const channelsResource = createResourceCollection({
                 const item = _normalizeChannel(raw);
                 return { ...s, items: Object.freeze([...s.items, item]) };
             }
-            case 'sync/channel/read_updated': {
-                if (!isPlatformEventType(event, 'sync/channel/read_updated')) return state;
-                const p = event.payload;
-                if (p.reader_user_id === '') return state;
-                const cur = s.readByChannelUser[p.channel_id];
-                const channelMap = (cur && typeof cur === 'object') ? { ...cur } : {};
-                channelMap[p.reader_user_id] = p.read_at;
-                return {
-                    ...s,
-                    readByChannelUser: Object.freeze({
-                        ...s.readByChannelUser,
-                        [p.channel_id]: Object.freeze(channelMap),
-                    }),
-                };
+            case 'sync/channels/read_received': {
+                const p = eventRecord(event.payload);
+                if (!p || typeof p.channel_id !== 'string' || typeof p.message_id !== 'string'
+                    || typeof p.read_at !== 'string' || typeof p.own !== 'boolean') return state;
+                const position = {at: p.read_at, id: p.message_id};
+                if (p.own === false && covers(s.peerReadByChannel[p.channel_id], p.read_at, p.message_id)) return state;
+                if (!p.own) return {...s, peerReadByChannel: Object.freeze({...s.peerReadByChannel, [p.channel_id]: position})};
+                const channel = s.items.find(item => item.channel_id === p.channel_id);
+                if (!channel || covers(viewerPosition(channel), p.read_at, p.message_id)) return state;
+                const caughtUp = !channel.last_message_at || !channel.last_message_id
+                    || covers(position, channel.last_message_at, channel.last_message_id);
+                return _mergeChannelReadIntoItems(s, {
+                    channel_id: p.channel_id, last_read_at: p.read_at, last_read_message_id: p.message_id,
+                    ...(caughtUp ? {unread_count: 0, mention_unread_count: 0} : {}),
+                });
             }
             case 'sync/channel/member_added': {
                 if (!isPlatformEventType(event, 'sync/channel/member_added')) return state;
@@ -155,45 +207,18 @@ export const channelsResource = createResourceCollection({
                 const result = payload !== null && isPlainRecord(payload.result) ? payload.result : null;
                 return _mergeChannelReadIntoItems(s, result);
             }
-            case 'sync/message/created': {
-                if (!isPlatformEventType(event, 'sync/message/created')) return state;
-                const m = event.payload;
-                const idx = s.items.findIndex((x) => x.channel_id === m.channel_id);
-                if (idx === -1) return state;
-                const channel = s.items[idx];
-                if (channel === undefined) return state;
-                const isSelected = s.selectedChannelId === m.channel_id;
-                const channelPreview = typeof channel.last_message_preview === 'string' ? channel.last_message_preview : '';
-                const preview = typeof m.preview === 'string' ? m.preview
-                    : (typeof m.last_message_preview === 'string' ? m.last_message_preview : channelPreview);
-                const channelLastAt = typeof channel.last_message_at === 'string' ? channel.last_message_at : '';
-                const lastAt = typeof m.sent_at === 'string' ? m.sent_at : channelLastAt;
-                const unread = typeof channel.unread_count === 'number' ? channel.unread_count : 0;
-                const mentionUnread = typeof channel.mention_unread_count === 'number' ? channel.mention_unread_count : 0;
-                const bump = !isSelected && typeof m.local_id !== 'string';
-                const hasMention = Array.isArray(m.mentioned_user_ids) && m.mentioned_user_ids.length > 0;
-                const next: ChannelRead = {
-                    ...channel,
-                    last_message_preview: preview,
-                    last_message_at: lastAt,
-                    unread_count: bump ? unread + 1 : channel.unread_count,
-                    mention_unread_count: bump && hasMention ? mentionUnread + 1 : channel.mention_unread_count,
-                };
-                const items = s.items.map((x, i) => (i === idx ? _normalizeChannel(next) : x));
-                return { ...s, items: Object.freeze(items) };
-            }
-            case 'sync/channels/own_read_set': {
-                const p = eventRecord(event.payload);
-                if (p === null || typeof p.channelId !== 'string' || p.channelId === '') return state;
-                const idx = s.items.findIndex((x) => x.channel_id === p.channelId);
-                if (idx === -1) return state;
-                const channel = s.items[idx];
-                if (channel === undefined) return state;
-                if (channel.unread_count === 0 && channel.mention_unread_count === 0) return state;
-                const items = s.items.map((x, i) => (i === idx
-                    ? _normalizeChannel({ ...x, unread_count: 0, mention_unread_count: 0 })
-                    : x));
-                return { ...s, items: Object.freeze(items) };
+            case 'sync/channels/lane_changed':
+                return _mergeChannelReadIntoItems(s, eventRecord(event.payload));
+            case 'sync/channel_mark_read/succeeded': {
+                const payload = eventRecord(event.payload);
+                const request = eventRecord(payload?.request);
+                const channel = s.items.find(item => item.channel_id === request?.channel_id);
+                if (!channel || !channel.last_message_id || !channel.last_message_at
+                    || channel.last_message_id !== request?.through_message_id) return state;
+                return _mergeChannelReadIntoItems(s, {
+                    channel_id: channel.channel_id, last_read_at: channel.last_message_at,
+                    last_read_message_id: channel.last_message_id, unread_count: 0, mention_unread_count: 0,
+                });
             }
             default:
                 return state;
@@ -208,11 +233,6 @@ export const channelMarkReadOp = createAsyncOp({
     silent: true,
     commandType: 'sync/channels/mark_read_requested',
     restMirror: { method: 'POST', path: '/sync/api/v1/channels/:channel_id/read' },
-    onSuccess: (ctx, _result, event) => {
-        const p = eventRecord(event.payload);
-        if (p === null || typeof p.channel_id !== 'string' || p.channel_id === '') return;
-        ctx.dispatch('sync/channels/own_read_set', { channelId: p.channel_id }, { source: 'local' });
-    },
 });
 
 export const channelTypingOp = createAsyncOp({

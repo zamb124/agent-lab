@@ -1,5 +1,5 @@
 import { isPlainRecord } from '../events/payload.js';
-import { A2aRejection, unwrapA2aStreamResult, type A2aUnwrappedFrame } from './a2a-stream.js';
+import { A2aEventLedger, A2aRejection, unwrapA2aStreamResult, type A2aUnwrappedFrame } from './a2a-stream.js';
 import { INTERRUPTED_TASK_STATES, TERMINAL_TASK_STATES } from './constants.js';
 
 export type A2aJsonObject = Record<string, unknown>;
@@ -18,7 +18,7 @@ export interface A2aAccumulatedTask extends A2aJsonObject {
 export interface A2aTaskAccumulator {
     tasksById: Record<string, A2aAccumulatedTask>;
     taskOrder: string[];
-    eventFingerprints: Map<string, string>;
+    ledger: A2aEventLedger;
 }
 
 export interface A2aFrameResult {
@@ -26,18 +26,13 @@ export interface A2aFrameResult {
     changedTaskId: string | null;
     frameKind: string | null;
     message?: A2aJsonObject;
+    delta?: { artifact: A2aJsonObject; append: boolean };
 }
 
 /** Глубокая копия JSON-значений протокола: аккумулятор не делит объекты с входящими кадрами. */
 function clone<T>(value: T): T {
     if (value === null || typeof value !== 'object') return value;
     return globalThis.structuredClone(value);
-}
-
-function eventIdentity(event: A2aJsonObject): string | null {
-    if (!isPlainRecord(event.metadata)) return null;
-    const id = event.metadata.platformEventId;
-    return typeof id === 'string' && id ? id : null;
 }
 
 function streamErrorMessage(error: unknown): string {
@@ -62,38 +57,36 @@ function taskIdOf(kind: A2aUnwrappedFrame['frameKind'], value: A2aJsonObject): s
 }
 
 function mergeMetadata(current: unknown, update: unknown): A2aJsonObject {
-    if (!isPlainRecord(current)) return clone(isPlainRecord(update) ? update : {});
-    if (!isPlainRecord(update)) return clone(current);
-    const merged: A2aJsonObject = { ...clone(current) };
+    if (!isPlainRecord(current)) return isPlainRecord(update) ? update : {};
+    if (!isPlainRecord(update)) return current;
+    const merged = { ...current };
     for (const [key, value] of Object.entries(update)) {
-        const existing = merged[key];
-        merged[key] = (
-            value && typeof value === 'object' && !Array.isArray(value)
-            && existing && typeof existing === 'object' && !Array.isArray(existing)
-        ) ? mergeMetadata(existing, value) : clone(value);
+        const previous = Object.hasOwn(current, key) ? current[key] : undefined;
+        const next = isPlainRecord(previous) && isPlainRecord(value) ? mergeMetadata(previous, value) : value;
+        Object.defineProperty(merged, key, { value: next, enumerable: true, configurable: true, writable: true });
     }
     return merged;
 }
 
 function mergeArtifact(existing: A2aJsonObject | undefined, incoming: A2aJsonObject, append: boolean): A2aJsonObject {
-    if (!existing || !append) return clone(incoming);
+    if (!existing || !append) return incoming;
     if (existing.artifactId !== incoming.artifactId) {
         throw new Error('flow-ui: artifact identity changed while appending');
     }
     const existingParts = Array.isArray(existing.parts) ? existing.parts : [];
     const incomingParts = Array.isArray(incoming.parts) ? incoming.parts : [];
     return {
-        ...clone(existing),
-        parts: [...existingParts.map(clone), ...incomingParts.map(clone)],
+        ...existing,
+        parts: [...existingParts, ...incomingParts],
         metadata: mergeMetadata(existing.metadata, incoming.metadata),
     };
 }
 
 export function createA2ATaskAccumulator(): A2aTaskAccumulator {
     return {
-        tasksById: {},
+        tasksById: Object.create(null),
         taskOrder: [],
-        eventFingerprints: new Map(),
+        ledger: new A2aEventLedger(),
     };
 }
 
@@ -111,7 +104,7 @@ function ensureTask(accumulator: A2aTaskAccumulator, taskId: string, contextId: 
         status: null,
         history: [],
         artifacts: [],
-        artifactsById: {},
+        artifactsById: Object.create(null),
         closedArtifactIds: new Set(),
         metadata: {},
     };
@@ -124,22 +117,15 @@ export function applyA2AFrame(accumulator: A2aTaskAccumulator, frame: A2aJsonObj
     if (frame?.error) throw new A2aRejection(streamErrorMessage(frame.error));
     const wrapped = unwrapA2aStreamResult(frame?.result);
     if (!wrapped) return { accumulator, changedTaskId: null, frameKind: null };
-    const { frameKind: kind, event: value } = wrapped;
-    const identity = eventIdentity(value);
-    const fingerprint = identity ? JSON.stringify(value) : null;
-    if (identity && fingerprint && accumulator.eventFingerprints.has(identity)) {
-        if (accumulator.eventFingerprints.get(identity) !== fingerprint) {
-            throw new Error(`flow-ui: A2A event collision ${identity}`);
-        }
-        return { accumulator, changedTaskId: taskIdOf(kind, value), frameKind: kind };
-    }
-    function rememberEvent() {
-        if (identity && fingerprint) accumulator.eventFingerprints.set(identity, fingerprint);
-    }
+    // Take ownership exactly once. Existing parts and unchanged metadata remain immutable.
+    return accumulator.ledger.apply(clone(wrapped), owned => projectFrame(accumulator, owned))
+        ?? { accumulator, changedTaskId: null, frameKind: null };
+}
 
+function projectFrame(accumulator: A2aTaskAccumulator, frame: A2aUnwrappedFrame): A2aFrameResult {
+    const { frameKind: kind, event: value } = frame;
     if (kind === 'message') {
-        rememberEvent();
-        return { accumulator, changedTaskId: null, frameKind: kind, message: clone(value) };
+        return { accumulator, changedTaskId: null, frameKind: kind, message: value };
     }
     const taskId = taskIdOf(kind, value);
     const contextId = value.contextId;
@@ -149,29 +135,27 @@ export function applyA2AFrame(accumulator: A2aTaskAccumulator, frame: A2aJsonObj
     }
     if (kind === 'task') {
         const snapshots: A2aJsonObject[] = [];
-        const byId: Record<string, A2aJsonObject> = {};
+        const byId: Record<string, A2aJsonObject> = Object.create(null);
         for (const artifact of Array.isArray(value.artifacts) ? value.artifacts : []) {
             if (!isPlainRecord(artifact)) throw new Error('flow-ui: invalid Task artifact');
             const id = artifactIdOf(artifact);
             if (!id) throw new Error('flow-ui: Task artifact has no artifactId');
             if (Object.hasOwn(byId, id)) throw new Error(`flow-ui: duplicate artifact ${id}`);
-            const snapshot = clone(artifact);
-            snapshots.push(snapshot);
-            byId[id] = snapshot;
+            snapshots.push(artifact);
+            byId[id] = artifact;
         }
         const target = ensureTask(accumulator, taskId, contextId);
-        target.status = clone(value.status ?? null);
-        target.history = (Array.isArray(value.history) ? value.history : []).map(clone);
-        target.metadata = clone(isPlainRecord(value.metadata) ? value.metadata : {});
+        target.status = value.status ?? null;
+        target.history = Array.isArray(value.history) ? value.history : [];
+        target.metadata = isPlainRecord(value.metadata) ? value.metadata : {};
         target.artifacts = snapshots;
         target.artifactsById = byId;
-        rememberEvent();
         return { accumulator, changedTaskId: taskId, frameKind: kind };
     }
 
-    const task = ensureTask(accumulator, taskId, contextId);
     if (kind === 'statusUpdate') {
-        task.status = clone(isPlainRecord(value.status) ? value.status : null);
+        const task = ensureTask(accumulator, taskId, contextId);
+        task.status = isPlainRecord(value.status) ? value.status : null;
         if (value.metadata && typeof value.metadata === 'object') {
             task.metadata = mergeMetadata(task.metadata, value.metadata);
         }
@@ -179,6 +163,7 @@ export function applyA2AFrame(accumulator: A2aTaskAccumulator, frame: A2aJsonObj
         const artifact = isPlainRecord(value.artifact) ? value.artifact : null;
         const id = artifact === null ? null : artifactIdOf(artifact);
         if (typeof id !== 'string' || !id || !artifact) throw new Error('flow-ui: artifact update has no artifactId');
+        const task = ensureTask(accumulator, taskId, contextId);
         if (task.closedArtifactIds.has(id)) throw new Error(`flow-ui: artifact ${id} is closed`);
         const merged = mergeArtifact(task.artifactsById[id], artifact, value.append === true);
         if (!task.artifactsById[id]) task.artifacts.push(merged);
@@ -187,8 +172,8 @@ export function applyA2AFrame(accumulator: A2aTaskAccumulator, frame: A2aJsonObj
         ));
         task.artifactsById[id] = merged;
         if (value.lastChunk === true) task.closedArtifactIds.add(id);
+        return { accumulator, changedTaskId: taskId, frameKind: kind, delta: { artifact, append: value.append === true } };
     }
-    rememberEvent();
     return { accumulator, changedTaskId: taskId, frameKind: kind };
 }
 

@@ -68,7 +68,7 @@ def test_fixture_replay_satisfies_expectations() -> None:
 def test_disabled_overlay_excludes_model_from_pool() -> None:
     record = AIModelRecord(
         provider="openrouter",
-        model_id="vendor/disabled:free",
+        model_id="vendor/disabled:free", context_length=4096,
         capabilities=(AICapability.LLM_CHAT,),
         input_modalities=("text",),
         output_modalities=("text",),
@@ -107,7 +107,7 @@ def test_unhinted_large_free_model_scores_above_router_fallback() -> None:
     )
     router_record = AIModelRecord(
         provider="openrouter",
-        model_id="openrouter/free",
+        model_id="openrouter/free", context_length=4096,
         capabilities=(AICapability.LLM_CHAT,),
         input_modalities=("text",),
         output_modalities=("text",),

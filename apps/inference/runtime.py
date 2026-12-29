@@ -23,7 +23,7 @@ from apps.inference.openai_server_contracts import (
     normalize_embedding_inputs,
 )
 from apps.inference.reranker.engines import LocalRerankerEngine
-from apps.inference.scheduler import Overloaded, Scheduler, TextBatch
+from apps.inference.scheduler import ChatSlots, Overloaded, Scheduler, TextBatch
 from apps.inference.shared import InputTooLong, resolve_torch_device
 from apps.inference.stt.engines import LocalSTTEngine, STTTranscriptionInput
 from apps.inference.tts.engines import LocalTTSEngine, parse_tts_body
@@ -144,9 +144,11 @@ class Runtime:
         device = self.devices[kind]
         backend = entry.backend if isinstance(entry, InferenceSTTModelEntry) else kind
         if isinstance(entry, InferenceChatModelEntry):
-            backend = f"{entry.api_model_id}:{entry.sha256}:{entry.context_length}:{entry.max_tokens}"
+            backend = f"{entry.api_model_id}:{entry.sha256}:{entry.context_length}:{entry.max_tokens}:{entry.parallel_slots}"
         key = (kind, backend, entry.hf_model_id, permit.revision, device)
         binding = (intent.model, permit.generation)
+        if binding in self.memory_failures:
+            raise Overloaded
         if intent.purpose != "warmup" and self.profiles.get(binding) != key:
             raise Overloaded
         required = 0 if key in self.residents else self.cfg.working_set_mib.get(intent.model, 0)
@@ -178,6 +180,9 @@ class Runtime:
                     engine.setup(device)
                 self.residents[key] = Resident(catalog, engine)
             self.profiles[binding] = key
+        if isinstance(entry, InferenceChatModelEntry):
+            # Immutable per-placement catalog. Concurrent decoding never rewrites it.
+            return self.residents[key].engine
         catalog = self.residents[key].catalog
         others = [e for e in catalog.entries(kind) if e.api_model_id != intent.model]
         catalog.replace(kind, [*others, entry])
@@ -217,7 +222,7 @@ class Runtime:
             responses.append(JSONResponse(part.model_dump(exclude_none=True)))
         return responses
 
-    def _guard_memory[T](self, permit: Permit, compute: Callable[[], T]) -> T:
+    def _guard_memory[T](self, permit: Permit, compute: Callable[[], T], *, shared: bool = False) -> T:
         try:
             return compute()
         except (MemoryError, torch.OutOfMemoryError):
@@ -225,7 +230,8 @@ class Runtime:
         # Leave the exception scope first. A traceback can own the last GPU tensors.
         if permit.intent.purpose != "warmup":
             self.memory_failures[binding] = None
-        _ = self.drop(*binding)
+        if not shared:
+            _ = self.drop(*binding)
         raise Overloaded
 
     async def submit(
@@ -253,10 +259,13 @@ class Runtime:
                 min(256, self.cfg.model_batch_size), self.cfg.max_length,
                 lambda groups: self._guard_memory(permit, lambda: combine(groups)), intent.units,
             )
+        slots = None
+        if isinstance(entry, InferenceChatModelEntry) and intent.purpose == "execute" and entry.parallel_slots > 1:
+            slots = ChatSlots((intent.model, permit.generation, permit.revision), entry.parallel_slots)
         return await self.queue.submit(
             intent.company, priority, lambda: self._guard_memory(
-                permit, lambda: self.execute(permit, entry, payload, audio),
-            ), batch=batch, device=self.devices[KINDS[intent.method]],
+                permit, lambda: self.execute(permit, entry, payload, audio), shared=slots is not None,
+            ), slots=slots, batch=batch, device=self.devices[KINDS[intent.method]],
             start_within=permit.exp - time.time(),
         )
 

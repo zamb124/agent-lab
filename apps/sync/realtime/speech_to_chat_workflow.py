@@ -15,7 +15,7 @@ from uuid import uuid4
 import aiohttp
 from livekit.api import LiveKitAPI
 from livekit.api.twirp_client import TwirpError, TwirpErrorCode
-from livekit.protocol.egress import EgressInfo
+from livekit.protocol.egress import EgressInfo, EgressStatus
 from livekit.protocol.models import TrackSource, TrackType
 from livekit.protocol.room import ListParticipantsRequest
 
@@ -40,12 +40,11 @@ from core.clients.redis_client import RedisClient
 from core.config.models import CallsConfig, S3Config
 from core.context import clear_context, get_context, set_context
 from core.errors.boundary import PlatformNotFoundError
-from core.files.audio_probe import probe_audio_duration_ms_from_bytes
+from core.files.audio_probe import probe_media
 from core.files.audio_silence import (
     trim_leading_trailing_silence_from_bytes,
     volumedetect_max_volume_db_from_bytes,
 )
-from core.files.audio_transcode import transcode_audio_bytes_to_m4a_aac
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
 from core.files.models import AudioAttachmentContent, AudioTranscriptionStatus
 from core.files.object_store.gate import EgressTarget, FileGate
@@ -53,11 +52,11 @@ from core.files.object_store.pool import client_for
 from core.files.object_store.resolver import resolve_storage_id
 from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
-from core.http import get_httpx_client
 from core.identity.flow_employee import is_flow_employee_user_id
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
+from core.tasks.session_lock import SessionLockStore, session_lock
 from core.types import JsonValue
 from core.utils.time import utcnow
 
@@ -109,7 +108,6 @@ class SpeechToChatPoll:
         redis_client: RedisClient,
         calls: CallsConfig,
         s3: S3Config,
-        testing: bool,
         files_service: FilesService,
         message_service: SyncMessageService,
         billing_service: BillingService,
@@ -117,7 +115,6 @@ class SpeechToChatPoll:
         self._redis: RedisClient = redis_client
         self.calls: CallsConfig = calls
         self.s3: S3Config = s3
-        self.testing: bool = testing
         self._files: FilesService = files_service
         self._messages: SyncMessageService = message_service
         self._billing: BillingService = billing_service
@@ -132,91 +129,42 @@ class SpeechToChatPoll:
         return self.calls.speech_to_chat.poll_lock_busy_retry_seconds
 
     async def process_new_files_for_egress_row(
-        self,
-        *,
-        row: SyncCallSpeechEgressTrack,
-        egress_info: EgressInfo | None,
-        call_id: str,
+        self, *, row: SyncCallSpeechEgressTrack, drain: bool = False,
     ) -> None:
-        budget = self.calls.speech_to_chat.max_segments_per_poll_per_track
-
-        livekit_entries = (
-            _file_entries_from_egress_info(egress_info) if egress_info is not None else []
-        )
-        if len(livekit_entries) > 0:
-            while budget > 0:
-                fresh = await SyncCallSpeechEgressTrack.by_call_and_track(call_id, row.track_sid)
-                if fresh is None:
-                    return
-                if fresh.segments_posted >= len(livekit_entries):
-                    return
-                idx = fresh.segments_posted
-                loc, fn, sz = livekit_entries[idx]
-                content_type = _content_type_for_segment_original_name(fn)
-                await _post_segment_file_as_message(
-                    row=fresh,
-                    storage_url=loc,
-                    original_name=fn,
-                    file_size=sz,
-                    content_type=content_type,
-                    call_id=call_id,
-                    files_service=self._files,
-                    message_service=self._messages,
-                    s3=self.s3,
-                    calls=self.calls,
-                    testing=self.testing,
-                )
-                segment_s3_key = f"{_speech_egress_s3_prefix(fresh)}{fn}"
-                await SyncCallSpeechEgressTrack.mark_speech_egress_segments(
-                    fresh.row_id,
-                    idx + 1,
-                    segment_s3_key,
-                )
-                budget -= 1
+        """Единый курсор по ключам хранилища. На завершении читаем все оставшиеся страницы."""
+        fresh = await SyncCallSpeechEgressTrack.by_call_and_track(row.call_id, row.track_sid)
+        if fresh is None:
             return
-
-        prefix = _speech_egress_s3_prefix(row)
+        client = await client_for(await resolve_storage_id(fresh.storage_id))
+        prefix = _segment_prefix(fresh.company_id, fresh.call_id, fresh.track_sid)
+        cursor = fresh.last_segment_s3_key
+        count = fresh.segments_posted
         page_size = self.calls.speech_to_chat.s3_segment_list_page_size
-        while budget > 0:
-            fresh = await SyncCallSpeechEgressTrack.by_call_and_track(call_id, row.track_sid)
-            if fresh is None:
+        budget = self.calls.speech_to_chat.max_segments_per_poll_per_track
+        while drain or budget > 0:
+            page = await client.list_objects(prefix=prefix, max_keys=page_size, start_after=cursor)
+            if not page:
                 return
-            page = await _audio_segment_entries_from_s3_prefix(
-                s3=self.s3,
-                storage_id=fresh.storage_id,
-                prefix=prefix,
-                start_after_key=fresh.last_segment_s3_key,
-                max_keys=page_size,
-            )
-            if len(page) == 0:
-                return
-            n = fresh.segments_posted
-            last_obj_key: str | None = None
-            for loc, fn, sz, obj_key in page:
-                if budget <= 0:
-                    break
-                content_type = _content_type_for_segment_original_name(fn)
-                await _post_segment_file_as_message(
-                    row=fresh,
-                    storage_url=loc,
-                    original_name=fn,
-                    file_size=sz,
-                    content_type=content_type,
-                    call_id=call_id,
-                    files_service=self._files,
-                    message_service=self._messages,
-                    s3=self.s3,
-                    calls=self.calls,
-                    testing=self.testing,
+            for obj in sorted(page, key=lambda item: item.key):
+                if not obj.key.startswith(prefix) or (cursor and obj.key <= cursor):
+                    raise ValueError("Invalid segment cursor.")
+                cursor = obj.key
+                name = obj.key.removeprefix(prefix)
+                if "/" in name or not name.lower().endswith(_SPEECH_EGRESS_SEGMENT_SUFFIXES):
+                    continue
+                raw = await client.download_bytes(obj.key)
+                if not raw or len(raw) != obj.size:
+                    raise ValueError("Segment length mismatch.")
+                posted = await _post_segment_file_as_message(
+                    row=fresh, raw=raw, original_name=name,
+                    call_id=fresh.call_id, files_service=self._files, message_service=self._messages, calls=self.calls,
                 )
-                n += 1
-                last_obj_key = obj_key
+                if posted:
+                    count += 1
+                await SyncCallSpeechEgressTrack.mark_speech_egress_segments(fresh.row_id, count, cursor)
                 budget -= 1
-            if last_obj_key is None:
-                return
-            await SyncCallSpeechEgressTrack.mark_speech_egress_segments(
-                fresh.row_id, n, last_obj_key
-            )
+                if not drain and budget <= 0:
+                    return
             if len(page) < page_size:
                 return
 
@@ -264,9 +212,10 @@ class SpeechToChatPoll:
                     stc.poll_lock_refresh_interval_seconds,
                 ),
             )
-            inner_continue = await self._run_speech_to_chat_poll_cycle_inner(
-                call_id=call_id, company_id=company_id
-            )
+            async with session_lock(f"sync:segments:{call_id}", store=SessionLockStore(self._redis)):
+                inner_continue = await self._run_speech_to_chat_poll_cycle_inner(
+                    call_id=call_id, company_id=company_id
+                )
             return SpeechToChatPollOutcome(
                 schedule_next=inner_continue,
                 next_delay="normal",
@@ -346,9 +295,9 @@ class SpeechToChatPoll:
                         )
                         if existing is not None:
                             continue
-                        prefix = f"sync-speech/{company_id}/{call_id}/{identity}/{track_sid}/"
+                        prefix = _segment_prefix(company_id, call_id, track_sid)
                         try:
-                            egress_info = await lk.start_track_composite_segmented_audio_to_s3(
+                            egress_info = await lk.start_speech_segments(
                                 room_name=room_name,
                                 audio_track_id=track_sid,
                                 filepath_prefix=prefix,
@@ -399,11 +348,7 @@ class SpeechToChatPoll:
 
                 rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id)
                 for row in rows:
-                    await self.process_new_files_for_egress_row(
-                        row=row,
-                        egress_info=None,
-                        call_id=call_id,
-                    )
+                    await self.process_new_files_for_egress_row(row=row)
         except TimeoutError:
             logger.warning("sync.speech_to_chat", room=room_name)
             return True
@@ -418,6 +363,10 @@ class SpeechToChatPoll:
         room_name: str,
         actor_user_id: str,
     ) -> None:
+        async with session_lock(f"sync:segments:{call_id}", store=SessionLockStore(self._redis)):
+            await self._finish(call_id, company_id, room_name, actor_user_id)
+
+    async def _finish(self, call_id: str, company_id: str, room_name: str, actor_user_id: str) -> None:
         rows = await SyncCallSpeechEgressTrack.list_by_created_at_asc_for_call(call_id)
         if len(rows) == 0:
             return
@@ -459,14 +408,15 @@ class SpeechToChatPoll:
                         )
                     else:
                         raise
-                if info is None:
+                deadline = asyncio.get_running_loop().time() + lk_timeout
+                while info is not None and info.status in (
+                    EgressStatus.EGRESS_STARTING, EgressStatus.EGRESS_ACTIVE, EgressStatus.EGRESS_ENDING,
+                ):
+                    if asyncio.get_running_loop().time() >= deadline:
+                        raise TimeoutError("Segment egress did not finish")
+                    await asyncio.sleep(0.25)
                     info = await lk.find_egress(room_name=room_name, egress_id=row.egress_id, api=api)
-                if info is not None:
-                    await self.process_new_files_for_egress_row(
-                        row=row,
-                        egress_info=info,
-                        call_id=call_id,
-                    )
+                await self.process_new_files_for_egress_row(row=row, drain=True)
 
         now = utcnow()
         total_track_minutes = 0
@@ -531,36 +481,6 @@ def _livekit_http_base(ws_or_http_url: str) -> str:
     return url
 
 
-def _normalize_storage_url_for_worker(*, storage_url: str, testing: bool) -> str:
-    if not testing:
-        return storage_url
-    parsed = urlparse(storage_url)
-    if parsed.hostname != "host.docker.internal":
-        return storage_url
-    if parsed.port is None:
-        netloc = "localhost"
-    else:
-        netloc = f"localhost:{parsed.port}"
-    if parsed.scheme == "":
-        raise ValueError(f"Invalid storage_url without a scheme: {storage_url}")
-    return f"{parsed.scheme}://{netloc}{parsed.path}"
-
-
-def _content_type_for_segment_original_name(original_name: str) -> str:
-    lower = original_name.lower()
-    if lower.endswith(".aac"):
-        return "audio/aac"
-    if lower.endswith(".m4a") or lower.endswith(".mp4") or lower.endswith(".m4s"):
-        return "audio/mp4"
-    if lower.endswith(".ts"):
-        return "video/mp2t"
-    if lower.endswith(".opus") or lower.endswith(".ogg"):
-        return "audio/ogg"
-    if lower.endswith(".wav"):
-        return "audio/wav"
-    return "application/octet-stream"
-
-
 _SPEECH_EGRESS_SEGMENT_SUFFIXES: tuple[str, ...] = (
     ".aac",
     ".m4a",
@@ -573,198 +493,44 @@ _SPEECH_EGRESS_SEGMENT_SUFFIXES: tuple[str, ...] = (
 )
 
 
-def _speech_egress_s3_prefix(row: SyncCallSpeechEgressTrack) -> str:
-    return f"sync-speech/{row.company_id}/{row.call_id}/{row.participant_identity}/{row.track_sid}/"
-
-
-def _file_entries_from_egress_info(egress_info: EgressInfo) -> list[tuple[str, str, int]]:
-    entries: list[tuple[str, str, int]] = []
-    for fr in egress_info.file_results:
-        loc_raw = fr.location
-        if loc_raw == "":
-            continue
-        fn_raw = fr.filename
-        if fn_raw == "":
-            fn = "segment.bin"
-        else:
-            fn = fn_raw
-        sz = int(fr.size)
-        entries.append((loc_raw, fn, sz))
-    entries.sort(key=lambda x: x[1])
-    return entries
-
-
-async def _audio_segment_entries_from_s3_prefix(
-    *,
-    s3: S3Config,
-    storage_id: str,
-    prefix: str,
-    start_after_key: str | None,
-    max_keys: int,
-) -> list[tuple[str, str, int, str]]:
-    """Сегменты под префиксом egress; пачка с StartAfter — без повторного чтения уже обработанных ключей."""
-    if not s3.enabled:
-        return []
-    client = await client_for(await resolve_storage_id(storage_id))
-    listed = await client.list_objects(
-        prefix=prefix,
-        max_keys=max_keys,
-        start_after=start_after_key,
-    )
-    entries: list[tuple[str, str, int, str]] = []
-    for obj in sorted(listed, key=lambda item: item.key):
-        key = obj.key
-        lower = key.lower()
-        if lower.endswith(".m3u8"):
-            continue
-        if not any(lower.endswith(suf) for suf in _SPEECH_EGRESS_SEGMENT_SUFFIXES):
-            continue
-        name = key.rsplit("/", 1)[-1]
-        if name == "":
-            continue
-        url = client.get_public_url(key)
-        entries.append((url, name, obj.size, key))
-    return entries
-
-
-async def _http_get_segment_bytes(url: str, *, timeout_seconds: float) -> bytes:
-    async with get_httpx_client(timeout=timeout_seconds) as client:
-        response = await client.get(url)
-        _ = response.raise_for_status()
-        body = response.content
-    if not body:
-        raise ValueError("Empty response while downloading a speech-to-chat segment.")
-    return body
-
-
-async def _fetch_segment_bytes(
-    *,
-    s3: S3Config,
-    calls: CallsConfig,
-    storage_id: str,
-    storage_url: str,
-) -> bytes:
-    """
-    Сегменты лежат в object storage компании; публичный URL часто без анонимного чтения (403).
-    Сначала path-style URL `{endpoint}/{bucket}/{key}` — чтение через SDK.
-    """
-    parsed = urlparse(storage_url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"Invalid speech-to-chat segment URL: {storage_url}")
-    path = parsed.path.lstrip("/")
-    if "/" in path and s3.enabled and s3.bucket_name != "":
-        bucket_part, _, object_key = path.partition("/")
-        if object_key != "":
-            resolved = await resolve_storage_id(storage_id)
-            client = await client_for(resolved)
-            if bucket_part == resolved.bucket_name or bucket_part == resolved.storage_id:
-                return await client.download_bytes(object_key)
-    return await _http_get_segment_bytes(
-        storage_url,
-        timeout_seconds=calls.speech_to_chat.segment_http_download_timeout_seconds,
-    )
-
-
-async def _normalize_egress_audio_for_upload_pipeline(
-    data: bytes, *, original_name: str, content_type: str
-) -> tuple[bytes, str, str]:
-    """
-    Форматы сегментов egress (ADTS AAC, MPEG-TS, fMP4 .m4s) приводим к M4A+faststart,
-    как после перекодирования в обычной загрузке голосового для Safari.
-    Остальное оставляем — дальше тот же FilesService.create (server-side).
-    """
-    base_content_type = content_type.split(";")[0].strip().lower()
-    suf = Path(original_name).suffix.lower()
-    needs_m4a = suf in (".aac", ".m4s", ".ts") or base_content_type in (
-        "audio/aac",
-        "video/mp2t",
-    )
-    if base_content_type == "audio/mp4" and suf == ".m4s":
-        needs_m4a = True
-    if base_content_type == "application/octet-stream" and suf in (".aac", ".m4s", ".ts"):
-        needs_m4a = True
-    if not needs_m4a:
-        return data, original_name, content_type
-    src_suffix = suf if suf else ".aac"
-    out = await transcode_audio_bytes_to_m4a_aac(data, src_suffix)
-    stem = Path(original_name).stem
-    if stem == "" or stem == ".":
-        stem = "segment"
-    return out, f"{stem}.m4a", "audio/mp4"
+def _segment_prefix(company_id: str, call_id: str, track_sid: str) -> str:
+    return f"sync-speech/{company_id}/{call_id}/{track_sid}/"
 
 
 async def _post_segment_file_as_message(
     *,
     row: SyncCallSpeechEgressTrack,
-    storage_url: str,
+    raw: bytes,
     original_name: str,
-    file_size: int,
-    content_type: str,
     call_id: str,
     files_service: FilesService,
     message_service: SyncMessageService,
-    s3: S3Config,
     calls: CallsConfig,
-    testing: bool,
-) -> None:
-    if not s3.enabled or s3.bucket_name == "":
-        raise ValueError(
-            "S3 is not configured: speech-to-chat cannot store the segment as a channel file."
-        )
-
-    normalized_url = _normalize_storage_url_for_worker(
-        storage_url=storage_url,
-        testing=testing,
-    )
-    raw = await _fetch_segment_bytes(
-        s3=s3,
-        calls=calls,
-        storage_id=row.storage_id,
-        storage_url=normalized_url,
-    )
-    if file_size > 0 and len(raw) != file_size:
-        raise ValueError(
-            f"Segment size does not match expected: got={len(raw)} expected={file_size} url={normalized_url}"
-        )
-
-    normalized_audio, upload_name, upload_mime = await _normalize_egress_audio_for_upload_pipeline(
-        raw, original_name=original_name, content_type=content_type
-    )
-
+) -> bool:
     stc = calls.speech_to_chat
-    upload_suffix = Path(upload_name).suffix.lower() or ".bin"
-    base_upload_mime = upload_mime.split(";")[0].strip().lower()
-    if base_upload_mime.startswith("audio/"):
-        max_vol_db = await volumedetect_max_volume_db_from_bytes(normalized_audio, upload_suffix)
-        if max_vol_db < stc.speech_segment_discard_below_max_volume_db:
-            logger.info(
-                "sync.speech_to_chat",
-                call_id=call_id,
-                track=row.track_sid,
-                max_volume_db=max_vol_db,
-            )
-            return
-        normalized_audio = await trim_leading_trailing_silence_from_bytes(
-            normalized_audio,
-            source_suffix=upload_suffix,
-            threshold_db=stc.speech_segment_trim_silence_threshold_db,
-            min_silence_sec=stc.speech_segment_trim_min_silence_sec,
-        )
-        duration_ms = await probe_audio_duration_ms_from_bytes(normalized_audio, upload_suffix)
-        if duration_ms < stc.speech_segment_min_post_duration_ms:
-            logger.info(
-                "sync.speech_to_chat",
-                call_id=call_id,
-                track=row.track_sid,
-                duration_ms=duration_ms,
-            )
-            return
-    else:
-        duration_ms = await probe_audio_duration_ms_from_bytes(normalized_audio, upload_suffix)
-    if duration_ms <= 0:
-        raise ValueError("Failed to determine speech-to-chat segment duration.")
+    suffix = Path(original_name).suffix.lower()
+    max_vol_db = await volumedetect_max_volume_db_from_bytes(raw, suffix)
+    if max_vol_db < stc.speech_segment_discard_below_max_volume_db:
+        logger.info("sync.speech_to_chat", call_id=call_id, track=row.track_sid, max_volume_db=max_vol_db)
+        return False
 
-    checksum = hashlib.sha256(normalized_audio).hexdigest()
+    # Files decodes the segment and trims in one encode, including MPEG-TS and Ogg.
+    audio = await trim_leading_trailing_silence_from_bytes(
+        raw, source_suffix=suffix, threshold_db=stc.speech_segment_trim_silence_threshold_db,
+        min_silence_sec=stc.speech_segment_trim_min_silence_sec,
+    )
+    probe = await probe_media(audio.data, audio.suffix)
+    # A successful silenceremove on a short final fragment can produce an M4A
+    # container without streams. A failed transcode or probe must still propagate.
+    if not probe.streams:
+        logger.info("sync.speech_to_chat.empty_trim", call_id=call_id, track=row.track_sid)
+        return False
+    duration_ms = probe.duration_ms
+    if duration_ms < stc.speech_segment_min_post_duration_ms:
+        logger.info("sync.speech_to_chat", call_id=call_id, track=row.track_sid, duration_ms=duration_ms)
+        return False
+
+    checksum = hashlib.sha256(audio.data).hexdigest()
     company = await Company.get(row.company_id)
     if company is None:
         raise ValueError(f"company not found: {row.company_id}")
@@ -804,9 +570,9 @@ async def _post_segment_file_as_message(
                 retention=default_retention_for_source(FileSourceKind.SYNC_SPEECH_SEGMENT),
                 post_create=FilePostCreate(is_public=False),
             ),
-            normalized_audio,
-            original_name=upload_name,
-            content_type=upload_mime,
+            audio.data,
+            original_name=Path(original_name).with_suffix(audio.suffix).name,
+            content_type=audio.content_type,
             content_sha256_hex=checksum,
         )
         _ = set_context(speech_context(participant))
@@ -834,11 +600,12 @@ async def _post_segment_file_as_message(
             mentioned_user_ids=None,
             call_id=call_id,
         )
-        _ = await message_service.send(
+        _ = await message_service.send_from_service(
             channel_id=row.channel_id,
             body=body,
             user=participant,
         )
+        return True
     finally:
         if previous is not None:
             _ = set_context(previous)

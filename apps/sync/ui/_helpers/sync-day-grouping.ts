@@ -15,11 +15,15 @@ const SENDER_WINDOW_MS = 120_000;
  * Возвращает массив [{ kind:'day', label, key }, { kind:'message', message, position }]:
  * label — локализованная строка дня, position — 'first' | 'middle' | 'last' | 'single'.
  */
+export type LaneMessage = Record<string, unknown> & Pick<MessageRead, 'message_id' | 'sent_at'> & {
+    sender: Pick<MessageRead['sender'], 'user_id'> | null;
+};
+
 export type SyncRenderEntry =
     | { kind: 'day'; label: string; key: string }
-    | { kind: 'message'; message: MessageRead; position: string };
+    | { kind: 'message'; message: LaneMessage; position: string };
 
-export function groupMessagesForRender(messages: MessageRead[], t: (key: string) => string, locale: string, zone = browserTimeZone()): SyncRenderEntry[] {
+export function groupMessagesForRender(messages: readonly LaneMessage[], t: (key: string) => string, locale: string, zone = browserTimeZone()): SyncRenderEntry[] {
     if (!Array.isArray(messages) || messages.length === 0) return [];
     const out: SyncRenderEntry[] = [];
     const today = calendarToday(zone);

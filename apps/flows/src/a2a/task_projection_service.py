@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from time import perf_counter
 from typing import final
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from a2a.types import (
     TaskStatusUpdateEvent,
 )
 
-from apps.flows.src.models.a2a_projection import A2ATaskEvent, A2ATaskProjection
+from apps.flows.src.models.a2a_projection import A2ATaskEvent, A2ATaskProjection, event_from_row
 from core.a2a import mapping_from_struct, stream_response_from_event, struct_from_mapping
 from core.a2a.codec import stream_response_to_json_dict
 from core.a2a.task_stream import task_stream_channel
@@ -57,33 +58,34 @@ class A2ATaskProjectionService:
     ) -> StreamEvent:
         """Persist/enrich one event, publish exact stored bytes, acknowledge delivery."""
         identity = _event_identity(event)
+        started = perf_counter()
         appended = await A2ATaskProjection.append_event(
             company_id=company_id,
             event=event,
             event_identity=identity,
             expected_sequence=expected_sequence,
         )
-        await self._publish_stored(appended.event)
-        await A2ATaskEvent.mark_published_by_event_identity(
-            company_id=company_id,
-            task_id=appended.event.task_id,
-            event_identity=identity,
+        committed = perf_counter()
+        published = await self._deliver(company_id, appended.event, identity)
+        logger.info(
+            "a2a.delivery",
+            task_id=appended.event.task_id, sequence=appended.sequence,
+            event_bytes=appended.event.ByteSize(), duplicate=not appended.was_created,
+            persist_ms=round((committed - started) * 1000, 2),
+            publish_ms=round((published - committed) * 1000, 2),
+            ack_ms=round((perf_counter() - published) * 1000, 2),
         )
         return appended.event
 
     async def recover_unpublished(self, *, limit: int = 100) -> int:
         """Republish committed outbox rows after a Redis/process failure."""
-        pending = await A2ATaskEvent.pending_events_by_created_at_asc(limit=limit)
+        pending = await A2ATaskEvent.reserve_pending_events_by_created_at_asc(limit=limit)
         for item in pending:
-            await self._publish_stored(item.event)
-            await A2ATaskEvent.mark_published_by_event_identity(
-                company_id=item.company_id,
-                task_id=item.task_id,
-                event_identity=item.event_identity,
-            )
+            _ = await self._deliver(item.company_id, event_from_row(item), item.event_identity)
         return len(pending)
 
-    async def _publish_stored(self, event: StreamEvent) -> None:
+    async def _deliver(self, company_id: str, event: StreamEvent, identity: str) -> float:
+        """Publish the committed payload and acknowledge only successful delivery."""
         stream = stream_response_from_event(event)
         event_dict = stream_response_to_json_dict(stream)
         channel = task_stream_channel(event.task_id)
@@ -103,6 +105,11 @@ class A2ATaskProjectionService:
             channel,
             json.dumps(payload, ensure_ascii=False),
         )
+        published = perf_counter()
+        await A2ATaskEvent.mark_published_by_event_identity(
+            company_id=company_id, task_id=event.task_id, event_identity=identity,
+        )
+        return published
 
 
 __all__ = ["A2ATaskProjectionService"]

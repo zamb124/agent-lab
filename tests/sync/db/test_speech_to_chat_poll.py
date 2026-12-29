@@ -77,7 +77,6 @@ def _poll_s3_disabled(di: SyncDi, calls: CallsConfig | None = None) -> SpeechToC
         di.redis_client,
         dead_livekit,
         S3Config(enabled=False, bucket_name=""),
-        base.testing,
         di.files_service,
         di.message_service,
         di.billing_service,

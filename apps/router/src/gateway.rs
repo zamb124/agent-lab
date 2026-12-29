@@ -297,7 +297,9 @@ async fn dispatch(
             return Err(UNAVAILABLE);
         }
         let mut receipt = Receipt::new(g.clone(), context.clone(), op.to_owned(), &shape);
-        let bound = if admission.get("permit").is_some() && call.get("inference_digest").is_some() {
+        let local_chat =
+            admission.get("permit").is_some() && call.get("inference_digest").is_some();
+        let bound = if local_chat {
             g.replica
                 .as_ref()
                 .and_then(|replica| replica.chat_route(&admission))
@@ -324,11 +326,12 @@ async fn dispatch(
             Err(attempts::DeliveryFailure::Rejected {
                 failure,
                 allow_next,
+                allow_replan,
                 retry_after,
             }) => {
                 let Some(alias) = next.filter(|_| allow_next) else {
                     let mut response = failure.into_response();
-                    if signed && allow_next {
+                    if signed && (allow_next || allow_replan) {
                         response.extensions_mut().insert(errors::ModelRefused);
                     }
                     if let Some(value) = retry_after {
@@ -348,7 +351,14 @@ async fn dispatch(
                 call["operation_id"] = Value::String(uuid::Uuid::new_v4().to_string());
             }
             Err(attempts::DeliveryFailure::Final(error)) => return Err(error),
-            Ok((result, receipt)) => {
+            Ok((result, mut receipt)) => {
+                if local_chat {
+                    g.metrics
+                        .observe_replica("chat/completions", result.headers());
+                    if streaming {
+                        receipt.chat_stream_started = Some(std::time::Instant::now());
+                    }
+                }
                 let adapter = route.adapter;
                 let alias = call["model"].as_str().ok_or(UNAVAILABLE)?.to_owned();
                 drop((route, upload, original, data, headers, call));

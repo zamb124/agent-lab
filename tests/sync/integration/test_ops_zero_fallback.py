@@ -24,7 +24,6 @@ from core.websocket import WsCommandError, validate_ws_payload
 _NO_REQUIRED_FIELDS_OPS: frozenset[str] = frozenset(
     {
         "sync/channels/list_requested",
-        "sync/calls/turn_credentials_requested",
         "sync/company_members/list_requested",
         "sync/namespaces/list_requested",
         "sync/support/resolve_requested",

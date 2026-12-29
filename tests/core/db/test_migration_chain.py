@@ -749,3 +749,65 @@ async def test_company_free_route_preserves_fallback_order_and_other_providers(c
             """, before)
     finally:
         await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_incremental_a2a_migration_guards_content_and_restores_history(chain_database: ChainDatabase) -> None:
+    from asyncpg.exceptions import CheckViolationError, RaiseError, UniqueViolationError
+
+    migration = _migration("migrations.flows.0028_incremental_a2a")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE chat_project_sessions(company_id text, session_id text);
+            CREATE TABLE a2a_task_projections(task_id text PRIMARY KEY, company_id text, task_json jsonb);
+            CREATE TABLE a2a_artifact_projections(
+                task_id text, company_id text, artifact_id text, ordinal integer, artifact_json jsonb
+            );
+            CREATE TABLE a2a_task_event_dedup(task_id text, sequence bigint, event_identity text);
+            INSERT INTO a2a_task_projections VALUES ('t','c','{"id":"t","artifacts":[
+                {"artifactId":"f","name":"response","parts":[{"text":"п"},{"text":"ри"},{"text":"мер"}]},
+                {"artifactId":"g","name":"state","parts":[{"text":"hidden"}],"metadata":{"score":0.09999999999999999}}
+            ]}'), ('empty','c','{"id":"empty"}');
+            INSERT INTO a2a_artifact_projections VALUES
+                ('t','c','g',1,'{"artifactId":"g","name":"state","parts":[{"text":"hidden"}],"metadata":{"score":0.1}}'),
+                ('t','c','f',0,'{"artifactId":"f","name":"response","parts":[{"text":"п"},{"text":"ри"},{"text":"мер"}]}');
+        """)
+        await _apply_sql(connection, _migration("migrations.flows.0015_chat_history_search").upgrade)
+        for change in (
+            "artifact_json - 'parts'",
+            "jsonb_set(artifact_json, '{parts,0,text}', to_jsonb('changed'::text))",
+            "jsonb_set(artifact_json, '{metadata,score}', '0.0999')",
+            "jsonb_set(artifact_json, '{metadata,score}', '1')",
+            "artifact_json || '{\"unexpected\":null}'",
+        ):
+            with pytest.raises(RaiseError, match="A2A snapshot mismatch"):
+                async with connection.transaction():
+                    _ = await connection.execute(
+                        f"UPDATE a2a_artifact_projections SET artifact_json = {change} WHERE ordinal = 1"
+                    )
+                    await _apply_sql(connection, migration.upgrade)
+        async with connection.transaction():
+            await _apply_sql(connection, migration.upgrade)
+        assert not await connection.fetchval("SELECT bool_or(task_json ? 'artifacts') FROM a2a_task_projections")
+        assert await connection.fetchval(
+            "SELECT string_agg(chat_artifact_text(artifact_json), ',') FROM a2a_artifact_projections"
+        ) == "пример"
+        with pytest.raises(CheckViolationError):
+            _ = await connection.execute("UPDATE a2a_task_projections SET task_json = '{\"artifacts\":[]}'")
+        with pytest.raises(UniqueViolationError):
+            _ = await connection.execute("INSERT INTO a2a_task_event_dedup VALUES ('t',1,'a'),('t',1,'b')")
+        with pytest.raises(UniqueViolationError):
+            _ = await connection.execute("INSERT INTO a2a_task_event_dedup VALUES ('t',1,'a'),('t',2,'a')")
+        async with connection.transaction():
+            await _apply_sql(connection, migration.downgrade)
+        assert await connection.fetchval("""
+            SELECT task_json->'artifacts' = (
+                SELECT jsonb_agg(artifact_json ORDER BY ordinal) FROM a2a_artifact_projections
+            ) FROM a2a_task_projections WHERE task_id = 't'
+        """)
+        assert await connection.fetchval(
+            "SELECT task_json = '{\"id\":\"empty\"}'::jsonb FROM a2a_task_projections WHERE task_id = 'empty'"
+        )
+    finally:
+        await connection.close()

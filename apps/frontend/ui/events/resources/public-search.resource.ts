@@ -14,12 +14,14 @@ import { createAsyncOp } from '@platform/lib/events/index.js';
 import { httpRequest, HttpError } from '@platform/lib/events/http.js';
 import { a2aEndpointUrl, buildSendMessageBody, buildUserMessage } from '@platform/lib/a2a/a2a-codec.js';
 import {
+    A2aEventLedger,
     consumeA2AStream as consumeA2aStream,
+    sameJson,
     isTerminalTaskState,
     unwrapA2aStreamResult,
 } from '@platform/lib/a2a/a2a-stream.js';
 import { RESPONSE_ARTIFACT_NAME, STATE_ARTIFACT_ID } from '@platform/lib/a2a/constants.js';
-import { applyJsonPatch, decodePart, textFromParts } from '@platform/lib/a2a/parts.js';
+import { applyStateParts, textFromParts } from '@platform/lib/a2a/parts.js';
 import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
 import type { A2aUnwrappedFrame } from '@platform/lib/a2a/a2a-stream.js';
 import {
@@ -196,7 +198,6 @@ let activeSearchRun: { run_id: string; controller: AbortController } | null = nu
 const publicSearchSessionByMode = new Map<string, PublicSearchSession>();
 
 const PUBLIC_SEARCH_SESSION_EXPIRY_SKEW_MS = 30_000;
-const PUBLIC_SEARCH_STREAM_THROTTLE_MS = 90;
 
 function _emptyStream(): PublicSearchStream {
     return {
@@ -610,53 +611,30 @@ function _flowsBaseUrl() {
 function _publishStream(ctx: EffectCtx, eventId: string, stream: PublicSearchStream) {
     ctx.dispatch(
         PUBLIC_SEARCH_STREAM_EVENT,
-        { stream: _normalizeStreamPayload(stream) },
+        { stream: { ...stream } },
         { causation_id: eventId, source: 'http' },
     );
 }
 
-/**
- * Коалесинг публикаций stream'а во время стрима LLM-ответа: `content_chunk`
- * приходят десятками в секунду и без троттлинга каждый вызывает полный re-render
- * страницы (мерцание, layout-shift). Редкие важные кадры (results/suggestions/
- * insights/completed/task_started/failed) публикуются немедленно.
- */
-function _createStreamPublisher<TStream>(
-    ctx: EffectCtx,
-    eventId: string,
-    publishFn: (ctx: EffectCtx, eventId: string, stream: TStream) => void,
+/** First text and state transitions are immediate. Publish at most once per frame between them. */
+function _createStreamPublisher(
+    ctx: EffectCtx, eventId: string, stream: PublicSearchStream,
 ) {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let pending: TStream | null = null;
+    let frame: number | null = null;
+    const cancel = () => {
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
+    };
     const flush = () => {
-        if (timer !== null) {
-            clearTimeout(timer);
-            timer = null;
-        }
-        if (pending !== null) {
-            const stream = pending;
-            pending = null;
-            publishFn(ctx, eventId, stream);
-        }
+        cancel();
+        _publishStream(ctx, eventId, stream);
     };
     return {
-        publish: (stream: TStream, immediate: boolean) => {
-            pending = stream;
-            if (immediate === true) {
-                flush();
-                return;
-            }
-            if (timer === null) {
-                timer = setTimeout(flush, PUBLIC_SEARCH_STREAM_THROTTLE_MS);
-            }
+        publish(immediate: boolean) {
+            if (immediate) flush();
+            else frame ??= requestAnimationFrame(flush);
         },
-        cancel: () => {
-            if (timer !== null) {
-                clearTimeout(timer);
-                timer = null;
-            }
-            pending = null;
-        },
+        cancel,
     };
 }
 
@@ -838,7 +816,7 @@ const SEARCH_STATE_EVENTS: ReadonlyArray<readonly [string, string]> = Object.fre
 
 interface SearchStateFold {
     state: Record<string, unknown>;
-    seen: Map<string, string>;
+    seen: Map<string, object>;
     sourcesRead: number;
 }
 
@@ -846,31 +824,17 @@ function _createStateFold(): SearchStateFold {
     return { state: {}, seen: new Map(), sourcesRead: 0 };
 }
 
-function _foldStateArtifact(fold: SearchStateFold, artifact: Record<string, unknown>) {
-    for (const part of Array.isArray(artifact.parts) ? artifact.parts : []) {
-        const decoded = decodePart(part);
-        if (decoded.kind === 'json') {
-            fold.state = _requireObject(decoded.value, 'state snapshot');
-        } else if (decoded.kind === 'json_patch') {
-            fold.state = applyJsonPatch(fold.state, decoded.operations);
-        } else {
-            throw new Error(`Unsupported state artifact part: ${decoded.kind}`);
-        }
-    }
-}
-
 function _stagedSearchEvents(fold: SearchStateFold) {
     const events: StagedSearchEvent[] = [];
     for (const [path, eventType] of SEARCH_STATE_EVENTS) {
         const payload = fold.state[path as string];
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+            fold.seen.delete(path);
             continue;
         }
-        const serialized = JSON.stringify(payload);
-        if (fold.seen.get(path) === serialized) {
-            continue;
-        }
-        fold.seen.set(path, serialized);
+        const previous = fold.seen.get(path);
+        fold.seen.set(path, payload);
+        if (sameJson(previous, payload)) continue;
         events.push({ type: eventType, payload });
     }
     const sourcesRead = fold.state.research_sources_read;
@@ -881,6 +845,30 @@ function _stagedSearchEvents(fold: SearchStateFold) {
         fold.sourcesRead = sourcesRead.length;
     }
     return events;
+}
+
+function _searchListener(controller: AbortController, consume: (frame: A2aUnwrappedFrame) => void, fail: (error: Error) => void) {
+    const ledger = new A2aEventLedger();
+    return (frame: unknown) => {
+        if (controller.signal.aborted) return;
+        try {
+            const envelope = _requireObject(frame, 'A2A SSE frame');
+            if (Object.prototype.hasOwnProperty.call(envelope, 'error')) {
+                const rawError = envelope.error;
+                const message = isPlainRecord(rawError) && typeof rawError.message === 'string'
+                    ? rawError.message
+                    : 'A2A stream error';
+                throw new Error(message);
+            }
+            const result = _requireObject(envelope.result, 'A2A SSE result');
+            const unwrapped = unwrapA2aStreamResult(result);
+            if (!unwrapped) throw new Error('A2A SSE result is not a StreamResponse frame');
+            ledger.apply(unwrapped, consume);
+        } catch (error) {
+            fail(new Error(_errorMessage(error)));
+            controller.abort();
+        }
+    };
 }
 
 function _taskFrame(stream: TaskStreamFields, unwrapped: A2aUnwrappedFrame) {
@@ -913,11 +901,7 @@ function _statusFrameError(status: Record<string, unknown>) {
  * Один кадр SendStreamingMessage → SERP-stream. Возвращает true, когда кадр
  * требует немедленной публикации (staged-событие, старт Task), false для текстовых чанков.
  */
-function _applySearchFrame(stream: PublicSearchStream, fold: SearchStateFold, result: unknown) {
-    const unwrapped = unwrapA2aStreamResult(result);
-    if (unwrapped === null) {
-        throw new Error('A2A SSE result is not a StreamResponse frame');
-    }
+function _applySearchFrame(stream: PublicSearchStream, fold: SearchStateFold, unwrapped: A2aUnwrappedFrame) {
     const started = _taskFrame(stream, unwrapped);
     if (started && stream.phase === 'starting') {
         stream.phase = 'searching';
@@ -946,7 +930,7 @@ function _applySearchFrame(stream: PublicSearchStream, fold: SearchStateFold, re
     }
     const artifact = _requireObject(unwrapped.event.artifact, 'artifactUpdate.artifact');
     if (artifact.artifactId === STATE_ARTIFACT_ID) {
-        _foldStateArtifact(fold, artifact);
+        fold.state = applyStateParts(fold.state, artifact.parts);
         const staged = _stagedSearchEvents(fold);
         for (const stagedEvent of staged) {
             _applySearchUiEvent(stream, stagedEvent);
@@ -971,11 +955,7 @@ function _applySearchFrame(stream: PublicSearchStream, fold: SearchStateFold, re
     return started;
 }
 
-function _applySourceDescribeFrame(stream: SourceDescribeStream, result: unknown) {
-    const unwrapped = unwrapA2aStreamResult(result);
-    if (unwrapped === null) {
-        throw new Error('A2A SSE result is not a StreamResponse frame');
-    }
+function _applySourceDescribeFrame(stream: SourceDescribeStream, unwrapped: A2aUnwrappedFrame) {
     const started = _taskFrame(stream, unwrapped);
     if (started && stream.phase === 'starting') {
         stream.phase = 'reading';
@@ -1116,32 +1096,16 @@ async function _runPublicSearch({ payload: request, ctx, event }: { payload: Sea
     const controller = new AbortController();
     _replaceActiveSearchRun(request.run_id, controller);
     const stream = _streamFromRunPayload(request);
-    const publisher = _createStreamPublisher(ctx, event.id, _publishStream);
-    publisher.publish(stream, true);
+    const publisher = _createStreamPublisher(ctx, event.id, stream);
+    publisher.publish(true);
 
     let streamError: Error | null = null;
     const fold = _createStateFold();
-    const onEvent = (frame: unknown) => {
-        if (streamError !== null) {
-            return;
-        }
-        try {
-            const envelope = _requireObject(frame, 'A2A SSE frame');
-            if (Object.prototype.hasOwnProperty.call(envelope, 'error')) {
-                const rawError = envelope.error;
-                const message = isPlainRecord(rawError) && typeof rawError.message === 'string'
-                    ? rawError.message
-                    : 'A2A stream error';
-                throw new Error(message);
-            }
-            const result = _requireObject(envelope.result, 'A2A SSE result');
-            const immediate = _applySearchFrame(stream, fold, result);
-            publisher.publish(stream, immediate);
-        } catch (error) {
-            streamError = new Error(_errorMessage(error));
-            controller.abort();
-        }
-    };
+    const onEvent = _searchListener(controller, frame => {
+        const hadText = Boolean(stream.answer || stream.report);
+        const immediate = _applySearchFrame(stream, fold, frame);
+        publisher.publish(immediate || (!hadText && Boolean(stream.answer || stream.report)));
+    }, error => { streamError = error; });
 
     try {
         const session = await _issuePublicSearchSession(request.mode, { force: true, consumeSearchQuota: true });
@@ -1216,27 +1180,10 @@ async function _runPublicSearchSourceDescribe({ payload, ctx, event }: { payload
 
     let streamError: Error | null = null;
     const controller = new AbortController();
-    const onEvent = (frame: unknown) => {
-        if (streamError !== null) {
-            return;
-        }
-        try {
-            const envelope = _requireObject(frame, 'A2A SSE frame');
-            if (Object.prototype.hasOwnProperty.call(envelope, 'error')) {
-                const rawError = envelope.error;
-                const message = isPlainRecord(rawError) && typeof rawError.message === 'string'
-                    ? rawError.message
-                    : 'A2A stream error';
-                throw new Error(message);
-            }
-            const result = _requireObject(envelope.result, 'A2A SSE result');
-            _applySourceDescribeFrame(sourceStream, result);
-            _publishSourceDescribeStream(ctx, event.id, sourceStream);
-        } catch (error) {
-            streamError = new Error(_errorMessage(error));
-            controller.abort();
-        }
-    };
+    const onEvent = _searchListener(controller, frame => {
+        _applySourceDescribeFrame(sourceStream, frame);
+        _publishSourceDescribeStream(ctx, event.id, sourceStream);
+    }, error => { streamError = error; });
 
     try {
         await consumeA2aStream({

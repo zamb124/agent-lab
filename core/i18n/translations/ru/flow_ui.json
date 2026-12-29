@@ -345,6 +345,7 @@
   "value_no": "нет",
   "oauth_authorize": "Авторизоваться",
   "operator_label": "Оператор",
+  "subagent_label": "Субагент",
   "open_tracing": "Трассировка",
   "open_logs": "Логи",
   "open_tracing_browser": "Открыть трассировку ответа в браузере",

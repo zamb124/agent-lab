@@ -12,6 +12,7 @@ from tests.sync.employee_rtc import (
     admit,
     command,
     connected,
+    enable_microphone_and_camera,
     join_employee,
     join_path,
     livekit_room,
@@ -271,6 +272,7 @@ async def test_late_link_join_uses_verified_identity(
         data = result.raise_for_status().json()
         assert data["call_id"] == call
         async with livekit_room(data["livekit_url"], data["livekit_token"]) as visitor:
+            await enable_microphone_and_camera(sync_client_http, call, data["device_proof"], visitor)
             await wait_phase(visitor, uid, "idle")
             assert visitor.local_participant.name == name
             assert visitor.remote_participants[sync_user_id].name == "Sync test user"

@@ -141,7 +141,6 @@ class LLMClientFactory:
             seed=seed,
             reasoning_effort=reasoning_effort,
             extra_request_body=extra_request_body,
-            context_length=model_config.context_length if model_config else None,
             source=PLATFORM_FREE_MODEL_SOURCE if free_primary else "explicit",
         ).with_connection(connection_id, base_url=base_url, folder_id=folder_id)
         if candidate_chain_uses_linnex_llms(primary_config, fallback_models):

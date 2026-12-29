@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
@@ -13,34 +15,13 @@ import pytest
 from httpx2 import ASGITransport, AsyncClient
 
 from apps.sync.models.call import SyncCall
+from apps.sync.models.meetings import SyncCallRecording
+from apps.sync.services.livekit_client import livekit_client
+from core.utils.time import utcnow
+from core.websocket import WsCommandError
 from tests.sync.api._helpers import seed_namespace_via_repo
 from tests.sync.conftest import require_sync_di
-
-
-@pytest.mark.asyncio
-async def test_turn_credentials_requires_auth(
-    sync_client,
-    sync_database: None,
-) -> None:
-    """Endpoint TURN credentials требует авторизацию."""
-    r = await sync_client.get("/sync/api/v1/calls/turn-credentials")
-    assert r.status_code in (401, 403)
-
-
-@pytest.mark.asyncio
-async def test_turn_credentials_returns_structure(
-    sync_client,
-    sync_auth_headers,
-    sync_database: None,
-) -> None:
-    """TURN credentials возвращают корректную структуру — turn_host задан в conf.json."""
-    r = await sync_client.get("/sync/api/v1/calls/turn-credentials", headers=sync_auth_headers)
-    assert r.status_code == 200
-    data = r.json()
-    assert "username" in data
-    assert "credential" in data
-    assert "uris" in data
-    assert len(data["uris"]) == 3
+from tests.sync.employee_rtc import enable_microphone_and_camera, livekit_room
 
 
 @pytest.mark.asyncio
@@ -213,6 +194,8 @@ async def test_join_link_flow_registered_and_guest(
         headers=sync_auth_headers,
     )
     assert token_r.status_code == 200
+    assert token_r.headers["cache-control"] == "no-store"
+    assert token_r.json()["direct_peer"] is None
     assert "token" in token_r.json()
     assert "livekit_url" in token_r.json()
 
@@ -378,14 +361,14 @@ async def test_short_join_url_redirects_to_sync_join(
 
 
 @pytest.mark.asyncio
-async def test_invite_uses_persistent_link_livekit_room_name(
+async def test_persistent_link_joins_invited_room(
     sync_client,
     sync_auth_headers,
     sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    """После создания постоянной ссылки invite в том же канале использует link-{prefix}, не call-."""
+    """Приглашение и постоянная ссылка ведут в одну комнату. Согласие гостя связано с его подключением."""
     namespace = f"ns_{unique_id}_invlk"
     await seed_namespace_via_repo(require_sync_di(), company_id, namespace)
     ch_r = await sync_client.post(
@@ -403,10 +386,9 @@ async def test_invite_uses_persistent_link_livekit_room_name(
     )
     assert link_r.status_code == 201
     token = link_r.json()["link_token"]
-    expected_room = f"link-{token[:16]}"
 
     inv_r = await sync_client.post(
-        "/sync/api/v1/calls/any/invite",
+        "/sync/api/v1/calls/invite",
         headers=sync_auth_headers,
         json={"channel_id": channel_id},
     )
@@ -417,7 +399,129 @@ async def test_invite_uses_persistent_link_livekit_room_name(
         headers=sync_auth_headers,
     )
     assert get_r.status_code == 200
-    assert get_r.json()["livekit_room_name"] == expected_room
+    room = get_r.json()["livekit_room_name"]
+    assert room.startswith("call-") and token[:16] not in room
+    guest = await sync_client.post(
+        f"/sync/api/v1/calls/join/{token}", json={"guest_name": "Guest"}
+    )
+    assert guest.status_code == 200 and guest.json()["call_id"] == call_id
+    bundle = guest.json()
+    assert guest.headers["cache-control"] == "no-store"
+    request_id = uuid4()
+    di = require_sync_di()
+    lk = livekit_client(di.call_recording_service.calls, di.billing_service)
+    call = await SyncCall.require_call(call_id)
+    endpoint = f"/sync/api/v1/calls/join/{call_id}/device"
+    owner = (await sync_client.get(
+        f"/sync/api/v1/calls/{call_id}/token", headers=sync_auth_headers,
+    )).raise_for_status().json()
+    async with (
+        livekit_room(di.call_recording_service.calls.livekit_url, owner["token"]) as host,
+        livekit_room(di.call_recording_service.calls.livekit_url, bundle["livekit_token"]) as connected,
+    ):
+        expected = {"admin": call.created_by_user_id, "recording_id": None}
+        assert json.loads(connected.metadata) == expected
+        # Simulate the last process dying between the SQL write and the metadata update.
+        await lk.set_room_status(room, "previous-admin", "previous-recording")
+        async with asyncio.timeout(5):
+            while json.loads(connected.metadata)["admin"] != "previous-admin":
+                await asyncio.sleep(0.05)
+        await di.call_service.reconcile(call_id)
+        async with asyncio.timeout(5):
+            while json.loads(connected.metadata) != expected:
+                await asyncio.sleep(0.05)
+        repeated = await sync_client.get(f"/sync/api/v1/calls/{call_id}/token", headers=sync_auth_headers)
+        assert repeated.status_code == 409
+        repeated_link = await sync_client.post(f"/sync/api/v1/calls/join/{token}", headers=sync_auth_headers)
+        assert repeated_link.status_code == 409
+        before = await lk.participants(room)
+        assert len(before) == 2 and all(not person.permission.can_publish for person in before)
+        await enable_microphone_and_camera(sync_client, call_id, owner["device_proof"], host)
+        device = {"participant_sid": connected.local_participant.sid, "proof": bundle["device_proof"]}
+        wrong = await sync_client.post(endpoint, json={**device, "action":"publish","recording_id":uuid4().hex})
+        assert wrong.status_code == 409
+        await enable_microphone_and_camera(sync_client, call_id, bundle["device_proof"], connected)
+        after = await lk.participants(room)
+        assert len(after) == 2 and all(person.permission.can_publish for person in after)
+        approve = {**device, "action": "approve_recording", "request_id": str(request_id)}
+        denied = await sync_client.post(
+            f"/sync/api/v1/calls/{call_id}/recording/start?request_id={uuid4()}",
+            headers=sync_auth_headers,
+        )
+        assert denied.status_code == 403
+        assert (await sync_client.post(endpoint, json={**approve, "proof": "x"*43})).status_code == 403
+        assert (await sync_client.post(endpoint, json={**approve, "participant_sid": "PA_other"})).status_code == 403
+        assert (await sync_client.post(endpoint, json=approve)).status_code == 204
+        with pytest.raises(WsCommandError, match="Missing recording approval"):
+            await di.call_sessions.consume_approvals(call, uuid4(), lk)
+        await di.call_sessions.consume_approvals(call, request_id, lk)
+        with pytest.raises(WsCommandError, match="Missing recording approval"):
+            await di.call_sessions.consume_approvals(call, request_id, lk)
+        assert (await sync_client.post(endpoint, json={**device, "action": "leave"})).status_code == 204
+    (await sync_client.post(f"/sync/api/v1/calls/{call_id}/hangup", headers=sync_auth_headers)).raise_for_status()
+
+
+@pytest.mark.asyncio
+async def test_recover_disconnected_device_once(
+    sync_client, sync_auth_headers, sync_user_id: str, sync_database: None, company_id: str, unique_id: str,
+) -> None:
+    di = require_sync_di()
+    namespace = await seed_namespace_via_repo(di, company_id, f"ns_{unique_id}_recovery")
+    channel = (await sync_client.post(
+        "/sync/api/v1/channels/", headers=sync_auth_headers,
+        json={"name": "Recovery", "type": "topic", "namespace": namespace},
+    )).raise_for_status().json()
+    channel_id = channel["channel_id"]
+    invite = (await sync_client.post(
+        "/sync/api/v1/calls/invite", headers=sync_auth_headers, json={"channel_id": channel_id},
+    )).raise_for_status().json()
+    assert invite["mode"] == "sfu" and invite["status"] == "active"
+    call_id = invite["call_id"]
+    base = f"/sync/api/v1/calls/{call_id}"
+    bundle = (await sync_client.get(f"{base}/token", headers=sync_auth_headers)).raise_for_status().json()
+    assert bundle["direct_peer"] is None
+
+    async def observe_missing() -> bool:
+        return await di.call_sessions.absence_confirmed(
+            call_id, sync_user_id, present=False, observed_at=utcnow().timestamp() - 65,
+        )
+
+    assert not await observe_missing()
+    async with livekit_room(di.call_recording_service.calls.livekit_url, bundle["token"]) as connection:
+        await enable_microphone_and_camera(sync_client, call_id, bundle["device_proof"], connection)
+        no_media = await sync_client.post(f"{base}/recording/start", headers=sync_auth_headers)
+        assert no_media.status_code == 409
+        assert not await SyncCallRecording.list_by_created_at_desc_for_call(call_id)
+        abandoned = SyncCallRecording(
+            recording_id=uuid4().hex, call_id=call_id, channel_id=channel_id, company_id=company_id,
+            namespace=namespace, status="requested", started_by_user_id=sync_user_id, started_at=utcnow(),
+        )
+        _ = await SyncCallRecording.set(abandoned)
+        await di.call_service.reconcile(call_id)
+        [failed] = await SyncCallRecording.list_by_created_at_desc_for_call(call_id)
+        assert failed.status == "failed" and failed.ended_at is not None
+        assert failed.provider_job_id is None and failed.error == "recording_start_unconfirmed"
+        assert (await SyncCall.require_call(call_id)).status == "active"
+    # Повторный вход сбросил прежнюю отметку. Два наблюдения после разрыва закрывают встречу.
+    assert not await di.call_sessions.absence_confirmed(
+        call_id, sync_user_id, present=False, observed_at=utcnow().timestamp(),
+    )
+    assert (await SyncCall.require_call(call_id)).status == "active"
+    assert not await di.call_sessions.absence_confirmed(
+        call_id, sync_user_id, present=True, observed_at=utcnow().timestamp(),
+    )
+    assert not await observe_missing()
+    await di.call_service.reconcile(call_id)
+    await di.call_service.reconcile(call_id)
+    assert (await SyncCall.require_call(call_id)).status == "ended"
+    assert (await sync_client.get(f"{base}/token", headers=sync_auth_headers)).status_code == 403
+    feed = (await sync_client.get(
+        f"/sync/api/v1/channels/{channel_id}/messages", headers=sync_auth_headers,
+    )).raise_for_status().json()
+    assert sorted(
+        content["data"]["phase"] for message in feed["items"] for content in message["contents"]
+        if content["type"] == "call/boundary" and content["data"]["call_id"] == call_id
+    ) == ["ended", "started"]
 
 
 @pytest.mark.asyncio
@@ -458,14 +562,14 @@ async def test_persistent_channel_link_create_twice_same_token(
 
 
 @pytest.mark.asyncio
-async def test_join_after_call_ended_new_call_same_livekit_room(
+async def test_join_after_call_ended_new_call_new_livekit_room(
     sync_client,
     sync_auth_headers,
     sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    """После ended следующий join создаёт новый SyncCall с тем же livekit_room_name."""
+    """После ended следующий join создаёт новый SyncCall с новым livekit_room_name."""
     namespace = f"ns_{unique_id}_endedjoin"
     await seed_namespace_via_repo(require_sync_di(), company_id, namespace)
     ch_r = await sync_client.post(
@@ -516,4 +620,4 @@ async def test_join_after_call_ended_new_call_same_livekit_room(
         headers=sync_auth_headers,
     )
     assert call2_r.status_code == 200
-    assert call2_r.json()["livekit_room_name"] == room_name
+    assert call2_r.json()["livekit_room_name"] != room_name

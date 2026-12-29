@@ -417,6 +417,7 @@ class BaseEmitter(ABC):
         *,
         access_denied: bool = False,
         llm_limit: Literal["input", "output"] | None = None,
+        llm_limit_reason: str | None = None,
     ) -> None:
         """Публикует событие ошибки."""
         metadata: JsonObject = {}
@@ -424,6 +425,8 @@ class BaseEmitter(ABC):
             metadata["access_denied"] = True
         if llm_limit is not None:
             metadata["llm_limit"] = llm_limit
+            if llm_limit_reason:
+                metadata["llm_limit_reason"] = llm_limit_reason
         resolved_message_id = message_id or f"status:{self.state.task_id}:failed"
         event = TaskStatusUpdateEvent(
             task_id=self.state.task_id,

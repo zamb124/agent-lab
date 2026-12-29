@@ -49,7 +49,7 @@ function stringField(record: Record<string, unknown>, key: string, current: stri
 export const callPrefsSlice = createSlice({
     name: 'sync/call_prefs',
     extraInitial: {
-        cameraEnabled: true,
+        cameraEnabled: false,
         noiseSuppression: true,
         echoCancellation: true,
         autoGainControl: true,

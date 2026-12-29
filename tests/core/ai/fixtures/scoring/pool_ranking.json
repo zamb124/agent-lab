@@ -192,11 +192,11 @@
     {
       "provider": "huggingface",
       "model_id": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4",
-      "score": 46.780498473,
+      "score": 50.057298473,
       "free_reason": "account_free_tier",
       "breakdown": {
         "catalog_size": 45.0,
-        "catalog_context": 0.0,
+        "catalog_context": 3.277,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -204,19 +204,19 @@
         "catalog_created": 1.78,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 46.78,
+        "base": 50.057,
         "editorial_prior": 0.0,
-        "computed_score": 46.78
+        "computed_score": 50.057
       }
     },
     {
       "provider": "huggingface",
       "model_id": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
-      "score": 46.780498204,
+      "score": 50.057298204,
       "free_reason": "account_free_tier",
       "breakdown": {
         "catalog_size": 45.0,
-        "catalog_context": 0.0,
+        "catalog_context": 3.277,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -224,19 +224,19 @@
         "catalog_created": 1.78,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 46.78,
+        "base": 50.057,
         "editorial_prior": 0.0,
-        "computed_score": 46.78
+        "computed_score": 50.057
       }
     },
     {
       "provider": "huggingface",
       "model_id": "Qwen/Qwen3.5-122B-A10B",
-      "score": 46.771926217,
+      "score": 50.048726217,
       "free_reason": "account_free_tier",
       "breakdown": {
         "catalog_size": 45.0,
-        "catalog_context": 0.0,
+        "catalog_context": 3.277,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -244,59 +244,19 @@
         "catalog_created": 1.772,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 46.772,
+        "base": 50.049,
         "editorial_prior": 0.0,
-        "computed_score": 46.772
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen3.5-397B-A17B",
-      "score": 46.771217712,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 45.0,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.771,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 46.771,
-        "editorial_prior": 0.0,
-        "computed_score": 46.771
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen3-VL-235B-A22B-Thinking",
-      "score": 46.758513288,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 45.0,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.759,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 46.759,
-        "editorial_prior": 0.0,
-        "computed_score": 46.759
+        "computed_score": 50.049
       }
     },
     {
       "provider": "huggingface",
       "model_id": "Qwen/Qwen3-VL-235B-A22B-Instruct",
-      "score": 46.758513272,
+      "score": 48.396913272,
       "free_reason": "account_free_tier",
       "breakdown": {
         "catalog_size": 45.0,
-        "catalog_context": 0.0,
+        "catalog_context": 1.638,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -304,59 +264,19 @@
         "catalog_created": 1.759,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 46.759,
+        "base": 48.397,
         "editorial_prior": 0.0,
-        "computed_score": 46.759
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen3-Coder-480B-A35B-Instruct",
-      "score": 46.753195958,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 45.0,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.753,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 46.753,
-        "editorial_prior": 0.0,
-        "computed_score": 46.753
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen3-235B-A22B-Instruct-2507",
-      "score": 46.753080416,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 45.0,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.753,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 46.753,
-        "editorial_prior": 0.0,
-        "computed_score": 46.753
+        "computed_score": 48.397
       }
     },
     {
       "provider": "huggingface",
       "model_id": "baidu/ERNIE-4.5-VL-424B-A47B-Base-PT",
-      "score": 46.751089776,
+      "score": 48.288589776,
       "free_reason": "account_free_tier",
       "breakdown": {
         "catalog_size": 45.0,
-        "catalog_context": 0.0,
+        "catalog_context": 1.538,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -364,49 +284,9 @@
         "catalog_created": 1.751,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 46.751,
+        "base": 48.289,
         "editorial_prior": 0.0,
-        "computed_score": 46.751
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen3-235B-A22B",
-      "score": 46.745726026,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 45.0,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.746,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 46.746,
-        "editorial_prior": 0.0,
-        "computed_score": 46.746
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen3-Next-80B-A3B-Instruct",
-      "score": 45.757432456000004,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 44.0,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.757,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 45.757,
-        "editorial_prior": 0.0,
-        "computed_score": 45.757
+        "computed_score": 48.289
       }
     },
     {
@@ -427,126 +307,6 @@
         "base": 42.786,
         "editorial_prior": 0.0,
         "computed_score": 42.786
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen2.5-VL-72B-Instruct",
-      "score": 41.337951124,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 39.6,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.738,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 41.338,
-        "editorial_prior": 0.0,
-        "computed_score": 41.338
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen2.5-72B-Instruct",
-      "score": 41.326487791,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 39.6,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.726,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 41.326,
-        "editorial_prior": 0.0,
-        "computed_score": 41.326
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "swiss-ai/Apertus-v1.5-70B",
-      "score": 40.284873239,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 38.5,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.785,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 40.285,
-        "editorial_prior": 0.0,
-        "computed_score": 40.285
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "deepseek-ai/DeepSeek-R1-Distill-Llama-70B",
-      "score": 40.237364413,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 38.5,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.737,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 40.237,
-        "editorial_prior": 0.0,
-        "computed_score": 40.237
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "meta-llama/Llama-3.3-70B-Instruct",
-      "score": 40.232637327,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 38.5,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.733,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 40.233,
-        "editorial_prior": 0.0,
-        "computed_score": 40.233
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "NousResearch/Hermes-3-Llama-3.1-70B",
-      "score": 40.222263277,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 38.5,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.722,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 40.222,
-        "editorial_prior": 0.0,
-        "computed_score": 40.222
       }
     },
     {
@@ -650,6 +410,66 @@
       }
     },
     {
+      "provider": "huggingface",
+      "model_id": "Qwen/Qwen3.5-35B-A3B",
+      "score": 24.298725965000003,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 19.25,
+        "catalog_context": 3.277,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.772,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 24.299,
+        "editorial_prior": 0.0,
+        "computed_score": 24.299
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8",
+      "score": 24.200740422,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 9.35,
+        "catalog_context": 13.107,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.744,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 24.201,
+        "editorial_prior": 0.0,
+        "computed_score": 24.201
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
+      "score": 21.562367321,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 16.5,
+        "catalog_context": 3.277,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.786,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 21.562,
+        "editorial_prior": 0.0,
+        "computed_score": 21.562
+      }
+    },
+    {
       "provider": "openrouter",
       "model_id": "nex-agi/nex-n2.5-mini:free",
       "score": 21.065690061,
@@ -687,46 +507,6 @@
         "base": 21.066,
         "editorial_prior": 0.0,
         "computed_score": 21.066
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen3.6-35B-A3B",
-      "score": 21.026232759,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 19.25,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.776,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 21.026,
-        "editorial_prior": 0.0,
-        "computed_score": 21.026
-      }
-    },
-    {
-      "provider": "huggingface",
-      "model_id": "Qwen/Qwen3.5-35B-A3B",
-      "score": 21.021925965,
-      "free_reason": "account_free_tier",
-      "breakdown": {
-        "catalog_size": 19.25,
-        "catalog_context": 0.0,
-        "catalog_tools": 0.0,
-        "catalog_structured": 0.0,
-        "catalog_free": 0.0,
-        "catalog_metadata": 0.0,
-        "catalog_created": 1.772,
-        "catalog_modality_penalty": -0.0,
-        "catalog_availability": -0.0,
-        "base": 21.022,
-        "editorial_prior": 0.0,
-        "computed_score": 21.022
       }
     },
     {
@@ -791,32 +571,92 @@
     },
     {
       "provider": "huggingface",
-      "model_id": "aisingapore/Qwen-SEA-LION-v4-32B-IT",
-      "score": 19.360597914000003,
+      "model_id": "meta-models/Muse-Glimmer-30B",
+      "score": 19.924697895,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 17.6,
-        "catalog_context": 0.0,
+        "catalog_size": 16.5,
+        "catalog_context": 1.638,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
         "catalog_metadata": 0.0,
-        "catalog_created": 1.761,
+        "catalog_created": 1.786,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 19.361,
+        "base": 19.925,
         "editorial_prior": 0.0,
-        "computed_score": 19.361
+        "computed_score": 19.925
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "Qwen/Qwen3-32B",
-      "score": 19.345725979,
+      "model_id": "ibm-granite/granite-4.2-30b",
+      "score": 19.924520190000003,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 17.6,
-        "catalog_context": 0.0,
+        "catalog_size": 16.5,
+        "catalog_context": 1.638,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.786,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 19.925,
+        "editorial_prior": 0.0,
+        "computed_score": 19.925
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "prism-ml/Ternary-Bonsai-27B-AWQ-4bit",
+      "score": 19.910599882000003,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 14.85,
+        "catalog_context": 3.277,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.784,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 19.911,
+        "editorial_prior": 0.0,
+        "computed_score": 19.911
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "prism-ml/Ternary-Bonsai-27B-gguf",
+      "score": 19.909924641000003,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 14.85,
+        "catalog_context": 3.277,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.783,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 19.91,
+        "editorial_prior": 0.0,
+        "computed_score": 19.91
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "Qwen/Qwen3-30B-A3B",
+      "score": 18.757725385,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 16.5,
+        "catalog_context": 0.512,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -824,119 +664,253 @@
         "catalog_created": 1.746,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 19.346,
+        "base": 18.758,
         "editorial_prior": 0.0,
-        "computed_score": 19.346
+        "computed_score": 18.758
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "zai-org/GLM-4-32B-0414",
-      "score": 19.344030421000003,
+      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "score": 14.896206678,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 17.6,
-        "catalog_context": 0.0,
+        "catalog_size": 0.0,
+        "catalog_context": 13.107,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
         "catalog_metadata": 0.0,
-        "catalog_created": 1.744,
+        "catalog_created": 1.789,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 19.344,
+        "base": 14.896,
         "editorial_prior": 0.0,
-        "computed_score": 19.344
+        "computed_score": 14.896
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "CohereLabs/aya-vision-32b",
-      "score": 19.3409514,
+      "model_id": "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
+      "score": 14.895356978,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 17.6,
-        "catalog_context": 0.0,
+        "catalog_size": 0.0,
+        "catalog_context": 13.107,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
         "catalog_metadata": 0.0,
-        "catalog_created": 1.741,
+        "catalog_created": 1.788,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 19.341,
+        "base": 14.895,
         "editorial_prior": 0.0,
-        "computed_score": 19.341
+        "computed_score": 14.895
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
-      "score": 19.33087939,
+      "model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+      "score": 14.893790306,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 17.6,
-        "catalog_context": 0.0,
+        "catalog_size": 0.0,
+        "catalog_context": 13.107,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
         "catalog_metadata": 0.0,
-        "catalog_created": 1.731,
+        "catalog_created": 1.787,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 19.331,
+        "base": 14.894,
         "editorial_prior": 0.0,
-        "computed_score": 19.331
+        "computed_score": 14.894
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "CohereLabs/aya-expanse-32b",
-      "score": 19.329665764,
+      "model_id": "XiaomiMiMo/MiMo-V2.5-Pro",
+      "score": 14.884494373,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 17.6,
-        "catalog_context": 0.0,
+        "catalog_size": 0.0,
+        "catalog_context": 13.107,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
         "catalog_metadata": 0.0,
-        "catalog_created": 1.73,
+        "catalog_created": 1.777,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 19.33,
+        "base": 14.884,
         "editorial_prior": 0.0,
-        "computed_score": 19.33
+        "computed_score": 14.884
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "google/gemma-4-31B-it",
-      "score": 18.823253356000002,
+      "model_id": "deepseek-ai/DeepSeek-V4-Pro",
+      "score": 14.884037885000001,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 17.05,
-        "catalog_context": 0.0,
+        "catalog_size": 0.0,
+        "catalog_context": 13.107,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
         "catalog_metadata": 0.0,
-        "catalog_created": 1.773,
+        "catalog_created": 1.777,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 18.823,
+        "base": 14.884,
         "editorial_prior": 0.0,
-        "computed_score": 18.823
+        "computed_score": 14.884
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "meta-models/Muse-Glimmer-30B",
-      "score": 18.286297895,
+      "model_id": "openai/gpt-oss-safeguard-20b",
+      "score": 14.396621468000001,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 16.5,
-        "catalog_context": 0.0,
+        "catalog_size": 11.0,
+        "catalog_context": 1.638,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.758,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 14.397,
+        "editorial_prior": 0.0,
+        "computed_score": 14.397
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "MiniMaxAI/MiniMax-M1-80k",
+      "score": 14.249802874,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 12.5,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.75,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 14.25,
+        "editorial_prior": 0.0,
+        "computed_score": 14.25
+      }
+    },
+    {
+      "provider": "openrouter",
+      "model_id": "nvidia/nemotron-3.5-content-safety:free",
+      "score": 11.580581864000001,
+      "free_reason": "verified_zero_price",
+      "breakdown": {
+        "catalog_size": 2.2,
+        "catalog_context": 1.6,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 6.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.781,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 11.581,
+        "editorial_prior": 0.0,
+        "computed_score": 11.581
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "deepseek-ai/DeepSeek-R1",
+      "score": 11.4,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "aa_intelligence": 11.4,
+        "aa_coding": 24.6,
+        "aa_agentic": 1.1,
+        "base": 11.4,
+        "editorial_prior": 0.0,
+        "computed_score": 11.4
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "meta-llama/Llama-Guard-4-12B",
+      "score": 10.393407825,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 6.6,
+        "catalog_context": 2.048,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.745,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 10.393,
+        "editorial_prior": 0.0,
+        "computed_score": 10.393
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "thinkingmachines/Inkling-Small",
+      "score": 8.338791624,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 6.554,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.785,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 8.339,
+        "editorial_prior": 0.0,
+        "computed_score": 8.339
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "thinkingmachines/Inkling",
+      "score": 8.337635394,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 6.554,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.784,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 8.338,
+        "editorial_prior": 0.0,
+        "computed_score": 8.338
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "ibm-granite/granite-4.2-8b",
+      "score": 7.8245201490000005,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 4.4,
+        "catalog_context": 1.638,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -944,19 +918,93 @@
         "catalog_created": 1.786,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 18.286,
+        "base": 7.825,
         "editorial_prior": 0.0,
-        "computed_score": 18.286
+        "computed_score": 7.825
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "ibm-granite/granite-4.2-30b",
-      "score": 18.28612019,
+      "model_id": "zai-org/AutoGLM-Phone-9B-Multilingual",
+      "score": 7.534453781000001,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 16.5,
-        "catalog_context": 0.0,
+        "catalog_size": 4.95,
+        "catalog_context": 0.819,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.765,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 7.534,
+        "editorial_prior": 0.0,
+        "computed_score": 7.534
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+      "score": 7.225764574,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 3.85,
+        "catalog_context": 1.638,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.737,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 7.226,
+        "editorial_prior": 0.0,
+        "computed_score": 7.226
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+      "score": 6.5,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "aa_intelligence": 6.5,
+        "aa_coding": 8.2,
+        "aa_agentic": 0.5,
+        "base": 6.5,
+        "editorial_prior": 0.0,
+        "computed_score": 6.5
+      }
+    },
+    {
+      "provider": "groq",
+      "model_id": "allam-2-7b",
+      "score": 5.638872203000001,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 3.85,
+        "catalog_context": 0.051,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.738,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 5.639,
+        "editorial_prior": 0.0,
+        "computed_score": 5.639
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "ibm-granite/granite-4.2-3b",
+      "score": 5.074520003,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 1.65,
+        "catalog_context": 1.638,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -964,19 +1012,59 @@
         "catalog_created": 1.786,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 18.286,
+        "base": 5.075,
         "editorial_prior": 0.0,
-        "computed_score": 18.286
+        "computed_score": 5.075
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
-      "score": 18.285567321,
+      "model_id": "inclusionAI/Ling-3.0-flash-VL",
+      "score": 5.065335477,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 16.5,
-        "catalog_context": 0.0,
+        "catalog_size": 0.0,
+        "catalog_context": 3.277,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.789,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 5.065,
+        "editorial_prior": 0.0,
+        "computed_score": 5.065
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "inclusionAI/Ling-3.0-flash-Fin",
+      "score": 5.065215793,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 3.277,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.788,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 5.065,
+        "editorial_prior": 0.0,
+        "computed_score": 5.065
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "Qwen/Qwen3.8-2.4T-A95B",
+      "score": 5.062953852,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 3.277,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -984,19 +1072,59 @@
         "catalog_created": 1.786,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 18.286,
+        "base": 5.063,
         "editorial_prior": 0.0,
-        "computed_score": 18.286
+        "computed_score": 5.063
       }
     },
     {
       "provider": "huggingface",
-      "model_id": "Qwen/Qwen3-VL-30B-A3B-Instruct",
-      "score": 18.259229521,
+      "model_id": "tencent/Hy3",
+      "score": 5.059798634,
       "free_reason": "account_free_tier",
       "breakdown": {
-        "catalog_size": 16.5,
-        "catalog_context": 0.0,
+        "catalog_size": 0.0,
+        "catalog_context": 3.277,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.783,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 5.06,
+        "editorial_prior": 0.0,
+        "computed_score": 5.06
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "moonshotai/Kimi-K2-Instruct-0905",
+      "score": 5.033670476,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 3.277,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.757,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 5.034,
+        "editorial_prior": 0.0,
+        "computed_score": 5.034
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model_id": "deepseek-ai/DeepSeek-V3.2-Exp",
+      "score": 3.807126046,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 2.048,
         "catalog_tools": 0.0,
         "catalog_structured": 0.0,
         "catalog_free": 0.0,
@@ -1004,9 +1132,101 @@
         "catalog_created": 1.759,
         "catalog_modality_penalty": -0.0,
         "catalog_availability": -0.0,
-        "base": 18.259,
+        "base": 3.807,
         "editorial_prior": 0.0,
-        "computed_score": 18.259
+        "computed_score": 3.807
+      }
+    },
+    {
+      "provider": "groq",
+      "model_id": "groq/compound-mini",
+      "score": 3.3953497070000003,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 1.638,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.757,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 3.395,
+        "editorial_prior": 0.0,
+        "computed_score": 3.395
+      }
+    },
+    {
+      "provider": "groq",
+      "model_id": "groq/compound",
+      "score": 3.39534953,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 1.638,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.757,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 3.395,
+        "editorial_prior": 0.0,
+        "computed_score": 3.395
+      }
+    },
+    {
+      "provider": "groq",
+      "model_id": "whisper-large-v3-turbo",
+      "score": 1.734013088,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 0.006,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.728,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 1.734,
+        "editorial_prior": 0.0,
+        "computed_score": 1.734
+      }
+    },
+    {
+      "provider": "groq",
+      "model_id": "whisper-large-v3",
+      "score": 1.699321698,
+      "free_reason": "account_free_tier",
+      "breakdown": {
+        "catalog_size": 0.0,
+        "catalog_context": 0.006,
+        "catalog_tools": 0.0,
+        "catalog_structured": 0.0,
+        "catalog_free": 0.0,
+        "catalog_metadata": 0.0,
+        "catalog_created": 1.694,
+        "catalog_modality_penalty": -0.0,
+        "catalog_availability": -0.0,
+        "base": 1.699,
+        "editorial_prior": 0.0,
+        "computed_score": 1.699
+      }
+    },
+    {
+      "provider": "openrouter",
+      "model_id": "openrouter/free",
+      "score": 5.0,
+      "free_reason": "verified_zero_price",
+      "breakdown": {
+        "router_fallback": 5.0,
+        "base": 5.0,
+        "editorial_prior": 0.0,
+        "computed_score": 5.0
       }
     }
   ]

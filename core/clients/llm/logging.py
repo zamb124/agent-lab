@@ -10,12 +10,15 @@ from __future__ import annotations
 from core.logging import get_logger
 from core.logging.attributes import (
     EVENT_LLM_STREAM_RESPONSE,
+    LOG_LLM_DECODE_MS,
+    LOG_LLM_DECODE_TPS,
     LOG_LLM_DURATION_MS,
     LOG_LLM_HAS_TOOL_CALLS,
     LOG_LLM_INPUT_TOKENS,
     LOG_LLM_MODEL,
     LOG_LLM_OUTPUT_TOKENS,
     LOG_LLM_OUTPUT_TPS,
+    LOG_LLM_PREFILL_MS,
     LOG_LLM_PROVIDER,
     LOG_LLM_SOURCE,
     LOG_LLM_STREAM,
@@ -33,12 +36,30 @@ def compute_llm_output_tokens_per_second(
     duration_ms: float,
     ttft_ms: float | None,
 ) -> float:
-    """Скорость генерации output-токенов после первого токена (tokens/sec)."""
+    """Скорость получения выходных токенов транспортом после первого токена."""
     if output_tokens <= 0:
         return 0.0
     generation_ms = duration_ms - (ttft_ms if ttft_ms is not None else 0.0)
     generation_seconds = max(generation_ms / 1000.0, 0.001)
     return round(output_tokens / generation_seconds, 2)
+
+
+def decode_metrics(timings: JsonObject) -> JsonObject:
+    """Only explicit engine timings qualify. Never infer GPU speed from SSE arrival times."""
+    count = timings.get("predicted_n")
+    duration = timings.get("predicted_ms")
+    prefill = timings.get("prompt_ms")
+    if type(count) is not int or not 0 < count <= 2**31:
+        return {}
+    if not isinstance(duration, (float, int)) or isinstance(duration, bool) or not 0.001 <= duration <= 86_400_000:
+        return {}
+    fields: JsonObject = {
+        LOG_LLM_DECODE_TPS: round(1000 * count / duration, 2),
+        LOG_LLM_DECODE_MS: round(duration, 2),
+    }
+    if isinstance(prefill, (float, int)) and not isinstance(prefill, bool) and 0 <= prefill <= 86_400_000:
+        fields[LOG_LLM_PREFILL_MS] = round(prefill, 2)
+    return fields
 
 
 def log_llm_stream_response(
@@ -51,6 +72,7 @@ def log_llm_stream_response(
     duration_ms: float | None = None,
     ttft_ms: float | None = None,
     output_tokens_per_second: float | None = None,
+    timings: JsonObject | None = None,
 ) -> None:
     """
     Структурированный лог об агрегированном ответе LLM-стрима.
@@ -103,4 +125,6 @@ def log_llm_stream_response(
             ttft_ms=ttft_ms,
         )
 
+    if timings is not None:
+        fields.update(decode_metrics(timings))
     _logger.info(EVENT_LLM_STREAM_RESPONSE, **fields)

@@ -72,16 +72,25 @@ class ChatProjectSession(CompanyScopedModel):
         pattern = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
         rows = await execute_raw(
             """
-            WITH matches AS (
-                SELECT DISTINCT ON (a.session_id) a.session_id, a.flow_id, a.task_id,
-                       substr(chat_visible_text(a.task_json),
-                              greatest(1, strpos(lower(chat_visible_text(a.task_json)), lower($3))-40),
-                              greatest(150, length($3)+80)) AS snippet
+            WITH hits AS (
+                SELECT a.session_id, a.flow_id, a.task_id, a.created_at, -1 AS ordinal,
+                       chat_visible_text(a.task_json) AS body
                 FROM a2a_task_projections a
                 WHERE $3 <> '' AND a.company_id = $1 AND a.owner_user_id = $2
                   AND a.flow_id IN (SELECT jsonb_array_elements_text($4::text::jsonb))
                   AND lower(chat_visible_text(a.task_json)) LIKE '%' || lower($5) || '%' ESCAPE '!'
-                ORDER BY a.session_id, a.created_at DESC, a.task_id DESC
+                UNION ALL
+                SELECT a.session_id, a.flow_id, a.task_id, a.created_at, f.ordinal,
+                       chat_artifact_text(f.artifact_json)
+                FROM a2a_task_projections a JOIN a2a_artifact_projections f USING (company_id, task_id)
+                WHERE $3 <> '' AND a.company_id = $1 AND a.owner_user_id = $2
+                  AND a.flow_id IN (SELECT jsonb_array_elements_text($4::text::jsonb))
+                  AND lower(chat_artifact_text(f.artifact_json)) LIKE '%' || lower($5) || '%' ESCAPE '!'
+            ), matches AS (
+                SELECT DISTINCT ON (session_id) session_id, flow_id, task_id,
+                       substr(body, greatest(1, strpos(lower(body), lower($3))-40),
+                              greatest(150, length($3)+80)) AS snippet
+                FROM hits ORDER BY session_id, created_at DESC, task_id DESC, ordinal
             ), page AS (
                 SELECT w.session_id, w.context_id, w.flow_id, coalesce(w.flow_branch_id, 'default') AS branch_id,
                        w.user_id, w.updated_at AS last_activity,

@@ -71,16 +71,12 @@ describe('sync message edit failure', () => {
 
     it('отказ оставляет текст в режиме редактирования и показывает причину', async () => {
         const bus = getPlatformBus();
-        bus.dispatch('sync/messages_store/history_older_loaded', {
-            channelId: CHANNEL_ID,
-            items: [{
+        bus.dispatch('sync/message/created', {
                 message_id: MESSAGE_ID,
                 channel_id: CHANNEL_ID,
                 contents: [{ type: 'text/plain', data: { body: DRAFT }, order: 0 }],
                 sender: { user_id: 'user-me', display_name: 'Me' },
                 sent_at: '2026-11-28T12:00:00Z',
-            }],
-            hasOlder: false,
         });
         const stage = await fixture<TestEl>(html`
             <div id="edit-stage" style="box-sizing:border-box;width:440px;padding:24px;background:var(--bg-primary);">

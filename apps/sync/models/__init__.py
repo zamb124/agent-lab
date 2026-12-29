@@ -5,7 +5,6 @@ from apps.sync.models.call_link import SyncCallLink
 from apps.sync.models.call_participant import SyncCallParticipant
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channel_member import SyncChannelMember
-from apps.sync.models.files import SyncFile
 from apps.sync.models.git import GitResourceRef
 from apps.sync.models.meetings import SyncCallRecording
 from apps.sync.models.message import SyncMessage
@@ -23,7 +22,6 @@ __all__ = [
     "SyncCallSpeechEgressTrack",
     "SyncChannel",
     "SyncChannelMember",
-    "SyncFile",
     "SyncMessage",
     "SyncMessageContent",
     "SyncMessageFile",

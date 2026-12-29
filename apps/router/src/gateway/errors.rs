@@ -73,7 +73,7 @@ impl Failure {
 
     pub(super) async fn rejected(result: reqwest::Response) -> Self {
         let status = result.status();
-        if status == StatusCode::TOO_MANY_REQUESTS {
+        if matches!(status.as_u16(), 400 | 422 | 429) {
             // Error bodies are untrusted. Inspect only bounded, machine-readable codes.
             let raw = tokio::time::timeout(
                 std::time::Duration::from_millis(500),
@@ -85,11 +85,17 @@ impl Failure {
             if let Some(body) =
                 raw.and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
             {
-                match body["error"]["code"].as_str() {
-                    Some("credit_balance_exhausted" | "insufficient_quota") => {
+                match (status.as_u16(), body["error"]["code"].as_str()) {
+                    (400 | 422, Some("context_length_exceeded")) => {
+                        return Self::new(status, "provider_context_length");
+                    }
+                    (429, Some("credit_balance_exhausted" | "insufficient_quota")) => {
                         return Self::new(status, "provider_balance");
                     }
-                    Some("organization_spend_limit_exceeded" | "project_spend_limit_exceeded") => {
+                    (
+                        429,
+                        Some("organization_spend_limit_exceeded" | "project_spend_limit_exceeded"),
+                    ) => {
                         return Self::new(status, "provider_spend_limit");
                     }
                     _ => {}
@@ -189,6 +195,10 @@ impl Failure {
             "rate_limited" => (
                 "Router limit reached. Reduce request frequency.",
                 "Достигнут лимит Router. Снизьте частоту запросов.",
+            ),
+            "provider_context_length" => (
+                "The request exceeds the model context window. Reduce the input or choose a larger window.",
+                "Запрос превышает окно контекста модели. Уменьшите объём запроса или выберите модель с большим окном.",
             ),
             "provider_rate_limited" => (
                 "The provider reached its rate limit. Check the connection quota.",

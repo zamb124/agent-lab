@@ -7,10 +7,13 @@ State и messages - A2A типы.
 """
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 
 import pytest
-from a2a.types import TaskArtifactUpdateEvent
+from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
 
+from apps.flows.di import FlowsDi
+from apps.flows.src.durable_execution import DurableWorkflowRuntime
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig
 from apps.flows.src.runtime.exceptions import FlowInterrupt
@@ -21,6 +24,7 @@ from apps.flows.src.tools.base import BaseTool
 from apps.flows.tools.misc.math_tools import calculator
 from apps.flows.tools.misc.sandbox_codegen import sandbox_codegen
 from core.clients.llm import LLMToolCall, MockLLM
+from core.types import JsonObject, require_json_array, require_json_object
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 from tests.flows.fixtures.llm_runner import make_llm_runner
 from tests.flows.fixtures.state import workflow_state
@@ -268,3 +272,67 @@ async def test_regular_chat_uses_private_summary_activity_once(runner, started_s
     assert (await read(2))[-1].content == "second answer"
     assert len(emitter.events) == 3 and _summary_events(emitter)[-1].last_chunk  # cached prefix, no running state
     assert len(history) == 3 and history[1].parts[0].text == "Friday. " * 300
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("reduce", "interrupt_at"), [(False, 0), (False, 2), (True, 0), (True, 2), (True, 3)])
+async def test_long_document_is_private_complete_and_replayable(
+    di: FlowsDi, started_state: ExecutionState, reduce: bool, interrupt_at: int,
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.flows.src.runtime.a2a_messages import build_system_message, build_user_message
+    from apps.flows.src.runtime.documents import DocumentContract, DocumentRun
+    from core.llm_context import LLMContextBudget, LLMContextProfile
+
+    schema: JsonObject = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}
+    runner = make_llm_runner(
+        di=di, prompt="Extract facts", node_config=NodeConfig(
+            node_id="agent", node_type=NodeType.LLM_NODE, name="Agent", prompt="Extract facts",
+            structured_output=True, output_schema=schema,
+        ),
+    )
+    runner.llm_context_policy = LLMContextProfile(
+        mode="off", compaction="off",
+        budget=LLMContextBudget(max_input_tokens=1024, output_reserve_tokens=128, safety_buffer_tokens=64),
+    )
+    text = "  Начало  " + "test " * 1200 + "  Конец  "
+    contract = DocumentContract(concatenate=["summary"], summary_key="summary" if reduce else None)
+    llm = MockLLM(redis_client=di.redis_client).configure(response_queue=[
+        {"type": "text", "content": json.dumps({"summary": value})}
+        for value in ["first", "last", "merged", "unexpected replay"]
+    ])
+
+    async def read():
+        messages = [build_system_message("Extract facts"), build_user_message(text, "agent", message_id="long")]
+        job = DocumentRun.from_messages("agent", contract, "Extract facts", {}, messages)
+        return [item async for item in runner.stream_turn(
+            llm, 128, messages, None, started_state.context_id, started_state.task_id,
+            {"type": "json_schema", "json_schema": {"name": "doc", "schema": schema, "strict": True}},
+            started_state, iteration=1, document=job,
+        )]
+
+    if interrupt_at:
+        manager = type(runner.workflow_runtime)
+        original = manager.record_activity_started
+        starts = 0
+
+        async def interrupt_once(self: DurableWorkflowRuntime, *, activity_id: str) -> str:
+            nonlocal starts
+            starts += 1
+            if starts == interrupt_at:
+                raise RuntimeError("interrupted before next packet")
+            return await original(self, activity_id=activity_id)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(manager, "record_activity_started", interrupt_once)
+            with pytest.raises(RuntimeError, match="interrupted before next packet"):
+                _ = await read()
+        assert len(await mock_llm_capture()) == interrupt_at - 1
+    first, = await read()
+    assert not isinstance(first, (TaskArtifactUpdateEvent, TaskStatusUpdateEvent))
+    assert json.loads(first.content) == {"summary": "merged" if reduce else "first\nlast"}
+    assert await read() == [first]
+    calls = await mock_llm_capture()
+    assert len(calls) == (3 if reduce else 2)
+    parts = [require_json_object(require_json_array(call["messages"])[1]) for call in calls[:2]]
+    assert "".join(str(part["text"]) for part in parts) == text

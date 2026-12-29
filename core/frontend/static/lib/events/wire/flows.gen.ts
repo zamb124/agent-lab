@@ -1242,6 +1242,8 @@ export interface CompanyContextPatch {
     "compaction"?: "off" | "auto" | "force" | null | undefined;
     "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
     "summary"?: SummaryPatch | null | undefined;
+    "document_strategy"?: "auto" | "whole" | null | undefined;
+    "document_max_calls"?: number | null | undefined;
     "rules"?: ContextRule[] | null | undefined;
     "flow_overrides"?: Record<string, LLMContextPatch> | null | undefined;
     "lock_summary_model"?: boolean | null | undefined;
@@ -1319,7 +1321,7 @@ export interface ContextRule {
  */
 export interface ContextSample {
     "policy": LLMContextPatch;
-    "scenario"?: "chat" | "tools" | "file" | undefined;
+    "scenario"?: "chat" | "tools" | "file" | "document" | undefined;
     "window": number;
     "summary_window": number;
     [key: string]: unknown;
@@ -6021,6 +6023,8 @@ export interface LLMCallConfig {
     "input_modalities"?: string[] | undefined;
     "output_modalities"?: string[] | undefined;
     "context_length"?: number | null | undefined;
+    "input_token_limit"?: number | null | undefined;
+    "output_token_limit"?: number | null | undefined;
     "capability_metadata_verified"?: boolean | undefined;
     [key: string]: unknown;
 }
@@ -6054,6 +6058,8 @@ export interface LLMContextPatch {
     "compaction"?: "off" | "auto" | "force" | null | undefined;
     "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
     "summary"?: SummaryPatch | null | undefined;
+    "document_strategy"?: "auto" | "whole" | null | undefined;
+    "document_max_calls"?: number | null | undefined;
     "rules"?: ContextRule[] | null | undefined;
     [key: string]: unknown;
 }
@@ -7059,6 +7065,8 @@ export interface NodeLLMConfig {
     "input_modalities"?: string[] | undefined;
     "output_modalities"?: string[] | undefined;
     "context_length"?: number | null | undefined;
+    "input_token_limit"?: number | null | undefined;
+    "output_token_limit"?: number | null | undefined;
     "capability_metadata_verified"?: boolean | undefined;
     /**
      * Явный упорядоченный список резервных моделей с параметрами генерации.

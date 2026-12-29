@@ -176,7 +176,7 @@ async def test_free_snapshot_drops_changed_image_tariff(
     platform_free_cache_key: str, platform_redis_client: RedisClient, unique_id: str, current_is_free: bool | None,
 ) -> None:
     model = AIModelRecord(
-        provider="openrouter", model_id=unique_id, capabilities=(AICapability.LLM_CHAT, AICapability.IMAGE_GEN),
+        provider="openrouter", model_id=unique_id, context_length=8192, capabilities=(AICapability.LLM_CHAT, AICapability.IMAGE_GEN),
         input_modalities=("text",), output_modalities=("text", "image"), is_free=True,
     )
     cached = platform_free_record_from_model_record(model, free_reason="verified_zero_price")
@@ -371,7 +371,7 @@ async def test_auto_skips_mandatory_reasoning_only_when_disabled(
 ) -> None:
     mandatory = platform_free_record_from_model_record(
         AIModelRecord(
-            provider="groq", model_id="mandatory", payload={"reasoning": {"mandatory": True}}
+            provider="groq", model_id="mandatory", context_length=8192, payload={"reasoning": {"mandatory": True}}
         ),
         free_reason="account_free_tier",
     )

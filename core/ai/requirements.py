@@ -5,6 +5,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field
 
 from core.ai.llm_config import LLMIdentifier, ModelChoice, model_choice
+from core.ai.model_limits import WINDOW_REQUIRED, positive_tokens
 from core.ai.models import AIModelRecord
 from core.ai.providers import AICapability, split_provider_prefixed_model
 from core.models import StrictBaseModel
@@ -69,8 +70,10 @@ def requirement_rejection_reasons(
         reasons.append("vision")
     if requirements.image_output_required and not record.supports_image_output:
         reasons.append("image_output")
-    if requirements.min_context is not None:
-        if record.context_length is None or record.context_length < requirements.min_context:
+    free_chat = requirements.free_only and capability == AICapability.LLM_CHAT
+    if requirements.min_context is not None or capability in WINDOW_REQUIRED or free_chat:
+        size = positive_tokens(record.context_length)
+        if size is None or size < (requirements.min_context or 1):
             reasons.append("context_length")
     if requirements.embedding_dimension is not None:
         if record.storage_dimension != requirements.embedding_dimension:

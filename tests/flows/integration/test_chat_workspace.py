@@ -14,6 +14,7 @@ from apps.flows.src.models.chat_workspace import (
     MoveChat,
     RenameProject,
 )
+from core.a2a.codec import task_from_json_dict
 from core.context.scope import current_active_company_id
 from core.request_scope import CompanyScope
 from core.utils.time import utcnow
@@ -37,33 +38,23 @@ async def _conversation(scope: CompanyScope, flow_id: str, text: str) -> str:
         context_id=context_id,
     )
     _ = await WorkflowInstance.objects.create(instance=instance)
-    task = A2ATaskProjection(
-        task_id=task_id,
-        company_id=scope.company_id,
-        session_id=session_id,
-        flow_id=flow_id,
-        context_id=context_id,
-        owner_user_id=scope.user_id,
-        task_state="TASK_STATE_COMPLETED",
-        created_at=now,
-        updated_at=now,
-        task_json={
-            "id": task_id,
-            "history": [
-                {"role": "ROLE_USER", "parts": [{"text": "План запуска"}]},
-                {
-                    "role": "ROLE_AGENT",
-                    "metadata": {"tool_call_id": "tool"},
-                    "parts": [{"text": "скрытый результат"}],
-                },
-            ],
-            "artifacts": [
-                {"name": "response", "parts": [{"text": text}]},
-                {"name": "reasoning", "parts": [{"text": "скрытый текст"}]},
-            ],
-        },
+    task = task_from_json_dict({
+        "id": task_id, "contextId": context_id, "status": {"state": "TASK_STATE_COMPLETED"},
+        "history": [
+            {"messageId": str(uuid4()), "role": "ROLE_USER", "parts": [{"text": "План запуска"}]},
+            {
+                "messageId": str(uuid4()), "role": "ROLE_AGENT", "metadata": {"tool_call_id": "tool"},
+                "parts": [{"text": "скрытый результат"}],
+            },
+        ],
+        "artifacts": [
+            {"artifactId": "a", "name": "response", "parts": [{"text": ch} for ch in text]},
+            {"artifactId": "b", "name": "reasoning", "parts": [{"text": "скрытый текст"}]},
+        ],
+    })
+    assert await A2ATaskProjection.ensure_task(
+        task=task, company_id=scope.company_id, session_id=session_id, flow_id=flow_id, owner_user_id=scope.user_id,
     )
-    _ = await A2ATaskProjection.objects.create(instance=task)
     return session_id
 
 

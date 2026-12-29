@@ -25,7 +25,7 @@ from core.a2a.pending_join import PlatformA2APendingJoin
 from core.a2a.remote_headers import open_remote_headers
 from core.a2a.submit import a2a_fetch_terminal_result, a2a_task_outcome
 from core.a2a.task_states import A2A_OPEN_TASK_STATES
-from core.clients.a2a_client import A2AClient, A2AClientError
+from core.clients.a2a_client import A2AClient, A2AClientError, A2ATaskFailed
 from core.logging import get_logger
 from core.tasks import enqueue_dynamic, platform_task
 from core.types import JsonObject, require_json_object
@@ -51,6 +51,8 @@ async def _resolve_sweep_outcome(
             company_id=row.company_id,
             user_id=row.user_id,
         )
+    except A2ATaskFailed as exc:
+        return "failed", {"task": exc.task}
     except A2AClientError as exc:
         logger.warning(
             "a2a.sweep.get_task_failed",
@@ -222,6 +224,8 @@ async def a2a_call_finished(
                         "task": result.task,
                         "error": None,
                     }
+            except A2ATaskFailed as exc:
+                result_payload = a2a_task_outcome(exc.task, "failed")
             except A2AClientError as exc:
                 result_payload = {
                     "status": a2a_state,

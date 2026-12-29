@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
 
@@ -56,7 +57,7 @@ def _resolve_fragment(text: str, sources: dict[str, str]) -> str:
 
 
 async def stream_source_links(
-    events: AsyncIterator[StreamEvent], sources: dict[str, str],
+    events: AsyncGenerator[StreamEvent, None], sources: dict[str, str],
 ) -> AsyncGenerator[StreamEvent, None]:
     """Удерживаем последнее слово, чтобы адрес не просочился по частям в SSE."""
     pending = ""
@@ -75,30 +76,31 @@ async def stream_source_links(
             single = ""
         return result
 
-    async for event in events:
-        if isinstance(event, TaskArtifactUpdateEvent) and event.artifact.name == "response":
-            text = pending + "".join(p.text for p in event.artifact.parts if part_has_text(p))
-            end = 0
-            for separator in _BOUNDARY.finditer(text):
-                end = separator.end()
-            if event.last_chunk:
-                end = len(text)
-            pending = text[end:]
-            last = None if event.last_chunk else event
-            if end:
-                yield _text_chunk(event, render(text[:end], final=event.last_chunk))
-            continue
-        if isinstance(event, TaskStatusUpdateEvent):
-            if last is not None:
-                tail = render(pending, final=True)
-                if tail:
-                    yield _text_chunk(last, tail)
-                pending, last = "", None
-            if event.status.HasField("message"):
-                for part in event.status.message.parts:
-                    if part_has_text(part):
-                        part.text = resolve_source_links(part.text, sources)
-        yield event
+    async with aclosing(events):
+        async for event in events:
+            if isinstance(event, TaskArtifactUpdateEvent) and event.artifact.name == "response":
+                text = pending + "".join(p.text for p in event.artifact.parts if part_has_text(p))
+                end = 0
+                for separator in _BOUNDARY.finditer(text):
+                    end = separator.end()
+                if event.last_chunk:
+                    end = len(text)
+                pending = text[end:]
+                last = None if event.last_chunk else event
+                if end:
+                    yield _text_chunk(event, render(text[:end], final=event.last_chunk))
+                continue
+            if isinstance(event, TaskStatusUpdateEvent):
+                if last is not None:
+                    tail = render(pending, final=True)
+                    if tail:
+                        yield _text_chunk(last, tail)
+                    pending, last = "", None
+                if event.status.HasField("message"):
+                    for part in event.status.message.parts:
+                        if part_has_text(part):
+                            part.text = resolve_source_links(part.text, sources)
+            yield event
     if last is not None:
         tail = render(pending, final=True)
         if tail:

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from apps.search.di import Di
+from apps.search.services import public_search as public
 from core.context import get_context
 from core.integrations.mcp import (
     MCP_PROTOCOL_VERSION,
@@ -38,6 +39,16 @@ router = APIRouter(prefix="/mcp", tags=["search-mcp"])
 
 def _schema_for_model(model: type[BaseModel]) -> JsonObject:
     return require_json_object(model.model_json_schema(), f"{model.__name__}.schema")
+
+
+def _transform(
+    name: str, title: str, description: str, inputs: type[BaseModel], output: type[BaseModel],
+) -> MCPToolDefinition:
+    return MCPToolDefinition(
+        name=name, title=title, description=description,
+        parameters_schema=_schema_for_model(inputs), output_schema=_schema_for_model(output),
+        annotations={"readOnlyHint": True, "openWorldHint": False},
+    )
 
 
 def _tools() -> list[MCPToolDefinition]:
@@ -98,6 +109,14 @@ def _tools() -> list[MCPToolDefinition]:
                 "openWorldHint": False,
             },
         ),
+        _transform("prepare_search_inputs", "Prepare Search Inputs", "Подготовить вопрос, имена файлов и маршрут поиска.",
+                   public.SearchInputs, public.PreparedSearch),
+        _transform("build_search_query", "Build Search Query", "Собрать запрос из уточнения и контекста файлов.",
+                   public.GeneratedQuery, public.SearchQuery),
+        _transform("prepare_search_prompt", "Prepare Search Prompt", "Сформировать подсказки, оценки и источники ответа.",
+                   public.SearchBrief, public.SearchPrompt),
+        _transform("build_search_artifact", "Build Search Artifact", "Собрать итоговую выдачу с ответом и источниками.",
+                   public.SearchAnswer, public.SearchArtifact),
     ]
 
 
@@ -131,50 +150,34 @@ async def _tool_call(
     company: Company | None,
     user_id: str | None,
 ) -> MCPToolCallResult:
+    result: BaseModel
     if tool_name == "meta_web_search":
-        request = MetaSearchRequest.model_validate(arguments)
-        response = await di.meta_search_service.search(
-            request,
-            company=company,
-            user_id=user_id,
+        result = await di.meta_search_service.search(
+            MetaSearchRequest.model_validate(arguments), company=company, user_id=user_id,
         )
-        payload = require_json_object(response.model_dump(mode="json"), "MetaSearchResponse")
-        return MCPToolCallResult(
-            content=_json_text_content(require_json_value(payload, "meta_web_search result")),
-            structured_content=payload,
-            is_error=False,
+    elif tool_name == "refine_serp":
+        result = await di.meta_search_service.refine(MetaSearchRefineRequest.model_validate(arguments))
+    elif tool_name == "search_suggest":
+        result = di.search_suggestion_service.suggest(SearchSuggestRequest.model_validate(arguments))
+    elif tool_name == "search_result_insights":
+        result = di.search_result_insight_service.insights(SearchResultInsightsRequest.model_validate(arguments))
+    elif tool_name == "prepare_search_inputs":
+        result = public.prepare_inputs(public.SearchInputs.model_validate(arguments))
+    elif tool_name == "build_search_query":
+        result = public.build_query(public.GeneratedQuery.model_validate(arguments))
+    elif tool_name == "prepare_search_prompt":
+        result = public.prepare_prompt(
+            public.SearchBrief.model_validate(arguments), di.search_suggestion_service, di.search_result_insight_service,
         )
-    if tool_name == "refine_serp":
-        refine_request = MetaSearchRefineRequest.model_validate(arguments)
-        refine_response = await di.meta_search_service.refine(refine_request)
-        payload = require_json_object(refine_response.model_dump(mode="json"), "MetaSearchResponse")
-        return MCPToolCallResult(
-            content=_json_text_content(require_json_value(payload, "refine_serp result")),
-            structured_content=payload,
-            is_error=False,
-        )
-    if tool_name == "search_suggest":
-        request = SearchSuggestRequest.model_validate(arguments)
-        response = di.search_suggestion_service.suggest(request)
-        payload = require_json_object(response.model_dump(mode="json"), "SearchSuggestResponse")
-        return MCPToolCallResult(
-            content=_json_text_content(require_json_value(payload, "search_suggest result")),
-            structured_content=payload,
-            is_error=False,
-        )
-    if tool_name == "search_result_insights":
-        request = SearchResultInsightsRequest.model_validate(arguments)
-        response = di.search_result_insight_service.insights(request)
-        payload = require_json_object(
-            response.model_dump(mode="json"),
-            "SearchResultInsightsResponse",
-        )
-        return MCPToolCallResult(
-            content=_json_text_content(require_json_value(payload, "search_result_insights result")),
-            structured_content=payload,
-            is_error=False,
-        )
-    raise ValueError(f"Tool not found: {tool_name}")
+    elif tool_name == "build_search_artifact":
+        result = public.build_artifact(public.SearchAnswer.model_validate(arguments))
+    else:
+        raise ValueError(f"Tool not found: {tool_name}")
+    payload = require_json_object(result.model_dump(mode="json"), type(result).__name__)
+    return MCPToolCallResult(
+        content=_json_text_content(require_json_value(payload, tool_name)),
+        structured_content=payload, is_error=False,
+    )
 
 
 @router.post("")

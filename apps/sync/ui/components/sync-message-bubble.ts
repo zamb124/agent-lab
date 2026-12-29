@@ -23,11 +23,11 @@
  */
 
 import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
-import { before } from '@platform/lib/utils/instant.js';
-import type { SyncChannelsSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
+import type { ReadPosition } from '../events/sync.types.js';
+import { joinCall } from '../_helpers/call-actions.js';
+import { messageDelivery, messageReceipt } from './sync-message-delivery.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -35,8 +35,7 @@ import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-audio-message-player.js';
 import { parseMentionsToSegments } from '../_helpers/sync-mention-text.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
-import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
-import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
+import './sync-message-file.js';
 import {
     buildPlatformFileDownloadUrl,
     platformFileImageVariantUrl,
@@ -49,14 +48,6 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 const LONG_PRESS_MS = 450;
 
 const EMOJI_QUICK = ['👍','👎','❤️', '😂', '🔥', '🎉', '👏'];
-
-function isMessagesStore(value: unknown): value is SyncMessagesStoreSlice {
-    return isPlainRecord(value) && isPlainRecord(value.byChannelId);
-}
-
-function isChannelsSlice(value: unknown): value is SyncChannelsSlice {
-    return isPlainRecord(value) && Array.isArray(value.items);
-}
 
 /** API хранит плоский список { user_id, emoji, created_at }; для UI — одна пилюля на emoji. */
 function _reactionsGroupedByEmoji(raw: unknown) {
@@ -94,6 +85,7 @@ export class SyncMessageBubble extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         message: { type: Object },
+        peerRead: {attribute: false},
         myUserId: { type: String, attribute: 'my-user-id' },
         channelType: { type: String, attribute: 'channel-type' },
         position: { type: String, reflect: true, attribute: 'data-position' },
@@ -102,6 +94,7 @@ export class SyncMessageBubble extends PlatformElement {
     };
     declare message: Record<string, unknown> | null;
     declare myUserId: string;
+    declare peerRead: ReadPosition | undefined;
     declare channelType: string;
     declare position: string;
     declare members: Record<string, unknown>[];
@@ -396,38 +389,6 @@ export class SyncMessageBubble extends PlatformElement {
             min-width: 0;
         }
         :host([data-own]) .bubble-stack { align-items: flex-end; }
-        .delivery {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-end;
-            gap: 2px;
-            margin-top: 4px;
-            max-width: 100%;
-            font-size: var(--text-xs);
-            line-height: 1.35;
-        }
-        .delivery-pending {
-            color: var(--text-tertiary);
-        }
-        .delivery-failed {
-            color: var(--error);
-        }
-        .delivery-retry {
-            align-self: flex-end;
-            margin: 0;
-            padding: 0;
-            border: none;
-            background: transparent;
-            color: var(--error);
-            font: inherit;
-            font-weight: 600;
-            cursor: pointer;
-            text-decoration: underline;
-            text-underline-offset: 2px;
-        }
-        .delivery-retry:focus-visible {
-            outline: 2px solid var(--error);
-        }
         .delete-status,
         .delete-error {
             margin-top: 4px;
@@ -480,81 +441,17 @@ export class SyncMessageBubble extends PlatformElement {
         }
         :host([data-own]) .reaction { background: color-mix(in srgb, var(--text-on-accent) 20%, transparent); color: var(--text-on-accent); }
         .reaction.mine { border-color: var(--accent); }
-        .file {
-            display: grid;
-            grid-template-columns: 32px minmax(0, 1fr) 34px;
-            align-items: center;
-            gap: 10px;
-            box-sizing: border-box;
+        sync-message-file {
             width: min(100%, 520px);
             min-width: min(260px, 100%);
-            padding: 10px 12px;
-            background: color-mix(in srgb, var(--glass-tint-medium) 84%, transparent);
-            border: 1px solid var(--glass-border-subtle);
-            border-radius: var(--radius-lg);
-            cursor: pointer;
-            transition: background var(--motion-duration-micro), border-color var(--motion-duration-micro), transform var(--motion-duration-micro);
         }
-        .body + .file,
-        .file + .file {
-            margin-top: 8px;
-        }
-        .file:hover {
-            background: color-mix(in srgb, var(--glass-tint-medium) 94%, var(--accent-subtle));
-            border-color: color-mix(in srgb, var(--glass-border-subtle) 64%, var(--accent));
-        }
-        .file:active {
-            transform: translateY(1px);
-        }
-        .file:focus-visible {
-            outline: var(--focus-outline);
-        }
-        .file platform-icon[file-icon] {
-            width: 32px;
-            height: 32px;
-            justify-self: center;
-        }
-        :host([data-own]) .file {
-            background: color-mix(in srgb, var(--text-on-accent) 16%, transparent);
-            border-color: color-mix(in srgb, var(--text-on-accent) 16%, transparent);
-        }
-        :host([data-own]) .file:hover {
-            background: color-mix(in srgb, var(--text-on-accent) 22%, transparent);
-            border-color: color-mix(in srgb, var(--text-on-accent) 28%, transparent);
-        }
-        .file-info { flex: 1; min-width: 0; }
-        .file-name {
-            font-size: var(--text-sm);
-            font-weight: 650;
-            line-height: 1.25;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .file-size {
-            font-size: var(--text-xs);
-            color: var(--text-secondary);
-            margin-top: 2px;
-        }
-        :host([data-own]) .file-size { color: var(--text-on-accent); }
-        .file a {
-            width: 34px;
-            height: 34px;
-            display: inline-flex;
+        .body + sync-message-file, sync-message-file + sync-message-file { margin-top: var(--space-2); }
+        .reference {
+            display: flex;
             align-items: center;
-            justify-content: center;
-            border-radius: 999px;
-            color: inherit;
-            opacity: 0.74;
-            text-decoration: none;
-            transition: background var(--motion-duration-micro), opacity var(--motion-duration-micro);
-        }
-        .file a:hover {
-            background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-            opacity: 1;
-        }
-        :host([data-own]) .file a:hover {
-            background: color-mix(in srgb, var(--text-on-accent) 18%, transparent);
+            gap: var(--space-2);
+            font-size: var(--text-sm);
+            overflow-wrap: anywhere;
         }
         .audio-attachment {
             display: block;
@@ -669,16 +566,30 @@ export class SyncMessageBubble extends PlatformElement {
             font-size: var(--text-xs);
         }
         .transcript {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-1);
-            font-size: var(--text-xs);
-            margin-top: var(--space-1);
+            display: grid;
+            gap: var(--space-3);
+            margin: var(--space-2) 0 0;
+            padding: var(--space-3) 0 0;
+            list-style: none;
+            border-top: 1px solid var(--glass-border-medium);
         }
         .transcript .turn {
             display: grid;
-            grid-template-columns: 24px 1fr;
             gap: var(--space-1);
+            min-width: 0;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+        }
+        .turn-author {
+            font-size: var(--text-xs);
+            font-weight: 600;
+        }
+        .transcript-title {
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
+            font-weight: 600;
         }
         .transcribe-btn {
             background: transparent;
@@ -751,9 +662,8 @@ export class SyncMessageBubble extends PlatformElement {
     private _transcribeVideo: OpController;
     private _transcribeCall: OpController;
     private _callAccept: OpController;
+    private _callUi: ControllerFor<'sync/call_ui'>;
     private _chatUi: ControllerFor<'sync/chat_ui'>;
-    private _messagesStoreSel: SelectController<SyncMessagesStoreSlice | undefined>;
-    private _channelsSel: SelectController<SyncChannelsSlice | undefined>;
     private _longPressTimer: number | null;
     private _captureSelectStartMobile: (e: Event) => void;
     private _longPressTriggered: boolean;
@@ -772,15 +682,8 @@ export class SyncMessageBubble extends PlatformElement {
         this._transcribeVideo = this.useOp('sync/messages_transcribe_video');
         this._transcribeCall = this.useOp('sync/messages_transcribe_call');
         this._callAccept = this.useOp('sync/calls_accept');
+        this._callUi = this.useSlice('sync/call_ui');
         this._chatUi = this.useSlice('sync/chat_ui');
-        this._messagesStoreSel = this.select((s) => {
-            const store = s.syncMessagesStore;
-            return isMessagesStore(store) ? store : undefined;
-        });
-        this._channelsSel = this.select((s) => {
-            const channels = s.syncChannels;
-            return isChannelsSlice(channels) ? channels : undefined;
-        });
         this._longPressTimer = null;
         this._longPressTriggered = false;
         this._senderAvatarFailed = false;
@@ -832,7 +735,7 @@ export class SyncMessageBubble extends PlatformElement {
         const selectionMode = !!(slice && slice.selectionMode === true);
         this.toggleAttribute('data-selection', selectionMode);
         const messageId = this.message && this.message.message_id;
-        const flashId = this._messagesStoreSel.value && this._messagesStoreSel.value.flashMessageId;
+        const flashId = this._store.value.flashMessageId;
         this.toggleAttribute('data-flash', !!(messageId && flashId === messageId));
         const deleting = !!(slice && Array.isArray(slice.deletingMessageIds)
             && messageId && slice.deletingMessageIds.includes(messageId));
@@ -972,8 +875,7 @@ export class SyncMessageBubble extends PlatformElement {
     }
 
     _onJoinCall(callId: string) {
-        if (typeof callId !== 'string' || callId === '') return;
-        this._callAccept.run({ call_id: callId });
+        return joinCall(this._callUi, this._callAccept, callId);
     }
 
     _reactionsNonEmpty() {
@@ -1032,67 +934,6 @@ export class SyncMessageBubble extends PlatformElement {
         // В пузыре — вариант md (480px contain WebP), по клику открываем оригинал.
         const previewUrl = platformFileImageVariantUrl(url, 'md');
         return html`<div class="image-wrap"><img src=${previewUrl} alt=${alt} loading="lazy" @click=${() => window.open(url, '_blank')} /></div>`;
-    }
-
-    _openFileData(data: Record<string, unknown> | null, url: string, source: string) {
-        if (!data || typeof data.file_id !== 'string' || data.file_id.length === 0) return;
-        this.openFile({
-            file_id: data.file_id,
-            original_name: typeof data.original_name === 'string' ? data.original_name : (typeof data.name === 'string' ? data.name : ''),
-            content_type: typeof data.content_type === 'string' ? data.content_type : (typeof data.mime_type === 'string' ? data.mime_type : ''),
-            file_size: typeof data.file_size === 'number' ? data.file_size : null,
-            url,
-        }, { source });
-    }
-
-    _onFileOpenKeydown(event: KeyboardEvent, data: Record<string, unknown> | null, url: string) {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        this._openFileData(data, url, 'sync_message_file_keyboard');
-    }
-
-    _renderFile(content: Record<string, unknown>) {
-        const data = contentRecord(content);
-        const fileId = data ? data.file_id : null;
-        if (typeof fileId !== 'string') return '';
-        let name = '';
-        if (data && typeof data.original_name === 'string' && data.original_name !== '') name = data.original_name;
-        else if (data && typeof data.name === 'string' && data.name !== '') name = data.name;
-        else name = this.t('bubble.file_fallback');
-        const url =
-            (data && typeof data.url === 'string' && data.url !== '')
-                ? data.url
-                : buildPlatformFileDownloadUrl(fileId);
-        const size = data && typeof data.file_size === 'number'
-            ? formatFileSize(data.file_size)
-            : '';
-        const mimeType = data && typeof data.content_type === 'string'
-            ? data.content_type
-            : (data && typeof data.mime_type === 'string' ? data.mime_type : '');
-        const iconKey = resolveFileIconKey(name, mimeType);
-        return html`
-            <div
-                class="file"
-                role="button"
-                tabindex="0"
-                @click=${() => this._openFileData(data, url, 'sync_message_file')}
-                @keydown=${(event: KeyboardEvent) => this._onFileOpenKeydown(event, data, url)}
-            >
-                <platform-icon file-icon name=${iconKey} size="28"></platform-icon>
-                <div class="file-info">
-                    <div class="file-name">${name}</div>
-                    ${size ? html`<div class="file-size">${size}</div>` : ''}
-                </div>
-                <a
-                    href=${url}
-                    download=${name}
-                    title=${this.t('bubble.download_title')}
-                    @click=${(event: Event) => event.stopPropagation()}
-                >
-                    <platform-icon name="download" size="18"></platform-icon>
-                </a>
-            </div>
-        `;
     }
 
     _renderAudio(content: Record<string, unknown>) {
@@ -1190,11 +1031,13 @@ export class SyncMessageBubble extends PlatformElement {
         const phase = data ? data.phase : null;
         const callId = data ? data.call_id : null;
         if (phase === 'started') {
+            const channel = this.message?.channel_id;
+            const active = typeof channel === 'string' ? this._callUi.value.activeCallChannels[channel] : null;
             return html`
                 <div class="call-boundary">
                     <platform-icon name="phone" size="14"></platform-icon>
                     ${this.t('bubble.call_boundary_started')}
-                    ${typeof callId === 'string' ? html`
+                    ${typeof callId === 'string' && isPlainRecord(active) && active.call_id === callId ? html`
                         <button class="call-join-btn" ?disabled=${this._callAccept.busy} @click=${() => this._onJoinCall(callId)} title=${this.t('bubble.call_boundary_join_title')}>
                             ${this.t('bubble.call_boundary_join')}
                         </button>
@@ -1202,7 +1045,7 @@ export class SyncMessageBubble extends PlatformElement {
                 </div>
             `;
         }
-        const showTranscribe = data ? data.has_recording !== false : true;
+        const showTranscribe = data?.has_recording === true || data?.has_speech === true;
         return html`
             <div class="call-boundary">
                 <platform-icon name="phone-off" size="14"></platform-icon>
@@ -1222,21 +1065,24 @@ export class SyncMessageBubble extends PlatformElement {
 
     _renderTranscript(content: Record<string, unknown>) {
         const data = contentRecord(content);
-        const turns = data && Array.isArray(data.turns) ? data.turns : [];
-        if (turns.length === 0) return html`<div class="body">${this.t('bubble.transcript_preview')}</div>`;
+        const entries: unknown[] = data && Array.isArray(data.entries) ? data.entries : [];
+        const label = this.t('bubble.transcript_preview');
         return html`
-            <div class="body">${this.t('bubble.transcript_preview')}</div>
-            <div class="transcript">
-                ${turns.map((turn: Record<string, unknown>) => {
-                    const userId = typeof turn.user_id === 'string' ? turn.user_id : '';
-                    return html`<div class="turn">
-                        ${userId !== ''
-                            ? html`<platform-user-chip user-id=${userId} size="sm" ?interactive=${true}></platform-user-chip>`
-                            : html`<span></span>`}
-                        <span>${typeof turn.text === 'string' ? turn.text : ''}</span>
-                    </div>`;
-                })}
+            <div class="transcript-title">
+                <platform-icon name="file-text" size="16"></platform-icon>${label}
             </div>
+            ${data?.coverage_uncertain === true
+                ? html`<p class="transcript-coverage" role="note">${this.t('bubble.transcript_coverage')}</p>` : nothing}
+            ${entries.length ? html`
+                <ol class="transcript" aria-label=${label}>
+                    ${entries.map(entry => {
+                        if (!isPlainRecord(entry) || typeof entry.text !== 'string') return '';
+                        return html`<li class="turn">
+                            <bdi class="turn-author">${entry.user_id === null ? this.t('call_overlay.recording_start_meeting') : typeof entry.display_name === 'string' ? entry.display_name : ''}</bdi>
+                            <span dir="auto">${entry.text}</span>
+                        </li>`;
+                    })}
+                </ol>` : html`<p>${this.t('call_aggregate_empty_body')}</p>`}
         `;
     }
 
@@ -1244,14 +1090,14 @@ export class SyncMessageBubble extends PlatformElement {
         const data = contentRecord(content);
         if (!data) return '';
         const label = typeof data.label === 'string' && data.label !== '' ? data.label : 'git';
-        return html`<div class="file"><platform-icon name="git-branch" size="18"></platform-icon><div class="file-info"><div class="file-name">${label}</div></div></div>`;
+        return html`<div class="reference"><platform-icon name="git-branch" size="18"></platform-icon><span>${label}</span></div>`;
     }
 
     _renderToolResponse(content: Record<string, unknown>) {
         const data = contentRecord(content);
         if (!data) return '';
         const text = typeof data.text === 'string' ? data.text : '';
-        return html`<div class="file"><platform-icon name="zap" size="18"></platform-icon><div class="file-info"><div class="file-name">${text}</div></div></div>`;
+        return html`<div class="reference"><platform-icon name="zap" size="18"></platform-icon><span>${text}</span></div>`;
     }
 
     _renderContent(content: Record<string, unknown>) {
@@ -1268,7 +1114,9 @@ export class SyncMessageBubble extends PlatformElement {
             case 'git/reference':    return this._renderGitRef(content);
             case 'custom_tool_response': return this._renderToolResponse(content);
             default:
-                if (content.type.startsWith('file/')) return this._renderFile(content);
+                if (content.type.startsWith('file/')) {
+                    return html`<sync-message-file .file=${contentRecord(content)}></sync-message-file>`;
+                }
                 return html`<div class="body">${this.t('bubble.default_message')}</div>`;
         }
     }
@@ -1277,11 +1125,7 @@ export class SyncMessageBubble extends PlatformElement {
         const parentId = this.message && this.message.parent_message_id;
         if (typeof parentId !== 'string' || parentId === '') return '';
         const channelId = this.message !== null && typeof this.message.channel_id === 'string' ? this.message.channel_id : '';
-        const messagesSlice = this._messagesStoreSel.value;
-        const channelData = channelId !== '' && messagesSlice && messagesSlice.byChannelId
-            ? messagesSlice.byChannelId[channelId]
-            : null;
-        const items = channelData && Array.isArray(channelData.items) ? channelData.items : [];
+        const items = this._store.value.byChannelId[channelId]?.items ?? [];
         const parent = items.find((m: Record<string, unknown>) => m.message_id === parentId);
         if (!parent) {
             return html`<div class="reply-quote" @click=${this._onReplyQuoteClick}>
@@ -1289,7 +1133,7 @@ export class SyncMessageBubble extends PlatformElement {
             </div>`;
         }
         let senderName = '';
-        if (parent.sender && typeof parent.sender === 'object') {
+        if (isPlainRecord(parent.sender)) {
             senderName = this._senderDisplayName(parent.sender);
         }
         const contents = parent.contents;
@@ -1345,61 +1189,6 @@ export class SyncMessageBubble extends PlatformElement {
         `;
     }
 
-    _renderStatus() {
-        const message = this.message;
-        if (!message) return '';
-        const status = message.status;
-        if (typeof status !== 'string' || status === '') return '';
-        const sender = isPlainRecord(message.sender) ? message.sender : null;
-        const own = sender !== null && sender.user_id === this.myUserId;
-        if (!own) return '';
-        if (message._pending === true) return html`<platform-icon name="clock" size="11"></platform-icon>`;
-        if (typeof message._error === 'string' && message._error !== '') return '';
-        const channelsSlice = this._channelsSel.value;
-        const channelId = typeof message.channel_id === 'string' ? message.channel_id : '';
-        const readMap = channelId !== '' && channelsSlice && channelsSlice.readByChannelUser
-            ? channelsSlice.readByChannelUser[channelId]
-            : null;
-        let isRead = false;
-        if (readMap && typeof message.sent_at === 'string') {
-            for (const [readerId, readAt] of Object.entries(readMap)) {
-                if (readerId === this.myUserId || typeof readAt !== 'string') continue;
-                if (!before(readAt, message.sent_at)) {
-                    isRead = true;
-                    break;
-                }
-            }
-        }
-        if (message._pending) return html`<platform-icon name="clock" size="11"></platform-icon>`;
-        if (isRead || status === 'read') return html`<platform-icon name="check-double" size="11"></platform-icon>`;
-        if (status === 'delivered') return html`<platform-icon name="check" size="11"></platform-icon>`;
-        return html`<platform-icon name="check" size="11"></platform-icon>`;
-    }
-
-    _renderDelivery() {
-        const message = this.message;
-        if (!message) return '';
-        const sender = isPlainRecord(message.sender) ? message.sender : null;
-        if (sender === null || sender.user_id !== this.myUserId) return '';
-        const errorText = typeof message._error === 'string' && message._error !== ''
-            ? message._error
-            : null;
-        if (errorText !== null) {
-            return html`<div class="delivery" role="alert">
-                <span class="delivery-failed">${this.t('message_bubble.send_failed_reason', { error: errorText })}</span>
-                <button type="button" class="delivery-retry" @click=${this._onResendFailed}>
-                    ${this.t('message_bubble.send_failed_action_resend')}
-                </button>
-            </div>`;
-        }
-        if (message._pending === true) {
-            return html`<div class="delivery delivery-pending" role="status">
-                <span>${this.t('message_bubble.send_pending')}</span>
-            </div>`;
-        }
-        return '';
-    }
-
     _renderDeleteStatus() {
         const message = this.message;
         if (!message) return '';
@@ -1434,15 +1223,6 @@ export class SyncMessageBubble extends PlatformElement {
         return html`<div class="reaction-error" role="alert">${this.t('message_bubble.reaction_failed', { error })}</div>`;
     }
 
-    _onResendFailed(e: Event) {
-        e.stopPropagation();
-        if (!this.message) return;
-        const channelId = this.message.channel_id;
-        const localId = this.message.local_id;
-        if (typeof channelId !== 'string' || typeof localId !== 'string') return;
-        this._store.resendOptimistic({ channelId, localId });
-    }
-
     _renderMeta() {
         const sentAt = this.message && this.message.sent_at;
         const time = typeof sentAt === 'string'
@@ -1454,7 +1234,7 @@ export class SyncMessageBubble extends PlatformElement {
         const pinned = this.message && this.message.is_pinned
             ? html`<platform-icon name="pin" size="11" title=${this.t('bubble.pinned_title')}></platform-icon>`
             : '';
-        return html`<div class="meta">${pinned}${edited}<span>${time}</span>${this._renderStatus()}</div>`;
+        return html`<div class="meta">${pinned}${edited}<span>${time}</span>${messageReceipt(this.message, this.myUserId, this.peerRead, key => this.t(key))}</div>`;
     }
 
     _stringContentType(c: Record<string, unknown> | null | undefined) {
@@ -1588,7 +1368,7 @@ export class SyncMessageBubble extends PlatformElement {
                             ${EMOJI_QUICK.map((e) => html`<span @click=${(ev: Event) => { ev.stopPropagation(); this._onReaction(e); }}>${e}</span>`)}
                         </span>
                     </div>
-                    ${this._renderDelivery()}
+                    ${isOwn ? messageDelivery(this.message) : nothing}
                     ${this._renderDeleteStatus()}
                     ${this._renderReactionStatus()}
                 </div>

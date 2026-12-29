@@ -20,11 +20,11 @@ import {
     messagesTranscribeCallOp,
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
+import { callAcceptOp, callUiResource } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
 import { shot } from '../helpers/screenshot.js';
 import { seedSyncTranslations } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
-import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/sync-message-delivery.png';
 const CHANNEL_ID = 'ch-delivery';
@@ -41,6 +41,7 @@ const FACTORIES = [
     messagesTranscribeVideoOp,
     messagesTranscribeCallOp,
     callAcceptOp,
+    callUiResource,
 ];
 
 const realRequest = platformWs.request;
@@ -133,8 +134,8 @@ describe('sync message delivery', () => {
         if (sendingEl === null || failedEl === null) {
             throw new Error('delivery stage: two bubbles required');
         }
-        const sending = shadow(sendingEl);
-        const failed = shadow(failedEl);
+        const sending = shadow(qs(shadow(sendingEl), 'sync-message-delivery'));
+        const failed = shadow(qs(shadow(failedEl), 'sync-message-delivery'));
         const sendingStatus = q(sending, '[role="status"]');
         expect(sendingStatus).to.not.equal(null);
         expect(sendingStatus!.textContent).to.include('Sending…');

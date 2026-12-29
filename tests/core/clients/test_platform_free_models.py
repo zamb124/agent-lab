@@ -75,6 +75,7 @@ def test_catalog_free_records_prefers_larger_models_and_keeps_router_last_by_sco
             payload={"name": "Large 120B"},
         ),
         AIModelRecord(
+            context_length=8192,
             provider="openrouter",
             model_id="paid/model-405b",
             capabilities=(AICapability.LLM_CHAT,),
@@ -83,6 +84,7 @@ def test_catalog_free_records_prefers_larger_models_and_keeps_router_last_by_sco
             is_free=False,
         ),
         AIModelRecord(
+            context_length=8192,
             provider="openrouter",
             model_id="openrouter/free",
             capabilities=(AICapability.LLM_CHAT,),
@@ -113,6 +115,7 @@ def test_catalog_free_records_reject_paid_non_text_or_non_chat_models() -> None:
     records = platform_free_records_from_model_records(
         [
             AIModelRecord(
+                context_length=8192,
                 provider="openrouter",
                 model_id="vendor/model-80b:free",
                 capabilities=(AICapability.LLM_CHAT,),
@@ -121,6 +124,7 @@ def test_catalog_free_records_reject_paid_non_text_or_non_chat_models() -> None:
                 is_free=True,
             ),
             AIModelRecord(
+                context_length=8192,
                 provider="openrouter",
                 model_id="paid/model",
                 capabilities=(AICapability.LLM_CHAT,),
@@ -129,6 +133,7 @@ def test_catalog_free_records_reject_paid_non_text_or_non_chat_models() -> None:
                 is_free=False,
             ),
             AIModelRecord(
+                context_length=8192,
                 provider="openrouter",
                 model_id="vision-only-free",
                 capabilities=(AICapability.LLM_CHAT,),
@@ -137,6 +142,7 @@ def test_catalog_free_records_reject_paid_non_text_or_non_chat_models() -> None:
                 is_free=True,
             ),
             AIModelRecord(
+                context_length=8192,
                 provider="openrouter",
                 model_id="embedding-free",
                 capabilities=(AICapability.EMBEDDING,),
@@ -197,7 +203,10 @@ def test_platform_free_model_cache_roundtrips_provider_and_capability_metadata()
                 created=42,
                 is_free=True,
                 free_reason="zero_price_catalog",
-                payload={"name": "Vendor 70B"},
+                payload={
+                    "name": "Vendor 70B", "max_output_tokens": 8192,
+                    "top_provider": {"max_prompt_tokens": 32768, "max_completion_tokens": 2048},
+                },
             )
         ],
         settings=_settings_stub(),
@@ -210,6 +219,8 @@ def test_platform_free_model_cache_roundtrips_provider_and_capability_metadata()
     assert parsed[0].id == "vendor/model-70B:free"
     assert parsed[0].score == 0.0
     assert parsed[0].context_length == 131072
+    assert parsed[0].input_token_limit == 32768
+    assert parsed[0].max_tokens == 2048
     assert parsed[0].supported_parameters == ("response_format", "tools")
     assert parsed[0].input_modalities == ("image", "text")
     assert parsed[0].output_modalities == ("text",)
@@ -233,7 +244,7 @@ def test_platform_free_model_sort_is_power_first_then_capabilities_then_confiden
                 provider="groq",
                 id="llama-3.1-8b-instant",
                 score=8,
-                context_length=None,
+                context_length=4096,
                 supported_parameters=(),
                 input_modalities=("text",),
                 output_modalities=("text",),
@@ -294,6 +305,7 @@ def test_compute_platform_free_record_scores_uses_aa_and_overlay() -> None:
 
 def test_compute_platform_free_record_scores_skips_disabled_overlay() -> None:
     catalog_record = AIModelRecord(
+        context_length=8192,
         provider="openrouter",
         model_id="vendor/disabled:free",
         capabilities=(AICapability.LLM_CHAT,),
@@ -351,7 +363,7 @@ def test_linnex_llms_model_options_contain_only_provider_prefixed_pins() -> None
                 provider="groq",
                 id="llama-3.1-8b-instant",
                 score=8,
-                context_length=None,
+                context_length=8192,
                 max_tokens=None,
                 supported_parameters=(),
                 input_modalities=("text",),
@@ -371,15 +383,15 @@ def test_linnex_llms_model_options_contain_only_provider_prefixed_pins() -> None
 
 
 def test_free_pool_projects_only_eligible_pins_before_adding_the_selector() -> None:
-    vision: JsonObject = {"value": "vision", "input_modalities": ["image", "text"]}
-    pins: list[JsonObject] = [{"value": "unknown"}, {"value": "plain", "input_modalities": ["text"]}, vision]
+    vision: JsonObject = {"value": "vision", "context_length": 8192, "input_modalities": ["image", "text"]}
+    pins: list[JsonObject] = [{"value": "unknown"}, {"value": "plain", "context_length": 8192, "input_modalities": ["text"]}, vision]
     free: JsonObject = {"value": "free", "label": "Free", "kind": "free"}
     assert free_options_for_capability(pins, AICapability.LLM_VISION, surface="company") == [free, vision]
     assert free_options_for_capability(pins, AICapability.LLM_VISION, surface="node") == [vision]
     assert free_options_for_capability(pins[:-1], AICapability.LLM_VISION, surface="company") == [
         {**free, "unavailable_reason": "no_models"},
     ]
-    assert free_options_for_capability(pins, AICapability.LLM_CHAT, surface="company") == [free, *pins]
+    assert free_options_for_capability(pins, AICapability.LLM_CHAT, surface="company") == [free, *pins[1:]]
     for blocked in ([], [{**vision, "unavailable_reason": "disabled"}]):
         for surface in ("node", "company"):
             options = free_options_for_capability(blocked, AICapability.LLM_CHAT, surface=surface)
@@ -400,7 +412,7 @@ def test_pool_skips_retired_provider_in_existing_snapshot() -> None:
         + '{"provider":"retired","id":"old","score":100,"free_reason":"account_free_tier"},'
         + '{"provider":"openrouter","id":"wrong-policy","score":97,"free_reason":"account_free_tier"},'
         + '{"provider":"openai","id":"ineligible","score":96,"free_reason":"verified_zero_price"},'
-        + '{"provider":"groq","id":"current","score":90,"free_reason":"account_free_tier"}]}'
+        + '{"provider":"groq","id":"current","context_length":4096,"score":90,"free_reason":"account_free_tier"}]}'
     )
     assert [(item.provider, item.id) for item in records] == [("groq", "current")]
 
@@ -423,7 +435,7 @@ def test_every_platform_provider_has_explicit_free_model_policy() -> None:
     assert set(policies) == set(OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
 
 
-def test_account_free_tier_includes_all_text_chat_catalog_models() -> None:
+def test_account_free_tier_includes_only_text_chat_models_with_known_window() -> None:
     records = platform_free_records_from_model_records(
         [
             AIModelRecord(
@@ -444,6 +456,7 @@ def test_account_free_tier_includes_all_text_chat_catalog_models() -> None:
                 output_modalities=("text",),
             ),
             AIModelRecord(
+                context_length=8192,
                 provider="cerebras",
                 model_id="gpt-oss-120b",
                 capabilities=(AICapability.LLM_CHAT,),
@@ -456,7 +469,6 @@ def test_account_free_tier_includes_all_text_chat_catalog_models() -> None:
 
     assert {(record.provider, record.id) for record in records} == {
         ("groq", "llama-3.1-8b-instant"),
-        ("groq", "other-free-tier-model"),
         ("cerebras", "gpt-oss-120b"),
     }
     assert all(record.free_reason == "account_free_tier" for record in records)
@@ -466,6 +478,7 @@ def test_account_free_tier_includes_non_smoke_google_text_chat() -> None:
     records = platform_free_records_from_model_records(
         [
             AIModelRecord(
+                context_length=8192,
                 provider="google",
                 model_id="gemini-2.5-pro",
                 capabilities=(AICapability.LLM_CHAT,),
@@ -485,6 +498,7 @@ def test_account_free_tier_includes_new_openai_compat_providers() -> None:
     records = platform_free_records_from_model_records(
         [
             AIModelRecord(
+                context_length=8192,
                 provider="nvidia",
                 model_id="openai/gpt-oss-20b",
                 capabilities=(AICapability.LLM_CHAT,),
@@ -492,6 +506,7 @@ def test_account_free_tier_includes_new_openai_compat_providers() -> None:
                 output_modalities=("text",),
             ),
             AIModelRecord(
+                context_length=8192,
                 provider="mistral",
                 model_id="mistral-small-latest",
                 capabilities=(AICapability.LLM_CHAT,),
@@ -499,6 +514,7 @@ def test_account_free_tier_includes_new_openai_compat_providers() -> None:
                 output_modalities=("text",),
             ),
             AIModelRecord(
+                context_length=8192,
                 provider="zai",
                 model_id="glm-5.3",
                 capabilities=(AICapability.LLM_CHAT,),
@@ -506,6 +522,7 @@ def test_account_free_tier_includes_new_openai_compat_providers() -> None:
                 output_modalities=("text",),
             ),
             AIModelRecord(
+                context_length=8192,
                 provider="sambanova",
                 model_id="gpt-oss-120b",
                 capabilities=(AICapability.LLM_CHAT,),

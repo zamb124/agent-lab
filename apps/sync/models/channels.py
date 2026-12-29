@@ -32,6 +32,7 @@ class ChannelType(str, Enum):
 class ChannelRead(BaseModel):
     """Канал или чат (единая сущность)."""
 
+    active_call_id: str | None = Field(default=None, description="Открытый звонок, доступный адресату списка.")
     channel_id: str = Field(description="Идентификатор канала.")
     namespace: str = Field(
         description="Платформенный namespace, в котором живёт канал (имя записи Namespace).",
@@ -66,6 +67,10 @@ class ChannelRead(BaseModel):
         default=0,
         description="Непрочитанные сообщения основной ленты, где текущего пользователя упомянули.",
     )
+    last_message_id: str | None = Field(
+        default=None,
+        description="Последнее сообщение основной ленты для сверки повторных событий.",
+    )
     last_message_preview: str | None = Field(
         default=None,
         description="Краткий текст последнего сообщения основной ленты.",
@@ -74,6 +79,9 @@ class ChannelRead(BaseModel):
         default=None,
         description="Время последнего сообщения основной ленты.",
     )
+    last_read_at: Instant | None = None
+    last_read_message_id: str | None = None
+    peer_last_read_message_id: str | None = None
     peer_last_read_at: Instant | None = Field(
         default=None,
         description="Время, до которого собеседник прочитал основную ленту (только для direct).",

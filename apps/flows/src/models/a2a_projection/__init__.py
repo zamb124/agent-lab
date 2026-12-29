@@ -6,7 +6,6 @@ from apps.flows.src.models.a2a_projection.artifact_projection import (
 from apps.flows.src.models.a2a_projection.contracts import (
     A2A_TASK_SNAPSHOT_KIND,
     A2AEventAppendResult,
-    A2APendingEvent,
     A2AStoredEvent,
     A2ATaskProjectionMismatchError,
     A2ATaskRepositoryError,
@@ -22,7 +21,6 @@ from apps.flows.src.models.a2a_projection.task_message import (
 )
 from apps.flows.src.models.a2a_projection.task_projection import (
     A2ATaskProjection,
-    task_from_row,
 )
 
 __all__ = [
@@ -31,7 +29,6 @@ __all__ = [
     "A2ATaskRepositoryError",
     "A2ATaskProjectionMismatchError",
     "A2AEventAppendResult",
-    "A2APendingEvent",
     "A2AStoredEvent",
     "fingerprint_proto",
     "task_state_name",
@@ -39,5 +36,4 @@ __all__ = [
     "event_from_row",
     "A2ATaskMessage",
     "A2ATaskProjection",
-    "task_from_row",
 ]

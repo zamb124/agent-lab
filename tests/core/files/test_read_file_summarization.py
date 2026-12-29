@@ -303,3 +303,88 @@ async def test_never_assigns_an_unattributed_summary_to_pages(
     _ = mock_llm_with_queue([response])
     with pytest.raises(FileReadError, match="page"):
         _ = await summarize_llm_pages(pages, turn=capability_turn("text_transform"), prompt="", model="")
+
+
+@pytest.mark.usefixtures("office_app")
+@pytest.mark.parametrize("one_large_page", [False, True])
+async def test_text_page_boundaries_follow_tokens_and_cover_source(
+    one_large_page: bool, mock_llm_with_queue: MockLlmQueue, mock_llm_capture: MockLlmCapture,
+) -> None:
+    # Each half is below 32k tokens. Combined they exceed the window despite fitting the old character cap.
+    half = "東京 1234. " * 3100
+    inputs = [half * 2] if one_large_page else [half, half]
+    pages = [UniversalPage(index=i, text=body, content_mode=ContentMode.FULL) for i, body in enumerate(inputs)]
+    expected = ["merged"] if one_large_page else ["first", "second"]
+    _ = mock_llm_with_queue(["first", "second", "merged"] if one_large_page else [
+        "===PAGE 0===\nfirst", "===PAGE 1===\nsecond",
+    ])
+    result = await summarize_llm_pages(pages, turn=capability_turn("text_transform"), prompt="", model="")
+    assert result == expected
+    sent: list[str] = []
+    for call in await mock_llm_capture():
+        messages = require_json_array(call["messages"], "messages")
+        user = require_json_object(messages[1], "user")
+        parts = require_json_array(user["parts"], "parts")
+        text = require_json_object(parts[0], "part")["text"]
+        assert isinstance(text, str)
+        sent.append(text)
+    if one_large_page:
+        assert len(sent) == 3 and sent[0] + sent[1] == inputs[0]
+        assert sent[2] == "first\n\nsecond"
+    else:
+        assert sent == [f"===PAGE {i}===\n{part}" for i, part in enumerate(inputs)]
+
+
+@pytest.mark.parametrize(("scenario", "cap", "code"), [
+    ("schema", 1, "document_calls"),
+    ("image", 1, "document_calls"),
+    ("merge", 3, "document_calls"),
+    ("whole", 4, "document_whole"),
+])
+async def test_page_budget_exhaustion_precedes_first_delivery(
+    scenario: str, cap: int, code: str, monkeypatch: pytest.MonkeyPatch,
+    mock_llm_with_queue: MockLlmQueue, mock_llm_capture: MockLlmCapture,
+) -> None:
+    from core.files.reader.summarizers import llm
+    from core.llm_context import LLMContextBudgetError
+
+    monkeypatch.setattr(llm, "resolve_company_llm_context_patch", lambda: {
+        "document_max_calls": cap, "document_strategy": "whole" if scenario == "whole" else "auto",
+    })
+    _ = mock_llm_with_queue(["must remain unused"])
+    first = UniversalPage(index=0, text="Intro", content_mode=ContentMode.FULL)
+    last = UniversalPage(
+        index=1, text="東京 1234. " * 6200 if scenario in {"merge", "whole"} else "Chart",
+        content_mode=ContentMode.FULL,
+    )
+    if scenario == "image":
+        png = png_with_text("chart")
+        last.nested.append(NestedContent(
+            anchor="p1_n1", original_name="chart.png", content_type="image/png",
+            kind=ReadAssetKind.EMBEDDED_IMAGE, checksum=compute_content_checksum_sha256(png),
+            page_index=1, bytes_b64=base64.b64encode(png).decode(),
+        ))
+    with pytest.raises(LLMContextBudgetError) as error:
+        _ = await summarize_llm_pages(
+            [first, last], turn=capability_turn("text_transform"), prompt="", model="",
+            schema={"type": "object"} if scenario == "schema" else None,
+        )
+    assert error.value.code == code
+    assert await mock_llm_capture() == []
+
+
+def test_page_packing_bounds_tokenizer_work_and_covers_all_pages() -> None:
+    from core.files.reader.summarizers.llm import _pack_batches
+
+    pages = [UniversalPage(index=i, text="page", content_mode=ContentMode.FULL) for i in range(1025)]
+    probes = 0
+
+    def fits(text: str) -> bool:
+        nonlocal probes
+        probes += 1
+        return text.count("===PAGE ") <= 511
+
+    batches = _pack_batches(pages, fits=fits)
+    assert [len(batch) for batch in batches] == [511, 511, 3]
+    assert [p.index for batch in batches for p in batch] == list(range(1025))
+    assert probes < 48

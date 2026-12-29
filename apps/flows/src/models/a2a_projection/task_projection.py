@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import uuid4
@@ -9,7 +10,7 @@ from uuid import uuid4
 from a2a.types import Message, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
 from a2a.types.a2a_pb2 import ROLE_USER
 from oxyde import Field as DbField
-from oxyde import Index, atomic
+from oxyde import Index, atomic, execute_raw
 from oxyde.exceptions import IntegrityError
 
 from apps.flows.src.models.a2a_projection.artifact_projection import A2AArtifactProjection
@@ -22,6 +23,7 @@ from apps.flows.src.models.a2a_projection.contracts import (
     A2ATaskProjectionMismatchError,
     A2ATaskRepositoryError,
     fingerprint_proto,
+    read_projection_rows,
     task_state_name,
 )
 from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent, event_from_row
@@ -44,7 +46,7 @@ from core.a2a import (
 from core.a2a.task_projection import TaskProjectionEvent
 from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import utcnow
 
 
@@ -152,7 +154,7 @@ class A2ATaskProjection(PlatformModel):
             execution_branch_id=execution_branch_id,
             task_state=task_state_name(task),
             status_timestamp=snapshot_task.status.timestamp.ToDatetime(tzinfo=UTC),
-            task_json=task_json,
+            task_json={key: value for key, value in task_json.items() if key != "artifacts"},
             task_metadata=task_metadata,
             input_message_id=input_message_id,
             flow_config_version=flow_config_version,
@@ -295,16 +297,22 @@ class A2ATaskProjection(PlatformModel):
         if message.message_id.strip() == "":
             raise A2ATaskRepositoryError("Task history Message.message_id is required")
         async with atomic(using="flows"):
-            task_row = await cls.objects.filter(task_id=task_id).for_update().first()
+            rows = await read_projection_rows(
+                cls,
+                """SELECT row_to_json(t)::text AS document FROM a2a_task_projections t
+                   WHERE task_id = $1 FOR UPDATE""",
+                [task_id],
+            )
+            task_row = rows[0] if rows else None
             if task_row is None:
                 raise A2ATaskRepositoryError(
                     f"A2A Task {task_id!r} must be ensured before history append"
                 )
             if task_row.company_id != company_id:
                 raise A2ATaskRepositoryError("A2A Task belongs to another company")
-            current_task = task_from_row(task_row)
+            current_task = task_from_json_dict(task_row.task_json)
             if any(existing.message_id == message.message_id for existing in current_task.history):
-                return current_task
+                return (await task_row.snapshot())[0]
             current_task.history.append(message)
             task_row.task_json = task_to_json_dict(current_task)
             task_row.updated_at = utcnow()
@@ -320,7 +328,7 @@ class A2ATaskProjection(PlatformModel):
                     created_at=task_row.updated_at,
                 )
             )
-            return current_task
+            return (await task_row.snapshot())[0]
 
     @classmethod
     async def append_event(
@@ -336,20 +344,24 @@ class A2ATaskProjection(PlatformModel):
             raise A2ATaskRepositoryError("event_identity is required")
         source_fingerprint = fingerprint_proto(event)
         async with atomic(using="flows"):
-            task_row = await cls.objects.filter(task_id=event.task_id).for_update().first()
-            if task_row is None:
+            # Keep large histories off the hot path, including PostgreSQL TOAST reads.
+            locked = await cls.objects.filter(task_id=event.task_id).for_update().values(
+                "company_id", "context_id", "latest_sequence", "task_state",
+            ).first()
+            if locked is None:
                 raise A2ATaskRepositoryError(
                     f"A2A Task {event.task_id!r} must be ensured before event append"
                 )
-            if task_row.company_id != company_id:
+            head = require_json_object(locked, "A2A task cursor")
+            if head["company_id"] != company_id:
                 raise A2ATaskRepositoryError("A2A Task belongs to another company")
-            if task_row.context_id != event.context_id:
+            if head["context_id"] != event.context_id:
                 raise A2ATaskRepositoryError("A2A event context_id does not match Task")
+            cursor = head["latest_sequence"]
+            if type(cursor) is not int:
+                raise A2ATaskProjectionMismatchError("Invalid A2A task cursor")
 
-            duplicate = await A2ATaskEvent.objects.filter(
-                task_id=event.task_id,
-                event_identity=event_identity,
-            ).first()
+            duplicate = await A2ATaskEvent.find_by_event_identity(event.task_id, event_identity)
             if duplicate is not None:
                 if duplicate.source_fingerprint != source_fingerprint:
                     raise A2ATaskRepositoryError(
@@ -362,82 +374,42 @@ class A2ATaskProjection(PlatformModel):
                     was_created=False,
                 )
 
-            if expected_sequence is not None and task_row.latest_sequence != expected_sequence:
+            if expected_sequence is not None and cursor != expected_sequence:
                 raise A2ATaskRepositoryError("A2A event based on an outdated task snapshot")
-            if task_row.task_state == TaskState.Name(TaskState.TASK_STATE_CANCELED):
+            if head["task_state"] == TaskState.Name(TaskState.TASK_STATE_CANCELED):
                 raise FlowCancelled(event.task_id)
-            sequence = task_row.latest_sequence + 1
+            sequence = cursor + 1
             stored_event = _enrich_event(
                 event,
                 event_identity=event_identity,
                 sequence=sequence,
             )
             if isinstance(stored_event, TaskStatusUpdateEvent):
+                if not stored_event.HasField("status"):
+                    raise A2ATaskRepositoryError("A2A status update must contain status")
                 if not stored_event.status.HasField("timestamp"):
                     stored_event.status.timestamp.FromDatetime(utcnow())
-                task_row.status_timestamp = stored_event.status.timestamp.ToDatetime(tzinfo=UTC)
-            current_task = task_from_row(task_row)
-            artifact_rows = await A2AArtifactProjection.list_for_task_by_ordinal_asc(event.task_id)
-            next_task = _apply_event_to_task(
-                current_task,
-                artifact_rows=artifact_rows,
-                event=stored_event,
-            )
-            task_row.task_json = task_to_json_dict(next_task)
-            task_row.task_state = task_state_name(next_task)
-            task_row.latest_sequence = sequence
-            task_row.is_terminal = is_terminal_a2a_task_state(next_task.status.state)
-            updated_at = utcnow()
-            task_row.updated_at = updated_at
-            if task_row.is_terminal and task_row.completed_at is None:
-                task_row.completed_at = updated_at
-            _ = await task_row.save()
-
-            if isinstance(stored_event, TaskArtifactUpdateEvent):
-                artifact_id = stored_event.artifact.artifact_id
-                ordinal = next(
-                    index
-                    for index, artifact in enumerate(next_task.artifacts)
-                    if artifact.artifact_id == artifact_id
+            event_json = _event_to_json(stored_event)
+            if isinstance(stored_event, TaskStatusUpdateEvent):
+                status = stored_event.status
+                _ = await execute_raw(
+                    """
+                    UPDATE a2a_task_projections
+                       SET task_json = jsonb_set(task_json, '{status}', $1::text::jsonb),
+                           status_timestamp = $2::text::timestamptz, task_state = $3, is_terminal = $4,
+                           completed_at = CASE WHEN $4 THEN coalesce(completed_at, now()) ELSE completed_at END,
+                           latest_sequence = $5, updated_at = now()
+                     WHERE task_id = $6 AND company_id = $7
+                    """,
+                    [json.dumps(event_json["status"]), status.timestamp.ToJsonString(), TaskState.Name(status.state),
+                     is_terminal_a2a_task_state(status.state), sequence, event.task_id, company_id],
+                    using="flows",
                 )
-                materialized = next_task.artifacts[ordinal]
-                existing = next(
-                    (row for row in artifact_rows if row.artifact_id == artifact_id),
-                    None,
+            else:
+                await A2AArtifactProjection.apply_event(company_id, stored_event, sequence)
+                _ = await cls.objects.filter(task_id=event.task_id).update(
+                    returning=False, latest_sequence=sequence, updated_at=utcnow(),
                 )
-                is_closed = stored_event.last_chunk or (
-                    existing.is_closed if existing is not None else False
-                )
-                revision = 1 if existing is None else existing.revision + 1
-                payload_hash = artifact_payload_hash(materialized)
-                artifact_updated_at = utcnow()
-                artifact_json = artifact_to_json_dict(materialized)
-                if existing is None:
-                    _ = await A2AArtifactProjection.objects.create(
-                        instance=A2AArtifactProjection(
-                            artifact_projection_id=f"{next_task.id}:{artifact_id}",
-                            company_id=company_id,
-                            task_id=next_task.id,
-                            artifact_id=artifact_id,
-                            ordinal=ordinal,
-                            artifact_json=artifact_json,
-                            revision=revision,
-                            is_closed=is_closed,
-                            latest_sequence=sequence,
-                            payload_hash=payload_hash,
-                            created_at=artifact_updated_at,
-                            updated_at=artifact_updated_at,
-                        )
-                    )
-                else:
-                    existing.ordinal = ordinal
-                    existing.artifact_json = artifact_json
-                    existing.revision = revision
-                    existing.is_closed = is_closed
-                    existing.latest_sequence = sequence
-                    existing.payload_hash = payload_hash
-                    existing.updated_at = artifact_updated_at
-                    _ = await existing.save()
 
             _ = await A2ATaskEvent.objects.create(
                 instance=A2ATaskEvent(
@@ -447,7 +419,7 @@ class A2ATaskProjection(PlatformModel):
                     event_identity=event_identity,
                     sequence=sequence,
                     event_kind=_event_kind(stored_event),
-                    event_json=_event_to_json(stored_event),
+                    event_json=event_json,
                     source_fingerprint=source_fingerprint,
                     created_at=utcnow(),
                 )
@@ -458,8 +430,6 @@ class A2ATaskProjection(PlatformModel):
                 event_identity=event_identity,
                 was_created=True,
             )
-
-
 
     @classmethod
     async def list_events_after_sequence_asc(
@@ -482,14 +452,8 @@ class A2ATaskProjection(PlatformModel):
             raise A2ATaskRepositoryError(
                 f"after_sequence {after_sequence} is ahead of task latest_sequence {task_row.latest_sequence}"
             )
-        rows = await (
-            A2ATaskEvent.objects.filter(
-                company_id=company_id,
-                task_id=task_id,
-                sequence__gt=after_sequence,
-            )
-            .order_by("sequence")
-            .all()
+        rows = await A2ATaskEvent.list_for_task_by_sequence_asc(
+            company_id=company_id, task_id=task_id, after_sequence=after_sequence,
         )
         return [
             A2AStoredEvent(
@@ -503,6 +467,44 @@ class A2ATaskProjection(PlatformModel):
         ]
 
     @classmethod
+    async def snapshots_with_artifacts_by_ordinal_asc(cls, rows: list[A2ATaskProjection]) -> list[tuple[Task, int]]:
+        """Read scoped headers, ordered artifacts and their cursor in one MVCC snapshot."""
+        if not rows:
+            return []
+        scopes = [{"task_id": r.task_id, "company_id": r.company_id, "context_id": r.context_id,
+                   "owner_user_id": r.owner_user_id, "flow_id": r.flow_id} for r in rows]
+        result = await execute_raw(
+            """
+            SELECT t.task_id, t.latest_sequence, (t.task_json ||
+                coalesce((SELECT jsonb_build_object('artifacts', jsonb_agg(a.artifact_json ORDER BY a.ordinal))
+                          FROM a2a_artifact_projections a
+                          WHERE a.company_id = t.company_id AND a.task_id = t.task_id
+                          HAVING count(*) > 0), '{}'::jsonb))::text AS snapshot
+            FROM jsonb_to_recordset($1::text::jsonb)
+                 AS scope(task_id text, company_id text, context_id text, owner_user_id text, flow_id text)
+            JOIN a2a_task_projections t USING (task_id, company_id, context_id, owner_user_id, flow_id)
+            """,
+            [json.dumps(scopes)], using="flows",
+        )
+        by_id: dict[str, tuple[Task, int]] = {}
+        for record in result:
+            data = require_json_object(record, "A2A snapshot")
+            cursor = data["latest_sequence"]
+            snapshot = data["snapshot"]
+            if not isinstance(snapshot, str):
+                raise A2ATaskProjectionMismatchError("Invalid A2A snapshot encoding")
+            task = task_from_json_dict(parse_json_object(snapshot, "A2A task"))
+            if not isinstance(cursor, int) or task.id != data["task_id"]:
+                raise A2ATaskProjectionMismatchError("Invalid A2A snapshot identity")
+            by_id[task.id] = (task, cursor)
+        if len(by_id) != len(rows):
+            raise A2ATaskProjectionMismatchError("A2A snapshot scope changed")
+        return [by_id[row.task_id] for row in rows]
+
+    async def snapshot(self) -> tuple[Task, int]:
+        return (await type(self).snapshots_with_artifacts_by_ordinal_asc([self]))[0]
+
+    @classmethod
     async def any_task_in_company(cls, *, company_id: str, task_id: str) -> Task | None:
         """Первый попавшийся Task компании. Порядка нет. Несколько строк — какая именно, не задано. Нет строки — None. Пустые идентификаторы не проверяются."""
         task_row = await A2ATaskProjection.objects.filter(
@@ -511,7 +513,7 @@ class A2ATaskProjection(PlatformModel):
         ).first()
         if task_row is None:
             return None
-        return task_from_row(task_row)
+        return (await task_row.snapshot())[0]
 
     @classmethod
     async def require_any_task_with_sequence(cls, *, company_id: str, task_id: str) -> tuple[Task, int]:
@@ -522,7 +524,7 @@ class A2ATaskProjection(PlatformModel):
         ).first()
         if row is None:
             raise A2ATaskRepositoryError(f"A2A Task {task_id!r} not found")
-        return task_from_row(row), row.latest_sequence
+        return await row.snapshot()
 
     @classmethod
     async def any_task_for_owner(
@@ -540,7 +542,7 @@ class A2ATaskProjection(PlatformModel):
         ).first()
         if row is None:
             return None
-        return task_from_row(row)
+        return (await row.snapshot())[0]
 
     @classmethod
     async def any_task_for_context(
@@ -560,7 +562,7 @@ class A2ATaskProjection(PlatformModel):
         ).first()
         if row is None:
             return None
-        return task_from_row(row)
+        return (await row.snapshot())[0]
 
     @classmethod
     async def any_task_id_matches_scope(
@@ -721,7 +723,8 @@ class A2ATaskProjection(PlatformModel):
             ).for_update().first()
             if task_row is None:
                 raise A2ATaskRepositoryError(f"A2A Task {task_id!r} not found")
-            rows = await A2ATaskEvent.list_for_task_by_sequence_asc(task_id)
+            current, _ = await task_row.snapshot()
+            rows = await A2ATaskEvent.list_for_task_by_sequence_asc(company_id=company_id, task_id=task_id)
             messages = await A2ATaskMessage.list_for_task_by_ordinal_asc(
                 company_id=company_id, task_id=task_id
             )
@@ -763,9 +766,6 @@ class A2ATaskProjection(PlatformModel):
         rebuilt = projection.build_task(
             history=history,
             metadata=initial_task.metadata if initial_task.HasField("metadata") else None,
-        )
-        current = task_from_json_dict(
-            require_json_object(task_row.task_json, "A2ATask.task_json")
         )
         if task_to_json_dict(rebuilt) != task_to_json_dict(current):
             raise A2ATaskProjectionMismatchError(
@@ -814,51 +814,3 @@ def _event_to_json(event: TaskProjectionEvent) -> JsonObject:
     if isinstance(event, TaskArtifactUpdateEvent):
         return artifact_update_to_json_dict(event)
     return status_update_to_json_dict(event)
-
-def task_from_row(row: A2ATaskProjection) -> Task:
-    return task_from_json_dict(require_json_object(row.task_json, "A2ATask.task_json"))
-
-def _apply_event_to_task(
-    current_task: Task,
-    *,
-    artifact_rows: list[A2AArtifactProjection],
-    event: TaskProjectionEvent,
-) -> Task:
-    projection = TaskProjectionAccumulator(
-        task_id=current_task.id,
-        context_id=current_task.context_id,
-    )
-    projection.apply(
-        TaskStatusUpdateEvent(
-            task_id=current_task.id,
-            context_id=current_task.context_id,
-            status=current_task.status,
-        )
-    )
-    artifacts_by_id = {
-        artifact.artifact_id: artifact for artifact in current_task.artifacts
-    }
-    if len(artifacts_by_id) != len(artifact_rows):
-        raise A2ATaskProjectionMismatchError(
-            f"A2A Artifact projection mismatch for task {current_task.id!r}"
-        )
-    for row in artifact_rows:
-        artifact = artifacts_by_id.get(row.artifact_id)
-        if artifact is None:
-            raise A2ATaskProjectionMismatchError(
-                f"A2A Artifact {row.artifact_id!r} missing from Task projection"
-            )
-        projection.apply(
-            TaskArtifactUpdateEvent(
-                task_id=current_task.id,
-                context_id=current_task.context_id,
-                artifact=artifact,
-                append=False,
-                last_chunk=row.is_closed,
-            )
-        )
-    projection.apply(event)
-    return projection.build_task(
-        history=current_task.history,
-        metadata=current_task.metadata if current_task.HasField("metadata") else None,
-    )

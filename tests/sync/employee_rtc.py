@@ -34,7 +34,7 @@ async def meeting(
             http, company_id=company_id, unique_id=unique_id
         )
         await add_member_via_http(http, channel_id=channel, user_id=member)
-        response = await http.post("/sync/api/v1/calls/any/invite", json={"channel_id": channel})
+        response = await http.post("/sync/api/v1/calls/invite", json={"channel_id": channel})
         response.raise_for_status()
         call_id = response.json()["call_id"]
         try:
@@ -56,6 +56,17 @@ async def join_path(http: httpx2.AsyncClient, call: str) -> str:
     return f"{base}/join/{link.raise_for_status().json()['link_token']}"
 
 
+async def enable_microphone_and_camera(
+    http: httpx2.AsyncClient, call: str, proof: str, room: rtc.Room, *, speech: bool = False,
+) -> None:
+    result = await http.post(
+        f"/sync/api/v1/calls/join/{call}/device",
+        json={"proof": proof, "participant_sid": room.local_participant.sid,
+              "action": "publish", "speech_to_chat": speech},
+    )
+    assert result.status_code == 204
+
+
 @asynccontextmanager
 async def connected(
     http: httpx2.AsyncClient, call: str, *, accept: bool = False
@@ -66,6 +77,7 @@ async def connected(
     token = (await http.get(f"{base}/token")).raise_for_status().json()
     try:
         async with livekit_room(token["livekit_url"], token["token"]) as room:
+            await enable_microphone_and_camera(http, call, token["device_proof"], room, speech=token["speech_to_chat"])
             yield room
     finally:
         if accept:
@@ -295,7 +307,7 @@ async def meeting_history(di, company, flow, uid, live, admission, mock_llm_redi
     turns = [
         live.turn(uid, speaker, text, admission=admission)
         for speaker, text in [
-            (host, "Проект Орион, сдаём в среду. <|endoftext|> " + "да. " * 980 + "готово"),
+            (host, "Проект Орион, сдаём в среду. <|endoftext|> " + "ёж. " * (842 if notes else 882) + "готово"),
             (member, "Срок изменён на пятницу. " + "да. " * 910 + "готово"),
             (host, "Ответственный — второй участник. " + "да. " * 875 + "готово"),
         ]

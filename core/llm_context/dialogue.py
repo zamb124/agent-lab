@@ -57,17 +57,25 @@ class SummaryPacket:
     chunk_tokens: int
 
 
-def summary_packet(settings: SummaryPolicy, capacity: int, window: int | None) -> SummaryPacket:
-    available = LLMContextProfile.for_text_packet(0).budget.input_limit(window or 8192, None)
+def summary_packet(
+    settings: SummaryPolicy, capacity: int, window: int | None, *, input_cap: int | None = None,
+) -> SummaryPacket:
+    base = LLMContextProfile.for_text_packet(0).budget
+    available = base.input_limit(window, None)
     counter = TiktokenTokenCounter()
     instruction = summary_instruction(settings, capacity)
     system_cost = counter.count_message({"role": "system", "content": instruction})
     # The next packet must admit both a previous digest and new data.
     capacity = min(capacity, (available - system_cost - 64) // 3)
+    if input_cap is not None:
+        capacity = min(capacity, (input_cap - base.safety_buffer_tokens - system_cost - 64) // 2)
     if capacity < 32:
         raise LLMContextBudgetError("summary_prompt_too_large")
     instruction = summary_instruction(settings, capacity)
-    packet_tokens = available - capacity - counter.count_message({"role": "system", "content": instruction})
+    budget = base.for_attempt(
+        window=window, output=capacity, input_cap=input_cap,
+    )
+    packet_tokens = budget.input_limit(window, capacity) - counter.count_message({"role": "system", "content": instruction})
     if packet_tokens < 32:
         raise LLMContextBudgetError("summary_prompt_too_large")
     return SummaryPacket(instruction, capacity, packet_tokens, min(settings.chunk_tokens or packet_tokens, packet_tokens))

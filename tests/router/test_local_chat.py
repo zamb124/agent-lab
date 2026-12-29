@@ -11,6 +11,7 @@ from pydantic import SecretStr
 
 from apps.flows.config import get_settings as flow_settings
 from apps.flows.di import FlowsDi
+from apps.flows.src.runtime.documents import DocumentContract, DocumentRun
 from apps.frontend.di import FrontendDi
 from apps.inference.scheduler import DeviceStream
 from core.ai.free_pool import (
@@ -26,6 +27,7 @@ from core.ai.router_flow import ProxyScope, ProxyTurn
 from core.ai.router_routes import FlowPoolGrant, RouterDeployment
 from core.ai.runtime import LLMRuntime
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
+from core.clients.llm.messages import normalize_messages
 from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
@@ -69,7 +71,7 @@ async def test_local_auto(
     actor = await seed_principal(frontend_di, unique_id=unique_id, platform_llm=True)
     entry = InferenceChatModelEntry(
         api_model_id=f"test/{uuid4().hex}", hf_model_id="test/gguf", filename="chat.gguf",
-        revision="a" * 40, sha256="1" * 64, size_bytes=1234, context_length=8192,
+        revision="a" * 40, sha256="1" * 64, size_bytes=1234, context_length=8192, max_tokens=1024,
     )
     row = InferenceModel(
         model_id=uuid4().hex, kind="chat", api_model_id=entry.api_model_id, hf_model_id=entry.hf_model_id,
@@ -96,7 +98,7 @@ async def test_local_auto(
     monkeypatch.setattr("core.ai.free_quota.FREE_QUOTA_PREFIX", platform_free_cache_key + ":quota")
     llm.platform_free_pool.local_fallback = entry.api_model_id
     llm.platform_free_pool.quotas["inference"] = FreeProviderQuota(
-        requests_per_minute=2, requests_per_day=2, project_requests_per_minute=2,
+        requests_per_minute=4, requests_per_day=4, project_requests_per_minute=4,
     )
     settings = get_settings()
     platform = require_ai_platform()
@@ -113,14 +115,21 @@ async def test_local_auto(
     access = RouterApplicationAccess(frontend_di.authz_service, control, deployment, llm, settings.proxy, cache)
     runtime = Runtime(InferenceInfraConfig(accelerator="cpu"), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     calls: list[Permit] = []
+    rejected: list[Permit] = []
 
     def generate(permit: Permit, profile: InferenceCatalogEntry, payload: JsonObject, audio: bytes) -> Response:
         assert profile == entry and not audio and payload["stream"]
         assert permit.generation == row.generation and permit.intent.company == actor.company_id
+        if payload.get("response_format") and not rejected:
+            rejected.append(permit)
+            return Response(
+                content=b'{"error":{"code":"context_length_exceeded"}}', status_code=422, media_type="application/json",
+            )
         calls.append(permit)
         return DeviceStream(iter([
             b'data: {"id":"local","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}\n\n',
-            b'data: {"id":"local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
+            b'data: {"id":"local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],'
+            b'"timings":{"predicted_n":1,"predicted_ms":12.5,"prompt_ms":73}}\n\n',
             b'data: {"id":"local","choices":[],"usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}\n\n',
             b'data: [DONE]\n\n',
         ]), lambda: None)
@@ -159,8 +168,30 @@ async def test_local_auto(
                     async with actor.context():
                         service = TextTransformService(LLMRuntime(factory))
                         assert await service.format_markdown_with_stats("Hello", turn=turn) == ("Hello", 1)
+                        # A definite rejection from the loaded tokenizer can only authorize
+                        # a smaller packet via a new signed admission. No billed generation is replayed.
+                        client = factory.create(provider="linnex_llm", model_name="free")
+                        source = "evidence " * 1400
+                        job = DocumentRun("report", DocumentContract(), "Read", {}, "Read", source)
+                        messages = normalize_messages([
+                            {"role": "system", "content": "Read"}, {"role": "user", "content": source},
+                        ])
+                        _ = [e async for e in client.stream(
+                            messages, flow_turn=turn.part(1), response_format={"type": "json_object"},
+                            max_tokens=256, packet_factory=job.prepare, llm_context={"document_max_calls": 5},
+                        )]
+                        assert len(rejected) == 1 and job.plan and len(job.plan.packets) >= 2
+                        assert "".join(source[p.start:p.end] for p in job.plan.packets) == source
+                        assert job.policy and job.policy.document_max_calls == 4
+            async with httpx2.AsyncClient(trust_env=False) as probe:
+                metrics = await probe.get(url.removesuffix("/v1") + "/metrics")
+            assert metrics.status_code == 200
+            samples = set(metrics.text.splitlines())
+            for stage in ("queue", "ready", "stream"):
+                assert f"router_inference_chat_{stage}_seconds_count {len(calls)}" in samples
+            assert f"router_inference_chat_stream_tokens_total {len(calls)}" in samples
         assert sends == (["Bearer limited-pool-key"] if with_refusal else [])
-        assert len(calls) == (1 if with_refusal else 2)
+        assert len(calls) == (1 if with_refusal else 3)
         receipts = await UsageRecord.list_unordered_since(actor.company_id, since)
         assert len(receipts) == len(calls)
         for usage in receipts:

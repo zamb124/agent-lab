@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from playwright.async_api import Page, expect
 
 from tests.ui.e2e.flows_e2e_helpers import flows_seed_ui_mail_mailbox
 from tests.ui.e2e.sync_e2e_helpers import (
+    sync_click_channel_call_button,
     sync_e2e_create_topic_channel_and_open,
     sync_e2e_open,
     sync_sidebar_channel_nav,
@@ -19,14 +21,8 @@ from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
-async def _click_channel_call_button(page: Page) -> None:
-    call_button = page.locator("sync-chat-header button.icon-btn.accent").first
-    await expect(call_button).to_be_visible(timeout=30_000)
-    await call_button.click()
-
-
 async def _ensure_overlay_chat_open(overlay) -> None:
-    chat_input = overlay.locator("textarea.chat-input")
+    chat_input = overlay.locator("sync-message-composer textarea")
     if await chat_input.is_visible(timeout=1_000):
         return
     toggle = overlay.locator(
@@ -52,7 +48,7 @@ async def test_user_starts_channel_call_overlay(
         channel_prefix="Канал звонка",
     )
 
-    await _click_channel_call_button(ui_page_system)
+    await sync_click_channel_call_button(ui_page_system)
     await expect(ui_page_system.locator("sync-app")).to_have_attribute(
         "data-call-active", "", timeout=90_000
     )
@@ -101,6 +97,7 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
     sync_ui: AppUI,
     ui_page_system: Page,
     unique_id: str,
+    tmp_path: Path,
 ) -> None:
     main_text = f"Сообщение до звонка {unique_id}"
     overlay_text = f"Сообщение из оверлея {unique_id}"
@@ -111,15 +108,23 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
         unique_id,
         channel_prefix="Канал чата звонка",
     )
-    composer = ui_page_system.locator("sync-message-composer")
+    composer = ui_page_system.locator("sync-channel-page sync-message-composer")
     await expect(composer).to_be_visible()
+    filename = f"sync-{unique_id}.txt"
+    contents = f"План звонка {unique_id}".encode()
+    await composer.locator("input#filepick").set_input_files({
+        "name": filename, "mimeType": "text/plain", "buffer": contents,
+    })
+    await expect(composer.locator(".att").filter(has_text=filename)).to_be_visible(timeout=30_000)
     await composer.locator('textarea[data-canon="composer"]').fill(main_text)
     await composer.locator("button.send").click()
     await expect(
         ui_page_system.locator("sync-message-bubble").get_by_text(main_text, exact=True)
     ).to_be_visible(timeout=30_000)
 
-    await _click_channel_call_button(ui_page_system)
+    draft = "Сохранить в основном чате"
+    await composer.locator("textarea").fill(draft)
+    await sync_click_channel_call_button(ui_page_system)
     overlay = ui_page_system.locator("sync-call-overlay-modal")
     await expect(overlay).to_be_visible(timeout=30_000)
     await _ensure_overlay_chat_open(overlay)
@@ -127,8 +132,38 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
         timeout=30_000
     )
 
-    await overlay.locator("textarea.chat-input").fill(overlay_text)
-    await overlay.locator("button.chat-send").click()
+    main_file = ui_page_system.locator("sync-message-bubble sync-message-file").filter(has_text=filename)
+    call_file = overlay.locator("sync-message-file").filter(has_text=filename)
+    await expect(call_file.get_by_role("button", name=re.compile(re.escape(filename)))).to_be_visible()
+    link = call_file.locator("a[download]")
+    await expect(link).to_have_attribute("download", filename)
+    href = await link.get_attribute("href")
+    assert href and "/api/v1/files/download/" in href
+    await expect(main_file.locator("a[download]")).to_have_attribute("href", href)
+    async with ui_page_system.expect_download() as downloaded:
+        await link.click()
+    download = await downloaded.value
+    path = tmp_path / filename
+    await download.save_as(path)
+    assert path.read_bytes() == contents
+    panel = overlay.locator("sync-message-composer")
+    field = panel.locator("textarea")
+    await expect(field).to_have_value("")
+    await field.fill(overlay_text)
+    second_name = f"answer-{unique_id}.txt"
+    second_bytes = f"Решение на встрече {unique_id}".encode()
+    await panel.locator("input#filepick").set_input_files({
+        "name": second_name, "mimeType": "text/plain", "buffer": second_bytes,
+    })
+    await expect(panel.locator(".att").filter(has_text=second_name)).to_be_visible(timeout=30_000)
+    await overlay.locator(".chat-close").click()
+    await expect(panel).to_have_count(0)
+    await _ensure_overlay_chat_open(overlay)
+    await expect(field).to_have_value(overlay_text)
+    await expect(panel.locator(".att")).to_have_count(1)
+    await expect(composer.locator("textarea")).to_have_value(draft)
+    await expect(composer.locator(".att")).to_have_count(0)
+    await panel.locator("button.send").click()
     await expect(overlay.locator(".chat-text").get_by_text(overlay_text, exact=True)).to_be_visible(
         timeout=30_000
     )
@@ -137,9 +172,16 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
     await expect(ui_page_system.locator("sync-app")).not_to_have_attribute(
         "data-call-active", "", timeout=30_000
     )
-    await expect(
-        ui_page_system.locator("sync-message-bubble").get_by_text(overlay_text, exact=True)
-    ).to_be_visible(timeout=30_000)
+    await expect(composer.locator("textarea")).to_have_value(draft)
+    answer = ui_page_system.locator("sync-message-bubble").filter(has_text=overlay_text)
+    await expect(answer).to_have_count(1)
+    await expect(answer.locator('platform-icon[name="check"], platform-icon[name="check-double"]')).to_have_count(1)
+    await expect(answer.locator("a[download]")).to_have_attribute("download", second_name)
+    async with ui_page_system.expect_download() as downloaded_back:
+        await answer.locator("a[download]").click()
+    saved = tmp_path / second_name
+    await (await downloaded_back.value).save_as(saved)
+    assert saved.read_bytes() == second_bytes
 
 
 @pytest.mark.asyncio
@@ -169,8 +211,8 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
     await expect(overlay).to_be_visible(timeout=30_000)
     await _ensure_overlay_chat_open(overlay)
 
-    await overlay.locator("textarea.chat-input").fill(adhoc_text)
-    await overlay.locator("button.chat-send").click()
+    await overlay.locator("sync-message-composer textarea").fill(adhoc_text)
+    await overlay.locator("sync-message-composer button.send").click()
     await expect(overlay.locator(".chat-text").get_by_text(adhoc_text, exact=True)).to_be_visible(
         timeout=30_000
     )
@@ -413,6 +455,8 @@ async def test_employee_picker_two_tiles_and_removal(
         await peer.locator("sync-message-bubble button.call-join-btn").first.click()
         peer_overlay = peer.locator("sync-call-overlay-modal")
         await expect(peer_overlay.locator(".ai-mark")).to_have_count(2, timeout=30_000)
+        for view in (overlay, peer_overlay):
+            await expect(view.locator("sync-call-route button[data-route=sfu]")).to_be_visible()
         await expect(peer_overlay.locator(".employee-picker")).to_have_count(0)
         await expect(peer_overlay.locator(".employee-ask")).to_have_count(2)
         await expect(peer_overlay.locator(".employee-note")).to_have_count(2)

@@ -13,7 +13,7 @@ import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
 import syncRu from '../../../../core/i18n/translations/ru/sync.json' with { type: 'json' };
 import { messagesSendOp, messagesEditOp, messagesStoreSlice } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import { channelTypingOp } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
+import { channelTypingOp, channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { SYNC_MESSAGE_TEXT_MAX_CHARS } from '../../../../apps/sync/ui/components/_helpers/sync-limits.js';
@@ -108,6 +108,7 @@ describe('composer opacity', function () {
                 messagesEditOp,
                 messagesStoreSlice,
                 channelTypingOp,
+                channelsResource,
                 companyMembersResource,
                 platformFileCreateOp,
             ],

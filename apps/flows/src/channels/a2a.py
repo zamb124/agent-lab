@@ -53,7 +53,7 @@ from apps.flows.src.files.ssrf_fetch import fetch_public_url_bytes
 from apps.flows.src.flow_ui.action import ui_action_from_message
 from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.flow_ui.projection import assert_fields_outside_redacted
-from apps.flows.src.models.a2a_projection import A2ATaskProjection, task_from_row
+from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
@@ -818,7 +818,7 @@ class A2AChannel(BaseChannel):
                         limit=page_size,
                         offset=offset,
                     )
-        tasks = [task_from_row(row) for row in page.items]
+        tasks = [task for task, _ in await A2ATaskProjection.snapshots_with_artifacts_by_ordinal_asc(page.items)]
         total = page.total
 
         # next_page_token REQUIRED в A2A 1.0 (пустая строка = конец списка)

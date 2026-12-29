@@ -8,9 +8,9 @@ import pytest
 from httpx2 import ASGITransport, AsyncClient
 
 from apps.sync.realtime.tasks import (
-    _call_recording_s3_object_key,
     _register_platform_file_record_for_call_recording,
 )
+from apps.sync.services.recording_service import recording_object_key
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.config import get_settings
 from core.files.object_storage import PLATFORM_STORAGE_ID
@@ -28,7 +28,7 @@ async def test_call_recording_register_platform_file_then_download_ok(
 ) -> None:
     call_id = uuid.uuid4().hex
     recording_id = uuid.uuid4().hex
-    s3_key = _call_recording_s3_object_key(
+    s3_key = recording_object_key(
         company_id=company_id,
         call_id=call_id,
         recording_id=recording_id,
@@ -49,7 +49,6 @@ async def test_call_recording_register_platform_file_then_download_ok(
             recording_id=recording_id,
             started_by_user_id=sync_user_id,
             raw_original_name=f"{recording_id}.mp4",
-            raw_storage_url="https://example.invalid/egress-location",
             storage_id=PLATFORM_STORAGE_ID,
             s3=get_settings().s3,
         )

@@ -105,7 +105,7 @@ async def test_update_last_read_at_missing_member(
     _ = await SyncChannel.objects.create(instance=ch)
     at = datetime.now(tz=UTC)
     with pytest.raises(ValueError, match="Channel member not found"):
-        await SyncChannelMember.update_last_read_at(ch_lr, "ghost", at)
+        _ = await SyncChannelMember.update_last_read_at(ch_lr, "ghost", at, message_id="a")
 
 
 @pytest.mark.asyncio

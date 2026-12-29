@@ -15,6 +15,7 @@ from apps.networkle.models.relationship import Relationship
 from apps.networkle.models.task import NetworkleTask
 from apps.networkle.services.daily_summary_cache_service import DailySummaryCacheService
 from apps.networkle.services.entity_service import SUMMARY_ALL_NAMESPACES_TASK_KEY, EntityService
+from core.clients.a2a_client import A2AClientError
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.context import require_context, set_context
@@ -22,6 +23,7 @@ from core.di import open_di
 from core.di.kit import ProcessIdentity
 from core.events.contract import PlatformEvent
 from core.files.urls import resolve_files_route_segment
+from core.i18n.service import t
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.realtime.submit import (
@@ -30,7 +32,7 @@ from core.realtime.submit import (
     unbind_local_event_ingest,
 )
 from core.test_scope import LOG_TEST_SCOPE
-from core.types import JsonObject, parse_json_array, require_json_object
+from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import format_instant
 from tests.fixtures.networkle_a2a import networkle_skill_endpoint, resume_networkle_skill
 
@@ -220,19 +222,12 @@ def _period_partials(raw: JsonObject) -> list[JsonObject]:
     params = raw.get("params")
     if not isinstance(params, dict):
         raise ValueError("skill request params must be an object")
-    metadata = params.get("metadata")
-    if not isinstance(metadata, dict):
-        raise ValueError("skill request metadata must be an object")
-    variables = metadata.get("variables")
-    if not isinstance(variables, dict):
-        raise ValueError("skill request variables must be an object")
-    partials_json = variables.get("partials_json")
-    if not isinstance(partials_json, str):
-        raise ValueError("skill request partials_json must be a string")
-    return [
-        require_json_object(item, "period partial")
-        for item in parse_json_array(partials_json, "period partials")
-    ]
+    message = require_json_object(params.get("message"), "message")
+    parts = message["parts"]
+    assert isinstance(parts, list) and len(parts) == 1
+    text = require_json_object(parts[0], "part")["text"]
+    assert isinstance(text, str)
+    return [parse_json_object(line, "period partial") for line in text.split("\n")]
 
 
 @asynccontextmanager
@@ -1021,3 +1016,31 @@ async def test_delete_entity_note_triggers_rebuild(unique_id: str) -> None:
         finally:
             await _clear_summary_state(cache, company_id, "sales", "2026-03-28")
             _ = await NetworkleEntity.delete_returning(entity_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "reason", "key"), [
+    ("input", "document_whole", "analysis_whole_limit"),
+    ("input", "document_calls", "analysis_call_limit"),
+    ("input", "document_catalog", "analysis_input_limit"),
+    ("input", "document_record", "analysis_record_limit"),
+    ("input", "document_changed", "analysis_changed"),
+    ("input", "document_window", "analysis_unknown_window"),
+    ("input", "document_progress", "analysis_no_progress"),
+    ("output", "output_limit", "analysis_output_limit"),
+    ("", "", "analysis_unavailable"),
+])
+async def test_analysis_explains_safe_error_without_provider_text(
+    networkle_di: NetworkleDi, kind: str, reason: str, key: str,
+) -> None:
+    message: JsonObject = {
+        "metadata": {"llm_limit": kind, "llm_limit_reason": reason},
+        "parts": [{"text": "PRIVATE DATA"}],
+    }
+    with pytest.raises(A2AClientError) as error:
+        _ = networkle_di.entity_service._a2a_result_data_from_payload({
+            "status": "failed", "error": "PRIVATE DATA", "task": {"status": {"message": message}},
+        })
+    translated = t(f"networkle.note_view.{key}")
+    assert str(error.value) == translated and "PRIVATE DATA" not in translated
+    assert translated and not translated.startswith("networkle.")

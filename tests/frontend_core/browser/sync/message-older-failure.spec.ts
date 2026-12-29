@@ -4,26 +4,26 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { setViewport } from '@web/test-runner-commands';
-import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
+import { channelMarkReadOp, channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
-import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
+import { callAcceptOp, callUiResource } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
 import {
-    messagesLoadNewerOp,
-    messagesLoadOlderOp,
+    messagesResource,
     messagesReactOp,
+    messagesSendOp,
     messagesStoreSlice,
     messagesTranscribeAudioOp,
     messagesTranscribeCallOp,
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
 import { shot } from '../helpers/screenshot.js';
-import { seedSyncTranslations } from './fixtures.js';
+import { seedHistory, seedSyncTranslations } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-list.js';
 import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -33,22 +33,23 @@ const CHANNEL_ID = 'ch-older';
 const FAILURE = 'history unavailable';
 
 const FACTORIES = [
-    channelsResource,
+    channelMarkReadOp, channelsResource,
     chatUiResource,
     companyMembersResource,
     messagesStoreSlice,
-    messagesLoadOlderOp,
-    messagesLoadNewerOp,
+    messagesResource,
     messagesReactOp,
+    messagesSendOp,
     messagesTranscribeAudioOp,
     messagesTranscribeVideoOp,
     messagesTranscribeCallOp,
     callAcceptOp,
+    callUiResource,
 ];
 
 const realRequest = platformWs.request;
 
-describe('sync older history failure', () => {
+describe('Sync message history', () => {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('sync');
@@ -64,8 +65,7 @@ describe('sync older history failure', () => {
             return Promise.reject(new WsTransportError(`unexpected command ${opts.type}`, 'ws_stub'));
         };
         bootstrapTestBus({ factories: FACTORIES });
-        getPlatformBus().dispatch('sync/messages_store/history_older_loaded', {
-            channelId: CHANNEL_ID,
+        await seedHistory(CHANNEL_ID, {
             items: [{
                 message_id: 'm-visible',
                 channel_id: CHANNEL_ID,
@@ -74,8 +74,7 @@ describe('sync older history failure', () => {
                 sent_at: '2026-11-28T12:00:00Z',
                 status: 'delivered',
             }],
-            hasOlder: true,
-            oldestCursor: 'cursor-1',
+            next_cursor: 'cursor-1',
         });
         seedSyncTranslations();
         await ensureTokensLoaded();
@@ -87,6 +86,39 @@ describe('sync older history failure', () => {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('keeps new arrivals below the reading position and leaves the timeline unobstructed', async () => {
+        await setViewport({width: 320, height: 480});
+        const entry = (index: number) => ({
+            message_id: 'incoming-' + index,
+            channel_id: CHANNEL_ID,
+            contents: [{type: 'text/plain', data: {body: 'Message ' + index}, order: 0}],
+            sender: {user_id: 'peer', display_name: 'Peer'},
+            sent_at: new Date(Date.UTC(2026, 11, 1, 10, index)).toISOString(),
+        });
+        await seedHistory(CHANNEL_ID, {items: Array.from({length: 24}, (_, index) => entry(index))});
+        const view = await fixture<TestEl>(html`
+            <sync-message-list .channelId=${CHANNEL_ID} my-user-id="user-me" channel-type="channel"
+                style="height:360px; width:320px"></sync-message-list>
+        `);
+        const root = shadow(view);
+        const scroll = root.querySelector<HTMLElement>('.scroll');
+        if (!scroll) throw new Error('Missing timeline');
+        const atEnd = () => scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1;
+        await waitUntil(() => scroll.scrollTop > 200 && atEnd());
+        scroll.scrollTop = 120;
+        await waitUntil(() => !!root.querySelector('.unread-jump'));
+        for (const id of [24, 24, 25]) getPlatformBus().dispatch('sync/message/created', entry(id));
+        await waitUntil(() => root.querySelector('.unread-jump span')?.textContent === '2');
+        const button = root.querySelector<HTMLButtonElement>('.unread-jump');
+        if (!button) throw new Error('Missing jump action');
+        expect(scroll.scrollTop).to.equal(120);
+        expect(button.getBoundingClientRect().top).to.be.at.least(scroll.getBoundingClientRect().bottom);
+        expect(button.getBoundingClientRect().bottom).to.be.at.most(view.getBoundingClientRect().bottom);
+        expect(view.scrollWidth).to.equal(view.clientWidth);
+        button.click();
+        await waitUntil(() => atEnd() && !root.querySelector('.unread-jump'), undefined, {timeout: 2000});
     });
 
     it('отказ оставляет видимые сообщения и пишет причину', async () => {

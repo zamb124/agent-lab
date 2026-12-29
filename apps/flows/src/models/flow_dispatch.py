@@ -12,7 +12,7 @@ from oxyde import Index, atomic
 from pydantic import ConfigDict, Field, PlainSerializer
 
 from apps.flows.src.a2a.ingress_message import resolve_ingress_input_message, submitted_task
-from apps.flows.src.models.a2a_projection import A2ATaskProjection, fingerprint_proto, task_from_row
+from apps.flows.src.models.a2a_projection import A2ATaskProjection, fingerprint_proto
 from apps.flows.src.models.client_tool_wave import ClientToolWave
 from core.a2a import is_interrupted_a2a_task_state
 from core.a2a.client_tools import client_tool_results_from_message
@@ -136,12 +136,13 @@ class FlowDispatch(PlatformModel):
                 row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get()
                 if created:
                     dispatch = await cls._stage(run)
-                    return task_from_row(row), row.latest_sequence, dispatch
+                    task, sequence = await row.snapshot()
+                    return task, sequence, dispatch
             row.validate_existing_scope(
                 company_id=company_id, session_id=run.session_id, flow_id=run.flow_id,
                 context_id=run.context_id, owner_user_id=owner,
             )
-            current = task_from_row(row)
+            current, _ = await row.snapshot()
             previous = await cls.objects.filter(
                 task_id=run.task_id, message_id=message.message_id,
             ).get_or_none()

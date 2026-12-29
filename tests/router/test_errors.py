@@ -266,3 +266,24 @@ async def test_rate_limit_preserves_only_valid_retry_after(
     assert response.headers.get("x-should-retry") == "false"
     assert "private" not in response.text
     assert len(sends) == len(receipts) == 1
+
+
+@pytest.mark.parametrize(("status", "code", "mapped"), [
+    (400, "context_length_exceeded", "provider_context_length"),
+    (422, "context_length_exceeded", "provider_context_length"),
+    (400, "context_length_exceeded_lookalike", "provider_rejected"),
+    (422, "insufficient_quota", "provider_rejected"),
+    (429, "context_length_exceeded", "provider_rate_limited"),
+])
+async def test_context_rejection_is_typed_bounded_and_private(
+    router_url: Router, status: int, code: str, mapped: str,
+) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        result = await client.post("chat/completions", headers={"authorization": "Bearer personal"}, json={
+            "model": "test/chat", "messages": [{"role": "user", "content": "test"}],
+            "fixture_status": status, "fixture_code": code,
+        })
+    _ = check_failure(result, status, mapped)
+    assert "x-linnex-model-refused" not in result.headers
+    assert len(sends) == len(receipts) == 1

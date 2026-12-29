@@ -6,9 +6,10 @@ from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import Index
+from oxyde import Index, execute_raw
 
 from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import format_instant
 
 
 class SyncChannelMember(PlatformModel):
@@ -40,6 +41,7 @@ class SyncChannelMember(PlatformModel):
     user_id: str = DbField(max_length=64)
     company_id: str = DbField(max_length=100)
     last_read_at: datetime | None = instant_field(default=None)
+    last_read_message_id: str | None = DbField(default=None, max_length=64)
     notifications_muted: bool = DbField(default=False)
 
     @classmethod
@@ -65,19 +67,12 @@ class SyncChannelMember(PlatformModel):
 
         ``company_id`` — tenant-владелец канала, не компания пользователя.
         """
-        existing = await cls.objects.filter(
-            channel_id=channel_id,
-            user_id=user_id,
-        ).get_or_none()
-        if existing is not None:
-            return
-        row = cls(
-            channel_id=channel_id,
-            user_id=user_id,
-            company_id=company_id,
-            notifications_muted=False,
+        _ = await execute_raw(
+            """INSERT INTO sync_channel_members (channel_id, user_id, company_id, notifications_muted)
+            VALUES ($1, $2, $3, false) ON CONFLICT (channel_id, user_id) DO NOTHING""",
+            [channel_id, user_id, company_id],
+            using="sync",
         )
-        _ = await cls.objects.create(instance=row)
 
     @classmethod
     async def delete_by_user(
@@ -104,16 +99,24 @@ class SyncChannelMember(PlatformModel):
         channel_id: str,
         user_id: str,
         at: datetime,
-    ) -> None:
-        """Пишет last_read_at участника. Нет строки — ValueError."""
-        updated = await cls.objects.filter(
-            channel_id=channel_id,
-            user_id=user_id,
-        ).update(using="sync", last_read_at=at)
-        if updated != 1:
-            raise ValueError(
-                f"Channel member not found: channel_id={channel_id}, user_id={user_id}."
-            )
+        *,
+        message_id: str,
+    ) -> bool:
+        """Advance the read cursor atomically. An older or equal receipt is a no-op."""
+        advanced = await execute_raw(
+            """UPDATE sync_channel_members
+            SET last_read_at = $3::text::timestamptz, last_read_message_id = $4
+            WHERE channel_id = $1 AND user_id = $2 AND (
+                last_read_at IS NULL OR (last_read_at, last_read_message_id) < ($3::text::timestamptz, $4)
+            ) RETURNING user_id""",
+            [channel_id, user_id, format_instant(at), message_id],
+            using="sync",
+        )
+        if advanced:
+            return True
+        if await cls.find_membership(channel_id, user_id) is None:
+            raise ValueError(f"Channel member not found: channel_id={channel_id}, user_id={user_id}.")
+        return False
 
     @classmethod
     async def is_notifications_muted(
@@ -148,26 +151,6 @@ class SyncChannelMember(PlatformModel):
             raise ValueError(
                 f"Channel member not found: channel_id={channel_id}, user_id={user_id}."
             )
-
-    @classmethod
-    async def peer_last_read_at(
-        cls,
-        channel_id: str,
-        viewer_user_id: str,
-    ) -> datetime | None:
-        """last_read_at одного другого участника канала. Нет другого участника — None. Какой именно, если их несколько, не задано."""
-        rows = (
-            await cls.objects.filter(
-                channel_id=channel_id,
-            )
-            .exclude(user_id=viewer_user_id)
-            .limit(1)
-            .all()
-        )
-        if len(rows) == 0:
-            return None
-        last_read_at = rows[0].last_read_at
-        return last_read_at
 
     @classmethod
     async def find_membership(

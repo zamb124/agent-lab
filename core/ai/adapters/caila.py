@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import override
 
 from core.ai.adapters.openai_compatible import OpenAICompatibleModelCatalogAdapter
+from core.ai.model_limits import ModelTokenLimits, deployment_window
 from core.ai.models import AIModelRecord
 from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import AICapability
@@ -94,7 +95,9 @@ class CailaModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
             input_modalities=(),
             output_modalities=(),
             supported_parameters=(),
-            context_length=None,
+            context_length=ModelTokenLimits.from_catalog(
+                item, provider=self.provider, window=deployment_window(self._settings.llm, self.provider, model_id),
+            ).window,
             created=None,
             native_dimension=None,
             storage_dimension=None,

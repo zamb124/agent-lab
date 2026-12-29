@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import pytest
+from httpx2 import AsyncClient
 
 from apps.flows.src.models.resource import ResourceDefinition, ResourceType
+from core.llm_context.preview import ContextEstimate
 from core.types import JsonObject
 
 
@@ -141,30 +143,40 @@ async def test_resolve_parent_empty_key_matches_runtime_auto_inference(client, u
 
 
 @pytest.mark.asyncio
-async def test_synthetic_context_estimate_does_not_send_or_expose_history(client):
+async def test_synthetic_context_estimate_does_not_send_or_expose_history(client: AsyncClient) -> None:
     policy: JsonObject = {"profile": "compact", "summary": {"prompt": "private instructions"}}
 
-    async def estimate(scenario, window=4096):
+    async def estimate(scenario: str, window: int = 4096) -> ContextEstimate:
         result = await client.post("/flows/api/v1/llm-context/estimate", json={
             "policy": policy, "window": 16384, "summary_window": window, "scenario": scenario,
         })
         assert result.status_code == 200, result.text
         assert "private instructions" not in result.text
-        return result.json()
+        return ContextEstimate.model_validate(result.json())
 
+    document = await estimate("document")
+    assert document.after is not None
+    assert document.after <= document.input_limit < document.before
+    assert document.calls > 1 and document.schemas > 0
+    policy["document_strategy"] = "whole"
+    assert (await estimate("document")).issue == "input"
+    policy["document_strategy"] = "auto"
+    policy["document_max_calls"] = 1
+    assert (await estimate("document")).issue == "calls"
     cleaned = await estimate("tools")
-    assert cleaned["calls"] == 0 and cleaned["tool_changes"] > 0
-    assert cleaned["after"] < cleaned["input_limit"] < cleaned["before"]
+    assert cleaned.calls == 0 and cleaned.tool_changes > 0
+    assert cleaned.after is not None
+    assert cleaned.after < cleaned.input_limit < cleaned.before
     chat = await estimate("chat")
-    assert chat["calls"] > 1 and chat["summarized"] + chat["retained"] == 57
-    assert chat["applied"] == ["history"] and chat["omitted"] == 0
-    assert (await estimate("chat", 512))["issue"] == "prompt"
-    assert (await estimate("chat", 1024))["issue"] == "calls"
-    assert (await estimate("file"))["issue"] == "input"
+    assert chat.calls > 1 and chat.summarized + chat.retained == 57
+    assert chat.applied == ["history"] and chat.omitted == 0
+    assert (await estimate("chat", 512)).issue == "prompt"
+    assert (await estimate("chat", 1024)).issue == "calls"
+    assert (await estimate("file")).issue == "input"
     policy["compaction"] = "off"
-    assert (await estimate("chat"))["after"] == chat["before"] + chat["memory"]
+    assert (await estimate("chat")).after == chat.before + chat.memory
     policy["rules"] = []
-    assert (await estimate("tools"))["issue"] == "input"
+    assert (await estimate("tools")).issue == "input"
 
 
 @pytest.mark.asyncio

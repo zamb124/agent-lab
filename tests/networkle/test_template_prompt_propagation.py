@@ -12,7 +12,7 @@
    /entity-types/{type_id}`) сохраняется и читается обратно через
    `EntityService._load_all_entity_types_for_namespace` — тот же путь, что
    подаёт типы в analyze.
-3. `EntityService._build_composite_prompt` подмешивает в итоговую строку
+3. `EntityService.analysis_catalog` подмешивает в итоговую строку
    ровно тот `prompt`, `field.label`, `field.description` и enum-`values`
    из БД, что лежат под пользовательской правкой. Если правка перетёрла
    значение из шаблона — старое значение из системного шаблона **не**
@@ -22,13 +22,16 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
 from typing import cast
 
 import pytest
 from httpx2 import AsyncClient, Response
 
 from apps.networkle.constants_graph import TASK_ROOT_ENTITY_TYPE_ID
+from apps.networkle.models.entity_type import EntityType
 from apps.networkle.models.relationship_type import RelationshipType
+from apps.networkle.services.entity_service import EntityService
 from apps.networkle.system_templates import (
     NAMESPACE_TEMPLATE_SEEDS,
     SYSTEM_ENTITY_TYPE_TEMPLATES,
@@ -40,6 +43,7 @@ from core.context import clear_context, require_active_company, set_context
 from core.models.context_models import Context
 from core.models.identity_models import User
 from core.types import JsonObject
+from core.variables import VariableResolver
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.networkle.builders import seed_by_id
 from tests.networkle.e2e._json_helpers import json_object, object_list, object_str
@@ -116,6 +120,16 @@ async def _create_seed_namespace(
         response.text,
     )
     return namespace_name
+
+
+def _render_catalog(
+    entity_types: list[EntityType], relationship_types: list[RelationshipType],
+    extract_entity_types: list[str] | None, extract_relationship_types: list[str] | None,
+) -> str:
+    template = Path("apps/flows/bundles/networkle/prompts/analyze.md").read_text()
+    return VariableResolver.render_template(template, local_vars=EntityService.analysis_catalog(
+        entity_types, relationship_types, extract_entity_types, extract_relationship_types,
+    ))
 
 
 @pytest.mark.timeout(120)
@@ -289,7 +303,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         assert marker in loaded_prompt
 
     @pytest.mark.asyncio
-    async def test_build_composite_prompt_includes_user_overridden_prompt(
+    async def test_analysis_catalog_includes_user_overridden_prompt(
         self,
         networkle_client: AsyncClient,
         networkle_di,
@@ -324,7 +338,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
                 )
             )
 
-            composite = networkle_di.entity_service._build_composite_prompt(  # pyright: ignore[reportPrivateUsage]
+            composite = _render_catalog(
                 entity_types, relationship_types, None, None,
             )
         assert marker in composite, "Перетёртый prompt должен попасть в analyze prompt"
@@ -333,7 +347,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         )
 
     @pytest.mark.asyncio
-    async def test_build_composite_prompt_carries_field_labels_descriptions_and_enum_values(
+    async def test_analysis_catalog_carries_field_labels_descriptions_and_enum_values(
         self,
         networkle_client: AsyncClient,
         networkle_di,
@@ -375,7 +389,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
                     require_active_company().company_id,
                 )
             )
-            composite = networkle_di.entity_service._build_composite_prompt(  # pyright: ignore[reportPrivateUsage]
+            composite = _render_catalog(
                 entity_types, relationship_types, None, None,
             )
 
@@ -388,7 +402,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
         )
 
     @pytest.mark.asyncio
-    async def test_build_composite_prompt_filters_by_extract_entity_types(
+    async def test_analysis_catalog_filters_by_extract_entity_types(
         self,
         networkle_client: AsyncClient,
         networkle_di,
@@ -416,7 +430,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
             deal_prompt = seed_deal.get("prompt")
             assert lead_prompt and deal_prompt
 
-            only_lead = networkle_di.entity_service._build_composite_prompt(  # pyright: ignore[reportPrivateUsage]
+            only_lead = _render_catalog(
                 entity_types,
                 relationship_types,
                 extract_entity_types=["lead"],
@@ -477,7 +491,7 @@ class TestUserEditsPropagateToAnalyzePipeline:
                     require_active_company().company_id,
                 )
                 )
-                composite = networkle_di.entity_service._build_composite_prompt(  # pyright: ignore[reportPrivateUsage]
+                composite = _render_catalog(
                     entity_types, relationship_types, None, None,
                 )
 

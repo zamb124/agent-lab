@@ -61,7 +61,7 @@ async def test_speech_to_chat_posts_audio_segment_to_channel_feed(
         channel_id = cr.json()["channel_id"]
 
         invite = await http.post(
-            "/sync/api/v1/calls/any/invite",
+            "/sync/api/v1/calls/invite",
             json={"channel_id": channel_id},
         )
         assert invite.status_code == 200, invite.text
@@ -182,4 +182,4 @@ async def test_speech_to_chat_posts_audio_segment_to_channel_feed(
     assert "Тестовая транскрипция" in body_text
 
     async with http_owner(sync_auth_token) as http:
-        await http.post(f"/sync/api/v1/calls/{call['call_id']}/hangup")
+        (await http.post(f"/sync/api/v1/calls/{call['call_id']}/hangup")).raise_for_status()

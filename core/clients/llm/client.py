@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import suppress
+from contextlib import aclosing
 from copy import copy
 from typing import (
     TypeVar,
@@ -26,6 +27,8 @@ from pydantic import BaseModel
 from core.a2a.codec import mapping_from_struct, part_has_text, struct_from_mapping
 from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort
+from core.ai.model_limits import ModelTokenLimits, lower_limit, positive_tokens
+from core.ai.models.model_record import AIModelRecord
 from core.ai.provider_error import AI_PROVIDER_IO_ERRORS, router_error_code
 from core.ai.router_flow import FlowAttempt, FlowTurn, RouterTurn
 from core.clients.llm.billing import (
@@ -51,6 +54,7 @@ from core.clients.llm.context_layer import (
     ContextReady,
     ContextSources,
     LLMContextInput,
+    PacketFactory,
     PreparedLLMContextMessages,
     llm_context_trace_metadata,
     merge_provider_cache_hints,
@@ -72,6 +76,7 @@ from core.clients.llm.messages import (
     normalize_messages as _normalize_messages,
 )
 from core.clients.llm.platform_pool import PoolCandidate, select_flow_models
+from core.clients.llm.stream_buffer import buffered_stream
 from core.clients.llm.structured_output import resolve_structured_output_source_text
 from core.clients.llm.transport import StreamRoute, stream_once
 from core.llm_context import CompiledLLMContext, LLMContextBlock, LLMContextSourceRegistry
@@ -157,6 +162,7 @@ class LLMClient:
             dict(extra_request_body) if extra_request_body else None
         )
         self.context_length: int | None = context_length
+        self.require_model_window: bool = False
         self.timeout: float = timeout
         self.llm_provider: str = llm_provider
         self.llm_source: str = llm_source or "explicit"
@@ -237,6 +243,7 @@ class LLMClient:
         extra_body: JsonObject | None,
         model_override: str | None = None,
         requested_output: int | None = None,
+        preflight: bool = False,
     ) -> list[LLMCallConfig]:
         if model_override is not None:
             if self.candidate_resolver is not None or self.platform_default_free_pool:
@@ -259,7 +266,7 @@ class LLMClient:
                     extra_request_body=dict(self.extra_request_body)
                     if self.extra_request_body
                     else None,
-                    context_length=self.context_length,
+                    context_length=self.context_length if model == self.model else None,
                     source=self.llm_source,
                 ).with_connection(self.connection_id, base_url=self.base_url)
             ]
@@ -318,17 +325,9 @@ class LLMClient:
             filtered_candidates.append(candidate)
         if len(filtered_candidates) > 1:
             await self._cooldowns.ranking.rank(filtered_candidates)
-            filtered_candidates = select_flow_models(filtered_candidates)
-        if self.max_candidates_total is not None:
-            free_kept = 0
-            capped_candidates: list[LLMCallConfig] = []
-            for candidate in filtered_candidates:
-                if candidate.source == PLATFORM_FREE_MODEL_SOURCE:
-                    if free_kept >= self.max_candidates_total:
-                        continue
-                    free_kept += 1
-                capped_candidates.append(candidate)
-            filtered_candidates = capped_candidates
+        filtered_candidates = select_flow_models(
+            filtered_candidates, max_free=self.max_candidates_total, preflight=preflight,
+        )
         if filtered_candidates:
             return filtered_candidates
         if self.platform_default_free_pool and candidates:
@@ -366,27 +365,76 @@ class LLMClient:
             merged.update(overlay)
         return merged
 
+    @staticmethod
+    async def _packet_candidates(candidates: list[LLMCallConfig]) -> list[LLMCallConfig]:
+        """Intersect deployment and catalog limits for qualified public routes."""
+        public_ids = {
+            f"{item.provider}:{item.model}" for item in candidates
+            if not isinstance(item, PoolCandidate) and item.provider and item.model
+            and item.provider != "custom_openai_compatible"
+        }
+        if not public_ids:
+            return candidates
+        records = await AIModelRecord.catalog_entries_by_id_unordered(public_ids, include_payload=True)
+
+        options: list[LLMCallConfig] = []
+        for item in candidates:
+            entry = records.get(f"{item.provider}:{item.model}")
+            if entry is not None and not isinstance(item, PoolCandidate):
+                limits = ModelTokenLimits.from_catalog(entry.payload, provider=entry.provider, window=entry.context_length)
+                item = item.model_copy(update={
+                    "context_length": lower_limit(item.context_length, limits.window),
+                    "input_token_limit": lower_limit(item.input_token_limit, limits.input),
+                    "output_token_limit": lower_limit(item.output_token_limit, limits.output),
+                })
+            options.append(item)
+        return options
+
+    def _output_limit(self, candidate: LLMCallConfig, requested: int | None) -> int | None:
+        if requested is not None:
+            return requested
+        if candidate.max_tokens is not None:
+            return candidate.max_tokens
+        if self.max_tokens is not None:
+            return self.max_tokens
+        if isinstance(candidate, PoolCandidate) and candidate.record.local_connection:
+            return candidate.record.max_tokens
+        return None
+
+    def bind_candidate(self, candidate: LLMCallConfig) -> "LLMClient":
+        """Pin a private continuation to the same resolved connection and generation."""
+        if not candidate.model or not candidate.provider:
+            raise LLMSelectionUnavailableError("No compatible text model")
+        route = copy(self)
+        route.model = candidate.model
+        route.llm_provider = candidate.provider
+        route.connection_id = candidate.connection_id
+        route._base_url = candidate.base_url
+        route.candidate_resolver = None
+        route.static_candidates = (candidate,)
+        route.context_length = candidate.context_length
+        route.max_tokens = self._output_limit(candidate, None)
+        if candidate.output_token_limit:
+            route.max_tokens = min(route.max_tokens or candidate.output_token_limit, candidate.output_token_limit)
+        return route
+
+    @property
+    def input_token_limit(self) -> int | None:
+        """Independent input ceiling of the selected text route, before safety margins."""
+        return self.static_candidates[0].input_token_limit if self.static_candidates else None
+
     async def text_route(self, candidate: LLMCallConfig | None = None) -> "LLMClient":
-        """Freeze text routes for a sequence of packets. Each packet must fit every eligible fallback."""
+        """Base packet sizing on the selected route. Recheck all subsequent attempts separately."""
         options = [candidate] if candidate else await self._resolve_candidates(
             openai_messages=[], tools=None, response_format=None, extra_body=None,
         )
-        primary = options[0]
-        if not primary.model or not primary.provider:
-            raise LLMSelectionUnavailableError("No compatible text model")
-        route = copy(self)
-        route.model = primary.model
-        route.llm_provider = primary.provider
-        route.connection_id = primary.connection_id
-        route._base_url = primary.base_url
-        route.candidate_resolver = None
-        route.static_candidates = tuple(options)
-        route.context_length = min((item.context_length or 8192 for item in options))
-        limits = [
-            limit for item in options
-            if (limit := item.record.max_tokens if isinstance(item, PoolCandidate) else item.max_tokens)
-        ]
-        route.max_tokens = min(limits, default=self.max_tokens)
+        options = await self._packet_candidates(options)
+        known = [option for option in options if positive_tokens(option.context_length) is not None]
+        if not known:
+            raise LLMContextBudgetError("Unknown text model window", code="document_window")
+        route = self.bind_candidate(known[0])
+        route.static_candidates = tuple(known)
+        route.require_model_window = False
         return route
 
     async def stream(
@@ -412,6 +460,7 @@ class LLMClient:
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
         summary_handler: Callable[[LLMCallConfig | None], Summarize] | None = None,
         on_context_ready: ContextReady | None = None,
+        packet_factory: PacketFactory | None = None,
         *,
         flow_turn: RouterTurn | None,
     ) -> AsyncGenerator[StreamEvent, None]:
@@ -434,18 +483,24 @@ class LLMClient:
             response_format=response_format,
             extra_body=extra_body,
             model_override=model,
-            requested_output=max_tokens,
+            requested_output=max_tokens, preflight=True,
         )
+        if packet_factory or self.require_model_window or summary_handler or llm_context is not None:
+            candidates = await self._packet_candidates(candidates)
         sources = ContextSources()
 
-        async def prepare(candidate: LLMCallConfig) -> PreparedLLMContextMessages:
-            requested = max_tokens if max_tokens is not None else candidate.max_tokens
+        async def prepare(candidate: LLMCallConfig, rejected: int | None) -> PreparedLLMContextMessages:
+            requested = self._output_limit(candidate, max_tokens)
+            if candidate.output_token_limit and requested and requested > candidate.output_token_limit:
+                raise LLMContextBudgetError("Model output limit exceeded", code="output_limit")
             local_cap = (
                 candidate.record.max_tokens
                 if isinstance(candidate, PoolCandidate) and candidate.record.local_connection else None
             )
             return await prepare_messages_for_context_layer(
                 normalized_messages, tools=tools, response_format=response_format,
+                candidate=candidate, packet_factory=packet_factory, rejected_packet_tokens=rejected,
+                require_model_window=self.require_model_window,
                 llm_context=llm_context, llm_context_blocks=llm_context_blocks,
                 llm_context_source_registry=llm_context_source_registry, sources=sources,
                 model_context_length=candidate.context_length, output_token_reserve=requested,
@@ -454,6 +509,7 @@ class LLMClient:
                 on_context_ready=on_context_ready,
             )
 
+        private = packet_factory is not None or (isinstance(flow_turn, FlowTurn) and flow_turn.purpose == "summary")
         tracer = get_tracer()
         meter = LLMCallMeter()
         started = time.perf_counter()
@@ -463,9 +519,9 @@ class LLMClient:
             len(tools) if tools else 0,
             llm_provider=self.llm_provider,
         ) as llm_span:
-            async def prepare_attempt(candidate: LLMCallConfig) -> PreparedLLMContextMessages:
-                prepared = await prepare(candidate)
-                if not isinstance(flow_turn, FlowTurn) or flow_turn.purpose != "summary":
+            async def prepare_attempt(candidate: LLMCallConfig, rejected: int | None) -> PreparedLLMContextMessages:
+                prepared = await prepare(candidate, rejected)
+                if not private:
                     tracer.record_llm_request(llm_span, prepared.openai_messages, prepared.tools, response_format)
                 return prepared
 
@@ -487,22 +543,23 @@ class LLMClient:
                 stream_cancel_poll=stream_cancel_poll,
                 meter=meter, flow_turn=flow_turn,
             )
-            async for event in events:
-                yield event
+            async with buffered_stream(events) as stream:
+                async for event in stream:
+                    yield event
             await record_llm_client_response(
                 tracer=tracer,
                 span=llm_span,
                 meter=meter,
                 duration_ms=(time.perf_counter() - started) * 1000,
                 billing=self.billing,
-                fallback_provider=self.llm_provider,
+                fallback_provider=self.llm_provider, private=private,
             )
 
     async def _stream_candidates(
         self,
         *,
         candidates: list[LLMCallConfig],
-        prepare: Callable[[LLMCallConfig], Awaitable[PreparedLLMContextMessages]],
+        prepare: Callable[[LLMCallConfig, int | None], Awaitable[PreparedLLMContextMessages]],
         response_format: JsonObject | None,
         task_id: str | None,
         context_id: str | None,
@@ -521,16 +578,32 @@ class LLMClient:
     ) -> AsyncGenerator[StreamEvent, None]:
         last_error: BaseException | None = None
         attempts = 0
-        for candidate_index, candidate in enumerate(candidates):
+        bound_slots: set[int] = set()
+        pending: deque[tuple[int, LLMCallConfig, int | None]] = deque(
+            (index, candidate, None) for index, candidate in enumerate(candidates)
+        )
+        while pending:
+            candidate_index, candidate, rejected_tokens = pending.popleft()
+            if rejected_tokens is None and isinstance(candidate, PoolCandidate) and candidate.pool_slot in bound_slots:
+                continue
             connection = candidate.connection_id
             if not candidate.model or not candidate.provider or not candidate.base_url or not connection:
                 raise ValueError("Resolved LLM candidate requires a provider, model, connection and endpoint")
             try:
-                prepared_context = await prepare(candidate)
+                prepared_context = await prepare(candidate, rejected_tokens)
             except LLMContextBudgetError as exc:
+                if rejected_tokens is not None:
+                    raise
                 last_error = exc
-                logger.info("llm.candidate_context_exceeded", provider=candidate.provider, model=candidate.model)
+                logger.info(
+                    "llm.candidate_context_exceeded", provider=candidate.provider, model=candidate.model,
+                    reason=exc.code, window=candidate.context_length, output=self._output_limit(candidate, max_tokens),
+                )
                 continue
+            # A local rejection consumes no slot. A signed attempt binds the entire slot,
+            # including alternate provider keys, even after a confirmed Router refusal.
+            if isinstance(candidate, PoolCandidate):
+                bound_slots.add(candidate.pool_slot)
             flow_attempt = FlowAttempt(flow_turn, self.billing.cost_origin, connection, attempts)
             attempts += 1
             route = StreamRoute(
@@ -564,9 +637,7 @@ class LLMClient:
                 ),
                 top_p=top_p if top_p is not None else candidate.top_p,
                 top_k=top_k if top_k is not None else candidate.top_k,
-                max_tokens=max_tokens if max_tokens is not None else (
-                    candidate.max_tokens if candidate.max_tokens is not None else self.max_tokens
-                ),
+                max_tokens=prepared_context.output_limit or self._output_limit(candidate, max_tokens),
                 frequency_penalty=(
                     frequency_penalty
                     if frequency_penalty is not None
@@ -589,28 +660,23 @@ class LLMClient:
             if prepared_context.source_links is not None and not response_format:
                 agen = stream_source_links(agen, prepared_context.source_links)
             try:
-                while True:
-                    if not yielded_any:
-                        event = await asyncio.wait_for(anext(agen), timeout=self.first_token_timeout)
-                        yielded_any = True
-                        if candidate_index > 0:
-                            logger.info(
-                                "llm.candidate_fallback_succeeded",
-                                provider=candidate.provider,
-                                model=candidate.model,
-                                source=candidate.source,
-                                attempt=candidate_index + 1,
-                            )
+                async with aclosing(agen):
+                    while True:
+                        if not yielded_any:
+                            event = await asyncio.wait_for(anext(agen), timeout=self.first_token_timeout)
+                            yielded_any = True
+                            if candidate_index > 0:
+                                logger.info(
+                                    "llm.candidate_fallback_succeeded",
+                                    provider=candidate.provider,
+                                    model=candidate.model,
+                                    source=candidate.source,
+                                    attempt=candidate_index + 1,
+                                )
+                        else:
+                            event = await anext(agen)
                         attached = _attach_llm_context_metadata(
                             event,
-                            prepared_context.compiled_context,
-                            compile_ms=prepared_context.compile_ms,
-                        )
-                        meter.observe_stream_event(attached)
-                        yield attached
-                    else:
-                        attached = _attach_llm_context_metadata(
-                            await agen.__anext__(),
                             prepared_context.compiled_context,
                             compile_ms=prepared_context.compile_ms,
                         )
@@ -630,6 +696,14 @@ class LLMClient:
                             "provider_rate_limited", "provider_overloaded", "upstream_timeout",
                         }):
                     await self._cooldowns.ranking.observe(candidate, exc.response.headers["x-request-id"], failed=True)
+                if (not yielded_any and isinstance(exc, httpx2.HTTPStatusError)
+                        and exc.response.status_code in {400, 422} and router_error_code(exc) == "provider_context_length"):
+                    size = prepared_context.packet_tokens
+                    if size is None or rejected_tokens is not None or exc.response.headers.get("x-linnex-model-refused") != "true":
+                        raise LLMContextBudgetError("Provider context exceeded", code="input_limit") from exc
+                    pending.appendleft((candidate_index, candidate, size))
+                    logger.info("llm.document_replan", model=candidate.model, rejected_tokens=size)
+                    continue
                 refused = _confirmed_router_refusal(exc)
                 if not yielded_any and (refused or (
                     candidate.source == PLATFORM_FREE_MODEL_SOURCE
@@ -639,8 +713,6 @@ class LLMClient:
                     await self._cooldown_candidate(candidate, exc)
                 if yielded_any or not refused:
                     raise
-                with suppress(Exception):
-                    await agen.aclose()
                 logger.warning(
                     "llm.candidate_refused",
                     provider=candidate.provider,
@@ -795,7 +867,7 @@ class LLMClient:
         tool_calls: JsonArray = []
         last_status_text = ""
 
-        async for event in self.stream(
+        async with aclosing(self.stream(
             normalized_messages,
             tools=tools if not response_model else None,
             response_format=response_format,
@@ -813,29 +885,30 @@ class LLMClient:
             llm_context_blocks=llm_context_blocks,
             llm_context_source_registry=llm_context_source_registry,
             flow_turn=flow_turn,
-        ):
-            if isinstance(event, TaskArtifactUpdateEvent):
-                if event.artifact and event.artifact.parts:
-                    artifact_name = event.artifact.name
-                    for part in event.artifact.parts:
-                        if not part_has_text(part):
-                            continue
-                        if artifact_name == "reasoning":
-                            reasoning_parts.append(part.text)
-                        elif artifact_name != "reasoning":
-                            content_parts.append(part.text)
-            if isinstance(event, TaskStatusUpdateEvent) and event.status.HasField("message"):
-                status_text = get_message_text(event.status.message)
-                if status_text:
-                    last_status_text = status_text
-                if event.status.message.metadata:
-                    metadata = mapping_from_struct(event.status.message.metadata)
-                    metadata_tool_calls = metadata.get("tool_calls")
-                    if metadata_tool_calls:
-                        tool_calls = require_json_array(
-                            metadata_tool_calls,
-                            "llm.status.message.metadata.tool_calls",
-                        )
+        )) as events:
+            async for event in events:
+                if isinstance(event, TaskArtifactUpdateEvent):
+                    if event.artifact and event.artifact.parts:
+                        artifact_name = event.artifact.name
+                        for part in event.artifact.parts:
+                            if not part_has_text(part):
+                                continue
+                            if artifact_name == "reasoning":
+                                reasoning_parts.append(part.text)
+                            elif artifact_name != "reasoning":
+                                content_parts.append(part.text)
+                if isinstance(event, TaskStatusUpdateEvent) and event.status.HasField("message"):
+                    status_text = get_message_text(event.status.message)
+                    if status_text:
+                        last_status_text = status_text
+                    if event.status.message.metadata:
+                        metadata = mapping_from_struct(event.status.message.metadata)
+                        metadata_tool_calls = metadata.get("tool_calls")
+                        if metadata_tool_calls:
+                            tool_calls = require_json_array(
+                                metadata_tool_calls,
+                                "llm.status.message.metadata.tool_calls",
+                            )
 
         content = "".join(content_parts)
         if response_model:

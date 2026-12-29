@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Sequence
@@ -14,6 +15,8 @@ from oxyde import Index, execute_raw
 from pydantic import PrivateAttr, computed_field
 
 from core.context import require_active_company
+from core.errors.boundary import PlatformConflictError
+from core.i18n.service import t
 from core.logging import get_logger
 from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import CursorPage, decode_cursor, encode_cursor
@@ -254,17 +257,27 @@ class NetworkleEntity(PlatformModel):
         logger.info("networkle.entity.deleted", entity_id=entity_id)
         return row
 
+    def analysis_revision(self) -> str:
+        """Stable across progress/error updates, invalidated by edits and newer drafts."""
+        draft = (self.attributes or {}).get("ai_analysis_draft")
+        version = draft.get("draft_version") if isinstance(draft, dict) else None
+        source = [self.company_id, self.namespace, self.entity_id, self.description, self.attachment_ids, version]
+        return hashlib.sha256(json.dumps(source, ensure_ascii=False).encode()).hexdigest()
+
     @classmethod
     async def update_attributes(
         cls,
         entity_id: str,
         attributes: JsonObject,
+        *,
+        expected_updated_at: datetime | None = None,
     ) -> NetworkleEntity:
-        company_id = require_active_company().company_id
-        rows = await cls.objects.filter(
-            entity_id=entity_id,
-            company_id=company_id,
-        ).update(returning=True, using="networkle", attributes=attributes, updated_at=utcnow())
+        query = cls.objects.filter(entity_id=entity_id, company_id=require_active_company().company_id)
+        if expected_updated_at is not None:
+            query = query.filter(updated_at=expected_updated_at)
+        rows = await query.update(returning=True, using="networkle", attributes=attributes, updated_at=utcnow())
+        if not rows and expected_updated_at is not None:
+            raise PlatformConflictError(t("networkle.note_view.analysis_source_changed"))
         if len(rows) != 1:
             raise ValueError(f"Entity not found: {entity_id}")
         row = rows[0]

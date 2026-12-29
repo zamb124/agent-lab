@@ -223,6 +223,48 @@ describe('FlowUIStore view state', () => {
 });
 
 describe('FlowUIStore tasks and frames', () => {
+    it('keeps projected prefixes stable and recomputes dependent turns on replacement', () => {
+        const store = new FlowUIStore();
+        const patch = (task: string, key: string, value: number) => artifactFrame(task, 'state', [
+            patchPart([{ op: 'add', path: `/${key}`, value }]),
+        ]);
+        store.applyFrame(artifactFrame('first', 'state', [snapshotPart({ base: 1 })]));
+        store.applyFrame(patch('first', 'custom', 1));
+        const prefix = store.taskState('first');
+        store.applyFrame(statusFrame('gap', 'TASK_STATE_COMPLETED'));
+        store.applyFrame(patch('second', 'index', 2));
+        const second = store.taskState('second');
+        for (let i = 0; i < 128; i++) store.applyFrame(patch('third', 'index', i));
+        expect(store.taskState('first')).toBe(prefix);
+        expect(store.taskState('second')).toBe(second);
+        expect(store.taskState('gap')).toEqual({});
+        expect(store.state).toEqual({ base: 1, custom: 1, index: 127 });
+        store.applyFrame(artifactFrame('second', 'state', [patchPart([
+            { op: 'add', path: '/late', value: true },
+        ])], { append: false }));
+        expect(store.taskState('first')).toBe(prefix);
+        expect(store.taskState('second')).toEqual({ base: 1, custom: 1, late: true });
+        expect(store.state).toEqual({ base: 1, custom: 1, late: true, index: 127 });
+        store.applyFrame(taskSnapshotFrame('first', []));
+        expect(store.state).toEqual({ late: true, index: 127 });
+        expect(prefix).toEqual({ base: 1, custom: 1 });
+    });
+
+    it('a duplicate UI update never replays navigation or triggers another render', () => {
+        const store = new FlowUIStore();
+        store.setDocument(documentWith([], [{ page_id: 'done', title: '', blocks: [] }]));
+        const event = artifactFrame('t', 'ui', [uiPart({ kind: 'navigate', page_id: 'done' })]);
+        Object.assign(event.result.artifactUpdate, { metadata: { platformEventId: 'open-page' } });
+        let calls = 0;
+        store.subscribe(() => { calls++; });
+        expect(store.applyFrame(event).uiEvents).toHaveLength(1);
+        expect(store.pageId).toBe('done');
+        store.pageId = 'main';
+        expect(store.applyFrame(structuredClone(event)).uiEvents).toEqual([]);
+        expect(store.pageId).toBe('main');
+        expect(calls).toBe(1);
+    });
+
     it('folds state across tasks in order and a Task snapshot rebuilds state and slots', () => {
         const store = new FlowUIStore();
         store.setDocument(documentWith([{ type: 'slot', block_id: 'result' }], [{ page_id: 'done', title: '', blocks: [] }]));

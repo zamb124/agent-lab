@@ -405,7 +405,6 @@ async def test_call_recording_egress_pins_storage_id(frontend_di):
             recording_id=recording_id,
             started_by_user_id="user_recording",
             raw_original_name="call.mp4",
-            raw_storage_url=f"{_EXT}/{key}",
             storage_id=pinned.storage_id,
             s3=get_settings().s3,
         )

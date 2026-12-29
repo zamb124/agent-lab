@@ -1526,11 +1526,16 @@
             "title": "Phase",
             "description": "Фаза сессии."
           },
+          "has_speech": {
+            "type": "boolean",
+            "title": "Has Speech",
+            "default": false
+          },
           "has_recording": {
             "type": "boolean",
             "title": "Has Recording",
             "description": "Для phase=ended: есть успешно завершённая серверная запись (status uploaded).",
-            "default": true
+            "default": false
           }
         },
         "type": "object",
@@ -1540,6 +1545,68 @@
         ],
         "title": "CallBoundaryContent",
         "description": "Маркер начала или окончания звонка в ленте канала."
+      },
+      "CallDeviceAction": {
+        "properties": {
+          "proof": {
+            "type": "string",
+            "maxLength": 43,
+            "minLength": 43,
+            "title": "Proof"
+          },
+          "participant_sid": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Participant Sid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "publish",
+              "approve_recording",
+              "leave"
+            ],
+            "title": "Action"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "recording_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Id"
+          },
+          "speech_to_chat": {
+            "type": "boolean",
+            "title": "Speech To Chat",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proof",
+          "participant_sid",
+          "action"
+        ],
+        "title": "CallDeviceAction",
+        "description": "И для входа по ссылке. Доказательство привязано к подключённому устройству."
       },
       "CallLinkCreate": {
         "properties": {
@@ -2046,6 +2113,7 @@
             "enum": [
               "requested",
               "recording",
+              "finalizing",
               "uploaded",
               "failed"
             ],
@@ -2072,28 +2140,6 @@
               }
             ],
             "title": "Raw File Id"
-          },
-          "raw_file_storage_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Raw File Storage Url"
-          },
-          "raw_file_download_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Raw File Download Url"
           },
           "started_at": {
             "anyOf": [
@@ -2225,6 +2271,12 @@
             "type": "array",
             "title": "Entries",
             "description": "Реплики в хронологическом порядке."
+          },
+          "coverage_uncertain": {
+            "type": "boolean",
+            "title": "Coverage Uncertain",
+            "description": "Фрагменты и общая запись без общей шкалы времени.",
+            "default": false
           }
         },
         "type": "object",
@@ -2249,6 +2301,12 @@
             "type": "array",
             "title": "Entries",
             "description": "Реплики в хронологическом порядке."
+          },
+          "coverage_uncertain": {
+            "type": "boolean",
+            "title": "Coverage Uncertain",
+            "description": "Фрагменты и общая запись без общей шкалы времени.",
+            "default": false
           }
         },
         "type": "object",
@@ -2262,9 +2320,16 @@
       "CallTranscriptEntry-Input": {
         "properties": {
           "user_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "User Id",
-            "description": "Идентификатор участника (user_id или guest:...)."
+            "description": "Идентификатор участника. У общей записи встречи нет единственного автора."
           },
           "display_name": {
             "type": "string",
@@ -2315,9 +2380,16 @@
       "CallTranscriptEntry-Output": {
         "properties": {
           "user_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "User Id",
-            "description": "Идентификатор участника (user_id или guest:...)."
+            "description": "Идентификатор участника. У общей записи встречи нет единственного автора."
           },
           "display_name": {
             "type": "string",
@@ -2419,46 +2491,57 @@
         ],
         "title": "CallsInvitePayload"
       },
-      "CallsSignalPayload": {
+      "CallsMediaPayload": {
         "properties": {
           "call_id": {
             "type": "string",
             "minLength": 1,
             "title": "Call Id"
           },
-          "target_user_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Target User Id"
-          },
-          "signal_type": {
+          "mode": {
             "type": "string",
             "enum": [
-              "offer",
-              "answer",
-              "ice_candidate"
+              "p2p",
+              "sfu"
             ],
-            "title": "Signal Type"
+            "title": "Mode"
           },
-          "data": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Data"
+          "participant_sid": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Participant Sid"
+          },
+          "peer_sid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Sid"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "call_id",
-          "target_user_id",
-          "signal_type",
-          "data"
+          "mode",
+          "participant_sid"
         ],
-        "title": "CallsSignalPayload"
+        "title": "CallsMediaPayload",
+        "description": "Решение Sync для конкретной сессии устройства. Никаких SDP и ICE."
       },
       "CallsTokenResult": {
         "properties": {
+          "device_proof": {
+            "type": "string",
+            "title": "Device Proof"
+          },
           "token": {
             "type": "string",
             "title": "Token"
@@ -2466,12 +2549,53 @@
           "livekit_url": {
             "type": "string",
             "title": "Livekit Url"
+          },
+          "direct_peer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direct Peer"
+          },
+          "ice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnCredentials"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "speech_to_chat": {
+            "type": "boolean",
+            "title": "Speech To Chat"
+          },
+          "recording_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Id"
           }
         },
         "type": "object",
         "required": [
+          "device_proof",
           "token",
-          "livekit_url"
+          "livekit_url",
+          "direct_peer",
+          "ice",
+          "speech_to_chat",
+          "recording_id"
         ],
         "title": "CallsTokenResult"
       },
@@ -2799,6 +2923,18 @@
       },
       "ChannelRead": {
         "properties": {
+          "active_call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Call Id",
+            "description": "Открытый звонок, доступный адресату списка."
+          },
           "channel_id": {
             "type": "string",
             "title": "Channel Id",
@@ -5302,9 +5438,38 @@
             "const": "video",
             "title": "Call Type"
           },
+          "device_proof": {
+            "type": "string",
+            "title": "Device Proof"
+          },
+          "recording_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Id"
+          },
+          "speech_to_chat": {
+            "type": "boolean",
+            "title": "Speech To Chat"
+          },
           "livekit_token": {
             "type": "string",
             "title": "Livekit Token"
+          },
+          "ice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnCredentials"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "livekit_url": {
             "type": "string",
@@ -5339,7 +5504,11 @@
         "required": [
           "call_id",
           "call_type",
+          "device_proof",
+          "recording_id",
+          "speech_to_chat",
           "livekit_token",
+          "ice",
           "livekit_url",
           "participant_identity",
           "meeting_admin_user_id",
@@ -7553,14 +7722,16 @@
           "local_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
               },
               {
                 "type": "null"
               }
             ],
             "title": "Local Id",
-            "description": "Клиентский идентификатор optimistic-сообщения. Не сохраняется в БД, но эхо-возвращается в payload push-события sync/message/created, чтобы UI отправителя удалил pending optimistic-запись и не показывал дубль."
+            "description": "Ключ повтора клиента. Возвращается в sync/message/created для подтверждения доставки."
           }
         },
         "type": "object",

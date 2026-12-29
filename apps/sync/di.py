@@ -7,6 +7,7 @@ from apps.sync.services.audio_transcription import SyncAudioTranscription
 from apps.sync.services.call_employee_service import CallEmployeeService
 from apps.sync.services.call_link_service import SyncCallLinkService
 from apps.sync.services.call_service import SyncCallService
+from apps.sync.services.call_sessions import CallSessions
 from apps.sync.services.channel_invite_service import ChannelInviteService
 from apps.sync.services.channel_service import SyncChannelService
 from apps.sync.services.file_tenant import sync_file_tenant_resolver
@@ -43,7 +44,6 @@ def speech_to_chat_poll(
     redis_client: RedisClient,
     calls: CallsConfig,
     s3: S3Config,
-    settings: BaseSettings,
     files_service: FilesService,
     message_service: SyncMessageService,
     billing_service: BillingService,
@@ -52,7 +52,6 @@ def speech_to_chat_poll(
         redis_client,
         calls,
         s3,
-        settings.testing,
         files_service,
         message_service,
         billing_service,
@@ -74,6 +73,7 @@ def audio_transcription(
 
 @recipe
 def call_recording_service(
+    sessions: CallSessions,
     authz: AuthzService,
     channel_access: SyncChannelAccessService,
     billing_service: BillingService,
@@ -83,12 +83,12 @@ def call_recording_service(
 ) -> SyncCallRecordingService:
     return SyncCallRecordingService(
         authz,
+        sessions,
         channel_access,
         billing_service,
         calls,
         s3,
         settings.recording_max_duration_seconds,
-        settings.testing,
     )
 
 
@@ -136,6 +136,7 @@ class SyncDi(
     channel_invite_service: ChannelInviteService
     call_recording_service: SyncCallRecordingService
     call_link_service: SyncCallLinkService
+    call_sessions: CallSessions
     call_service: SyncCallService
     call_employee_service: CallEmployeeService
     channel_service: SyncChannelService

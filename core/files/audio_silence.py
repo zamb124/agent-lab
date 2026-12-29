@@ -8,6 +8,14 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
+
+
+class TrimmedAudio(NamedTuple):
+    """Формат выхода задаёт кодировщик даже при смене контейнера."""
+    data: bytes
+    suffix: str
+    content_type: str
 
 
 def parse_volumedetect_max_volume_db(stderr_text: str) -> float:
@@ -78,7 +86,7 @@ def _trim_edges_sync(
     *,
     threshold_db: float,
     min_silence_sec: float,
-) -> bytes:
+) -> TrimmedAudio:
     if len(data) == 0:
         raise ValueError("Empty data for silence trimming.")
     suf = _suffix_for_ffmpeg(source_suffix)
@@ -89,9 +97,11 @@ def _trim_edges_sync(
         _ = src.write_bytes(data)
         if ext == ".wav":
             dst = work / "out.wav"
+            mime = "audio/wav"
             enc_args = ["-c:a", "pcm_s16le"]
         else:
             dst = work / "out.m4a"
+            mime = "audio/mp4"
             enc_args = [
                 "-c:a",
                 "aac",
@@ -129,7 +139,7 @@ def _trim_edges_sync(
         out = dst.read_bytes()
         if len(out) == 0:
             raise ValueError("silenceremove: output is empty.")
-        return out
+        return TrimmedAudio(out, dst.suffix, mime)
 
 
 async def trim_leading_trailing_silence_from_bytes(
@@ -138,7 +148,7 @@ async def trim_leading_trailing_silence_from_bytes(
     source_suffix: str,
     threshold_db: float,
     min_silence_sec: float,
-) -> bytes:
+) -> TrimmedAudio:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise ValueError("ffmpeg was not found in PATH.")

@@ -23,8 +23,6 @@ import { channelsResource, channelMarkReadOp, channelTypingOp, channelUpdateOp, 
          channelMembersListOp, channelNotificationsUpdateOp, channelInvitePreviewOp, channelInviteJoinOp, channelInvitesGetOp, channelInvitesUpdateOp } from '../events/resources/channels.resource.js';
 import {
     messagesResource,
-    messagesLoadOlderOp,
-    messagesLoadNewerOp,
     messagesSendOp,
     messagesEditOp,
     messagesDeleteOp,
@@ -39,10 +37,10 @@ import {
 import { threadsResource } from '../events/resources/threads.resource.js';
 import { companyMembersResource, sharedChannelsOp } from '../events/resources/members.resource.js';
 import { presenceResource } from '../events/resources/presence.resource.js';
-import { callTokenOp, callStatusOp, callTurnOp, callRecordingsListOp,
+import { callDeviceOp, callTokenOp,
          callInviteOp, callAcceptOp, callDeclineOp, callHangupOp,
          callRecordingStartOp, callRecordingStopOp, callAdminTransferOp, callEmployeeInviteOp,
-         callSignalOp, callLinkCreateOp,
+         callMediaOp, callLinkCreateOp,
          callJoinInfoOp,
          callJoinAcceptOp, callUiResource,
          channelCreateAdhocCallOp } from '../events/resources/calls.resource.js';
@@ -60,10 +58,6 @@ import type {
     SyncChannelsSlice,
     SyncThreadsSlice,
 } from '../events/sync.types.js';
-
-function isSyncChannelsSlice(value: unknown): value is SyncChannelsSlice {
-    return isPlainRecord(value);
-}
 
 function isSyncThreadsSlice(value: unknown): value is SyncThreadsSlice {
     return isPlainRecord(value);
@@ -159,7 +153,7 @@ export class SyncApp extends PlatformApp {
         this._incomingCallDispatched = new Set<string>();
         this._typingDeadline = this.select((s) => presenceResource.selectors.slice(s).nextPruneAt);
         this._authUserSel = this.select((s) => s.auth.user);
-        this._channelsSliceSel = this.select((s) => isSyncChannelsSlice(s.syncChannels) ? s.syncChannels : undefined);
+        this._channelsSliceSel = this.select(s => channelsResource.selectors.slice(s));
         this._threadsSliceSel = this.select((s) => isSyncThreadsSlice(s.syncThreads) ? s.syncThreads : undefined);
         this._callUiSel = this.select((s) => isSyncCallUiSlice(s.syncCallUi) ? s.syncCallUi : undefined);
         this._companiesListSel = this.select((s) => companyListEntries(s.companies.list));
@@ -172,6 +166,7 @@ export class SyncApp extends PlatformApp {
     }
 
     _onCompanySwitched() {
+        this._incomingCallDispatched.clear();
         this.dispatch('sync/context/company_cleared', null);
         this.navigate('shell', {});
         this.dispatch(channelsResource.events.LIST_REQUESTED, null);
@@ -248,13 +243,6 @@ export class SyncApp extends PlatformApp {
         super.disconnectedCallback();
     }
 
-    _resolveSelectedChannelId() {
-        const slice = this._channelsSliceSel.value;
-        if (!slice) return '';
-        const id = slice.selectedChannelId;
-        return typeof id === 'string' ? id : '';
-    }
-
     _resolveMyUserId() {
         const me = this._authUserSel.value;
         if (!me || typeof me.user_id !== 'string') return '';
@@ -267,10 +255,6 @@ export class SyncApp extends PlatformApp {
         for (const { request, pending } of this._wsLists) {
             if (!pending.value) this.dispatch(request, null);
         }
-        const selectedChannelId = this._resolveSelectedChannelId();
-        if (selectedChannelId !== '') {
-            this.dispatch(messagesResource.events.REQUESTED, { channel_id: selectedChannelId, limit: 50 });
-        }
     }
 
     _onIncomingCall(event: PlatformEvent) {
@@ -280,7 +264,6 @@ export class SyncApp extends PlatformApp {
         if (typeof p.initiator_user_id === 'string' && p.initiator_user_id === myId) return;
         if (this._incomingCallDispatched.has(p.call_id)) return;
         this._incomingCallDispatched.add(p.call_id);
-        const callType = typeof p.call_type === 'string' ? p.call_type : 'video';
         const channelId = typeof p.channel_id === 'string' ? p.channel_id : '';
         let callerUserId = '';
         if (typeof p.created_by_user_id === 'string') callerUserId = p.created_by_user_id;
@@ -289,7 +272,6 @@ export class SyncApp extends PlatformApp {
         const channelDisplayName = typeof p.channel_display_name === 'string' ? p.channel_display_name : '';
         this.openModal('sync.call_incoming', {
             callId: p.call_id,
-            callType,
             channelId,
             callerUserId,
             callerDisplayName,
@@ -302,7 +284,6 @@ export class SyncApp extends PlatformApp {
         if (p && typeof p.call_id === 'string') {
             this._incomingCallDispatched.delete(p.call_id);
         }
-        this.closeModal('sync.call_incoming');
     }
 
     static factories = [
@@ -320,8 +301,6 @@ export class SyncApp extends PlatformApp {
         channelInvitesGetOp,
         channelInvitesUpdateOp,
         messagesResource,
-        messagesLoadOlderOp,
-        messagesLoadNewerOp,
         messagesSendOp,
         messagesEditOp,
         messagesDeleteOp,
@@ -336,10 +315,7 @@ export class SyncApp extends PlatformApp {
         companyMembersResource,
         sharedChannelsOp,
         presenceResource,
-        callTokenOp,
-        callStatusOp,
-        callTurnOp,
-        callRecordingsListOp,
+        callDeviceOp, callTokenOp,
         callInviteOp,
         callAcceptOp,
         callDeclineOp,
@@ -348,7 +324,7 @@ export class SyncApp extends PlatformApp {
         callRecordingStopOp,
         callAdminTransferOp,
         callEmployeeInviteOp,
-        callSignalOp,
+        callMediaOp,
         callLinkCreateOp,
         callJoinInfoOp,
         callJoinAcceptOp,

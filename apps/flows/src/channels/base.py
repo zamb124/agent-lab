@@ -1269,7 +1269,8 @@ class BaseChannel(ABC):
             )
             await emitter.emit_error(
                 str(e), access_denied=access_denied,
-                llm_limit="input" if isinstance(e, LLMContextBudgetError)
+                llm_limit_reason=e.code if isinstance(e, LLMContextBudgetError) else None,
+                llm_limit=("output" if e.code == "output_limit" else "input") if isinstance(e, LLMContextBudgetError)
                 else "output" if isinstance(e, LLMOutputLimitError) else None,
             )
             await self._send_push_notification(params.task_id, params.context_id, "failed", str(e))

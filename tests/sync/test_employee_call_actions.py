@@ -383,7 +383,7 @@ async def test_meeting_context_and_action_recovery(
             assert envelope["discussion"][0]["utterance"] == notes[0].text
         assert sync_user2_id in prompt[-1] and uid in prompt[-1]
         work_id = await assert_created(company_id, uid, sync_user2_id)
-        followup = live.turn(uid, sync_user_id, "Напомни срок. Не создавай вторую задачу.")
+        followup = live.turn(uid, sync_user_id, "Напомни срок. Не создавай вторую задачу. " + "да. " * 480)
         await mock_llm_redis([text_response("В пятницу.")])
         assert (await ask(di, company_id, flow, followup, created=0)).strip() == "В пятницу."
         reused = await mock_llm_capture()
@@ -394,7 +394,7 @@ async def test_meeting_context_and_action_recovery(
 
         # Force an incremental update and check the boundary moves past both corrections.
         updated = f"Орион, новый срок пятница. Исполнитель {sync_user2_id}."
-        next_turn = live.turn(uid, sync_user_id, "Отчёт. " + "да. " * 970)
+        next_turn = live.turn(uid, sync_user_id, "Отчёт. " + "ёж. " * 1015)
         await mock_llm_redis([text_response(updated), text_response("Принято.")])
         assert (await ask(di, company_id, flow, next_turn, created=0)).strip() == "Принято."
         refresh, final = (await mock_llm_capture())[-2:]
@@ -408,7 +408,7 @@ async def test_meeting_context_and_action_recovery(
         assert work_id in json.dumps(final["messages"])
         # Even if the model omits the receipt, retain the real ID independently.
         for index in range(2):
-            note = live.turn(uid, sync_user_id, f"Справка {index}. " + "да. " * 930)
+            note = live.turn(uid, sync_user_id, f"Справка {index}. " + "да. " * (940 if index else 375))
             script = [text_response("Получено.")]
             if index:
                 script.insert(0, text_response(updated))

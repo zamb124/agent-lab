@@ -466,7 +466,7 @@ platform = [
 python-lsp = [{ name = "basedpyright", specifier = ">=1.40.2" }]
 sync = [
     { name = "livekit", specifier = ">=1.4.0" },
-    { name = "livekit-api", specifier = ">=1.2.2" },
+    { name = "livekit-api", specifier = ">=2.1.0" },
     { name = "websockets", specifier = ">=17.3" },
 ]
 wheel-tools = [{ name = "packaging", specifier = ">=26.4" }]

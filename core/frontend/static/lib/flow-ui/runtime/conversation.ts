@@ -21,14 +21,8 @@ import { flowUIText } from '../utils/text.js';
 import { memoryActivity, type MemoryActivityEvent } from './memory-activity.js';
 import { taskInterrupt, type FlowUiTaskInterrupt } from './operator-handoff-from-task.js';
 
-export interface FlowUiTask extends Record<string, unknown> {
-    id?: unknown;
-    status?: unknown;
-    history?: unknown;
-    artifacts?: unknown;
-    artifactsById?: unknown;
-    metadata?: unknown;
-}
+type AnyRecord = Record<string, unknown>;
+export type FlowUiTask = AnyRecord;
 
 export interface FlowUiSettings extends Record<string, unknown> {
     show_activity?: boolean;
@@ -43,8 +37,6 @@ export interface FlowUiSettings extends Record<string, unknown> {
 export interface FlowUiStoreLike {
     orderedTasks(): FlowUiTask[];
     state: { files?: unknown };
-    task(id: string | null): FlowUiTask | null | undefined;
-    activeTaskId: string | null;
 }
 
 export interface FlowUiActivityItem {
@@ -60,6 +52,7 @@ export interface FlowUiActivityItem {
 export interface ConversationLogEntry {
     id: string;
     role: 'user' | 'assistant';
+    author?: AnyRecord | null;
     question?: boolean;
     activity?: FlowUiActivityItem[];
     files?: AnyRecord[];
@@ -101,18 +94,28 @@ export interface ConversationTurn {
     error: string;
 }
 
-type AnyRecord = Record<string, unknown>;
-
 function artifactsOf(task: FlowUiTask): AnyRecord[] {
     return Array.isArray(task.artifacts) ? task.artifacts.filter(isPlainRecord) : [];
 }
 
-function authorOf(artifact: AnyRecord): AnyRecord | null {
-    const metadata = artifact.metadata;
-    if (!isPlainRecord(metadata) || !isPlainRecord(metadata.author)) {
-        return null;
+function authorOf({ metadata }: AnyRecord): AnyRecord | null {
+    return isPlainRecord(metadata) && isPlainRecord(metadata.author) ? metadata.author : null;
+}
+
+/** Без ответа сохраняем предыдущего автора. У ответа без подписи автор — основной агент. */
+export function lastReplyAuthor(task: FlowUiTask, previous: AnyRecord | null = null): AnyRecord | null {
+    const artifacts: unknown[] = Array.isArray(task.artifacts) ? task.artifacts : [];
+    for (let index = artifacts.length - 1; index >= 0; index--) {
+        const item = artifacts[index];
+        if (isPlainRecord(item) && item.name === RESPONSE_ARTIFACT_NAME) return authorOf(item);
     }
-    return metadata.author;
+    const status = taskStatus(task);
+    const message = status?.state === 'TASK_STATE_COMPLETED' && statusMessage(status);
+    if (message && textFromParts(message.parts)) return authorOf(message);
+    if (Array.isArray(task.history) && task.history.some(item => isPlainRecord(item) && item.role === 'ROLE_AGENT')) {
+        for (const entry of conversationLog(task)) if (entry.author !== undefined) previous = entry.author;
+    }
+    return previous;
 }
 
 function taskStatus(task: FlowUiTask): AnyRecord | undefined {
@@ -120,10 +123,7 @@ function taskStatus(task: FlowUiTask): AnyRecord | undefined {
 }
 
 function statusMessage(status: AnyRecord | undefined): AnyRecord | undefined {
-    if (status === undefined || !isPlainRecord(status.message)) {
-        return undefined;
-    }
-    return status.message;
+    return isPlainRecord(status?.message) ? status.message : undefined;
 }
 
 /** FileRef из A2A file Part (клиентское вложение пользователя). */
@@ -196,7 +196,7 @@ export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
             if (callId !== '') askUserCallIds.add(callId);
             const args = isPlainRecord(call.arguments) ? call.arguments : {};
             const question = typeof args.question === 'string' ? args.question : '';
-            if (question !== '') entries.push({ id: callId !== '' ? callId : messageId, role: 'assistant', text: question, question: true });
+            if (question !== '') entries.push({ id: callId !== '' ? callId : messageId, role: 'assistant', text: question, question: true, author: authorOf(raw) });
         }
         if (toolCallId !== '' && askUserCallIds.has(toolCallId)) {
             if (text !== '') entries.push({ id: messageId, role: 'user', text });
@@ -204,7 +204,7 @@ export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
             continue;
         }
         if (toolCallId === '' && toolCalls.length === 0 && text !== '') {
-            entries.push({ id: messageId, role: 'assistant', text });
+            entries.push({ id: messageId, role: 'assistant', text, author: authorOf(raw) });
         }
     }
     return entries;
@@ -409,7 +409,7 @@ function exchangeLog(task: FlowUiTask, settings: FlowUiSettings, locale: string)
                 if (reasoning) activity.push(reasoning);
                 const prior = entries.at(-1);
                 if (text && text.trim() !== entry.text.trim() && !(prior?.role === 'assistant' && prior.text === text)) {
-                    entries.push({ id: `response:${entry.id}`, role: 'assistant', text, activity });
+                    entries.push({ id: `response:${entry.id}`, role: 'assistant', text, activity, author: lastReplyAuthor(previous) });
                 } else entry.activity = activity;
                 start = end + 1;
             }
@@ -430,7 +430,6 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
     const settled = !resuming && isSettledTaskState(state);
     const error = taskErrorText(task, settings, locale);
     const { entries, current } = exchangeLog(task, settings, locale);
-    const responseArtifact = artifactsOf(current).find((artifact) => artifact.name === RESPONSE_ARTIFACT_NAME);
     const interrupt = resuming ? null : taskInterrupt(task);
     let text = taskText(current, RESPONSE_ARTIFACT_NAME, '\n\n');
     if (text === '' && interrupt !== null && interrupt.kind === 'user_message') text = interrupt.question;
@@ -462,7 +461,7 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
         cards: taskCards(task).filter(card => settings.show_reflection !== false || card.type !== 'reflection'),
         reasoning: settings.show_reasoning === true ? taskText(current, REASONING_ARTIFACT_NAME) : '',
         text,
-        author: responseArtifact ? authorOf(responseArtifact) : null,
+        author: text ? lastReplyAuthor(current) : null,
         dialogue,
         interrupt: interruptWithoutEcho(interrupt, text),
         error,

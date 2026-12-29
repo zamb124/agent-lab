@@ -12,16 +12,14 @@ from pydantic import BaseModel
 from core.models.platform_model import PlatformModel, instant_field
 from core.utils.time import Instant, utcnow
 
-RecordingStatus = Literal["requested", "recording", "uploaded", "failed"]
+RecordingStatus = Literal["requested", "recording", "finalizing", "uploaded", "failed"]
 
 
 class SyncCallRecording(PlatformModel):
     """Строка ``sync_call_recordings``, алиас ``sync``, ``__global_model__``.
 
-    ``call_id`` и ``channel_id`` ссылаются на звонок и канал (ещё SQLAlchemy).
-    ``raw_file_id`` ссылается на ``sync_files.file_id`` ON DELETE SET NULL.
-    В ``0001`` эти внешние ключи остаются. Ответ API — ``CallRecordingRead``:
-    там закрытый статус и ссылки на файл, которых нет в колонках.
+    ``raw_file_id`` — идентификатор FileRecord в платформенном Files.
+    Для загрузки применяется стандартный files/download с проверкой доступа.
     """
 
     __database_alias__: ClassVar[str | None] = "sync"
@@ -82,8 +80,9 @@ class SyncCallRecording(PlatformModel):
             return
         if error is not None:
             if ended_at is not None:
-                raise ValueError("recording status patch fields do not match a known update")
-            _ = await query.update(using="sync", status=status, error=error)
+                _ = await query.update(using="sync", status=status, error=error, ended_at=ended_at)
+            else:
+                _ = await query.update(using="sync", status=status, error=error)
             return
         if ended_at is not None:
             _ = await query.update(using="sync", status=status, ended_at=ended_at)
@@ -102,6 +101,10 @@ class SyncCallRecording(PlatformModel):
         )
 
     @classmethod
+    async def pending_finalization_before_by_ended_at_asc(cls, before: datetime) -> list[Self]:
+        return await cls.objects.filter(status="finalizing", ended_at__lt=before).order_by("ended_at").all()
+
+    @classmethod
     async def active_for_call(cls, call_id: str) -> Self | None:
         return await cls.objects.filter(
             call_id=call_id,
@@ -118,8 +121,6 @@ class CallRecordingRead(BaseModel):
     status: RecordingStatus
     provider_job_id: str | None = None
     raw_file_id: str | None = None
-    raw_file_storage_url: str | None = None
-    raw_file_download_url: str | None = None
     started_at: Instant | None = None
     ended_at: Instant | None = None
     created_at: Instant

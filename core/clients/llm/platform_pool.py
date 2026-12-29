@@ -8,10 +8,12 @@ from pydantic import Field
 
 from core.ai.free_pool import (
     LOCAL_CHAT_ENDPOINT,
+    PLATFORM_FREE_MODEL_SOURCE,
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
 )
 from core.ai.llm_config import LLMCallConfig, router_connection_id, validate_free_fallbacks
+from core.ai.model_limits import positive_tokens
 from core.ai.providers import (
     LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
@@ -84,6 +86,7 @@ def _candidate_from_platform_free_record(
         input_modalities=frozenset(record.input_modalities),
         output_modalities=frozenset(record.output_modalities),
         context_length=record.context_length,
+        input_token_limit=record.input_token_limit, output_token_limit=record.max_tokens,
         capability_metadata_verified=True,
     )
 
@@ -166,6 +169,8 @@ def _expand_linnex_llms_config(
         records = [pinned]
     candidates: list[LLMCallConfig] = []
     for record in records:
+        if positive_tokens(record.context_length) is None:
+            continue
         if automatic and record.provider == PROVIDER_INFERENCE:
             # Append once, after authored choices, outside provider ranking.
             continue
@@ -224,7 +229,7 @@ def _make_linnex_llms_candidate_chain_resolver(
         if (primary_config.provider == LINNEX_LLM_PROVIDER and _pool_pin(primary_config) is None
                 and not any(c.provider == PROVIDER_INFERENCE for c in candidates)):
             for record in records:
-                if record.local_connection:
+                if record.local_connection and positive_tokens(record.context_length) is not None:
                     local = _candidate_from_platform_free_record(record, pool_slot=len(configs), automatic=True)
                     candidates.extend(_bind_pool_connections(
                         local.model_copy(update=_authoring_overrides(primary_config)), settings,
@@ -239,14 +244,23 @@ def _make_linnex_llms_candidate_chain_resolver(
     return _resolve
 
 
-def select_flow_models(candidates: list[LLMCallConfig]) -> list[LLMCallConfig]:
-    """Bind one eligible connection per authored slot before signing the first POST."""
+def select_flow_models(
+    candidates: list[LLMCallConfig], *, max_free: int | None = None, preflight: bool = False,
+) -> list[LLMCallConfig]:
+    """Count authored slots, not the models that can satisfy one slot before delivery."""
     selected: set[int] = set()
     result: list[LLMCallConfig] = []
+    free = 0
     for candidate in candidates:
-        if isinstance(candidate, PoolCandidate):
-            if candidate.pool_slot in selected:
+        if isinstance(candidate, PoolCandidate) and candidate.pool_slot in selected:
+            if preflight:
+                result.append(candidate)
+            continue
+        if candidate.source == PLATFORM_FREE_MODEL_SOURCE:
+            if max_free is not None and free >= max_free:
                 continue
+            free += 1
+        if isinstance(candidate, PoolCandidate):
             selected.add(candidate.pool_slot)
         result.append(candidate)
     return result

@@ -253,3 +253,18 @@ def test_accumulator_returns_defensive_protobuf_copies() -> None:
     snapshot.parts[0].text = "mutated"
 
     assert accumulator.artifacts()[0].parts[0].text == "stable"
+
+
+def test_independent_revisions_retain_digest_during_neighbor_stream() -> None:
+    acc = ArtifactAccumulator()
+    acc.apply(_update(_artifact("data", parts=[new_data_part({"large": "я" * 130500})]), append=False))
+    first = acc.materialization("data")
+    for n in range(100):
+        acc.apply(_update(_artifact("text", parts=[new_text_part(str(n))]), append=True))
+    data, text = acc.materializations()
+    assert data == first
+    assert text.revision == 100
+    assert text == acc.materialization("text")
+    acc.apply(_update(_artifact("text", parts=[new_text_part("end")]), append=False))
+    assert acc.materialization("text").payload_hash != text.payload_hash
+    assert acc.materialization("data") == first

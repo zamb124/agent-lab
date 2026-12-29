@@ -44,6 +44,13 @@ async def test_sdk_stream_and_chat_keep_payer_and_cache_usage(
     assert len(receipts) == 2
     assert receipts[0]["operation_id"] != receipts[1]["operation_id"]
     _check_chat_receipts(receipts)
+    async with httpx2.AsyncClient(trust_env=False) as probe:
+        response = await probe.get(f"{url.removesuffix('/v1')}/metrics")
+    assert response.status_code == 200
+    samples = response.text.splitlines()
+    for stage in ("queue", "ready", "stream"):
+        assert f"router_inference_chat_{stage}_seconds_count 0" in samples
+    assert "router_inference_chat_stream_tokens_total 0" in samples
 
 
 async def _stream_chat(client: AsyncOpenAI) -> None:

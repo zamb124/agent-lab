@@ -8,7 +8,8 @@
  *           useOp('sync/calls_invite'), dispatch overlay_expanded.
  */
 
-import type { SyncCallUiSlice, SyncPresenceSlice } from '../events/sync.types.js';
+import { joinCall } from '../_helpers/call-actions.js';
+import type { SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -23,6 +24,7 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-spinner.js';
+import './sync-call-route.js';
 import { buildChatSubtitle } from './_helpers/sync-channel-display.js';
 import { isOnline, findCompanyMember } from '../_helpers/sync-presence.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
@@ -32,10 +34,6 @@ import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-place
 import { mobileStickyHeaderSyncChatHostStyles } from '@platform/lib/styles/shared/mobile-sticky-header.styles.js';
 
 function isSyncPresenceSlice(value: unknown): value is SyncPresenceSlice {
-    return isPlainRecord(value);
-}
-
-function isSyncCallUiSlice(value: unknown): value is SyncCallUiSlice {
     return isPlainRecord(value);
 }
 
@@ -156,17 +154,17 @@ export class SyncChatHeader extends PlatformElement {
             text-overflow: ellipsis;
         }
         .subtitle.online { color: var(--accent); font-weight: var(--font-medium); }
-        :host([data-call-banner]) .title,
-        :host([data-call-banner]) .subtitle { color: var(--text-inverse); }
-        :host([data-call-banner]) .subtitle { color: var(--text-on-accent); }
-        :host([data-call-banner]) .avatar:not(.pastel-initials) {
-            background: color-mix(in srgb, var(--text-on-accent) 22%, transparent);
-            box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-on-accent) 28%, transparent);
+        .resume {
+            padding: var(--space-1) 0;
+            border: none;
+            background: transparent;
+            font: inherit;
+            text-align: start;
+            cursor: pointer;
+            border-radius: var(--radius-sm);
         }
-        :host([data-call-banner]) .avatar.pastel-initials {
-            background: color-mix(in srgb, var(--text-on-accent) 24%, transparent);
-            color: var(--text-inverse);
-        }
+        .resume:focus-visible { outline: 2px solid var(--text-on-accent); outline-offset: 3px; }
+        .resume .title, .resume .subtitle { color: var(--text-on-accent); }
 
         .actions {
             display: inline-flex;
@@ -207,20 +205,6 @@ export class SyncChatHeader extends PlatformElement {
         :host([data-call-banner]) .icon-btn:hover {
             background: color-mix(in srgb, var(--text-on-accent) 22%, transparent);
             color: var(--text-inverse);
-        }
-        .pulse {
-            display: inline-block;
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: var(--glass-tint-strong);
-            animation: pulse 1.6s ease-in-out infinite;
-            margin-right: 6px;
-            vertical-align: middle;
-        }
-        @keyframes pulse {
-            0%, 100% { opacity: 0.4; transform: scale(0.85); }
-            50% { opacity: 1; transform: scale(1); }
         }
         .menu-flyout {
             position: absolute;
@@ -284,11 +268,10 @@ export class SyncChatHeader extends PlatformElement {
     private _members: ResourceController;
     private _authSel: SelectController<AuthUser | null>;
     private _presenceSel: SelectController<SyncPresenceSlice | undefined>;
-    private _callUiSel: SelectController<SyncCallUiSlice | undefined>;
     private _callUi: ControllerFor<'sync/call_ui'>;
     private _wsSel: SelectController<NetworkState>;
     private _callInvite: OpController;
-    private _callHangup: OpController;
+    private _callAccept: OpController;
     private _headerAvatarSig: string;
     private _headerMql: MediaQueryList | null;
     private _onDocClick: (e: Event) => void;
@@ -308,11 +291,10 @@ export class SyncChatHeader extends PlatformElement {
         this._members = this.useResource('sync/company_members');
         this._authSel = this.select((s) => s.auth.user);
         this._presenceSel = this.select((s) => isSyncPresenceSlice(s.syncPresence) ? s.syncPresence : undefined);
-        this._callUiSel = this.select((s) => isSyncCallUiSlice(s.syncCallUi) ? s.syncCallUi : undefined);
         this._callUi = this.useSlice('sync/call_ui');
         this._wsSel = this.select((s) => s.network);
         this._callInvite = this.useOp('sync/calls_invite');
-        this._callHangup = this.useOp('sync/calls_hangup');
+        this._callAccept = this.useOp('sync/calls_accept');
         this._onDocClick = (e: Event) => {
             if (!this._menuOpen) return;
             if (e.composedPath().some((n: EventTarget) => n === this)) return;
@@ -390,9 +372,11 @@ export class SyncChatHeader extends PlatformElement {
         this.navigate('shell', {});
     }
 
-    async _onInviteCall() {
-        if (!this.channelId) return;
-        await this._callInvite.run({ channel_id: this.channelId });
+    _onCall() {
+        if (!this.channelId || this._callInvite.busy || this._callAccept.busy) return;
+        const call = this._callUi.value.activeCallChannels[this.channelId];
+        if (call) return joinCall(this._callUi, this._callAccept, call.call_id);
+        return this._callInvite.run({channel_id: this.channelId});
     }
 
     _onSettings() {
@@ -415,12 +399,9 @@ export class SyncChatHeader extends PlatformElement {
 
     _onHangupCall(e: Event) {
         e.stopPropagation();
-        const callUi = this._callUiSel.value;
+        const callUi = this._callUi.value;
         if (!callUi || !callUi.activeCall || typeof callUi.activeCall.call_id !== 'string') return;
-        if (typeof callUi.bannerHangupGuardUntil === 'number' && Date.now() < callUi.bannerHangupGuardUntil) {
-            return;
-        }
-        this._callHangup.run({ call_id: callUi.activeCall.call_id });
+        this._callUi.requestHangup({ call_id: callUi.activeCall.call_id });
     }
 
     _onPeerClick(channel: ChannelRead | null) {
@@ -510,7 +491,7 @@ export class SyncChatHeader extends PlatformElement {
         const typingByChannel = presence && presence.typingByChannel ? presence.typingByChannel : null;
         const me = this._authSel.value;
         const myUserId = me && typeof me.user_id === 'string' ? me.user_id : '';
-        const callUi = this._callUiSel.value;
+        const callUi = this._callUi.value;
         const title = resolveChannelTitle(channel);
         const subtitle = buildChatSubtitle({
             channel,
@@ -523,42 +504,41 @@ export class SyncChatHeader extends PlatformElement {
         const isPeerOnline = channel.type === 'direct'
             && peerUserId !== undefined
             && isOnline(findCompanyMember(this._members.items, peerUserId));
-        const ac = callUi !== undefined && callUi.activeCall ? callUi.activeCall : null;
-        const chId = typeof this.channelId === 'string' ? this.channelId : '';
-        const byChannelId = ac !== null && typeof ac.channel_id === 'string' && ac.channel_id === chId;
-        const trackerEntry = callUi !== undefined && chId !== '' ? callUi.activeCallChannels[chId] : undefined;
-        const byTracker = ac !== null && trackerEntry !== undefined && trackerEntry.call_id === ac.call_id;
-        const callActiveHere = ac !== null && callUi !== undefined && (byChannelId || byTracker);
-        this.toggleAttribute('data-call-banner', callActiveHere && callUi.overlayMinimized);
+        const active = callUi.activeCall;
+        const current = callUi.activeCallChannels[this.channelId];
+        const minimized = callUi.overlayMinimized && !!active
+            && (active.channel_id === this.channelId || current?.call_id === active.call_id);
+        this.toggleAttribute('data-call-banner', minimized);
+        const action = current ? this.t('bubble.call_boundary_join_title') : this.t('chat_header.action_call');
         const network = this._wsSel.value;
         const wsConnected = network.ws.status === 'open';
         const wsConnecting = network.ws.status === 'connecting';
         return html`
             ${back}
-            ${callActiveHere && callUi.overlayMinimized ? html`
-                <span class="pulse"></span>
-            ` : this._renderAvatar(channel)}
-            <div class="text" @click=${callActiveHere && callUi.overlayMinimized ? this._onExpandCall : null}>
-                <div class="title">${callActiveHere && callUi.overlayMinimized ? this.t('chat_view.call_banner_title') : title}</div>
-                ${callActiveHere && callUi.overlayMinimized
-                    ? html`<div class="subtitle">${this.t('chat_view.call_banner_subtitle')}</div>`
-                    : (subtitle
-                        ? html`<div class="subtitle ${isPeerOnline ? 'online' : ''}">${subtitle}</div>`
-                        : '')}
-            </div>
+            ${minimized ? html`
+                <sync-call-route compact .route=${callUi.mediaRoute}></sync-call-route>
+                <button type="button" class="text resume" @click=${this._onExpandCall}>
+                    <span class="title">${this.t('chat_view.call_banner_title')}</span>
+                    <span class="subtitle">${this.t('chat_view.call_banner_subtitle')}</span>
+                </button>
+            ` : html`
+                ${this._renderAvatar(channel)}
+                <div class="text">
+                    <div class="title">${title}</div>
+                    ${subtitle ? html`<div class="subtitle ${isPeerOnline ? 'online' : ''}">${subtitle}</div>` : ''}
+                </div>
+            `}
             <div class="actions">
-                ${callActiveHere && callUi.overlayMinimized ? html`
+                ${minimized ? html`
                     <button class="icon-btn" @click=${this._onHangupCall} title=${this.t('chat_view.call_banner_hangup_aria')} aria-label=${this.t('chat_view.call_banner_hangup_aria')}>
                         <platform-icon name="phone-off" size="18"></platform-icon>
                     </button>
                 ` : html`
-                    <button class="icon-btn accent" @click=${this._onInviteCall} ?disabled=${this._callInvite.busy} title=${this.t('chat_header.action_call')} aria-label=${this.t('chat_header.action_call')}>
-                        <platform-icon name="phone" size="20"></platform-icon>
+                    <button type="button" class="icon-btn accent" @click=${this._onCall}
+                        ?disabled=${this._callInvite.busy || this._callAccept.busy} title=${action} aria-label=${action}>
+                        <platform-icon name=${current ? 'videocam' : 'phone'} size="20"></platform-icon>
                     </button>
                     ${this._headerMobile ? nothing : html`
-                        <button class="icon-btn accent" @click=${this._onInviteCall} ?disabled=${this._callInvite.busy} title=${this.t('chat_header.action_video_call')} aria-label=${this.t('chat_header.action_video_call')}>
-                            <platform-icon name="video" size="20"></platform-icon>
-                        </button>
                         <span class="actions-divider"></span>
                         <button class="icon-btn" @click=${this._onSettings} title=${this.t('chat_header.action_settings')} aria-label=${this.t('chat_header.action_settings')}>
                             <platform-icon name="settings" size="20"></platform-icon>
@@ -585,12 +565,6 @@ export class SyncChatHeader extends PlatformElement {
                                     <platform-icon name="sparkle" size="16"></platform-icon>
                                     ${this.t('chat_header.action_assistant')}
                                 </button>
-                                ${this._headerMobile ? html`
-                                    <button type="button" @click=${() => { this._menuOpen = false; void this._onInviteCall(); }}>
-                                        <platform-icon name="video" size="14"></platform-icon>
-                                        ${this.t('chat_header.action_video_call')}
-                                    </button>
-                                ` : nothing}
                                 <button type="button" @click=${() => { this._menuOpen = false; this._onMembers(); }}>
                                     <platform-icon name="users" size="14"></platform-icon>
                                     ${this.t('chat_header.action_members')}

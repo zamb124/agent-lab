@@ -21,7 +21,8 @@ def _permit(row: InferenceModel, *, warmup: bool = False) -> Permit:
     expiry = int(time.time()) + 30
     intent = Intent(
         exp=expiry, audience="router.inference", attempt=uuid4().hex, digest="0" * 64,
-        purpose="warmup" if warmup else "execute", method="embeddings", model=row.api_model_id,
+        purpose="warmup" if warmup else "execute",
+        method="chat/completions" if row.kind == "chat" else "embeddings", model=row.api_model_id,
         company="tenant", principal="worker", units=1,
     )
     return Permit(
@@ -114,5 +115,73 @@ async def test_oom_stops_only_failed_generation_and_survives_cancel(
             finally:
                 release.set()
         assert not runtime.residents and not runtime.profiles
+    finally:
+        _ = await row.delete()
+
+
+async def test_chat_oom_waits_for_the_other_slot_to_release_before_unloading(
+    unique_id: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from starlette.responses import Response
+
+    from apps.inference.chat import LocalChatEngine
+    from apps.inference.model_ops import report_memory_failures
+    from apps.inference.runtime import Runtime
+    from apps.inference.scheduler import DeviceStream
+
+    runtime = Runtime(
+        InferenceInfraConfig(backend="placeholder", accelerator="cpu"),
+        replica_token=SecretStr("test"),
+    )
+    row = InferenceModel(
+        model_id=uuid4().hex, kind="chat", api_model_id=f"chat-{unique_id}", hf_model_id="test/chat",
+        params={
+            "filename": "chat.gguf", "sha256": "b" * 64, "size_bytes": 4,
+            "context_length": 4096, "max_tokens": 256, "revision": "a" * 40,
+            "parallel_slots": 2, "gpu_mib": 1024, "host_mib": 512,
+        },
+        artifact_revision="a" * 40, generation=uuid4().hex,
+        status="ready", ready_until=InferenceModel.deadline(),
+    )
+    entry = row.to_entry()
+    lifecycle: list[str] = []
+    first = DeviceStream(iter(()), lambda: lifecycle.append("finished"))
+
+    def complete(engine, payload):
+        if payload["input"] == "oom":
+            raise MemoryError("allocation")
+        if payload["input"] == "stream":
+            return first
+        return Response()
+
+    monkeypatch.setattr(LocalChatEngine, "__init__", lambda self, *args, **kwargs: lifecycle.append("loaded"))
+    monkeypatch.setattr(LocalChatEngine, "complete", complete)
+    monkeypatch.setattr(LocalChatEngine, "close", lambda self: lifecycle.append("closed"))
+
+    async def submit(action: str):
+        return await runtime.submit(
+            _permit(row, warmup=action == "warm"), entry, {"model": row.api_model_id, "input": action}, b"",
+        )
+
+    assert await InferenceModel.set(row)
+    try:
+        async with runtime.serving():
+            try:
+                assert (await submit("warm")).status_code == 200
+                assert await submit("stream") is first
+                with pytest.raises(Overloaded):
+                    await asyncio.wait_for(submit("oom"), 2)
+                with pytest.raises(Overloaded):
+                    await asyncio.wait_for(submit("after"), 2)
+                report = asyncio.create_task(report_memory_failures(runtime))
+                await asyncio.sleep(0)
+                assert not report.done() and lifecycle == ["loaded"]
+            finally:
+                first.finished.set()
+            await asyncio.wait_for(report, 2)
+            assert lifecycle == ["loaded", "finished", "closed"]
+            assert not runtime.profiles and not runtime.residents and not runtime.memory_failures
+            current = await InferenceModel.require(row.model_id)
+            assert current.status == "failed" and current.error == "memory_exhausted"
     finally:
         _ = await row.delete()

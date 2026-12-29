@@ -126,6 +126,14 @@ async def op_local_model_create(
             inherited = dict(active.params)
             if active.hf_model_id != payload.hf_model_id.strip():
                 _ = inherited.pop("revision", None)
+            if active.kind == "chat":
+                # A replacement must declare its own placement limits, even under the same API id.
+                _ = inherited.pop("context_length", None)
+                _ = inherited.pop("max_tokens", None)
+                _ = inherited.pop("parallel_slots", None)
+                if "parallel_slots" in params:
+                    _ = inherited.pop("gpu_mib", None)
+                    _ = inherited.pop("host_mib", None)
             params = {**inherited, **params}
         elif payload.rollback:
             raise ValueError("Rollback requires the current generation")

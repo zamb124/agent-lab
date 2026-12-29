@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -218,6 +217,7 @@ async def stream_once(
     usage_data: JsonObject = {"usage_unconfirmed": True, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
     stream_start_time = time.monotonic()
     ttft_ms: float | None = None
+    timings: JsonObject | None = None
 
     def _text_event(name: str, text: str) -> TaskArtifactUpdateEvent:
         # Bind the actual candidate to each stream only once, after it produces output.
@@ -257,248 +257,219 @@ async def stream_once(
 
             # Only the gateway response can identify the operation, never an SSE field.
             flow_attempt.operation_id = str(uuid.UUID(http_response.headers.get("x-request-id", "")))
-            cancelled_evt = asyncio.Event()
-            idle_timeout_evt = asyncio.Event()
-            # Общая мутабельная переменная: watchdog обновляет/читает last_chunk_time
-            last_chunk_time = time.monotonic()
             chunks_received = 0
-            idle_watch_task: asyncio.Task[None] | None = None
+            cancelled = asyncio.Event()
 
-            async def _watch_idle_and_cancel() -> None:
-                """Watchdog: отмена по poll + idle timeout."""
-                nonlocal last_chunk_time
-                try:
-                    while True:
-                        await asyncio.sleep(1.0)
-                        # 1. Проверяем отмену пользователем
-                        if stream_cancel_poll is not None and await stream_cancel_poll():
-                            cancelled_evt.set()
-                            with suppress(Exception):
-                                await http_response.aclose()
-                            return
-                        # 2. Проверяем idle timeout
-                        idle_seconds = time.monotonic() - last_chunk_time
-                        idle_limit = (
-                            route.first_token_timeout
-                            if chunks_received == 0
-                            else STREAM_IDLE_TIMEOUT_SECONDS
-                        )
-                        if idle_seconds >= idle_limit:
-                            logger.error(
-                                "clients.llm.stream.idle.timeout.s",
-                                idle_seconds=idle_seconds,
-                                chunks_received=chunks_received,
-                                model=route.model,
-                            )
-                            idle_timeout_evt.set()
-                            with suppress(Exception):
-                                await http_response.aclose()
-                            return
-                except asyncio.CancelledError:
-                    raise
+            async def watch_cancel(poll: Callable[[], Awaitable[bool]]) -> None:
+                while True:
+                    await asyncio.sleep(1.0)
+                    if await poll():
+                        cancelled.set()
+                        with suppress(httpx2.HTTPError, OSError):
+                            await http_response.aclose()
+                        return
 
-            # Watchdog запускается всегда (не только при stream_cancel_poll)
-            idle_watch_task = run_with_log_context(
-                _watch_idle_and_cancel(),
-                name=f"llm.stream_idle_watch.{route.model}",
-                background_kind="llm_stream",
-            )
-            await asyncio.sleep(0)
+            watch = watch_cancel(stream_cancel_poll) if stream_cancel_poll is not None else None
+            watcher = run_with_log_context(
+                watch, name=f"llm.stream_cancel.{route.model}", background_kind="llm_stream",
+            ) if watch is not None else None
             try:
-                try:
-                    saw_finish = False
-                    truncated = False
-                    async for line in http_response.aiter_lines():
-                        # Обновляем время последнего чанка для watchdog
-                        current_time = time.monotonic()
-                        inter_chunk_seconds = current_time - last_chunk_time
-                        last_chunk_time = current_time
-                        chunks_received += 1
-                        if inter_chunk_seconds > _INTER_CHUNK_WARN_SECONDS:
-                            logger.warning(
-                                "clients.llm.stream.slow.chunk.s",
-                                inter_chunk_seconds=inter_chunk_seconds,
-                                chunks_received=chunks_received,
-                                model=route.model,
-                            )
-                        if not line.startswith("data:"):
-                            continue
-
-                        sse_payload_text = line[5:].removeprefix(" ")
-                        if not sse_payload_text:
-                            continue
-                        if sse_payload_text == "[DONE]":
-                            break
-
-                        chunk = parse_json_object(
-                            sse_payload_text,
-                            "llm.stream.chunk",
+                lines = http_response.aiter_lines()
+                saw_finish = False
+                truncated = False
+                while True:
+                    if cancelled.is_set():
+                        raise LLMStreamUserCancelledError()
+                    # The deadline covers network reads only. A yield can block on a full delivery queue.
+                    idle_limit = route.first_token_timeout if not chunks_received else STREAM_IDLE_TIMEOUT_SECONDS
+                    started = time.monotonic()
+                    deadline = asyncio.timeout(idle_limit)
+                    try:
+                        async with deadline:
+                            line = await anext(lines, None)
+                    except (httpx2.HTTPError, OSError) as exc:
+                        if cancelled.is_set():
+                            raise LLMStreamUserCancelledError() from exc
+                        if not deadline.expired():
+                            raise
+                        logger.error(
+                            "clients.llm.stream.idle.timeout.s",
+                            idle_seconds=time.monotonic() - started, chunks_received=chunks_received, model=route.model,
                         )
-                        error = chunk.get("error")
-                        if error is not None:
-                            # Providers can reject a tool call after sending HTTP 200.
-                            # Do not forward the request or raw model output in the error.
-                            code = error.get("code") if isinstance(error, dict) else None
-                            if (code == "outcome_unknown"
-                                    and chunk.get("request_id") == flow_attempt.operation_id):
-                                raise LLMStreamIncompleteError("llm.stream.incomplete")
-                            if isinstance(code, str) and code.isidentifier() and len(code) <= 64:
-                                raise ValueError(f"llm.stream.provider_error.{code}")
-                            raise ValueError("llm.stream.provider_error")
-
-                        # Парсим usage из последнего chunk (stream_options: include_usage)
-                        usage = chunk.get("usage")
-                        if usage is not None:
-                            _merge_openai_compatible_usage_into_usage_data(
-                                require_json_object(usage, "llm.stream.chunk.usage"),
-                                usage_data,
-                            )
-
-                        choices = chunk.get("choices")
-                        if not isinstance(choices, list) or not choices:
-                            continue
-
-                        choice = require_json_object(
-                            choices[0],
-                            "llm.stream.chunk.choices[0]",
-                        )
-                        finish_reason = choice.get("finish_reason")
-                        if isinstance(finish_reason, str) and finish_reason:
-                            saw_finish = True
-                            truncated = truncated or finish_reason == "length"
-                        delta_raw = choice.get("delta")
-                        delta = (
-                            require_json_object(delta_raw, "llm.stream.chunk.choices[0].delta")
-                            if delta_raw is not None
-                            else {}
-                        )
-
-                        # Некоторые шлюзы отдают весь текст только в message.content финального чанка (delta пустой).
-                        choice_message_raw = choice.get("message")
-                        if isinstance(choice_message_raw, dict):
-                            choice_message = require_json_object(
-                                choice_message_raw,
-                                "llm.stream.chunk.choices[0].message",
-                            )
-                            message_content = choice_message.get("content")
-                            if (
-                                isinstance(message_content, str)
-                                and message_content
-                                and not isinstance(delta.get("content"), str)
-                                and not full_content
-                            ):
-                                full_content = message_content
-                                _mark_ttft()
-                                yield _text_event("response", message_content)
-
-                        content_delta = delta.get("content")
-                        if isinstance(content_delta, str) and content_delta:
-                            text = content_delta
-                            full_content += text
-                            _mark_ttft()
-                            yield _text_event("response", text)
-
-                        # Обработка reasoning для моделей o1/o3
-                        # Reasoning может приходить в разных форматах:
-                        # - delta.reasoning (OpenAI o1/o3)
-                        # - delta.reasoning_content (альтернативный формат)
-                        # - delta.content с type="reasoning" (некоторые провайдеры)
-                        # - choice.delta.reasoning (OpenRouter может использовать другой формат)
-                        reasoning_text: str | None = None
-                        reasoning = delta.get("reasoning")
-                        reasoning_content = delta.get("reasoning_content")
-                        if isinstance(reasoning, str) and reasoning:
-                            reasoning_text = reasoning
-                        elif isinstance(reasoning_content, str) and reasoning_content:
-                            reasoning_text = reasoning_content
-                        elif delta.get("type") == "reasoning" and isinstance(content_delta, str):
-                            reasoning_text = content_delta
-
-                        if reasoning_text:
-                            reasoning_length += len(reasoning_text)
-                            _mark_ttft(useful=False)
-                            logger.debug(
-                                "llm.reasoning_chunk",
-                                content_length=len(reasoning_text),
-                            )
-                            yield _text_event("reasoning", reasoning_text)
-
-                        tool_calls_raw = delta.get("tool_calls")
-                        if tool_calls_raw is not None:
-                            tool_calls = require_json_array(
-                                tool_calls_raw,
-                                "llm.stream.chunk.choices[0].delta.tool_calls",
-                            )
-                            for tool_call_value in tool_calls:
-                                tool_call_delta = require_json_object(
-                                    tool_call_value,
-                                    "llm.stream.chunk.choices[0].delta.tool_calls[]",
-                                )
-                                tool_call_index = _stream_tool_index(
-                                    tool_call_delta, tool_calls_buffer
-                                )
-                                if tool_call_index not in tool_calls_buffer:
-                                    _mark_ttft(useful=False)
-                                    tool_call_id = tool_call_delta.get("id")
-                                    tool_calls_buffer[tool_call_index] = {
-                                        "id": tool_call_id if isinstance(tool_call_id, str) else "",
-                                        "name": "",
-                                        "arguments": "",
-                                    }
-                                tool_call_id = tool_call_delta.get("id")
-                                if isinstance(tool_call_id, str) and tool_call_id:
-                                    tool_calls_buffer[tool_call_index]["id"] = tool_call_id
-                                function_delta_raw = tool_call_delta.get("function")
-                                if isinstance(function_delta_raw, dict):
-                                    function_delta = require_json_object(
-                                        function_delta_raw,
-                                        "llm.stream.chunk.choices[0].delta.tool_calls[].function",
-                                    )
-                                    function_name = function_delta.get("name")
-                                    if isinstance(function_name, str) and function_name:
-                                        _mark_ttft()
-                                        tool_calls_buffer[tool_call_index]["name"] = (
-                                            function_name
-                                        )
-                                    function_arguments = function_delta.get("arguments")
-                                    if (
-                                        isinstance(function_arguments, str)
-                                        and function_arguments
-                                    ):
-                                        _mark_ttft()
-                                        tool_calls_buffer[tool_call_index]["arguments"] += (
-                                            function_arguments
-                                        )
-                    else:
-                        # Либо поток завершился [DONE] (break), либо нужен явный итог choice.
-                        if cancelled_evt.is_set():
-                            raise LLMStreamUserCancelledError()
+                        raise LLMStreamIdleTimeoutError(idle_limit, chunks_received) from exc
+                    if cancelled.is_set():
+                        raise LLMStreamUserCancelledError()
+                    if line is None:
                         if not saw_finish:
                             raise LLMStreamIncompleteError("llm.stream.incomplete")
-                    if truncated and route.provider == PROVIDER_INFERENCE:
-                        raise LLMOutputLimitError("llm.stream.output_limit")
-                except (
-                    httpx2.HTTPError,
-                    OSError,
-                    json.JSONDecodeError,
-                    ValueError,
-                ) as exc:
-                    if cancelled_evt.is_set():
-                        raise LLMStreamUserCancelledError() from exc
-                    if idle_timeout_evt.is_set():
-                        raise LLMStreamIdleTimeoutError(
-                            idle_seconds=(
-                                route.first_token_timeout
-                                if chunks_received == 0
-                                else STREAM_IDLE_TIMEOUT_SECONDS
-                            ),
+                        break
+                    inter_chunk_seconds = time.monotonic() - started
+                    if inter_chunk_seconds > _INTER_CHUNK_WARN_SECONDS:
+                        logger.warning(
+                            "clients.llm.stream.slow.chunk.s",
+                            inter_chunk_seconds=inter_chunk_seconds,
                             chunks_received=chunks_received,
-                        ) from exc
-                    raise
+                            model=route.model,
+                        )
+                    if not line.startswith("data:"):
+                        continue
+
+                    sse_payload_text = line[5:].removeprefix(" ")
+                    if not sse_payload_text:
+                        continue
+                    if sse_payload_text == "[DONE]":
+                        break
+
+                    chunk = parse_json_object(
+                        sse_payload_text,
+                        "llm.stream.chunk",
+                    )
+                    chunks_received += 1
+                    error = chunk.get("error")
+                    if error is not None:
+                        # Providers can reject a tool call after sending HTTP 200.
+                        # Do not forward the request or raw model output in the error.
+                        code = error.get("code") if isinstance(error, dict) else None
+                        if (code == "outcome_unknown"
+                                and chunk.get("request_id") == flow_attempt.operation_id):
+                            raise LLMStreamIncompleteError("llm.stream.incomplete")
+                        if isinstance(code, str) and code.isidentifier() and len(code) <= 64:
+                            raise ValueError(f"llm.stream.provider_error.{code}")
+                        raise ValueError("llm.stream.provider_error")
+
+                    # Парсим usage из последнего chunk (stream_options: include_usage)
+                    native = chunk.get("timings")
+                    if isinstance(native, dict):
+                        timings = native
+                    usage = chunk.get("usage")
+                    if usage is not None:
+                        _merge_openai_compatible_usage_into_usage_data(
+                            require_json_object(usage, "llm.stream.chunk.usage"),
+                            usage_data,
+                        )
+
+                    choices = chunk.get("choices")
+                    if not isinstance(choices, list) or not choices:
+                        continue
+
+                    choice = require_json_object(
+                        choices[0],
+                        "llm.stream.chunk.choices[0]",
+                    )
+                    finish_reason = choice.get("finish_reason")
+                    if isinstance(finish_reason, str) and finish_reason:
+                        saw_finish = True
+                        truncated = truncated or finish_reason == "length"
+                    delta_raw = choice.get("delta")
+                    delta = (
+                        require_json_object(delta_raw, "llm.stream.chunk.choices[0].delta")
+                        if delta_raw is not None
+                        else {}
+                    )
+
+                    # Некоторые шлюзы отдают весь текст только в message.content финального чанка (delta пустой).
+                    choice_message_raw = choice.get("message")
+                    if isinstance(choice_message_raw, dict):
+                        choice_message = require_json_object(
+                            choice_message_raw,
+                            "llm.stream.chunk.choices[0].message",
+                        )
+                        message_content = choice_message.get("content")
+                        if (
+                            isinstance(message_content, str)
+                            and message_content
+                            and not isinstance(delta.get("content"), str)
+                            and not full_content
+                        ):
+                            full_content = message_content
+                            _mark_ttft()
+                            yield _text_event("response", message_content)
+
+                    content_delta = delta.get("content")
+                    if isinstance(content_delta, str) and content_delta:
+                        text = content_delta
+                        full_content += text
+                        _mark_ttft()
+                        yield _text_event("response", text)
+
+                    # Обработка reasoning для моделей o1/o3
+                    # Reasoning может приходить в разных форматах:
+                    # - delta.reasoning (OpenAI o1/o3)
+                    # - delta.reasoning_content (альтернативный формат)
+                    # - delta.content с type="reasoning" (некоторые провайдеры)
+                    # - choice.delta.reasoning (OpenRouter может использовать другой формат)
+                    reasoning_text: str | None = None
+                    reasoning = delta.get("reasoning")
+                    reasoning_content = delta.get("reasoning_content")
+                    if isinstance(reasoning, str) and reasoning:
+                        reasoning_text = reasoning
+                    elif isinstance(reasoning_content, str) and reasoning_content:
+                        reasoning_text = reasoning_content
+                    elif delta.get("type") == "reasoning" and isinstance(content_delta, str):
+                        reasoning_text = content_delta
+
+                    if reasoning_text:
+                        reasoning_length += len(reasoning_text)
+                        _mark_ttft(useful=False)
+                        logger.debug(
+                            "llm.reasoning_chunk",
+                            content_length=len(reasoning_text),
+                        )
+                        yield _text_event("reasoning", reasoning_text)
+
+                    tool_calls_raw = delta.get("tool_calls")
+                    if tool_calls_raw is not None:
+                        tool_calls = require_json_array(
+                            tool_calls_raw,
+                            "llm.stream.chunk.choices[0].delta.tool_calls",
+                        )
+                        for tool_call_value in tool_calls:
+                            tool_call_delta = require_json_object(
+                                tool_call_value,
+                                "llm.stream.chunk.choices[0].delta.tool_calls[]",
+                            )
+                            tool_call_index = _stream_tool_index(
+                                tool_call_delta, tool_calls_buffer
+                            )
+                            if tool_call_index not in tool_calls_buffer:
+                                _mark_ttft(useful=False)
+                                tool_call_id = tool_call_delta.get("id")
+                                tool_calls_buffer[tool_call_index] = {
+                                    "id": tool_call_id if isinstance(tool_call_id, str) else "",
+                                    "name": "",
+                                    "arguments": "",
+                                }
+                            tool_call_id = tool_call_delta.get("id")
+                            if isinstance(tool_call_id, str) and tool_call_id:
+                                tool_calls_buffer[tool_call_index]["id"] = tool_call_id
+                            function_delta_raw = tool_call_delta.get("function")
+                            if isinstance(function_delta_raw, dict):
+                                function_delta = require_json_object(
+                                    function_delta_raw,
+                                    "llm.stream.chunk.choices[0].delta.tool_calls[].function",
+                                )
+                                function_name = function_delta.get("name")
+                                if isinstance(function_name, str) and function_name:
+                                    _mark_ttft()
+                                    tool_calls_buffer[tool_call_index]["name"] = (
+                                        function_name
+                                    )
+                                function_arguments = function_delta.get("arguments")
+                                if (
+                                    isinstance(function_arguments, str)
+                                    and function_arguments
+                                ):
+                                    _mark_ttft()
+                                    tool_calls_buffer[tool_call_index]["arguments"] += (
+                                        function_arguments
+                                    )
+                if truncated and route.provider == PROVIDER_INFERENCE:
+                    raise LLMOutputLimitError("llm.stream.output_limit")
             finally:
-                _ = idle_watch_task.cancel()
-                with suppress(asyncio.CancelledError, RuntimeError):
-                    await idle_watch_task
+                if watcher is not None and watch is not None:
+                    _ = watcher.cancel()
+                    _ = await asyncio.gather(watcher, return_exceptions=True)
+                    watch.close()
 
     if tool_calls_buffer:
         parsed_tool_calls: list[LLMToolCall] = []
@@ -617,6 +588,7 @@ async def stream_once(
         duration_ms=stream_duration_ms,
         ttft_ms=ttft_ms,
         output_tokens_per_second=output_tokens_per_second,
+        timings=timings,
     )
 
 

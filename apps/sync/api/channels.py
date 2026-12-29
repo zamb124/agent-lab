@@ -18,6 +18,7 @@ from apps.sync.realtime.operations import (
     ChannelCompanyGrantsUpdatePayload,
     ChannelInvitesGetPayload,
     ChannelInvitesUpdatePayload,
+    ChannelReadPosition,
     ChannelsAddMemberPayload,
     ChannelsListMembersPayload,
     ChannelsListPayload,
@@ -101,10 +102,12 @@ async def patch_channel_notification_settings(
 
 
 @router.post("/{channel_id}/read", status_code=204)
-async def mark_channel_read(di: Di, channel_id: str) -> None:
+async def mark_channel_read(di: Di, channel_id: str, body: ChannelReadPosition | None = None) -> None:
     user = require_context().user
     await op_channels_mark_read(
-        ChannelsMarkReadPayload(channel_id=channel_id),
+        ChannelsMarkReadPayload(
+            channel_id=channel_id, through_message_id=body.through_message_id if body else None,
+        ),
         user=user,
         di=di,
     )

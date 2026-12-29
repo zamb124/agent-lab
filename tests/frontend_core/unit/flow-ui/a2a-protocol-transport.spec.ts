@@ -227,6 +227,31 @@ describe('parts decoder', () => {
         expect(decodeParts(undefined)).toEqual([]);
     });
 
+    it('retains unchanged subtrees and isolates changed paths, values and document keys', () => {
+        const keep = Object.freeze({ hits: [1, 2, 3] });
+        const before = Object.freeze({ data: Object.freeze({ keep, score: 0 }), hits: keep });
+        const added = { values: [123] };
+        const after = applyJsonPatch(before, [
+            { op: 'replace', path: '/data/score', value: 1 },
+            { op: 'add', path: '/data/nested', value: added },
+            { op: 'add', path: '/__proto__/state', value: 'data' },
+        ]);
+        added.values[0] = 9;
+        expect(after.hits).toBe(before.hits);
+        expect(after.data).not.toBe(before.data);
+        expect(after.data).toMatchObject({ score: 1, nested: { values: [123] } });
+        expect(Reflect.get(Object(after.data), 'keep')).toBe(keep);
+        expect(before.data.score).toBe(0);
+        expect(Object.getPrototypeOf(after)).toBe(Object.prototype);
+        expect(Object.prototype.hasOwnProperty.call(after, '__proto__')).toBe(true);
+        expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'state')).toBe(false);
+        expect(() => applyJsonPatch(before, [
+            { op: 'replace', path: '/data/score', value: 3 },
+            { op: 'remove', path: '/data/missing' },
+        ])).toThrow(/does not exist/);
+        expect(before.data.score).toBe(0);
+    });
+
     it('applies JSON pointers with escapes, creates missing parents on add, and never mutates the input', () => {
         const before = { a: { 'b/c': 1, 'd~e': 2 }, keep: [1, 2] };
         const after = applyJsonPatch(before, [

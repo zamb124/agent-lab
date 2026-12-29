@@ -68,8 +68,8 @@ async def test_registry_custom_provider_catalog_uses_label_ref_and_capability_mo
                         label="Corp LLM",
                         base_url="https://llm.example.test/v1",
                         api_key_encrypted="encrypted",
-                        capabilities=["llm_chat"],
-                        model_by_capability={"llm_chat": "chat-model"},
+                        capabilities=["llm_chat", "llm_summarize"],
+                        model_by_capability={"llm_chat": "chat-model", "llm_summarize": "chat-model"},
                     )
                 ]
             ).to_metadata_dict()
@@ -87,6 +87,8 @@ async def test_registry_custom_provider_catalog_uses_label_ref_and_capability_mo
             "value": "custom:corp", "label": "Corp LLM", "kind": "custom", "custom_id": "corp",
         }
         assert catalog.get_company_custom_providers_by_capability(AICapability.LLM_VISION) == []
+        assert catalog.get_company_custom_providers_by_capability(AICapability.LLM_SUMMARIZE) == []
+        assert await catalog.company_model_groups(AICapability.LLM_SUMMARIZE, ["custom:corp"]) == {"custom:corp": []}
         assert await catalog.get_company_model_ids_by_capability(
             AICapability.LLM_CHAT, "custom:corp"
         ) == ["chat-model"]
@@ -138,7 +140,7 @@ async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
     confirm_emulated_free(llm, "openrouter")
     service = _models_service(llm, redis=platform_redis_client)
     await free_catalog.put(AIModelRecord(
-        provider="openrouter", model_id=model_id, capabilities=(AICapability.LLM_CHAT,), is_free=True,
+        provider="openrouter", model_id=model_id, capabilities=(AICapability.LLM_CHAT,), is_free=True, context_length=262144,
     ))
     assert await platform_redis_client.set(platform_free_cache_key, payload, ttl=120)
     chat = await service.company_model_groups(AICapability.LLM_CHAT, [LINNEX_LLM_PROVIDER])

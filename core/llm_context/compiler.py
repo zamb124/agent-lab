@@ -19,7 +19,11 @@ from core.types import JsonObject, JsonValue
 
 
 class LLMContextBudgetError(ValueError):
-    """Возникает, когда обязательный контекст не помещается в разрешённый token budget."""
+    """Safe machine code survives task boundaries without exposing the input."""
+
+    def __init__(self, message: str, *, code: str = "input_limit") -> None:
+        self.code: str = code
+        super().__init__(message)
 
 
 _BLOCK_OUTPUT_ORDER = {

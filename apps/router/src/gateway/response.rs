@@ -30,6 +30,7 @@ pub(super) struct Receipt {
     inference_units: Option<u64>,
     needs_output_tokens: bool,
     pub(super) needs_usd: bool,
+    pub(super) chat_stream_started: Option<std::time::Instant>,
     pub(super) proxy_connection: Option<crate::transport::ConnectionSample>,
     pub(super) replacement: bool,
     submitted: bool,
@@ -66,6 +67,7 @@ impl Receipt {
             inference_units: None,
             needs_output_tokens,
             needs_usd: false,
+            chat_stream_started: None,
             proxy_connection: None,
             replacement: false,
             submitted: false,
@@ -165,6 +167,19 @@ impl Receipt {
                     (!self.needs_output_tokens || usage.completion_tokens.is_some())
                         && (!self.needs_usd || usage.cost.is_some())
                 }));
+        if confirmed
+            && let Some(started) = self.chat_stream_started
+            && let Some(tokens) = self
+                .usage
+                .as_ref()
+                .and_then(|usage| usage.completion_tokens)
+        {
+            self.gateway
+                .metrics
+                .chat_stream
+                .observe(started.elapsed().as_secs_f64());
+            self.gateway.metrics.chat_stream_tokens.inc_by(tokens);
+        }
         self.finish(if confirmed {
             Outcome::Completed
         } else {

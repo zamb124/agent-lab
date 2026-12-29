@@ -1,7 +1,6 @@
 """Обработчики realtime-команд для WebRTC звонков.
 
 События — PlatformEvent на шине; UI читает их с Centrifugo `/realtime`.
-call.signal адресован одному получателю (`delivery.user_ids`).
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ from apps.sync.events import (
     event_call_participant_left,
 )
 from apps.sync.models.call import SyncCall
-from apps.sync.models.call_link import SyncCallLink
 from apps.sync.models.call_participant import SyncCallParticipant
 from apps.sync.models.calls import (
     CallMode,
@@ -29,18 +27,16 @@ from apps.sync.models.calls import (
     CallsAcceptPayload,
     CallsDeclinePayload,
     CallsHangupPayload,
-    CallsInvitePayload,
     CallStatus,
     ParticipantStatus,
 )
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channels import ChannelType
 from apps.sync.realtime.speech_to_chat_workflow import SpeechToChatPoll
+from apps.sync.services.call_sessions import allow_direct, join_participant, open_call
 from apps.sync.services.livekit_client import livekit_client
 from apps.sync.services.livekit_usage_spans import trace_livekit_room_session_usage
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
-from core.authz.models import AuthzObject
-from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.config.models import CallsConfig
 from core.events.contract import PlatformEvent
@@ -58,12 +54,6 @@ async def _call_event_recipients(
     channel_id: str,
 ) -> list[str]:
     return await channel_access.list_member_user_ids(channel_id)
-
-
-# P2P сигналинг (RTCPeerConnection + offer/answer/ICE relay) не реализован на клиенте.
-# Все звонки используют SFU через LiveKit.
-# Когда P2P будет реализован — вернуть P2P_MAX = 2.
-P2P_MAX = 0
 
 
 def _call_mode(value: str) -> CallMode:
@@ -121,72 +111,37 @@ def call_read_from_entities(call: SyncCall, participants: list[SyncCallParticipa
 
 
 async def handle_call_invite(
-    payload: CallsInvitePayload,
+    channel: SyncChannel,
     *,
     actor_user_id: str,
-    company_id: str,
     channel_access: SyncChannelAccessService,
-    authz: AuthzService,
     billing_service: BillingService,
     calls: CallsConfig,
-    resolve_user: bool = False,
 ) -> tuple[CallRead, list[PlatformEvent]]:
     """Создаёт звонок и событие call.incoming только для участников канала."""
-    if not await authz.can_view(
-        AuthzObject.sync_channel(payload.channel_id), user_id=actor_user_id
-    ):
-        raise PermissionError("No access to channel.")
-
-    invite_channel_row = await SyncChannel.get(payload.channel_id)
-    if invite_channel_row is None:
-        raise ValueError(f"Channel {payload.channel_id} not found.")
-    company_id = invite_channel_row.company_id
-
+    company_id = channel.company_id
     if is_flow_employee_user_id(actor_user_id):
         raise PermissionError("Employee cannot initiate a human call")
-    existing = await SyncCall.find_open_in_channel(payload.channel_id)
+    existing = await SyncCall.find_open_in_channel(channel.channel_id)
     if existing is not None:
-        now = utcnow()
-        await SyncCall.mark_call_status(existing.call_id, "ended", ended_at=now)
-        for participant_row in await SyncCallParticipant.list_unordered_for_call(existing.call_id):
-            if participant_row.status == "joined":
-                await SyncCallParticipant.mark_call_participant_status(
-                    existing.call_id,
-                    participant_row.user_id,
-                    "left",
-                    left_at=now,
-                )
+        participants = await SyncCallParticipant.list_unordered_for_call(existing.call_id)
+        if not any(p.user_id == actor_user_id and p.status == "joined" for p in participants):
+            raise ValueError("A call is already open. Join the existing call.")
+        return call_read_from_entities(existing, participants), []
 
-    member_rows = await channel_access.list_member_rows_by_user_id_asc(payload.channel_id)
-    member_ids = [uid for uid, _role in member_rows if not is_flow_employee_user_id(uid)]
-    mode = "p2p" if len(member_ids) <= P2P_MAX else "sfu"
-
-    livekit_room_name: str | None = None
-    if mode == "sfu":
-        lk = livekit_client(calls, billing_service)
-        persistent = await SyncCallLink.find_persistent_for_channel(payload.channel_id)
-        if persistent is not None:
-            # Та же комната, что у гостевой ссылки без call_id (join / op_calls_join_accept).
-            livekit_room_name = f"link-{persistent.link_token[:16]}"
-        else:
-            livekit_room_name = f"call-{uuid4().hex}"
-        await lk.create_room(
-            livekit_room_name,
-            company_id=company_id,
-            user_id=actor_user_id,
-        )
-
-    call = SyncCall(
-        call_id=uuid4().hex,
+    member_rows = await channel_access.list_member_rows_by_user_id_asc(channel.channel_id)
+    members = [uid for uid, _role in member_rows]
+    member_ids = [uid for uid in members if not is_flow_employee_user_id(uid)]
+    if actor_user_id not in member_ids:
+        member_ids.append(actor_user_id)
+    call = await open_call(
+        livekit_client(calls, billing_service),
         company_id=company_id,
-        channel_id=payload.channel_id,
-        mode=mode,
-        call_type="video",
-        status="ringing",
-        livekit_room_name=livekit_room_name,
-        created_by_user_id=actor_user_id,
+        channel_id=channel.channel_id,
+        owner=actor_user_id,
+        direct=actor_user_id in members and await allow_direct(channel, members),
+        ringing=len(member_ids) > 1,
     )
-    _ = await SyncCall.set(call)
 
     for uid in member_ids:
         participant = SyncCallParticipant(
@@ -201,18 +156,11 @@ async def handle_call_invite(
     participants = await SyncCallParticipant.list_unordered_for_call(call.call_id)
     call_read = call_read_from_entities(call, participants)
 
-    ch_entity = await SyncChannel.get(payload.channel_id)
-    if ch_entity is None:
-        raise ValueError(f"Channel {payload.channel_id} not found.")
-
-    caller_display_name = actor_user_id
-    if resolve_user:
-        creator = await User.get(actor_user_id)
-        if creator is not None:
-            caller_display_name = creator.name
+    creator = await User.get(actor_user_id)
+    caller_display_name = creator.name if creator is not None else actor_user_id
     channel_display_name: str | None = None
-    if ch_entity.channel_type != ChannelType.DIRECT.value:
-        raw_name = ch_entity.name
+    if channel.channel_type != ChannelType.DIRECT.value:
+        raw_name = channel.name
         if isinstance(raw_name, str) and raw_name.strip() != "":
             channel_display_name = raw_name
 
@@ -222,7 +170,7 @@ async def handle_call_invite(
         recipient_user_ids=member_ids,
         initiator_user_id=actor_user_id,
         caller_display_name=caller_display_name,
-        incoming_channel_kind=ch_entity.channel_type,
+        incoming_channel_kind=channel.channel_type,
         channel_display_name=channel_display_name,
     )
 
@@ -235,29 +183,15 @@ async def handle_call_accept(
     actor_user_id: str,
     company_id: str,
     channel_access: SyncChannelAccessService,
-) -> tuple[CallRead, list[PlatformEvent], bool]:
-    """Третий элемент: звонок только что перешёл ringing → active (для маркера в чате)."""
+) -> tuple[CallRead, list[PlatformEvent]]:
+
     call = await SyncCall.require_call(payload.call_id)
     company_id = call.company_id
 
     if call.status == "ended":
         raise ValueError("Call is already ended.")
 
-    was_ringing = call.status == "ringing"
-    now = utcnow()
-    await SyncCallParticipant.mark_call_participant_status(
-        payload.call_id,
-        actor_user_id,
-        "joined",
-        joined_at=now,
-    )
-
-    active_count = await SyncCallParticipant.count_joined(payload.call_id)
-    became_active = False
-    if active_count >= 2 and call.status == "ringing":
-        await SyncCall.mark_call_status(payload.call_id, "active", started_at=now)
-        became_active = True
-
+    _ = await join_participant(call, actor_user_id)
     participants = await SyncCallParticipant.list_unordered_for_call(payload.call_id)
     call_read = call_read_from_entities(await SyncCall.require_call(payload.call_id), participants)
 
@@ -278,7 +212,6 @@ async def handle_call_accept(
                 recipient_user_ids=recipients,
             ),
         ],
-        bool(became_active and was_ringing),
     )
 
 
@@ -352,8 +285,7 @@ async def handle_call_hangup(
 
     call_fully_ended = False
     if active_count == 0:
-        await SyncCall.mark_call_status(payload.call_id, "ended", ended_at=now)
-        if call.mode == "sfu" and call.livekit_room_name:
+        if call.livekit_room_name:
             await speech_to_chat_poll.stop_egresses(
                 call_id=payload.call_id,
                 company_id=company_id,
@@ -381,12 +313,9 @@ async def handle_call_hangup(
                     f"LiveKit delete_room: aiohttp network error room={call.livekit_room_name}"
                 ) from exc
 
+        await SyncCall.mark_call_status(payload.call_id, "ended", ended_at=now)
         ended_call = await SyncCall.require_call(payload.call_id)
-        if (
-            ended_call.mode == "sfu"
-            and ended_call.livekit_room_name is not None
-            and ended_call.livekit_room_name != ""
-        ):
+        if ended_call.livekit_room_name is not None and ended_call.livekit_room_name != "":
             await trace_livekit_room_session_usage(
                 company_id=company_id,
                 user_id=ended_call.created_by_user_id,

@@ -2589,7 +2589,7 @@ export interface StartNoteAnalyzeRequest {
     "note_id": string;
     "mode"?: "analyze" | "apply" | "process" | undefined;
     "include_attachments"?: boolean | undefined;
-    "attachment_chars_limit_per_file"?: number | undefined;
+    "attachment_chars_limit_per_file"?: number | null | undefined;
     "check_duplicates"?: boolean | undefined;
     "extract_entity_types"?: string[] | null | undefined;
     "extract_relationship_types"?: string[] | null | undefined;

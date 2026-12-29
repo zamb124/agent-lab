@@ -10,6 +10,7 @@ from oxyde import atomic
 from pydantic import BaseModel, Field, model_validator
 
 from core.ai.llm_config import LLMCallConfig
+from core.ai.model_limits import WINDOW_REQUIRED, positive_tokens
 from core.ai.models.contracts import (
     AIAvailabilityStatus,
     AICostOrigin,
@@ -47,8 +48,13 @@ class CatalogEntry(BaseModel):
 
     payload: JsonObject = Field(default_factory=dict, exclude=True)
 
+    def supports(self, capability: str) -> bool:
+        return capability in self.capabilities and (
+            capability not in WINDOW_REQUIRED or positive_tokens(self.context_length) is not None
+        )
+
     def usable_for(self, capability: str) -> bool:
-        return not model_is_blocked(self.availability_status) and capability in self.capabilities
+        return not model_is_blocked(self.availability_status) and self.supports(capability)
 
     def choice(self) -> JsonObject:
         option: JsonObject = {"value": self.model_id, "label": self.model_id}
@@ -147,7 +153,7 @@ class AIModelRecord(PlatformModel):
         """One ordered projection, without provider payloads or pricing."""
         if not providers:
             return []
-        fields = ["provider", "model_id", "capabilities", "availability_status"]
+        fields = ["provider", "model_id", "capabilities", "availability_status", "context_length"]
         if dimensions:
             fields.extend(("storage_dimension", "native_dimension", "mrl_output_dimension", "metadata_status"))
         rows = await (
@@ -164,7 +170,7 @@ class AIModelRecord(PlatformModel):
     ) -> dict[str, list[str | JsonObject]]:
         groups: dict[str, list[str | JsonObject]] = {provider: [] for provider in providers}
         for entry in await cls.catalog_entries_asc(providers):
-            if capability in entry.capabilities:
+            if entry.supports(capability):
                 groups[entry.provider].append(
                     entry.choice() if model_is_blocked(entry.availability_status) else entry.model_id
                 )

@@ -66,6 +66,20 @@ describe('Публичный поиск', () => {
         else localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, initialLocale);
     });
 
+    it('измеряет обновления DOM во время поиска без накопления записей или текста', async () => {
+        const name = 'linnex.a2a.search.render';
+        performance.clearMeasures(name);
+        await fixture(html`<public-search-page></public-search-page>`);
+        for (const answer of ['ответ', 'ответ готов']) {
+            dispatch('frontend/public_search_run/stream_event', { stream: { ...stream, answer } });
+            await nextFrame();
+            const measurements = performance.getEntriesByName(name, 'measure');
+            expect(measurements).to.have.length(1);
+            expect(measurements[0]!.duration).to.be.at.least(0);
+            expect(JSON.stringify(measurements)).not.to.contain(answer);
+        }
+    });
+
     it('сохраняет координаты карточек при включении и снятии индикатора догрузки', async () => {
         const page = await fixture(html`<public-search-page></public-search-page>`);
         const card = page.shadowRoot?.querySelector('[data-rank="10"]');

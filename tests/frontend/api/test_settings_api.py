@@ -53,7 +53,7 @@ class TestSettingsAPI:
         rerank_model_id = f"unit/rerank-settings-{unique_id}"
         _ = await AIModelRecord.set(
             AIModelRecord(
-                model_id=openrouter_model_id,
+                model_id=openrouter_model_id, context_length=8192,
                 provider="openrouter",
                 capabilities=(
                     AICapability.LLM_CHAT,
@@ -65,7 +65,7 @@ class TestSettingsAPI:
         )
         _ = await AIModelRecord.set(
             AIModelRecord(
-                model_id=groq_model_id,
+                model_id=groq_model_id, context_length=4096,
                 provider="groq",
                 capabilities=(
                     AICapability.LLM_CHAT,
@@ -422,7 +422,7 @@ class TestSettingsAPI:
         from core.ai.providers import AICapability
 
         model = AIModelRecord(
-            provider="openrouter", model_id=f"unit/locked-{unique_id}", availability_status="disabled",
+            provider="openrouter", model_id=f"unit/locked-{unique_id}", availability_status="disabled", context_length=8192,
             capabilities=(AICapability.LLM_CHAT, AICapability.LLM_SUMMARIZE),
         )
         url = "/frontend/api/settings/ai-providers"
@@ -623,6 +623,14 @@ class TestSettingsAPI:
         assert set(require_json_array(body["custom_capabilities"])) == capabilities
         assert "test-key" not in snapshot.text
         for capability, model_id in models.items():
+            if capability in ("llm_summarize", "llm_format_markdown"):
+                assert not any(row["value"] == f"custom:{provider_id}" for row in catalog[capability])
+                response = await frontend_client.put(
+                    f"/frontend/api/settings/ai-providers/{capability}", headers=auth_headers,
+                    json={"provider": f"custom:{provider_id}", "model": model_id},
+                )
+                assert response.status_code == 400
+                continue
             item = next(row for row in catalog[capability] if row["value"] == f"custom:{provider_id}")
             assert item["models"] == [
                 {"value": model_id, "label": model_id, "kind": "custom_model"}

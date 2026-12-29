@@ -39,7 +39,6 @@ def test_sync_process_shares_one_calls_and_s3(sync_di: SyncDi) -> None:
     speech = sync_di.speech_to_chat_poll
     assert recordings.calls is speech.calls
     assert recordings.s3 is speech.s3
-    assert recordings.testing is speech.testing
     assert recordings.recording_max_duration_seconds > 0
 
 

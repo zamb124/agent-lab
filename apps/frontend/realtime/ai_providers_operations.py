@@ -36,6 +36,7 @@ from core.ai.company_settings.resolver import resolve_llm_fallback_models
 from core.ai.company_settings.speech import speech_models, validate_speech_selection
 from core.ai.free_pool import PlatformFreeModelsCache, free_options_for_capability
 from core.ai.llm_models_service import selectable_model_ids
+from core.ai.model_limits import WINDOW_REQUIRED, custom_model_eligible, deployment_window
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
@@ -331,6 +332,8 @@ def _provider_catalog(
                 cap != AICapability.RERANK or cp.rerank_path
             ):
                 model_for_capability = cp.model_by_capability.get(cap.value)
+                if not custom_model_eligible(get_settings().llm, cap, cp.base_url, model_for_capability):
+                    continue
                 items.append(
                     {
                         "value": f"custom:{cp.id}",
@@ -368,7 +371,7 @@ async def _provider_model_options() -> dict[str, dict[str, list[JsonObject]]]:
     options: dict[str, dict[str, list[JsonObject]]] = {cap.value: {} for cap in tasks}
     for entry in await AIModelRecord.catalog_entries_asc(providers, dimensions=True):
         for cap in entry.capabilities:
-            if cap not in supported or entry.provider not in supported[cap]:
+            if cap not in supported or entry.provider not in supported[cap] or not entry.supports(cap):
                 continue
             choice = entry.choice()
             if cap == AICapability.EMBEDDING:
@@ -703,6 +706,7 @@ async def op_ai_providers_llm_context_remove(
 
 async def _check_model_choices(
     payload: AIProvidersCapabilityUpdate, capability: AICapability, free_models: PlatformFreeModelsCache,
+    aip: CompanyAIProviders,
 ) -> None:
     """Validate the primary and ordered fallbacks against the same catalogs as the editor."""
     choices = [(payload.provider, payload.model)]
@@ -716,7 +720,16 @@ async def _check_model_choices(
             if not model:
                 raise ValueError("Select Free or a specific model from the free pool.")
             free_choices.add(model)
-        elif provider and model and not provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
+        elif provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
+            if capability in WINDOW_REQUIRED:
+                try:
+                    custom = aip.find_custom(provider.removeprefix(CUSTOM_PROVIDER_REF_PREFIX))
+                except KeyError as exc:
+                    raise ValueError(f"Unknown custom provider {provider}") from exc
+                selected = model or custom.model_by_capability.get(capability.value)
+                if not custom_model_eligible(get_settings().llm, capability, custom.base_url, selected):
+                    raise ValueError(f"Unknown context window for {provider}. Choose another model.")
+        elif provider and model:
             candidates.add(f"{provider}:{model}")
     blocked: set[str] = set()
     if free_choices:
@@ -726,6 +739,11 @@ async def _check_model_choices(
     if candidates:
         catalog = await AIModelRecord.catalog_entries_by_id_unordered(candidates)
         blocked.update(key for key, entry in catalog.items() if not entry.usable_for(capability))
+        if capability in WINDOW_REQUIRED:
+            for key in candidates.difference(catalog):
+                provider, _, model = key.partition(":")
+                if not deployment_window(get_settings().llm, provider, model):
+                    blocked.add(key)
     if blocked:
         raise ValueError(f"Model {min(blocked)} is unavailable. Choose another model.")
 
@@ -739,7 +757,7 @@ async def op_ai_providers_capability_update(
     aip = _load_aip(company)
     try:
         if cap not in VOICE_CAPABILITIES and not (cap == AICapability.RERANK and payload.enabled is False):
-            await _check_model_choices(payload, cap, di.platform_free_models_cache)
+            await _check_model_choices(payload, cap, di.platform_free_models_cache, aip)
         previous = aip.get_capability_override(cap)
         if previous and previous.provider != (payload.provider or "").strip():
             previous = None

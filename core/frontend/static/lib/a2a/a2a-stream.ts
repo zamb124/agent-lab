@@ -67,6 +67,41 @@ export function unwrapA2aStreamResult(result: unknown): A2aUnwrappedFrame | null
     return frame;
 }
 
+/** JSON object order may change between Redis delivery and a PostgreSQL replay. */
+export function sameJson(left: unknown, right: unknown): boolean {
+    if (left === right) return true;
+    if (Array.isArray(left) && Array.isArray(right)) {
+        return left.length === right.length && left.every((item, index) => sameJson(item, right[index]));
+    }
+    if (!isPlainRecord(left) || !isPlainRecord(right)) return false;
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length
+        && keys.every(key => Object.hasOwn(right, key) && sameJson(left[key], right[key]));
+}
+
+/** One ledger per consumer. Keep owned immutable frames and compare only on replay. */
+export class A2aEventLedger {
+    private readonly events = new Map<string, A2aUnwrappedFrame>();
+
+    apply<T>(frame: A2aUnwrappedFrame, consume: (frame: A2aUnwrappedFrame) => T): T | undefined {
+        const { frameKind, event } = frame;
+        const id = isPlainRecord(event.metadata) ? event.metadata.platformEventId : null;
+        if (typeof id !== 'string' || !id) return consume(frame);
+        const task = frameKind === 'task' ? event.id : event.taskId;
+        const key = JSON.stringify([task, id]);
+        const prior = this.events.get(key);
+        if (prior) {
+            if (prior.frameKind !== frameKind || !sameJson(prior.event, event)) {
+                throw new Error(`flow-ui: A2A event collision ${id}`);
+            }
+            return undefined;
+        }
+        const result = consume(frame);
+        this.events.set(key, frame);
+        return result;
+    }
+}
+
 export function resolveA2aTaskId(result: unknown, current: string | null = null): string | null {
     const unwrapped = unwrapA2aStreamResult(result);
     if (!unwrapped) return current;

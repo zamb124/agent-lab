@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+from uuid import uuid4
+
 import pytest
 
 from tests.sync.api._helpers import create_topic_channel_via_http, upload_platform_file
+from tests.sync.api._realtime_helpers import add_member_via_http, http_owner
 
 
 async def _create_topic_channel(
@@ -18,6 +22,81 @@ async def _create_topic_channel(
         suffix="attach",
         channel_name="attach_chan",
     )
+
+
+@pytest.mark.asyncio
+async def test_lost_confirmation_and_parallel_retries_deliver_once(
+    sync_client, sync_auth_headers, sync_database: None, company_id: str, unique_id: str,
+) -> None:
+    channel = await _create_topic_channel(sync_client, sync_auth_headers, company_id, unique_id)
+    path = f"/sync/api/v1/channels/{channel}/messages"
+    body = {"local_id": str(uuid4()), "contents": [{"type": "text/plain", "data": {"body": "Один раз"}, "order": 0}]}
+
+    async def send(payload):
+        return await sync_client.post(path, headers=sync_auth_headers, json=payload)
+
+    attempts = await asyncio.gather(*(send(body) for _ in range(5)))
+    original = attempts[0].raise_for_status().json()
+    assert all(r.raise_for_status().json() == original for r in attempts)
+    assert (await send(body)).raise_for_status().json() == original
+    changed = {**body, "contents": [{"type": "text/plain", "data": {"body": "Подмена"}, "order": 0}]}
+    assert (await send(changed)).status_code == 409
+    assert (await send({**body, "request_id": str(uuid4())})).status_code == 409
+    second = (await send({**body, "local_id": str(uuid4())})).raise_for_status().json()
+    assert second["message_id"] != original["message_id"]
+    feed = (await sync_client.get(path, headers=sync_auth_headers)).raise_for_status().json()
+    assert [row["message_id"] for row in feed["items"]] == [original["message_id"], second["message_id"]]
+    newest = (await sync_client.get(path, headers=sync_auth_headers, params={"limit": 1})).raise_for_status().json()
+    assert newest["next_cursor"] and newest["prev_cursor"] is None
+    older = (await sync_client.get(
+        path, headers=sync_auth_headers, params={"limit": 1, "before": newest["next_cursor"]},
+    )).raise_for_status().json()
+    assert older["items"][0]["message_id"] == original["message_id"]
+    assert older["prev_cursor"] and older["next_cursor"] is None
+    assert older["items"][0]["local_id"] == body["local_id"]
+    assert newest["items"][0]["local_id"] not in (body["local_id"], None)
+
+
+@pytest.mark.asyncio
+async def test_history_reconciles_only_the_authors_receipts_across_pages(
+    sync_client, sync_auth_headers, sync_database: None, sync_user2_id: str,
+    sync_auth_token: str, sync_auth_token_user2: str, company_id: str, unique_id: str,
+) -> None:
+    channel = await _create_topic_channel(sync_client, sync_auth_headers, company_id, unique_id)
+    path = f"/sync/api/v1/channels/{channel}/messages"
+    async with http_owner(sync_auth_token) as owner, http_owner(sync_auth_token_user2) as member:
+        await add_member_via_http(owner, channel_id=channel, user_id=sync_user2_id)
+        receipts = [str(uuid4()) for _ in range(3)]
+        expected = {}
+        for index, key in enumerate(receipts):
+            for actor in (owner, member):
+                blocks = [
+                    {"type": "text/plain", "data": {"body": f"{index} · {pos}"}, "order": pos}
+                    for pos in (0, 1)
+                ]
+                row = (await actor.post(path, json={"local_id": key, "contents": blocks})).raise_for_status().json()
+                assert row["message_id"] not in expected
+                expected[row["message_id"]] = (actor, key, row["contents"])
+        for reader in (owner, member):
+            cursor = None
+            seen = set()
+            for _ in range(3):
+                params = {"limit": 2}
+                if cursor:
+                    params["before"] = cursor
+                page = (await reader.get(path, params=params)).raise_for_status().json()
+                assert len(page["items"]) == 2
+                for item in page["items"]:
+                    message_id = item["message_id"]
+                    assert message_id not in seen
+                    seen.add(message_id)
+                    author, local_id, contents = expected[message_id]
+                    assert item.get("local_id") == (local_id if author is reader else None)
+                    assert item["contents"] == contents
+                    assert [block["order"] for block in item["contents"]] == [0, 1]
+                cursor = page["next_cursor"]
+            assert cursor is None
+            assert seen == set(expected)
 
 
 @pytest.mark.asyncio

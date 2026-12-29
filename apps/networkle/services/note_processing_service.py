@@ -24,6 +24,7 @@ from apps.networkle.services.note_attachment_description import (
     strip_auto_merged_attachment_blocks_from_note_description,
 )
 from core.context import resolve_namespace_or_raise
+from core.errors.boundary import PlatformConflictError
 from core.files.reader.exceptions import StoredFileNotFound
 from core.i18n.service import t
 
@@ -35,6 +36,7 @@ class NoteAnalysisInput:
     text: str
     namespace: str
     skipped_attachments: int
+    revision: str
 
 
 class NoteProcessingService:
@@ -46,12 +48,13 @@ class NoteProcessingService:
         note_id: str,
         *,
         include_attachments: bool = True,
-        attachment_chars_limit: int = 40_000,
+        attachment_chars_limit: int | None = None,
         progress_cb: ProgressCb | None = None,
+        expected_revision: str | None = None,
     ) -> NoteAnalysisInput:
         """Собрать текст из пользовательского description + текстового содержимого вложений.
 
-        Если текст вложения превышает attachment_chars_limit символов,
+        Если явно задан порог и текст вложения длиннее attachment_chars_limit символов,
         он суммаризируется LLM перед добавлением в общий контекст.
         Пропускаем только недоступные ссылки. Ошибки чтения и извлечения не скрываем.
         Блоки, автоматически добавленные в description при чтении вложений,
@@ -62,6 +65,9 @@ class NoteProcessingService:
         if note is None:
             raise ValueError(f"Note not found: {note_id}")
 
+        revision = note.analysis_revision()
+        if expected_revision is not None and revision != expected_revision:
+            raise PlatformConflictError(t("networkle.note_view.analysis_source_changed"))
         description = strip_auto_merged_attachment_blocks_from_note_description(note.description or "")
         parts = [description] if description else []
         skipped = 0
@@ -85,7 +91,7 @@ class NoteProcessingService:
                     raise ValueError(
                         f"Attachment '{filename}' (file_id={file_id}) has no extractable text. Analysis without the full content of all attachments is not possible."
                     )
-                if len(stripped) > attachment_chars_limit:
+                if attachment_chars_limit is not None and len(stripped) > attachment_chars_limit:
                     if progress_cb:
                         await progress_cb("summarizing", 35, "Суммаризация вложений")
                     stripped = await self._entity_service.call_summarize_attachment(
@@ -101,7 +107,7 @@ class NoteProcessingService:
         combined = "\n\n---\n\n".join(parts)
         if not combined.strip():
             raise ValueError(t("networkle.note_view.analysis_no_source"))
-        return NoteAnalysisInput(combined, resolve_namespace_or_raise(note.namespace), skipped)
+        return NoteAnalysisInput(combined, resolve_namespace_or_raise(note.namespace), skipped, revision)
 
     async def analyze(
         self,
@@ -109,11 +115,13 @@ class NoteProcessingService:
         config: NoteProcessingConfig,
         *,
         progress_cb: ProgressCb | None = None,
+        expected_revision: str | None = None,
     ) -> AIAnalyzeResponse:
         """Шаг 1: AI-анализ текста заметки, сохранение черновика."""
         source = await self.resolve_note_text(
             note_id,
             include_attachments=config.include_attachments,
+            expected_revision=expected_revision,
             attachment_chars_limit=config.attachment_chars_limit_per_file,
             progress_cb=progress_cb,
         )
@@ -132,6 +140,7 @@ class NoteProcessingService:
             req,
             check_duplicates=config.check_duplicates,
             skipped_attachments=source.skipped_attachments,
+            source_revision=source.revision,
             note_id=note_id,
             progress_cb=progress_cb,
         )
@@ -165,9 +174,10 @@ class NoteProcessingService:
         config: NoteProcessingConfig,
         *,
         progress_cb: ProgressCb | None = None,
+        expected_revision: str | None = None,
     ) -> NoteProcessingResult:
         """Полный конвейер: analyze + apply."""
-        analysis = await self.analyze(note_id, config, progress_cb=progress_cb)
+        analysis = await self.analyze(note_id, config, progress_cb=progress_cb, expected_revision=expected_revision)
         if progress_cb:
             extracted_count = len(analysis.entities)
             await progress_cb("applying", 88, f"Применение результатов ({extracted_count})")

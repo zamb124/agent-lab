@@ -5581,6 +5581,205 @@
         "title": "CodeTemplate",
         "description": "Шаблон кода."
       },
+      "CompanyContextPatch": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "source_links_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Links Only"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "window",
+                  "smart",
+                  "agent"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMContextBudgetPatch"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "tiny",
+                  "small",
+                  "medium",
+                  "large",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMContextRetrievalPatch"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "semantic",
+                  "lexical",
+                  "hybrid"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval"
+          },
+          "compaction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "auto",
+                  "force"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compaction"
+          },
+          "cache": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "auto",
+                  "provider_hints"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document_strategy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "whole"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Strategy"
+          },
+          "document_max_calls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 128.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Max Calls"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContextRule"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          },
+          "flow_overrides": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/LLMContextPatch"
+                },
+                "type": "object",
+                "maxProperties": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Overrides"
+          },
+          "lock_summary_model": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lock Summary Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CompanyContextPatch",
+        "description": "Company defaults plus company-owned overrides for shared published flows."
+      },
       "CompanyInitPayload": {
         "properties": {
           "company_id": {
@@ -5753,6 +5952,257 @@
         ],
         "title": "CompanyMembershipResponse",
         "description": "Компания, в которой состоит текущий пользователь, с ролями и активным флагом."
+      },
+      "Condition": {
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "input_percent",
+              "input_tokens",
+              "remaining_tokens",
+              "messages",
+              "turns",
+              "tool_tokens",
+              "tool_percent",
+              "tool_calls",
+              "largest_result"
+            ],
+            "title": "Metric"
+          },
+          "value": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "metric",
+          "value"
+        ],
+        "title": "Condition"
+      },
+      "ContextEstimate": {
+        "properties": {
+          "input_limit": {
+            "type": "integer",
+            "title": "Input Limit"
+          },
+          "before": {
+            "type": "integer",
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "instructions": {
+            "type": "integer",
+            "title": "Instructions"
+          },
+          "schemas": {
+            "type": "integer",
+            "title": "Schemas"
+          },
+          "history": {
+            "type": "integer",
+            "title": "History"
+          },
+          "tools": {
+            "type": "integer",
+            "title": "Tools"
+          },
+          "memory": {
+            "type": "integer",
+            "title": "Memory",
+            "default": 0
+          },
+          "rag": {
+            "type": "integer",
+            "title": "Rag",
+            "default": 0
+          },
+          "applied": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Applied"
+          },
+          "retained": {
+            "type": "integer",
+            "title": "Retained",
+            "default": 0
+          },
+          "summarized": {
+            "type": "integer",
+            "title": "Summarized",
+            "default": 0
+          },
+          "omitted": {
+            "type": "integer",
+            "title": "Omitted",
+            "default": 0
+          },
+          "tool_changes": {
+            "type": "integer",
+            "title": "Tool Changes",
+            "default": 0
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "default": 0
+          },
+          "packet": {
+            "type": "integer",
+            "title": "Packet",
+            "default": 0
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "input",
+                  "prompt",
+                  "calls",
+                  "packet"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "input_limit",
+          "before",
+          "instructions",
+          "schemas",
+          "history",
+          "tools"
+        ],
+        "title": "ContextEstimate"
+      },
+      "ContextRule": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "when": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/Condition"
+              },
+              "type": "array",
+              "maxItems": 9,
+              "minItems": 1
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "When"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "trim_results",
+              "hide_results",
+              "drop_completed_groups",
+              "summarize"
+            ],
+            "title": "Action"
+          },
+          "keep_waves": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Keep Waves",
+            "default": 1
+          },
+          "target_percent": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Target Percent",
+            "default": 65
+          },
+          "exclude_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Exclude Tools"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "when",
+          "action"
+        ],
+        "title": "ContextRule"
+      },
+      "ContextSample": {
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/LLMContextPatch"
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "tools",
+              "file",
+              "document"
+            ],
+            "title": "Scenario",
+            "default": "tools"
+          },
+          "window": {
+            "type": "integer",
+            "maximum": 2000000.0,
+            "minimum": 512.0,
+            "title": "Window"
+          },
+          "summary_window": {
+            "type": "integer",
+            "maximum": 2000000.0,
+            "minimum": 512.0,
+            "title": "Summary Window"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "policy",
+          "window",
+          "summary_window"
+        ],
+        "title": "ContextSample"
       },
       "ControlHumanTakeoverBody": {
         "properties": {
@@ -28466,6 +28916,30 @@
             ],
             "title": "Context Length"
           },
+          "input_token_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Token Limit"
+          },
+          "output_token_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Token Limit"
+          },
           "capability_metadata_verified": {
             "type": "boolean",
             "title": "Capability Metadata Verified",
@@ -28851,6 +29325,58 @@
               }
             ],
             "title": "Cache"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document_strategy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "whole"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Strategy"
+          },
+          "document_max_calls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 128.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Max Calls"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContextRule"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
           }
         },
         "additionalProperties": false,
@@ -29770,6 +30296,27 @@
       },
       "LlmContextResolveParentRequest": {
         "properties": {
+          "company_draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyContextPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Id"
+          },
           "llm_context_resource_key": {
             "anyOf": [
               {
@@ -29817,6 +30364,20 @@
             "type": "object",
             "title": "Resolved"
           },
+          "summary_models": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Summary Models"
+          },
+          "model_locked": {
+            "type": "boolean",
+            "title": "Model Locked"
+          },
           "profiles": {
             "items": {
               "type": "string"
@@ -29836,6 +30397,8 @@
         "type": "object",
         "required": [
           "resolved",
+          "summary_models",
+          "model_locked",
           "profiles",
           "budgets"
         ],
@@ -34722,6 +35285,30 @@
             ],
             "title": "Context Length"
           },
+          "input_token_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Token Limit"
+          },
+          "output_token_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Token Limit"
+          },
           "capability_metadata_verified": {
             "type": "boolean",
             "title": "Capability Metadata Verified",
@@ -39024,6 +39611,146 @@
           "subscription_id"
         ],
         "title": "SubscribeResponse"
+      },
+      "SummaryModel": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "SummaryModel"
+      },
+      "SummaryPatch": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "current",
+                  "company"
+                ]
+              },
+              {
+                "$ref": "#/components/schemas/SummaryModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "keep_last_messages": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Last Messages"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 32768.0,
+                "minimum": 32.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "max_chars": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 128000.0,
+                "minimum": 128.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Chars"
+          },
+          "chunk_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 64.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Tokens"
+          },
+          "max_calls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 128.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Calls"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 300.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SummaryPatch"
       },
       "SuperstepCommittedPayload": {
         "properties": {

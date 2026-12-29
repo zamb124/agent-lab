@@ -145,6 +145,17 @@ async def sync_e2e_open_sync_defaults(page: Page) -> Locator:
     return modal
 
 
+def sync_channel_call_button(page: Page) -> Locator:
+    return page.locator("sync-chat-header").get_by_role("button", name=re.compile("^(Позвонить|Call)$"))
+
+
+async def sync_click_channel_call_button(page: Page) -> None:
+    call = sync_channel_call_button(page)
+    await expect(call).to_have_count(1)
+    await expect(call).to_be_visible(timeout=30_000)
+    await call.click()
+
+
 async def sync_e2e_open(sync_ui: AppUI, page: Page) -> None:
     """Открывает Sync и ждёт подключение к чату."""
     await sync_ui.open(page)
@@ -352,6 +363,8 @@ async def sync_api_post_plain_message(
     auth_token: str,
     channel_id: str,
     text: str,
+    *,
+    local_id: str | None = None,
 ) -> None:
     async with _sync_client(origin, auth_token) as client:
         r = await client.post(
@@ -359,6 +372,7 @@ async def sync_api_post_plain_message(
             json={
                 "thread_id": None,
                 "parent_message_id": None,
+                "local_id": local_id,
                 "contents": [
                     {"type": "text/plain", "data": {"body": text}, "order": 0},
                 ],

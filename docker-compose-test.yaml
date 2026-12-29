@@ -300,7 +300,7 @@ services:
   # Redis-очереди при изменениях моделей/handler'ов. Канон — текущий рабочий код.
 
   livekit-test:
-    image: livekit/livekit-server:v1.13.11
+    image: livekit/livekit-server:v1.14.1
     container_name: agentlab_livekit_test
     environment:
       LIVEKIT_CONFIG: |
@@ -335,7 +335,7 @@ services:
       - test-net
 
   livekit-egress-test:
-    image: livekit/egress:v1.15.0
+    image: livekit/egress:v1.16.0
     container_name: agentlab_livekit_egress_test
     environment:
       EGRESS_CONFIG_BODY: |

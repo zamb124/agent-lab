@@ -160,6 +160,7 @@ async def record_llm_client_response(
     duration_ms: float,
     billing: LLMClientBilling,
     fallback_provider: str,
+    private: bool = False,
 ) -> None:
     provider = meter.resolved_provider or fallback_provider
     if not meter.router_operation_id:
@@ -171,13 +172,13 @@ async def record_llm_client_response(
         output_tokens=meter.output_tokens,
         has_tool_calls=meter.has_tool_calls,
         duration_ms=duration_ms,
-        response_content=meter.content or None,
+        response_content=None if private else meter.content or None,
         tool_calls=(
             [
                 require_json_object(tool_call, "llm.billing.tool_call")
                 for tool_call in meter.tool_calls
             ]
-            if meter.tool_calls
+            if meter.tool_calls and not private
             else None
         ),
         llm_provider=provider,

@@ -266,3 +266,137 @@ def test_padded_batches_bound_memory_and_retain_original_indices() -> None:
     with pytest.raises(InputTooLong) as invalid:
         padded_batches([9, 8, 4, 20], 3, 8)
     assert invalid.value.indices == {0, 3}
+
+
+async def test_stream_disconnect_during_close_does_not_cancel_scheduler_or_its_peers() -> None:
+    from apps.inference.scheduler import ChatSlots, DeviceStream
+
+    scheduler = Scheduler(10, 5)
+    worker = asyncio.create_task(scheduler.serve())
+    slots = ChatSlots(("m", "generation", "rev"), 2)
+    closed: list[str] = []
+
+    def disconnect() -> None:
+        closed.append("disconnected")
+        raise ConnectionResetError
+
+    lost = DeviceStream(iter(()), disconnect)
+    alive = DeviceStream(iter(()), lambda: closed.append("peer"))
+    try:
+        for response in (lost, alive):
+            assert await scheduler.submit("t", 2, lambda r=response: r, slots=slots, device="cuda:0") is response
+        lost.finished.set()
+        result = await asyncio.wait_for(
+            scheduler.submit("t", 2, lambda: Response("next"), slots=slots, device="cuda:0"), 1,
+        )
+        assert result.body == b"next"
+        assert scheduler.busy == {"cuda:0"} and closed == ["disconnected"]
+        alive.finished.set()
+        await asyncio.wait_for(scheduler.drain(lambda: Response()), 1)
+        assert not scheduler.busy and closed == ["disconnected", "peer"]
+    finally:
+        lost.finished.set()
+        alive.finished.set()
+        scheduler.close()
+        await worker
+
+
+async def test_continuous_batching_only_overlaps_compatible_streams_and_honors_barrier() -> None:
+    from apps.inference.scheduler import ChatSlots, DeviceStream
+
+    scheduler = Scheduler(10, 5)
+    worker = asyncio.create_task(scheduler.serve())
+    slots = ChatSlots(("m", "generation", "rev"), 2)
+    closed: list[str] = []
+    streams = [DeviceStream(iter(()), lambda i=i: closed.append(str(i))) for i in range(3)]
+
+    async def submit(index: int) -> Response:
+        return await scheduler.submit("t", 2, lambda: streams[index], slots=slots, device="cuda:0")
+
+    try:
+        assert await submit(0) is streams[0]
+        assert await submit(1) is streams[1]
+        waiting = asyncio.create_task(submit(2))
+        await asyncio.sleep(0)
+        barrier = asyncio.create_task(scheduler.drain(lambda: Response("drain")))
+        await asyncio.sleep(0)
+        assert not waiting.done() and not barrier.done()
+        streams[1].finished.set()
+        assert await asyncio.wait_for(waiting, 1) is streams[2]
+        assert closed == ["1"] and not barrier.done()
+        streams[0].finished.set()
+        await asyncio.sleep(0)
+        assert not barrier.done()
+        streams[2].finished.set()
+        await asyncio.wait_for(barrier, 1)
+        assert sorted(closed) == ["0", "1", "2"] and not scheduler.busy
+    finally:
+        for response in streams:
+            response.finished.set()
+        scheduler.close()
+        await worker
+
+
+@pytest.mark.parametrize(("company", "key"), [
+    ("other", ("m", "g", "r")), ("t", ("x", "g", "r")), ("t", ("m", "x", "r")), ("t", ("m", "g", "x")), ("t", None),
+])
+async def test_incompatible_head_drains_decode_group_without_starvation(company, key) -> None:
+    from apps.inference.scheduler import ChatSlots, DeviceStream
+
+    scheduler = Scheduler(5, 5)
+    worker = asyncio.create_task(scheduler.serve())
+    slots = ChatSlots(("m", "g", "r"), 2)
+    order: list[str] = []
+    first = DeviceStream(iter(()), lambda: order.append("released"))
+
+    def invoke(label: str) -> Response:
+        order.append(label)
+        return Response(label)
+
+    try:
+        assert await scheduler.submit("t", 2, lambda: first, slots=slots) is first
+        other = asyncio.create_task(scheduler.submit(
+            company, 1, lambda: invoke("other"), slots=ChatSlots(key, 2) if key else None,
+        ))
+        later = asyncio.create_task(scheduler.submit("t", 2, lambda: invoke("later"), slots=slots))
+        assert (await scheduler.submit("t", 2, lambda: Response("ok"), device="cuda:1")).body == b"ok"
+        assert not order and not other.done() and not later.done()
+        first.finished.set()
+        await asyncio.gather(other, later)
+        assert order == ["released", "other", "later"]
+    finally:
+        first.finished.set()
+        scheduler.close()
+        await worker
+
+
+@pytest.mark.parametrize("reason", ["expire", "cancel", "barrier"])
+async def test_removed_waiter_immediately_releases_compatible_slot(reason: str) -> None:
+    from apps.inference.scheduler import ChatSlots, DeviceStream
+
+    scheduler = Scheduler(4, 5)
+    worker = asyncio.create_task(scheduler.serve())
+    slots = ChatSlots(("m", "g", "r"), 2)
+    first = DeviceStream(iter(()), lambda: None)
+    try:
+        assert await scheduler.submit("t", 2, lambda: first, slots=slots) is first
+        if reason == "barrier":
+            blocked = asyncio.create_task(scheduler.drain(Response))
+        else:
+            blocked = asyncio.create_task(scheduler.submit(
+                "other", 0, Response, start_within=0.25 if reason == "expire" else None,
+            ))
+        later = asyncio.create_task(scheduler.submit("t", 2, Response, slots=slots))
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not blocked.done() and not later.done()
+        if reason != "expire":
+            blocked.cancel()
+        with pytest.raises(Overloaded if reason == "expire" else asyncio.CancelledError):
+            await blocked
+        assert (await asyncio.wait_for(later, 1)).status_code == 200
+        assert not first.finished.is_set()
+    finally:
+        first.finished.set()
+        scheduler.close()
+        await worker

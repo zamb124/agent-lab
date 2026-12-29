@@ -976,3 +976,12 @@ class TestResolveEnvMapping:
                 platform={},
             )
 
+
+
+def test_list_projection_exposes_only_requested_field() -> None:
+    items = [{"original_name": "a", "url": "private"}, {"original_name": "b"}]
+    ref = "@state:files.*.original_name"
+    assert MappingResolver.resolve_value(ref, {"files": items}) == ["a", "b"]
+    assert MappingResolver.resolve_value(ref, {"files": []}) == []
+    with pytest.raises(ValueError, match="Missing field"):
+        MappingResolver.resolve_value(ref, {"files": [*items, {}]})

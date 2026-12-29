@@ -15,6 +15,8 @@ from apps.sync.events import (
     event_channel_read_updated,
     event_channel_typing,
 )
+from apps.sync.models.call import SyncCall
+from apps.sync.models.call_participant import SyncCallParticipant
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channel_member import SyncChannelMember
 from apps.sync.models.channels import (
@@ -295,24 +297,32 @@ class SyncChannelService:
             offset=offset,
         )
         channels = await self.filter_visible(candidates, user_id=user_id)
+        return await self._channel_page(channels, user_id=user_id, limit=limit, offset=offset)
+
+    async def _channel_page(
+        self, channels: list[SyncChannel], *, user_id: str, limit: int, offset: int,
+    ) -> OffsetPage[ChannelRead]:
         channel_ids = [channel.channel_id for channel in channels]
         summaries = await SyncMessage.channel_lane_summaries_by_channel_id_asc_and_sent_at_desc(
             channel_ids=channel_ids,
             viewer_user_id=user_id,
         )
         company_names = await self._company_names_for(channels)
+        sessions = await SyncCall.open_in_channels(channel_ids)
+        invited = await SyncCallParticipant.invitations_for(user_id, [call.call_id for call in sessions])
+        joinable = {call.channel_id: call.call_id for call in sessions if call.call_id in invited}
         items: list[ChannelRead] = []
         for channel in channels:
-            items.append(
-                await channel_read_from_entity(
-                    channel,
-                    viewer_user_id=user_id,
-                    channel_access=self._channel_access,
-                    resolve_user=True,
-                    lane_summary=summaries[channel.channel_id],
-                    owner_company_name=company_names.get(channel.company_id),
-                )
+            read = await channel_read_from_entity(
+                channel,
+                viewer_user_id=user_id,
+                channel_access=self._channel_access,
+                resolve_user=True,
+                lane_summary=summaries[channel.channel_id],
+                owner_company_name=company_names.get(channel.company_id),
             )
+            read.active_call_id = joinable.get(channel.channel_id)
+            items.append(read)
         return OffsetPage[ChannelRead](items=items, total=len(items), limit=limit, offset=offset)
 
     async def _company_names_for(self, channels: list[SyncChannel]) -> dict[str, str]:
@@ -361,22 +371,32 @@ class SyncChannelService:
             authz=self._authz,
         )
 
-    async def mark_read(self, *, channel_id: str, user_id: str) -> None:
+    async def mark_read(
+        self, *, channel_id: str, user_id: str, through_message_id: str | None,
+    ) -> None:
         scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
-        max_at = await SyncMessage.max_root_lane_sent_at(channel_id)
-        read_at = max_at if max_at is not None else utcnow()
-        # Ленивая материализация: первый mark_read каскадного участника создаёт member-строку.
-        await SyncChannelMember.ensure_member(
-            channel_id, user_id, company_id=scope.tenant_company_id
-        )
-        await SyncChannelMember.update_last_read_at(channel_id, user_id, read_at)
+        if through_message_id is None:
+            rows = await SyncMessage.list_root_lane_by_sent_at_and_message_id_desc(channel_id, limit=1)
+            message = rows[0] if rows else None
+        else:
+            message = await SyncMessage.by_message_id(through_message_id)
+            if (message is None or message.channel_id != channel_id
+                or message.company_id != scope.tenant_company_id or message.thread_id is not None
+                or message.deleted_at is not None):
+                raise WsCommandError("not_found", "Message not found.", error_code="not_found")
+        await SyncChannelMember.ensure_member(channel_id, user_id, company_id=scope.tenant_company_id)
+        if message is None or not await SyncChannelMember.update_last_read_at(
+            channel_id, user_id, message.sent_at, message_id=message.message_id,
+        ):
+            return
         recipients = await self._channel_access.list_member_user_ids(channel_id)
         await publish_events(
             [
                 event_channel_read_updated(
                     channel_id,
                     user_id,
-                    read_at,
+                    message.sent_at,
+                    message_id=message.message_id,
                     company_id=scope.tenant_company_id,
                     recipient_user_ids=recipients,
                 ),
@@ -572,22 +592,4 @@ class SyncChannelService:
                 user_id=user_id,
                 peer_user_id=peer_user_id,
             )
-        channel_ids = [channel.channel_id for channel in channels]
-        summaries = await SyncMessage.channel_lane_summaries_by_channel_id_asc_and_sent_at_desc(
-            channel_ids=channel_ids,
-            viewer_user_id=user_id,
-        )
-        company_names = await self._company_names_for(channels)
-        items: list[ChannelRead] = []
-        for channel in channels:
-            items.append(
-                await channel_read_from_entity(
-                    channel,
-                    viewer_user_id=user_id,
-                    channel_access=self._channel_access,
-                    resolve_user=True,
-                    lane_summary=summaries[channel.channel_id],
-                    owner_company_name=company_names.get(channel.company_id),
-                )
-            )
-        return OffsetPage[ChannelRead](items=items, total=len(items), limit=limit, offset=offset)
+        return await self._channel_page(channels, user_id=user_id, limit=limit, offset=offset)

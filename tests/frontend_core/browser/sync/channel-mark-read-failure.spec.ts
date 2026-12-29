@@ -6,7 +6,6 @@ import { useChannel } from './channel-fixture.js';
 import { shot } from '../helpers/screenshot.js';
 import { expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
-import { SYNC_MESSAGE_CREATED } from '../../../../apps/sync/ui/events/types.js';
 import { channelMarkReadOp } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { q, qs, shadow } from '../helpers/dom.js';
 
@@ -48,7 +47,7 @@ describe('sync channel mark read', () => {
         await elementUpdated(page);
         expect(layout()).to.deep.equal(initial);
 
-        bus.dispatch(SYNC_MESSAGE_CREATED, {
+        bus.dispatch('sync/message/created', {
             ...MESSAGE,
             message_id: 'm-sent',
             sender: { user_id: 'user-me', display_name: 'Я' },

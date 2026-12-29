@@ -94,8 +94,8 @@ async def test_replace_contents_soft_delete_reactions_max_sent(
             ),
         ],
     )
-    mx = await SyncMessage.max_root_lane_sent_at(ch_r)
-    assert mx == t0
+    latest = await SyncMessage.list_root_lane_by_sent_at_and_message_id_desc(ch_r, limit=1)
+    assert [(row.sent_at, row.message_id) for row in latest] == [(t0, m_r)]
 
     ed = datetime(2026, 1, 2, 10, 0, 0, tzinfo=UTC)
     await SyncMessage.replace_contents(
@@ -237,5 +237,5 @@ async def test_list_by_channel_pagination(
                 ),
             ],
         )
-    rows = await SyncMessage.list_root_lane_by_sent_at_desc(ch_pg, limit=2, offset=0)
+    rows = await SyncMessage.list_root_lane_by_sent_at_and_message_id_desc(ch_pg, limit=2, offset=0)
     assert len(rows) == 2

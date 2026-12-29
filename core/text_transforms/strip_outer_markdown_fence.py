@@ -14,7 +14,7 @@ def strip_outer_markdown_code_fence(raw: str) -> str:
         return trimmed
     after_open = trimmed[open_m.end() :]
     close_idx = after_open.rfind("```")
-    if close_idx < 0:
+    if close_idx < 0 or after_open[close_idx + 3:].strip():
         return trimmed
     inner = after_open[:close_idx].strip()
     return inner if inner else trimmed

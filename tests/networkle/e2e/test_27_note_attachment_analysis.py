@@ -4,7 +4,7 @@
 Проверяется:
 1. resolve_note_text — сборка текста из description + вложений.
 2. Малое вложение: текст включается без вызова summarize_attachment.
-3. Большое вложение: сначала суммаризация LLM, потом analyze.
+3. Большое вложение проходит целиком или несколькими частями с сохранением исходного текста.
 4. Параметр attachment_chars_limit_per_file управляет порогом суммаризации.
 5. include_attachments=False полностью пропускает файлы.
 
@@ -37,6 +37,7 @@ from tests.networkle.e2e._json_helpers import (
     object_str,
 )
 from tests.networkle.e2e.attachment_upload_helpers import upload_and_attach_networkle_file
+from tests.networkle.memory_prompt import CaptureModel
 
 MockLlmRedisFactory = Callable[[list[object]], Awaitable[None]]
 
@@ -463,18 +464,17 @@ class TestAnalyzeWithAttachments:
         assert _draft_entity_count(resp) >= 1, f"task={last} draft={resp.json()}"
 
     @pytest.mark.asyncio
-    async def test_large_attachment_summarized_then_analyzed(
+    @pytest.mark.parametrize("packets", [1, 2])
+    async def test_large_attachment_analyzed_from_original(
         self,
+        packets: int,
+        mock_llm_capture: CaptureModel,
         networkle_client: AsyncClient,
         mock_llm_redis: MockLlmRedisFactory,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
-        """Большое вложение (> 40k символов): два LLM вызова — summarize, затем analyze.
-
-        Порядок мок-ответов строго кодирует ожидаемую последовательность.
-        Если порядок вызовов окажется другим, ни один ответ не пройдёт валидацию.
-        """
+        """По умолчанию сохраняется исходный текст даже для вложения больше 40 тысяч символов."""
         note_name = f"Большой файл E2E {unique_id}"
         note_resp = await networkle_client.post(
             "/networkle/api/v1/entities",
@@ -490,9 +490,11 @@ class TestAnalyzeWithAttachments:
         assert note_resp.status_code in (200, 201), note_resp.text
         note_id = object_str(http_json(note_resp).get("entity_id"), field="entity_id")
 
-        # 42 000 символов — превышает дефолтный порог 40 000
+        # The second source also crosses the 128k context of the bundled analysis profile.
         phrase = f"Иван Иванов из компании Рога и Копыта обсуждал проект {unique_id}. "
         large_content = (phrase * (42_000 // len(phrase) + 1))[:42_000]
+        if packets == 2:
+            large_content = "Начало.\n" + ("東京 1234. " * 22_000) + "\nПоследний факт."
         upload = await upload_and_attach_networkle_file(
             networkle_client,
             auth_headers_system,
@@ -505,27 +507,24 @@ class TestAnalyzeWithAttachments:
         )
         assert upload.status_code == 200, upload.text
 
-        summary_text = f"Менеджер {unique_id} провёл встречу по проекту."
-        # 42k символов → несколько фрагментов summarize_attachment (чанк ~18k).
-        summarize_item = {"type": "text", "content": json.dumps({"summary": summary_text})}
-        await mock_llm_redis(
-            [
-                summarize_item,
-                summarize_item,
-                summarize_item,
-                {
-                    "type": "text",
-                    "content": _analyze_llm_response(
-                        note_name=note_name, person_name=f"Менеджер {unique_id}"
-                    ),
-                },
-            ]
-        )
+        names = [f"Менеджер {index} {unique_id}" for index in range(packets)]
+        await mock_llm_redis([
+            {"type": "text", "content": _analyze_llm_response(note_name=note_name, person_name=name)}
+            for name in names
+        ])
 
         last, resp = await _analyze_note_task(
             networkle_client, auth_headers_system, note_id, check_duplicates=False
         )
-        assert _draft_entity_count(resp) >= 1, f"task={last} draft={resp.json()}"
+        assert _draft_entity_count(resp) == packets, f"task={last}"
+        assert [row["name"] for row in object_list(resp.json().get("entities"))] == names
+        chunks: list[str] = []
+        for call in await mock_llm_capture():
+            messages = object_list(call.get("messages"))
+            if len(messages) == 2 and "NetWorkle Text Analyzer" in str(messages[0].get("text")):
+                chunks.append(object_str(messages[1].get("text"), field="text"))
+        assert len(chunks) == packets
+        assert "".join(chunks).endswith(large_content.strip())
 
     @pytest.mark.asyncio
     async def test_attachment_chars_limit_per_file_configurable(

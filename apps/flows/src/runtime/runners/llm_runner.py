@@ -12,6 +12,7 @@ import hashlib
 import json
 import time
 from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 from typing import ClassVar, NotRequired, TypedDict, override
 
 from a2a.helpers.proto_helpers import get_message_text
@@ -48,6 +49,13 @@ from apps.flows.src.runtime.agent_skill_runtime import (
     AgentSkillRuntimeHost,
     agent_skill_runtime_host_scope,
     merge_tools_by_name,
+)
+from apps.flows.src.runtime.documents import (
+    DocumentContract,
+    DocumentPart,
+    DocumentReceipt,
+    DocumentRun,
+    merge_document_rows,
 )
 from apps.flows.src.runtime.effective_llm_config import (
     EffectiveLLMConfig,
@@ -149,7 +157,9 @@ from core.llm_context.dialogue import (
     dialogue_window,
     summary_packet,
 )
+from core.llm_context.documents import DocumentPacket, execute_document
 from core.llm_context.history import Summarize, SummaryRequest
+from core.llm_context.token_counter import TiktokenTokenCounter
 from core.logging import get_logger
 from core.logging.attributes import (
     EVENT_FLOW_REACT_COMPLETED,
@@ -264,6 +274,7 @@ class _LLMTurn(StrictBaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
 
     content: str
+    receipt: DocumentReceipt | None = None
     tool_calls: list[LLMToolCall] | None
     had_reasoning_event: bool
     model: str | None
@@ -609,8 +620,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         self._session_emitter = emitter
         try:
             await self._restore_loaded_agent_skills(state)
-            async for event in self._run_with_session_emitter(state, emitter, input_data):
-                yield event
+            async with aclosing(self._run_with_session_emitter(state, emitter, input_data)) as events:
+                async for event in events:
+                    yield event
         finally:
             self._session_emitter = None
 
@@ -666,10 +678,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             )
             return
 
-        async for event in self._react_loop(
+        async with aclosing(self._react_loop(
             state, llm_node_label, context_id, task_id, emitter, effective_llm=effective_llm,
-        ):
-            yield event
+        )) as events:
+            async for event in events:
+                yield event
 
     async def _run_image_gen(
         self,
@@ -995,7 +1008,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             if llm.max_tokens:
                 capacity = min(capacity, llm.max_tokens)
         window = llm.context_length if isinstance(llm, LLMClient) else None
-        packet = summary_packet(settings, capacity, window)
+        input_cap = llm.input_token_limit if isinstance(llm, LLMClient) else None
+        packet = summary_packet(settings, capacity, window, input_cap=input_cap)
         capacity = packet.capacity
 
         async def summarize(payload: str) -> str:
@@ -1004,13 +1018,14 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 build_system_message(packet.instruction),
                 build_user_message(payload, node_id, message_id=hashlib.sha256(payload.encode()).hexdigest()),
             ]
-            async for event in self.stream_turn(
+            async with aclosing(self.stream_turn(
                 llm, capacity, request, None, state.context_id, state.task_id,
                 None, state, iteration=0, internal_summary=True,
-            ):
-                if isinstance(event, _LLMTurn):
-                    await check_cancellation(state)
-                    return "" if event.tool_calls else event.content
+            )) as events:
+                async for event in events:
+                    if isinstance(event, _LLMTurn):
+                        await check_cancellation(state)
+                        return "" if event.tool_calls else event.content
             return ""
 
         lines: list[DialogueLine] = []
@@ -1030,9 +1045,13 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             lines.append(line)
         scope = (
             ctx.active_company.company_id, state.session_flow_id, state.session_id, state.user_id, state.branch_id, node_id,
-            state.flow_config_version or "", state.initiator_user_id or "", state.durable_execution_branch_id or "",
+            state.flow_config_version or "",
+            # The verified Sync admission owns the shared history across speaker changes.
+            # Individual turns retain their initiator for authorisation and tool execution.
+            state.context_id if is_employee_meeting(state.context_id, state.user_id) else state.initiator_user_id or "",
+            state.durable_execution_branch_id or "",
             llm.llm_provider, llm.model, (llm.connection_id or "") if isinstance(llm, LLMClient) else "",
-            packet.instruction, settings.model_dump_json(), str(window),
+            packet.instruction, settings.model_dump_json(), str(window), str(input_cap),
         )
         result = await dialogue_window(
             lines, namespace=scope, redis=self.redis_client, summarize=summarize,
@@ -1061,7 +1080,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
     ) -> AsyncGenerator[StreamEvent, None]:
         """ReAct цикл со стримингом событий."""
         sid = self._source_node_id()
-        system_prompt = await self._render_prompt(state)
+        document_config = self.node_config.local_variables.get("document_contract")
+        document_vars: JsonObject = {}
+        system_prompt = await self._render_prompt(state, document_vars if document_config is not None else None)
         trace_ctx = _get_trace_ctx_from_state()
         tracer = get_tracer()
         llm_config = effective_llm.config
@@ -1176,13 +1197,20 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 "llm.tool_count": len(tools_schema) if tools_schema else 0,
                             },
                         ) as llm_span:
-                            llm_messages_for_trace = messages_to_json_list(llm_messages)
-                            tracer.record_llm_request(
-                                llm_span, llm_messages_for_trace, tools_schema, response_format
-                            )
-
+                            if document_config is None:
+                                tracer.record_llm_request(
+                                    llm_span, messages_to_json_list(llm_messages), tools_schema, response_format,
+                                )
+                            document = None
+                            if document_config is not None:
+                                if not structured_output or meeting or tools_schema:
+                                    raise ValueError("A document node must be isolated and structured")
+                                document = DocumentRun.from_messages(
+                                    sid, DocumentContract.model_validate(document_config), self.prompt,
+                                    document_vars, llm_call_messages,
+                                )
                             try:
-                                async for event in self.stream_turn(
+                                async with aclosing(self.stream_turn(
                                     llm,
                                     max_tok,
                                     llm_call_messages,
@@ -1191,19 +1219,20 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     task_id,
                                     response_format,
                                     state,
-                                    iteration=iteration,
-                                ):
-                                    if isinstance(event, _LLMTurn):
-                                        turn = event
-                                        continue
-                                    if (
-                                        loop_mode == ReactLoopMode.EXPLICIT
-                                        and isinstance(event, TaskArtifactUpdateEvent)
-                                        and event.artifact.name != "reasoning"
-                                    ):
-                                        continue
-                                    await emitter.emit(event)
-                                    yield event
+                                    iteration=iteration, document=document,
+                                )) as events:
+                                    async for event in events:
+                                        if isinstance(event, _LLMTurn):
+                                            turn = event
+                                            continue
+                                        if (
+                                            loop_mode == ReactLoopMode.EXPLICIT
+                                            and isinstance(event, TaskArtifactUpdateEvent)
+                                            and event.artifact.name != "reasoning"
+                                        ):
+                                            continue
+                                        await emitter.emit(event)
+                                        yield event
 
                             except LLMContextBudgetError:
                                 if not meeting:
@@ -1603,6 +1632,67 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         )
         return llm, max_tok
 
+    def _document_result(self, contract: DocumentContract, content: str) -> JsonObject:
+        schema = self.node_config.output_schema
+        if not schema:
+            raise RuntimeError("Missing document schema")
+        result = require_json_object(parse_structured_output(content, schema), "document.part")
+        if contract.summary_key:
+            summary = result.get(contract.summary_key)
+            if not isinstance(summary, str) or not summary.strip():
+                raise LLMContextBudgetError("Empty document summary", code="document_progress")
+        return result
+
+    async def _complete_document(
+        self, job: DocumentRun, llm: LLMClient | MockLLM,
+        response_format: JsonObject | None, state: ExecutionState, first: str,
+        receipt: DocumentReceipt, parent_id: str,
+    ) -> str:
+        """Replay confirmed packets before asking for the next unconfirmed range."""
+        if not job.plan:
+            raise RuntimeError("Missing document plan")
+        prior: list[tuple[DocumentPacket, JsonObject]] = []
+
+        def accept(packet: DocumentPacket, content: str) -> JsonObject:
+            result = job.project(packet, self._document_result(job.contract, content))
+            if job.groups:
+                prior.append((packet, result))
+            return result
+
+        async def generate(packet: DocumentPacket, source: str, ordinal: int) -> JsonObject:
+            if ordinal == 1:
+                return accept(packet, first)
+            await check_cancellation(state)
+            source = job.with_references(packet, source, prior)
+            part = DocumentPart(parent_id, receipt, packet, job.messages(packet, source), job.contract)
+            async with aclosing(self.stream_turn(
+                llm, receipt.budget.output_reserve_tokens, part.messages, None,
+                state.context_id, state.task_id, response_format, state, iteration=ordinal,
+                continuation=part,
+            )) as events:
+                async for event in events:
+                    if isinstance(event, _LLMTurn):
+                        return accept(packet, event.content)
+            raise RuntimeError("Missing document result")
+
+        def combine(parts: list[JsonObject]) -> str:
+            if job.contract.records:
+                return "\n".join(json.dumps(part, ensure_ascii=False, separators=(",", ":")) for part in parts)
+            key = job.contract.summary_key
+            if key is None:
+                raise RuntimeError("Missing summary key")
+            return "\n".join(str(part[key]) for part in parts)
+
+        parts = await execute_document(
+            job.text, job.plan, counter=TiktokenTokenCounter(), schema_tokens=job.schema_tokens,
+            max_calls=receipt.max_calls, generate=generate,
+            reduce=combine if job.contract.summary_key else None, records=job.contract.records,
+        )
+        result = merge_document_rows(parts, job.contract)
+        raw = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        _ = self._document_result(job.contract, raw)
+        return raw
+
     async def stream_turn(
         self,
         llm: LLMClient | MockLLM,
@@ -1616,6 +1706,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         *,
         iteration: int,
         internal_summary: bool = False,
+        document: DocumentRun | None = None,
+        continuation: DocumentPart | None = None,
     ) -> AsyncGenerator[StreamEvent | _LLMTurn, None]:
         """Живые A2A-события и один итог. При восстановлении отдаём только итог."""
 
@@ -1626,6 +1718,18 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return await token.is_cancelled()
 
         node_id = self._source_node_id()
+        context_policy: LLMContextInput = self.llm_context_policy or self.node_config.llm_context or {}
+        if internal_summary:
+            context_policy = LLMContextProfile.for_text_packet(max_tok or 0)
+        elif continuation:
+            context_policy = continuation.receipt.profile()
+        private_document = document is not None or continuation is not None
+        identity: JsonObject = {}
+        if document:
+            policy_data = context_policy if isinstance(context_policy, dict) else context_policy.model_dump(mode="json")
+            identity["document"] = document.identity(policy_data)
+        elif continuation:
+            identity["packet"] = continuation.identity()
         input_payload = require_json_object(
             {
                 "task_id": task_id,
@@ -1633,7 +1737,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 "iteration": iteration,
                 "model": llm.model,
                 "provider": llm.llm_provider,
-                "messages": messages_to_json_list(messages),
+                # Rebuilding an isolated prompt issues new A2A envelope IDs. The signed
+                # activity depends on the wire messages and contract, not those random IDs.
+                "messages": messages_to_openai(messages) if private_document else messages_to_json_list(messages),
+                **identity,
                 "tools": tools,
                 "response_format": response_format,
                 "max_tokens": max_tok,
@@ -1655,9 +1762,22 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             execution_branch_id=branch_id,
             side_effect_policy=SideEffectPolicy.idempotent,
         )
+
+        async def finish(turn: _LLMTurn, *, replay: bool) -> _LLMTurn:
+            if turn.receipt is None:
+                return turn
+            if document is None:
+                raise RuntimeError("Unexpected document receipt")
+            if replay:
+                document.restore(turn.receipt)
+            joined = await self._complete_document(
+                document, llm, response_format, state, turn.content, turn.receipt, activity_id,
+            )
+            return turn.model_copy(update={"content": joined, "receipt": None})
+
         if scheduled_result is not None:
             await check_cancellation(state)
-            yield _LLMTurn.model_validate(scheduled_result)
+            yield await finish(_LLMTurn.model_validate(scheduled_result), replay=True)
             return
         attempt_id = await runtime.record_activity_started(activity_id=activity_id)
         chunks: list[str] = []
@@ -1705,11 +1825,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
                 return reduce_history
 
-            context_policy: LLMContextInput = (
-                LLMContextProfile.for_text_packet(max_tok or 0)
-                if internal_summary else self.llm_context_policy or self.node_config.llm_context or {}
-            )
-            async for event in llm.stream(
+            async with aclosing(llm.stream(
                 messages=messages,
                 flow_turn=turn_context,
                 tools=tools,
@@ -1718,36 +1834,45 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 context_id=context_id,
                 max_tokens=max_tok,
                 llm_context=context_policy,
+                packet_factory=document.prepare if document else continuation.prepare if continuation else None,
                 summary_handler=None if internal_summary or response_format else history_handler,
                 on_context_ready=activity.finish if activity else None,
-                llm_context_blocks=None if internal_summary else self._agent_skill_context_blocks(),
-                llm_context_source_registry=None if internal_summary else self.llm_context_source_registry,
+                llm_context_blocks=None if internal_summary or private_document else self._agent_skill_context_blocks(),
+                llm_context_source_registry=None if internal_summary or private_document else self.llm_context_source_registry,
                 stream_cancel_poll=_stream_cancel_poll,
-            ):
-                await check_cancellation(state)
-                if isinstance(event, TaskArtifactUpdateEvent):
-                    if event.artifact.name == "reasoning":
-                        had_reasoning_event = True
-                    else:
-                        chunks.extend(get_part_text(part) for part in event.artifact.parts if part_has_text(part))
-                elif event.status.message.HasField("metadata"):
-                    metadata = _get_message_metadata(event.status.message)
-                    calls = _get_tool_calls_metadata(metadata, "llm.event.metadata")
-                    if calls:
-                        tool_calls = calls
-                    for key in ("model", "provider", "source"):
-                        value = metadata.get(key)
-                        if isinstance(value, str) and value.strip():
-                            resolved[key] = value.strip()
-                yield event
+            )) as events:
+                async for event in events:
+                    await check_cancellation(state)
+                    if isinstance(event, TaskArtifactUpdateEvent):
+                        if event.artifact.name == "reasoning":
+                            had_reasoning_event = True
+                        else:
+                            chunks.extend(get_part_text(part) for part in event.artifact.parts if part_has_text(part))
+                    elif event.status.message.HasField("metadata"):
+                        metadata = _get_message_metadata(event.status.message)
+                        calls = _get_tool_calls_metadata(metadata, "llm.event.metadata")
+                        if calls:
+                            tool_calls = calls
+                        for key in ("model", "provider", "source"):
+                            value = metadata.get(key)
+                            if isinstance(value, str) and value.strip():
+                                resolved[key] = value.strip()
+                    if not private_document:
+                        yield event
+            content = "".join(chunks)
+            operation = document or continuation
+            if operation:
+                _ = self._document_result(operation.contract, content)
+            receipt = document.receipt() if document else None
         except (Exception, asyncio.CancelledError) as exc:
+            detail = type(exc).__name__ if private_document or internal_summary else str(exc) or type(exc).__name__
             failed = await runtime.record_activity_completed(
-                activity_attempt_id=attempt_id, error=str(exc) or type(exc).__name__,
+                activity_attempt_id=attempt_id, error=detail,
             )
             if not failed:
                 raise RuntimeError(f"Failed to mark LLM activity as failed: {activity_id!r}") from exc
             if isinstance(exc, (LLMStreamUserCancelledError, FlowCancelled)):
-                if not internal_summary:
+                if not internal_summary and not private_document:
                     await self._append_interrupted_stream_assistant(
                         state, "".join(chunks), sid=node_id, context_id=context_id, task_id=task_id,
                     )
@@ -1759,7 +1884,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             if activity:
                 await activity.finish()
         turn = _LLMTurn(
-            content="".join(chunks),
+            content=content, receipt=receipt,
             tool_calls=tool_calls,
             had_reasoning_event=had_reasoning_event,
             model=resolved.get("model"),
@@ -1771,7 +1896,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         )
         if not completed:
             raise RuntimeError(f"Failed to mark LLM activity as completed: {activity_id!r}")
-        yield turn
+        # A later packet must never invalidate a successful first generation.
+        yield await finish(turn, replay=False)
         return
     def _agent_skill_context_blocks(self) -> list[LLMContextBlock] | None:
         if self.agent_skill_host is None:
@@ -2210,7 +2336,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         state.reasoning_history.append(reasoning_entry)
         state.pending_reasoning = reasoning_entry
 
-    async def _render_prompt(self, state: ExecutionState) -> str:
+    async def _render_prompt(self, state: ExecutionState, document_vars: JsonObject | None = None) -> str:
         """Рендерит промпт с переменными и сохраняет в историю."""
         prompt_template = self.prompt
         flow_variables = self.get_variables(state)
@@ -2239,20 +2365,26 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         async with tracer.prompt_build_span(
             node_id=node_id,
             template=prompt_template,
-            variables=resolved_vars,
+            variables=resolved_vars if document_vars is None else {},
             trace_ctx=trace_ctx,
         ) as span:
             rendered_prompt = VariableResolver.render_template(
                 prompt_template, local_vars=variables
             )
 
+            original_prompt = rendered_prompt
             if self.llm_node:
                 rendered_prompt = await self.llm_node.after_prompt_render(rendered_prompt, state)
 
-            tracer.record_prompt_result(span, rendered_prompt)
-            self._save_prompt_to_history(
-                state, prompt_template, rendered_prompt, resolved_vars, node_id
-            )
+            if document_vars is not None:
+                if prompt_template != self.prompt or original_prompt != rendered_prompt:
+                    raise ValueError("Document projections require a stable prompt template")
+                document_vars.update(variables)
+            else:
+                tracer.record_prompt_result(span, rendered_prompt)
+                self._save_prompt_to_history(
+                    state, prompt_template, rendered_prompt, resolved_vars, node_id
+                )
 
         return rendered_prompt
 

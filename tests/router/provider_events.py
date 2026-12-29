@@ -318,6 +318,8 @@ def install_chat_provider(app: FastAPI, sends: list[str]) -> None:
                         b"data: [DONE]\n\n",
                     ]
                 ),
+                # An external provider may report these names. They never describe our local device.
+                headers={"server-timing": "queue;dur=123, compute;dur=456"},
                 media_type="text/event-stream",
             )
         return JSONResponse(

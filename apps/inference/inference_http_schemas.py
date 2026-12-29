@@ -34,6 +34,7 @@ class ModelPricingSchema(BaseModel):
 
 class TopProviderSchema(BaseModel):
     name: str
+    max_completion_tokens: int | None = None
     is_moderated: bool
 
 

@@ -16,19 +16,12 @@ import {
     WsTransportError,
 } from '@platform/lib/events/index.js';
 import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
+import { SYNC_OVERLAY_OPENED } from '../types.js';
 import type { SyncCallUiSlice } from '../sync.types.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 function callRecord(payload: unknown): Record<string, unknown> | null {
     return isPlainRecord(payload) ? payload : null;
-}
-
-function mergeCall(base: Record<string, unknown> | null, patch: Record<string, unknown>): Record<string, unknown> {
-    const next: Record<string, unknown> = base === null ? {} : { ...base };
-    for (const [key, value] of Object.entries(patch)) {
-        next[key] = value;
-    }
-    return next;
 }
 
 /**
@@ -50,57 +43,40 @@ function _syncOpToastOnFailure(ctx: EffectCtx, err: unknown, event: PlatformEven
 // Операции чтения звонков
 // ============================================================================
 
+export const callDeviceOp = createAsyncOp({
+    name: 'sync/call_device',
+    transport: 'http',
+    silent: true,
+    restMirror: { method: 'POST', path: '/sync/api/v1/calls/join/:call_id/device' },
+    request: async ({ payload }) => {
+        const { httpRequest } = await import('@platform/lib/events/http.js');
+        const pl = callRecord(payload);
+        if (!pl || typeof pl.call_id !== 'string' || !isPlainRecord(pl.body)) throw new Error('device action required');
+        await httpRequest({ method: 'POST', url: `/sync/api/v1/calls/join/${encodeURIComponent(pl.call_id)}/device`, body: pl.body });
+        return true;
+    },
+});
+
 export const callTokenOp = createAsyncOp({
     name: 'sync/call_token',
-    transport: 'ws',
-    wsTimeoutMs: 5_000,
+    transport: 'http',
     silent: true,
     onFailure: _syncOpToastOnFailure,
-    commandType: 'sync/calls/token_requested',
     restMirror: { method: 'GET', path: '/sync/api/v1/calls/:call_id/token' },
+    request: async ({ payload }) => {
+        const { httpRequest } = await import('@platform/lib/events/http.js');
+        const pl = callRecord(payload);
+        if (!pl || typeof pl.call_id !== 'string' || !pl.call_id) throw new Error('call_id required');
+        return httpRequest({ method: 'GET', url: `/sync/api/v1/calls/${encodeURIComponent(pl.call_id)}/token` });
+    },
 });
-
-export const callStatusOp = createAsyncOp({
-    name: 'sync/call_status',
-    transport: 'ws',
-    wsTimeoutMs: 5_000,
-    silent: true,
-    onFailure: _syncOpToastOnFailure,
-    commandType: 'sync/calls/get_requested',
-    restMirror: { method: 'GET', path: '/sync/api/v1/calls/:call_id' },
-});
-
-export const callTurnOp = createAsyncOp({
-    name: 'sync/call_turn',
-    transport: 'ws',
-    wsTimeoutMs: 5_000,
-    silent: true,
-    onFailure: _syncOpToastOnFailure,
-    commandType: 'sync/calls/turn_credentials_requested',
-    restMirror: { method: 'GET', path: '/sync/api/v1/calls/turn-credentials' },
-});
-
-export const callRecordingsListOp = createAsyncOp({
-    name: 'sync/call_recordings_list',
-    transport: 'ws',
-    wsTimeoutMs: 5_000,
-    silent: true,
-    onFailure: _syncOpToastOnFailure,
-    commandType: 'sync/calls/recordings_list_requested',
-    restMirror: { method: 'GET', path: '/sync/api/v1/calls/:call_id/recordings' },
-});
-
-// ============================================================================
-// WS-операции (request-reply через single WS)
-// commandType — каноничный backend-handler в `apps/sync/realtime/command_router.py`.
-// ============================================================================
 
 // Инициатор и присоединившийся участник получают один CallRead. Обрабатываем
 // ответ здесь, даже если входящий звонок или строка чата уже исчезли из DOM.
 function openCallOverlay(ctx: EffectCtx, result: unknown, event: PlatformEvent) {
     const call = callRecord(result);
     if (!call) return;
-    const { call_id: callId, channel_id: channelId, call_type: callType } = call;
+    const { call_id: callId, channel_id: channelId } = call;
     if (typeof callId !== 'string' || !callId || typeof channelId !== 'string' || !channelId) return;
     const state = callRecord(ctx.getState());
     const stack = callRecord(state?.modals)?.stack;
@@ -112,11 +88,11 @@ function openCallOverlay(ctx: EffectCtx, result: unknown, event: PlatformEvent) 
         ctx.dispatch('sync/call_ui/overlay_expanded', null, meta);
         return;
     }
-    ctx.dispatch('sync/call_ui/overlay_opened', call, meta);
+    ctx.dispatch(SYNC_OVERLAY_OPENED, call, meta);
     ctx.dispatch(CoreEvents.UI_MODAL_OPEN, {
         kind: 'sync.call_overlay',
-        props: { callId, channelId, callType },
-        replaceKinds: ['sync.call_incoming', 'sync.call_overlay'],
+        props: { callId, channelId },
+        replaceKinds: ['sync.call_overlay'],
     }, meta);
 }
 
@@ -128,7 +104,7 @@ export const callInviteOp = createAsyncOp({
     onFailure: _syncOpToastOnFailure,
     onSuccess: openCallOverlay,
     commandType: 'sync/calls/invite_requested',
-    restMirror: { method: 'POST', path: '/sync/api/v1/calls/:call_id/invite' },
+    restMirror: { method: 'POST', path: '/sync/api/v1/calls/invite' },
 });
 
 export const callAcceptOp = createAsyncOp({
@@ -165,7 +141,7 @@ export const callHangupOp = createAsyncOp({
 export const callRecordingStartOp = createAsyncOp({
     name: 'sync/calls_recording_start',
     transport: 'ws',
-    wsTimeoutMs: 8_000,
+    wsTimeoutMs: 25_000,
     silent: true,
     onFailure: _syncOpToastOnFailure,
     commandType: 'sync/calls/recording_start_requested',
@@ -202,14 +178,14 @@ export const callAdminTransferOp = createAsyncOp({
     restMirror: { method: 'POST', path: '/sync/api/v1/calls/:call_id/admin/transfer' },
 });
 
-export const callSignalOp = createAsyncOp({
-    name: 'sync/calls_signal',
+export const callMediaOp = createAsyncOp({
+    name: 'sync/calls_media',
     transport: 'ws',
     wsTimeoutMs: 2_000,
     silent: true,
     onFailure: _syncOpToastOnFailure,
-    commandType: 'sync/calls/signal_requested',
-    restMirror: { method: 'POST', path: '/sync/api/v1/calls/:call_id/signal' },
+    commandType: 'sync/calls/media_requested',
+    restMirror: { method: 'POST', path: '/sync/api/v1/calls/:call_id/media' },
 });
 
 // ============================================================================
@@ -243,7 +219,7 @@ export const callLinkCreateOp = createAsyncOp({
 });
 
 // ============================================================================
-// UI-состояние звонков (slice activeCall, incomingCall, recordingStatus и пр.)
+// UI-состояние звонков
 //
 // Чистая `createSlice` фабрика без HTTP/WS — slice реагирует на push-события
 // `sync/call/*` (server -> client через `platform:events`) и локальные
@@ -251,32 +227,39 @@ export const callLinkCreateOp = createAsyncOp({
 //
 // Компоненты используют `this.useSlice('sync/call_ui')` -> читают `.value`
 // и вызывают actions: openOverlay, minimizeOverlay, expandOverlay,
-// closeOverlay, dismissIncoming, setRecordingStatus.
+// closeOverlay, requestHangup, setRecordingStatus.
 // ============================================================================
+
+function trackedCalls(s: SyncCallUiSlice, tracker: SyncCallUiSlice['activeCallChannels'], channel: unknown) {
+    return {
+        activeCallChannels: Object.freeze(tracker),
+        callsChangedDuringLoad: s.callsChangedDuringLoad && typeof channel === 'string'
+            ? Object.freeze([...s.callsChangedDuringLoad, channel]) : s.callsChangedDuringLoad,
+    };
+}
 
 export const callUiResource = createSlice({
     name: 'sync/call_ui',
     extraInitial: {
         activeCall: null,
-        incomingCall: null,
         overlayMinimized: false,
-        bannerHangupGuardUntil: 0,
+        mediaRoute: 'connecting',
         overlayChatOpen: false,
         recordingStatus: 'idle',
+        recordingId: null,
         recordingError: null,
         activeCallChannels: Object.freeze({}),
-        /** @type {Record<string, ReadonlyArray<string>>} call_id → participant user_id[] */
-        callParticipants: Object.freeze({}),
-        /** Последний P2P/LiveKit signal (для peer path; SFU может игнорировать). */
-        lastSignal: null,
+        callsChangedDuringLoad: null,
     },
     extraEvents: {
         OVERLAY_OPENED: 'overlay_opened',
         OVERLAY_MINIMIZED: 'overlay_minimized',
         OVERLAY_EXPANDED: 'overlay_expanded',
         OVERLAY_CLOSED: 'overlay_closed',
+        MEDIA_ROUTE_SET: 'media_route_set',
         OVERLAY_CHAT_SET: 'overlay_chat_set',
-        INCOMING_DISMISSED: 'incoming_dismissed',
+        HANGUP_REQUESTED: 'hangup_requested',
+        ROOM_STATUS_SET: 'room_status_set',
         RECORDING_STATUS_SET: 'recording_status_set',
     },
     actions: {
@@ -284,41 +267,48 @@ export const callUiResource = createSlice({
         minimizeOverlay: 'overlay_minimized',
         expandOverlay: 'overlay_expanded',
         closeOverlay: 'overlay_closed',
+        setMediaRoute: 'media_route_set',
         setOverlayChatOpen: 'overlay_chat_set',
-        dismissIncoming: 'incoming_dismissed',
+        requestHangup: 'hangup_requested',
+        setRoomStatus: 'room_status_set',
         setRecordingStatus: 'recording_status_set',
     },
-    extraReducer: (state: SyncCallUiSlice, event) => {
+    extraReducer: (state: SyncCallUiSlice, event): SyncCallUiSlice => {
         const s = state;
         switch (event.type) {
+            case 'sync/context/company_cleared':
+                return {...s, activeCallChannels: Object.freeze({}), callsChangedDuringLoad: null};
+            case 'sync/channels/list_requested':
+                return {...s, callsChangedDuringLoad: Object.freeze([])};
+            case 'sync/channels/list_failed':
+                return {...s, callsChangedDuringLoad: null};
+            case 'sync/channels/list_loaded': {
+                const page = callRecord(event.payload);
+                if (!page || !Array.isArray(page.items)) return state;
+                const tracker = {...s.activeCallChannels};
+                for (const row of page.items) {
+                    if (!isPlainRecord(row) || typeof row.channel_id !== 'string'
+                        || s.callsChangedDuringLoad?.includes(row.channel_id)) continue;
+                    if (typeof row.active_call_id === 'string') {
+                        tracker[row.channel_id] = {call_id: row.active_call_id, call_type: 'video'};
+                    } else if (row.active_call_id === null) delete tracker[row.channel_id];
+                }
+                return {...s, activeCallChannels: Object.freeze(tracker), callsChangedDuringLoad: null};
+            }
             case 'sync/call/incoming': {
                 const p = callRecord(event.payload);
                 if (!p || typeof p.call_id !== 'string') return state;
-                const callType = typeof p.call_type === 'string' ? p.call_type : 'video';
                 const channelId = typeof p.channel_id === 'string' ? p.channel_id : null;
-                let callerUserId = null;
-                if (typeof p.created_by_user_id === 'string') callerUserId = p.created_by_user_id;
-                else if (typeof p.initiator_user_id === 'string') callerUserId = p.initiator_user_id;
-                const callerDisplayName = typeof p.caller_display_name === 'string' ? p.caller_display_name : null;
-                const channelDisplayName = typeof p.channel_display_name === 'string' ? p.channel_display_name : null;
                 const tracker = { ...s.activeCallChannels };
                 if (channelId !== null && channelId !== '') {
-                    tracker[channelId] = { call_id: p.call_id, call_type: callType };
+                    tracker[channelId] = { call_id: p.call_id, call_type: 'video' };
                 }
                 return {
                     ...s,
-                    incomingCall: {
-                        call_id: p.call_id,
-                        call_type: callType,
-                        channel_id: channelId,
-                        caller_user_id: callerUserId,
-                        caller_display_name: callerDisplayName,
-                        channel_display_name: channelDisplayName,
-                    },
-                    activeCallChannels: Object.freeze(tracker),
+                    ...trackedCalls(s, tracker, p.channel_id),
                 };
             }
-            case 'sync/call_ui/overlay_opened': {
+            case SYNC_OVERLAY_OPENED: {
                 const p = callRecord(event.payload);
                 if (!p || typeof p.call_id !== 'string') return state;
                 const tracker = { ...s.activeCallChannels };
@@ -326,7 +316,7 @@ export const callUiResource = createSlice({
                 if (ch !== '') {
                     tracker[ch] = {
                         call_id: p.call_id,
-                        call_type: typeof p.call_type === 'string' ? p.call_type : 'video',
+                        call_type: 'video',
                     };
                 }
                 const isSameCallId =
@@ -334,38 +324,40 @@ export const callUiResource = createSlice({
                     && typeof s.activeCall.call_id === 'string'
                     && s.activeCall.call_id === p.call_id;
                 const overlayMinimized = isSameCallId ? s.overlayMinimized : false;
-                const activeCall = isSameCallId && s.activeCall
-                    ? mergeCall(s.activeCall, p)
-                    : mergeCall(null, p);
+                const activeCall = isSameCallId ? {...s.activeCall, ...p} : p;
                 return {
                     ...s,
                     activeCall,
+                    mediaRoute: isSameCallId ? s.mediaRoute : 'connecting',
+                    recordingId: isSameCallId ? s.recordingId : null,
+                    recordingStatus: isSameCallId ? s.recordingStatus : 'idle',
+                    recordingError: isSameCallId ? s.recordingError : null,
                     overlayMinimized,
-                    bannerHangupGuardUntil: 0,
-                    incomingCall: s.incomingCall && s.incomingCall.call_id === p.call_id
-                        ? null
-                        : s.incomingCall,
-                    activeCallChannels: Object.freeze(tracker),
+                    overlayChatOpen: isSameCallId && s.overlayChatOpen,
+                    ...trackedCalls(s, tracker, p.channel_id),
                 };
             }
-            case 'sync/call_ui/overlay_minimized': {
+            case 'sync/call_ui/media_route_set': {
                 const p = callRecord(event.payload);
-                let guard = 0;
-                if (p !== null && typeof p === 'object' && typeof p.banner_hangup_guard_until === 'number') {
-                    guard = p.banner_hangup_guard_until;
-                }
-                return { ...s, overlayMinimized: true, bannerHangupGuardUntil: guard };
+                if (!p || !s.activeCall || s.activeCall.call_id !== p.call_id || s.mediaRoute === p.route) return state;
+                const route = p.route;
+                if (route !== 'waiting' && route !== 'connecting' && route !== 'switching'
+                    && route !== 'direct' && route !== 'sfu' && route !== 'reconnecting') return state;
+                return {...s, mediaRoute: route};
             }
+            case 'sync/call_ui/overlay_minimized':
+                return { ...s, overlayMinimized: true };
             case 'sync/call_ui/overlay_expanded':
-                return { ...s, overlayMinimized: false, bannerHangupGuardUntil: 0 };
+                return { ...s, overlayMinimized: false };
             case 'sync/call_ui/overlay_closed':
                 return {
                     ...s,
                     activeCall: null,
+                    mediaRoute: 'connecting',
                     overlayMinimized: false,
-                    bannerHangupGuardUntil: 0,
                     overlayChatOpen: false,
                     recordingStatus: 'idle',
+                    recordingId: null,
                     recordingError: null,
                 };
             case 'sync/call_ui/overlay_chat_set': {
@@ -373,8 +365,19 @@ export const callUiResource = createSlice({
                 if (!p || typeof p.open !== 'boolean') return state;
                 return { ...s, overlayChatOpen: p.open };
             }
-            case 'sync/call_ui/incoming_dismissed':
-                return { ...s, incomingCall: null };
+            case 'sync/call_ui/room_status_set': {
+                const p = callRecord(event.payload);
+                if (!p || !s.activeCall || s.activeCall.call_id !== p.call_id || typeof p.admin !== 'string'
+                    || !(p.recording_id === null || typeof p.recording_id === 'string')) return state;
+                const recording = p.recording_id !== null;
+                const pending = s.recordingStatus === 'starting' && !recording || s.recordingStatus === 'stopping' && recording;
+                return {
+                    ...s,
+                    activeCall: {...s.activeCall, created_by_user_id: p.admin},
+                    recordingId: p.recording_id,
+                    recordingStatus: pending ? s.recordingStatus : recording ? 'recording' : 'idle',
+                };
+            }
             case 'sync/call_ui/recording_status_set': {
                 const p = callRecord(event.payload);
                 if (!p || typeof p.status !== 'string') return state;
@@ -384,107 +387,37 @@ export const callUiResource = createSlice({
                     recordingError: typeof p.error === 'string' ? p.error : null,
                 };
             }
-            case 'sync/call/accepted': {
-                const p = callRecord(event.payload);
-                if (!p || typeof p.call_id !== 'string') return state;
-                const clearIncoming =
-                    s.incomingCall && s.incomingCall.call_id === p.call_id
-                        ? null
-                        : s.incomingCall;
-                return { ...s, incomingCall: clearIncoming };
-            }
-            case 'sync/call/declined': {
-                const p = callRecord(event.payload);
-                if (!p || typeof p.call_id !== 'string') return state;
-                const clearIncoming =
-                    s.incomingCall && s.incomingCall.call_id === p.call_id
-                        ? null
-                        : s.incomingCall;
-                return { ...s, incomingCall: clearIncoming };
-            }
-            case 'sync/call/participant_joined': {
-                const p = callRecord(event.payload);
-                if (!p || typeof p.call_id !== 'string' || typeof p.user_id !== 'string') {
-                    return state;
-                }
-                const prev: readonly string[] = Array.isArray(s.callParticipants[p.call_id])
-                    ? (s.callParticipants[p.call_id] as readonly string[])
-                    : [];
-                if (prev.includes(p.user_id)) return state;
-                return {
-                    ...s,
-                    callParticipants: Object.freeze({
-                        ...s.callParticipants,
-                        [p.call_id]: Object.freeze([...prev, p.user_id]),
-                    }),
-                };
-            }
-            case 'sync/call/participant_left': {
-                const p = callRecord(event.payload);
-                if (!p || typeof p.call_id !== 'string' || typeof p.user_id !== 'string') {
-                    return state;
-                }
-                const prev: readonly string[] = Array.isArray(s.callParticipants[p.call_id])
-                    ? (s.callParticipants[p.call_id] as readonly string[])
-                    : [];
-                if (!prev.includes(p.user_id)) return state;
-                const nextList = prev.filter((uid) => uid !== p.user_id);
-                const nextMap = { ...s.callParticipants };
-                if (nextList.length === 0) {
-                    delete nextMap[p.call_id];
-                } else {
-                    nextMap[p.call_id] = Object.freeze(nextList);
-                }
-                return { ...s, callParticipants: Object.freeze(nextMap) };
-            }
-            case 'sync/call/signaled': {
-                const p = callRecord(event.payload);
-                if (!p || typeof p.call_id !== 'string') return state;
-                return {
-                    ...s,
-                    lastSignal: Object.freeze({
-                        call_id: p.call_id,
-                        signal_type: typeof p.signal_type === 'string' ? p.signal_type : null,
-                        sender_user_id:
-                            typeof p.sender_user_id === 'string' ? p.sender_user_id : null,
-                        target_user_id:
-                            typeof p.target_user_id === 'string' ? p.target_user_id : null,
-                    }),
-                };
-            }
             case 'sync/call/ended': {
                 const p = callRecord(event.payload);
                 if (!p || typeof p.call_id !== 'string') return state;
                 const tracker = { ...s.activeCallChannels };
-                if (typeof p.channel_id === 'string') delete tracker[p.channel_id];
-                const participants = { ...s.callParticipants };
-                delete participants[p.call_id];
+                if (typeof p.channel_id === 'string' && tracker[p.channel_id]?.call_id === p.call_id) {
+                    delete tracker[p.channel_id];
+                }
                 return {
                     ...s,
                     activeCall: s.activeCall && s.activeCall.call_id === p.call_id ? null : s.activeCall,
-                    incomingCall: s.incomingCall && s.incomingCall.call_id === p.call_id ? null : s.incomingCall,
                     overlayMinimized: s.activeCall && s.activeCall.call_id === p.call_id ? false : s.overlayMinimized,
-                    bannerHangupGuardUntil:
-                        s.activeCall && s.activeCall.call_id === p.call_id ? 0 : s.bannerHangupGuardUntil,
+                    mediaRoute: s.activeCall?.call_id === p.call_id ? 'connecting' : s.mediaRoute,
                     recordingStatus: s.activeCall && s.activeCall.call_id === p.call_id ? 'idle' : s.recordingStatus,
-                    activeCallChannels: Object.freeze(tracker),
-                    callParticipants: Object.freeze(participants),
-                    lastSignal:
-                        isPlainRecord(s.lastSignal) && s.lastSignal.call_id === p.call_id
-                            ? null
-                            : s.lastSignal,
+                    ...trackedCalls(s, tracker, p.channel_id),
                 };
             }
             case 'sync/call/recording_started':
-                return { ...s, recordingStatus: 'recording', recordingError: null };
             case 'sync/call/recording_stopped':
-                return { ...s, recordingStatus: 'idle', recordingError: null };
             case 'sync/call/recording_failed': {
                 const p = callRecord(event.payload);
+                if (!p || !s.activeCall || s.activeCall.call_id !== p.call_id) return state;
+                if (typeof p.recording_id !== 'string') return state;
+                if (event.type !== 'sync/call/recording_started' && s.recordingId && s.recordingId !== p.recording_id) return state;
+                if (event.type === 'sync/call/recording_failed') {
+                    return { ...s, recordingStatus: 'failed', recordingError: 'recording_failed' };
+                }
                 return {
                     ...s,
-                    recordingStatus: 'failed',
-                    recordingError: (p && typeof p.error === 'string') ? p.error : 'recording_failed',
+                    recordingId: p.recording_id,
+                    recordingStatus: event.type === 'sync/call/recording_started' ? 'recording' : 'idle',
+                    recordingError: null,
                 };
             }
             case 'sync/call/admin_changed': {
@@ -558,10 +491,8 @@ export const callJoinAcceptOp = createAsyncOp({
 
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
+        'sync/call_device': typeof callDeviceOp;
         'sync/call_token': typeof callTokenOp;
-        'sync/call_status': typeof callStatusOp;
-        'sync/call_turn': typeof callTurnOp;
-        'sync/call_recordings_list': typeof callRecordingsListOp;
         'sync/calls_invite': typeof callInviteOp;
         'sync/calls_accept': typeof callAcceptOp;
         'sync/calls_decline': typeof callDeclineOp;
@@ -570,7 +501,7 @@ declare module '@platform/lib/events/factory-registry.js' {
         'sync/calls_recording_stop': typeof callRecordingStopOp;
         'sync/calls_employee_invite': typeof callEmployeeInviteOp;
         'sync/calls_admin_transfer': typeof callAdminTransferOp;
-        'sync/calls_signal': typeof callSignalOp;
+        'sync/calls_media': typeof callMediaOp;
         'sync/channel_create_adhoc_call': typeof channelCreateAdhocCallOp;
         'sync/call_link_create': typeof callLinkCreateOp;
         'sync/call_ui': typeof callUiResource;

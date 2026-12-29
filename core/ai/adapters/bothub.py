@@ -118,7 +118,7 @@ class BotHubModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
             codes.add("tools")
         normalized: JsonObject = {
             **item, "supported_parameters": [*sorted(codes)],
-            "context_length": item.get("contextLength"), "dimensions": item.get("vectorDimensions"),
+            "dimensions": item.get("vectorDimensions"),
         }
         return self._record_from_model_item(
             normalized, provider=self.provider, forced_capabilities=tuple(role for role in AICapability if role in roles),

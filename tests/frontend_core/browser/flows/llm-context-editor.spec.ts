@@ -223,6 +223,8 @@ describe('platform-llm-context-editor', () => {
             platformWs.request = async opts => {
                 if (opts.type !== 'flows/llm_context/estimate_requested') throw new Error(opts.type);
                 calls.push(opts.payload);
+                if (calls.length > 1) return { before: 43000, after: 13241, input_limit: 13500,
+                    calls: 4, instructions: 230, history: 42000, schemas: 770, tools: 0 };
                 return { before: 12492, after: 7063, input_limit: 12384, instructions: 166, schemas: 640,
                     history: 4306, tools: 7380, memory: 120, retained: 21, tool_changes: 9, applied: ['trim'] };
             };
@@ -251,6 +253,20 @@ describe('platform-llm-context-editor', () => {
             await elementUpdated(el);
             expect(root.querySelector('.report')).to.equal(null);
             expect(calls).to.have.lengthOf(1);
+            qs(root, '.sample platform-field').dispatchEvent(new CustomEvent('change', { detail: { value: 'document' } }));
+            await elementUpdated(el);
+            expect(qsa(root, '.sample platform-field')).to.have.lengthOf(2);
+            qs(root, '.sample glass-button').click();
+            await waitUntil(() => Boolean(root.querySelector('.report')));
+            expect(calls[1]).to.deep.include({ scenario: 'document' });
+            const report = qs(root, '.report');
+            expect(report.textContent).to.contain('Исходный текст');
+            expect(report.textContent).to.contain('Запросов к модели');
+            expect(report.textContent).not.to.contain('Вызовов сводки');
+            expect(el.scrollWidth).to.be.at.most(el.clientWidth + 1);
+            await executeServerCommand('review-screenshot', {
+                path: `artifacts/review/context-document-preview-${width}.png`, x: 0, y: 0, width, height: 1070,
+            });
         });
     }
 
@@ -264,7 +280,8 @@ describe('platform-llm-context-editor', () => {
             const el = await fixture<TestEl>(html`
                 <platform-llm-context-editor .config=${{ profile: 'standard' }}
                     .summaryModels=${[{ provider: { value: 'custom:team', label: 'Team' }, models: ['summary-v1'] }]}
-                    .resolved=${{ profile: 'off', compaction: 'off', rules, origins: { rules: 'flow', keep_last_messages: 'company' },
+                    .resolved=${{ profile: 'off', compaction: 'off', rules, document_max_calls: 24,
+                        origins: { rules: 'flow', keep_last_messages: 'company', document_max_calls: 'company' },
                         profile_options: { standard: { compaction: 'auto',
                             budget: { max_input_tokens: 12288, output_reserve_tokens: 1024, safety_buffer_tokens: 256 },
                         } },
@@ -311,6 +328,34 @@ describe('platform-llm-context-editor', () => {
             await elementUpdated(el);
             expect(el.config.rules[0].enabled).to.equal(false);
             expect(rules[0]).not.to.have.property('enabled');
+            const section = qs(shadow(panel), '.documents');
+            section.scrollIntoView({ block: 'center', behavior: 'instant' });
+            await elementUpdated(panel);
+            expect(section.scrollWidth).to.be.at.most(section.clientWidth + 1);
+            const rect = section.getBoundingClientRect();
+            await executeServerCommand('review-screenshot', {
+                path: `artifacts/review/context-documents-${width}.png`,
+                x: 0, y: Math.max(0, rect.top - 20), width, height: rect.height + 40,
+            });
+            const mode = qs(shadow(panel), '.documents platform-segmented-control');
+            const cap = qs(shadow(panel), '.documents platform-field');
+            change(cap, 500);
+            await elementUpdated(el);
+            await elementUpdated(panel);
+            expect(el.config.document_max_calls).to.equal(128);
+            change(mode, 'whole');
+            await elementUpdated(el);
+            await elementUpdated(panel);
+            expect(el.config.document_strategy).to.equal('whole');
+            expect(shadow(panel).querySelector('.documents platform-field')).to.equal(null);
+            expect(el.config.compaction).to.equal('auto');
+            change(mode, 'inherit');
+            await elementUpdated(el);
+            expect(el.config).not.to.have.property('document_strategy');
+            await elementUpdated(panel);
+            change(qs(shadow(panel), '.documents platform-field'), '');
+            await elementUpdated(el);
+            expect(el.config).not.to.have.property('document_max_calls');
             expect(el.config.rules[1].when).to.deep.equal(rules[1]?.when);
             await elementUpdated(panel);
             expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);

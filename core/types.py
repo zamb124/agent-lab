@@ -8,6 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import (
     TYPE_CHECKING,
+    Annotated,
     Literal,
     NotRequired,
     Required,
@@ -17,8 +18,11 @@ from typing import (
 )
 
 import yaml
-from pydantic import BaseModel, SerializerFunctionWrapHandler, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, TypeAdapter, ValidationError
 from pydantic import JsonValue as PydanticJsonValue
+
+MAX_TOKEN_LIMIT = 2_147_483_647
+TokenLimit = Annotated[int, Field(gt=0, le=MAX_TOKEN_LIMIT, strict=True)]
 
 SpeechProvider: TypeAlias = Literal["inference", "cloud_ru", "mock"]
 VadProvider: TypeAlias = Literal["inference", "mock"]

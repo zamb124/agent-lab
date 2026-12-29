@@ -32,12 +32,14 @@ Mutating-операции исполняются in-process. TaskIQ — толь
 from __future__ import annotations
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from apps.sync.channel_read_helpers import channel_read_from_entity
 from apps.sync.di import Di
 from apps.sync.models.calls import (
+    CallDeviceAction,
     CallLinkCreate,
     CallLinkInfo,
     CallLinkRead,
@@ -53,9 +55,9 @@ from apps.sync.models.calls import (
     CallsLinksListPayload,
     CallsLinksRemovePayload,
     CallsLinksUpdatePayload,
-    CallsSignalPayload,
+    CallsMediaPayload,
+    CallsTokenResult,
     JoinResponse,
-    TurnCredentials,
 )
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channels import (
@@ -117,7 +119,11 @@ class ChannelsUpdatePayload(BaseModel):
     body: ChannelUpdate
 
 
-class ChannelsMarkReadPayload(BaseModel):
+class ChannelReadPosition(BaseModel):
+    through_message_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class ChannelsMarkReadPayload(ChannelReadPosition):
     channel_id: str = Field(min_length=1)
 
 
@@ -190,7 +196,9 @@ async def op_channels_mark_read(
     user: User,
     di: Di,
 ) -> None:
-    await di.channel_service.mark_read(channel_id=payload.channel_id, user_id=user.user_id)
+    await di.channel_service.mark_read(
+        channel_id=payload.channel_id, user_id=user.user_id, through_message_id=payload.through_message_id,
+    )
     return None
 
 
@@ -590,6 +598,7 @@ async def op_git_resources_get(
 
 
 class CallsRecordingStartPayload(BaseModel):
+    request_id: UUID | None = None
     call_id: str = Field(min_length=1)
 
 
@@ -608,12 +617,7 @@ async def op_calls_invite(
     user: User,
     di: Di,
 ) -> CallRead:
-    company_id = require_company().company_id
-    return await di.call_service.invite(
-        payload,
-        user_id=user.user_id,
-        company_id=company_id,
-    )
+    return await di.call_service.invite(payload, user_id=user.user_id)
 
 
 async def op_calls_accept(
@@ -650,12 +654,7 @@ async def op_calls_hangup(
     user: User,
     di: Di,
 ) -> CallRead:
-    company_id = require_company().company_id
-    return await di.call_service.hangup(
-        payload,
-        user_id=user.user_id,
-        company_id=company_id,
-    )
+    return await di.call_service.hangup(payload, user_id=user.user_id)
 
 
 async def op_calls_recording_start(
@@ -664,10 +663,9 @@ async def op_calls_recording_start(
     user: User,
     di: Di,
 ) -> CallRecordingRead:
-    company_id = require_company().company_id
     return await di.call_recording_service.start(
+        request_id=payload.request_id,
         call_id=payload.call_id,
-        company_id=company_id,
         user_id=user.user_id,
     )
 
@@ -678,17 +676,20 @@ async def op_calls_recording_stop(
     user: User,
     di: Di,
 ) -> CallRecordingRead:
-    company_id = require_company().company_id
     return await di.call_recording_service.stop(
         call_id=payload.call_id,
-        company_id=company_id,
         user_id=user.user_id,
     )
 
 
-async def op_calls_employee_invite(payload: CallsEmployeeInvitePayload, *, user: User, di: Di) -> None:
+async def op_calls_employee_invite(
+    payload: CallsEmployeeInvitePayload, *, user: User, di: Di
+) -> None:
     return await di.call_employee_service.admit(
-        payload.call_id, require_company().company_id, user, payload.employee_user_id,
+        payload.call_id,
+        require_company().company_id,
+        user,
+        payload.employee_user_id,
     )
 
 
@@ -707,19 +708,13 @@ async def op_calls_admin_transfer(
     )
 
 
-async def op_calls_signal(
-    payload: CallsSignalPayload,
+async def op_calls_media(
+    payload: CallsMediaPayload,
     *,
     user: User,
     di: Di,
-) -> None:
-    company_id = require_company().company_id
-    await di.call_service.signal(
-        payload,
-        user_id=user.user_id,
-        company_id=company_id,
-    )
-    return None
+) -> CallRead:
+    return await di.call_service.media(payload, user_id=user.user_id)
 
 
 # ===========================================================================
@@ -735,17 +730,13 @@ class CallsRecordingsListPayload(BaseModel):
     call_id: str = Field(min_length=1)
 
 
-class CallsTokenPayload(BaseModel):
-    call_id: str = Field(min_length=1)
+# HTTP-only device credentials never enter the realtime event journal.
+async def op_calls_token(payload: CallsGetPayload, *, user: User, di: Di) -> CallsTokenResult:
+    return await di.call_service.token(call_id=payload.call_id, user=user)
 
 
-class CallsTokenResult(BaseModel):
-    token: str
-    livekit_url: str
-
-
-class CallsTurnCredentialsPayload(BaseModel):
-    pass
+async def op_calls_device(payload: CallDeviceAction, *, call_id: str, di: Di) -> None:
+    await di.call_service.device_action(call_id, payload)
 
 
 async def op_calls_get(
@@ -754,9 +745,7 @@ async def op_calls_get(
     user: User,
     di: Di,
 ) -> CallRead:
-    _ = user
-    _ = require_company()
-    return await di.call_service.get_call(call_id=payload.call_id)
+    return await di.call_service.get_call(call_id=payload.call_id, user_id=user.user_id)
 
 
 async def op_calls_recordings_list(
@@ -769,26 +758,6 @@ async def op_calls_recordings_list(
         call_id=payload.call_id,
         user_id=user.user_id,
     )
-
-
-async def op_calls_token(
-    payload: CallsTokenPayload,
-    *,
-    user: User,
-    di: Di,
-) -> CallsTokenResult:
-    token, livekit_url = await di.call_service.token(call_id=payload.call_id, user=user)
-    return CallsTokenResult(token=token, livekit_url=livekit_url)
-
-
-async def op_calls_turn_credentials(
-    payload: CallsTurnCredentialsPayload,
-    *,
-    user: User,
-    di: Di,
-) -> TurnCredentials:
-    _ = payload
-    return await di.call_service.turn_credentials(user_id=user.user_id)
 
 
 async def op_calls_links_list(

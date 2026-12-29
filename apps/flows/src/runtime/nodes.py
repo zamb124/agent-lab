@@ -1469,6 +1469,7 @@ class LlmNode(BaseNode):
             react=react_config,
             structured_output=structured_output,
             output_schema=output_schema,
+            local_variables=_config_mapping_default(self.config, "local_variables"),
             messages_filter=messages_filter,
             exception_as_response=exc_response,
             exception_allow_types=exc_allow,

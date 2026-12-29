@@ -11,8 +11,8 @@ from oxyde import Index, atomic
 from apps.flows.src.models.a2a_projection.contracts import (
     ARTIFACT_UPDATE_KIND,
     STATUS_UPDATE_KIND,
-    A2APendingEvent,
     A2ATaskRepositoryError,
+    read_projection_rows,
 )
 from core.a2a import (
     artifact_update_from_json_dict,
@@ -52,34 +52,51 @@ class A2ATaskEvent(PlatformModel):
     source_fingerprint: str = DbField()
     created_at: datetime = instant_field()
     published_at: datetime | None = instant_field(default=None)
-
+    publish_lease_until: datetime | None = instant_field(default=None)
 
     @classmethod
-    async def pending_events_by_created_at_asc(cls, *, limit: int = 100) -> list[A2APendingEvent]:
-        """Неопубликованные события, ORDER BY created_at ASC, не больше limit. Возврат — A2APendingEvent. limit <= 0 — A2ATaskRepositoryError."""
+    async def reserve_pending_events_by_created_at_asc(cls, *, limit: int) -> list[Self]:
+        """Lease missed publications in order. Never hold a row lock across Redis I/O."""
         if limit <= 0:
             raise A2ATaskRepositoryError("unpublished event limit must be positive")
-        rows = await (
-            A2ATaskEvent.objects.filter(published_at=None)
-            .order_by("created_at")
-            .limit(limit)
-            .all()
-        )
-        return [
-            A2APendingEvent(
-                company_id=row.company_id,
-                task_id=row.task_id,
-                event_identity=row.event_identity,
-                sequence=row.sequence,
-                event=event_from_row(row),
+        return await read_projection_rows(
+            cls,
+            """
+            WITH due AS (
+                SELECT task_event_id FROM a2a_task_event_dedup
+                WHERE published_at IS NULL AND created_at < now() - interval '15 seconds'
+                  AND (publish_lease_until IS NULL OR publish_lease_until < now())
+                ORDER BY created_at, task_id, sequence LIMIT $1 FOR UPDATE SKIP LOCKED
+            ), leased AS (
+                UPDATE a2a_task_event_dedup e SET publish_lease_until = now() + interval '30 seconds'
+                FROM due WHERE e.task_event_id = due.task_event_id RETURNING e.*
             )
-            for row in rows
-        ]
+            SELECT row_to_json(leased)::text AS document FROM leased ORDER BY created_at, task_id, sequence
+            """,
+            [limit],
+        )
 
     @classmethod
-    async def list_for_task_by_sequence_asc(cls, task_id: str) -> list[Self]:
-        """События задачи, ORDER BY sequence ASC. Предела нет."""
-        return await cls.objects.filter(task_id=task_id).order_by("sequence").all()
+    async def list_for_task_by_sequence_asc(
+        cls, *, company_id: str, task_id: str, after_sequence: int = -1,
+    ) -> list[Self]:
+        """Read the ordered ledger, including the initial snapshot unless resuming."""
+        return await read_projection_rows(
+            cls,
+            """SELECT row_to_json(e)::text AS document FROM a2a_task_event_dedup e
+               WHERE company_id = $1 AND task_id = $2 AND sequence > $3 ORDER BY sequence""",
+            [company_id, task_id, after_sequence],
+        )
+
+    @classmethod
+    async def find_by_event_identity(cls, task_id: str, event_identity: str) -> Self | None:
+        rows = await read_projection_rows(
+            cls,
+            """SELECT row_to_json(e)::text AS document FROM a2a_task_event_dedup e
+               WHERE task_id = $1 AND event_identity = $2""",
+            [task_id, event_identity],
+        )
+        return rows[0] if rows else None
 
     @classmethod
     async def mark_published_by_event_identity(
@@ -96,7 +113,7 @@ class A2ATaskEvent(PlatformModel):
                 task_id=task_id,
                 event_identity=event_identity,
                 published_at=None,
-            ).update(returning=False, using="flows", published_at=utcnow())
+            ).update(returning=False, using="flows", published_at=utcnow(), publish_lease_until=None)
             if updated_rows != 1:
                 existing = await cls.objects.filter(
                     company_id=company_id,

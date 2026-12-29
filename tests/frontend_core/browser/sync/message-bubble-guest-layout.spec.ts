@@ -11,12 +11,13 @@ import { channelsResource } from '../../../../apps/sync/ui/events/resources/chan
 import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
 import {
     messagesReactOp,
+    messagesSendOp,
     messagesStoreSlice,
     messagesTranscribeAudioOp,
     messagesTranscribeCallOp,
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
+import { callAcceptOp, callUiResource } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
 import { seedSyncTranslations } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
 import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
@@ -26,10 +27,12 @@ const FACTORIES = [
     chatUiResource,
     messagesStoreSlice,
     messagesReactOp,
+    messagesSendOp,
     messagesTranscribeAudioOp,
     messagesTranscribeVideoOp,
     messagesTranscribeCallOp,
     callAcceptOp,
+    callUiResource,
 ];
 
 function guestSpeechMessage() {
@@ -89,6 +92,23 @@ describe('sync-message-bubble guest / speech / compact text', () => {
     });
 
     afterEach(() => fixtureCleanup());
+
+    it('рендерит расшифровку по порядку, без потери одинаковых реплик и разбора HTML', async () => {
+        const texts = ['Да', 'Да', '<img src=x onerror=alert(1)>'];
+        const entries = texts.map((text, i) => ({text, display_name: i === 1 ? 'Анна' : 'артем'}));
+        const message = {...guestSpeechMessage(), contents: [
+            {type: 'call/transcript', order: 0, data: {call_id: 'call', entries, coverage_uncertain: true}},
+        ]};
+        const el = await fixture<TestEl>(html`
+            <sync-message-bubble .message=${message} my-user-id="user-me"></sync-message-bubble>
+        `);
+        expect(qs(shadow(el), '[role="note"]').textContent).to.match(/микрофонов|microphone/);
+        const list = qs(shadow(el), 'ol.transcript');
+        expect([...list.querySelectorAll('bdi')].map(e => e.textContent)).to.deep.equal(['артем', 'Анна', 'артем']);
+        expect([...list.querySelectorAll('span')].map(e => e.textContent)).to.deep.equal(texts);
+        expect(list.querySelector('img')).to.equal(null);
+        expect(list.textContent).not.to.contain('guest:');
+    });
 
     it('гость: иконка user + имя, сырой id не показывается', async () => {
         const el = await fixture<TestEl>(html`

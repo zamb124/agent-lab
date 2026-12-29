@@ -11,10 +11,11 @@ import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.ef
 import { setViewport } from '@web/test-runner-commands';
 import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
-import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
+import { callAcceptOp, callUiResource } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
 import {
     messagesDeleteOp,
     messagesReactOp,
+    messagesSendOp,
     messagesStoreSlice,
     messagesTranscribeAudioOp,
     messagesTranscribeCallOp,
@@ -39,10 +40,12 @@ const FACTORIES = [
     messagesStoreSlice,
     messagesDeleteOp,
     messagesReactOp,
+    messagesSendOp,
     messagesTranscribeAudioOp,
     messagesTranscribeVideoOp,
     messagesTranscribeCallOp,
     callAcceptOp,
+    callUiResource,
 ];
 
 const MESSAGE = {

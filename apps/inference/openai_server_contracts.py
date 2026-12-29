@@ -39,6 +39,7 @@ def _openrouter_like_model_object(
     native_dimension: int | None = None,
     storage_dimension: int | None = None,
     supported_parameters: list[str] | None = None,
+    max_completion_tokens: int | None = None,
 ) -> V1ModelItemSchema:
     """Один элемент ``data[]`` для команды каталога Router (форма как у OpenRouter)."""
     ins = input_modalities if input_modalities is not None else ["text"]
@@ -62,7 +63,7 @@ def _openrouter_like_model_object(
         ),
         top_provider=TopProviderSchema(
             name="linnex-rag-gateway",
-            is_moderated=False,
+            is_moderated=False, max_completion_tokens=max_completion_tokens,
         ),
         per_request_limits=None,
         owned_by="linnex-rag-gateway",
@@ -110,7 +111,7 @@ def build_inference_v1_models_response(
             model_id=chat.api_model_id, name=chat.api_model_id,
             description=f"Local GGUF · {chat.filename}", created=created, context_length=chat.context_length,
             output_modalities=["text"], capabilities=["llm_chat", "llm_summarize", "llm_format_markdown"],
-            supported_parameters=list(CHAT_PARAMETERS),
+            supported_parameters=list(CHAT_PARAMETERS), max_completion_tokens=chat.max_tokens,
         ))
 
     seen_embedding: set[str] = set()

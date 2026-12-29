@@ -13,7 +13,7 @@ import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
 import syncRu from '../../../../core/i18n/translations/ru/sync.json' with { type: 'json' };
 import { messagesSendOp, messagesEditOp, messagesStoreSlice } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import { channelTypingOp } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
+import { channelTypingOp, channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import '../../../../apps/sync/ui/components/sync-message-composer.js';
@@ -97,6 +97,7 @@ describe('composer edit cancel opacity', function () {
                 messagesEditOp,
                 messagesStoreSlice,
                 channelTypingOp,
+                channelsResource,
                 companyMembersResource,
                 platformFileCreateOp,
             ],
@@ -127,15 +128,11 @@ describe('composer edit cancel opacity', function () {
         const composerEl = composer();
         await elementUpdated(composerEl);
         seedSync();
-        getPlatformBus().dispatch('sync/messages_store/history_older_loaded', {
-            channelId: 'ch-yard',
-            items: [{
+        getPlatformBus().dispatch('sync/message/created', {
                 message_id: 'msg-hull',
                 channel_id: 'ch-yard',
                 contents: [{ type: 'text/plain', data: { body: 'Срок поставки корпуса' } }],
                 sender: { display_name: 'Мария Соколова', user_id: 'user-2' },
-            }],
-            hasOlder: false,
         }, { source: 'local' });
         await elementUpdated(composerEl);
         getPlatformBus().dispatch('sync/messages_store/edit_mode_set', {

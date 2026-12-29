@@ -204,7 +204,6 @@ async def _post_research_stream(
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
 @pytest.mark.usefixtures("search_system_context")
-@pytest.mark.sandbox_vm
 async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
     search_service,
     rag_service,
@@ -307,7 +306,6 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
-@pytest.mark.sandbox_vm
 async def test_public_search_resolves_followup_for_retrieval(
     search_service,
     rag_service,
@@ -349,7 +347,6 @@ async def test_public_search_resolves_followup_for_retrieval(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
-@pytest.mark.sandbox_vm
 async def test_public_search_quick_streams_staged_preview_then_refined(
     search_service,
     rag_service,
@@ -437,6 +434,12 @@ def test_quick_disables_reasoning_for_every_llm_step() -> None:
     base = bundle["nodes"]
     quick = branch_nodes(base, BranchConfig.model_validate(bundle["branches"]["quick"]))
     deep = branch_nodes(base, BranchConfig.model_validate(bundle["branches"]["deep"]))
+    for branch in (quick, deep):
+        assert {node["node_type"] for node in branch.values()} == {"mcp", "llm_node"}
+        assert {node["tool_name"] for node in branch.values() if node["node_type"] == "mcp"} == {
+            "prepare_search_inputs", "build_search_query", "meta_web_search", "refine_serp",
+            "prepare_search_prompt", "build_search_artifact",
+        }
     assert "search_answer" in quick
     for name, node in quick.items():
         if node["node_type"] == "llm_node":
@@ -472,7 +475,6 @@ def test_public_search_bundle_contract() -> None:
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
-@pytest.mark.sandbox_vm
 async def test_public_search_with_file_reads_file_before_search(
     search_service,
     inference_service,
@@ -613,7 +615,6 @@ async def test_public_search_source_branch_calls_browser_tool_without_builtin_by
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
-@pytest.mark.sandbox_vm
 async def test_public_search_runet_empty_index_honest(
     search_service,
     rag_service,

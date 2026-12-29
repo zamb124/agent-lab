@@ -6,14 +6,9 @@ TaskIQ worker. Никаких моков и monkeypatch. Push-фреймы ва�
 
   - WS-клиент(ы) — для проверки доставки конкретному получателю в реальном
     времени.
-  - `platform_events_listener` (`platform_events_listener`) — фильтр по
-    `delivery.user_ids` на шине `platform:events` (например, `signal`
-    адресован одному получателю, остальным НЕ должен прийти).
+  - `platform_events_listener` проверяет доставленные события.
 
-LiveKit для invite-цепочки реально создаёт SFU-комнату (`mode == 'sfu'`,
-`P2P_MAX = 0` в `apps/sync/realtime/call_handlers.py`); тест не запускает
-publisher, нам важна только серверная часть (звонок, push, маркер
-`call/boundary`, права admin/recording, signal forward).
+Для групп сервер создаёт настоящую комнату LiveKit.
 """
 
 from __future__ import annotations
@@ -28,7 +23,6 @@ from tests.sync.api._helpers import (
 from tests.sync.api._realtime_helpers import (
     add_member_via_http,
     add_third_user,
-    assert_no_frame,
     connect_ws,
     http_owner,
     wait_frame,
@@ -62,7 +56,7 @@ async def _create_channel_with_members(
 async def _invite_call(token: str, channel_id: str) -> dict[str, object]:
     async with http_owner(token) as http:
         r = await http.post(
-            "/sync/api/v1/calls/any/invite",
+            "/sync/api/v1/calls/invite",
             json={"channel_id": channel_id},
         )
     if r.status_code != 200:
@@ -324,7 +318,7 @@ async def test_call_hangup_by_last_participant_writes_call_boundary_ended(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(120)
-async def test_call_signal_forwards_to_target_user_only(
+async def test_call_rejects_nonmember_and_stale_device_before_side_effects(
     sync_service,
     sync_worker,
     sync_auth_token,
@@ -335,50 +329,29 @@ async def test_call_signal_forwards_to_target_user_only(
     platform_events_listener,
 ) -> None:
     user2_id = Principal(sync_auth_token_user2).user_id
-    user3_id = f"sync_user3_sig_{unique_id}"
-    sync_auth_token_user3 = await add_third_user(company_id=company_id, user_id=user3_id)
-
+    outsider = await add_third_user(company_id=company_id, user_id=f"sync_out_{unique_id}")
     channel_id = await _create_channel_with_members(
-        sync_auth_token,
-        company_id,
-        unique_id,
-        suffix="signal",
-        extra_user_ids=[user2_id, user3_id],
-        channel_name="signal_ch",
+        sync_auth_token, company_id, unique_id, suffix="access",
+        extra_user_ids=[user2_id], channel_name="access_ch",
     )
     call = await _invite_call(sync_auth_token, channel_id)
-
-    async with (
-        connect_ws(sync_auth_token_user2) as ws_user2,
-        connect_ws(sync_auth_token_user3) as ws_user3,
-    ):
-        await wait_sync_ws_online(user2_id, company_id=company_id)
-        await wait_sync_ws_online(user3_id, company_id=company_id)
-        async with http_owner(sync_auth_token) as http:
-            r = await http.post(
-                f"/sync/api/v1/calls/{call['call_id']}/signal",
-                json={
-                    "call_id": call["call_id"],
-                    "target_user_id": user2_id,
-                    "signal_type": "offer",
-                    "data": {"sdp": "v=0", "tag": unique_id},
-                },
-            )
-            assert r.status_code == 204, r.text
-
-        signaled = await wait_frame(
-            ws_user2,
-            type_="sync/call/signaled",
-            where=lambda p: (
-                p.get("call_id") == call["call_id"] and p.get("data", {}).get("tag") == unique_id
-            ),
-            timeout=15.0,
-        )
-        await assert_no_frame(ws_user3, type_="sync/call/signaled", duration=2.0)
-
-    assert signaled["payload"]["target_user_id"] == user2_id
-    assert signaled["payload"]["sender_user_id"] == Principal(sync_auth_token).user_id
-    assert signaled["payload"]["signal_type"] == "offer"
+    base = f"/sync/api/v1/calls/{call['call_id']}"
+    async with http_owner(outsider) as http:
+        for path in ("", "/token", "/recordings"):
+            assert (await http.get(base + path)).status_code == 403
+        for action in ("accept", "decline", "hangup"):
+            assert (await http.post(f"{base}/{action}")).status_code == 403
+    async with http_owner(sync_auth_token_user2) as invited:
+        assert (await invited.get(base + "/token")).status_code == 403
+        assert (await invited.post(base + "/hangup")).status_code == 403
+    async with http_owner(sync_auth_token) as http:
+        denied = await http.post(base + "/media", json={
+            "call_id": call["call_id"], "mode": "sfu", "participant_sid": "stale"
+        })
+        assert denied.status_code == 409, denied.text
+        assert (await http.get(base)).json() == call
+        assert (await _invite_call(sync_auth_token, channel_id)) == call
+        assert (await http.post(base + "/hangup")).status_code == 200
 
 
 @pytest.mark.asyncio

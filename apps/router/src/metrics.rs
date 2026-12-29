@@ -12,12 +12,13 @@ const STAGES: [&str; 8] = [
     "commit",
 ];
 
-const INFERENCE: [(&str, &str); 5] = [
+const INFERENCE: [(&str, &str); 6] = [
     ("embeddings", "embedding"),
     ("rerank", "rerank"),
     ("audio/transcriptions", "stt"),
     ("audio/speech", "tts"),
     ("audio/vad", "vad"),
+    ("chat/completions", "chat"),
 ];
 const EXECUTION: [&str; 2] = ["queue", "compute"];
 
@@ -25,6 +26,8 @@ pub struct Metrics {
     registry: Registry,
     stages: Vec<Histogram>,
     inference: Vec<Vec<Histogram>>,
+    pub chat_stream: Histogram,
+    pub chat_stream_tokens: IntCounter,
     pub admissions: Histogram,
     pub confirmations: Histogram,
     pub proxy_connect: Histogram,
@@ -60,12 +63,30 @@ impl Metrics {
         registry.register(Box::new(active.clone()))?;
         Ok(Self {
             active,
-            inference: INFERENCE.iter().map(|(_, kind)| {
-                EXECUTION.iter().map(|step| latency(
-                    &format!("router_inference_{kind}_{step}_seconds"),
-                    "Time observed per completed local request, including shared execution of its batch.",
-                )).collect::<prometheus::Result<_>>()
-            }).collect::<prometheus::Result<_>>()?,
+            chat_stream: latency(
+                "router_inference_chat_stream_seconds",
+                "Local chat response headers to complete SSE, including downstream backpressure.",
+            )?,
+            chat_stream_tokens: counter(
+                "router_inference_chat_stream_tokens_total",
+                "Reported completion tokens from complete local chat streams.",
+            )?,
+            inference: INFERENCE
+                .iter()
+                .map(|&(_, kind)| {
+                    EXECUTION
+                        .iter()
+                        .map(|&step| {
+                            // For streams the device returns a response before the body is sent.
+                            let (stage, help) = match (kind, step) {
+                                ("chat", "compute") => ("ready", "Device start to local chat response readiness."),
+                                _ => (step, "Time observed per local request, including shared batch execution."),
+                            };
+                            latency(&format!("router_inference_{kind}_{stage}_seconds"), help)
+                        })
+                        .collect::<prometheus::Result<_>>()
+                })
+                .collect::<prometheus::Result<_>>()?,
             stages: STAGES
                 .iter()
                 .map(|stage| {
@@ -124,7 +145,16 @@ impl Metrics {
         Self::observe(timing, STAGES, &self.stages, 5000.0);
     }
 
-    pub fn observe_inference(&self, method: &str, timing: &str) {
+    pub fn observe_replica(&self, method: &str, headers: &axum::http::HeaderMap) {
+        let mut values = headers.get_all("server-timing").iter();
+        if let Some(timing) = values.next().and_then(|v| v.to_str().ok())
+            && values.next().is_none()
+        {
+            self.observe_inference(method, timing);
+        }
+    }
+
+    fn observe_inference(&self, method: &str, timing: &str) {
         if let Some(index) = INFERENCE.iter().position(|(path, _)| *path == method) {
             Self::observe(timing, EXECUTION, &self.inference[index], 300000.0);
         }
@@ -175,6 +205,23 @@ mod tests {
                 .flatten()
                 .all(|h| h.get_sample_count() == 0)
         );
+    }
+
+    #[test]
+    fn chat_timing_is_single_source_and_keeps_response_readiness_separate() {
+        let metrics = Metrics::new().unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            "server-timing",
+            "queue;dur=55, compute;dur=240".parse().unwrap(),
+        );
+        metrics.observe_replica("chat/completions", &headers);
+        headers.append("server-timing", "queue;dur=1".parse().unwrap());
+        metrics.observe_replica("chat/completions", &headers);
+        let text = String::from_utf8(metrics.encode().unwrap()).unwrap();
+        assert!(text.contains("router_inference_chat_queue_seconds_count 1\n"));
+        assert!(text.contains("router_inference_chat_ready_seconds_sum 0.24\n"));
+        assert!(!text.contains("router_inference_chat_compute"));
     }
 
     #[test]

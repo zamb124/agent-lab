@@ -1,5 +1,5 @@
 /**
- * sync-call-overlay-modal — полноэкранный оверлей звонка LiveKit (SFU).
+ * sync-call-overlay-modal — полноэкранный оверлей звонка WebRTC (P2P / SFU).
  *
  * Полностью соответствует event-канону (`frontend.mdc`, `ui_factories.mdc`,
  * `ui_components.mdc`):
@@ -13,13 +13,19 @@
  * Сворачивание сохраняет комнату и потоки до завершения звонка.
  */
 
-import { utcNow } from '@platform/lib/utils/instant.js';
+import { messageDelivery, messageReceipt } from '../components/sync-message-delivery.js';
+import { peerPosition } from '../_helpers/read-position.js';
+import { MessageViewport, messageViewportStyles } from '../_helpers/message-viewport.js';
+import { loadInitial, loadOlder, messageLane } from '../_helpers/message-actions.js';
+import '../components/sync-message-composer.js';
 import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
-import type { SyncCallPrefsSlice, SyncCallUiSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
+import type { SyncCallPrefsSlice } from '../events/sync.types.js';
 import { TEAM_EVENTS, type TeamState } from '@platform/lib/events/reducers/team.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
-import type { PlatformEvent } from '@platform/lib/events/contract.js';
+import '../components/sync-message-file.js';
+import { CoreEvents, type PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { DirectCall, type PlaybackTrack } from '../_helpers/direct-call.js';
 import type { Track, Room as LkRoom } from 'livekit-client';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -30,6 +36,7 @@ import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
+import '../components/sync-call-route.js';
 import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -40,10 +47,7 @@ import { guestDisplayNameFromSenderId, isGuestSenderId } from '../_helpers/sync-
 import '@platform/lib/components/platform-elapsed-time.js';
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import {
-    SYNC_CALL_ENDED,
-    SYNC_CALL_RECORDING_FAILED,
-    SYNC_CALL_RECORDING_STARTED,
-    SYNC_CALL_RECORDING_STOPPED,
+    SYNC_CALL_ENDED, SYNC_HANGUP_REQUESTED,
 } from '../events/types.js';
 
 type LkModule = typeof import('livekit-client');
@@ -88,7 +92,7 @@ interface CallOverlayTile {
     employee: EmployeeState | null;
     participantIdentity: string;
     isLocal: boolean;
-    track: LkTrack | null;
+    track: PlaybackTrack | null;
     isScreen: boolean;
     micMuted: boolean;
 }
@@ -112,23 +116,11 @@ function _documentPipApi(): DocumentPipApi | undefined {
     return isDocumentPipApi(pip) ? pip : undefined;
 }
 
-function isSyncCallUiState(value: unknown): value is SyncCallUiSlice {
-    return isPlainRecord(value)
-        && typeof value.overlayMinimized === 'boolean'
-        && typeof value.overlayChatOpen === 'boolean'
-        && typeof value.recordingStatus === 'string'
-        && isPlainRecord(value.activeCallChannels);
-}
-
 function isSyncCallPrefsState(value: unknown): value is SyncCallPrefsSlice {
     return isPlainRecord(value)
         && typeof value.cameraEnabled === 'boolean'
         && typeof value.hydrated === 'boolean'
         && isPlainRecord(value.deviceIds);
-}
-
-function isSyncMessagesState(value: unknown): value is SyncMessagesStoreSlice {
-    return isPlainRecord(value) && isPlainRecord(value.byChannelId);
 }
 
 function errorMessage(err: unknown): string | null {
@@ -148,7 +140,6 @@ function isPictureInPictureAction(action: string): action is MediaSessionAction 
     return action === 'enterpictureinpicture';
 }
 
-const SCROLL_TOP_THRESHOLD = 60;
 
 function _canUseMediaDevices() {
     if (typeof navigator === 'undefined') return false;
@@ -163,10 +154,14 @@ export class SyncCallOverlayModal extends PlatformModal {
     static override properties: PropertyDeclarations = {
         ...PlatformModal.properties,
         callId: { type: String },
-        callType: { type: String },
         channelId: { type: String },
         /** Предзагруженные учётные данные LiveKit после гостевого join_accept (без sync/call_token). */
-        livekitToken: { type: String },
+        livekitToken: { attribute: false },
+        deviceProof: { attribute: false },
+        meetingAdmin: { attribute: false },
+        initialRecording: { attribute: false },
+        initialSpeech: { attribute: false },
+        initialIce: { attribute: false },
         livekitUrl: { type: String },
         participantNames: { type: Object },
         /** LiveKit participant_identity из JoinResponse, для чата и подписей «Вы». */
@@ -190,15 +185,17 @@ export class SyncCallOverlayModal extends PlatformModal {
         _deviceLists: { state: true },
         _audioOutputSupported: { state: true },
         _fullscreenTileKey: { state: true },
-        _chatInput: { state: true },
-        _chatSending: { state: true },
         /** Пользователь свернул плавающую панель «камера при демонстрации экрана» (трек не гасим). */
         _sharePipDismissed: { state: true },
     };
     declare callId: string;
-    declare callType: string;
     declare channelId: string;
     declare livekitToken: string;
+    declare deviceProof: string;
+    declare meetingAdmin: string;
+    declare initialRecording: string | null;
+    declare initialSpeech: boolean;
+    declare initialIce: unknown;
     declare livekitUrl: string;
     declare participantNames: Record<string, unknown> | null;
     declare participantIdentity: string;
@@ -221,12 +218,11 @@ export class SyncCallOverlayModal extends PlatformModal {
     declare _deviceLists: DeviceLists;
     declare _audioOutputSupported: boolean;
     declare _fullscreenTileKey: string | null;
-    declare _chatInput: string;
-    declare _chatSending: boolean;
     declare _sharePipDismissed: boolean;
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
+        messageViewportStyles,
         css`
             :host {
                 position: fixed;
@@ -288,6 +284,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 align-items: center;
                 gap: var(--space-2);
             }
+            sync-call-route { min-width: 44px; height: 44px; }
             .header .ctrl platform-icon {
                 pointer-events: none;
             }
@@ -300,15 +297,72 @@ export class SyncCallOverlayModal extends PlatformModal {
                 touch-action: manipulation;
                 -webkit-tap-highlight-color: transparent;
             }
-            .status-dot {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                background: var(--success);
-                display: inline-block;
-                box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 15%, transparent);
+            .call-choice {
+                position: absolute;
+                z-index: 4;
+                inset-inline: var(--space-3);
+                margin-inline: auto;
+                top: 50%;
+                transform: translateY(-50%);
+                width: min(100% - var(--space-6), 420px);
+                max-height: 100%;
+                box-sizing: border-box;
+                overflow: auto;
+                padding: var(--space-5);
+                border-radius: var(--radius-xl);
+                border: 1px solid var(--sync-call-border-strong);
+                color: var(--sync-call-text);
+                background: var(--sync-call-tile);
+                display: grid;
+                gap: var(--space-3);
+                box-shadow: var(--glass-shadow-medium);
+            }
+            .call-choice strong {
+                display: flex;
+                gap: var(--space-2);
+                align-items: center;
+                font-size: var(--text-lg);
+            }
+            .call-choice p {
+                font-size: var(--text-sm);
+                margin: 0;
+                line-height: 1.5;
+                text-wrap: pretty;
+                color: var(--sync-call-text-subtle);
+            }
+            .call-options {
+                display: flex;
+                gap: var(--space-2);
+                flex-wrap: wrap;
+            }
+            .call-options button {
+                font: inherit;
+                flex: 1 1 auto;
+                background: var(--sync-call-surface-strong);
+                border: 1px solid var(--sync-call-border-strong);
+                border-radius: var(--radius-lg);
+                color: inherit;
+                padding: var(--space-2) var(--space-3);
+                min-height: 46px;
+                cursor: pointer;
+            }
+            .call-options button:hover { background: var(--sync-call-border-strong); }
+            .call-options .primary {
+                background: var(--sync-call-text);
+                color: var(--sync-call-bg);
+            }
+            .call-options .primary:hover { background: var(--sync-call-text-subtle); }
+            .capture-notice {
+                padding-block: var(--space-1);
+                text-align: center;
+                font-size: var(--text-sm);
+                color: var(--sync-call-text);
+            }
+            @media (max-width: 640px) {
+                .call-choice { padding: var(--space-3); }
             }
             .header-left {
+                min-height: 44px;
                 font-variant-numeric: tabular-nums;
                 color: var(--sync-call-text);
                 font-weight: var(--font-semibold);
@@ -581,8 +635,9 @@ export class SyncCallOverlayModal extends PlatformModal {
                 color: var(--sync-call-text);
                 font-weight: var(--font-semibold);
             }
+            .chat-header > span { margin-inline-end: auto; }
             .chat-close {
-                width: 30px; height: 30px;
+                width: 44px; height: 44px;
                 border: 1px solid var(--sync-call-border-strong);
                 background: var(--sync-call-surface);
                 color: var(--sync-call-text);
@@ -593,19 +648,14 @@ export class SyncCallOverlayModal extends PlatformModal {
                 justify-content: center;
             }
             .chat-list {
-                flex: 1;
+                overscroll-behavior: contain;
+                flex: 1 1 auto;
                 min-height: 0;
                 overflow-y: auto;
                 padding: var(--space-3);
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
-            }
-            .chat-empty {
-                text-align: center;
-                color: var(--sync-call-text-subtle);
-                font-size: var(--text-xs);
-                padding: var(--space-3);
             }
             .chat-item {
                 flex: none;
@@ -640,16 +690,22 @@ export class SyncCallOverlayModal extends PlatformModal {
                 font-size: var(--text-sm);
                 line-height: 1.4;
             }
+            sync-message-file {
+                width: min(100%, 16rem);
+                min-width: min(13rem, 100%);
+                margin: var(--space-1) 0;
+            }
             .chat-time {
-                display: block;
-                text-align: right;
+                display: flex;
+                align-items: center;
+                justify-content: flex-end;
+                gap: var(--space-1);
                 margin-top: var(--space-1);
                 font-size: var(--text-xs);
             }
-            .chat-delivery {
-                margin: var(--space-1) 0 0;
-                font-size: var(--text-xs);
-                line-height: 1.35;
+            .chat-item.self sync-message-delivery {
+                --text-secondary: var(--text-on-accent);
+                --error: var(--text-on-accent);
             }
             .chat-older-status,
             .chat-older-error {
@@ -660,14 +716,6 @@ export class SyncCallOverlayModal extends PlatformModal {
             }
             .chat-older-status { color: var(--sync-call-text-subtle); }
             .chat-older-error { color: var(--error); }
-            .chat-delivery-failed {
-                color: var(--error);
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 2px;
-            }
-            .chat-item.self .chat-delivery-failed { align-items: flex-end; color: inherit; }
             .chat-retry {
                 align-self: flex-end;
                 margin: 0;
@@ -680,48 +728,6 @@ export class SyncCallOverlayModal extends PlatformModal {
                 font-weight: 600;
                 cursor: pointer;
             }
-            .chat-composer {
-                border-top: 1px solid var(--sync-call-border);
-                padding: var(--space-2) var(--space-3);
-                display: flex;
-                gap: var(--space-2);
-                align-items: flex-end;
-            }
-            .chat-input {
-                flex: 1;
-                min-height: 36px;
-                max-height: 120px;
-                padding: 8px 10px;
-                border-radius: var(--radius-md);
-                border: 1px solid var(--sync-call-border-strong);
-                background: var(--sync-call-surface);
-                color: var(--sync-call-text);
-                font: inherit;
-                font-size: var(--text-sm);
-                resize: none;
-                outline: none;
-            }
-            .chat-input:focus { border-color: var(--accent); }
-            .chat-send {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 36px;
-                height: 36px;
-                padding: 0;
-                border: none;
-                border-radius: var(--radius-full);
-                background: var(--accent);
-                color: var(--text-on-accent);
-                cursor: pointer;
-                flex-shrink: 0;
-                box-shadow: 0 2px 8px var(--accent-subtle);
-                transition: transform var(--motion-duration-micro), background var(--motion-duration-micro), box-shadow var(--motion-duration-micro);
-            }
-            .chat-send:hover { transform: translateY(-1px); background: var(--accent-hover); }
-            .chat-send:active { transform: translateY(0); }
-            .chat-send:disabled { opacity: 0.5; cursor: default; transform: none; box-shadow: none; }
-
             .controls {
                 display: flex;
                 align-self: center;
@@ -1074,7 +1080,9 @@ export class SyncCallOverlayModal extends PlatformModal {
             }
             @media (max-width: 640px), (max-height: 440px) {
                 .header { padding-inline-start: var(--space-3); }
-                .header-right { gap: var(--space-1); }
+                .header-left, .header-right { gap: var(--space-1); }
+                .header { flex-wrap: wrap; row-gap: var(--space-1); }
+                .header-right { margin-inline-start: auto; }
                 .people { padding: 0 var(--space-1); }
                 .video-grid { padding: 0 var(--space-2); }
                 .tile { border-radius: var(--radius-xl); }
@@ -1120,9 +1128,13 @@ export class SyncCallOverlayModal extends PlatformModal {
             }
         `,
     ];
+    private _direct: DirectCall | null = null;
+    private _speech = false;
+    private _updateDeviceOp: OpController;
+    private _answer: ((allowed: boolean) => void) | null = null;
+    private _mediaOp: OpController;
     private _tokenOp: OpController;
-    private _statusOp: OpController;
-    private _hangupOp: OpController;
+    private _leaveCallOp: OpController;
     private _recordingStartOp: OpController;
     private _recordingStopOp: OpController;
     private _team: SelectController<TeamState>;
@@ -1130,33 +1142,28 @@ export class SyncCallOverlayModal extends PlatformModal {
     private readonly _invitingEmployees = new Set<string>();
     private _adminTransferOp: OpController;
     private _linkCreateOp: OpController;
-    private _sendMessageOp: OpController;
-    private _loadOlderOp: OpController;
+    private _history: OpController;
+    private readonly _viewport = new MessageViewport(() => this.requestUpdate(), () => void this._loadOlderChat(), this.useOp('sync/channel_mark_read'));
     private _callUi: ControllerFor<'sync/call_ui'>;
     private _callPrefs: ControllerFor<'sync/call_prefs'>;
     private _messagesStore: ControllerFor<'sync/messages_store'>;
-    private _callUiSel: SelectController<SyncCallUiSlice | undefined>;
+    private readonly _channels = this.useResource('sync/channels');
     private _prefsSel: SelectController<SyncCallPrefsSlice | undefined>;
-    private _messagesSel: SelectController<SyncMessagesStoreSlice | undefined>;
     private _authUserSel: SelectController<AuthUser | null>;
     private _authStatusSel: SelectController<string>;
     private _pipDocWindowRef: Window | null;
     private _pipDocVideoEl: LkVideoEl | null;
     private _room: LkRoom | null;
     private _lk: LkModule | null;
-    private readonly _audio = new Map<Track, HTMLMediaElement>();
-    private readonly _video = new Map<HTMLVideoElement, Track>();
-    private _minimizeDeferTimer: number | null;
-    private _suppressHangupUntil: number;
+    private readonly _audio = new Map<PlaybackTrack, HTMLMediaElement>();
+    private readonly _video = new Map<HTMLVideoElement, PlaybackTrack>();
     private _roomConnectRequestId: number;
     private _mqlCompact: MediaQueryList | null = null;
     private _onMqlCompactChange: (() => void) | null = null;
-    private _onHostMinimizePointerCapture: (e: Event) => void;
 
     constructor() {
         super();
         this.callId = '';
-        this.callType = 'video';
         this.channelId = '';
         this.livekitToken = '';
         this.livekitUrl = '';
@@ -1179,8 +1186,6 @@ export class SyncCallOverlayModal extends PlatformModal {
         this._audioOutputSupported = typeof HTMLMediaElement !== 'undefined'
             && 'setSinkId' in HTMLMediaElement.prototype;
         this._fullscreenTileKey = null;
-        this._chatInput = '';
-        this._chatSending = false;
         this._sharePipDismissed = false;
         /** Окно Document Picture-in-Picture (всегда поверх; видно при другой вкладке / не-браузерном шаринге). */
         this._pipDocWindowRef = null;
@@ -1193,55 +1198,33 @@ export class SyncCallOverlayModal extends PlatformModal {
         this._micBusy = false;
         this._camBusy = false;
         this._reconnecting = false;
-        this._minimizeDeferTimer = null;
         /** После тапа «свернуть» игнорировать сброс, пока не закончится жест (ложный hit на трубку). */
-        this._suppressHangupUntil = 0;
         this._roomConnectRequestId = 0;
 
         this._tokenOp = this.useOp('sync/call_token');
-        this._statusOp = this.useOp('sync/call_status');
-        this._hangupOp = this.useOp('sync/calls_hangup');
+        this._updateDeviceOp = this.useOp('sync/call_device');
+        this._mediaOp = this.useOp('sync/calls_media');
+        this._leaveCallOp = this.useOp('sync/calls_hangup');
         this._recordingStartOp = this.useOp('sync/calls_recording_start');
         this._recordingStopOp = this.useOp('sync/calls_recording_stop');
         this._team = this.select(s => s.team);
         this._employeeInviteOp = this.useOp('sync/calls_employee_invite');
         this._adminTransferOp = this.useOp('sync/calls_admin_transfer');
         this._linkCreateOp = this.useOp('sync/call_link_create');
-        this._sendMessageOp = this.useOp('sync/messages_send');
-        this._loadOlderOp = this.useOp('sync/messages_load_older');
-
+        this._history = this.useOp('sync/messages');
         this._callUi = this.useSlice('sync/call_ui');
         this._callPrefs = this.useSlice('sync/call_prefs');
         this._messagesStore = this.useSlice('sync/messages_store');
 
-        this._callUiSel = this.select((s) => isSyncCallUiState(s.syncCallUi) ? s.syncCallUi : undefined);
         this._prefsSel = this.select((s) => isSyncCallPrefsState(s.syncCallPrefs) ? s.syncCallPrefs : undefined);
-        this._messagesSel = this.select((s) => isSyncMessagesState(s.syncMessagesStore) ? s.syncMessagesStore : undefined);
         this._authUserSel = this.select((s) => s.auth.user);
         this._authStatusSel = this.select((s) => s.auth.status);
-
-        this.useEvent(SYNC_CALL_ENDED, (event) => this._onCallEnded(event));
-        this.useEvent(SYNC_CALL_RECORDING_STARTED, (event) => this._onRecordingPush(event, 'recording'));
-        this.useEvent(SYNC_CALL_RECORDING_STOPPED, (event) => this._onRecordingPush(event, 'idle'));
-        this.useEvent(SYNC_CALL_RECORDING_FAILED, (event) => this._onRecordingPush(event, 'failed'));
 
         this._onFullscreenChange = this._onFullscreenChange.bind(this);
         this._onDocumentPointerDown = this._onDocumentPointerDown.bind(this);
         this._onDocumentKeydown = this._onDocumentKeydown.bind(this);
         this._onPipDocPageHide = this._onPipDocPageHide.bind(this);
         this._onMediaSessionEnterPip = this._onMediaSessionEnterPip.bind(this);
-        /**
-         * Сворачивание: клик по шапке иногда не доходит до @click (портал в body, перехват).
-         * На capture фазе на хосте проверяем composedPath и обрабатываем до всплытия.
-         * Без preventDefault: иначе на мобильных ломается цепочка pointerup/click после скрытия хоста.
-         */
-        this._onHostMinimizePointerCapture = (e: Event) => {
-            const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-            const hit = path.find((n: EventTarget) => n instanceof HTMLElement && n.hasAttribute('data-call-minimize'));
-            if (!hit) return;
-            e.stopPropagation();
-            this._onMinimize(e);
-        };
     }
 
     _sharePipRequestOptions() {
@@ -1264,7 +1247,14 @@ export class SyncCallOverlayModal extends PlatformModal {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this.addEventListener('pointerdown', this._onHostMinimizePointerCapture, true);
+        this.useEvent(SYNC_HANGUP_REQUESTED, ({payload}) => {
+            if (isPlainRecord(payload) && payload.call_id === this.callId) void this._onHangup();
+        });
+        this.useEvent(SYNC_CALL_ENDED, (event) => this._onCallEnded(event));
+        this.useEvent(CoreEvents.WS_CONNECTED, () => {
+            if (this._room) this._readRoomStatus(this._room.metadata);
+        });
+
         this.useDomEvent(document, 'fullscreenchange', this._onFullscreenChange);
         this.useDomEvent(document, 'webkitfullscreenchange', this._onFullscreenChange);
         this.useDomEvent(document, 'pointerdown', this._onDocumentPointerDown, true);
@@ -1282,18 +1272,24 @@ export class SyncCallOverlayModal extends PlatformModal {
     }
 
     override disconnectedCallback(): void {
-        this.removeEventListener('pointerdown', this._onHostMinimizePointerCapture, true);
-        if (this._minimizeDeferTimer !== null) {
-            window.clearTimeout(this._minimizeDeferTimer);
-            this._minimizeDeferTimer = null;
-        }
         if (this._mqlCompact && this._onMqlCompactChange) {
             this._mqlCompact.removeEventListener('change', this._onMqlCompactChange);
             this._mqlCompact = null;
             this._onMqlCompactChange = null;
         }
+        this._viewport.disconnect();
         this._disconnectRoom();
         super.disconnectedCallback();
+    }
+
+    override get capturesModalInput(): boolean {
+        return !this._callUi.value?.overlayMinimized;
+    }
+
+    protected override dismissTopLayer() {
+        if (this._answer) this._answer(false);
+        else if (this._callUi.value?.overlayChatOpen) this._toggleChatPanel();
+        else if (this.channelId) this._onMinimize();
     }
 
     override async firstUpdated() {
@@ -1303,19 +1299,17 @@ export class SyncCallOverlayModal extends PlatformModal {
 
     /**
      * Слайс `activeCall` обязан совпадать с открытой модалкой: иначе свёртка
-     * (баннер в шапке) не включается. Гостевой join и старые пути могли
-     * открыть только модалку без overlay_opened.
+     * (баннер в шапке) не включается. Вход по ссылке открывает модалку напрямую.
      */
     _ensureActiveCallUi() {
         if (!this.callId || typeof this.callId !== 'string' || this.callId === '') return;
-        const slice = this._callUiSel.value;
+        const slice = this._callUi.value;
         if (slice && slice.activeCall && slice.activeCall.call_id === this.callId) return;
         const channelId = typeof this.channelId === 'string' ? this.channelId : '';
-        const callType = typeof this.callType === 'string' && this.callType !== '' ? this.callType : 'video';
         this._callUi.openOverlay({
             call_id: this.callId,
             channel_id: channelId,
-            call_type: callType,
+            call_type: 'video',
             livekit_room_name: null,
             livekit_url: null,
         });
@@ -1331,7 +1325,8 @@ export class SyncCallOverlayModal extends PlatformModal {
         const raw = this.participantNames;
         const participant_names =
             raw !== null && raw !== undefined && typeof raw === 'object' ? raw : {};
-        return { token: tk, livekit_url: url, participant_names };
+        return { token: tk, livekit_url: url, participant_names, device_proof: this.deviceProof,
+            recording_id: this.initialRecording, speech_to_chat: this.initialSpeech, ice: this.initialIce };
     }
 
     async _connectRoom() {
@@ -1340,15 +1335,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         try {
             let tokenResult: Record<string, unknown> | null = this._prefetchedLiveKitBundle();
             if (tokenResult === null) {
-                try {
-                    await this._tokenOp.run({ call_id: this.callId });
-                } catch (err) {
-                    if (connectRequestId !== this._roomConnectRequestId) return;
-                    this._status = 'error';
-                    this._error = errorMessage(err) ?? this.t('call_overlay.err_token_failed');
-                    return;
-                }
-                tokenResult = recordOrNull(this._tokenOp.lastResult);
+                tokenResult = recordOrNull(await this._tokenOp.run({ call_id: this.callId }));
             }
             if (connectRequestId !== this._roomConnectRequestId) return;
             if (!tokenResult || typeof tokenResult.token !== 'string' || typeof tokenResult.livekit_url !== 'string') {
@@ -1385,22 +1372,90 @@ export class SyncCallOverlayModal extends PlatformModal {
                 if (speakers.length === this._speakers.size && speakers.every(p => this._speakers.has(p.identity))) return;
                 this._speakers = new Set(speakers.map(p => p.identity));
             });
-            room.on(ev.Reconnecting, () => { this._reconnecting = true; });
+            room.on(ev.Reconnecting, () => {
+                if (this._room !== room) return;
+                this._reconnecting = true;
+                this._syncParticipants();
+            });
             room.on(ev.Reconnected, () => {
+                if (this._room !== room) return;
                 this._reconnecting = false;
+                this._readRoomStatus(room.metadata);
                 sync();
             });
             room.on(ev.Disconnected, () => this._onRoomDisconnected());
 
-            await room.connect(tokenResult.livekit_url, tokenResult.token);
-            if (connectRequestId !== this._roomConnectRequestId) return;
+            const ice = recordOrNull(tokenResult.ice);
+            const urls = Array.isArray(ice?.uris) ? ice.uris.filter((u): u is string => typeof u === 'string') : [];
+            const servers: RTCIceServer[] = urls.length && typeof ice?.username === 'string' && typeof ice.credential === 'string'
+                ? [{ urls, username: ice.username, credential: ice.credential }] : [];
+            await room.connect(tokenResult.livekit_url, tokenResult.token,
+                servers.length ? {rtcConfig: {iceServers: servers}} : {});
+            if (connectRequestId !== this._roomConnectRequestId) {
+                await room.disconnect();
+                return;
+            }
+            this.deviceProof = typeof tokenResult.device_proof === 'string' ? tokenResult.device_proof : '';
+            this._speech = tokenResult.speech_to_chat === true;
+            room.registerRpcMethod('sync.recording', async ({ callerIdentity, payload }) => {
+                if (room !== this._room || callerIdentity !== this._adminUserId() || this._answer
+                    || !/^[0-9a-f-]{36}$/i.test(payload)) return 'denied';
+                if (!await this._requestApproval() || this._room !== room) return 'denied';
+                const ok = await this._deviceAction('approve_recording', payload);
+                return ok ? 'approved' : 'denied';
+            });
+            room.on(ev.RoomMetadataChanged, metadata => {
+                if (this._room === room && this.livekitToken) this._readRoomStatus(metadata);
+            });
+            const snapshot = this._readRoomStatus(room.metadata);
+            const recordingId = snapshot ? snapshot.recording_id :
+                typeof tokenResult.recording_id === 'string' ? tokenResult.recording_id : null;
+            if (recordingId && !snapshot) this._callUi.setRecordingStatus({status: 'recording', error: null});
+            if (typeof tokenResult.direct_peer === 'string' && tokenResult.direct_peer) {
+                this._direct = new DirectCall(lk, room, tokenResult.direct_peer, urls.filter(u => u.startsWith('stun:')), {
+                    authorize: async (mode, participant_sid, peer_sid) => {
+                        const result = recordOrNull(await this._mediaOp.run({call_id: this.callId, mode, participant_sid, peer_sid}));
+                        if (!result || result.call_id !== this.callId || this._room !== room ||
+                            (result.mode !== 'p2p' && result.mode !== 'sfu') || result.status === 'ended') {
+                            throw new Error('Invalid media admission');
+                        }
+                        return result.mode === 'p2p';
+                    },
+                    changed: () => { if (this._room === room) this._syncParticipants(); },
+                    failed: () => {
+                        if (this._room !== room) return;
+                        this._status = 'error';
+                        this._error = this.t('call_overlay.err_connect_failed');
+                        this._disconnectRoom();
+                    },
+                });
+                this._direct.start();
+            }
             // Комната connected — звонок состоялся. Локальные медиа включаем фоном:
             // getUserMedia может ждать permission-prompt бесконечно, и отказ/зависание
             // медиа не должны убивать звонок или держать его в «Connecting…».
             this._connectedAt = Date.now();
             this._status = 'active';
             this._syncParticipants();
-            void this._statusOp.run({ call_id: this.callId });
+            if (!this._direct) {
+                for (const reason of ['speech', 'recording'] as const) {
+                    if (reason === 'speech' ? !this._speech : !recordingId) continue;
+                    if (!await this._requestApproval(reason)) {
+                        if (this._room === room) await this._onHangup();
+                        return;
+                    }
+                    if (this._room !== room) return;
+                }
+                if (!await this._deviceAction('publish', undefined, recordingId)) {
+                    throw new Error(this.t('call_overlay.capture_changed'));
+                }
+                const deadline = performance.now() + 4000;
+                while (this._room === room && !room.localParticipant.permissions?.canPublish) {
+                    if (performance.now() > deadline) throw new Error(this.t('call_overlay.err_connect_failed'));
+                    await new Promise(resolve => window.setTimeout(resolve, 40));
+                }
+                if (this._room !== room) return;
+            }
             if (_canUseMediaDevices()) {
                 void this._enableLocalMedia(room);
             } else {
@@ -1423,26 +1478,18 @@ export class SyncCallOverlayModal extends PlatformModal {
     }
 
     async _enableLocalMedia(room: LkRoom) {
-        const camera = this.callType !== 'audio' && this._prefsSel.value?.cameraEnabled !== false;
-        this._micBusy = true;
-        this._camBusy = camera;
-        try {
-            if (camera) await room.localParticipant.enableCameraAndMicrophone();
-            else await room.localParticipant.setMicrophoneEnabled(true);
-        } catch (error) {
-            if (this._room === room) this._reportMediaFailure(error);
-        } finally {
-            if (this._room === room) {
-                this._micBusy = false;
-                this._camBusy = false;
-                this._syncParticipants();
-            }
-        }
+        const camera = this._prefsSel.value?.cameraEnabled === true;
+        await Promise.all([this._toggleMedia(false), ...(camera ? [this._toggleMedia(true)] : [])]);
         if (this._room === room) await this._loadDeviceLists();
     }
 
     _disconnectRoom() {
         this._roomConnectRequestId += 1;
+        this._reconnecting = false;
+        this._answer?.(false);
+        const direct = this._direct;
+        this._direct = null;
+        direct?.close();
         this._unregisterSharePipMediaSession();
         this._removePipFallbackVideo();
         this._closeSharePipDocumentWindow();
@@ -1453,6 +1500,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         const room = this._room;
         this._room = null;
         if (room) {
+            room.unregisterRpcMethod('sync.recording');
             room.removeAllListeners();
             void room.disconnect().catch((error: unknown) => {
                 this.toast('call_overlay_modal.toast_disconnect_failed', {
@@ -1496,10 +1544,19 @@ export class SyncCallOverlayModal extends PlatformModal {
         return l.audioinput.length === 0 && l.videoinput.length === 0;
     }
 
+    private get _peer() {
+        return this._direct && this._direct.route !== 'sfu' ? this._direct : null;
+    }
+
     _syncParticipants() {
         if (!this._room || !this._lk) return;
         const Track = this._lk.Track;
         const me = this._room.localParticipant;
+        const peer = this._peer;
+        const route = this._reconnecting ? 'reconnecting' : peer ? peer.route : 'sfu';
+        if (route !== 'closed' && this._callUi.value?.mediaRoute !== route) {
+            this._callUi.setMediaRoute({call_id: this.callId, route});
+        }
         this._tiles = [me, ...this._room.remoteParticipants.values()].map(participant => {
             const isLocal = participant === me;
             let track: LkTrack | null = null;
@@ -1512,9 +1569,10 @@ export class SyncCallOverlayModal extends PlatformModal {
                 participantIdentity: participant.identity,
                 employee: employeeState(participant.metadata, this.callId),
                 isLocal,
-                track,
-                isScreen: track?.source === Track.Source.ScreenShare,
-                micMuted: !participant.isMicrophoneEnabled,
+                track: peer ? (isLocal ? peer.local.get('video')
+                    : peer.receiving.video && peer.remote.get('video')) || null : track,
+                isScreen: !peer && track?.source === Track.Source.ScreenShare,
+                micMuted: peer ? (isLocal ? !peer.local.has('audio') : !peer.receiving.audio) : !participant.isMicrophoneEnabled,
             };
         });
         if (this._screenOn && !me.isScreenShareEnabled) {
@@ -1523,13 +1581,24 @@ export class SyncCallOverlayModal extends PlatformModal {
             this._sharePipDismissed = false;
         }
         this._screenOn = me.isScreenShareEnabled;
-        this._micMuted = !me.isMicrophoneEnabled;
-        this._camOff = !me.isCameraEnabled;
+        this._micMuted = peer ? !peer.local.has('audio') : !me.isMicrophoneEnabled;
+        this._camOff = peer ? !peer.local.has('video') : !me.isCameraEnabled;
+    }
+
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (!this.channelId || !this._callUi.value.overlayChatOpen) return;
+        const channel = this._messagesStore.value.byChannelId[this.channelId];
+        if (!channel?.loadedId && !channel?.page && !channel?.error) void this._reloadChat();
     }
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        this.toggleAttribute('data-minimized', this._callUiSel.value?.overlayMinimized === true);
+        const list = this.renderRoot.querySelector<HTMLElement>('.chat-list');
+        const channel = this._messagesStore.value.byChannelId[this.channelId];
+        const reading = list && channel?.loadedId && !this._callUi.value.overlayMinimized && this._authUserSel.value;
+        this._viewport.bind(list, this.channelId, list ? messageLane(channel) : [], reading ? this.channelId : '', channel?.loadedId ?? null);
+        this.toggleAttribute('data-minimized', this._callUi.value?.overlayMinimized === true);
         if (!this._room) return;
         if (changed.has('_tiles')) this._bindMedia(this._room);
         if (changed.has('_tiles') || changed.has('_sharePipDismissed') || changed.has('_camOff')) {
@@ -1539,7 +1608,7 @@ export class SyncCallOverlayModal extends PlatformModal {
 
     private _bindMedia(room: LkRoom) {
         const elements = this.renderRoot.querySelectorAll('.tile');
-        const next = new Map<HTMLVideoElement, Track>();
+        const next = new Map<HTMLVideoElement, PlaybackTrack>();
         this._tiles.forEach(({ track }, index) => {
             const video = elements[index]?.querySelector('video');
             if (video && track) next.set(video, track);
@@ -1555,8 +1624,11 @@ export class SyncCallOverlayModal extends PlatformModal {
             track.attach(video);
             this._video.set(video, track);
         }
-        const audio = new Set<Track>();
-        for (const remote of room.remoteParticipants.values()) {
+        const audio = new Set<PlaybackTrack>();
+        const peer = this._peer;
+        const voice = peer?.remote.get('audio');
+        if (voice && peer?.receiving.audio) audio.add(voice);
+        if (!peer) for (const remote of room.remoteParticipants.values()) {
             for (const pub of remote.audioTrackPublications.values()) {
                 if (pub.isSubscribed && pub.track) audio.add(pub.track);
             }
@@ -1641,7 +1713,12 @@ export class SyncCallOverlayModal extends PlatformModal {
         if (camera) this._camBusy = true;
         else this._micBusy = true;
         try {
-            if (camera) {
+            const peer = this._peer;
+            if (peer) {
+                const kind = camera ? 'video' : 'audio';
+                await peer.device(kind, !peer.local.has(kind), this._audioOptions());
+                if (camera && this._room === room) this._callPrefs.setCamera({value: peer.local.has(kind)});
+            } else if (camera) {
                 await me.setCameraEnabled(!me.isCameraEnabled);
                 if (this._room === room) this._callPrefs.setCamera({ value: me.isCameraEnabled });
             } else {
@@ -1782,7 +1859,7 @@ export class SyncCallOverlayModal extends PlatformModal {
     }
 
     async _onMediaSessionEnterPip() {
-        if (!this._room || !this._screenOn || this._sharePipDismissed || this.callType === 'audio') return;
+        if (!this._room || !this._screenOn || this._sharePipDismissed) return;
         const api = _documentPipApi();
         if (!api || api.window) return;
         this._closeSharePipDocumentWindow();
@@ -1847,16 +1924,25 @@ export class SyncCallOverlayModal extends PlatformModal {
         }
         const lp = this._room.localParticipant;
         const next = !lp.isScreenShareEnabled;
-        const callTypeResolved = typeof this.callType === 'string' && this.callType !== '' ? this.callType : 'video';
         try {
             if (next) {
                 this._sharePipDismissed = false;
-                await lp.setScreenShareEnabled(true, {
+                if (this._peer) {
+                    const tracks = await lp.createScreenTracks({selfBrowserSurface: 'exclude', surfaceSwitching: 'include'});
+                    try {
+                        if (!await this._serverReady() || this._room?.localParticipant !== lp) return;
+                        for (const track of tracks) await lp.publishTrack(track);
+                    } finally {
+                        for (const track of tracks) {
+                            if (!lp.getTrackPublication(track.source)?.track) track.stop();
+                        }
+                    }
+                } else await lp.setScreenShareEnabled(true, {
                     selfBrowserSurface: 'exclude',
                     surfaceSwitching: 'include',
                 });
                 if (this._room?.localParticipant !== lp) return;
-                if (callTypeResolved !== 'audio' && this._documentPipSupported()) {
+                if (this._documentPipSupported()) {
                     this._registerSharePipMediaSession();
                     await this._onMediaSessionEnterPip();
                 }
@@ -1979,7 +2065,9 @@ export class SyncCallOverlayModal extends PlatformModal {
             return;
         }
         const id = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-        await this._room.switchActiveDevice('audioinput', id);
+        if (this._peer?.local.has('audio')) {
+            await this._peer.device('audio', true, this._audioOptions(), id);
+        } else await this._room.switchActiveDevice('audioinput', id);
         this._callPrefs.setDeviceId({ kind: 'audioinput', id });
     }
 
@@ -1990,7 +2078,9 @@ export class SyncCallOverlayModal extends PlatformModal {
             return;
         }
         const id = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-        await this._room.switchActiveDevice('videoinput', id);
+        if (this._peer?.local.has('video')) {
+            await this._peer.device('video', true, this._audioOptions(), id);
+        } else await this._room.switchActiveDevice('videoinput', id);
         this._callPrefs.setDeviceId({ kind: 'videoinput', id });
     }
 
@@ -2032,7 +2122,8 @@ export class SyncCallOverlayModal extends PlatformModal {
         const opts = this._audioOptions();
         const defaults = this._room.options.audioCaptureDefaults;
         if (defaults) Object.assign(defaults, opts);
-        const mic = me.getTrackPublication(this._lk.Track.Source.Microphone)?.audioTrack;
+        const peerMic = this._peer?.local.get('audio');
+        const mic = peerMic?.mediaStreamTrack ?? me.getTrackPublication(this._lk.Track.Source.Microphone)?.audioTrack;
         if (!mic) return;
         try {
             await mic.applyConstraints(opts);
@@ -2043,20 +2134,29 @@ export class SyncCallOverlayModal extends PlatformModal {
 
     _activeDeviceId(kind: MediaDeviceKind) {
         if (!this._room) return '';
+        const input = this._peer?.local.get(kind === 'videoinput' ? 'video' : 'audio');
+        if (kind !== 'audiooutput' && input) return input.mediaStreamTrack.getSettings().deviceId ?? '';
         const id = this._room.getActiveDevice(kind);
         return typeof id === 'string' ? id : '';
     }
 
-    _adminUserId() {
-        // admin_changed обновляет слайс уже после загрузки статуса. Для
-        // входа по ссылке до первого события используем снимок подключения.
-        const active = this._callUiSel.value?.activeCall;
-        if (active?.call_id === this.callId && typeof active?.created_by_user_id === 'string') {
-            return active.created_by_user_id;
+    /** Room.isRecording also includes speech egress. Only Sync can identify the meeting recording. */
+    _readRoomStatus(metadata?: string) {
+        if (!metadata) return null;
+        const status: unknown = JSON.parse(metadata);
+        if (!isPlainRecord(status) || typeof status.admin !== 'string' || !status.admin
+            || !(status.recording_id === null || typeof status.recording_id === 'string')) {
+            throw new Error('sync: invalid room metadata');
         }
-        const status = recordOrNull(this._statusOp.lastResult);
-        return status?.call_id === this.callId && typeof status?.created_by_user_id === 'string'
-            ? status.created_by_user_id : null;
+        const snapshot = {call_id: this.callId, admin: status.admin, recording_id: status.recording_id};
+        this._callUi.setRoomStatus(snapshot);
+        return snapshot;
+    }
+
+    _adminUserId() {
+        const active = this._callUi.value.activeCall;
+        return active?.call_id === this.callId && typeof active.created_by_user_id === 'string'
+            ? active.created_by_user_id : this.meetingAdmin || null;
     }
 
     _myUserId() {
@@ -2099,36 +2199,105 @@ export class SyncCallOverlayModal extends PlatformModal {
         return me !== '' && me === this._adminUserId();
     }
 
+    private async _serverReady(): Promise<boolean> {
+        const peer = this._peer;
+        if (peer) {
+            try {
+                await peer.requireServer();
+            } catch {
+                return false;
+            }
+        }
+        return this._status === 'active' && (!peer || this._room !== null);
+    }
+
+    private async _deviceAction(
+        action: 'publish' | 'approve_recording' | 'leave', request_id?: string, recording_id?: string | null,
+    ) {
+        const participant_sid = this._room?.localParticipant.sid;
+        if (!participant_sid || !this.deviceProof) return false;
+        return await this._updateDeviceOp.run({
+            call_id: this.callId, body: {
+                action, request_id, proof: this.deviceProof, participant_sid,
+                recording_id, speech_to_chat: this._speech,
+            },
+        }) === true;
+    }
+
+    private _consent: 'speech' | 'recording' | 'request' = 'request';
+
+    _requestApproval(reason: 'speech' | 'recording' | 'request' = 'request'): Promise<boolean> {
+        if (this._answer) return Promise.resolve(false);
+        this._consent = reason;
+        return new Promise(resolve => {
+            const timeout = window.setTimeout(() => this._answer?.(false), 18000);
+            const previous = this.shadowRoot?.activeElement;
+            this._answer = allowed => {
+                window.clearTimeout(timeout);
+                this._answer = null;
+                this.requestUpdate();
+                if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+                resolve(allowed);
+            };
+            this.requestUpdate();
+            void this.updateComplete.then(() => {
+                this.shadowRoot?.querySelector<HTMLButtonElement>('[role="alertdialog"] button')?.focus();
+            });
+        });
+    }
+
+    private async _recordingAllowed(room: LkRoom, requestId: string): Promise<boolean> {
+        const others = [...room.remoteParticipants.values()].filter(p => !employeeState(p.metadata, this.callId));
+        const decisions = await Promise.all(others.map(async p => {
+            const sid = p.sid;
+            const result = await room.localParticipant.performRpc({
+                destinationIdentity: p.identity, method: 'sync.recording', payload: requestId, responseTimeout: 22000,
+            });
+            return result === 'approved' && room.remoteParticipants.get(p.identity)?.sid === sid;
+        }));
+        return decisions.every(Boolean) && this._room === room && this._isLocalAdmin();
+    }
+
+    private get _hasRecordingSource() {
+        return this._tiles.some(tile => !tile.micMuted || tile.track !== null);
+    }
+
     async _toggleRecording() {
-        if (!this.callId) return;
-        const sliceState = this._callUiSel.value;
-        const status = sliceState ? sliceState.recordingStatus : 'idle';
+        const room = this._room;
+        if (!this.callId || !room) return;
+        const status = this._callUi.value?.recordingStatus;
+        if (status === 'starting' || status === 'stopping') return;
         if (!this._isLocalAdmin()) {
             this.toast('call_overlay.toast_recording_admin_only', { type: 'error' });
             return;
         }
-        if (status === 'recording') {
-            this._callUi.setRecordingStatus({ status: 'stopping', error: null });
-            try {
-                await this._recordingStopOp.run({ call_id: this.callId });
-            } catch (err) {
-                this._callUi.setRecordingStatus({ status: 'recording', error: String(errorMessage(err) ?? err) });
-            }
-        } else {
-            this._callUi.setRecordingStatus({ status: 'starting', error: null });
-            try {
-                await this._recordingStartOp.run({ call_id: this.callId });
-            } catch (err) {
-                this._callUi.setRecordingStatus({ status: 'idle', error: String(errorMessage(err) ?? err) });
-            }
+        const stopping = status === 'recording';
+        if (!stopping && !this._hasRecordingSource) {
+            this.toast('call_overlay.recording_needs_media', {type: 'warning'});
+            return;
         }
-    }
-
-    _onRecordingPush(event: PlatformEvent, status: string) {
-        const p = isPlainRecord(event.payload) ? event.payload : null;
-        if (!p || p.call_id !== this.callId) return;
-        const error = status === 'failed' && typeof p.error === 'string' ? p.error : null;
-        this._callUi.setRecordingStatus({ status: status === 'failed' ? 'idle' : status, error });
+        this._callUi.setRecordingStatus({ status: stopping ? 'stopping' : 'starting', error: null });
+        if (!stopping) {
+            const request_id = crypto.randomUUID();
+            const agreed = await this._recordingAllowed(room, request_id).catch(() => false);
+            if (room !== this._room) return;
+            if (!agreed || !await this._serverReady()) {
+                if (room === this._room) {
+                    this._callUi.setRecordingStatus({status: 'idle', error: null});
+                    this.toast('call_overlay.capture_denied', {type: 'warning'});
+                }
+                return;
+            }
+            const result = await this._recordingStartOp.run({call_id: this.callId, request_id});
+            if (this._room === room && this._callUi.value?.recordingStatus === 'starting') {
+                this._callUi.setRecordingStatus({status: result ? 'recording' : 'idle', error: null});
+            }
+            return;
+        }
+        const result = await this._recordingStopOp.run({call_id: this.callId});
+        if (this._room === room && this._callUi.value?.recordingStatus === 'stopping') {
+            this._callUi.setRecordingStatus({status: result ? 'idle' : 'recording', error: null});
+        }
     }
 
     async _assignAdmin(participantIdentity: string, e: Event) {
@@ -2145,29 +2314,24 @@ export class SyncCallOverlayModal extends PlatformModal {
         this._participantMenuParticipantIdentity = null;
     }
 
-    _onMinimize(e: Event) {
-        if (e) {
-            e.stopPropagation();
-        }
-        if (this._minimizeDeferTimer !== null) {
-            return;
-        }
-        this._suppressHangupUntil = Date.now() + 450;
-        this._minimizeDeferTimer = window.setTimeout(() => {
-            this._minimizeDeferTimer = null;
-            this._ensureActiveCallUi();
-            this._callUi.minimizeOverlay({
-                banner_hangup_guard_until: Date.now() + 750,
-            });
-        }, 0);
+    _onMinimize(event?: Event) {
+        event?.stopPropagation();
+        this._ensureActiveCallUi();
+        this._callUi.minimizeOverlay(null);
     }
 
-    _onHangup() {
-        if (Date.now() < this._suppressHangupUntil) {
-            return;
+    async _onHangup() {
+        if (this.livekitToken && this._room) {
+            const room = this._room;
+            for (const pub of room.localParticipant.trackPublications.values()) pub.track?.stop();
+            this._status = 'ended';
+            await this._deviceAction('leave').catch(() => false);
+            if (room !== this._room) return;
+            this._disconnectRoom();
+        } else {
+            this._disconnectRoom();
+            if (this.callId && !this.livekitToken) void this._leaveCallOp.run({ call_id: this.callId });
         }
-        this._disconnectRoom();
-        if (this.callId) void this._hangupOp.run({ call_id: this.callId });
         this._callUi.closeOverlay(null);
         super.close();
     }
@@ -2182,6 +2346,7 @@ export class SyncCallOverlayModal extends PlatformModal {
 
     async _copyLink() {
         if (!this.callId || !this.channelId || this._linkCreateOp.busy) return;
+        if (!await this._serverReady()) return;
         const link = recordOrNull(await this._linkCreateOp.run({
             channel_id: this.channelId,
             call_type: 'video',
@@ -2198,127 +2363,18 @@ export class SyncCallOverlayModal extends PlatformModal {
     }
 
     _toggleChatPanel() {
-        const slice = this._callUiSel.value;
+        const slice = this._callUi.value;
         const open = !(slice && slice.overlayChatOpen === true);
         this._callUi.setOverlayChatOpen({ open });
     }
 
-    _chatMessages() {
-        if (!this.channelId) return [];
-        const slice = this._messagesSel.value;
-        if (!slice || !slice.byChannelId) return [];
-        const channelData = slice.byChannelId[this.channelId];
-        if (!channelData) return [];
-        const items = Array.isArray(channelData.items) ? [...channelData.items] : [];
-        const pendingMap = channelData.pendingByLocalId;
-        if (isPlainRecord(pendingMap)) {
-            for (const pending of Object.values(pendingMap)) {
-                if (isPlainRecord(pending)) items.push(pending);
-            }
-        }
-        items.sort((left, right) => {
-            const leftAt = typeof left.sent_at === 'string' ? left.sent_at : '';
-            const rightAt = typeof right.sent_at === 'string' ? right.sent_at : '';
-            if (leftAt < rightAt) return -1;
-            if (leftAt > rightAt) return 1;
-            return 0;
-        });
-        return items;
+    _reloadChat() {
+        return loadInitial(this._messagesStore, this._history, this.channelId);
     }
 
-    _olderHistory(): { loading: boolean; error: string | null } {
-        if (!this.channelId) return { loading: false, error: null };
-        const slice = this._messagesSel.value;
-        const channel = slice && slice.byChannelId ? slice.byChannelId[this.channelId] : null;
-        if (!channel) return { loading: false, error: null };
-        const error = typeof channel.olderError === 'string' && channel.olderError !== '' ? channel.olderError : null;
-        return { loading: channel.loadingOlder === true, error };
-    }
-
-    async _onChatScroll(e: Event) {
-        if (!this.channelId) return;
-        const target = e.target;
-        if (!(target instanceof HTMLElement)) return;
-        if (target.scrollTop > SCROLL_TOP_THRESHOLD) return;
-        const slice = this._messagesSel.value;
-        const channelData = slice && slice.byChannelId && slice.byChannelId[this.channelId];
-        if (!channelData || !channelData.pagination || channelData.pagination.hasOlder !== true) return;
-        if (channelData.loadingOlder) return;
-        const oldest = channelData.pagination.oldestCursor;
-        if (typeof oldest !== 'string' || oldest === '') return;
-        this._messagesStore.startOlder({ channelId: this.channelId });
-        await this._loadOlderOp.run({
-            channel_id: this.channelId,
-            limit: 30,
-            before: oldest,
-            direction: 'older',
-        });
-        const result = recordOrNull(this._loadOlderOp.lastResult);
-        if (!result || !Array.isArray(result.items)) {
-            const error = this._loadOlderOp.error;
-            if (error === null || error === '') {
-                throw new Error('sync call: older page failure message required');
-            }
-            this._messagesStore.failOlder({ channelId: this.channelId, message: error });
-            return;
-        }
-            const hasOlder = typeof result.has_older === 'boolean'
-                ? result.has_older
-                : (typeof result.prev_cursor === 'string' && result.prev_cursor !== '');
-            const oldestCursorNext = typeof result.oldest_cursor === 'string'
-                ? result.oldest_cursor
-                : (typeof result.prev_cursor === 'string' ? result.prev_cursor : null);
-            this._messagesStore.loadedOlder({
-                channelId: this.channelId,
-                items: result.items,
-                hasOlder,
-                oldestCursor: oldestCursorNext,
-            });
-    }
-
-    async _sendChatMessage() {
-        const text = this._chatInput.trim();
-        if (text === '' || !this.channelId) return;
-        const localId = `local_${Date.now().toString(36)}_${Math.floor(Math.random() * 0xffffff).toString(36)}`;
-        const me = this._authUserSel.value;
-        this._chatSending = true;
-        this._chatInput = '';
-        this._messagesStore.addOptimistic({
-            channelId: this.channelId,
-            item: {
-                local_id: localId,
-                message_id: localId,
-                channel_id: this.channelId,
-                contents: [{ type: 'text/plain', data: { body: text }, order: 0 }],
-                sender: me ? { user_id: me.user_id, display_name: me.name } : null,
-                sent_at: utcNow(),
-                status: 'sending',
-            },
-        });
-        await this._sendMessageOp.run({
-            channel_id: this.channelId,
-            body: {
-                contents: [{ type: 'text/plain', data: { body: text }, order: 0 }],
-                local_id: localId,
-            },
-        });
-        this._chatSending = false;
-    }
-
-    _retryChatMessage(message: Record<string, unknown>) {
-        if (!this.channelId) return;
-        const localId = message.local_id;
-        if (typeof localId !== 'string' || localId === '') {
-            throw new Error('sync call: pending message local_id required');
-        }
-        this._messagesStore.resendOptimistic({ channelId: this.channelId, localId });
-    }
-
-    _onChatKeydown(e: KeyboardEvent) {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            void this._sendChatMessage();
-        }
+    _loadOlderChat() {
+        const scroll = this._viewport.scroll;
+        if (scroll) return loadOlder(this._messagesStore, this._history, this.channelId, scroll, () => this.updateComplete);
     }
 
     _resolveDisplayName(participantIdentity: string) {
@@ -2352,6 +2408,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         this._invitingEmployees.add(id);
         this.requestUpdate();
         try {
+            if (!await this._serverReady()) return;
             await this._employeeInviteOp.run({ call_id: this.callId, employee_user_id: id });
         } finally {
             this._invitingEmployees.delete(id);
@@ -2547,23 +2604,45 @@ export class SyncCallOverlayModal extends PlatformModal {
         `;
     }
 
+    private _renderCaptureConsent() {
+        if (!this._answer) return nothing;
+        return html`<section class="call-choice motion-enter" role="alertdialog" aria-labelledby="sync-consent"
+            aria-describedby="sync-consent-detail" @keydown=${(e: KeyboardEvent) => {
+                if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    this._answer?.(false);
+                }
+            }}>
+            <strong id="sync-consent">${this._consent === 'speech'
+                ? this.t('call_overlay.speech_saved') : this.t('call_overlay.recording_start_meeting')}</strong>
+            <p id="sync-consent-detail">${this._consent === 'speech' ? this.t('call_overlay.speech_request')
+                : this._consent === 'recording' ? this.t('call_overlay.capture_join') : this.t('call_overlay.capture_request')}</p>
+            <div class="call-options">
+                <button type="button" @click=${() => this._answer?.(false)}>${this.t('call_overlay.capture_decline')}</button>
+                <button type="button" class="primary" @click=${() => this._answer?.(true)}>${this._consent === 'request' ? this.t('call_overlay.capture_accept') : this.t('call_overlay.accept_join')}</button>
+            </div>
+        </section>`;
+    }
+
     _renderHeader() {
-        const sliceState = this._callUiSel.value;
+        const sliceState = this._callUi.value;
         const recordingStatus = sliceState ? sliceState.recordingStatus : 'idle';
         const showRec = recordingStatus === 'recording' || recordingStatus === 'starting' || recordingStatus === 'stopping';
         return html`
             <div class="header">
                 <div class="header-left">
                     ${this._status === 'active' ? html`
-                        ${this._reconnecting ? nothing : html`<span class="status-dot"></span>`}
                         <platform-elapsed-time .startedAt=${this._connectedAt}></platform-elapsed-time>
+                        ${sliceState ? html`<sync-call-route .route=${sliceState.mediaRoute}></sync-call-route>` : nothing}
                     ` : nothing}
                 </div>
                 <div class="header-right">
                     ${showRec ? html`
                         <span class="recording-badge">
                             ${recordingStatus === 'recording' ? html`<span class="recording-dot"></span>` : ''}
-                            REC
+                            ${recordingStatus === 'recording' ? this.t('call_overlay.capture_active')
+                                : recordingStatus === 'starting' ? this.t('call_overlay.capture_starting')
+                                : this.t('call_overlay.capture_stopping')}
                         </span>
                     ` : ''}
                     ${this._tiles.length > 0 ? html`
@@ -2587,23 +2666,18 @@ export class SyncCallOverlayModal extends PlatformModal {
                             @click=${() => this._onOpenLogin()}
                         >${this.t('call_overlay.login_account')}</button>
                     ` : ''}
-                    ${this.callId ? html`
+                    ${this.callId && this.channelId ? html`
                         <button type="button" class="ctrl header-icon-btn" title=${this.t('call_overlay.copy_link_title')}
                             ?disabled=${this._linkCreateOp.busy} @click=${this._copyLink}>
                             ${this._linkCreateOp.busy
                                 ? html`<platform-spinner size="16"></platform-spinner>`
                                 : html`<platform-icon name="copy" size="16"></platform-icon>`}
                         </button>
-                    ` : ''}
-                    <button
-                        type="button"
-                        class="ctrl header-icon-btn"
-                        data-call-minimize
-                        title=${this.t('call_overlay.minimize_title')}
-                        @click=${(e: Event) => this._onMinimize(e)}
-                    >
-                        <platform-icon name="chevron-down" size="16"></platform-icon>
-                    </button>
+                        <button type="button" class="ctrl header-icon-btn" data-call-minimize
+                            title=${this.t('call_overlay.minimize_title')} @click=${this._onMinimize}>
+                            <platform-icon name="chevron-down" size="16"></platform-icon>
+                        </button>
+                    ` : nothing}
                 </div>
             </div>
         `;
@@ -2648,7 +2722,6 @@ export class SyncCallOverlayModal extends PlatformModal {
                 .config=${this._deviceEnumConfig('audioinput')}
                 @change=${this._onAudioInputChange}
             ></platform-field>
-            ${this.callType !== 'audio' ? html`
                 <platform-field on-media
                     label=${this.t('call_overlay.label_camera')}
                     type="enum"
@@ -2658,7 +2731,6 @@ export class SyncCallOverlayModal extends PlatformModal {
                     .config=${this._deviceEnumConfig('videoinput')}
                     @change=${this._onVideoInputChange}
                 ></platform-field>
-            ` : ''}
             ${this._audioOutputSupported ? html`
                 <platform-field on-media
                     label=${this.t('call_overlay.label_speaker')}
@@ -2675,22 +2747,25 @@ export class SyncCallOverlayModal extends PlatformModal {
 
     _renderControls() {
         const prefs = this._prefsSel.value;
-        const sliceState = this._callUiSel.value;
+        const sliceState = this._callUi.value;
         const recordingStatus = sliceState ? sliceState.recordingStatus : 'idle';
         const recordingActive = recordingStatus === 'recording';
         const recordingBusy = recordingStatus === 'starting' || recordingStatus === 'stopping';
         const canRecord = this._isLocalAdmin();
         const chatOpen = !!(sliceState && sliceState.overlayChatOpen);
-        const sfuReady = this._room && this._status === 'active';
+        const mediaReady = this._room && (this._peer || this._room.localParticipant.permissions?.canPublish) && !this._answer && this._status === 'active' && this._peer?.route !== 'switching';
         const compact = this._controlsCompact;
-        const recordingMenuLabel = canRecord
-            ? (recordingActive ? this.t('call_overlay.recording_stop') : this.t('call_overlay.recording_start_meeting'))
-            : (recordingActive ? this.t('call_overlay.recording_tooltip_stop_denied') : this.t('call_overlay.recording_tooltip_start_denied'));
+        const missingSource = !recordingActive && !this._hasRecordingSource;
+        const recordingDisabled = !mediaReady || !canRecord || recordingBusy || missingSource;
+        const recordingMenuLabel = !canRecord
+            ? (recordingActive ? this.t('call_overlay.recording_tooltip_stop_denied') : this.t('call_overlay.recording_tooltip_start_denied'))
+            : recordingActive ? this.t('call_overlay.recording_stop')
+            : missingSource ? this.t('call_overlay.recording_needs_media') : this.t('call_overlay.recording_start_meeting');
         return html`
             <div class="controls ${compact ? 'controls--compact' : ''}" @click=${(e: Event) => e.stopPropagation()}>
                 <div class="slot-left">
                     ${!compact ? html`
-                        <button class="ctrl" ?disabled=${!sfuReady} aria-expanded=${String(this._devicesMenuOpen)}
+                        <button class="ctrl" ?disabled=${!mediaReady} aria-expanded=${String(this._devicesMenuOpen)}
                             title=${this.t('call_overlay.devices_settings_title')} @click=${this._toggleDevicesMenu}>
                             <platform-icon name="settings" size="22"></platform-icon>
                         </button>
@@ -2703,21 +2778,21 @@ export class SyncCallOverlayModal extends PlatformModal {
                 </div>
 
                 <div class="slot-center">
-                    <button aria-pressed=${String(!this._micMuted)} class="ctrl ${this._micMuted ? '' : 'active'}" ?disabled=${!sfuReady || this._micBusy} @click=${() => this._toggleMedia(false)}
+                    <button aria-pressed=${String(!this._micMuted)} class="ctrl ${this._micMuted ? '' : 'active'}" ?disabled=${!mediaReady || this._micBusy} @click=${() => this._toggleMedia(false)}
                         title=${this._micMuted ? this.t('call_overlay.mic_enable') : this.t('call_overlay.mic_disable')}>
                         <platform-icon name=${this._micMuted ? 'mic-off' : 'mic'} size="22"></platform-icon>
                     </button>
-                    <button aria-pressed=${String(!this._camOff)} class="ctrl ${this._camOff ? '' : 'active'}" ?disabled=${!sfuReady || this._camBusy} @click=${() => this._toggleMedia(true)}
+                    <button aria-pressed=${String(!this._camOff)} class="ctrl ${this._camOff ? '' : 'active'}" ?disabled=${!mediaReady || this._camBusy} @click=${() => this._toggleMedia(true)}
                         title=${this._camOff ? this.t('call_overlay.cam_enable') : this.t('call_overlay.cam_disable')}>
                         <platform-icon name=${this._camOff ? 'videocam-off' : 'videocam'} size="22"></platform-icon>
                     </button>
-                    <button aria-pressed=${String(this._screenOn)} class="ctrl ${this._screenOn ? 'active' : ''}" ?disabled=${!sfuReady} @click=${this._toggleScreenShare}
+                    <button aria-pressed=${String(this._screenOn)} class="ctrl ${this._screenOn ? 'active' : ''}" ?disabled=${!mediaReady} @click=${this._toggleScreenShare}
                         title=${this._screenOn ? this.t('call_overlay.screen_share_stop') : this.t('call_overlay.screen_share_start')}>
                         <platform-icon name="screen-share" size="22"></platform-icon>
                     </button>
                     ${!compact ? html`
                         <button class="ctrl ${recordingActive ? 'recording-active' : ''}"
-                            ?disabled=${!sfuReady || !canRecord || recordingBusy}
+                            ?disabled=${recordingDisabled} aria-label=${recordingMenuLabel}
                             @click=${this._toggleRecording}
                             title=${recordingMenuLabel}>
                             <platform-icon name=${recordingActive ? 'stop' : 'fiber-manual-record'} size="22"></platform-icon>
@@ -2733,7 +2808,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                         title=${chatOpen ? this.t('call_overlay.chat_hide') : this.t('call_overlay.chat_show')}>
                         <platform-icon name="message-square" size="22"></platform-icon>
                     </button>
-                    <button class="ctrl" ?disabled=${!sfuReady} aria-expanded=${String(this._moreMenuOpen)}
+                    <button class="ctrl" ?disabled=${!mediaReady} aria-expanded=${String(this._moreMenuOpen)}
                         title=${this.t('call_overlay.more_menu')} @click=${this._toggleMoreMenu}>
                         <platform-icon name="more-vertical" size="22"></platform-icon>
                     </button>
@@ -2753,7 +2828,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                                 <button
                                     type="button"
                                     class="menu-row-btn ${recordingActive ? 'recording-active' : ''}"
-                                    ?disabled=${!sfuReady || !canRecord || recordingBusy}
+                                    ?disabled=${recordingDisabled} aria-label=${recordingMenuLabel}
                                     title=${recordingMenuLabel}
                                     @click=${(e: Event) => {
                                         e.stopPropagation();
@@ -2797,25 +2872,36 @@ export class SyncCallOverlayModal extends PlatformModal {
     }
 
     _renderChatPanel() {
-        const items = this._chatMessages();
+        const channel = this._messagesStore.value?.byChannelId[this.channelId];
+        const items = messageLane(channel);
+        const peerRead = peerPosition(this._channels.state, this.channelId);
         const me = this._myUserId();
         return html`
             <section class="chat-panel motion-enter" @click=${(e: Event) => e.stopPropagation()}>
                 <div class="chat-header">
                     <span>${this.t('call_overlay.chat_panel_title')}</span>
-                    <button class="chat-close" title=${this.t('call_overlay.chat_hide')} @click=${this._toggleChatPanel}>
+                    ${this._viewport.button(items, this.channelId, count => count
+                        ? this.t('message_list.unread_jump_title', {count}) : this.t('message_list.jump_latest'))}
+                    <button class="chat-close" aria-label=${this.t('call_overlay.chat_hide')} title=${this.t('call_overlay.chat_hide')} @click=${this._toggleChatPanel}>
                         <platform-icon name="close" size="14"></platform-icon>
                     </button>
                 </div>
-                <div class="chat-list" @scroll=${this._onChatScroll}>
-                    ${(() => {
-                        const older = this._olderHistory();
-                        return html`
-                            ${older.loading ? html`<p class="chat-older-status" role="status">${this.t('message_list.loading_history')}</p>` : ''}
-                            ${older.error !== null ? html`<p class="chat-older-error" role="alert">${this.t('message_list.older_failed', { error: older.error })}</p>` : ''}
-                        `;
-                    })()}
-                    ${items.length === 0 ? html`
+                <div class="chat-list">
+                    ${channel?.page?.older ? html`
+                        <p class="chat-older-status" role="status">${this.t('message_list.loading_history')}</p>
+                    ` : nothing}
+                    ${channel?.olderError || channel?.error ? html`
+                        <p class="chat-older-error" role="alert">
+                            ${channel.olderError ? this.t('message_list.older_failed', {error: channel.olderError})
+                                : this.t('message_list.load_failed', {error: String(channel.error)})}
+                            <button type="button" class="chat-retry" @click=${channel.olderError ? this._loadOlderChat : this._reloadChat}>
+                                ${this.t('message_list.retry')}
+                            </button>
+                        </p>
+                    ` : nothing}
+                    ${channel?.page && !items.length ? html`
+                        <p class="chat-older-status" role="status">${this.t('message_list.loading_messages')}</p>
+                    ` : !items.length && !channel?.error ? html`
                         <platform-empty-state icon="chat" title=${this.t('call_overlay.no_messages_yet')}></platform-empty-state>
                     ` : items.map((m: Record<string, unknown>) => {
                         const sender: Record<string, unknown> = isPlainRecord(m.sender) ? m.sender : {};
@@ -2827,68 +2913,42 @@ export class SyncCallOverlayModal extends PlatformModal {
                         if (rawContents !== undefined && rawContents !== null && !Array.isArray(rawContents)) {
                             throw new Error('sync call: message contents must be an array');
                         }
-                        const text = (Array.isArray(rawContents) ? rawContents : [])
-                            .filter((c: Record<string, unknown>) => c.type === 'text/plain' && isPlainRecord(c.data) && typeof c.data.body === 'string')
-                            .map((c: Record<string, unknown>) => isPlainRecord(c.data) && typeof c.data.body === 'string' ? c.data.body : '')
-                            .join('\n');
-                        if (text === '') return nothing;
+                        const parts = [];
+                        for (const content of Array.isArray(rawContents) ? rawContents : []) {
+                            if (!isPlainRecord(content) || !isPlainRecord(content.data) || typeof content.type !== 'string') continue;
+                            const data = content.data;
+                            if (content.type === 'text/plain' && typeof data.body === 'string' && data.body) {
+                                parts.push(html`<p class="chat-text">${data.body}</p>`);
+                            } else if (content.type === 'code/block' && typeof data.code === 'string') {
+                                parts.push(html`<code class="chat-text">${data.code}</code>`);
+                            } else if (content.type.startsWith('file/') && typeof data.file_id === 'string' && data.file_id) {
+                                parts.push(html`<sync-message-file .file=${data}></sync-message-file>`);
+                            }
+                        }
+                        if (!parts.length) return nothing;
                         const time = typeof m.sent_at === 'string'
                             ? formatPlatformTime(m.sent_at, this.platformLocale)
                             : '';
-                        const pending = m._pending === true;
-                        const errorText = typeof m._error === 'string' && m._error !== '' ? m._error : null;
                         return html`
-                            <article class="chat-item ${isOwn ? 'self' : ''}">
+                            <article data-id=${m.message_id} class="chat-item ${isOwn ? 'self' : ''}">
                                 ${isOwn ? nothing : html`<div class="chat-author">${senderName}</div>`}
-                                <p class="chat-text">${text}</p>
-                                ${time ? html`<time class="chat-time" datetime=${m.sent_at}>${time}</time>` : nothing}
-                                ${pending ? html`<p class="chat-delivery" role="status">${this.t('message_bubble.send_pending')}</p>` : ''}
-                                ${errorText !== null ? html`
-                                    <div class="chat-delivery chat-delivery-failed" role="alert">
-                                        <span>${this.t('message_bubble.send_failed_reason', { error: errorText })}</span>
-                                        <button type="button" class="chat-retry" @click=${() => this._retryChatMessage(m)}>
-                                            ${this.t('message_bubble.send_failed_action_resend')}
-                                        </button>
-                                    </div>
-                                ` : ''}
+                                ${parts}
+                                ${time ? html`<div class="chat-time">
+                                    <time datetime=${m.sent_at}>${time}</time>
+                                    ${messageReceipt(m, me, peerRead, key => this.t(key))}
+                                </div>` : nothing}
+                                ${messageDelivery(m)}
                             </article>
                         `;
                     })}
                 </div>
-                <div class="chat-composer">
-                    <textarea
-                        class="chat-input"
-                        data-canon="composer"
-                        .value=${this._chatInput}
-                        @input=${(e: Event) => {
-                            const target = e.target;
-                            if (!(target instanceof HTMLTextAreaElement)) return;
-                            this._chatInput = target.value;
-                        }}
-                        @keydown=${this._onChatKeydown}
-                        aria-label=${this.t('call_overlay.message_placeholder')}
-                        placeholder=${this.t('call_overlay.message_placeholder')}
-                        rows="1"
-                    ></textarea>
-                    <button class="chat-send"
-                        ?disabled=${this._chatSending || this._chatInput.trim() === ''}
-                        title=${this.t('call_overlay.send')}
-                        aria-label=${this.t('call_overlay.send')}
-                        @click=${() => void this._sendChatMessage()}>
-                        ${this._chatSending
-                            ? html`<platform-spinner size="18"></platform-spinner>`
-                            : html`<platform-icon name="send" size="18"></platform-icon>`}
-                    </button>
-                </div>
+                <sync-message-composer .channelId=${this.channelId} call-id=${this.callId}></sync-message-composer>
             </section>
         `;
     }
 
     _renderLocalSharePip() {
         if (this._status !== 'active' || !this._screenOn || this._sharePipDismissed) {
-            return nothing;
-        }
-        if (this.callType === 'audio') {
             return nothing;
         }
         if (this._pipDocVideoEl !== null) {
@@ -2934,9 +2994,6 @@ export class SyncCallOverlayModal extends PlatformModal {
         if (this._status !== 'active' || !this._screenOn || !this._sharePipDismissed) {
             return nothing;
         }
-        if (this.callType === 'audio') {
-            return nothing;
-        }
         return html`
             <button type="button" class="local-share-pip-restore" @click=${(e: Event) => {
                 e.stopPropagation();
@@ -2946,7 +3003,7 @@ export class SyncCallOverlayModal extends PlatformModal {
     }
 
     override render(): TemplateResult {
-        const sliceState = this._callUiSel.value;
+        const sliceState = this._callUi.value;
         if (this._status === 'error') {
             return html`
                 ${this._renderHeader()}
@@ -2973,10 +3030,12 @@ export class SyncCallOverlayModal extends PlatformModal {
         const chatOpen = !!(sliceState && sliceState.overlayChatOpen);
         return html`
             ${this._renderHeader()}
+            ${this._speech ? html`<div class="capture-notice" role="status">${this.t('call_overlay.speech_saved')}</div>` : nothing}
             <div class="stage">
+                ${this._renderCaptureConsent()}
                 ${this._status === 'connecting' ? html`
                     <div class="connecting motion-fade-in" role="status">
-                        <div class="signal"><platform-icon name=${this.callType === 'audio' ? 'mic' : 'videocam'} size="28"></platform-icon></div>
+                        <div class="signal"><platform-icon name="videocam" size="28"></platform-icon></div>
                         ${this.t('call_overlay.connecting')}
                     </div>
                 ` : nothing}
@@ -2988,7 +3047,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 ${this._renderSharePipRestore()}
                 ${chatOpen ? this._renderChatPanel() : ''}
             </div>
-            ${recError ? html`<div class="error-bar">${recError}</div>` : ''}
+            ${recError ? html`<div class="error-bar" role="alert">${this.t('call_overlay.capture_failed')}</div>` : ''}
             ${this._renderControls()}
         `;
     }

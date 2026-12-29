@@ -51,7 +51,7 @@ class SyncCallParticipant(PlatformModel):
         if joined_at is not None and left_at is not None:
             raise ValueError("participant status patch sets both joined_at and left_at")
         if joined_at is not None:
-            _ = await query.update(using="sync", status=status, joined_at=joined_at)
+            _ = await query.update(using="sync", status=status, joined_at=joined_at, left_at=None)
             return
         if left_at is not None:
             _ = await query.update(using="sync", status=status, left_at=left_at)
@@ -62,6 +62,12 @@ class SyncCallParticipant(PlatformModel):
     async def list_unordered_for_call(cls, call_id: str) -> list[Self]:
         """Участники звонка. Порядка, limit и фильтра компании нет."""
         return await cls.objects.filter(call_id=call_id).all()
+
+    @classmethod
+    async def invitations_for(cls, user_id: str, call_ids: list[str]) -> set[str]:
+        if not call_ids:
+            return set()
+        return {row.call_id for row in await cls.objects.filter(user_id=user_id, call_id__in=call_ids).all()}
 
     @classmethod
     async def count_joined(cls, call_id: str) -> int:

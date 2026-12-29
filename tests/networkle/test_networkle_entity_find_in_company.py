@@ -8,6 +8,7 @@ import pytest
 
 from apps.networkle.models.networkle_entity import NetworkleEntity
 from core.context import clear_context, set_context
+from core.errors.boundary import PlatformConflictError
 from core.models.context_models import Context
 from core.models.identity_models import Company, User, UserStatus
 from core.pagination import encode_cursor
@@ -88,6 +89,17 @@ async def test_update_attributes_replaces_json_and_keeps_name(unique_id: str) ->
         stored = await NetworkleEntity.update_attributes(entity_id, {"fresh": "yes"})
         assert stored.name == f"Keep {unique_id}"
         assert stored.attributes == {"fresh": "yes"}
+        revision = stored.analysis_revision()
+        current = await NetworkleEntity.update_attributes(
+            entity_id, {"fresh": "yes"}, expected_updated_at=stored.updated_at,
+        )
+        assert current.analysis_revision() == revision
+        with pytest.raises(PlatformConflictError):
+            _ = await NetworkleEntity.update_attributes(
+                entity_id, {"stale": "discard"}, expected_updated_at=stored.updated_at,
+            )
+        current.description = "edited by another tab"
+        assert current.analysis_revision() != revision
         _bind(other_company_id)
         with pytest.raises(ValueError, match=f"Entity not found: {entity_id}"):
             _ = await NetworkleEntity.update_attributes(entity_id, {"stolen": "no"})

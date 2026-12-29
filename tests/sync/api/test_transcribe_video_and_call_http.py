@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-import uuid
 
 import pytest
 from httpx2 import AsyncClient
@@ -131,7 +130,6 @@ async def test_transcribe_call_aggregate_includes_guest_line(
     unique_id: str,
     sync_di,
 ) -> None:
-    from datetime import UTC, datetime
 
     from apps.sync.models.call_participant import SyncCallParticipant
     from apps.sync.models.messages import (
@@ -201,16 +199,11 @@ async def test_transcribe_call_aggregate_includes_guest_line(
             raise TypeError("participant_identity must be a non-empty string")
         owner_identity = owner_identity_value
 
-        for uid in (owner_identity, guest_id):
-            _ = await SyncCallParticipant.objects.create(
-                instance=SyncCallParticipant(
-                    call_participant_id=uuid.uuid4().hex,
-                    call_id=call_id,
-                    user_id=uid,
-                    status="joined",
-                    joined_at=datetime.now(UTC),
-                )
-            )
+        participants = await SyncCallParticipant.list_unordered_for_call(call_id)
+        assert {(p.user_id, p.status) for p in participants} == {
+            (owner_identity, "joined"),
+            (guest_id, "joined"),
+        }
 
         tr = await client.post(
             f"/sync/api/v1/channels/{channel_id}/messages",
@@ -292,7 +285,7 @@ async def test_transcribe_call_aggregate_includes_guest_line(
         guest_message_id = guest_message.message_id
 
         deadline = time.monotonic() + 90.0
-        guest_done = False
+        guest_text = ""
         while time.monotonic() < deadline:
             lr = await client.get(
                 f"/sync/api/v1/channels/{channel_id}/messages",
@@ -307,12 +300,12 @@ async def test_transcribe_call_aggregate_includes_guest_line(
                         c["type"] == "file/audio"
                         and c["data"].get("transcription_status") == "done"
                     ):
-                        guest_done = True
+                        guest_text = c["data"]["transcription_text"]
                         break
-            if guest_done:
+            if guest_text:
                 break
             await asyncio.sleep(0.4)
-        assert guest_done
+        assert guest_text and "Тестовая транскрипция" in guest_text
 
         agg = await client.post(
             f"/sync/api/v1/channels/{channel_id}/calls/{call_id}/transcribe",
@@ -334,8 +327,11 @@ async def test_transcribe_call_aggregate_includes_guest_line(
                     transcript = CallTranscriptContent.model_validate(content["data"])
                     if transcript.call_id != call_id:
                         continue
-                    for entry in transcript.entries:
-                        if entry.is_guest and entry.display_name == guest_label and "Тестовая транскрипция" in entry.text:
-                            return
+                    assert [
+                        (entry.display_name, entry.is_guest, entry.text)
+                        for entry in transcript.entries
+                        if entry.user_id == guest_id
+                    ] == [(guest_label, True, guest_text)]
+                    return
             await asyncio.sleep(0.5)
         pytest.fail("Не найдена расшифровка реплики гостя в текущем звонке")

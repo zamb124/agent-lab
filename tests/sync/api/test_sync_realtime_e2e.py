@@ -456,3 +456,63 @@ async def test_mention_broadcast_includes_mentioned_user_ids(
     text_block = next(c for c in frame["payload"]["contents"] if c["type"] == "text/plain")
     text_mentions = text_block["data"].get("mentions")
     assert isinstance(text_mentions, list) and user2_id in text_mentions
+
+
+@pytest.mark.asyncio
+@pytest.mark.real_taskiq
+@pytest.mark.timeout(100)
+async def test_read_stops_at_rendered_message(
+    sync_service, sync_worker, sync_auth_token, sync_auth_token_user2,
+    sync_database: None, company_id: str, unique_id: str,
+) -> None:
+    """A second tab and an in-flight delivery must not move the cursor past what was seen."""
+    user_id = Principal(sync_auth_token_user2).user_id
+    async with http_owner(sync_auth_token) as sender, http_owner(sync_auth_token_user2) as reader:
+        channel_id = await create_topic_channel_via_http(
+            sender, company_id=company_id, unique_id=unique_id, suffix="seen", channel_name="seen",
+        )
+        await add_member_via_http(sender, channel_id=channel_id, user_id=user_id)
+        first = await send_text_message(sender, channel_id=channel_id, text="visible")
+        second = await send_text_message(sender, channel_id=channel_id, text="new", mentioned_user_ids=[user_id])
+        endpoint = f"/sync/api/v1/channels/{channel_id}/read"
+
+        async def verify(expected: int, seen: str) -> None:
+            response = await reader.get("/sync/api/v1/channels/", params={"limit": 200})
+            assert response.status_code == 200
+            row = next(item for item in response.json()["items"] if item["channel_id"] == channel_id)
+            assert row["unread_count"] == expected
+            assert row["mention_unread_count"] == expected
+            assert row["last_read_message_id"] == seen
+            assert row["last_message_id"] == second["message_id"]
+
+        async def read(message_id: str) -> int:
+            return (await reader.post(endpoint, json={"through_message_id": message_id})).status_code
+
+        assert await read(first["message_id"]) == 204
+        await verify(1, first["message_id"])
+        assert await read("unknown") == 404
+        other = await create_topic_channel_via_http(
+            sender, company_id=company_id, unique_id=unique_id, suffix="outside", channel_name="outside",
+        )
+        unrelated = await send_text_message(sender, channel_id=other, text="private")
+        assert await read(unrelated["message_id"]) == 404
+        messages = f"/sync/api/v1/channels/{channel_id}/messages"
+        foreign = await reader.post(f"{messages}/{unrelated['message_id']}/read")
+        assert foreign.status_code == 404
+        thread = await sender.post("/sync/api/v1/threads/", json={"root_message_id": first["message_id"]})
+        assert thread.status_code == 201
+        reply = await sender.post(messages, json={
+            "thread_id": thread.json()["thread_id"], "parent_message_id": first["message_id"],
+            "contents": [{"type": "text/plain", "data": {"body": "only in thread"}, "order": 0}],
+        })
+        assert reply.status_code == 201
+        assert await read(reply.json()["message_id"]) == 404
+        removed = await send_text_message(sender, channel_id=channel_id, text="removed")
+        removed_id = removed["message_id"]
+        assert (await sender.delete(f"{messages}/{removed_id}")).is_success
+        assert await read(removed_id) == 404
+        assert (await reader.post(f"{messages}/{removed_id}/read")).status_code == 404
+        await verify(1, first["message_id"])
+        assert await asyncio.gather(*(read(m["message_id"]) for m in [second, first, second])) == [204] * 3
+        assert await read(first["message_id"]) == 204
+        await verify(0, second["message_id"])

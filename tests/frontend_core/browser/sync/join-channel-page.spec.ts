@@ -4,12 +4,10 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { CoreEvents, createAsyncOp, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 import '../../../../apps/sync/ui/pages/sync-join-channel-page.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
@@ -49,21 +47,6 @@ const inviteJoinOp = createAsyncOp({
     },
 });
 
-function seedSync() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, sync: syncEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'sync' },
-        { source: 'system' },
-    );
-}
-
 function pageShadowText(selector: string): string {
     const host = document.querySelector(selector);
     return host?.shadowRoot?.textContent ?? '';
@@ -73,18 +56,15 @@ describe('join channel page', function () {
     this.timeout(20_000);
 
     beforeEach(async () => {
-        resetPlatformState();
         joinCalls = 0;
         previewFails = false;
         navigations.length = 0;
-        setDefaultI18nNamespace('sync');
-        bootstrapTestBus({ factories: [invitePreviewOp, inviteJoinOp] });
+        await bootstrapLocalizedTestBus('sync', { factories: [invitePreviewOp, inviteJoinOp] }, 'en');
         getPlatformBus().subscribeType(CoreEvents.ROUTER_NAVIGATE_REQUESTED, (event) => {
             if (event.payload && typeof event.payload === 'object') {
                 navigations.push(event.payload as Record<string, unknown>);
             }
         });
-        seedSync();
         getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, {}, { source: 'system' });
         await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 800 });

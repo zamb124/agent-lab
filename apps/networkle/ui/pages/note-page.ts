@@ -461,14 +461,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
         return typeof activeTask.stage === 'string' ? activeTask.stage : '';
     }
 
-    _analyzeProgressStatus() {
-        const activeTask = this._activeAnalyzeTask();
-        if (activeTask === null) {
-            return '';
-        }
-        return typeof activeTask.status === 'string' ? activeTask.status : '';
-    }
-
     _analyzeStatusText() {
         return this._analyzeOp.busy
             ? this.t('note_view.summary_analyze_starting')
@@ -716,7 +708,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                     .aiStatusText=${this._analyzeStatusText()}
                     .aiProgressPct=${this._analyzeProgressPct()}
                     .aiProgressStage=${this._analyzeProgressStage()}
-                    .aiProgressStatus=${this._analyzeProgressStatus()}
                     .markdownFormatting=${this._markdownFormatting}
                     .markdownFormatProgress=${this._markdownFormatProgress}
                     .mobileHeaderPanel=${this._mobileHeaderPanel}

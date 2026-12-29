@@ -85,16 +85,6 @@ export const conversationStyles = css`
     }
     .task { display: flex; flex-direction: column; gap: var(--flow-ui-space-3); width: 100%; }
     .task:not(:has(> *)) { display: none; }
-    .agent-byline {
-        display: flex; align-items: center; gap: var(--flow-ui-space-2);
-        font-size: var(--flow-ui-font-size-sm); font-weight: 600; color: var(--flow-ui-heading);
-        overflow-wrap: anywhere;
-    }
-    .agent-byline img {
-        width: 26px; height: 26px; flex: none; object-fit: contain; border-radius: 50%;
-        background: var(--flow-ui-logo-disc-bg);
-    }
-    .task > :is(.user, .files) + .agent-byline { margin-block-start: var(--flow-ui-space-4); }
     .bubble { max-width: min(78%, 620px); padding: 10px 16px; line-height: var(--flow-ui-line-height, 1.6); overflow-wrap: anywhere; }
     .bubble.user {
         align-self: flex-end; max-width: 86%; box-sizing: border-box; white-space: pre-wrap;

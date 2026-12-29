@@ -13882,10 +13882,16 @@
             "default": true
           },
           "attachment_chars_limit_per_file": {
-            "type": "integer",
-            "minimum": 5000.0,
-            "title": "Attachment Chars Limit Per File",
-            "default": 40000
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 5000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachment Chars Limit Per File"
           },
           "check_duplicates": {
             "type": "boolean",

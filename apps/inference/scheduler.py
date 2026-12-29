@@ -1,4 +1,4 @@
-"""One execution owner per device, with a single admission budget. A disconnected requester cannot release a running GPU slot."""
+"""A single admission budget with compatible chat slots per device. Disconnects retain active leases."""
 
 import asyncio
 from collections.abc import Callable, Iterator
@@ -8,9 +8,14 @@ from threading import Event
 from time import monotonic
 from typing import override
 
+import httpx2
 from fastapi import Response
 from fastapi.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
+
+from core.logging import get_logger
+
+logger = get_logger(__name__)
 
 # asyncio.to_thread copies the context. Only Events cross the thread boundary.
 _cancellations: ContextVar[tuple[Event, ...]] = ContextVar("inference_cancellations", default=())
@@ -40,6 +45,12 @@ class TextBatch:
     tokens: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ChatSlots:
+    key: tuple[str, str, str]
+    limit: int
+
+
 @dataclass(slots=True)
 class Work:
     tenant: str
@@ -50,6 +61,7 @@ class Work:
     result: asyncio.Future[Response]
     batch: TextBatch | None
     device: str | None
+    slots: ChatSlots | None = None
     cancelled: Event = field(default_factory=Event)
 
 
@@ -76,7 +88,11 @@ class DeviceStream(StreamingResponse):
             # The consumer stalled. Release the device even without a final ASGI send.
             return
         finally:
-            await asyncio.to_thread(self._close)
+            try:
+                await asyncio.to_thread(self._close)
+            except (OSError, httpx2.TransportError) as exc:
+                # The caller may already be gone. A socket close error must not cancel sibling GPU workers.
+                logger.warning("inference.stream.close_failed", reason=type(exc).__name__)
 
 
 class Scheduler:
@@ -86,8 +102,12 @@ class Scheduler:
         self.pending: list[Work] = []
         self.wake: asyncio.Event = asyncio.Event()
         self.closed: bool = False
-        self.busy: set[str] = set()
+        self._active: dict[str, list[Work]] = {}
         self.last_turn: dict[tuple[str, str], float] = {}
+
+    @property
+    def busy(self) -> set[str]:
+        return set(self._active)
 
     async def drain(self, run: Callable[[], Response]) -> None:
         """One reserved slot for the placement writer. No later job can overtake it."""
@@ -96,25 +116,37 @@ class Scheduler:
         work = Work("", 0, monotonic(), float("inf"), run, asyncio.get_running_loop().create_future(), None, None)
         self.pending.append(work)
         self.wake.set()
-        _ = await work.result
+        try:
+            _ = await work.result
+        finally:
+            self._discard_pending(work)
+
+    def _discard_pending(self, work: Work) -> None:
+        if work in self.pending:
+            self.pending.remove(work)
+            # Removing the fair head can free a slot even while other streams live.
+            self.wake.set()
 
     async def submit(
         self, tenant: str, priority: int, run: Callable[[], Response], *,
         device: str = "cpu", batch: TextBatch | None = None, start_within: float | None = None,
+        slots: ChatSlots | None = None,
     ) -> Response:
+        if slots is not None and (batch is not None or not 1 <= slots.limit <= 8):
+            raise ValueError("Invalid decode group")
         if self.closed or len(self.pending) >= self.capacity:
             raise Overloaded
         now = monotonic()
         wait = self.timeout if start_within is None else min(self.timeout, start_within)
         if wait <= 0:
             raise Overloaded
-        work = Work(tenant, priority, now, now + wait, run, asyncio.get_running_loop().create_future(), batch, device)
+        work = Work(tenant, priority, now, now + wait, run, asyncio.get_running_loop().create_future(), batch, device, slots)
         self.pending.append(work)
         self.wake.set()
 
         def expire() -> None:
             if work in self.pending and not work.result.done():
-                self.pending.remove(work)
+                self._discard_pending(work)
                 work.result.set_exception(Overloaded())
 
         timer = asyncio.get_running_loop().call_later(wait, expire)
@@ -125,8 +157,7 @@ class Scheduler:
             timer.cancel()
             if work.result.cancelled():
                 work.cancelled.set()
-            if work in self.pending:
-                self.pending.remove(work)
+            self._discard_pending(work)
 
     def _group(self, first: Work, now: float) -> list[Work]:
         group = [first]
@@ -155,19 +186,30 @@ class Scheduler:
         # A placement barrier is exclusive, including while other devices finish.
         if self.pending and self.pending[0].device is None:
             return None if self.busy else self.pending[0]
-        eligible: list[Work] = []
+        # Pick the fair head per device first. An incompatible waiter must be
+        # able to drain a busy group despite a continuous supply of new decodes.
+        def order(work: Work) -> tuple[int, float, float]:
+            return (
+                work.priority - int(now - work.queued),
+                self.last_turn.get((work.device or "", work.tenant), 0.0),
+                work.queued,
+            )
+
+        heads: dict[str, Work] = {}
         for item in self.pending:
             if item.device is None:
                 break
-            if item.device not in self.busy:
-                eligible.append(item)
-        if not eligible:
-            return None
-        return min(eligible, key=lambda w: (
-            w.priority - int(now - w.queued),
-            self.last_turn.get((w.device or "", w.tenant), 0.0),
-            w.queued,
-        ))
+            if item.device not in heads or order(item) < order(heads[item.device]):
+                heads[item.device] = item
+        eligible: list[Work] = []
+        for device, head in heads.items():
+            active = self._active.get(device)
+            if not active or (
+                head.slots is not None and active[0].slots == head.slots
+                and active[0].tenant == head.tenant and len(active) < head.slots.limit
+            ):
+                eligible.append(head)
+        return min(eligible, key=order, default=None)
 
     async def _run(self, group: list[Work], started: float) -> None:
         first = group[0]
@@ -198,7 +240,10 @@ class Scheduler:
                     await response.release(self.timeout - (monotonic() - started))
         finally:
             if first.device is not None:
-                self.busy.remove(first.device)
+                active = self._active[first.device]
+                active.remove(first)
+                if not active:
+                    del self._active[first.device]
                 self.wake.set()
 
     async def serve(self) -> None:
@@ -222,9 +267,9 @@ class Scheduler:
                 group = self._group(item, now)
                 # Keep scheduling history only for tenants with queued or active work.
                 waiting = {(w.device, w.tenant) for w in self.pending}
-                self.last_turn = {k: t for k, t in self.last_turn.items() if k in waiting or k[0] in self.busy}
+                self.last_turn = {k: t for k, t in self.last_turn.items() if k in waiting or k[0] in self._active}
                 self.last_turn[item.device, item.tenant] = now
-                self.busy.add(item.device)
+                self._active.setdefault(item.device, []).append(item)
                 _ = workers.create_task(self._run(group, now))
 
     def close(self) -> None:

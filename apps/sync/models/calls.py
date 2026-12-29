@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
-from core.types import JsonObject
 from core.utils.time import Instant, UTCInput
 
 CallStatus = Literal["ringing", "active", "ended"]
 CallType = Literal["video"]
 CallMode = Literal["p2p", "sfu"]
-SignalType = Literal["offer", "answer", "ice_candidate"]
 ParticipantStatus = Literal["invited", "joined", "declined", "left"]
 
 
@@ -46,11 +45,33 @@ class CallsHangupPayload(BaseModel):
     call_id: str = Field(min_length=1)
 
 
-class CallsSignalPayload(BaseModel):
+class CallsMediaPayload(BaseModel, extra="forbid"):
+    """Решение Sync для конкретной сессии устройства. Никаких SDP и ICE."""
+
     call_id: str = Field(min_length=1)
-    target_user_id: str = Field(min_length=1)
-    signal_type: SignalType
-    data: JsonObject
+    mode: CallMode
+    participant_sid: str = Field(min_length=1, max_length=128)
+    peer_sid: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class CallDeviceAction(BaseModel, extra="forbid"):
+    """И для входа по ссылке. Доказательство привязано к подключённому устройству."""
+    proof: str = Field(min_length=43, max_length=43, repr=False)
+    participant_sid: str = Field(min_length=1, max_length=128)
+    action: Literal["publish", "approve_recording", "leave"]
+    request_id: UUID | None = None
+    recording_id: str | None = None
+    speech_to_chat: bool = False
+
+
+class CallsTokenResult(BaseModel):
+    device_proof: str = Field(repr=False)
+    token: str = Field(repr=False)
+    livekit_url: str
+    direct_peer: str | None
+    ice: TurnCredentials | None
+    speech_to_chat: bool
+    recording_id: str | None
 
 
 class CallParticipantRead(BaseModel):
@@ -225,7 +246,11 @@ class JoinResponse(BaseModel):
 
     call_id: str
     call_type: CallType
-    livekit_token: str
+    device_proof: str = Field(repr=False)
+    recording_id: str | None
+    speech_to_chat: bool
+    livekit_token: str = Field(repr=False)
+    ice: TurnCredentials | None
     livekit_url: str
     participant_identity: str
     meeting_admin_user_id: str

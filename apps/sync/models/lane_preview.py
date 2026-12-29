@@ -21,12 +21,19 @@ class ChannelLaneSummary:
     last_message_preview: str | None
     last_message_at: Instant | None
     mention_unread_count: int = 0
+    last_message_id: str | None = None
 
 
 def _truncate(text: str, max_len: int) -> str:
     if len(text) <= max_len:
         return text
     return text[: max_len - 1] + "…"
+
+
+def lane_preview(blocks: list[MessageContentModel]) -> str | None:
+    """The first ordered block is identical in a snapshot and a live channel event."""
+    first = min(blocks, key=lambda block: block.order, default=None)
+    return lane_preview_from_content(first) if first is not None else None
 
 
 def lane_preview_from_content(content: MessageContentModel) -> str:

@@ -8,6 +8,7 @@ from pydantic import Field
 
 from core.llm_context.compiler import LLMContextBudgetError, LLMContextCompiler
 from core.llm_context.dialogue import DialogueLine, DialogueWindow, dialogue_window, summary_packet
+from core.llm_context.documents import plan_document
 from core.llm_context.history import SummaryRequest, compile_history
 from core.llm_context.models import LLMContextBlock, LLMContextCompileRequest, LLMContextPatch
 from core.llm_context.resolver import resolve_llm_context_policy
@@ -17,7 +18,7 @@ from core.types import JsonObject
 
 class ContextSample(StrictBaseModel):
     policy: LLMContextPatch
-    scenario: Literal["chat", "tools", "file"] = "tools"
+    scenario: Literal["chat", "tools", "file", "document"] = "tools"
     window: int = Field(ge=512, le=2_000_000)
     summary_window: int = Field(ge=512, le=2_000_000)
 
@@ -64,6 +65,33 @@ def _sample_history(sample: ContextSample) -> list[JsonObject]:
 async def estimate_context(sample: ContextSample) -> ContextEstimate:
     policy = resolve_llm_context_policy(node=sample.policy)
     engine = LLMContextCompiler()
+    if sample.scenario == "document":
+        text = "Согласование условий поставки. Project update. " * 1200
+        instructions = "Extract the facts. " * 80
+        schema_tokens = engine.counter.count_text('{"type":"string","description":"field"}' * 40)
+        budget = policy.budget.for_attempt(
+            window=sample.window, output=policy.budget.document_output(sample.window, None), separate_reasoning=False,
+        )
+        limit = max(0, budget.input_limit(sample.window, None))
+        fixed = engine.counter.count_message({"role": "system", "content": instructions})
+        source = engine.counter.count_message({"role": "user", "content": text})
+        result = ContextEstimate(
+            input_limit=limit, before=fixed + source + schema_tokens, instructions=fixed,
+            schemas=schema_tokens, history=source, tools=0,
+        )
+        try:
+            plan = plan_document(
+                text, instructions=[("full", instructions)], counter=engine.counter, limit=limit,
+                schema_tokens=schema_tokens, max_calls=policy.document_max_calls,
+                whole=policy.document_strategy == "whole",
+            )
+        except LLMContextBudgetError as exc:
+            result.issue = "calls" if exc.code == "document_calls" else "input"
+            return result
+        result.after = max(packet.tokens for packet in plan.packets)
+        result.calls = len(plan.packets)
+        return result
+
     rows = _sample_history(sample)
     sizes = [engine.counter.count_message(row) for row in rows]
     tools = sum(size for size, row in zip(sizes, rows, strict=True) if row["role"] == "tool")

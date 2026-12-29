@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 
 from apps.sync.di import Di
 from apps.sync.models.calls import (
+    CallDeviceAction,
     CallLinkCreate,
     CallLinkInfo,
     CallLinkPatch,
@@ -24,10 +26,10 @@ from apps.sync.models.calls import (
     CallsLinksListPayload,
     CallsLinksRemovePayload,
     CallsLinksUpdatePayload,
-    CallsSignalPayload,
+    CallsMediaPayload,
+    CallsTokenResult,
     GuestJoinRequest,
     JoinResponse,
-    TurnCredentials,
 )
 from apps.sync.models.meetings import CallRecordingRead
 from apps.sync.realtime.operations import (
@@ -36,12 +38,10 @@ from apps.sync.realtime.operations import (
     CallsRecordingsListPayload,
     CallsRecordingStartPayload,
     CallsRecordingStopPayload,
-    CallsTokenPayload,
-    CallsTokenResult,
-    CallsTurnCredentialsPayload,
     op_calls_accept,
     op_calls_admin_transfer,
     op_calls_decline,
+    op_calls_device,
     op_calls_employee_invite,
     op_calls_get,
     op_calls_hangup,
@@ -52,12 +52,11 @@ from apps.sync.realtime.operations import (
     op_calls_links_list,
     op_calls_links_remove,
     op_calls_links_update,
+    op_calls_media,
     op_calls_recording_start,
     op_calls_recording_stop,
     op_calls_recordings_list,
-    op_calls_signal,
     op_calls_token,
-    op_calls_turn_credentials,
 )
 from core.context import require_context
 from core.pagination import ListResponse, OffsetPage
@@ -65,12 +64,6 @@ from core.utils.time import UTCInput
 from core.websocket import WsCommandError
 
 router = APIRouter()
-
-
-@router.get("/turn-credentials", response_model=TurnCredentials)
-async def get_turn_credentials(di: Di) -> TurnCredentials:
-    user = require_context().user
-    return await op_calls_turn_credentials(CallsTurnCredentialsPayload(), user=user, di=di)
 
 
 @router.post("/links", status_code=201, response_model=CallLinkRead)
@@ -145,9 +138,9 @@ async def list_call_recordings(call_id: str, di: Di) -> ListResponse[CallRecordi
 
 
 @router.get("/{call_id}/token", response_model=CallsTokenResult)
-async def get_livekit_token(call_id: str, di: Di) -> CallsTokenResult:
-    user = require_context().user
-    return await op_calls_token(CallsTokenPayload(call_id=call_id), user=user, di=di)
+async def get_livekit_token(call_id: str, di: Di, response: Response) -> CallsTokenResult:
+    response.headers["Cache-Control"] = "no-store"
+    return await op_calls_token(CallsGetPayload(call_id=call_id), user=require_context().user, di=di)
 
 
 @router.get("/join/{link_token}", response_model=CallLinkInfo)
@@ -160,12 +153,19 @@ async def get_link_info(link_token: str, di: Di) -> CallLinkInfo:
     )
 
 
+@router.post("/join/{call_id}/device", status_code=204)
+async def device_action(di: Di, call_id: str, body: CallDeviceAction) -> None:
+    await op_calls_device(body, call_id=call_id, di=di)
+
+
 @router.post("/join/{link_token}", response_model=JoinResponse)
 async def join_via_link(
     link_token: str,
     di: Di,
+    response: Response,
     body: GuestJoinRequest | None = None,
 ) -> JoinResponse:
+    response.headers["Cache-Control"] = "no-store"
     user = require_context().user
     return await op_calls_join_accept(
         CallsJoinAcceptPayload(link_token=link_token, body=body),
@@ -174,9 +174,8 @@ async def join_via_link(
     )
 
 
-@router.post("/{call_id}/invite", response_model=CallRead)
-async def invite_call(di: Di, call_id: str, body: CallsInvitePayload) -> CallRead:
-    _ = call_id
+@router.post("/invite", response_model=CallRead)
+async def invite_call(di: Di, body: CallsInvitePayload) -> CallRead:
     user = require_context().user
     return await op_calls_invite(body, user=user, di=di)
 
@@ -200,10 +199,10 @@ async def hangup_call(di: Di, call_id: str) -> CallRead:
 
 
 @router.post("/{call_id}/recording/start", response_model=CallRecordingRead)
-async def start_call_recording(di: Di, call_id: str) -> CallRecordingRead:
+async def start_call_recording(di: Di, call_id: str, request_id: UUID | None = None) -> CallRecordingRead:
     user = require_context().user
     return await op_calls_recording_start(
-        CallsRecordingStartPayload(call_id=call_id),
+        CallsRecordingStartPayload(call_id=call_id, request_id=request_id),
         user=user,
         di=di,
     )
@@ -222,7 +221,9 @@ async def stop_call_recording(di: Di, call_id: str) -> CallRecordingRead:
 @router.post("/{call_id}/employees", status_code=204)
 async def invite_call_employee(di: Di, call_id: str, body: CallsEmployeeInvitePayload) -> None:
     if body.call_id != call_id:
-        raise WsCommandError("ws_invalid_payload", "call_id mismatch", error_code="ws_invalid_payload")
+        raise WsCommandError(
+            "ws_invalid_payload", "call_id mismatch", error_code="ws_invalid_payload"
+        )
     return await op_calls_employee_invite(body, user=require_context().user, di=di)
 
 
@@ -236,11 +237,11 @@ async def transfer_call_admin(di: Di, call_id: str, body: CallsAdminTransferPayl
     return await op_calls_admin_transfer(body, user=user, di=di)
 
 
-@router.post("/{call_id}/signal", status_code=204)
-async def signal_call(di: Di, call_id: str, body: CallsSignalPayload) -> None:
+@router.post("/{call_id}/media", response_model=CallRead)
+async def media_call(di: Di, call_id: str, body: CallsMediaPayload) -> CallRead:
     if body.call_id != call_id:
         raise WsCommandError(
             "ws_invalid_payload", "call_id mismatch", error_code="ws_invalid_payload"
         )
     user = require_context().user
-    await op_calls_signal(body, user=user, di=di)
+    return await op_calls_media(body, user=user, di=di)

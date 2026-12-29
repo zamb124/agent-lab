@@ -48,22 +48,29 @@ export interface SyncChatUiSlice extends Record<string, unknown> {
 
 /** Данные ленты сообщений одного канала внутри messages_store. */
 export interface SyncChannelMessagesData extends Record<string, unknown> {
+    page: {
+        id: string;
+        older: boolean;
+        changes: Readonly<Record<string, {created: boolean; patch: Record<string, unknown>} | null>>;
+    } | null;
+    loadedId: string | null;
     items: readonly Record<string, unknown>[];
     pendingByLocalId: Readonly<Record<string, Record<string, unknown>>>;
-    loading: boolean;
-    loadingOlder: boolean;
-    loadingNewer: boolean;
     olderError: string | null;
-    error: unknown;
+    error: string | null;
     pagination: {
-        hasOlder: boolean;
         oldestCursor: string | null;
-        hasNewer: boolean;
-        newestCursor: string | null;
     };
 }
 
+export interface SyncDraft {
+    readonly text: string;
+    readonly attachments: readonly Record<string, unknown>[];
+    readonly callId: string;
+}
+
 export interface SyncMessagesStoreSlice extends Record<string, unknown> {
+    drafts: Readonly<Record<string, SyncDraft>>;
     byChannelId: Readonly<Record<string, SyncChannelMessagesData>>;
     replyToMessageId: string | null;
     editMessageId: string | null;
@@ -77,17 +84,18 @@ export interface SyncMessagesStoreSlice extends Record<string, unknown> {
 // sync/call_ui (calls.resource.ts)
 // ============================================================================
 
+export type MediaRoute = Exclude<import('../_helpers/direct-call.js').DirectCall['route'], 'closed'> | 'reconnecting';
+
 export interface SyncCallUiSlice extends Record<string, unknown> {
     activeCall: Record<string, unknown> | null;
-    incomingCall: Record<string, unknown> | null;
     overlayMinimized: boolean;
-    bannerHangupGuardUntil: number;
+    mediaRoute: MediaRoute;
     overlayChatOpen: boolean;
     recordingStatus: string;
+    recordingId: string | null;
     recordingError: unknown;
+    callsChangedDuringLoad: readonly string[] | null;
     activeCallChannels: Readonly<Record<string, { call_id: string; call_type: string }>>;
-    callParticipants: Readonly<Record<string, readonly string[]>>;
-    lastSignal: unknown;
 }
 
 
@@ -132,9 +140,14 @@ export interface SyncThreadsSlice extends ResourceCollectionSlice {
 // sync/channels (channels.resource.ts)
 // ============================================================================
 
+export interface ReadPosition {
+    at: string;
+    id: string | null;
+}
+
 export interface SyncChannelsSlice extends ResourceCollectionSlice<ChannelRead> {
     selectedChannelId: string | null;
-    readByChannelUser: Readonly<Record<string, Readonly<Record<string, string>>>>;
+    peerReadByChannel: Readonly<Record<string, ReadPosition>>;
     membersByChannel: Readonly<Record<string, readonly SyncItem[]>>;
 }
 

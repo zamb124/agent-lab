@@ -11,6 +11,8 @@
  * убирает запись и stack снимает элемент из DOM.
  */
 
+import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { SYNC_CALL_ENDED, SYNC_OVERLAY_OPENED } from '../events/types.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -29,7 +31,6 @@ export class SyncCallIncomingModal extends PlatformElement {
         open: { type: Boolean, reflect: true },
         closing: { type: Boolean, reflect: true },
         callId: { type: String },
-        callType: { type: String },
         channelId: { type: String },
         callerUserId: { type: String },
         callerDisplayName: { type: String },
@@ -38,7 +39,6 @@ export class SyncCallIncomingModal extends PlatformElement {
     declare open: boolean;
     declare closing: boolean;
     declare callId: string;
-    declare callType: string;
     declare channelId: string;
     declare callerUserId: string;
     declare callerDisplayName: string;
@@ -80,7 +80,6 @@ export class SyncCallIncomingModal extends PlatformElement {
     constructor() {
         super();
         this.callId = '';
-        this.callType = 'video';
         this.channelId = '';
         this.callerUserId = '';
         this.callerDisplayName = '';
@@ -93,6 +92,11 @@ export class SyncCallIncomingModal extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        for (const type of [SYNC_CALL_ENDED, SYNC_OVERLAY_OPENED]) {
+            this.useEvent(type, ({payload}) => {
+                if (isPlainRecord(payload) && payload.call_id === this.callId) this.close();
+            });
+        }
         this._ringtone = new Audio('/static/core/assets/sounds/call-ringtone.mp3');
         this._ringtone.loop = true;
         this._ringtone.play().catch(() => { /* requires user gesture, swallow */ });
@@ -122,7 +126,6 @@ export class SyncCallIncomingModal extends PlatformElement {
         if (!this.callId) return;
         await this._decline.run({ call_id: this.callId });
         if (this._decline.error || !this.isConnected) return;
-        this.dispatch('sync/call_ui/incoming_dismissed', null);
         this.close();
     }
 
@@ -146,7 +149,7 @@ export class SyncCallIncomingModal extends PlatformElement {
                 <div class="actions">
                     <platform-button danger density="touch" icon-only icon="phone-ended" title=${this.t('call_incoming.action_decline')}
                         ?disabled=${this._accept.busy || this._decline.busy} @click=${this._onDecline}></platform-button>
-                    <platform-button density="touch" icon-only icon=${this.callType === 'audio' ? 'phone' : 'videocam'}
+                    <platform-button density="touch" icon-only icon="videocam"
                         title=${this.t('call_incoming.action_accept')}
                         ?disabled=${this._accept.busy || this._decline.busy} @click=${this._onAccept}></platform-button>
                 </div>

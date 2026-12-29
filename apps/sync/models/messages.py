@@ -113,8 +113,9 @@ class CallBoundaryContent(BaseModel):
 
     call_id: str = Field(description="Идентификатор звонка.")
     phase: Literal["started", "ended"] = Field(description="Фаза сессии.")
+    has_speech: bool = False
     has_recording: bool = Field(
-        default=True,
+        default=False,
         description="Для phase=ended: есть успешно завершённая серверная запись (status uploaded).",
     )
 
@@ -122,7 +123,7 @@ class CallBoundaryContent(BaseModel):
 class CallTranscriptEntry(BaseModel):
     """Одна реплика в транскрипте звонка."""
 
-    user_id: str = Field(description="Идентификатор участника (user_id или guest:...).")
+    user_id: str | None = Field(description="Идентификатор участника. У общей записи встречи нет единственного автора.")
     display_name: str = Field(description="Отображаемое имя участника.")
     avatar_url: str | None = Field(default=None, description="URL аватара участника.")
     is_guest: bool = Field(default=False, description="Гостевой участник (без профиля).")
@@ -135,6 +136,7 @@ class CallTranscriptContent(BaseModel):
 
     call_id: str = Field(description="Идентификатор звонка.")
     entries: list[CallTranscriptEntry] = Field(description="Реплики в хронологическом порядке.")
+    coverage_uncertain: bool = Field(default=False, description="Фрагменты и общая запись без общей шкалы времени.")
 
 
 ContentData = (
@@ -200,6 +202,10 @@ class ForwardedFromChannel(BaseModel):
 class MessageRead(BaseModel):
     """Сообщение, возвращаемое из API."""
 
+    local_id: str | None = Field(
+        default=None, description="Ключ подтверждения отправки. В истории доступен только автору.",
+    )
+
     message_id: str = Field(description="Идентификатор сообщения.")
     channel_id: str = Field(description="Канал, в котором находится сообщение.")
     thread_id: str | None = Field(
@@ -263,12 +269,8 @@ class MessageCreate(BaseModel):
         description="Связать сообщение с активным/завершённым звонком (голос, чат оверлея, запись).",
     )
     local_id: str | None = Field(
-        default=None,
-        description=(
-            "Клиентский идентификатор optimistic-сообщения. Не сохраняется в БД, "
-            "но эхо-возвращается в payload push-события sync/message/created, "
-            "чтобы UI отправителя удалил pending optimistic-запись и не показывал дубль."
-        ),
+        default=None, min_length=1, max_length=128,
+        description="Ключ повтора клиента. Возвращается в sync/message/created для подтверждения доставки.",
     )
 
 

@@ -16,6 +16,10 @@ def test_search_mcp_exposes_search_tools() -> None:
         "refine_serp",
         "search_suggest",
         "search_result_insights",
+        "prepare_search_inputs",
+        "build_search_query",
+        "prepare_search_prompt",
+        "build_search_artifact",
     ]
     for tool in tools:
         assert tool.parameters_schema["type"] == "object"

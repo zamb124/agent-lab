@@ -346,15 +346,12 @@ describe('note action opacity', function () {
         refresh.click();
         const summary = shadow(card).querySelector('section.summary-card');
         if (!(summary instanceof HTMLElement)) throw new Error('summary card required');
-        const status = shadow(card).querySelector('.summary-status');
-        if (!(status instanceof HTMLElement) || status.textContent === null) throw new Error('summary status required');
-        expect(status.textContent.trim()).to.equal('Читаем заметку');
-        const stage = shadow(card).querySelector('.summary-progress-stage');
-        if (!(stage instanceof HTMLElement) || stage.textContent === null) throw new Error('summary stage required');
-        expect(stage.textContent.trim()).to.equal('Сверяем договорённости');
-        const pct = shadow(card).querySelector('.summary-progress-pct');
-        if (!(pct instanceof HTMLElement) || pct.textContent === null) throw new Error('summary percent required');
-        expect(pct.textContent.trim()).to.equal('40%');
+        card.aiProgressStage = 'summarizing';
+        await elementUpdated(card);
+        const status = shadow(card).querySelector('.context-progress [role="status"]');
+        expect(status?.textContent?.trim()).to.equal('Составляем сводку по вложениям');
+        expect(shadow(card).querySelector('.context-progress [role="progressbar"]')?.getAttribute('aria-valuenow')).to.equal('40');
+        expect(shadow(card).querySelectorAll('.context-progress .context-mark').length).to.equal(1);
         await shoot(summary, SUMMARY_SHOT);
 
         card.note = null;

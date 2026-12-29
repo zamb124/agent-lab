@@ -520,14 +520,8 @@ pub(super) async fn execute(
         .get(header::CONTENT_TYPE)
         .cloned()
         .ok_or(UNKNOWN)?;
-    if external.is_none()
-        && receipt.is_some()
-        && let Some(timing) = result
-            .headers()
-            .get("server-timing")
-            .and_then(|v| v.to_str().ok())
-    {
-        g.metrics.observe_inference(&method, timing);
+    if external.is_none() && receipt.is_some() {
+        g.metrics.observe_replica(&method, result.headers());
     }
     let units = if let Some(target) = external {
         target["units"].as_u64()

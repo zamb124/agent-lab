@@ -27,6 +27,7 @@ from core.clients.llm.citations import resolve_source_links
 from core.clients.llm.context_layer import (
     ContextReady,
     LLMContextInput,
+    PacketFactory,
     llm_context_trace_metadata,
     prepare_messages_for_context_layer,
 )
@@ -562,6 +563,7 @@ class MockLLM:
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
         summary_handler: Callable[[LLMCallConfig | None], Summarize] | None = None,
         on_context_ready: ContextReady | None = None,
+        packet_factory: PacketFactory | None = None,
         flow_turn: RouterTurn | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """
@@ -576,7 +578,6 @@ class MockLLM:
             temperature,
             top_p,
             top_k,
-            max_tokens,
             frequency_penalty,
             presence_penalty,
             seed,
@@ -599,6 +600,7 @@ class MockLLM:
             llm_context_source_registry=llm_context_source_registry,
             summarize=summary_handler(None) if summary_handler else None,
             on_context_ready=on_context_ready,
+            packet_factory=packet_factory, output_token_reserve=max_tokens,
             response_format=response_format,
         )
         normalized_messages = prepared_context.messages
