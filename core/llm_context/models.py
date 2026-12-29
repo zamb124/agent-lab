@@ -345,6 +345,9 @@ class LLMContextUsage(StrictBaseModel):
     applied_rules: list[str] = Field(default_factory=list)
     summarized_messages: int = 0
     retained_messages: int = 0
+    omitted_messages: int = 0
+    changed_tool_results: int = 0
+    summary_cache_hit: bool = False
     summary_calls: int = 0
     schema_tokens_saved: int = 0
     tool_result_original_tokens: int = 0

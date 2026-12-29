@@ -74,6 +74,25 @@ describe('taskActivity', () => {
     const toolCall = { tool: 'web_search', tool_call_id: 'call-1', args: { q: 'weather' } };
     const toolResult = { tool: 'web_search', tool_call_id: 'call-1', result: 'x'.repeat(200) };
 
+    it('shows a single context update without the digest, including after replay', () => {
+        const update = (running: boolean) => dataArtifact('context_compaction', {
+            running, summarized_messages: 12, retained_messages: 5, changed_tool_results: 8, digest: 'secret',
+        });
+        expect(taskActivity(task({ artifacts: [update(true)] }), DEFAULT_SETTINGS, 'ru')).toEqual([]);
+        expect(taskActivity(task({ status: { state: 'TASK_STATE_WORKING' }, artifacts: [update(true)] }),
+            DEFAULT_SETTINGS, 'ru')[0]?.status).toBe('running');
+        const replay = task({ artifacts: [update(false), update(false)] });
+        const items = taskActivity(replay, DEFAULT_SETTINGS, 'en');
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({ kind: 'context', status: 'done' });
+        expect(items[0]?.detail).toContain('12');
+        expect(items[0]?.detail).toContain('5');
+        expect(items[0]?.detail).toContain('8');
+        expect(items[0]?.detail).not.toContain('secret');
+        expect(taskActivity(replay, { ...DEFAULT_SETTINGS, tool_calls: 'hidden' }, 'en')[0]?.detail).not.toContain('8');
+        expect(taskActivity(replay, { ...DEFAULT_SETTINGS, show_activity: false }, 'en')).toEqual([]);
+    });
+
     it('tracks a tool call from running to done and hides detail unless detailed', () => {
         const running = task({ status: { state: 'TASK_STATE_WORKING' }, artifacts: [dataArtifact('tool_call', toolCall)] });
         expect(taskActivity(running, DEFAULT_SETTINGS, 'en')).toEqual([{ id: 'call-1', kind: 'tool', label: 'web_search', detail: '', status: 'running' }]);

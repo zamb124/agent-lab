@@ -202,6 +202,7 @@ async def test_regular_chat_uses_private_summary_activity_once(runner, started_s
             "id": "every-two", "action": "summarize", "when": [[{"metric": "messages", "value": 2}]],
         }],
     })
+    emitter = runner._session_emitter = InMemoryEmitter(started_state)
     llm = MockLLM().configure(response_queue=["private digest", "final answer", "second answer"])
     history = [
         build_user_message("When?", "agent", message_id="first"),
@@ -215,7 +216,14 @@ async def test_regular_chat_uses_private_summary_activity_once(runner, started_s
         )]
     first = await read(1)
     assert first[-1].content == "final answer"
-    assert "private digest" not in str(first)
+    assert "private digest" not in str(first) and "private digest" not in str(emitter.events)
+    pending, done = emitter.events
+    assert pending.artifact.name == "context_compaction"
+    assert pending.artifact.artifact_id == done.artifact.artifact_id and not pending.last_chunk and done.last_chunk
+    assert dict(done.artifact.parts[0].data.struct_value) == {
+        "running": False, "summarized_messages": 2, "retained_messages": 1,
+        "omitted_messages": 0, "changed_tool_results": 0,
+    }
     assert (await read(1))[-1] == first[-1]
     assert (await read(2))[-1].content == "second answer"
     assert len(history) == 3 and history[1].parts[0].text == "Friday. " * 300

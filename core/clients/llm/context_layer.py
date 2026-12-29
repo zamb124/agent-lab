@@ -26,7 +26,7 @@ from core.llm_context import (
     LLMContextSourceRequest,
     TiktokenTokenCounter,
 )
-from core.llm_context.history import Summarize, plan_history
+from core.llm_context.history import Summarize, is_visible_message, plan_history
 from core.llm_context.resolver import (
     resolve_company_llm_context_patch,
     resolve_llm_context_policy,
@@ -181,9 +181,20 @@ async def prepare_messages_for_context_layer(
         raise LLMContextBudgetError("Final request exceeds model input budget")
     compiled.usage.schema_tokens_saved = original_schema_tokens - schema_tokens
     compiled.usage.applied_rules = history.applied
-    compiled.usage.summarized_messages = history.covered
+    compiled.usage.summarized_messages = history.summarized_messages
+    compiled.usage.summary_cache_hit = history.cache_hit
+    # Count human-readable turns only. Retrieval blocks and tool envelopes are not replies.
     compiled.usage.retained_messages = (
-        len(compiled.messages) - len(compiled.selected_blocks) - int(history.covered > 0)
+        sum(map(is_visible_message, compiled.messages)) - int(history.covered > 0)
+        - sum(is_visible_message({"role": b.role, "content": b.content}) for b in compiled.selected_blocks)
+    )
+    compiled.usage.omitted_messages = max(
+        0, sum(map(is_visible_message, openai_messages))
+        - compiled.usage.retained_messages - history.summarized_messages,
+    )
+    kept_results = {str(m.get("tool_call_id")): m for m in compiled.messages if m.get("role") == "tool"}
+    compiled.usage.changed_tool_results = sum(
+        m != kept_results.get(str(m.get("tool_call_id"))) for m in openai_messages if m.get("role") == "tool"
     )
     compiled.usage.summary_calls = history.calls
     compile_ms = round((time.perf_counter() - compile_start) * 1000.0, 2)

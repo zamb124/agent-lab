@@ -1,5 +1,6 @@
 """Exercise real token accounting and scoped Redis checkpoints with only MockLLM scripted."""
 
+import asyncio
 import json
 
 import pytest
@@ -252,13 +253,78 @@ async def test_expanded_window_recovers_recent_correction_from_original_history(
 
     small = await window(1700)
     assert small.start == 4 and not small.incomplete
+    assert "Первоначальный" in inputs[0]["dialogue"] and "пятницу" not in inputs[0]["dialogue"]
     inputs.clear()
     assert await window(1700) == small
     assert not inputs
     expanded = await window(4700)
     assert expanded.start == 2 and not expanded.incomplete
     assert lines[expanded.start].text.startswith("Перенесли на пятницу")
-    assert len(inputs) == 1 and not inputs[0]["previous"]
-    assert "Первоначальный" in inputs[0]["dialogue"] and "пятницу" not in inputs[0]["dialogue"]
+    assert expanded.cache_hit and expanded.calls == 0
     assert await window(4700) == expanded
-    assert len(inputs) == 1
+    assert await window(1700) == small
+    assert not inputs
+
+
+async def test_parallel_requests_share_only_completed_prefix(dialogue_redis, unique_id):
+    lines = [DialogueLine("user", f"turn {i}") for i in range(5)]
+    entered = asyncio.Event()
+    proceed = asyncio.Event()
+    payloads = []
+
+    async def summarize(payload):
+        payloads.append(json.loads(payload))
+        entered.set()
+        await proceed.wait()
+        return f"digest {len(payloads)}"
+
+    async def run(through):
+        return await dialogue_window(
+            lines, namespace=(unique_id,), redis=dialogue_redis, summarize=summarize,
+            through=through, chunk_tokens=1024, output_tokens=256, cache=True,
+        )
+
+    async with asyncio.timeout(5):
+        owner = asyncio.create_task(run(3))
+        await entered.wait()
+        waiter = asyncio.create_task(run(3))
+        await asyncio.sleep(0.06)
+        proceed.set()
+        a, b = await asyncio.gather(owner, waiter)
+        assert a.digest == b.digest == "digest 1"
+        assert a.calls == 1 and not a.cache_hit
+        assert b.calls == 0 and b.cache_hit
+        assert (await run(2)).digest == "digest 2"
+        assert (await run(2)).calls == 0
+        assert (await run(3)).digest == "digest 1"
+        assert (await run(4)).digest == "digest 3"
+        assert payloads[-1]["previous"] == "digest 1"
+        assert len(payloads) == 3
+
+
+async def test_cancelled_owner_releases_lock_without_partial_checkpoint(dialogue_redis, unique_id):
+    entered = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def summarize(payload):
+        assert not json.loads(payload)["previous"]
+        entered.set()
+        await finished.wait()
+        return "done"
+
+    async def run():
+        return await dialogue_window(
+            [DialogueLine("user", "before"), DialogueLine("user", "now")],
+            namespace=(unique_id,), redis=dialogue_redis, summarize=summarize,
+            through=1, chunk_tokens=1024, output_tokens=256, cache=True,
+        )
+
+    async with asyncio.timeout(4):
+        owner = asyncio.create_task(run())
+        await entered.wait()
+        owner.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await owner
+        finished.set()
+        result = await run()
+        assert result.calls == 1 and not result.cache_hit and result.digest == "done"

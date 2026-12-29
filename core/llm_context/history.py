@@ -32,6 +32,8 @@ class History:
     messages: list[JsonObject]
     applied: list[str]
     covered: int = 0
+    summarized_messages: int = 0
+    cache_hit: bool = False
     calls: int = 0
     tool_stats: ToolCompactionStats | None = None
 
@@ -67,7 +69,7 @@ def _waves(messages: list[JsonObject]) -> list[_Wave]:
     return completed
 
 
-def _visible(message: JsonObject) -> bool:
+def is_visible_message(message: JsonObject) -> bool:
     return message.get("role") == "user" or (
         message.get("role") == "assistant" and bool(message.get("content"))
     )
@@ -78,7 +80,7 @@ def _metrics(messages: list[JsonObject], sizes: list[int], limit: int, fixed: in
     total = sum(sizes) + fixed
     return {
         "input_tokens": total, "remaining_tokens": limit - total, "input_percent": 100 * total // limit,
-        "messages": sum(map(_visible, messages)), "turns": max(0, sum(m.get("role") == "user" for m in messages) - 1),
+        "messages": sum(map(is_visible_message, messages)), "turns": max(0, sum(m.get("role") == "user" for m in messages) - 1),
         "tool_tokens": sum(tools), "tool_percent": 100 * sum(tools) // limit,
         "tool_calls": len(tools), "largest_result": max(tools, default=0),
     }
@@ -193,14 +195,14 @@ async def plan_history(
         return result
     cap = min(policy.summary.max_output_tokens, headroom)
     end = turns[-1]
-    kept = sum(map(_visible, messages[end:]))
+    kept = sum(map(is_visible_message, messages[end:]))
     for start in reversed(turns[1:-1]):
         if start <= first or kept >= policy.summary.keep_last_messages:
             break
         amount = sum(sizes[start:end])
         if tail + amount + cap + 64 > budget:
             break
-        kept += sum(map(_visible, messages[start:end]))
+        kept += sum(map(is_visible_message, messages[start:end]))
         tail += amount
         end = start
     # A configured count is a preference. Always retain the active user turn.
@@ -239,5 +241,7 @@ async def plan_history(
         return result
     result.messages = [*messages[:first], summary, *messages[end:]]
     result.covered = end - first
+    result.summarized_messages = sum(map(is_visible_message, messages[first:end]))
+    result.cache_hit = window.cache_hit
     result.applied.extend(item.id for item in matching or [rule])
     return result

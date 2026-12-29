@@ -1018,6 +1018,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 None, state, iteration=0, internal_summary=True,
             ):
                 if isinstance(event, _LLMTurn):
+                    await check_cancellation(state)
                     return "" if event.tool_calls else event.content
             return ""
 
@@ -1041,7 +1042,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         policy = self.llm_context_policy or LLMContextProfile()
         scope = (
             ctx.active_company.company_id, state.session_flow_id, state.session_id, state.user_id, state.branch_id, node_id,
-            llm.llm_provider, llm.model, instruction, settings.model_dump_json(), str(window),
+            state.flow_config_version or "", state.initiator_user_id or "", state.durable_execution_branch_id or "",
+            llm.llm_provider, llm.model, (llm.connection_id or "") if isinstance(llm, LLMClient) else "",
+            instruction, settings.model_dump_json(), str(window),
         )
         result = await dialogue_window(
             lines, namespace=scope, redis=self.redis_client, summarize=summarize,
@@ -1055,7 +1058,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return result
         return DialogueWindow(
             start=result.start, digest=result.digest + "\nУже созданы через work_item_create: " + ", ".join(receipts),
-            calls=result.calls,
+            calls=result.calls, cache_hit=result.cache_hit,
         )
 
     async def _react_loop(
@@ -1684,10 +1687,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             # cost or the time reserved for a private reduction.
             summary_calls = 0
             summary_elapsed = 0.0
+            context_started = context_finished = False
+            emitter = None if internal_summary else self._session_emitter
 
             def history_handler(candidate: LLMCallConfig | None) -> Summarize:
                 async def reduce_history(job: SummaryRequest) -> DialogueWindow:
-                    nonlocal summary_calls, summary_elapsed
+                    nonlocal summary_calls, summary_elapsed, context_started
+                    if emitter is not None and not context_started:
+                        await emitter.emit_context_activity()
+                        context_started = True
                     meeting = is_employee_meeting(state.context_id, state.user_id)
                     timeout = job.policy.timeout_seconds
                     remaining = (min(timeout, TURN_TTL / 2) if meeting else timeout) - summary_elapsed
@@ -1739,6 +1747,13 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         chunks.extend(get_part_text(part) for part in event.artifact.parts if part_has_text(part))
                 elif event.status.message.HasField("metadata"):
                     metadata = _get_message_metadata(event.status.message)
+                    context = metadata.get("llm_context")
+                    usage = context.get("usage") if isinstance(context, dict) else None
+                    if emitter is not None and not context_finished and isinstance(usage, dict) and (
+                        context_started or usage.get("changed_tool_results") or usage.get("omitted_messages")
+                    ):
+                        await emitter.emit_context_activity(usage)
+                        context_finished = True
                     calls = _get_tool_calls_metadata(metadata, "llm.event.metadata")
                     if calls:
                         tool_calls = calls

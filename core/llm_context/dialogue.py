@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from pydantic import Field, ValidationError
 
-from core.clients.redis_client import RedisClient
+from core.clients.redis_client import RedisClient, RedisOperationError
 from core.llm_context.compaction import SummaryPolicy
 from core.llm_context.token_counter import TiktokenTokenCounter
 from core.models import StrictBaseModel
+from core.tasks.session_lock import SessionLockStore, session_lock
 
 _SUMMARY_TTL = 3600
 SUMMARY_INSTRUCTION = (
@@ -51,12 +54,19 @@ class DialogueWindow:
     digest: str = ""
     incomplete: bool = False
     calls: int = field(default=0, compare=False)
+    cache_hit: bool = field(default=False, compare=False)
 
 
 class _Checkpoint(StrictBaseModel):
     start: int = Field(gt=0)
     fingerprint: str
     summary: str = Field(min_length=1)
+    expires: float
+
+
+class _Journal(StrictBaseModel):
+    # A wider model may need more verbatim history than the previous candidate.
+    checkpoints: list[_Checkpoint] = Field(default_factory=list, max_length=2)
 
 
 def _chunks(
@@ -131,6 +141,21 @@ async def dialogue_window(
         return DialogueWindow()
     rows = [json.dumps([line.role, line.text], ensure_ascii=False) for line in lines]
     key = "llm:dialogue:" + hashlib.sha256(json.dumps(namespace).encode()).hexdigest()
+    # Serialize only the derived representation, never the main conversation lock.
+    lock = session_lock(key, store=SessionLockStore(redis)) if cache else nullcontext()
+    async with lock:
+        return await _reduce(
+            lines, rows, turns, through, key, redis if cache else None, summarize,
+            can_reuse, packet_tokens, chunk_tokens, output_tokens, max_chars, max_calls,
+        )
+
+
+async def _reduce(
+    lines: Sequence[DialogueLine], rows: list[str], turns: list[int], end: int,
+    key: str, redis: RedisClient | None, summarize: Callable[[str], Awaitable[str]],
+    can_reuse: Callable[[int, str], bool] | None, packet_tokens: int | None,
+    chunk_tokens: int, output_tokens: int, max_chars: int | None, max_calls: int,
+) -> DialogueWindow:
     # Each prefix row is hashed once, even when a cold meeting needs many checkpoints.
     fingerprint = hashlib.sha256()
     hashed = 0
@@ -144,20 +169,20 @@ async def dialogue_window(
         return fingerprint.hexdigest()
 
     counter = TiktokenTokenCounter()
-    if through not in turns or through <= 0:
+    if end not in turns or end <= 0:
         raise ValueError("A summary must end at a closed turn boundary")
-    end = through
     previous = ""
     start = 0
-    raw = await redis.get(key) if cache and end > 0 else None
-    if raw:
-        try:
-            saved = _Checkpoint.model_validate_json(raw)
-        except ValidationError:
-            saved = None
+    raw = await redis.get(key) if redis else None
+    try:
+        journal = _Journal.model_validate_json(raw) if raw else _Journal()
+    except ValidationError:
+        journal = _Journal()
+    now = time.time()
+    journal.checkpoints = [saved for saved in journal.checkpoints if saved.expires > now]
+    for saved in sorted(journal.checkpoints, key=lambda item: item.start, reverse=True):
         if (
-            saved
-            and saved.start in turns
+            saved.start in turns
             and saved.start <= end
             and saved.summary.strip()
             and counter.count_text(saved.summary) <= output_tokens
@@ -165,11 +190,12 @@ async def dialogue_window(
             and saved.fingerprint == prefix(saved.start)
         ):
             previous, start = saved.summary, saved.start
-        elif hashed:
+            break
+        if hashed:
             fingerprint = hashlib.sha256()
             hashed = 0
     if end == start or (start and can_reuse and can_reuse(start, previous)):
-        return DialogueWindow(start, previous)
+        return DialogueWindow(start, previous, cache_hit=True)
     sizes = [counter.count_text(row) + 1 for row in rows[start:end]]
     summary = previous
     calls = 0
@@ -190,7 +216,20 @@ async def dialogue_window(
             return DialogueWindow(start, previous, incomplete=True, calls=calls)
         # A cold rehydration can outlive a voice turn. Resume only at complete turn boundaries.
         cursor = start + consumed
-        if cache and cursor > start and cursor in boundaries:
-            checkpoint = _Checkpoint(start=cursor, fingerprint=prefix(cursor), summary=summary)
-            _ = await redis.set(key, checkpoint.model_dump_json(), ttl=_SUMMARY_TTL)
-    return DialogueWindow(end, summary, calls=calls)
+        if redis and cursor > start and cursor in boundaries:
+            checkpoint = _Checkpoint(
+                start=cursor, fingerprint=prefix(cursor), summary=summary, expires=time.time() + _SUMMARY_TTL,
+            )
+            furthest = max((item for item in journal.checkpoints if item.start != cursor),
+                           key=lambda item: item.start, default=None)
+            journal.checkpoints = [checkpoint] if furthest is None else [checkpoint, furthest]
+            value = journal.model_dump_json()
+            try:
+                # A lease can expire while B is running. Never clobber another writer.
+                if await redis.compare_and_set(key, raw, value, ttl=_SUMMARY_TTL):
+                    raw = value
+                else:
+                    redis = None
+            except RedisOperationError:
+                redis = None
+    return DialogueWindow(end, summary, calls=calls, cache_hit=start > 0)

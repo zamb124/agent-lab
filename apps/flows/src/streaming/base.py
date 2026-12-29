@@ -203,6 +203,20 @@ class BaseEmitter(ABC):
         await self._publish(event)
         self._closed_artifact_streams.add(stream_name)
 
+    async def emit_context_activity(self, usage: JsonObject | None = None) -> None:
+        """Only aggregate counts can enter the conversation. Never the digest, rule IDs or sources."""
+        name = "context_compaction"
+        data: JsonObject = {"running": usage is None}
+        if usage is not None:
+            for field in ("summarized_messages", "retained_messages", "omitted_messages", "changed_tool_results"):
+                count = usage.get(field)
+                if isinstance(count, (int, float)) and 0 <= count <= 2**31:
+                    data[field] = int(count)
+        await self.emit_exact_artifact(
+            Artifact(artifact_id=self._artifact_stream_id(name), name=name, parts=[_data_part(data)]),
+            last_chunk=usage is not None,
+        )
+
     async def emit_memory_recall(
         self,
         *,

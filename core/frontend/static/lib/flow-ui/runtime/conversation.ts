@@ -232,6 +232,32 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
         const name = typeof artifact.name === 'string' ? artifact.name : '';
         const payload = firstDataFromParts(artifact.parts);
         if (!isPlainRecord(payload)) continue;
+        if (name === 'context_compaction') {
+            if (settings.show_activity === false) continue;
+            const running = payload.running === true;
+            if (running && settled) continue;
+            const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+                ? value : 0;
+            const summarized = count(payload.summarized_messages);
+            const retained = count(payload.retained_messages);
+            const omitted = count(payload.omitted_messages);
+            const tools = showTools ? count(payload.changed_tool_results) : 0;
+            if (!running && !(summarized || omitted || tools)) continue;
+            const detail = running ? '' : [
+                summarized && flowUIText(locale, 'context_summarized', { count: String(summarized) }),
+                flowUIText(locale, 'context_kept', { count: String(retained) }),
+                tools && flowUIText(locale, 'context_tools', { count: String(tools) }),
+                omitted && flowUIText(locale, 'context_omitted', { count: String(omitted) }),
+                flowUIText(locale, 'context_original'),
+            ].filter(Boolean).join('\n');
+            // Multiple LLM calls can share one task. Show only the latest working window.
+            byId.set('context_compaction', {
+                id: 'context_compaction', kind: 'context', detail,
+                label: flowUIText(locale, running ? 'context_working' : 'context_ready'),
+                status: running ? 'running' : 'done',
+            });
+            continue;
+        }
         if (name.startsWith('node_error_')) {
             const detail = typeof payload.error === 'string' ? payload.error : '';
             errors.push({

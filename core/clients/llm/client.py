@@ -870,10 +870,10 @@ def _attach_llm_context_metadata(
     *,
     compile_ms: float | None = None,
 ) -> StreamEvent:
-    metadata = llm_context_trace_metadata(compiled_context, compile_ms=compile_ms)
-    if not metadata or not isinstance(event, TaskStatusUpdateEvent):
+    if not isinstance(event, TaskStatusUpdateEvent) or not event.status.HasField("message"):
         return event
-    if not event.status.HasField("message"):
+    metadata = llm_context_trace_metadata(compiled_context, compile_ms=compile_ms)
+    if not metadata:
         return event
     event_metadata = mapping_from_struct(event.status.message.metadata)
     _ = event_metadata.setdefault("llm_context", metadata)

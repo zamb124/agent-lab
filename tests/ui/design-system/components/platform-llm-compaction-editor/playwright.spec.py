@@ -24,7 +24,7 @@ async def test_history_thresholds(ui_kit_page, component_doc: ComponentDocRecord
     await ui_kit_page.wait_rendered()
     root = ui_kit_page.root_locator
     await component_doc.step(
-        "Проверьте режим сжатия истории", label_en="Check the history mode",
+        "История и сжатие", label_en="History and compaction",
         page=ui_kit_page.page, screenshot_name="history-mode", focus=None,
     )
     await root.locator("glass-button").first.click()

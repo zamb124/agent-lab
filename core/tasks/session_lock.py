@@ -126,9 +126,9 @@ def _lock_key(session_id: str) -> str:
 
 
 @asynccontextmanager
-async def session_lock(session_id: str) -> AsyncGenerator[None]:
+async def session_lock(session_id: str, *, store: SessionLockStore | None = None) -> AsyncGenerator[None]:
     """Держать session-lock на время исполнения тела задачи."""
-    store = require_session_lock()
+    store = store or require_session_lock()
     token = uuid.uuid4().hex
     lock_wait_start = time.perf_counter()
     await store.wait_acquire(session_id, token)
