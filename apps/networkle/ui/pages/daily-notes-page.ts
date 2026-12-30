@@ -12,7 +12,7 @@ import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.
 import '@platform/lib/components/platform-segmented-control.js';
 import { draftId, noteAuthor, readNoteDraft } from '../_helpers/note-draft.js';
 import { selectNetworkleSidebarOrDefaultNamespace } from '../_helpers/networkle-namespace-select.js';
-import { entitySearchStages, SEARCH_MODES } from '../_helpers/entity-query.js';
+import { ENTITY_RETRIEVAL_STAGES, SEARCH_MODES } from '../_helpers/entity-query.js';
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -1539,7 +1539,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                     @focusout=${() => { this._openResultFor = null; }}
                 >
                     <platform-price-chip slot="suffix" action="retrieval" compact
-                        .retrieval=${entitySearchStages(this._searchMode)}></platform-price-chip>
+                        ?text-only=${this._searchMode === 'text'} .retrieval=${ENTITY_RETRIEVAL_STAGES}></platform-price-chip>
                     ${this._isMobile || (searching && !firstMatch) ? nothing : html`<kbd slot="suffix" aria-hidden="true">${searching ? '↵' : '/'}</kbd>`}
                 </platform-modal-search-field>
                 ${searching ? html`

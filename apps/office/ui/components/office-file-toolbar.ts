@@ -8,6 +8,8 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-segmented-control.js';
+import '@platform/lib/components/platform-price-chip.js';
+import { retrievalOverrides } from '@platform/lib/rag/pack_search_request_options.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -21,6 +23,7 @@ export class OfficeFileToolbar extends PlatformElement {
         searchMode: { type: String, attribute: 'search-mode' },
         selectionSearch: { type: Boolean, attribute: "selection-search" },
         contentSearchAvailable: { type: Boolean, attribute: 'content-search-available' },
+        searchOptions: { attribute: false },
         semanticSearchAvailable: { type: Boolean, attribute: 'semantic-search-available' },
         viewMode: { type: String, attribute: 'view-mode' },
         actionsDisabled: { type: Boolean, attribute: 'actions-disabled' },
@@ -33,6 +36,7 @@ export class OfficeFileToolbar extends PlatformElement {
     declare selectionSearch: boolean;
     declare contentSearchAvailable: boolean;
     declare semanticSearchAvailable: boolean;
+    declare searchOptions: Record<string, unknown>;
     declare viewMode: string;
     declare actionsDisabled: boolean;
     declare showBreadcrumbs: boolean;
@@ -122,6 +126,7 @@ export class OfficeFileToolbar extends PlatformElement {
         this.searchMode = 'files';
         this.contentSearchAvailable = false;
         this.semanticSearchAvailable = false;
+        this.searchOptions = {};
         this.viewMode = 'list';
         this.actionsDisabled = false;
         this.showBreadcrumbs = false;
@@ -190,7 +195,12 @@ export class OfficeFileToolbar extends PlatformElement {
                             this.searchMode === 'literal' ? this.t(this.selectionSearch ? 'toolbar.selectionPlaceholder' : 'toolbar.literalPlaceholder') : this.t(this.selectionSearch ? 'toolbar.semanticSelectionPlaceholder' : 'toolbar.semanticPlaceholder')}
                         .value=${this.searchQuery}
                         @change=${this._onSearchChange}
-                    ></platform-field>
+                    >
+                        ${this.semanticSearchAvailable && this.contentSearchAvailable ? html`
+                            <platform-price-chip slot="suffix" action="retrieval" compact
+                                ?text-only=${this.searchMode !== 'semantic'}
+                                .retrieval=${retrievalOverrides(this.searchOptions)}></platform-price-chip>` : nothing}
+                    </platform-field>
                         ${this.contentSearchAvailable ? html`
                             <platform-segmented-control class="search-mode-segment" density="compact"
                                 aria-label=${this.t('toolbar.searchModeAria')}

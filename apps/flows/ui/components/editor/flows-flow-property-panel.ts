@@ -6,6 +6,7 @@
  */
 
 import '@platform/lib/components/platform-price-chip.js';
+import { companyQuotes, rateBadge, speechRate } from '@platform/lib/utils/company-prices.js';
 import { speechModels, speechProviders, synthesisFormats, synthesisRates, synthesisVoices } from '@platform/lib/voice/speech-options.js';
 import { inspectorPanelStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
@@ -95,6 +96,14 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
     static override styles: CSSResultGroup = [PlatformElement.styles, inspectorPanelStyles];
     private _editor: ControllerFor<'flows/editor'>;
     private _voiceCatalog: OpController;
+    private readonly session = this.select(s => s.auth);
+    private readonly prices = this.useOp('frontend/billing_quotes');
+
+    private _speechBadge(kind: string, provider: string) {
+        const snapshot = companyQuotes(this.session.value, this.prices.lastResult);
+        return snapshot ? rateBadge(speechRate(snapshot, kind, provider), this.platformLocale,
+            key => this.t(key, null, 'billing')) : undefined;
+    }
 
     constructor() {
         super();
@@ -223,7 +232,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
             { value: '', label: this.t(emptyLabelKey) },
             ...(unavailable ? [{ value: cur, label: cur }] : []),
             ...opts.map((id) => ({ value: id, label: id })),
-        ];
+        ].map(option => ({ ...option, badge: this._speechBadge(kind, provider) }));
         return html`
             <platform-field
                 mode="edit"
@@ -438,10 +447,12 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         const provOpts = speechProviders(catalog);
         const parentStt = isPlainObject(inherited.stt) ? inherited.stt : {};
         const parentTts = isPlainObject(inherited.tts) ? inherited.tts : {};
+        const parentVad = isPlainObject(inherited.vad) ? inherited.vad : {};
         const langOpts = this._speechLanguageIds(catalog);
         const sttProv = typeof stt.provider === 'string' ? stt.provider : '';
         const ttsProv = typeof tts.provider === 'string' ? tts.provider : '';
         const vadProv = typeof vad.provider === 'string' ? vad.provider : '';
+        const vadSource = vadProv || (typeof parentVad.provider === 'string' ? parentVad.provider : '');
         const sttModel = typeof stt.model === 'string' ? stt.model : '';
         const ttsModel = typeof tts.model === 'string' ? tts.model : '';
         const sttSource = sttProv || (typeof parentStt.provider === 'string' ? parentStt.provider : '');
@@ -459,7 +470,9 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
             { value: '', label: this.t(inherit) },
             ...ids.map(id => ({ value: id, label: id })),
         ];
-        const providers = options(provOpts);
+        const providers = (kind: string, parent: Record<string, unknown>, ids: string[]) => options(ids).map(item => ({
+            ...item, badge: this._speechBadge(kind, item.value || (typeof parent.provider === 'string' ? parent.provider : '')),
+        }));
         const ttsRfStr = typeof tts.response_format === 'string' ? tts.response_format : '';
         return html`
             <h4>${this.t('property_panel.speech_section_stt')}<platform-price-chip action="stt" .provider=${sttSource}></platform-price-chip></h4>
@@ -469,7 +482,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 .label=${this.t('property_panel.speech_field_provider')}
                 .hint=${this.t('property_panel.speech_stt_provider_hint')}
                 .value=${sttProv}
-                .config=${{ values: providers }}
+                .config=${{ values: providers('stt', parentStt, provOpts) }}
                 @change=${h.provider('stt')}
             ></platform-field>
             ${sttSource || sttModel
@@ -499,7 +512,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 .label=${this.t('property_panel.speech_field_provider')}
                 .hint=${this.t('property_panel.speech_tts_provider_hint')}
                 .value=${ttsProv}
-                .config=${{ values: providers }}
+                .config=${{ values: providers('tts', parentTts, provOpts) }}
                 @change=${h.provider('tts')}
             ></platform-field>
             ${ttsSource || ttsModel
@@ -552,14 +565,14 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 'property_panel.speech_tts_sample_rate_hint',
             )}
 
-            <h4>${this.t('property_panel.speech_section_vad')}<platform-price-chip action="vad" .provider=${vadProv}></platform-price-chip></h4>
+            <h4>${this.t('property_panel.speech_section_vad')}<platform-price-chip action="vad" .provider=${vadSource}></platform-price-chip></h4>
             <platform-field
                 mode="edit"
                 type="enum"
                 .label=${this.t('property_panel.speech_field_provider')}
                 .hint=${this.t('property_panel.speech_vad_provider_hint')}
                 .value=${vadProv}
-                .config=${{ values: options(vadProvOpts) }}
+                .config=${{ values: providers('vad', parentVad, vadProvOpts) }}
                 @change=${h.vadProvider('vad')}
             ></platform-field>
             ${this._renderSpeechIntSelect(

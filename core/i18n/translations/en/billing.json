@@ -95,6 +95,8 @@
     },
     "price": {
         "conversion": "Bank of Russia on {date} · {rate} × {factor} plan multiplier",
+        "text_search": "Current search",
+        "semantic_search": "If you switch to semantic search",
         "chat_default": "Default chat model",
         "title": "Your company’s rates",
         "description": "Hover over a badge or tap it to see the terms and an example.",
@@ -209,6 +211,7 @@
             "rerank": "Billed by tokens processed by the reranking model.",
             "indexing": "Only used steps are billed. Reading images may require a separately billed model.",
             "retrieval": "Only executed retrieval stages are counted.",
+            "text_only": "The current search uses no models. Each query may incur charges if you switch modes.",
             "lexical": "Keyword search skips the embedding model. Reranking has a separate rate when enabled.",
             "search": "Per provider call. With your own key, your company pays the provider directly.",
             "restricted": "The organizer’s company controls billing. Its rates are private.",

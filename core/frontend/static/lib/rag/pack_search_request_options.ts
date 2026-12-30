@@ -122,15 +122,23 @@ export function buildAdvancedRetrievalPayloadFromPanel(panelValue: Record<string
     return packAdvancedRetrievalPayload(payload);
 }
 
+/** Keep unset fields absent so the active company's search defaults apply to saved catalogs. */
+export function retrievalOverrides(options: Record<string, unknown>) {
+    return {
+        ...(isChannelFlags(options.channels) && options.channels.semantic !== undefined
+            ? {semantic: options.channels.semantic} : {}),
+        ...(typeof options.rerank === 'boolean' ? {rerank: options.rerank} : {}),
+    };
+}
+
 /** Project only stages requested by the same payload the search command sends. */
 export function retrievalStages(panel: Record<string, unknown>, defaults: Record<string, unknown> | null) {
-    const options = packAdvancedRetrievalPayload(panelStageOptions(panel));
-    const channels = options.channels ?? defaults?.channels;
-    const rerank = options.rerank ?? defaults?.rerank;
+    const requested = retrievalOverrides(packAdvancedRetrievalPayload(panelStageOptions(panel)));
+    const policy = defaults && retrievalOverrides(defaults);
     return {
-        semantic: isChannelFlags(channels) ? channels.semantic : undefined,
+        semantic: requested.semantic ?? policy?.semantic,
         // With no explicit policy, rerank_options enables the company's configured reranker.
-        rerank: typeof rerank === 'boolean' ? rerank : defaults ? true : undefined,
+        rerank: requested.rerank ?? policy?.rerank ?? (defaults ? true : undefined),
     };
 }
 

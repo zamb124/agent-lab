@@ -96,7 +96,8 @@ describe('wiki ui', () => {
             });
             modes.dispatchEvent(new CustomEvent('change', {detail: {value: 'lexical'}}));
             await waitUntil(() => trigger.dataset.mode === 'free');
-            expect(article.textContent).not.to.contain('0,002');
+            expect(article.querySelector('[data-primary]')).to.equal(null);
+            expect(qs(article, '[data-alternative]').textContent).to.contain('0,002').and.not.contain('0,008');
             expect(searches).to.equal(0);
         } finally {
             fixtureCleanup();

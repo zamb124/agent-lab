@@ -1,14 +1,16 @@
 import { expect, fixture, fixtureCleanup, html, elementUpdated, waitUntil } from '../helpers/render.js';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { prices, signIn } from '../helpers/company-prices.js';
-import { ensureTokensLoaded, shadow, qs } from '../helpers/dom.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, shadow, qs, settleAnimations } from '../helpers/dom.js';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { catalogsResource } from '../../../../apps/office/ui/events/resources/catalogs.resource.js';
 import {
     catalogRagStatusOp, catalogRagEnableOp, catalogRagDisableOp, catalogRagSettingsOp, catalogRagRebuildOp,
 } from '../../../../apps/office/ui/events/resources/catalog-rag.resource.js';
 import '../../../../apps/office/ui/modals/catalog-rag-modal.js';
+import '../../../../apps/office/ui/components/office-file-toolbar.js';
+import type { OfficeFileToolbar } from '../../../../apps/office/ui/components/office-file-toolbar.js';
 
 const realRequest = platformWs.request;
 
@@ -26,6 +28,52 @@ describe('Office catalog indexing and search prices', () => {
         document.querySelectorAll('office-catalog-rag-modal').forEach(el => el.remove());
         fixtureCleanup();
         platformWs.request = realRequest;
+    });
+
+    it('previews the catalog override before semantic search without issuing a search', async () => {
+        const quote = prices('Альфа', '0');
+        quote.rates.push(
+            {key: 'embedding', state: 'paid', amount: '0.003', example_quantity: 1000, example_total: '3'},
+            {key: 'rerank', state: 'paid', amount: '0.005', example_quantity: 1000, example_total: '5'},
+        );
+        const commands: string[] = [];
+        platformWs.request = async request => { commands.push(request.type); return quote; };
+        const bar = await fixture<OfficeFileToolbar>(html`
+            <office-file-toolbar page-title="Договоры" content-search-available semantic-search-available
+                .searchOptions=${{rerank: false}}></office-file-toolbar>`);
+        const chip = qs(shadow(bar), 'platform-price-chip');
+        const trigger = qs(shadow(chip), 'button');
+        const info = qs(shadow(chip), 'article');
+        await waitUntil(() => trigger.dataset.mode === 'free');
+        expect(qs(info, '[data-alternative]').textContent).to.contain('0,003').and.not.contain('0,005');
+        for (const width of [390, 1180]) {
+            await setViewport({width, height: 640});
+            await elementUpdated(bar);
+            trigger.click();
+            await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true');
+            const layer = qs(shadow(chip), 'platform-popover');
+            await settleAnimations(layer);
+            await settleAnimations(qs(shadow(layer), '[part="surface"]'));
+            expect(trigger.getBoundingClientRect().width).to.be.greaterThan(15);
+            expect(info.getBoundingClientRect().left).to.be.at.least(0);
+            expect(info.getBoundingClientRect().right).to.be.at.most(width);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/office-search-${width}.png`, x: 0, y: 0, width, height: 480,
+            });
+            await sendKeys({press: 'Escape'});
+            await waitUntil(() => trigger.getAttribute('aria-expanded') === 'false');
+        }
+        bar.searchMode = 'semantic';
+        await waitUntil(() => trigger.dataset.mode === 'paid');
+        expect(info.querySelector('[data-alternative]')).to.equal(null);
+        expect(info.textContent).to.contain('0,003').and.not.contain('0,005');
+        bar.searchOptions = {channels: {semantic: false, lexical: true}, rerank: false};
+        await waitUntil(() => trigger.dataset.mode === 'free');
+        expect(info.textContent).not.to.contain('0,003');
+        bar.semanticSearchAvailable = false;
+        await elementUpdated(bar);
+        expect(shadow(bar).querySelector('platform-price-chip')).to.equal(null);
+        expect(commands).to.deep.equal(['frontend/billing/quotes_requested']);
     });
 
     for (const enabled of [false, true]) {

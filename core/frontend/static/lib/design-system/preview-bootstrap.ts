@@ -184,7 +184,7 @@ async function bootstrapUiKitRuntime(): Promise<void> {
         // Иконки грузятся по требованию через тот же effect, что и в приложении:
         // компоненты диспатчат load_requested, effect доставляет SVG в state.icon.
         bus.registerEffect(createIconEffect({ platformApexOrigin: window.location.origin }));
-        if (pricePreview) bus.registerEffect(createAuthEffect({}));
+        if (pricePreview) bus.registerEffect(createAuthEffect({ baseUrl: '/frontend' }));
         setPlatformBus(bus);
     }
     const { getPlatformBus } = await import('../events/bus-singleton.js');

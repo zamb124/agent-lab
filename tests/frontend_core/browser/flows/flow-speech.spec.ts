@@ -1,5 +1,6 @@
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { resetPlatformState, bootstrapTestBus, bootstrapLocalizedTestBus } from '../helpers/reset.js';
+import { prices, signIn } from '../helpers/company-prices.js';
 import { type TestEl } from '../helpers/dom.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
@@ -67,6 +68,32 @@ describe('Flow speech publication', () => {
     afterEach(() => {
         platformWs.request = original;
         fixtureCleanup();
+    });
+
+    it('distinguishes inherited, own-key and company-paid voice profiles before selection', async () => {
+        await bootstrapLocalizedTestBus('flows', { factories: [editorResource, flowsVoiceProvidersCatalogLoadOp] });
+        signIn('Альфа');
+        const quote = prices('Альфа', '0');
+        quote.speech_sources.tts = 'cloud_ru';
+        quote.rates.push({key: 'tts', state: 'external', amount: null, example_quantity: null, example_total: null});
+        quote.provider_options.inference?.push({key: 'tts', state: 'free', amount: '0', example_quantity: 1000, example_total: '0'});
+        platformWs.request = async request => request.type === 'frontend/billing/quotes_requested' ? quote : catalog;
+        const {field, root, pick} = await open();
+        const headers = () => Array.from(root.querySelectorAll('platform-price-chip[action="tts"]'),
+            node => node.shadowRoot?.querySelector('button')?.dataset.mode);
+        await waitUntil(() => headers().every(mode => mode === 'free'));
+        const badge = (section: number, option: string) => field(section, 'cloud_ru').config.values
+            .find((item: {value: string}) => item.value === option)?.badge?.label;
+        expect(badge(1, 'cloud_ru')).to.equal('Платно');
+        expect(badge(1, 'inference')).to.equal('Бесплатно');
+        const tts = () => Array.from(root.querySelectorAll<TestEl>('section')[1]!.querySelectorAll<TestEl>('platform-field'))
+            .filter(f => f.config?.values?.some((v: {value: string}) => v.value === 'cloud_ru'))[1]!;
+        await pick(tts(), 'cloud_ru');
+        await waitUntil(() => headers().every(mode => mode === 'external'));
+        expect(headers()).to.deep.equal(['external', 'external']);
+        await pick(tts(), 'inference');
+        await waitUntil(() => headers().every(mode => mode === 'free'));
+        expect(body()).to.have.nested.property('speech.tts.provider', 'inference');
     });
 
     it('changes ASR and synthesis independently and preserves explicit branch choices', async () => {

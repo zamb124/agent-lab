@@ -1366,6 +1366,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                 ?selection-search=${selectedCount > 0 && state.searchMode !== 'files'}
                                 ?content-search-available=${state.explorerView === 'catalog' && !atRoot}
                                 ?semantic-search-available=${semanticSearchAvailable}
+                                .searchOptions=${this._activeCatalogSearchOptions()}
                                 view-mode=${state.viewMode}
                                 ?actions-disabled=${actionsDisabled}
                                 ?show-breadcrumbs=${breadcrumbs.length > 0}

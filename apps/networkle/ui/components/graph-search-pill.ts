@@ -18,7 +18,7 @@ import type {
 } from 'lit';
 
 import '@platform/lib/components/platform-price-chip.js';
-import { entitySearchStages, SEARCH_MODES } from '../_helpers/entity-query.js';
+import { ENTITY_RETRIEVAL_STAGES, SEARCH_MODES } from '../_helpers/entity-query.js';
 
 function inputValue(event: Event): string {
     const input = event.target;
@@ -251,7 +251,7 @@ export class NetworkleGraphSearchPill extends PlatformElement {
                 @keydown=${this._onKeydown}
             >
                 <platform-price-chip slot="suffix" action="retrieval" compact
-                    .retrieval=${entitySearchStages(this.searchMode)}></platform-price-chip>
+                    ?text-only=${this.searchMode === 'text'} .retrieval=${ENTITY_RETRIEVAL_STAGES}></platform-price-chip>
                 ${hasQuery
                     ? html`<button slot="suffix" class="pill-icon-btn" type="button" title=${this.t('graph.search_clear')} @click=${this._onClear}>
                         <platform-icon name="close" size="16"></platform-icon>

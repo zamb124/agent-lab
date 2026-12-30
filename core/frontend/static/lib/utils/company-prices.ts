@@ -2,6 +2,7 @@ import { httpRequest } from '../events/http.js';
 import { isPlainRecord } from '../events/payload.js';
 import type { AuthState } from '../events/reducers/auth.js';
 import type { BillingQuotes, BillingRate, PriceKey, UsdConversion } from '../events/wire/frontend.gen.js';
+import { isCalendarDay } from './instant.js';
 import { formatPlatformDate } from './format-platform-date.js';
 import { formatPlatformNumber } from './format-platform-number.js';
 import { accountCompanyId, profileUserId } from './account-profile.js';
@@ -27,19 +28,33 @@ export function providerRate(quotes: BillingQuotes, action: string, provider: st
     return quotes.provider_options[provider]?.find(row => row.key === action);
 }
 
+/** An agent inherits the company connection when its provider matches the saved speech profile. */
+export function speechRate(snapshot: BillingQuotes, kind: string, provider: string) {
+    return !provider || provider === snapshot.speech_sources[kind]
+        ? snapshot.rates.find(row => row.key === kind)
+        : providerRate(snapshot, kind, provider);
+}
+
+export function rateBadge(
+    rate: BillingRate | undefined, locale: string, translate: (key: string) => string,
+    status?: 'external' | 'per_model',
+) {
+    const state = status ?? rate?.state ?? 'unavailable';
+    const label = translate(`price.state.${state}`);
+    const hint = !status && rate?.amount != null
+        ? `${formatBillingRub(rate.amount, locale)} ${translate(`price.unit.${rate.key}`)}` : label;
+    const tone = state === 'free' ? 'success' : state === 'paid' ? 'accent' : 'neutral';
+    return { label, hint, tone };
+}
+
 export function providerBadge(
     snapshot: BillingQuotes | null, action: string, provider: string, locale: string,
     translate: (key: string) => string, model?: string, external = false,
 ) {
     if (!snapshot) return undefined;
     const perModel = action === 'rerank' && !model && Object.hasOwn(snapshot.rerank_models, provider);
-    const rate = external ? undefined : providerRate(snapshot, action, provider, model ?? '*');
-    const state = external ? 'external' : perModel ? 'per_model' : rate?.state ?? 'unavailable';
-    const label = translate(`price.state.${state}`);
-    const hint = !perModel && rate?.amount != null
-        ? `${formatBillingRub(rate.amount, locale)} ${translate(`price.unit.${action}`)}` : label;
-    const tone = state === 'free' ? 'success' : state === 'paid' ? 'accent' : 'neutral';
-    return { label, hint, tone };
+    const status = external ? 'external' : perModel ? 'per_model' : undefined;
+    return rateBadge(status ? undefined : providerRate(snapshot, action, provider, model ?? '*'), locale, translate, status);
 }
 
 export function formatBillingRub(value: string, locale: string): string {
@@ -59,10 +74,7 @@ export function conversionTerms(conversion: UsdConversion, locale: string) {
 }
 
 function readConversion(value: unknown): UsdConversion | null {
-    if (!isPlainRecord(value) || typeof value.rate_date !== 'string'
-        || !/^\d{4}-\d{2}-\d{2}$/.test(value.rate_date)) return null;
-    const date = new Date(value.rate_date);
-    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value.rate_date) return null;
+    if (!isPlainRecord(value) || !isCalendarDay(value.rate_date)) return null;
     const decimal = (n: unknown): n is string | number => (typeof n === 'number'
         || (typeof n === 'string' && /^\d+(?:\.\d+)?$/.test(n))) && Number.isFinite(Number(n));
     const {rate_date, rub_per_usd, multiplier} = value;

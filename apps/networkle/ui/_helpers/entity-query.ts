@@ -2,9 +2,7 @@
 export const SEARCH_MODES = ['text', 'semantic', 'hybrid'];
 
 /** Both hybrid and semantic modes run search_similar, text uses only the database. */
-export function entitySearchStages(mode: string) {
-    return { semantic: mode !== 'text', rerank: mode !== 'text' };
-}
+export const ENTITY_RETRIEVAL_STAGES = Object.freeze({ semantic: true, rerank: true });
 
 function buildEntityQueryFilters(filters: Record<string, unknown>, dateField: string): Record<string, unknown> | null {
     const leaves: Record<string, unknown>[] = [];

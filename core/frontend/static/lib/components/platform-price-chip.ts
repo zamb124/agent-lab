@@ -5,7 +5,7 @@ import type { retrievalStages } from '../rag/pack_search_request_options.js';
 import type { StepRoute } from './llm/model-choice.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { accountCompanyId, profileUserId } from '../utils/account-profile.js';
-import { companyQuotes, conversionTerms, formatBillingRub, PRICE_REFRESH_MS, providerRate } from '../utils/company-prices.js';
+import { companyQuotes, conversionTerms, formatBillingRub, PRICE_REFRESH_MS, providerRate, speechRate } from '../utils/company-prices.js';
 import { MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import './platform-icon.js';
 import './platform-popover.js';
@@ -61,6 +61,7 @@ export class PlatformPriceChip extends PlatformElement {
         provider: { type: String },
         model: { attribute: false },
         retrieval: { attribute: false },
+        textOnly: { type: Boolean, attribute: 'text-only' },
         withAttachments: { type: Boolean, attribute: 'with-attachments' },
     };
 
@@ -75,7 +76,8 @@ export class PlatformPriceChip extends PlatformElement {
     declare external: boolean;
     declare provider: string;
     declare model: string;
-    declare retrieval: ReturnType<typeof retrievalStages> | undefined;
+    declare retrieval: Partial<ReturnType<typeof retrievalStages>> | undefined;
+    declare textOnly: boolean;
     declare withAttachments: boolean;
 
     private readonly narrow = window.matchMedia(MOBILE_SHELL_MQ);
@@ -138,6 +140,10 @@ export class PlatformPriceChip extends PlatformElement {
         .line, .example { display:flex; gap:var(--space-2); justify-content:space-between; align-items:baseline; }
         .line { padding-block-start:var(--space-2); border-top:1px solid var(--border-subtle); }
         .line b { text-align:end; }
+        [data-alternative] {
+            display:grid; gap:var(--space-2); padding:var(--space-3);
+            border-radius:var(--radius-md); background:var(--glass-tint-subtle);
+        }
         .line[data-route=free] b, .line[data-chat-default=free] b { color:var(--success); }
         .line[data-route=managed] b, .line[data-chat-default=managed] b { color:var(--accent); }
         .line small { display:block; font-size:var(--text-xs); color:var(--text-secondary); }
@@ -163,6 +169,7 @@ export class PlatformPriceChip extends PlatformElement {
         this.provider = '';
         this.model = '';
         this.withAttachments = false;
+        this.textOnly = false;
     }
 
     private get participant(): boolean {
@@ -235,10 +242,10 @@ export class PlatformPriceChip extends PlatformElement {
     private offers(snapshot: BillingQuotes): BillingRate[] {
         const { action, draft, provider, model } = this;
         const speech = action === 'stt' || action === 'tts' || action === 'vad';
-        const selected = speech && (draft || (provider && provider !== snapshot.speech_sources[action]));
         const retrievalDraft = draft && provider && (action === 'embedding' || action === 'rerank');
-        if (selected || retrievalDraft || action === provider) {
-            const rate = providerRate(snapshot, action, provider, model);
+        if (speech || retrievalDraft || action === provider) {
+            const rate = speech && !draft ? speechRate(snapshot, action, provider)
+                : providerRate(snapshot, action, provider, model);
             return rate ? [rate] : [];
         }
         return snapshot.rates;
@@ -257,7 +264,9 @@ export class PlatformPriceChip extends PlatformElement {
         const route = inherited ? snapshot?.model_routes[this.capability] ?? 'unavailable' : this.modelRoute;
         const external = this.external || route === 'byok';
         const title = this.t(`price.name.${route === 'free' ? 'pool' : this.action}`);
-        const stages = this.action === 'retrieval' ? this.retrieval ?? snapshot?.default_retrieval : undefined;
+        const stages = this.action === 'retrieval' && snapshot
+            ? { ...snapshot.default_retrieval, ...this.retrieval } : undefined;
+        const compareSearch = this.textOnly && !!stages;
         const tasks = this.action === 'analysis' && this.withAttachments
             ? ['llm_chat', 'llm_summarize', 'llm_vision'] : modelStages[this.action] ?? [];
         const models = snapshot ? tasks.map(task => ({
@@ -277,6 +286,7 @@ export class PlatformPriceChip extends PlatformElement {
         let mode: Mode;
         if (!this.participant) mode = 'restricted';
         else if (!snapshot) mode = this.quotes.error || this.quotes.lastResult ? 'unavailable' : 'loading';
+        else if (compareSearch) mode = 'free';
         else if (external) mode = 'external';
         else if (models.some(item => item.route === 'unavailable')
             || (metered && !lines.some(line => modelKeys.includes(line.key)))
@@ -293,7 +303,7 @@ export class PlatformPriceChip extends PlatformElement {
             ? lead : null;
         const badge = detailedRate ? this.rateValue(detailedRate) : state;
         const unit = detailedRate ? this.t(`price.unit.${detailedRate.key}`) : '';
-        const topic = stages?.semantic === false ? 'lexical'
+        const topic = compareSearch ? 'text_only' : stages?.semantic === false ? 'lexical'
             : groups.search?.some(key => key === this.action) ? 'search' : this.action;
         const help = labelMode === 'unavailable' || labelMode === 'loading' || labelMode === 'restricted'
             ? labelMode : mode === 'external' && !models.length ? 'external' : route === 'free' ? 'pool' : topic;
@@ -321,7 +331,15 @@ export class PlatformPriceChip extends PlatformElement {
                         <span>${this.t('price.chat_default')}</span>
                         <b>${this.t(`price.state.${defaultChat === 'byok' ? 'external' : defaultChat}`)}</b>
                     </div>` : nothing}
-                    ${lines.map((rate, index) => this.renderLine(rate, !variable && index === 0))}
+                    ${compareSearch ? html`
+                        <div class="line" data-route="free">
+                            <span>${this.t('price.text_search')}</span><b>${state}</b>
+                        </div>
+                        ${lines.length ? html`<section data-alternative>
+                            <b>${this.t('price.semantic_search')}</b>
+                            ${lines.map(rate => this.renderLine(rate, false))}
+                        </section>` : nothing}`
+                        : lines.map((rate, index) => this.renderLine(rate, !variable && index === 0))}
                     ${snapshot && this.action === 'sandbox' ? html`<span>${this.t('price.remaining',
                         { count: Math.floor(snapshot.sandbox_remaining_ms / 1000) })}</span>` : nothing}
                     ${models.length && (models.some(item => item.route === 'byok') || billed.some(row => row.state === 'external'))

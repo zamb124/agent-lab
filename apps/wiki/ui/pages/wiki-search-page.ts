@@ -216,7 +216,7 @@ export class WikiSearchPage extends PlatformPage {
                         @change=${(event: CustomEvent<{ value?: unknown }>) => this._onModeChange(event)}
                     ></platform-segmented-control>
                     <platform-price-chip action="retrieval"
-                        .retrieval=${this._mode === MODE_LEXICAL ? {semantic: false, rerank: false} : undefined}
+                        ?text-only=${this._mode === MODE_LEXICAL}
                     ></platform-price-chip>
                 </div>
 
