@@ -387,6 +387,7 @@ class AndroidDevice:
         self, screenshot: Path, on_tap: Callable[[], None] | None = None,
         on_foreground: Callable[[], None] | None = None, *, tap: bool = True,
         before_tap: Callable[[], Awaitable[None]] | None = None, action: bool = False,
+        title: str = "Задача выполнена", body: str = "Открыть диалог",
     ) -> AsyncGenerator[None]:
         _ = await self.adb("shell", "input", "keyevent", "HOME")
         yield
@@ -395,7 +396,7 @@ class AndroidDevice:
                 _ = await self.adb("shell", "cmd", "statusbar", "expand-notifications")
                 tree = await self._window()
                 titles = [n for n in tree.iter("node") if n.get("package") == "com.android.systemui"
-                          and n.get("text") == "Задача выполнена"]
+                          and n.get("text") == title]
                 if titles:
                     break
                 await asyncio.sleep(.5)
@@ -403,7 +404,7 @@ class AndroidDevice:
         if action:
             target, = [node for node in tree.iter("node") if node.get("package") == "com.android.systemui"
                        and node.get("text") in ("Open", "Открыть") and node.get("clickable") == "true"]
-        assert any(n.get("text") == "Открыть диалог" for n in tree.iter("node"))
+        assert any(n.get("text") == body and n.get("package") == "com.android.systemui" for n in tree.iter("node"))
         await self.screenshot(screenshot)
         if tap:
             if before_tap:

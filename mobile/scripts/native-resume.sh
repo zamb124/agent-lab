@@ -130,7 +130,7 @@ else
 fi
 printf '%s\n' "$device" > "$dir/udid"
 products=(linnex agents)
-if [[ ${LINNEX_SIM_CALENDAR:-0} == 1 ]]; then
+if [[ ${LINNEX_SIM_CALENDAR:-0} == 1 || ${LINNEX_SIM_SUPPORT:-0} == 1 ]]; then
     [[ ${LINNEX_SIM_COMPANY:-0} == 1 && ${LINNEX_SIM_PUSH:-} =~ ^(apns|fcm)$ ]] || exit 1
     products=(linnex)
 fi

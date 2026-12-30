@@ -22,6 +22,8 @@ def native_pytest_paths(options: dict[str, str]) -> tuple[str, ...]:
     """One selection for the device launcher and its independent result audit."""
     if options.get("TIMER_REPLAY") == "1" or options.get("DELIVERY") == "1":
         return ()
+    if options.get("SUPPORT") == "1":
+        return ("tests/ui/e2e/native_support.py",)
     if options.get("CALENDAR") == "1":
         return ("tests/ui/e2e/native_calendar.py",)
     if options.get("COMPANY") != "1":
@@ -74,6 +76,7 @@ def device_cases(platform: str) -> Iterator[DeviceCase]:
     yield DeviceCase(platform, "retry", {**company, "SLOW": "1"})
     notification = {"PUSH": "simctl"} if platform == "ios" else {"PUSH": push, "COLD": "both"}
     yield DeviceCase(platform, "notification", {**company, **notification})
+    yield DeviceCase(platform, "support", {**company, "SUPPORT": "1", "PUSH": push})
     yield DeviceCase(platform, "calendar", {**company, "CALENDAR": "1", "PUSH": push})
     yield DeviceCase(platform, "delivery", {"DELIVERY": "1", "FILES": "1", "PUSH": push})
     yield DeviceCase(

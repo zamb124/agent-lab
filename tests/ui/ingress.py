@@ -1,4 +1,4 @@
-"""One origin for Frontend, Flows and realtime in browser and native acceptance tests."""
+"""One origin for Frontend, Flows, Sync and realtime in browser and native acceptance tests."""
 
 import asyncio
 import ssl
@@ -29,7 +29,7 @@ class IngressTraffic(ABC):
 @asynccontextmanager
 async def ui_ingress(
     *, port: int, origins: set[str], frontend_port: int, flows_port: int,
-    tls: ssl.SSLContext | None = None, traffic: IngressTraffic | None = None, flow_id: str = "",
+    sync_port: int | None = None, tls: ssl.SSLContext | None = None, traffic: IngressTraffic | None = None, flow_id: str = "",
 ) -> AsyncGenerator[None]:
     scheme = "https" if tls else "http"
     # Share connections only. A client cookie jar would leak state between WebViews.
@@ -43,6 +43,8 @@ async def ui_ingress(
                     raise web.HTTPForbidden()
                 return await relay_centrifugo(request, connected=traffic.realtime_ready.set if traffic else None)
             target_port = flows_port if request.path.startswith(("/flows", "/static/flows/")) else frontend_port
+            if sync_port is not None and request.path.startswith(("/sync/", "/static/sync/")):
+                target_port = sync_port
             body = await request.read()
             started = time.monotonic()
             sample = traffic.observe(request, flow_id, body) if traffic else None

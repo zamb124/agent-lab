@@ -122,7 +122,7 @@ def native_frontend_port(frontend: AppUI) -> int:
 
 @asynccontextmanager
 async def gateway(
-    directory: Path, frontend: AppUI, flows: AppUI, flow_id: str, traffic: Traffic,
+    directory: Path, frontend: AppUI, flows: AppUI, flow_id: str, traffic: Traffic, *, sync: AppUI | None = None,
 ) -> AsyncGenerator[tuple[TcpProxy, AppUI]]:
     """Loopback TLS for the native WebViews. Forward bytes and credentials to the real services."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -138,7 +138,7 @@ async def gateway(
     try:
         async with ui_ingress(
             port=PORT, tls=ctx, origins={ORIGIN, SECOND_ORIGIN, SHELL_ORIGIN}, frontend_port=frontend_port,
-            flows_port=proxy.port, flow_id=flow_id, traffic=traffic,
+            flows_port=proxy.port, flow_id=flow_id, traffic=traffic, sync_port=sync.spec.port if sync else None,
         ):
             yield proxy, flows
     finally:
