@@ -48,7 +48,7 @@ def page_target(request: Request) -> str:
     """Keep escaped path segments and repeated query keys across browser redirects."""
     raw = request.scope.get("raw_path") or request.url.path.encode()
     path = quote_from_bytes(raw, safe="/%:@!$&'()*+,;=-._~")
-    query = quote_from_bytes(request.scope["query_string"], safe="/%?:@!$&'()*+,;=-._~")
+    query = quote_from_bytes(request.url.query.encode(), safe="/%?:@!$&'()*+,;=-._~")
     return path + ("?" + query if query else "")
 
 

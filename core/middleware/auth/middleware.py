@@ -82,7 +82,7 @@ class CompanyCreationRequired(Exception):
 
     def __init__(self, destination: str = "/select-company") -> None:
         super().__init__(destination)
-        self.destination = destination
+        self.destination: str = destination
 
 
 async def _mcp_login(request: Request, path: str) -> Response:
