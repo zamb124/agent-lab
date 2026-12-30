@@ -19,6 +19,9 @@
  *   - 'clear-override'  {} — родитель шлёт DELETE для capability.
  */
 
+import '../platform-price-chip.js';
+import { companyQuotes, providerBadge } from '../../utils/company-prices.js';
+import { modelOptionBadge } from './model-registry.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -28,7 +31,7 @@ import '@platform/lib/components/platform-button.js';
 import { availableFirst, catalogChoice, catalogChoices, flowUIText } from '../../flow-ui/utils/text.js';
 import {
     catalogOption, completeFallbacks, fallbackDrafts, LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER,
-    matchesFallbackPayer, modelEnumConfig, usesCompanyConnection, type FallbackDraft,
+    matchesFallbackPayer, modelEnumConfig, stepRoute, usesCompanyConnection, type FallbackDraft,
 } from './model-choice.js';
 
 interface ProviderModelOption {
@@ -99,13 +102,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                 display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
                 margin-bottom: var(--space-2);
             }
-            .badge {
-                font-size: var(--text-xs);
-                padding: 2px 8px; border-radius: var(--radius-full);
-                background: var(--glass-solid-subtle); color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-            }
-            .badge[data-kind="company"] { color: var(--success); border-color: var(--success-border); }
             .actions { display: flex; gap: var(--space-2); align-items: center; }
             .help { color: var(--text-tertiary); font-size: var(--text-xs); }
             .fallback-policy {
@@ -294,9 +290,28 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         return Array.isArray(this.providerCatalog) ? this.providerCatalog : [];
     }
 
+    private readonly session = this.select(s => s.auth);
+    private readonly prices = this.useOp('frontend/billing_quotes');
+
+    private get priceAction() {
+        return this.capability.startsWith('voice_') ? this.capability.slice(6)
+            : this.capability === 'embedding' || this.capability === 'rerank' ? this.capability : 'model';
+    }
+
+    private _payment(provider: string, model?: string) {
+        const ownKey = provider === this.config?.provider && this.costOrigin === 'company';
+        const action = this.priceAction;
+        if (action === 'model' || ownKey || usesCompanyConnection(provider)) {
+            return modelOptionBadge(provider, this.platformLocale, ownKey);
+        }
+        const snapshot = companyQuotes(this.session.value, this.prices.lastResult);
+        return providerBadge(snapshot, action, provider, this.platformLocale, key => this.t(key, null, 'billing'), model);
+    }
+
     _providerEnumConfig() {
         return {
-            values: catalogChoices(this._catalog().map(catalogOption), this.platformLocale),
+            values: catalogChoices(this._catalog().map(catalogOption), this.platformLocale)
+                .map(item => ({ ...item, badge: this._payment(item.value) })),
             disabledGroup: flowUIText(this.platformLocale, 'model_locked_group'),
         };
     }
@@ -318,7 +333,8 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     }
 
     _modelOptionsForProvider(provider: string) {
-        return catalogChoices(this._providerModelsFor(provider).map(catalogOption), this.platformLocale);
+        return catalogChoices(this._providerModelsFor(provider).map(catalogOption), this.platformLocale)
+            .map(item => ({ ...item, badge: this._payment(provider, item.value) }));
     }
 
     _fallbackModels(): FallbackDraft[] {
@@ -441,18 +457,13 @@ export class PlatformLlmConfigEditor extends PlatformElement {
             : (embeddingModelOption && Number.isFinite(embeddingModelOption.mrl_output_dimension)
                 ? embeddingModelOption.mrl_output_dimension
                 : null);
-        const costOriginBadge = this.costOrigin
-            ? html`<span class="badge" data-kind=${this.costOrigin}>${
-                  this.costOrigin === 'company'
-                      ? this.t('settings_page.ai_providers.cost_origin_company')
-                      : this.t('settings_page.ai_providers.cost_origin_platform')
-              }</span>`
-            : null;
-
+        const priceAction = this.priceAction;
         return html`
             <div class="row" @change=${(event: Event) => event.stopPropagation()}>
                 <div class="header">
-                    <div>${costOriginBadge}</div>
+                    <platform-price-chip draft .action=${priceAction} .provider=${provider} .model=${modelValue} .capability=${this.capability}
+                        .modelRoute=${priceAction === 'model' ? stepRoute(provider, true) : undefined}
+                        .external=${this.costOrigin === 'company'}></platform-price-chip>
                     <div class="actions">
                         ${this.clearable
                             ? html`<platform-button

@@ -30,6 +30,15 @@ export function usesCompanyConnection(provider: unknown): boolean {
     return typeof provider === 'string' && provider.startsWith('custom:');
 }
 
+/** Pricing follows the connection. A provider model's name or :free suffix is not a tariff. */
+export type StepRoute = 'byok' | 'managed' | 'free' | 'inherit' | 'choose';
+
+export function stepRoute(provider: string, allowInheritance: boolean): StepRoute {
+    if (!provider) return allowInheritance ? 'inherit' : 'choose';
+    if (provider === LINNEX_LLM_PROVIDER) return 'free';
+    return usesCompanyConnection(provider) ? 'byok' : 'managed';
+}
+
 export function matchesFallbackPayer(provider: string, companyPaid: boolean): boolean {
     return usesCompanyConnection(provider) === companyPaid;
 }

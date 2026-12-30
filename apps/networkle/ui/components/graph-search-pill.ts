@@ -17,7 +17,8 @@ import type {
     TemplateResult,
 } from 'lit';
 
-const SEARCH_MODES = ['text', 'semantic', 'hybrid'];
+import '@platform/lib/components/platform-price-chip.js';
+import { entitySearchStages, SEARCH_MODES } from '../_helpers/entity-query.js';
 
 function inputValue(event: Event): string {
     const input = event.target;
@@ -249,6 +250,8 @@ export class NetworkleGraphSearchPill extends PlatformElement {
                 @change=${this._onInput}
                 @keydown=${this._onKeydown}
             >
+                <platform-price-chip slot="suffix" action="retrieval" compact
+                    .retrieval=${entitySearchStages(this.searchMode)}></platform-price-chip>
                 ${hasQuery
                     ? html`<button slot="suffix" class="pill-icon-btn" type="button" title=${this.t('graph.search_clear')} @click=${this._onClear}>
                         <platform-icon name="close" size="16"></platform-icon>

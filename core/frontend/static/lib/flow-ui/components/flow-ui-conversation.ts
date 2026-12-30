@@ -49,7 +49,7 @@ export interface ConversationDrafts {
 
 export type FlowUiConversationHost = Pick<PlatformFlowUI,
     'store' | 'interface' | 'platformUiOrigin' | 'conversationDrafts' | 'resolvedLocale' | 'assistantName' | 'sessionNavigation'
-    | 'contextId' | 'editing' | 'effectiveReadonly' | 'capabilities' | 'hitlMode' | 'userHandoff' | 'voiceSessionActive'
+    | 'companyId' | 'userId' | 'contextId' | 'editing' | 'effectiveReadonly' | 'capabilities' | 'hitlMode' | 'userHandoff' | 'voiceSessionActive'
     | 'voiceSessionReady' | 'toggleVoiceSession' | 'modelPicker' | 'client' | 'modelOptions' | 'llmSelection'
     | 'refreshChatModels' | 'selectLlm' | 'requestTaskCancellation' | 'sendText' | 'blockContext' | 'dispatchEvent'>;
 
@@ -522,6 +522,7 @@ export class FlowUIConversation extends LitElement {
     private _modelPicker(host: FlowUiConversationHost, busy: boolean) {
         return html`<flow-ui-model-picker class="composer-model" locale=${this._locale}
             .platformUiOrigin=${host.platformUiOrigin} .options=${host.modelOptions} .selected=${host.llmSelection}
+            .client=${host.client} .companyId=${host.companyId} .userId=${host.userId}
             @model-catalog-refresh=${() => host.refreshChatModels()}
             ?disabled=${busy} @model-select=${(event: Event) => host.selectLlm(modelPickerSelection(event))}></flow-ui-model-picker>`;
     }

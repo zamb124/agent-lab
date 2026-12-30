@@ -1,5 +1,8 @@
 /** User-facing Flow UI host. Chat is only the default document template. */
 
+import '@platform/lib/components/platform-price-chip.js';
+import '../modals/flows-browser-preview-modal.js';
+import { selectedPaymentRoute } from '@platform/lib/components/llm/model-registry.js';
 import { forgetMobileChat, mobileChatFor, rememberMobileChat } from '@platform/lib/utils/mobile-chat.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { canInspectChatResponse, takeChatObservation, type ChatObservation } from '@platform/lib/utils/chat-observability.js';
@@ -37,6 +40,7 @@ export class ChatPage extends PlatformPage {
         sessionId: { type: String, attribute: 'session-id' },
         _contextId: { state: true },
         _conversation: { state: true },
+        _modelRoute: { state: true },
         _mobile: { state: true },
     }
     declare flowId: string;
@@ -44,6 +48,7 @@ export class ChatPage extends PlatformPage {
     declare sessionId: string;
     declare _contextId: string;
     declare _conversation: boolean;
+    declare _modelRoute: ReturnType<typeof selectedPaymentRoute>;
     declare _mobile: boolean;
 
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
@@ -71,7 +76,8 @@ export class ChatPage extends PlatformPage {
             white-space: normal; text-wrap: balance; overflow: hidden; overflow-wrap: anywhere;
         }
         .label platform-icon { flex: none; margin-inline-start: var(--space-1); color: var(--text-secondary); }
-        .utilities { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .utilities { display: grid; grid-template-columns: var(--platform-bottom-nav-tap-target) repeat(3, minmax(0, 1fr)); }
+        .utilities platform-price-chip { justify-content: center; margin: 0; }
         .utilities span, platform-button[slot=actions] span { display: grid; width: 100%; justify-items: center; text-align: center; gap: var(--space-1); font-size: var(--text-sm); }
     `];
     private _flows: ControllerFor<'flows/flows'>;
@@ -279,6 +285,8 @@ export class ChatPage extends PlatformPage {
     _syncPageMode() {
         const renderer = this._renderer();
         if (renderer) this._conversation = renderer.conversationPage;
+        this._modelRoute = renderer?.conversationPage && renderer.client?.canSelectChatModel
+            ? selectedPaymentRoute(renderer.modelOptions, renderer.llmSelection) : undefined;
     }
 
     _onReady(event: CustomEvent) {
@@ -315,6 +323,11 @@ export class ChatPage extends PlatformPage {
                 event => leaveChatWorkspace(event, () => this._editor()), this.t('flows_home.flow_edit'))}`;
     }
 
+    private _chatPrice() {
+        return html`<platform-price-chip .action=${this._modelRoute ? 'model' : 'employee'}
+            .modelRoute=${this._modelRoute} ?compact=${this._mobile}></platform-price-chip>`;
+    }
+
     private _mobileToolbar() {
         const name = this._flowDisplayName();
         const branch = this._branchDisplayLabel();
@@ -328,6 +341,7 @@ export class ChatPage extends PlatformPage {
                 </span>
             </platform-button>
             <div class="utilities" slot="utilities">
+                ${this._chatPrice()}
                 ${this._toolbarActions()}
             </div>
         `;
@@ -336,7 +350,7 @@ export class ChatPage extends PlatformPage {
     private _desktopToolbar() {
         const name = this._flowDisplayName();
         return html`<page-header class="chat-topbar" slot="toolbar">
-            <h1 slot="title" title=${name} dir="auto">${name}</h1>
+            <h1 slot="title" title=${name} dir="auto">${name}${this._chatPrice()}</h1>
             <platform-breadcrumbs slot="breadcrumbs"
                 compact
                 current-label=${this._breadcrumbCurrentLabel()}

@@ -162,6 +162,12 @@ describe('flows-llm-config-editor', () => {
                     const row = qs(shadow(picker), `[data-enum-value="${blocked}"]`);
                     expect(row.getAttribute('aria-disabled')).to.equal('true');
                     expect(row.querySelector('small')?.textContent).to.be.ok;
+                    expect(row.querySelector('.enum-option-badge')).to.equal(null);
+                    const badge = qs(shadow(picker), `[data-enum-value="${last}"] .enum-option-badge`);
+                    expect(badge.getAttribute('data-tone')).to.equal(pos === 1 ? 'neutral' : 'accent');
+                    expect(badge.getAttribute('title')).to.be.ok;
+                    const labels = locale === 'ru' ? ['Свой ключ', 'По тарифу'] : ['Own key', 'Metered'];
+                    expect(badge.textContent).to.equal(labels[pos - 1]);
                     expect(row.closest('[role="listbox"]')).to.equal(null);
                     if (pos === 1) {
                         const gear = qs(shadow(qs(shadow(picker), '.enum-blocked provider-settings-link')), 'a');
@@ -288,7 +294,10 @@ describe('flows-llm-config-editor', () => {
         platformWs.request = working;
         qs(shadow(el), '[role="alert"] platform-button').click();
         await waitUntil(() => !field(el, 2).disabled && !field(el, 1).disabled);
-        expect(field(el, 1).config.values).to.deep.include({ value: 'openrouter', label: 'OpenRouter' });
+        const managed = field(el, 1).config.values.find((option: {value: string}) => option.value === 'openrouter');
+        expect(managed.label).to.equal('OpenRouter');
+        expect(managed.badge.tone).to.equal('accent');
+        expect(field(el, 2).value).to.equal('free');
         expect(field(el, 2).config.values.map((o: {value: string}) => o.value)).to.deep.equal(['', 'free', 'test-model']);
         const picker = qs(shadow(field(el, 2)), 'platform-field-enum');
         await waitUntil(() => !qs(shadow(picker), 'input').disabled);

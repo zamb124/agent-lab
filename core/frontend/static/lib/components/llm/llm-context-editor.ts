@@ -2,6 +2,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import '../fields/platform-field.js';
 import '../glass-button.js';
+import type { LLMCallConfig } from '../../events/wire/flows.gen.js';
 import './llm-compaction-editor.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
@@ -173,6 +174,7 @@ export class PlatformLlmContextEditor extends PlatformElement {
         resolved: { type: Object },
         profiles: { type: Array },
         budgets: { type: Array },
+        sampleModel: { attribute: false },
         summaryModels: { attribute: false },
         modelLocked: { type: Boolean },
         company: { type: Boolean },
@@ -184,6 +186,7 @@ export class PlatformLlmContextEditor extends PlatformElement {
     declare resolved: Record<string, unknown>;
     declare profiles: string[];
     declare budgets: string[];
+    declare sampleModel?: LLMCallConfig;
     declare summaryModels: unknown[];
     declare modelLocked: boolean;
     declare company: boolean;
@@ -520,6 +523,7 @@ export class PlatformLlmContextEditor extends PlatformElement {
 
                 <platform-llm-compaction-editor
                     .config=${patch} .resolved=${{ ...resolved, budget: { ...effectiveBudget, ...budgetPatchValue } }}
+                    .sampleModel=${this.sampleModel}
                     .models=${this.summaryModels} .locked=${this.modelLocked} .company=${this.company}
                     @change=${(e: CustomEvent<{ config: Record<string, unknown> }>) => {
                         e.stopPropagation();

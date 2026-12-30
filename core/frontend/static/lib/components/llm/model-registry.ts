@@ -1,4 +1,4 @@
-import { catalogOption, catalogProvider, modelChoice, type CatalogOption, type UnavailableReason } from './model-choice.js';
+import { catalogOption, catalogProvider, modelChoice, stepRoute, type StepRoute, type CatalogOption, type UnavailableReason } from './model-choice.js';
 import type { ChatPreference } from './llm-selection.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
 import { availableFirst, catalogChoice, flowUIText } from '../../flow-ui/utils/text.js';
@@ -63,6 +63,34 @@ export function chatModelOptions(body: unknown): ChatModelOption[] {
     return options;
 }
 
+/** Explicit pins use the selected connection, independently of the company chat default. */
+export function selectedPaymentRoute(options: ChatModelOption[], selection: ChatPreference) {
+    if (!selection) return undefined;
+    if (selection === 'invalid' || selectedModelOption(options, selection)?.unavailableReason) return 'unavailable' as const;
+    return stepRoute(selection.provider, false);
+}
+
+export function modelPayment(selection: ChatPreference, locale: string) {
+    if (selection === 'invalid' || (selection && modelChoice(selection) === 'incomplete')) return null;
+    return paymentLabel(stepRoute(selection?.provider ?? '', true), locale);
+}
+
+export function modelOptionBadge(provider: string, locale: string, ownKey = false) {
+    const payment = paymentLabel(ownKey ? 'byok' : stepRoute(provider, false), locale);
+    if (!payment) return undefined;
+    const tone = payment.route === 'free' ? 'success' : payment.route === 'managed' ? 'accent' : 'neutral';
+    return { label: payment.label, hint: payment.hint, tone };
+}
+
+function paymentLabel(route: StepRoute, locale: string) {
+    if (route === 'choose') return null;
+    return {
+        route,
+        label: flowUIText(locale, `model_payment_${route}`),
+        hint: flowUIText(locale, `model_payment_${route}_hint`),
+    };
+}
+
 export interface ModelPickerItem {
     disabledReason?: string | undefined;
     provider?: string | undefined;
@@ -96,7 +124,7 @@ export function describeModel(
 export function chatPickerItems(options: ChatModelOption[], locale: string): ModelPickerItem[] {
     const items: ModelPickerItem[] = [{
         label: flowUIText(locale, 'model_default'),
-        meta: flowUIText(locale, 'model_default_hint'), hint: true, selection: null,
+        meta: flowUIText(locale, 'model_payment_inherit_hint'), hint: true, selection: null,
     }];
     for (const option of options) {
         const providerId = option.selection ? option.selection.provider : option.providerId;
@@ -110,6 +138,12 @@ export function chatPickerItems(options: ChatModelOption[], locale: string): Mod
 }
 
 /** Keep a blocked pin visible exactly once without changing the keyboard order of selectable rows. */
+export function selectedPickerIndex(selected: ChatPreference, items: ModelPickerItem[]): number {
+    if (selected === null) return items.findIndex(item => !item.selection && !item.disabledReason);
+    const index = items.findIndex(item => item.selection && sameSelection(item.selection, selected));
+    return items[index]?.disabledReason ? -1 : index;
+}
+
 export function chatPickerView(
     options: ChatModelOption[], selected: ChatPreference, locale: string,
     matches: ModelPickerItem[], searching: boolean, availableOnly: boolean,
@@ -125,6 +159,8 @@ export function chatPickerView(
     const provider = chosen?.selection === null ? chosen.label : chosen?.providerLabel;
     const description = provider ? `${provider} · ${current}` : current;
     const reason = invalid ? flowUIText(locale, 'model_incomplete') : descriptionForModel?.disabledReason;
+    const currentPayment = reason ? null : modelPayment(selected, locale);
+    const paymentText = selection && currentPayment && modelChoice(selection) !== 'free' ? currentPayment.label : '';
     const lockedCount = matches.filter(item => !!item.disabledReason).length;
     const total = matches.filter(item => item.providerId).length;
     const providers = new Set(matches.map(item => item.providerId).filter(Boolean));
@@ -136,7 +172,10 @@ export function chatPickerView(
         !showIssue || !selection || (item.selection
             ? !sameSelection(item.selection, selection)
             : item.providerId !== selection.provider));
-    return { current, description, reason, showIssue, settingsProvider, total, lockedCount, enabledCount, locked, items };
+    return {
+        current, currentPayment, paymentText, description, reason, showIssue, settingsProvider,
+        total, lockedCount, enabledCount, locked, items,
+    };
 }
 
 export function visiblePickerItems(matches: ModelPickerItem[], availableOnly: boolean) {

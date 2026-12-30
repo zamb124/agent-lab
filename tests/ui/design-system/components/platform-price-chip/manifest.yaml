@@ -1,0 +1,15 @@
+component: platform-price-chip
+doc_slug: platform-price-chip
+tier: T0
+title_ru: Стоимость для компании
+title_en: Company pricing
+import: "@platform/lib/components/platform-price-chip.js"
+variants:
+  - id: default
+    props:
+      action: recording
+      detailed: true
+    scenarios: [render, hover]
+playwright:
+  min_steps: 2
+  min_screenshots: 1

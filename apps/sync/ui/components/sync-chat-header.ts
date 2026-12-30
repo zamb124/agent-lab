@@ -8,6 +8,7 @@
  *           useOp('sync/calls_invite'), dispatch overlay_expanded.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { joinCall } from '../_helpers/call-actions.js';
 import type { SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -534,6 +535,7 @@ export class SyncChatHeader extends PlatformElement {
                         <platform-icon name="phone-off" size="18"></platform-icon>
                     </button>
                 ` : html`
+                    <platform-price-chip action="room" compact></platform-price-chip>
                     <button type="button" class="icon-btn accent" @click=${this._onCall}
                         ?disabled=${this._callInvite.busy || this._callAccept.busy} title=${action} aria-label=${action}>
                         <platform-icon name=${current ? 'videocam' : 'phone'} size="20"></platform-icon>

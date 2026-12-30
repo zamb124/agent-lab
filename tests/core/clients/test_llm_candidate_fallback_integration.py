@@ -36,6 +36,7 @@ from core.clients.llm.candidates import FreeCandidate
 from core.clients.llm.client import LLMClient
 from core.clients.llm.errors import (
     STREAM_IDLE_TIMEOUT_SECONDS,
+    LLMOutputLimitError,
     LLMStreamIdleTimeoutError,
     LLMStreamIncompleteError,
     LLMStreamUserCancelledError,
@@ -56,9 +57,11 @@ from core.llm_context import (
     LLMContextProfile,
     LLMContextRetrievalPolicy,
     LLMContextUsage,
+    TiktokenTokenCounter,
 )
 from core.llm_context.dialogue import DialogueWindow
 from core.llm_context.history import SummaryRequest
+from core.text_transforms.service import TextSummarySession
 from core.types import JsonObject, require_json_object
 from tests.fixtures.llm_runtime import (
     make_test_cooldowns,
@@ -1955,7 +1958,7 @@ async def test_only_confirmed_context_refusal_can_rebuild_one_strictly_smaller_p
         candidate: LLMCallConfig | None, policy: LLMContextProfile, limit: int, schema_tokens: int,
     ) -> list[Message]:
         assert candidate and candidate.model == model and schema_tokens
-        plans.append((limit, policy.document_max_calls))
+        plans.append((limit, policy.document_call_limit))
         return [text_message(" test" * (800 if len(plans) == 1 or case == "same" else 360))]
 
     async def run() -> None:
@@ -1974,3 +1977,55 @@ async def test_only_confirmed_context_refusal_can_rebuild_one_strictly_smaller_p
     if count == 2:
         assert plans[1][0] < plans[0][0] and plans[1][1] == plans[0][1] - 1
         assert openai_api.requests[1].body["messages"] == [{"role": "user", "content": " test" * 360}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["length", "content_filter", None])
+async def test_terminal_classification_does_not_depend_on_provider_or_json_validity(
+    openai_api: OpenAIEmulator, reason: str | None,
+) -> None:
+    model = "bounded-external"
+    openai_api.models[model] = sse_text('{"complete":true}', finish_reason=reason)
+    openai_api.models["unexpected"] = sse_text("do not replay")
+    client = _client_for([
+        _candidate(model, base_url=openai_api.base_url, context_length=12288),
+        _candidate("unexpected", base_url=openai_api.base_url, context_length=12288),
+    ])
+    with pytest.raises(LLMStreamIncompleteError) as error:
+        _ = [e async for e in client.stream(
+            [text_message("read")], flow_turn=openai_api.turn(), response_format={"type": "json_object"},
+        )]
+    assert isinstance(error.value, LLMOutputLimitError) is (reason == "length")
+    assert [request.model for request in openai_api.requests] == [model]
+    assert "complete" not in str(error.value).replace("incomplete", "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["length", None])
+async def test_text_summary_only_increases_verified_automatic_output_on_confirmed_stop(
+    openai_api: OpenAIEmulator, reason: str | None,
+) -> None:
+    model = "text-private"
+    candidate = _candidate(model, base_url=openai_api.base_url, context_length=4096).model_copy(
+        update={"output_token_limit": 1500},
+    )
+    route = await _client_for([candidate]).text_route()
+    replies = iter([sse_text("do not accept", finish_reason=reason), sse_text("accepted")])
+    openai_api.models[model] = lambda: next(replies)()
+    profile = LLMContextProfile.for_text_packet(2000)
+    budget = profile.budget.document_attempt(window=route.context_length, input_cap=None, output_cap=route.max_tokens)
+    assert (budget.output_reserve_tokens, budget.output_ceiling) == (1024, 1500)
+    session = TextSummarySession(
+        route, profile.model_copy(update={"budget": budget}), TiktokenTokenCounter(),
+        budget.input_limit(route.context_length, None), True, 2,
+    )
+    source = "Read this full document"
+    plan = session.plan(source, "Summarize")
+    if reason is None:
+        with pytest.raises(LLMStreamIncompleteError) as error:
+            _ = await session.summarize(source, plan, turn=openai_api.turn())
+        assert not isinstance(error.value, LLMOutputLimitError)
+    else:
+        assert await session.summarize(source, plan, turn=openai_api.turn()) == "accepted"
+    assert [r.body["max_tokens"] for r in openai_api.requests] == ([1024] if reason is None else [1024, 1500])
+    assert session.remaining == 2 - len(openai_api.requests)

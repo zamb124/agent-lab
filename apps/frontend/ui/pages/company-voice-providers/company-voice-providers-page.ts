@@ -3,6 +3,8 @@
  *   • «Провайдеры» — per-company override STT/TTS
  *   • «Произношение» — правила подмены слов перед TTS
  */
+import '@platform/lib/components/platform-price-chip.js';
+import { companyQuotes, providerBadge } from '@platform/lib/utils/company-prices.js';
 import { speechConnections } from '@platform/lib/events/resources/voice-company-providers.resource.js';
 import { speechModels, speechProviders, synthesisFormats, synthesisRates, synthesisVoices } from '@platform/lib/voice/speech-options.js';
 import { html, css, nothing } from 'lit';
@@ -445,6 +447,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
     private _rulesUpdate!: OpController;
     private _rulesDelete!: OpController;
     private _rulesTest!: OpController;
+    private readonly prices = this.useOp('frontend/billing_quotes');
     private _auth!: SelectController<AuthState>;
 
     constructor() {
@@ -514,11 +517,11 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
 
     // ── Voice providers helpers ──────────────────────────────────────────────
 
-    _secretsMetaForKind(kind: string): Record<string, unknown> | null {
+    _secretsMetaForKind(kind: string, provider: string): Record<string, unknown> | null {
         const loaded = this._load.lastResult;
         if (!isPlainRecord(loaded) || !Array.isArray(loaded.items)) return null;
         for (const it of loaded.items) {
-            if (!isPlainRecord(it) || it.kind !== kind || !isPlainRecord(it.secrets_meta)) {
+            if (!isPlainRecord(it) || it.kind !== kind || it.provider !== provider || !isPlainRecord(it.secrets_meta)) {
                 continue;
             }
             return it.secrets_meta;
@@ -815,7 +818,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
 
     _renderProviderCard(kind: string) {
         const draft = this._requireDraft(kind);
-        const secretsMeta = this._secretsMetaForKind(kind);
+        const secretsMeta = this._secretsMetaForKind(kind, draft.provider);
         const busy        = this._upsert.busy || this._remove.busy;
         const catalog = this._catalog.lastResult;
         const defaultOption = { value: '', label: this.t('company_voice_providers_page.option_default') };
@@ -824,19 +827,29 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
         ];
         const connections = speechConnections(this._load.lastResult).filter(item => item.kind === kind);
         const connection = connections.find(item => item.provider === draft.provider);
+        const snapshot = companyQuotes(this._auth.value, this.prices.lastResult);
+        const external = (provider: string) => connections.some(item => item.provider === provider)
+            || (_needsCredentials(provider) && (provider === draft.provider && this._credEditedByKind[kind]
+                ? !!draft.apiKey.trim() : this._secretsMetaForKind(kind, provider)?.api_key_set === true));
+        const badge = (provider: string) => providerBadge(
+            snapshot, kind, provider, this.platformLocale, key => this.t(key, null, 'billing'), undefined, external(provider),
+        );
         const providerValues = [
             defaultOption, ...providerOptions(catalog),
             ...connections.map(item => ({ value: item.provider, label: item.label })),
-        ];
+        ].map(item => ({ ...item, badge: badge(item.value) }));
         const opts = speechModels(catalog, kind, draft.provider);
-        const modelValues = options(opts, draft.model);
+        const modelValues = options(opts, draft.model).map(item => ({ ...item, badge: badge(draft.provider) }));
         const rfValues = options(synthesisFormats(catalog, draft.provider), draft.response_format);
         const voices = synthesisVoices(catalog, draft.provider, draft.model);
         const voiceValues = options(voices, draft.voice);
         const rates = options(synthesisRates(catalog).map(String), draft.sample_rate);
         return html`
             <div class="card">
-                <h3>${this.t(`company_voice_providers_page.title_${kind}`)}</h3>
+                <h3>${this.t(`company_voice_providers_page.title_${kind}`)}<platform-price-chip
+                    draft .action=${kind} .provider=${draft.provider}
+                    .external=${external(draft.provider)}
+                ></platform-price-chip></h3>
                 <platform-field
                     type="enum" mode="edit"
                     .label=${this.t('company_voice_providers_page.field_provider')}

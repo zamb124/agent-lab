@@ -6,29 +6,20 @@ import { markdownToHtml } from '@platform/lib/utils/markdown.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '../components/crawl-report/crawl-report-metadata-panels.js';
+import '@platform/lib/components/platform-segmented-control.js';
+import { crawlMetadataStyles } from '../components/crawl-report/crawl-report-metadata-panels.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
-import type { OpControllerOf } from '@platform/lib/base/use-resource.js';
-import type { PlatformFactoryRegistry } from '@platform/lib/events/factory-registry.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { crawlStatusLabel, crawlTransportLabel, textOrDash } from '../components/crawl-report/crawl-report-labels.js';
 
 import type { CrawlUrlDetail } from '@platform/lib/events/wire/search.gen.js';
 
-
-function textOrDash(value: unknown): string {
-    if (typeof value === 'string' && value.length > 0) return value;
-    if (typeof value === 'number' && Number.isFinite(value) && value !== 0) return String(value);
-    return '—';
-}
-
-function presentValue(value: unknown): unknown {
-    if (value === undefined || value === null || value === false || value === 0 || value === '') return null;
-    if (typeof value === 'number' && !Number.isFinite(value)) return null;
-    return value;
-}
-
-const DETAIL_TABS = Object.freeze(['metadata', 'structural', 'enrichment', 'fetched', 'indexed']);
+const DETAIL_TABS = {
+    metadata: 'crawl_report_page.url_detail_tab_metadata',
+    structural: 'crawl_report_page.url_detail_tab_structural',
+    enrichment: 'crawl_report_page.url_detail_tab_enrichment',
+    fetched: 'crawl_report_page.url_detail_tab_fetched',
+    indexed: 'crawl_report_page.url_detail_tab_indexed',
+};
 
 export class FrontendCrawlUrlDetailModal extends PlatformModal {
     static modalKind = 'frontend.crawl_url_detail';
@@ -39,62 +30,19 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
         crawl_url_id: { type: String },
         crawl_profile_id: { type: String },
         _activeTab: { state: true },
-        _loaded: { state: true },
-    }
+    };
     declare crawl_url_id: string;
     declare crawl_profile_id: string;
     declare _activeTab: string;
-    declare _loaded: boolean;
-;
+    private readonly _detailOp = this.useOp('search/crawl_url_detail');
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        crawlMetadataStyles,
         css`
-            .tabs {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-                margin-bottom: var(--space-4);
-                border-bottom: 1px solid var(--glass-border-subtle);
-            }
-            .tab {
-                padding: var(--space-2) var(--space-3);
-                background: none;
-                border: none;
-                border-bottom: 2px solid transparent;
-                margin-bottom: -1px;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                font-size: var(--text-sm);
-            }
-            .tab[aria-selected="true"] {
-                color: var(--text-primary);
-                border-bottom-color: var(--accent);
-                font-weight: var(--font-semibold);
-            }
-            .meta-grid {
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-                gap: var(--space-3);
-            }
-            .meta-item {
-                padding: var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-            }
-            .meta-label {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
-            .meta-value {
-                margin-top: var(--space-1);
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-                word-break: break-word;
-            }
+            platform-segmented-control { margin-bottom: var(--space-4); }
+            .meta-item.url { grid-column: 1 / -1; }
+            crawl-report-filter-metadata-panel { display: block; margin-bottom: var(--space-4); }
             .markdown-preview {
                 padding: var(--space-4);
                 border: 1px solid var(--glass-border-subtle);
@@ -125,27 +73,13 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
         this.crawl_url_id = '';
         this.crawl_profile_id = '';
         this._activeTab = 'metadata';
-        this._loaded = false;
-        this._detailOp = this.useOp('search/crawl_url_detail');
-        this._localeSel = this.select((state) => state.i18n.locale);
         this.size = 'lg';
     }
-    private _detailOp: OpControllerOf<PlatformFactoryRegistry['search/crawl_url_detail']>;
-    private _localeSel: SelectController<any>;
-
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         this.title = this.t('crawl_report_page.url_detail_title');
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
         if ((changed.has('crawl_url_id') || changed.has('crawl_profile_id')) && this.crawl_url_id && this.crawl_profile_id) {
-            this._loaded = false;
-        }
-        if (!this._loaded && this.crawl_url_id && this.crawl_profile_id) {
-            this._loaded = true;
             this._detailOp.run({
                 crawl_url_id: this.crawl_url_id,
                 crawl_profile_id: this.crawl_profile_id,
@@ -155,14 +89,14 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
 
     _formatDt(value: unknown) {
         if (!value) return '—';
-        return formatPlatformDateTime(value as string | number | Date, this._localeSel.value as string);
+        return formatPlatformDateTime(value, this.platformLocale);
     }
 
     _renderMetadata(detail: CrawlUrlDetail) {
         const url = detail.url;
         return html`
             <div class="meta-grid">
-                <div class="meta-item">
+                <div class="meta-item url">
                     <div class="meta-label">${this.t('crawl_report_page.col_url')}</div>
                     <div class="meta-value mono">${url.url}</div>
                 </div>
@@ -172,13 +106,11 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_status')}</div>
-                    <div class="meta-value">${this.t(`crawl_report_page.status_${url.crawl_status}`)}</div>
+                    <div class="meta-value">${crawlStatusLabel(this, url.crawl_status)}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_transport')}</div>
-                    <div class="meta-value">${url.fetch_transport
-                        ? this.t(`crawl_report_page.transport_${url.fetch_transport}`)
-                        : '—'}</div>
+                    <div class="meta-value">${crawlTransportLabel(this, url.fetch_transport)}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.url_detail_document_id')}</div>
@@ -204,6 +136,25 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
         return html`<div class="markdown-preview">${unsafeHTML(htmlContent)}</div>`;
     }
 
+    private renderEnrichment(detail: CrawlUrlDetail, fromIndex: boolean) {
+        const indexed = detail.indexed_content;
+        const snapshot = detail.url.enrichment_snapshot;
+        const metadata = fromIndex ? indexed?.filter_metadata : indexed?.filter_metadata ?? snapshot?.filter_metadata;
+        if (fromIndex && !metadata) return nothing;
+        const indexSnapshot = indexed && metadata ? {
+            page_title: snapshot?.page_title ?? indexed.document_name,
+            page_summary: indexed.page_summary,
+            filter_metadata: metadata,
+        } : null;
+        return html`
+            <crawl-report-filter-metadata-panel
+                .filterMetadata=${metadata}
+                .enrichmentSnapshot=${fromIndex ? indexSnapshot : snapshot ?? indexSnapshot}
+                .locale=${this.platformLocale}
+            ></crawl-report-filter-metadata-panel>
+        `;
+    }
+
     _renderIndexedTab(detail: CrawlUrlDetail) {
         const indexed = detail.indexed_content;
         if (!detail.url.document_id) {
@@ -213,18 +164,7 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
             return html`<div class="state">${this.t('crawl_report_page.url_detail_indexed_unavailable')}</div>`;
         }
         return html`
-            ${indexed.filter_metadata ? html`
-                <crawl-report-filter-metadata-panel
-                    style="margin-bottom: var(--space-4); display: block;"
-                    .filterMetadata=${indexed.filter_metadata}
-                    .enrichmentSnapshot=${{
-                        page_title: detail.url.enrichment_snapshot?.page_title || indexed.document_name,
-                        page_summary: indexed.page_summary,
-                        filter_metadata: indexed.filter_metadata,
-                    }}
-                    .locale=${this._localeSel.value}
-                ></crawl-report-filter-metadata-panel>
-            ` : nothing}
+            ${this.renderEnrichment(detail, true)}
             ${this._renderMarkdownTab(indexed.markdown, 'crawl_report_page.url_detail_indexed_unavailable')}
         `;
     }
@@ -235,7 +175,7 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
         return detail;
     }
 
-    _renderBodyContent() {
+    override renderBody() {
         const { busy, error } = this._detailOp.state;
         const detail = this._detailForCurrentUrl();
         if (busy && !detail) {
@@ -245,47 +185,21 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
             return html`<platform-empty-state icon="error" title=${this.t('crawl_report_page.url_detail_not_found')}></platform-empty-state>`;
         }
         if (!detail) {
-            if (busy) {
-                return html`<platform-empty-state loading></platform-empty-state>`;
-            }
             return html`<platform-empty-state icon="error" title=${this.t('crawl_report_page.url_detail_unavailable')}></platform-empty-state>`;
         }
+        const items = Object.entries(DETAIL_TABS).map(([value, key]) => ({ value, label: this.t(key) }));
         return html`
-            <div class="tabs" role="tablist">
-                ${DETAIL_TABS.map((tab) => html`
-                    <button
-                        type="button"
-                        class="tab"
-                        role="tab"
-                        aria-selected=${this._activeTab === tab ? 'true' : 'false'}
-                        @click=${() => { this._activeTab = tab; }}
-                    >${this.t(`crawl_report_page.url_detail_tab_${tab}`)}</button>
-                `)}
-            </div>
+            <platform-segmented-control .items=${items} .value=${this._activeTab} aria-label=${this.title}
+                @change=${(event: CustomEvent<{ value: string }>) => { this._activeTab = event.detail.value; }}>
+            </platform-segmented-control>
             ${this._activeTab === 'metadata' ? this._renderMetadata(detail) : nothing}
             ${this._activeTab === 'structural' ? html`
                 <crawl-report-structural-panel
                     .signals=${detail.url.structural_signals}
-                    .locale=${this._localeSel.value}
+                    .locale=${this.platformLocale}
                 ></crawl-report-structural-panel>
             ` : nothing}
-            ${this._activeTab === 'enrichment' ? html`
-                <crawl-report-filter-metadata-panel
-                    .filterMetadata=${(() => {
-                        const indexed = detail.indexed_content;
-                        const snapshot = detail.url.enrichment_snapshot;
-                        const fromIndex = presentValue(indexed && typeof indexed === 'object' ? indexed.filter_metadata : undefined);
-                        if (fromIndex !== null) return fromIndex;
-                        return presentValue(snapshot && typeof snapshot === 'object' ? snapshot.filter_metadata : undefined);
-                    })()}
-                    .enrichmentSnapshot=${detail.url.enrichment_snapshot || (detail.indexed_content?.filter_metadata ? {
-                        page_title: detail.indexed_content.document_name,
-                        page_summary: detail.indexed_content.page_summary,
-                        filter_metadata: detail.indexed_content.filter_metadata,
-                    } : null)}
-                    .locale=${this._localeSel.value}
-                ></crawl-report-filter-metadata-panel>
-            ` : nothing}
+            ${this._activeTab === 'enrichment' ? this.renderEnrichment(detail, false) : nothing}
             ${this._activeTab === 'fetched' ? html`
                 ${detail.extract_title ? html`
                     <div class="meta-item" style="margin-bottom: var(--space-3);">
@@ -299,9 +213,6 @@ export class FrontendCrawlUrlDetailModal extends PlatformModal {
         `;
     }
 
-    override renderBody() {
-        return this._renderBodyContent();
-    }
 }
 
 customElements.define('frontend-crawl-url-detail-modal', FrontendCrawlUrlDetailModal);

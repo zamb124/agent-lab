@@ -11,6 +11,7 @@ import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-price-chip.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/fields/platform-field.js';
 import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
@@ -279,6 +280,7 @@ export class NetworkleReflectAsk extends PlatformElement {
                 <div class="ask-header">
                     <platform-icon name="sparkles" size="14"></platform-icon>
                     ${this.t('reflect_ask.title')}
+                    <platform-price-chip action="reflect"></platform-price-chip>
                 </div>
                 <div class="ask-form">
                     <platform-field type="string" mode="edit"

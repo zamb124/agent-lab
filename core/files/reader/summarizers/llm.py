@@ -152,7 +152,7 @@ async def summarize_llm_pages(
         return []
     policy = resolve_llm_context_policy(company=resolve_company_llm_context_patch())
     if schema is not None:
-        require_document_calls(len(pages), policy.document_max_calls)
+        require_document_calls(len(pages), policy.document_call_limit)
         return await _summarize_structured_pages(
             pages, turn=turn,
             prompt=prompt,
@@ -174,7 +174,7 @@ async def summarize_llm_pages(
     batches = _pack_batches(pages, fits=lambda source: session is not None and session.fits(source, instruction))
     if policy.document_strategy == "whole" and len(batches) > 1:
         raise LLMContextBudgetError("File requires separate batches", code="document_whole")
-    require_document_calls(len(batches), policy.document_max_calls)
+    require_document_calls(len(batches), policy.document_call_limit)
     # Reserve the minimum work for the entire file before sending even the first page.
     plans: dict[int, tuple[str, DocumentPlan]] = {}
     reserved = 0
@@ -190,7 +190,7 @@ async def summarize_llm_pages(
         plan = session.plan(source, prompt_text)
         plans[index] = (source, plan)
         reserved += plan.minimum_calls(reduce=True)
-    require_document_calls(reserved, policy.document_max_calls)
+    require_document_calls(reserved, policy.document_call_limit)
 
     results: dict[int, str] = {}
     for batch_index, batch in enumerate(batches):

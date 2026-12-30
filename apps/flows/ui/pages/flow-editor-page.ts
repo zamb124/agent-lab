@@ -1,4 +1,6 @@
 import '../modals/observability.js';
+import '../modals/flows-employee-settings-modal.js';
+import '../modals/flows-browser-preview-modal.js';
 /**
  * FlowEditorPage — визуальный редактор flow.
  *

@@ -30,6 +30,10 @@ describe('platform-llm-config-editor', () => {
         expect(fields.map(field => field.value)).to.deep.equal(['first', 'saved', 'second', 'second-model']);
         expect(fields[1]?.disabled).to.equal(true);
         expect(fields[3]?.disabled).to.equal(false);
-        expect(fields[3]?.config.values).to.deep.equal(catalog[1]?.models);
+        const options = fields[3]?.config.values;
+        expect(options).to.have.length(1);
+        expect(options[0]).to.include(catalog[1]?.models[0]);
+        expect(options[0].badge.tone).to.equal('accent');
+        expect(options[0].badge.label).to.be.a('string').and.not.be.empty;
     });
 });

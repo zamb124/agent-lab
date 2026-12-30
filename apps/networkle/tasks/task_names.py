@@ -9,6 +9,7 @@
 
 from core.tasks import declare_task
 
+NETWORKLE_DOCUMENT_PROGRESS = declare_task("networkle_document_progress", queue="networkle")
 NETWORKLE_PROCESS_NOTE = declare_task("networkle_process_note", queue="networkle")
 NETWORKLE_RUN_KNOWLEDGE_IMPORT = declare_task("networkle_run_knowledge_import", queue="networkle")
 NETWORKLE_RUN_NAMESPACE_INTEGRATION_JOB = declare_task(
@@ -49,6 +50,7 @@ SCHEDULED_NAMESPACE_INTEGRATION_UNIFIED_SYNC = declare_task(
 )
 
 __all__ = [
+    "NETWORKLE_DOCUMENT_PROGRESS",
     "NETWORKLE_FORMAT_NOTE_DESCRIPTION_MARKDOWN",
     "NETWORKLE_GENERATE_NAMESPACE_SUGGESTS",
     "NETWORKLE_PROCESS_NOTE",

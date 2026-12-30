@@ -1156,14 +1156,18 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
-    _renderLlmSection() {
+    _nodeModel() {
         void this._branchResourcesSlice.value;
         const resourceKey = this._currentLlmResourceKey();
-        const pinned = resourceKey.length > 0;
         const local = this._llmConfigForEditor();
         const mode = modelChoice(local);
         const resource = mode === 'inherit' ? this._modelResource(resourceKey) : undefined;
-        const effective = resource ? asObject(resource.config) : local;
+        return { local, resourceKey, effective: resource ? asObject(resource.config) : local };
+    }
+
+    _renderLlmSection() {
+        const { local, effective, resourceKey } = this._nodeModel();
+        const pinned = resourceKey.length > 0;
         const llmForEditor = pinned ? effective : local;
         const choice = modelChoice(effective);
         const capability = this.nodeConfig?.llm_capability;
@@ -1575,6 +1579,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                         `
                         : nothing}
                     <platform-llm-context-editor
+                        .sampleModel=${this._nodeModel().effective}
                         compact
                         .config=${cfg}
                         .summaryModels=${this._llmContextParent.lastResult?.summary_models ?? []}

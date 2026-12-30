@@ -10,6 +10,7 @@
  *   - кнопка «Top up» открывает FrontendTopupModal
  *   - кнопки «Change plan» (free/basic/premium/enterprise) — billingPlanChangeOp
  */
+import '@platform/lib/components/platform-price-chip.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import { renderMeter } from '@platform/lib/components/progress.js';
@@ -104,6 +105,13 @@ export class FrontendBillingPage extends PlatformPage {
         responsiveTableStyles,
         css`
             :host { display: block; }
+            .price-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+                gap: var(--space-2) var(--space-4);
+                margin-block-start: var(--space-3);
+            }
+            .price-grid platform-price-chip { border-bottom: 1px solid var(--border-subtle); }
             .grid {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
@@ -279,6 +287,14 @@ export class FrontendBillingPage extends PlatformPage {
 
             ${renderSandboxTime(this, record?.sandbox)}
             ${this._renderPlans(plan)}
+            <section>
+                <h3>${this.t('price.title')}</h3>
+                <div class="stat-meta">${this.t('price.description')}</div>
+                <div class="price-grid">
+                    ${['room', 'recording', 'capture', 'stt', 'tts', 'vad', 'model', 'embedding', 'rerank',
+                        'search', 'sandbox'].map(action => html`<platform-price-chip detailed .action=${action}></platform-price-chip>`)}
+                </div>
+            </section>
         `;
     }
 

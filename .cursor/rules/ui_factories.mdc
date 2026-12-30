@@ -81,7 +81,8 @@ alwaysApply: false
 - `*_failed` от backend-конверта несёт `{error_code, error_detail}`, а не `{message}`: `_requireMessage` в `createResourceCollection` принимает обе формы (message → error_detail → error_code), иначе падает `payload.message required` — продовый крэш `geo/regions LIST_FAILED` был ровно об этом. `[без гейта]`
 - `createForm`: `initial` содержит ключ для каждого поля `schema`; `submitEvent` — тип `REQUESTED` операции или коллекции.
 - `createCursorList.statusMap` — HTTP-код → терминальное событие `<name>/<key>`; на `ws` тот же ключ берётся из `error_code`.
-- `createResourceCollection.listPreserveItemsOnRefresh: true` — повторный list при непустом `items` ставит `refreshing`, не `loading`.
+- `createResourceCollection.listPreserveItemsOnRefresh: true` сохраняет непустой список при повторном запросе и ставит `refreshing`. Предикат `(previous, next) => boolean` сравнивает параметры запросов. При `false` коллекция очищает строки, индекс и счётчик перед загрузкой новой выборки.
+- `createResourceCollection({ latestListOnly: true })` отбрасывает запоздалые ответы и ошибки списка по `causation_id`. События без связи с запросом обрабатываются как внешние обновления.
 
 ### Контроллеры
 

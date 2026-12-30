@@ -19,6 +19,7 @@ import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.ef
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { entitiesResource } from '../../../../apps/networkle/ui/events/resources/entities.resource.js';
 import { entityTypesResource } from '../../../../apps/networkle/ui/events/resources/entity-types.resource.js';
+import { tasksResource } from '../../../../apps/networkle/ui/events/resources/tasks.resource.js';
 import { relationshipTypesResource } from '../../../../apps/networkle/ui/events/resources/relationship-types.resource.js';
 import {
     noteAnalysisDraftDiscardOp,
@@ -114,6 +115,7 @@ const FACTORIES = [
     entitiesResource,
     entityTypesResource,
     relationshipTypesResource,
+    tasksResource,
     noteAnalysisDraftSaveOp,
     noteAnalysisDraftDiscardOp,
     noteAnalysisErrorDismissOp,

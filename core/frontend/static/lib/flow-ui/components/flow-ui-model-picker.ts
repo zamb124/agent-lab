@@ -5,12 +5,13 @@
 
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import type { ChatPreference } from '../../components/llm/llm-selection.js';
-import { computeFloatingPosition, readViewportSize } from '../../utils/floating-position.js';
+import { ModelPricePreview, modelPriceStyles, type ModelPriceReader } from '../../components/llm/model-price-preview.js';
+import { positionTopLayerMenu } from '../../utils/floating-position.js';
 import { watchProviderSettings } from '../../components/llm/provider-settings-link.js';
 import { LINNEX_LLM_PROVIDER } from '../../components/llm/model-choice.js';
 import { filterOptions, nextSelectableOption } from '../../components/combobox-navigation.js';
 import {
-    chatPickerItems, chatPickerView, sameSelection, visiblePickerItems, type ChatModelOption, type ModelPickerItem,
+    chatPickerItems, chatPickerView, modelPayment, selectedPickerIndex, sameSelection, visiblePickerItems, type ChatModelOption, type ModelPickerItem,
 } from '../../components/llm/model-registry.js';
 import { flowUIText } from '../utils/text.js';
 import { dismissOnOutsidePress } from './platform-flow-ui-helpers.js';
@@ -20,6 +21,9 @@ let pickerSequence = 0;
 
 export class FlowUiModelPicker extends LitElement {
     static override properties = {
+        client: { attribute: false },
+        companyId: { attribute: false },
+        userId: { attribute: false },
         options: { attribute: false },
         selected: { attribute: false },
         disabled: { type: Boolean },
@@ -31,6 +35,10 @@ export class FlowUiModelPicker extends LitElement {
         _activeIndex: { state: true },
     };
 
+    declare client: ModelPriceReader | null;
+    declare companyId: string;
+    declare userId: string;
+    private readonly _prices = new ModelPricePreview(this);
     declare options: ChatModelOption[];
     declare selected: ChatPreference;
     declare disabled: boolean;
@@ -43,7 +51,7 @@ export class FlowUiModelPicker extends LitElement {
     private _focusSearch = true;
 
     private readonly _id = `flow-ui-model-picker-${++pickerSequence}`;
-    static override styles = css`
+    static override styles = [modelPriceStyles, css`
         :host { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
         .trigger {
             min-width: 0; max-width: min(100%, 230px); height: 36px; padding: 0 8px 0 11px;
@@ -182,10 +190,13 @@ export class FlowUiModelPicker extends LitElement {
         @media (prefers-reduced-motion: reduce) {
             .trigger, .menu { transition: none; animation: none; }
         }
-    `;
+    `];
 
     constructor() {
         super();
+        this.client = null;
+        this.companyId = '';
+        this.userId = '';
         this.options = [];
         this.selected = null;
         this.disabled = false;
@@ -226,40 +237,19 @@ export class FlowUiModelPicker extends LitElement {
     }
 
     protected override willUpdate(changed: PropertyValues<this>) {
+        if (this._open && (changed.has('_open') || changed.has('companyId') || changed.has('userId') || changed.has('client'))) {
+            this._prices.load(this.client, this.companyId, this.userId);
+        }
         // A refresh may replace the row under the keyboard cursor with a different model.
         if (this._open && !changed.has('_open') && (changed.has('options') || changed.has('selected'))) {
             this._activeIndex = -1;
         }
     }
 
-    private _selectedIndex(items: ModelPickerItem[]): number {
-        if (this.selected === null) return 0;
-        const index = items.findIndex((item) => item.selection !== null && sameSelection(item.selection, this.selected!));
-        return items[index]?.disabledReason ? -1 : index;
-    }
-
     private readonly _positionMenu = () => {
         const menu = this.renderRoot.querySelector<HTMLElement>('.menu');
         if (!menu) return;
-        const floating = typeof menu.showPopover === 'function';
-        if (floating && !menu.matches(':popover-open')) menu.showPopover();
-        const viewport = readViewportSize();
-        const rect = this.getBoundingClientRect();
-        const left = rect.left - (window.visualViewport?.offsetLeft ?? 0);
-        const top = rect.top - (window.visualViewport?.offsetTop ?? 0);
-        const width = Math.max(0, Math.min(456, viewport.width - 32));
-        const height = 540;
-        const position = computeFloatingPosition({
-            anchorRect: { left, top, width: rect.width, height: rect.height },
-            floatingRect: { width, height }, placement: 'top-start', offset: 8, viewport, viewportPadding: 16,
-        });
-        // Tauri's CSP blocks inline style attributes. Write individual CSSOM properties.
-        const above = position.placement.startsWith('top');
-        menu.style.width = `${width}px`;
-        menu.style.maxHeight = `${Math.min(height, position.maxHeight)}px`;
-        menu.style.left = `${position.x - left + (floating ? rect.left : 0)}px`;
-        menu.style.bottom = above ? `${(floating ? window.innerHeight - rect.top : rect.height) + 8}px` : 'auto';
-        menu.style.top = above ? 'auto' : `${(floating ? rect.bottom : rect.height) + 8}px`;
+        positionTopLayerMenu(this, menu, 456, 620);
     };
 
     private readonly _refreshCatalog = () => { this.dispatchEvent(new CustomEvent('model-catalog-refresh')); };
@@ -275,11 +265,12 @@ export class FlowUiModelPicker extends LitElement {
         this._query = '';
         this._availableOnly = false;
         this._open = true;
-        this._activeIndex = this._selectedIndex(this._visibleItems());
+        this._activeIndex = selectedPickerIndex(this.selected, this._visibleItems());
     }
 
     private _closeMenu(restoreFocus: boolean) {
         if (!this._open) return;
+        this._prices.clear();
         window.removeEventListener('resize', this._positionMenu);
         window.visualViewport?.removeEventListener('resize', this._positionMenu);
         window.visualViewport?.removeEventListener('scroll', this._positionMenu);
@@ -353,6 +344,7 @@ export class FlowUiModelPicker extends LitElement {
     }
 
     private _renderOption(item: ModelPickerItem, index: number, active: boolean): TemplateResult {
+        const payment = item.disabledReason ? null : modelPayment(item.selection, this.locale);
         const selected = !item.disabledReason && (item.selection === null
             ? this.selected === null
             : this.selected !== null && sameSelection(item.selection, this.selected));
@@ -370,7 +362,11 @@ export class FlowUiModelPicker extends LitElement {
                     ? flowUIGlyph(item.disabledReason ? 'lock' : 'sparkle', 16, this.platformUiOrigin) : nothing}
             </span>
             <span class="text">
-                <span class="label" title=${item.selection?.model ?? item.label}>${item.label}</span>
+                <span class="payment-row" data-route=${payment?.route ?? nothing}>
+                    <span class="label" title=${item.selection?.model ?? item.label}>${item.label}</span>
+                    ${payment && item.selection && !item.hint ? html`<span class="payment"
+                        data-payment=${payment.route}>${payment.label}</span>` : nothing}
+                </span>
                 ${item.hint ? html`<span class="meta hint">${item.meta}</span>`
                     : item.selection && item.meta !== item.label
                         ? html`<span class="meta">${item.meta}</span>`
@@ -382,22 +378,26 @@ export class FlowUiModelPicker extends LitElement {
     }
 
     override render(): TemplateResult {
-        const { current, description, reason, showIssue, settingsProvider, total, lockedCount, enabledCount, locked, items } =
+        const { current, currentPayment, paymentText, description, reason, showIssue, settingsProvider, total, lockedCount, enabledCount, locked, items } =
             chatPickerView(this.options, this.selected, this.locale, this._open ? this._matches() : [],
                 !!this._query.trim(), this._availableOnly);
         const activeIndex = this._activeIndex;
+        const route = currentPayment?.route;
+        const preview = items[activeIndex] ?? (!this._query && !reason ? items[selectedPickerIndex(this.selected, items)] : undefined);
         const settingsLink = html`<provider-settings-link capability="llm_chat" .provider=${settingsProvider ?? ''} @provider-settings-open=${this._watchSettings}
             .locale=${this.locale} .platformUiOrigin=${this.platformUiOrigin}></provider-settings-link>`;
         const activeDescendant = items[activeIndex] && !items[activeIndex]?.disabledReason
             ? `${this._id}-option-${activeIndex}` : nothing;
         const label = flowUIText(this.locale, 'model_picker');
         return html`
-            <button type="button" class="trigger" aria-label=${[label, description, reason].filter(Boolean).join(', ')} title=${[description, reason].filter(Boolean).join(' · ')}
-                data-compact=${this.selected === null ? flowUIText(this.locale, 'model_default_short') : nothing}
+            <button type="button" class="trigger" aria-label=${[label, description, paymentText, reason].filter(Boolean).join(', ')} data-route=${route ?? nothing}
+                title=${[description, reason || currentPayment?.hint].filter(Boolean).join(' · ')}
+                data-compact=${this.selected === null ? flowUIText(this.locale, 'model_default_short') : !paymentText && route === 'free' ? currentPayment?.label : nothing}
                 aria-haspopup="listbox" aria-expanded=${this._open ? 'true' : 'false'} aria-controls=${`${this._id}-list`}
                 ?disabled=${this.disabled} @click=${this._toggleMenu} @keydown=${this._onTriggerKeydown}>
                 ${reason ? html`<span class="lock">${flowUIGlyph('lock', 14, this.platformUiOrigin)}</span>` : nothing}
                 <span class="current">${current}</span>
+                ${paymentText ? html`<span class="payment" data-payment=${route}>${paymentText}</span>` : nothing}
                 <span class="chevron">${flowUIGlyph(this._open ? 'chevron-up' : 'chevron-down', 12, this.platformUiOrigin)}</span>
             </button>
             ${this._open ? html`<div class="menu" popover="manual" @keydown=${this._onEscape}>
@@ -460,6 +460,7 @@ export class FlowUiModelPicker extends LitElement {
                                 </div>`)}
                         </div>` : nothing}
                 </div>
+                ${this._prices.render(preview, this.selected, this.locale, items)}
                 ${showIssue ? nothing : settingsLink}
             </div>` : nothing}
         `;

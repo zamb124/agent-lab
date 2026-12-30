@@ -9,6 +9,7 @@
  * Все взаимодействие с AI-настройками — через resource-операции
  * apps/frontend/ui/events/resources/settings.resource.js.
  */
+import '@platform/lib/components/platform-price-chip.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -930,6 +931,7 @@ export class FrontendSettingsPage extends PlatformPage {
                     <div class="provider-title">
                         <div class="provider-title-row">
                             <h4>${label}</h4>
+                            <platform-price-chip .action=${providerId} .provider=${providerId} .external=${isCompany}></platform-price-chip>
                             <button class="info-dot" type="button" title=${tooltip} aria-label=${tooltip}>?</button>
                         </div>
                         <div class="provider-description">${description}</div>

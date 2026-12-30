@@ -6,6 +6,7 @@
  * страницы, и пользователь сам выбирает, что ему нужно сейчас.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
@@ -201,7 +202,11 @@ export class WikiSearchPage extends PlatformPage {
                     .placeholder=${this.t('search.placeholder')}
                     .value=${this._query}
                     @change=${this._onInput}
-                ></platform-modal-search-field>
+                >
+                    <platform-price-chip slot="suffix" action="retrieval"
+                        .retrieval=${this._mode === MODE_LEXICAL ? {semantic: false, rerank: false} : undefined}
+                    ></platform-price-chip>
+                </platform-modal-search-field>
                 <platform-segmented-control
                     density="compact"
                     .value=${this._mode}

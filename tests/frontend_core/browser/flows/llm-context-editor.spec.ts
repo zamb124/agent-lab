@@ -230,6 +230,7 @@ describe('platform-llm-context-editor', () => {
             };
             const el = await fixture<TestEl>(html`
                 <platform-llm-compaction-editor .config=${{ summary: { keep_last_messages: 0, model: 'current' } }}
+                    .sampleModel=${{ context_length: 24576, input_token_limit: 14000, output_token_limit: 1536, max_tokens: 768 }}
                     locked .resolved=${{ mode: 'window', compaction: 'auto', budget: {
                         max_input_tokens: 32000, output_reserve_tokens: 2000, reasoning_reserve_tokens: 1000, safety_buffer_tokens: 1000,
                     }, summary: { model: 'company', max_calls: 8 }, rules: [
@@ -242,7 +243,7 @@ describe('platform-llm-context-editor', () => {
             qs(root, '.sample glass-button').click();
             await waitUntil(() => Boolean(root.querySelector('.report')));
             expect(calls).to.have.lengthOf(1);
-            expect(calls[0]).to.deep.include({ window: 16384, summary_window: 4096, scenario: 'tools' });
+            expect(calls[0]).to.deep.include({ window: 24576, input_cap: 14000, output_cap: 1536, summary_window: 4096, scenario: 'tools' });
             expect(calls[0]).to.have.deep.nested.property('policy.summary',
                 { model: 'company', max_calls: 8, keep_last_messages: 0 });
             expect(el.scrollWidth).to.be.at.most(el.clientWidth + 1);
@@ -255,10 +256,15 @@ describe('platform-llm-context-editor', () => {
             expect(calls).to.have.lengthOf(1);
             qs(root, '.sample platform-field').dispatchEvent(new CustomEvent('change', { detail: { value: 'document' } }));
             await elementUpdated(el);
-            expect(qsa(root, '.sample platform-field')).to.have.lengthOf(2);
+            const fields = qsa(root, '.sample platform-field');
+            expect(fields).to.have.lengthOf(4);
+            if (!fields[2] || !fields[3]) throw new Error('Missing input/output fields');
+            fields[2].dispatchEvent(new CustomEvent('change', { detail: { value: 12000 } }));
+            fields[3].dispatchEvent(new CustomEvent('change', { detail: { value: 1024 } }));
+            await elementUpdated(el);
             qs(root, '.sample glass-button').click();
             await waitUntil(() => Boolean(root.querySelector('.report')));
-            expect(calls[1]).to.deep.include({ scenario: 'document' });
+            expect(calls[1]).to.deep.include({ scenario: 'document', input_cap: 12000, output_cap: 1024, requested_output: 768 });
             const report = qs(root, '.report');
             expect(report.textContent).to.contain('Исходный текст');
             expect(report.textContent).to.contain('Запросов к модели');
@@ -267,6 +273,12 @@ describe('platform-llm-context-editor', () => {
             await executeServerCommand('review-screenshot', {
                 path: `artifacts/review/context-document-preview-${width}.png`, x: 0, y: 0, width, height: 1070,
             });
+            Object.assign(el, { sampleModel: { context_length: 4096, max_tokens: 300 } });
+            await elementUpdated(el);
+            expect(root.querySelector('.report')).to.equal(null);
+            qs(root, '.sample glass-button').click();
+            await waitUntil(() => calls.length === 3);
+            expect(calls[2]).to.deep.include({ window: 4096 });
         });
     }
 
@@ -317,11 +329,19 @@ describe('platform-llm-context-editor', () => {
             await elementUpdated(panel);
             const model = qs(shadow(panel), 'platform-field[type="enum"]');
             const selection = ['custom:team', 'summary-v1'];
-            expect(model.config.values.some((row: { value: string }) => row.value === JSON.stringify(selection))).to.equal(true);
+            const custom = model.config.values.find((row: { value: string }) => row.value === JSON.stringify(selection));
+            expect(custom.badge.tone).to.equal('neutral');
+            const pricing = () => qs(shadow(panel), 'platform-price-chip');
+            expect(pricing().capability).to.equal('llm_summarize');
+            change(model, 'company');
+            await elementUpdated(el);
+            await elementUpdated(panel);
+            expect(pricing().modelRoute).to.equal('inherit');
             change(model, JSON.stringify(selection));
             await elementUpdated(el);
             expect(el.config.summary).to.deep.equal({ keep_last_messages: 0, model: { provider: 'custom:team', model: 'summary-v1' } });
             await elementUpdated(panel);
+            expect(pricing().modelRoute).to.equal('byok');
             qs(shadow(panel), '.rule glass-button').click();
             await elementUpdated(panel);
             change(qs(shadow(panel), '.rule platform-field[type="boolean"]'), false);

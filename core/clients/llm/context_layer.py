@@ -45,8 +45,18 @@ from core.logging.attributes import (
 from core.types import JsonObject, JsonValue, require_json_object
 
 LLMContextInput = LLMContextPatch | LLMContextProfile | JsonObject
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectedPacket:
+    """A narrower schema is part of the prepared request, never a mutation of the caller's schema."""
+
+    messages: list[Message]
+    response_format: JsonObject
+
+
+PacketFactory = Callable[[LLMCallConfig | None, LLMContextProfile, int, int], list[Message] | ProjectedPacket]
 # None closes an unfinished compaction when the candidate cannot fit its input.
-PacketFactory = Callable[[LLMCallConfig | None, LLMContextProfile, int, int], list[Message]]
 ContextReady = Callable[[LLMContextUsage | None], Awaitable[None]]
 _OPENAI_PROVIDER = "openai"
 _OPENAI_PROMPT_CACHE_KEY_FIELD = "prompt_cache_key"
@@ -73,6 +83,7 @@ class PreparedLLMContextMessages:
     source_links: dict[str, str] | None = None
     output_limit: int | None = None
     packet_tokens: int | None = None
+    packet_format: JsonObject | None = None
 
 
 async def prepare_messages_for_context_layer(
@@ -88,6 +99,7 @@ async def prepare_messages_for_context_layer(
     candidate: LLMCallConfig | None = None,
     packet_factory: PacketFactory | None = None,
     rejected_packet_tokens: int | None = None,
+    previous_attempts: int = 0,
     require_model_window: bool = False,
     metadata: JsonObject | None = None,
     compiler: LLMContextCompiler | None = None,
@@ -116,16 +128,16 @@ async def prepare_messages_for_context_layer(
             and not has_sources and model_context_length is None and input_cap is None and not document):
         return PreparedLLMContextMessages(messages=messages, openai_messages=openai_messages, tools=tools)
     policy = _resolve_context_policy(llm_context, company_patch=company_patch)
-    if document or non_reasoning_output_cap is not None:
-        if document and not output_token_reserve:
-            output_token_reserve = policy.budget.document_output(
-                model_context_length, candidate.output_token_limit if candidate else None,
-            )
+    if document:
+        budget = policy.budget.document_attempt(
+            window=model_context_length, input_cap=input_cap,
+            output_cap=candidate.output_token_limit if candidate else None, requested=output_token_reserve,
+        )
+        output_token_reserve = budget.output_reserve_tokens
+        policy = policy.model_copy(update={"budget": budget})
+    elif non_reasoning_output_cap is not None:
         budget = policy.budget.for_attempt(
-            window=model_context_length,
-            output=non_reasoning_output_cap or output_token_reserve,
-            separate_reasoning=False,
-            input_cap=input_cap,
+            window=model_context_length, output=non_reasoning_output_cap, separate_reasoning=False, input_cap=input_cap,
         )
         policy = policy.model_copy(update={"budget": budget})
     elif input_cap is not None:
@@ -136,21 +148,31 @@ async def prepare_messages_for_context_layer(
         policy = policy.model_copy(update={"budget": budget})
     engine = compiler or LLMContextCompiler()
     budget = policy.budget
-    schema_tokens = _estimate_tools_schema_tokens(tools, response_format)
+    schema_tokens = estimate_tools_schema_tokens(tools, response_format)
     limit = budget.input_limit(model_context_length, output_token_reserve)
+    packet_format = None
     if packet_factory:
         if tools or not response_format or llm_context_blocks or has_sources:
             raise ValueError("Isolated documents require structured output without tools or external sources")
+        consumed = max(previous_attempts, int(rejected_packet_tokens is not None))
+        if consumed >= policy.document_call_limit:
+            raise LLMContextBudgetError("Document call limit exceeded", code="document_calls")
+        if consumed:
+            policy = policy.after_attempts(consumed)
         if rejected_packet_tokens is not None:
-            # One confirmed, pre-generation refusal consumes a request. Rebuild the
-            # original document under a strictly smaller limit, never truncate it.
-            if policy.document_max_calls <= 1:
-                raise LLMContextBudgetError("Document call limit exceeded", code="document_calls")
             limit = min(limit, rejected_packet_tokens * 3 // 4)
-            policy = policy.model_copy(update={"document_max_calls": policy.document_max_calls - 1})
+        if limit <= 0 or (response_format.get("type") != "json_schema" and limit <= schema_tokens):
+            raise LLMContextBudgetError("No room for document instructions", code="document_catalog")
+        # A document may narrow its schema as well as its instructions. Check the actual projection.
+        packet = packet_factory(candidate, policy, limit, schema_tokens)
+        if isinstance(packet, ProjectedPacket):
+            packet_format = packet.response_format
+            schema_tokens = estimate_tools_schema_tokens(None, packet_format)
+            messages = packet.messages
+        else:
+            messages = packet
         if limit <= schema_tokens:
             raise LLMContextBudgetError("No room for document instructions", code="document_catalog")
-        messages = packet_factory(candidate, policy, limit, schema_tokens)
         openai_messages = messages_to_openai(messages)
         policy = policy.model_copy(update={"mode": "off", "compaction": "off"})
     original_schema_tokens = schema_tokens
@@ -160,7 +182,7 @@ async def prepare_messages_for_context_layer(
             if schema_tokens <= limit * 2 // 5:
                 break
             compact = [_compact_tool_description(tool, length) for tool in tools]
-            cost = _estimate_tools_schema_tokens(compact)
+            cost = estimate_tools_schema_tokens(compact)
             if cost < schema_tokens:
                 tools, schema_tokens = compact, cost
     if messages_have_non_text_parts(openai_messages):
@@ -173,7 +195,7 @@ async def prepare_messages_for_context_layer(
         return PreparedLLMContextMessages(
             messages=messages, openai_messages=openai_messages, tools=tools,
             output_limit=output_token_reserve if document else None,
-            source_links={} if policy.source_links_only else None,
+            packet_format=packet_format, source_links={} if policy.source_links_only else None,
         )
 
     source_blocks: list[LLMContextBlock] = []
@@ -248,7 +270,7 @@ async def prepare_messages_for_context_layer(
             key: url for block in compiled.selected_blocks for key, url in block.source_links.items()
         } if policy.source_links_only else None,
         output_limit=output_token_reserve if document else None,
-        compiled_context=compiled, packet_tokens=packet_tokens,
+        compiled_context=compiled, packet_tokens=packet_tokens, packet_format=packet_format,
         compile_ms=compile_ms,
     )
 
@@ -382,7 +404,7 @@ def _compact_tool_description(tool: JsonObject, length: int) -> JsonObject:
     return {**tool, "function": {**function, "description": text[:length].rstrip() + "…"}}
 
 
-def _estimate_tools_schema_tokens(
+def estimate_tools_schema_tokens(
     tools: list[JsonObject] | None, response_format: JsonObject | None = None,
 ) -> int:
     counter = TiktokenTokenCounter()

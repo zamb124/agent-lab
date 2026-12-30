@@ -1,12 +1,13 @@
-import { css, html, nothing, type PropertyDeclarations, type TemplateResult } from 'lit';
+import { css, html, nothing, type PropertyDeclarations, type PropertyValues, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformElement } from '../../platform-element/index.js';
 import { isPlainRecord } from '../../events/payload.js';
 import type { ControllerFor } from '../../base/use-resource.js';
-import type { Condition, ContextEstimate, ContextRule, ContextSample, LLMContextPatch, SummaryPatch } from '../../events/wire/flows.gen.js';
+import type { Condition, ContextEstimate, ContextRule, ContextSample, LLMCallConfig, LLMContextPatch, SummaryPatch } from '../../events/wire/flows.gen.js';
 import { progressStyles, renderMeter } from '../progress.js';
 import { contextMark } from './context-mark.js';
-import { chatModelOptions, describeModel } from './model-registry.js';
+import '../platform-price-chip.js';
+import { chatModelOptions, describeModel, modelOptionBadge, selectedPaymentRoute } from './model-registry.js';
 import '../fields/platform-field.js';
 import '../platform-segmented-control.js';
 import '../glass-button.js';
@@ -17,7 +18,9 @@ const METRICS: Condition['metric'][] = [
 ];
 const ACTIONS: ContextRule['action'][] = ['trim_results', 'hide_results', 'drop_completed_groups', 'summarize'];
 type Changed = CustomEvent<{ value: unknown }>;
-type Option = { value: string; label: string; disabledReason?: string | undefined };
+type Option = {
+    value: string; label: string; disabledReason?: string | undefined; badge?: ReturnType<typeof modelOptionBadge>;
+};
 
 function numeric(e: Changed, min: number, max: number): number | undefined {
     e.stopPropagation();
@@ -31,17 +34,18 @@ export class LlmCompactionEditor extends PlatformElement {
     static i18nNamespace = 'platform';
     static override properties: PropertyDeclarations = {
         config: { attribute: false }, resolved: { attribute: false }, models: { attribute: false },
-        locked: { type: Boolean }, company: { type: Boolean },
+        sampleModel: { attribute: false }, locked: { type: Boolean }, company: { type: Boolean },
         _sample: { state: true }, _result: { state: true }, _pending: { state: true },
         _expanded: { state: true }, _editing: { state: true }, _details: { state: true },
     };
     declare config: LLMContextPatch;
     declare resolved: LLMContextPatch;
+    declare sampleModel?: LLMCallConfig;
     declare models: unknown[];
     declare locked: boolean;
     declare company: boolean;
     declare private _expanded: boolean;
-    declare private _sample: Pick<ContextSample, 'scenario' | 'window' | 'summary_window'> | null;
+    declare private _sample: Pick<ContextSample, 'scenario' | 'window' | 'summary_window' | 'input_cap' | 'output_cap'> | null;
     declare private _result: { signature: string; estimate: ContextEstimate | null } | null;
     declare private _pending: boolean;
     private _calculator?: ControllerFor<'flows/llm_context_estimate'>;
@@ -181,6 +185,17 @@ export class LlmCompactionEditor extends PlatformElement {
             <p>${this.label(input ? 'budget_hint' : 'no_room')}</p>
         </div>`;
     }
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
+        if (!changed.has('sampleModel') || !this._sample) return;
+        const previous = changed.get('sampleModel');
+        const keys = ['provider', 'model', 'context_length', 'input_token_limit', 'output_token_limit', 'max_tokens'] as const;
+        if (keys.some(key => previous?.[key] !== this.sampleModel?.[key])) {
+            this._sample = null;
+            this._result = null;
+        }
+    }
+
     private example(): ContextSample {
         const { summary, mode, budget, retrieval } = this.resolved;
         const effective = { ...summary, ...this.config.summary };
@@ -188,9 +203,13 @@ export class LlmCompactionEditor extends PlatformElement {
         const disabled = this.config.mode === 'off' || (this.config.profile === 'off' && !this.config.mode);
         const compaction = disabled ? 'off' : this.config.compaction ?? this.resolved.compaction;
         const total = Math.min(16384, this.budget?.total ?? 16384);
-        const window = this._sample?.window ?? total;
+        const model = this.sampleModel;
+        const window = this._sample?.window ?? model?.context_length ?? total;
         return {
             scenario: this._sample?.scenario ?? 'tools', window,
+            input_cap: this._sample ? this._sample.input_cap : model?.input_token_limit,
+            output_cap: this._sample ? this._sample.output_cap : model?.output_token_limit,
+            requested_output: this._sample?.scenario === 'document' ? model?.max_tokens : undefined,
             summary_window: this._sample?.summary_window ?? (effective.model && effective.model !== 'current' ? 4096 : window),
             policy: {
                 budget, retrieval: this.config.retrieval ?? retrieval, compaction, rules: this.rules,
@@ -221,7 +240,7 @@ export class LlmCompactionEditor extends PlatformElement {
         const { before, after, input_limit: limit } = result;
         const isDocument = this._sample?.scenario === 'document';
         const issue = result.issue && (isDocument ? this.label(result.issue === 'calls'
-            ? 'document_calls_limit' : 'document_no_fit') : this.label('issue_' + result.issue));
+            ? 'document_calls_limit' : result.issue === 'output' ? 'document_output_conflict' : 'document_no_fit') : this.label('issue_' + result.issue));
         const steps = (result.applied ?? []).flatMap(id => {
             const rule = this.rules.find(r => r.id === id);
             return rule ? [this.label(rule.action)] : [];
@@ -244,7 +263,7 @@ export class LlmCompactionEditor extends PlatformElement {
                 after == null ? 'error' : 'success')}
             ${issue ? html`<p class="warning">${issue}</p>`
                 : html`<p>${isDocument ? this.label('document_report') : steps.join(' → ') || this.label('sample_unchanged')}</p>`}
-            ${figures(['summarized', 'retained', 'omitted', 'tool_changes', 'calls', 'packet'])}
+            ${figures(['summarized', 'retained', 'omitted', 'tool_changes', 'calls', 'packet', 'output_limit'])}
             <h5>${this.label('sample_initial')}</h5>
             ${figures(['instructions', 'history', 'tools', 'schemas'])}
             ${result.memory || result.rag ? html`<h5>${this.label('sample_sources')}</h5>
@@ -255,10 +274,11 @@ export class LlmCompactionEditor extends PlatformElement {
     private renderSample() {
         const sample = this._sample;
         const value = this._result?.signature === JSON.stringify(this.example()) ? this._result.estimate : undefined;
-        const field = (key: 'window' | 'summary_window') => sample ? html`
+        const field = (key: 'window' | 'summary_window' | 'input_cap' | 'output_cap') => sample ? html`
             <platform-field type="integer" mode="edit" .label=${this.label('sample_' + key)} .value=${sample[key]}
                 @change=${(e: Changed) => {
-                    this._sample = { ...sample, [key]: numeric(e, 512, 2000000) ?? sample[key] };
+                    const cap = key === 'input_cap' || key === 'output_cap';
+                    this._sample = { ...(this._sample ?? sample), [key]: numeric(e, cap ? 1 : 512, 2000000) ?? (cap ? null : sample[key]) };
                 }}></platform-field>` : nothing;
         return html`<div class="sample" aria-busy=${this._pending}>
             <div class="head">
@@ -278,7 +298,7 @@ export class LlmCompactionEditor extends PlatformElement {
                                 this._sample = { ...sample, scenario };
                             }
                         }}></platform-field>
-                    ${field('window')}${sample.scenario === 'document' ? nothing : field('summary_window')}
+                    ${field('window')}${sample.scenario === 'document' ? html`${field('input_cap')}${field('output_cap')}` : field('summary_window')}
                 </div>
                 ${this._pending ? nothing : value === undefined ? html`<p>${this.label('recheck')}</p>`
                     : value ? this.report(value) : html`<p class="warning" role="alert">${this.label('sample_invalid')}</p>`}
@@ -381,7 +401,7 @@ export class LlmCompactionEditor extends PlatformElement {
     }
 
 
-    private modelPicker(summary: SummaryPatch, parent: SummaryPatch) {
+    private modelPicker(summary: SummaryPatch, parent: SummaryPatch, choices: ReturnType<typeof chatModelOptions>) {
         const name = (model: SummaryPatch['model']) => typeof model === 'object' && model
             ? `${model.provider} · ${model.model}` : this.label(model ?? 'current');
         if (this.locked) return html`<p role="status">${this.label('locked')} · ${name(parent.model)}</p>`;
@@ -392,12 +412,12 @@ export class LlmCompactionEditor extends PlatformElement {
             { value: 'current', label: this.label('current') },
             { value: 'company', label: this.label('company') },
         ];
-        const choices = chatModelOptions({ items: this.models });
         for (const option of choices) {
             if (!option.selection) continue;
             const { label, disabledReason } = describeModel(option.selection, option, this.platformLocale);
             options.push({
                 value: encode({ ...option.selection }), label: `${option.providerLabel} · ${label}`, disabledReason,
+                badge: modelOptionBadge(option.selection.provider, this.platformLocale),
             });
         }
         const value = encode(summary.model);
@@ -437,8 +457,9 @@ export class LlmCompactionEditor extends PlatformElement {
             <p>${this.label(strategy === 'auto' ? 'document_auto_hint' : 'document_whole_hint')}</p>
             ${strategy === 'auto' ? html`<platform-field type="integer" mode="edit"
                 .label=${this.label('document_max_calls')} .value=${this.config.document_max_calls ?? null}
-                .placeholder=${String(this.resolved.document_max_calls ?? this.label('inherit'))}
-                .hint=${this.config.document_max_calls == null ? this.origin('document_max_calls') : this.label('custom_hint')}
+                .placeholder=${String(this.resolved.document_max_calls ?? this.label('document_auto_calls'))}
+                .hint=${this.config.document_max_calls != null ? this.label('custom_hint')
+                    : this.resolved.document_max_calls == null ? this.label('document_auto_calls_hint') : this.origin('document_max_calls')}
                 @change=${(e: Changed) => this.setField('document_max_calls', numeric(e, 1, 128))}
             ></platform-field>` : nothing}
         </section>`;
@@ -447,6 +468,11 @@ export class LlmCompactionEditor extends PlatformElement {
     private summarySettings() {
         const parent = this.resolved.summary ?? {};
         const draft = this.config.summary ?? {};
+        const choices = chatModelOptions({ items: this.models });
+        const selection = this.locked ? parent.model : draft.model ?? parent.model;
+        const route = selection && typeof selection === 'object'
+            ? selectedPaymentRoute(choices, selection)
+            : selection === 'company' ? 'inherit' : undefined;
         const number = (key: string, min: number, max: number) => html`
             <platform-field type="integer" mode="edit" .label=${this.label(key)}
                 .value=${draft[key] ?? null} .placeholder=${String(parent[key] ?? this.label('automatic'))}
@@ -455,10 +481,12 @@ export class LlmCompactionEditor extends PlatformElement {
         return html`
             <div class="rule">
                 <div class="head">
-                    <h5>${this.label('summary')}</h5>
+                    <h5>${this.label('summary')}
+                        <platform-price-chip action="model" capability="llm_summarize" .modelRoute=${route}></platform-price-chip>
+                    </h5>
                     ${this.config.summary ? html`<p>${this.label('custom_hint')}</p>` : nothing}
                 </div>
-                ${this.modelPicker(draft, parent)}
+                ${this.modelPicker(draft, parent, choices)}
                 <div class="grid">
                     ${number('keep_last_messages', 0, 10000)}
                     ${number('max_output_tokens', 32, 32768)}

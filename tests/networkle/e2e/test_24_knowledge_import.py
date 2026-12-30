@@ -10,11 +10,9 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 from io import BytesIO
-from pathlib import Path
 from typing import cast
 
 import openpyxl
-import pymupdf
 import pytest
 from docx import Document
 from httpx2 import AsyncClient
@@ -29,6 +27,7 @@ from tests.networkle.e2e._json_helpers import (
     object_str,
     string_list,
 )
+from tests.networkle.e2e.attachment_upload_helpers import text_pdf_bytes
 from tests.networkle.knowledge_import_helpers import (
     combined_entity_blob,
     fetch_entity_texts,
@@ -85,16 +84,6 @@ def _docx_bytes(marker: str) -> bytes:
     buf = BytesIO()
     doc.save(buf)
     return buf.getvalue()
-
-
-def _pdf_bytes(tmp_path: Path, marker: str) -> bytes:
-    doc = pymupdf.open()
-    page = doc.new_page()
-    _ = page.insert_text((72, 72), marker)
-    out = tmp_path / "kn_e2e.pdf"
-    doc.save(out)
-    doc.close()
-    return out.read_bytes()
 
 
 async def _start_notes_import(
@@ -371,12 +360,11 @@ class TestKnowledgeImportE2E:
         networkle_worker: object,
         unique_id: str,
         auth_headers_system: dict[str, str],
-        tmp_path: Path,
     ) -> None:
         _ = networkle_worker
         ns = _test_namespace(unique_id)
         marker = f"KN_E2E_PDF_{unique_id}"
-        raw = _pdf_bytes(tmp_path, marker)
+        raw = text_pdf_bytes(marker)
         fid = await networkle_upload_bytes(frontend_client, auth_headers_system, f"{unique_id}.pdf", raw)
         task_id = await _start_notes_import(
             networkle_client,

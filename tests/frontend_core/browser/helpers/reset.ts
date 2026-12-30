@@ -17,6 +17,7 @@ import {
 import type { EventEffect } from '@platform/lib/events/bus.js';
 import type { RouterRoute } from '@platform/lib/events/reducers/router.js';
 import type { SliceDef } from '@platform/lib/events/reducers/index.js';
+import { billingQuotesOp } from '@platform/lib/events/resources/billing-quotes.resource.js';
 import type { CollectableFactory } from '@platform/lib/events/factories/register.js';
 import { _resetResourceRegistryForTests } from '@platform/lib/events/factories/_internal.js';
 import { waitUntil } from './render.js';
@@ -78,7 +79,7 @@ export interface BootstrapTestBusOptions {
  * opts.factories — registerFactory + collectFactories → slices/effects в bus.
  */
 export function bootstrapTestBus(opts: BootstrapTestBusOptions = {}) {
-    const factories = Array.isArray(opts.factories) ? opts.factories : [];
+    const factories = [billingQuotesOp, ...(opts.factories ?? [])];
     for (const factory of factories) {
         registerFactory(factory);
     }

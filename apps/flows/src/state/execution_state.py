@@ -369,6 +369,7 @@ class ExecutionState(FlexibleBaseModel):
 
     content: str | None = Field(default=None, description="Входное сообщение")
     response: str | None = Field(default=None, description="Ответ агента")
+    document_processing: JsonObject | None = Field(default=None, description="Результат разбиения документа в текущей задаче")
     result: JsonValue = Field(
         default=None,
         description="Произвольный результат ноды или tool (CodeNode, inline execute)",

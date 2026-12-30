@@ -438,12 +438,12 @@ class VectorDocument(PlatformModel):
         )
 
     @classmethod
-    async def hybrid_candidates_by_rank_asc(
+    async def search_candidates_by_rank_asc(
         cls,
         *,
         namespace_id: str,
         embedding_space: str,
-        query_embedding: list[float],
+        query_embedding: list[float] | None,
         query: str,
         lexical_config: str,
         headline_options: str,
@@ -455,7 +455,8 @@ class VectorDocument(PlatformModel):
         """Один снимок для обеих выдач, содержимого и подсветки. Векторы остаются в PostgreSQL."""
         limit = 7 + len(filter_params)
         async with atomic(using="rag"):
-            await cls._configure_vector_scan()
+            if query_embedding is not None:
+                await cls._configure_vector_scan()
             rows = await execute_raw(
                 f"""
                 WITH scoped AS NOT MATERIALIZED (
@@ -465,7 +466,7 @@ class VectorDocument(PlatformModel):
                     SELECT * FROM scoped WHERE embedding_space = $3
                 ), nearest AS MATERIALIZED (
                     SELECT vector_document_id, embedding <=> $1::vector AS distance
-                    FROM visible WHERE embedding IS NOT NULL
+                    FROM visible WHERE $1::vector IS NOT NULL AND embedding IS NOT NULL
                     ORDER BY embedding <=> $1::vector LIMIT ${limit}
                 ), matching AS MATERIALIZED (
                     SELECT vector_document_id,
@@ -490,7 +491,7 @@ class VectorDocument(PlatformModel):
                 FROM ranks FULL JOIN hits USING (vector_document_id)
                 JOIN scoped USING (vector_document_id)
                 """,
-                [_vector_literal(query_embedding), namespace_id, embedding_space, lexical_config,
+                [_vector_literal(query_embedding) if query_embedding is not None else None, namespace_id, embedding_space, lexical_config,
                  query, headline_options, *filter_params, per_channel, lexical_during_rebuild],
                 using="rag",
             )
@@ -499,7 +500,7 @@ class VectorDocument(PlatformModel):
         documents: dict[str, VectorDocument] = {}
         headlines: dict[str, str] = {}
         for row in rows:
-            parsed = dict(require_json_object(row, "hybrid_hit"))
+            parsed = dict(require_json_object(row, "ranked_hit"))
             semantic_rank = parsed.pop("semantic_rank")
             lexical_rank = parsed.pop("lexical_rank")
             headline = parsed.pop("headline")

@@ -9,6 +9,7 @@
  * Создание/удаление namespace выполняется в NETWORKLE / frontend console.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
@@ -147,7 +148,7 @@ export class SyncNamespaceModal extends PlatformFormModal {
             </div>
             <div class="row">
                 <div>
-                    <div class="label">${this.t('namespace_settings.transcribe_voice_messages_label')}</div>
+                    <div class="label">${this.t('namespace_settings.transcribe_voice_messages_label')}<platform-price-chip action="stt"></platform-price-chip></div>
                     <div class="desc">${this.t('namespace_settings.transcribe_voice_messages_desc')}</div>
                 </div>
                 <platform-switch aria-label=${this.t('namespace_settings.transcribe_voice_messages_label')}
@@ -157,7 +158,7 @@ export class SyncNamespaceModal extends PlatformFormModal {
             </div>
             <div class="row">
                 <div>
-                    <div class="label">${this.t('namespace_settings.speech_to_chat_label')}</div>
+                    <div class="label">${this.t('namespace_settings.speech_to_chat_label')}<platform-price-chip action="speech"></platform-price-chip></div>
                     <div class="desc">${this.t('namespace_settings.speech_to_chat_desc')}</div>
                 </div>
                 <platform-switch aria-label=${this.t('namespace_settings.speech_to_chat_label')}

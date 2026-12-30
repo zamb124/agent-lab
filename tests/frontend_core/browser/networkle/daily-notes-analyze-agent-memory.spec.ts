@@ -15,6 +15,7 @@ import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/ren
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import networkleRu from '../../../../core/i18n/translations/ru/networkle.json' with { type: 'json' };
 import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -247,6 +248,41 @@ describe('networkle daily notes analyze entry point', function () {
         }));
         return { root, type, enter };
     }
+
+    it('marks a completed multi-part analysis without showing an error or starting another task', async () => {
+        seedNetworkle('ru');
+        journalRows = [{ ...NOTE, name: 'Платёжка', attributes: {
+            ai_analysis_processing: { reason: 'output', parts: 8 },
+        } }];
+        const { root } = await journalSearch(390);
+        await waitUntil(() => !!root.querySelector('.analysis-notice.compact'));
+        expect(qs(root, '.analysis-notice').textContent).to.contain(networkleRu.note_view.analysis_split);
+        expect(root.querySelector('.note-preview-error-detail')).to.equal(null);
+        expect(analyzePayloads).to.have.length(0);
+    });
+
+    it('opens retry in the viewer language without resubmitting a failed note', async () => {
+        seedNetworkle('ru');
+        journalRows = [{ ...NOTE, name: 'Платёжка', description: 'Документ<br>по договору',
+            attributes: { ai_analysis_last_error: { code: 'output_limit', language: 'en' } } }];
+        const { root } = await journalSearch(390);
+        seedNetworkle('ru');
+        await waitUntil(() => root.querySelector('.note-preview-error-detail')?.textContent?.trim()
+            === networkleRu.note_view.analysis_output_limit);
+        expect(qs(root, '.note-text').textContent?.trim()).to.equal('Документ по договору');
+        const action = qs<HTMLButtonElement>(root, '.analyze-btn');
+        expect(action.getAttribute('aria-label')).to.equal(networkleRu.note_view.analysis_adjust);
+        const opened: unknown[] = [];
+        const stop = getPlatformBus().subscribeType(CoreEvents.UI_MODAL_OPEN, e => opened.push(e.payload));
+        try {
+            action.click();
+            await waitUntil(() => opened.length > 0);
+            expect(opened[0]).to.deep.include({ kind: 'networkle.ai_analysis', props: { noteId: NOTE.entity_id } });
+            expect(analyzePayloads).to.have.length(0);
+        } finally {
+            stop();
+        }
+    });
 
     it('keeps the profile and graph card, merging only a verified author match', async () => {
         journalRows = [{ ...NOTE, user_id: 'u-test', name: 'Paper samples', description: 'Report on the new paper stock.' }];

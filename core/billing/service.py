@@ -741,11 +741,10 @@ class BillingService:
         if request.free_local_retrieval:
             return resource, Decimal(0)
         category, name = resource.split(":", 1)
-        prices = (await self.get_effective_resource_base_prices_for_company(company.company_id)).get(category, {})
-        base = prices.get(name, prices.get("*"))
-        if base is None:
+        catalog = await self.get_effective_resource_base_prices_for_company(company.company_id)
+        unit = self.catalog_unit(catalog, company.tariff_plan, category, name)
+        if unit is None:
             raise ValueError("Missing inference price")
-        unit = self._tariff_unit(company.tariff_plan, category, name, base)
         if not unit.is_finite() or unit < 0:
             raise ValueError("Invalid inference price")
         return resource, unit
@@ -854,6 +853,16 @@ class BillingService:
             return SettlementRulesDocument()
         return parse_settlement_rules_json(json.dumps(row.document))
 
+    @staticmethod
+    async def stored_settlement_rules(company_id: str) -> SettlementRulesDocument | None:
+        if not company_id:
+            raise ValueError('company_id is required for settlement rules')
+        row = await BillingSettlementRules.for_scope(company_id)
+        if row is None:
+            return None
+        existing = parse_settlement_rules_json(json.dumps(row.document))
+        return existing if existing.rules else None
+
     async def load_settlement_rules_document_for_company(self, company_id: str) -> SettlementRulesDocument:
         """
         Правила settlement компании в ``billing_settlement_rules``.
@@ -861,14 +870,9 @@ class BillingService:
         Строки нет или rules пустой — пишется кодовый дефолт.
         Глобальный документ ``platform`` сюда не подмешивается.
         """
-        if not company_id:
-            raise ValueError('company_id is required for settlement rules')
-
-        row = await BillingSettlementRules.for_scope(company_id)
-        if row is not None:
-            existing = parse_settlement_rules_json(json.dumps(row.document))
-            if existing.rules:
-                return existing
+        existing = await self.stored_settlement_rules(company_id)
+        if existing is not None:
+            return existing
 
         fresh = default_settlement_rules_document()
         await BillingSettlementRules.save_document(
@@ -1143,23 +1147,32 @@ class BillingService:
             return 0.0
 
         base_prices = await self.get_effective_resource_base_prices_for_company(company.company_id)
-        category_prices = base_prices.get(category, {})
-        base_cost = category_prices.get(resource, category_prices.get("*", 0.0))
+        unit = self.catalog_unit(base_prices, company.tariff_plan, category, resource)
+        return 0.0 if unit is None else float(unit)
 
-        return float(self._tariff_unit(company.tariff_plan, category, resource, base_cost))
+    def catalog_unit(
+        self, catalog: dict[str, dict[str, float]], plan: TariffPlan, category: str, resource: str,
+    ) -> Decimal | None:
+        """Resolve the same exact/wildcard price for a quote and a charge. An explicit zero is a price."""
+        prices = catalog.get(category, {})
+        base = prices.get(resource, prices.get("*"))
+        return None if base is None else self._tariff_unit(plan, category, resource, base)
 
     async def _token_tariff(self, company: Company) -> TokenTariff:
         catalog = await self.get_effective_resource_base_prices_for_company(company.company_id)
+        return self.token_tariff(company.tariff_plan, catalog)
+
+    def token_tariff(self, plan: TariffPlan, catalog: dict[str, dict[str, float]]) -> TokenTariff:
         prices = catalog.get("llm", {})
         if "*" not in prices:
             raise ValueError("Missing default LLM token price")
 
         def unit(key: str) -> Decimal:
             active = key if key in prices else "*"
-            return self._tariff_unit(company.tariff_plan, "llm", active, prices[active])
+            return self._tariff_unit(plan, "llm", active, prices[active])
 
         return TokenTariff(
-            company.tariff_plan, unit("*"), unit("output"), unit("cache_read"), unit("cache_write"),
+            plan, unit("*"), unit("output"), unit("cache_read"), unit("cache_write"),
             cache_write_5m_rub=unit("cache_write_5m") if "cache_write_5m" in prices else None,
             cache_write_1h_rub=unit("cache_write_1h") if "cache_write_1h" in prices else None,
             cache_write_30m_rub=unit("cache_write_30m") if "cache_write_30m" in prices else None,

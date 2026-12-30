@@ -1283,6 +1283,7 @@ export interface Condition {
  */
 export interface ContextEstimate {
     "input_limit": number;
+    "output_limit"?: number | null | undefined;
     "before": number;
     "after"?: number | null | undefined;
     "instructions": number;
@@ -1298,7 +1299,7 @@ export interface ContextEstimate {
     "tool_changes"?: number | undefined;
     "calls"?: number | undefined;
     "packet"?: number | undefined;
-    "issue"?: "input" | "prompt" | "calls" | "packet" | null | undefined;
+    "issue"?: "input" | "prompt" | "calls" | "packet" | "output" | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1324,6 +1325,9 @@ export interface ContextSample {
     "scenario"?: "chat" | "tools" | "file" | "document" | undefined;
     "window": number;
     "summary_window": number;
+    "input_cap"?: number | null | undefined;
+    "output_cap"?: number | null | undefined;
+    "requested_output"?: number | null | undefined;
     [key: string]: unknown;
 }
 
@@ -3609,6 +3613,10 @@ export interface ExecutionState {
      * Ответ агента
      */
     "response"?: string | null | undefined;
+    /**
+     * Результат разбиения документа в текущей задаче
+     */
+    "document_processing"?: Record<string, JsonValue> | null | undefined;
     /**
      * Произвольный результат ноды или tool (CodeNode, inline execute)
      */
@@ -6994,7 +7002,7 @@ export interface NodeConfig {
      */
     "public_fields"?: string[] | null | undefined;
     /**
-     * Исключения при выполнении ноды или её tools (llm_node) записывать в state.execution_exceptions и не рвать граф; для llm_node ошибка tool попадает ещё в messages как результат вызова
+     * Записывать исключения ноды в state.execution_exceptions и продолжать граф. Возврат ошибки модели настраивается на каждом инструменте отдельно.
      */
     "exception_as_response"?: boolean | undefined;
     /**

@@ -2,7 +2,7 @@
  * OfficeCatalogRagModal — RAG-индексация каталога документов.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
@@ -16,6 +16,7 @@ import {
 } from '@platform/lib/rag/pack_search_request_options.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-price-chip.js';
 import '@platform/lib/components/rag/platform-rag-retrieval-panel.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -93,6 +94,8 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
                 display: flex;
                 gap: var(--space-3);
                 justify-content: flex-end;
+                align-items: center;
+                flex-wrap: wrap;
                 width: 100%;
             }
 
@@ -289,7 +292,9 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
             <div class="rag-grid">
                 <div class="switch-row">
                     <div>
-                        <div class="switch-label">${this.t('catalog_rag_modal.enabled_label')}</div>
+                        <div class="switch-label">${this.t('catalog_rag_modal.enabled_label')}
+                            ${!enabled ? html`<platform-price-chip action="indexing"></platform-price-chip>` : nothing}
+                        </div>
                         <div class="hint">${this.t('catalog_rag_modal.enabled_hint')}</div>
                     </div>
                     <platform-switch aria-label=${this.t('catalog_rag_modal.enabled_label')}
@@ -352,6 +357,7 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
             <div class="footer-actions">
                 <button class="btn btn-secondary" type="button" @click=${() => this.close()}>${this.t('catalog_rag_modal.close')}</button>
                 ${enabled ? html`
+                    <platform-price-chip action="indexing"></platform-price-chip>
                     <button class="btn btn-primary" type="button" ?disabled=${busy} @click=${this._onRebuild}>
                         ${this.t('catalog_rag_modal.rebuild')}
                     </button>

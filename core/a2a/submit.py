@@ -108,6 +108,7 @@ async def submit_a2a_call(
     base_url: str,
     content: str,
     continuation: TaskSpec,
+    progress_task: TaskSpec | None = None,
     continuation_kwargs: JsonObject,
     deadline_seconds: float,
     context_id: str | None = None,
@@ -145,6 +146,8 @@ async def submit_a2a_call(
     resume_task = _RESUME_TASK.get()
     resume_kwargs = _RESUME_KWARGS.get()
     if resume_task is not None and resume_kwargs is not None:
+        if progress_task is not None:
+            resolved_kwargs["_progress_task"] = progress_task.name
         resolved_kwargs["resume_task"] = resume_task
         resolved_kwargs["resume_kwargs"] = dict(resume_kwargs)
     row = await PlatformA2APendingCall.register(

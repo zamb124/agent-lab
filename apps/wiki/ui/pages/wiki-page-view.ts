@@ -16,6 +16,7 @@
 import { MOBILE_SHELL_MQ } from '@platform/lib/utils/viewport-breakpoints.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { pageTitleTypography } from '@platform/lib/styles/shared/page-title.styles.js';
+import '@platform/lib/components/platform-price-chip.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
@@ -1218,6 +1219,7 @@ export class WikiPageView extends PlatformPage {
                                 ? html`<platform-icon name="alert-circle" size="16"></platform-icon>`
                                 : nothing}
                             <span>${this._saveLabel()}</span>
+                            ${this._canEdit ? html`<platform-price-chip action="embedding" compact></platform-price-chip>` : nothing}
                         </div>
                         ${this._deletePage.busy
                             ? html`<div class="delete-state" data-state="pending" role="status">${this.t('page.deleting')}</div>`

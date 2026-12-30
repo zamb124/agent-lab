@@ -14,7 +14,9 @@ class Worker:
 WORKERS = MappingProxyType(
     {
         "flows_worker": Worker(
-            "flows_worker", "apps.flows.worker:worker_app", ("apps.flows.src.tasks",)
+            "flows_worker", "apps.flows.worker:worker_app",
+            # Lightweight producer declarations for opted-in A2A progress callbacks.
+            ("apps.flows.src.tasks", "apps.networkle.tasks.task_names"),
         ),
         "idle": Worker("idle_worker", "apps.idle.worker:worker_app", ("apps.idle.tasks",)),
         "a2a_push": Worker(

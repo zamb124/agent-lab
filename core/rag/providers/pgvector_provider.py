@@ -837,13 +837,14 @@ class PgVectorProvider(BaseRAGProvider):
     ) -> list[RAGSearchResult]:
         embedding_space = self.embedding_space
         channels = search_options.channels if search_options is not None else None
-        if search_options is not None and channels is not None and channels.semantic and channels.lexical:
-            return await self._hybrid_search_rrf(
+        if search_options is not None and channels is not None and channels.lexical:
+            return await self._ranked_search(
                 namespace_id=namespace_id,
                 query=query,
                 limit=limit,
                 filters=filters,
                 embedding_space=embedding_space,
+                semantic=channels.semantic,
                 lexical_during_rebuild=channels.lexical_during_rebuild,
                 rrf_k=search_options.rrf_k,
                 per_channel_top_k=search_options.per_channel_top_k,
@@ -865,7 +866,7 @@ class PgVectorProvider(BaseRAGProvider):
             and freshness_half_life_days is not None
         )
         # Freshness переранжирует расширенный пул кандидатов до среза limit —
-        # тот же контракт, что в _hybrid_search_rrf.
+        # тот же контракт, что в _ranked_search.
         fetch_limit = limit * 3 if freshness_enabled else limit
 
         binder = _Binder(3)
@@ -909,7 +910,7 @@ class PgVectorProvider(BaseRAGProvider):
             )
         return _kept_by_score_desc(rescored)[:limit]
 
-    async def _hybrid_search_rrf(
+    async def _ranked_search(
         self,
         *,
         namespace_id: str,
@@ -917,16 +918,17 @@ class PgVectorProvider(BaseRAGProvider):
         limit: int,
         filters: RAGMetadataFilter | None,
         embedding_space: str,
+        semantic: bool,
         lexical_during_rebuild: bool,
         rrf_k: int | None = None,
         per_channel_top_k: int | None = None,
         freshness_weight: float | None = None,
         freshness_half_life_days: float | None = None,
     ) -> list[RAGSearchResult]:
-        """Семантический cosine и лексический ts_rank_cd, слияние RRF."""
-        query_embedding = await self._embedding_client.generate_embedding(
-            self._query_embedding_text(query)
-        )
+        """FTS с опциональным векторным поиском. При поиске по словам модель не вызывается."""
+        query_embedding = None
+        if semantic:
+            query_embedding = await self._embedding_client.generate_embedding(self._query_embedding_text(query))
         rrf_k_int = 60 if rrf_k is None else int(rrf_k)
         per_channel = limit * 3 if per_channel_top_k is None else int(per_channel_top_k)
         freshness_enabled = (
@@ -939,7 +941,7 @@ class PgVectorProvider(BaseRAGProvider):
         if filters is not None:
             validate_metadata_filters(filters)
             filter_sql = " AND " + _metadata_filter_sql(binder, filters)
-        semantic_ids, lexical_ids, by_id, headline_by_id = await VectorDocument.hybrid_candidates_by_rank_asc(
+        semantic_ids, lexical_ids, by_id, headline_by_id = await VectorDocument.search_candidates_by_rank_asc(
             namespace_id=namespace_id,
             embedding_space=embedding_space,
             query_embedding=query_embedding,
@@ -979,7 +981,9 @@ class PgVectorProvider(BaseRAGProvider):
         ordered: list[RAGSearchResult] = []
         for doc_id, final_score in top:
             doc = by_id[doc_id]
-            channel = "hybrid_rrf" if doc.embedding_space == embedding_space else "lexical_during_rebuild"
+            channel = "hybrid_rrf" if semantic else "lexical"
+            if doc.embedding_space != embedding_space:
+                channel = "lexical_during_rebuild"
             provenance: RAGMetadata = {"channel": channel, "rrf_k": rrf_k_int}
             if doc_id in freshness_provenance:
                 provenance.update(freshness_provenance[doc_id])

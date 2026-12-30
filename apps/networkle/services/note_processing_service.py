@@ -17,11 +17,11 @@ from apps.networkle.models.api import (
     NoteProcessingConfig,
     NoteProcessingResult,
 )
-from apps.networkle.services.attachment_service import attachment_records
+from apps.networkle.services.attachment_service import analysis_sources
 from apps.networkle.services.entity_service import EntityService
 from apps.networkle.services.file_text_reader import load_attachment_text
 from apps.networkle.services.note_attachment_description import (
-    strip_auto_merged_attachment_blocks_from_note_description,
+    note_source_text,
 )
 from core.context import resolve_namespace_or_raise
 from core.errors.boundary import PlatformConflictError
@@ -52,30 +52,22 @@ class NoteProcessingService:
         progress_cb: ProgressCb | None = None,
         expected_revision: str | None = None,
     ) -> NoteAnalysisInput:
-        """Собрать текст из пользовательского description + текстового содержимого вложений.
-
-        Если явно задан порог и текст вложения длиннее attachment_chars_limit символов,
-        он суммаризируется LLM перед добавлением в общий контекст.
-        Пропускаем только недоступные ссылки. Ошибки чтения и извлечения не скрываем.
-        Блоки, автоматически добавленные в description при чтении вложений,
-        не являются пользовательским текстом заметки: источник содержимого
-        вложений — note.attachment_ids.
-        """
+        """Assemble original sources once, retaining edits and unavailable imports."""
         note = await self._entity_service.get_entity(note_id)
         if note is None:
             raise ValueError(f"Note not found: {note_id}")
 
-        revision = note.analysis_revision()
+        revision, files = await analysis_sources(note)
         if expected_revision is not None and revision != expected_revision:
             raise PlatformConflictError(t("networkle.note_view.analysis_source_changed"))
-        description = strip_auto_merged_attachment_blocks_from_note_description(note.description or "")
-        parts = [description] if description else []
+        parts: list[str] = []
+        originals: list[tuple[str, str]] = []
+        versions: dict[str, str | None] = {}
         skipped = 0
         if include_attachments and note.attachment_ids:
             if progress_cb:
                 await progress_cb("reading_attachments", 15, "Чтение вложений")
-            files = await attachment_records(note.company_id, note.attachment_ids)
-            for i, file_id in enumerate(note.attachment_ids):
+            for i, file_id in enumerate(dict.fromkeys(note.attachment_ids)):
                 record = files.get(file_id)
                 if record is None:
                     skipped += 1
@@ -91,6 +83,8 @@ class NoteProcessingService:
                     raise ValueError(
                         f"Attachment '{filename}' (file_id={file_id}) has no extractable text. Analysis without the full content of all attachments is not possible."
                     )
+                originals.append((filename, stripped))
+                versions[file_id] = record.checksum
                 if attachment_chars_limit is not None and len(stripped) > attachment_chars_limit:
                     if progress_cb:
                         await progress_cb("summarizing", 35, "Суммаризация вложений")
@@ -104,6 +98,13 @@ class NoteProcessingService:
                         )
                 parts.append(f"=== Вложение {i + 1}: {filename} ===\n{stripped}")
 
+        imported = note.imported_versions()
+        description = note_source_text(
+            note.description or "", originals,
+            verified_import=bool(imported) and all(versions.get(k) == v for k, v in imported.items()),
+        )
+        if description:
+            parts.insert(0, description)
         combined = "\n\n---\n\n".join(parts)
         if not combined.strip():
             raise ValueError(t("networkle.note_view.analysis_no_source"))

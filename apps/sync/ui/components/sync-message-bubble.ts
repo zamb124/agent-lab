@@ -22,6 +22,7 @@
  * chat_ui.deleteErrors — текст отказа под пузырём.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import type { ReadPosition } from '../events/sync.types.js';
 import { joinCall } from '../_helpers/call-actions.js';
@@ -1012,6 +1013,7 @@ export class SyncMessageBubble extends PlatformElement {
                         aria-label=${this.t('bubble.transcribe_meeting')}
                         @click=${() => this._onTranscribeCall(callId)}
                     ><span class="transcribe-a-glyph" aria-hidden="true">A</span></button>
+                    <platform-price-chip action="stt" compact></platform-price-chip>
                 ` : ''}
             </div>
         `;

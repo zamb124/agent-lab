@@ -32,7 +32,9 @@
  *      suggested entities/relationships.
  */
 
-import { analysisStartError, lastAnalysisError } from '../_helpers/note-analysis.js';
+import '@platform/lib/components/platform-price-chip.js';
+import { contextProgressStyles } from '@platform/lib/components/llm/context-progress.js';
+import { activeNoteAnalysis, analysisFailureCode, analysisSelection, analysisSettingsLink, analysisStartError, lastAnalysisError, renderAnalysisProgress, analysisNoticeStyles, renderAnalysisNotice } from '../_helpers/note-analysis.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { emptyActions } from '@platform/lib/styles/shared/records.styles.js';
 import { grantIcon } from '../styles/networkle-shared.styles.js';
@@ -90,6 +92,8 @@ function stringField(value: unknown): string {
 function isCustomAttrType(value: unknown): value is typeof CUSTOM_ATTR_FIELD_TYPES[number] {
     return typeof value === 'string' && CUSTOM_ATTR_FIELD_TYPES.some((item) => item === value);
 }
+
+type AnalysisTypeKey = 'extract_entity_types' | 'extract_relationship_types';
 
 function _readDraft(entity: Record<string, unknown> | null): Record<string, unknown> | null {
     if (entity === null) return null;
@@ -177,9 +181,19 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
+        contextProgressStyles,
+        analysisNoticeStyles,
         css`
             :host { --modal-max-width: 1240px; }
 
+            .analysis-header, .analysis-heading {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+                min-width: 0;
+            }
+            .analysis-header { justify-content: space-between; width: 100%; }
+            .analysis-heading { flex-wrap: wrap; }
             .modal-title-gradient {
                 background: var(--networkle-main-gradient);
                 -webkit-background-clip: text;
@@ -190,9 +204,36 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
 
             .body {
                 display: grid;
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: var(--space-4);
-                min-height: 480px;
+                align-content: start;
+            }
+
+            .analysis-options {
+                grid-column: 1 / -1;
+                display: grid;
+                gap: var(--space-4);
+                padding: clamp(var(--space-3), 3vw, var(--space-6));
+                border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+                border-radius: var(--radius-xl);
+                background: linear-gradient(130deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent);
+                min-width: 0;
+            }
+            .analysis-options header {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: var(--space-2);
+            }
+            .analysis-options header { color: var(--accent); font-weight: var(--font-semibold); }
+            .analysis-options p {
+                margin: var(--space-1) 0 0;
+                line-height: 1.5;
+                color: var(--text-secondary);
+            }
+            .analysis-options .btn { justify-self: start; }
+            @media (max-width: 540px) {
+                .analysis-options .btn { justify-self: stretch; justify-content: center; }
             }
 
             .apply-error-banner {
@@ -681,8 +722,16 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
             }
 
             @media (max-width: 1024px) {
-                .body { grid-template-columns: 1fr; }
+                .body { grid-template-columns: minmax(0, 1fr); }
+                .footer-actions, .footer-actions .right { flex-wrap: wrap; }
+                .footer-actions .right { margin-inline-start: auto; }
                 .attr-add-composer-grid { grid-template-columns: minmax(0, 1fr); }
+            }
+            @media (max-width: 600px) {
+                .footer-actions .right { width: 100%; }
+                .footer-actions .right .btn { flex: 1 1 auto; min-height: 44px; white-space: normal; }
+                .footer-actions .right .btn-primary { flex-basis: 100%; }
+                .footer-actions .left:not(:has(.submit-error)) { display: none; }
             }
         `,
     ];
@@ -690,6 +739,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
     private _entities: ResourceController;
     private _entityTypes: ResourceController;
     private _relationshipTypes: ResourceController;
+    private _tasks: ResourceController;
     private _analyzeOp: OpController;
     private _draftSaveOp: OpController;
     private _draftDiscardOp: OpController;
@@ -729,6 +779,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
         this._entities = this.useResource(ENTITIES_NAME);
         this._entityTypes = this.useResource(ENTITY_TYPES_NAME, { autoload: false });
         this._relationshipTypes = this.useResource(REL_TYPES_NAME, { autoload: true });
+        this._tasks = this.useResource('networkle/tasks', { autoload: false });
         this._analyzeOp = this.useOp(ANALYZE_OP);
         this._draftSaveOp = this.useOp('networkle/note_analysis_draft_save');
         this._draftDiscardOp = this.useOp(DRAFT_DISCARD_OP);
@@ -1873,10 +1924,15 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
     _onAnalyze() {
         const entity = this._entity();
         if (entity === null) return;
-        this._analyzeOp.run({
-            note_id: this.noteId,
-            mode: 'analyze',
-        });
+        if (this._analyzeOp.busy || activeNoteAnalysis(this._tasks.items, this.noteId)) return;
+        const scope: Partial<Record<AnalysisTypeKey, string[]>> = {};
+        if (analysisFailureCode(entity)) {
+            for (const key of ['extract_entity_types', 'extract_relationship_types'] as const) {
+                const previous = analysisSelection(entity, key);
+                if (previous !== null) scope[key] = previous;
+            }
+        }
+        this._analyzeOp.run({ note_id: this.noteId, mode: 'analyze', ...scope });
     }
 
     _onApply() {
@@ -1920,12 +1976,14 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
     }
 
     override renderHeader() {
+        const files = this._entity()?.attachment_ids;
         const hasDraft = this._draft() !== null;
         return html`
-            <span style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;min-width:0;">
-                <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
+            <span class="analysis-header">
+                <span class="analysis-heading">
                     <platform-icon name="sparkle" size="18" style="color: var(--accent);"></platform-icon>
                     <span class="modal-title-gradient">${this.t('ai_analysis_modal.header_title')}</span>
+                    <platform-price-chip action="analysis" ?with-attachments=${Array.isArray(files) && files.length > 0}></platform-price-chip>
                 </span>
                 ${hasDraft
                     ? html`
@@ -1955,17 +2013,42 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
         }
 
         const draft = _readDraft(entity);
+        const active = activeNoteAnalysis(this._tasks.items, this.noteId);
+        const running = active !== null || this._analyzeOp.busy;
+        const code = analysisFailureCode(entity);
+        const status = running
+            ? renderAnalysisProgress(active, key => this.t(key))
+            : code ? this._renderAnalysisRetry(entity, draft !== null)
+                : html`${renderAnalysisNotice(entity, key => this.t(key))}
+                    ${draft ? this._renderApplyErrorBanner(entity) : this._renderStartError()}`;
         if (draft === null) {
-            return html`${this._renderStartError()}${this._renderEmptyState(entity)}`;
+            return html`${status}${running || code ? nothing : this._renderEmptyState(entity)}`;
         }
-
         return html`
             <div class="body">
-                ${this._renderApplyErrorBanner(entity)}
+                ${status}
                 ${this._renderLeftColumn(entity, draft)}
                 ${this._renderRightColumn(entity, draft)}
             </div>
         `;
+    }
+
+    private _renderAnalysisRetry(entity: Record<string, unknown>, hasDraft: boolean) {
+        return html`<section class="analysis-options">
+            <div role="status">
+                <header><platform-icon name="info" size="18" aria-hidden="true"></platform-icon>
+                    ${this.t('note_view.summary_analysis_failed_title')}</header>
+                <p>${lastAnalysisError(entity, key => this.t(key))}
+                    ${analysisFailureCode(entity) === 'unavailable' ? nothing : analysisSettingsLink(key => this.t(key))}</p>
+                ${hasDraft ? html`<p>${this.t('note_view.analysis_saved')}</p>` : nothing}
+            </div>
+            ${this._renderStartError()}
+            <button type="button" class="btn btn-primary" ?disabled=${this._hasPendingChanges()}
+                @click=${() => this._onAnalyze()}>
+                <platform-icon name="refresh" size="16" aria-hidden="true"></platform-icon>
+                ${this.t('note_view.analysis_retry')}
+            </button>
+        </section>`;
     }
 
     private _renderStartError() {
@@ -1980,7 +2063,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
     _renderApplyErrorBanner(entity: Record<string, unknown>) {
         const startError = this._renderStartError();
         if (startError !== nothing) return startError;
-        const summary = lastAnalysisError(entity);
+        const summary = lastAnalysisError(entity, key => this.t(key));
         const failures = _readApplyFailures(entity);
         if (!summary && failures.length === 0) {
             return nothing;
@@ -2045,12 +2128,6 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
 
     _renderEmptyState(entity: Record<string, unknown>) {
         const applied = _isApplied(entity);
-        const analyzing = this._analyzeOp.busy;
-        if (analyzing) {
-            return html`
-                <platform-empty-state loading></platform-empty-state>
-            `;
-        }
         if (applied) {
             return html`
                 <platform-empty-state icon="check" title=${this.t('ai_analysis_modal.empty_applied')}>
@@ -2820,7 +2897,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
         const hasDraft = draft !== null;
         const pending = this._hasPendingChanges();
         const savingPending = this._draftSaveOp.busy;
-        const analyzing = this._analyzeOp.busy;
+        const analyzing = this._analyzeOp.busy || activeNoteAnalysis(this._tasks.items, this.noteId) !== null;
         const discarding = this._draftDiscardOp.busy;
         const dismissingErr = this._applyErrorDismissOp.busy;
         const footerBusy = analyzing || savingPending || discarding || dismissingErr;
@@ -2845,7 +2922,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                     </button>
                     ${hasDraft
                         ? html`
-                            <button
+                            ${analysisFailureCode(this._entity()) ? nothing : html`<button
                                 type="button"
                                 class="btn btn-secondary"
                                 ?disabled=${footerBusy}
@@ -2854,7 +2931,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                                 ${analyzing
                                     ? this.t('ai_analysis_modal.action_re_analyzing')
                                     : this.t('ai_analysis_modal.action_re_analyze')}
-                            </button>
+                            </button>`}
                             ${pending
                                 ? html`
                                     <button

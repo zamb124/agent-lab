@@ -31,6 +31,7 @@ from core.clients.llm.context_layer import (
     llm_context_trace_metadata,
     prepare_messages_for_context_layer,
 )
+from core.clients.llm.errors import LLMOutputLimitError
 from core.clients.llm.messages import (
     MessageInput,
     StreamEvent,
@@ -469,6 +470,7 @@ class MockLLM:
                 reasoning = mock_response.get("reasoning")
                 return {
                     "content": content if isinstance(content, str) else self._default_response,
+                    "finish_reason": mock_response.get("finish_reason"),
                     "reasoning": reasoning if isinstance(reasoning, str) else None,
                     "tool_calls": None,
                 }
@@ -604,6 +606,7 @@ class MockLLM:
             response_format=response_format,
         )
         normalized_messages = prepared_context.messages
+        response_format = prepared_context.packet_format or response_format
         context_metadata = llm_context_trace_metadata(prepared_context.compiled_context)
 
         await self._capture_call_to_redis(
@@ -666,6 +669,9 @@ class MockLLM:
                 append=True,
                 last_chunk=is_last,
             )
+
+        if mock_response.get("finish_reason") == "length":
+            raise LLMOutputLimitError("llm.stream.output_limit")
 
         # Tool calls: как в LLMClient.stream — сначала статус с tool_calls+usage, затем
         # второй статус (часто только usage), иначе LlmNodeRunner затирал бы tool_calls.

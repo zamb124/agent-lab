@@ -1,3 +1,4 @@
+import type { CrawlJob } from '@platform/lib/events/wire/search.gen.js';
 import { inlineHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -9,11 +10,9 @@ export class CrawlReportRunningBanner extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         runningJob: { type: Object },
-        locale: { type: String },
-    }
-    declare runningJob: Record<string, unknown> | null;
-    declare locale: string;
-;
+    };
+    declare runningJob: CrawlJob | null;
+
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -45,12 +44,27 @@ export class CrawlReportRunningBanner extends PlatformElement {
                 align-items: baseline;
                 gap: var(--space-1);
             }
+            @container crawl-report (max-width: 520px) {
+                .running-banner { padding: var(--space-3); gap: var(--space-2); }
+                .running-banner-stats {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    width: 100%;
+                    font-size: var(--text-xs);
+                    font-family: var(--font-sans);
+                    font-variant-numeric: tabular-nums;
+                    gap: var(--space-1);
+                }
+                .stat-item { flex-wrap: wrap; }
+            }
             .pulse-dot {
                 width: 8px;
                 height: 8px;
                 border-radius: var(--radius-full);
                 background: var(--accent);
-                animation: crawl-pulse 1.4s ease-in-out infinite;
+            }
+            @media (prefers-reduced-motion: no-preference) {
+                .pulse-dot { animation: crawl-pulse var(--motion-duration-loading) ease-in-out infinite; }
             }
             @keyframes crawl-pulse {
                 0%, 100% { opacity: 0.35; transform: scale(0.9); }
@@ -59,17 +73,11 @@ export class CrawlReportRunningBanner extends PlatformElement {
         `,
     ];
 
-    constructor() {
-        super();
-        this.runningJob = null;
-        this.locale = 'en';
-    }
-
-    _stat(labelKey: string, value: unknown) {
+    private stat(label: string, value: number | undefined) {
         return html`
             <span class="stat-item">
-                <span>${this.t(labelKey)}</span>
-                <platform-animated-number .value=${value} .locale=${this.locale}></platform-animated-number>
+                <span>${label}</span>
+                <platform-animated-number .value=${value === undefined ? 0 : value} .locale=${this.platformLocale}></platform-animated-number>
             </span>
         `;
     }
@@ -83,10 +91,10 @@ export class CrawlReportRunningBanner extends PlatformElement {
                     ${this.t('crawl_report_page.running_banner_title')}
                 </div>
                 <div class="running-banner-stats">
-                    ${this._stat('crawl_report_page.running_stat_fetched', this.runningJob.urls_fetched)}
-                    ${this._stat('crawl_report_page.running_stat_indexed', this.runningJob.urls_indexed)}
-                    ${this._stat('crawl_report_page.running_stat_enriched', this.runningJob.urls_enriched)}
-                    ${this._stat('crawl_report_page.running_stat_errors', this.runningJob.errors)}
+                    ${this.stat(this.t('crawl_report_page.running_stat_fetched'), this.runningJob.urls_fetched)}
+                    ${this.stat(this.t('crawl_report_page.running_stat_indexed'), this.runningJob.urls_indexed)}
+                    ${this.stat(this.t('crawl_report_page.running_stat_enriched'), this.runningJob.urls_enriched)}
+                    ${this.stat(this.t('crawl_report_page.running_stat_errors'), this.runningJob.errors)}
                 </div>
             </div>
         `;

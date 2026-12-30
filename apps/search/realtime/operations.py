@@ -40,15 +40,8 @@ from apps.search.models import (
     UpsertStats,
 )
 from apps.search.services.company_search_schema import (
-    CompanyLinkupSearchProvider,
-    CompanySearchProviderBase,
-    CompanySearchProviders,
     CompanySearchProvidersResponse,
     CompanySearchProviderView,
-    CompanySerperSearchProvider,
-    CompanyTavilySearchProvider,
-    CompanyTinyFishSearchProvider,
-    SearchCredentialSource,
 )
 from apps.search.tasks.task_names import CRAWL_IMPORT_SEED_DOMAINS, CRAWL_ORCHESTRATOR_TICK
 from core.ai.company_settings import encrypt_secret, mask_encrypted_secret
@@ -58,6 +51,15 @@ from core.models import StrictBaseModel
 from core.models.identity_models import Company, User
 from core.pagination import ListResponse, OffsetPage
 from core.request_scope import require_company_admin, require_system_admin
+from core.search.company_settings import (
+    CompanyLinkupSearchProvider,
+    CompanySearchProviderBase,
+    CompanySearchProviders,
+    CompanySerperSearchProvider,
+    CompanyTavilySearchProvider,
+    CompanyTinyFishSearchProvider,
+    SearchCredentialSource,
+)
 from core.search.index_models import (
     SearchIndexBatchGetRequest,
     SearchIndexCreateRequest,

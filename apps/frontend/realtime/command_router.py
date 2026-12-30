@@ -49,6 +49,7 @@ from apps.frontend.realtime.billing_operations import (
     BillingTopupPayload,
     op_billing_payment_history,
     op_billing_plan_change,
+    op_billing_quotes,
     op_billing_subscription,
     op_billing_topup,
     op_billing_usage,
@@ -312,6 +313,7 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     "frontend/authz_explorer/revoke_requested": Operation(
         payload_model=AuthzExplorerRevokeRequest, fn=op_authz_explorer_revoke
     ),
+    "frontend/billing/quotes_requested": Operation(payload_model=EmptyPayload, fn=op_billing_quotes),
     "frontend/billing/subscription_requested": Operation(
         payload_model=EmptyPayload, fn=op_billing_subscription
     ),

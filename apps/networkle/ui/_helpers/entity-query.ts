@@ -1,6 +1,11 @@
 /** Entities and the notebook share the same query endpoint and filter grammar. */
 export const SEARCH_MODES = ['text', 'semantic', 'hybrid'];
 
+/** Both hybrid and semantic modes run search_similar, text uses only the database. */
+export function entitySearchStages(mode: string) {
+    return { semantic: mode !== 'text', rerank: mode !== 'text' };
+}
+
 function buildEntityQueryFilters(filters: Record<string, unknown>, dateField: string): Record<string, unknown> | null {
     const leaves: Record<string, unknown>[] = [];
     if (typeof filters.status === 'string' && filters.status.length > 0) {

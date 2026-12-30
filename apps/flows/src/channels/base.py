@@ -1227,7 +1227,11 @@ class BaseChannel(ABC):
                     and final_response == streamed_closing
                 ):
                     complete_text = ""
-                await emitter.emit_complete(complete_text, has_artifact=has_artifact)
+                final_meta: JsonObject = {}
+                processing = state.document_processing
+                if processing and processing.get("task_id") == params.task_id:
+                    final_meta["document_processing"] = {"parts": processing["parts"], "reason": processing["reason"]}
+                await emitter.emit_complete(complete_text, has_artifact=has_artifact, metadata=final_meta)
                 await self._send_push_notification(
                     params.task_id, params.context_id, "completed", final_response
                 )
@@ -1267,12 +1271,14 @@ class BaseChannel(ABC):
                 and e.payload.get("stage") == "security"
                 and e.payload.get("exception_type") == "PermissionError"
             )
-            await emitter.emit_error(
-                str(e), access_denied=access_denied,
-                llm_limit_reason=e.code if isinstance(e, LLMContextBudgetError) else None,
-                llm_limit=("output" if e.code == "output_limit" else "input") if isinstance(e, LLMContextBudgetError)
-                else "output" if isinstance(e, LLMOutputLimitError) else None,
-            )
+            limit = None
+            reason = None
+            if isinstance(e, LLMContextBudgetError):
+                reason = e.code
+                limit = "output" if reason == "output_limit" or reason.startswith("document_output_") else "input"
+            elif isinstance(e, LLMOutputLimitError):
+                limit, reason = "output", "output_limit"
+            await emitter.emit_error(str(e), access_denied=access_denied, llm_limit=limit, llm_limit_reason=reason)
             await self._send_push_notification(params.task_id, params.context_id, "failed", str(e))
             raise
         finally:

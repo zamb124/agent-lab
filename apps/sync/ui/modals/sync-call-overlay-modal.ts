@@ -13,6 +13,7 @@
  * Сворачивание сохраняет комнату и потоки до завершения звонка.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { messageDelivery, messageReceipt } from '../components/sync-message-delivery.js';
 import { peerPosition } from '../_helpers/read-position.js';
 import { MessageViewport, messageViewportStyles } from '../_helpers/message-viewport.js';
@@ -2157,6 +2158,10 @@ export class SyncCallOverlayModal extends PlatformModal {
         return this._authStatusSel.value === 'unauthenticated';
     }
 
+    private get _guestInCall(): boolean {
+        return this._showLoginInCall() || isGuestSenderId(this._myUserId());
+    }
+
     _onOpenLogin() {
         const path = typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '';
         this.openModal('auth.login', { returnPath: path });
@@ -2407,7 +2412,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         const items = this._team.value.members.filter(item => item.is_flow_employee === true);
         return html`
             <section class="menu employee-list motion-enter" aria-label=${this.t('call_overlay.employees')}>
-                <strong>${this.t('call_overlay.employees')}</strong>
+                <strong>${this.t('call_overlay.employees')}<platform-price-chip action="employee" .restricted=${this._guestInCall}></platform-price-chip></strong>
                 <p>${this.t('call_overlay.employee_hint')}</p>
                 ${this._team.value.loading && !items.length ? html`<platform-spinner></platform-spinner>`
                     : items.length === 0 ? html`<p>${this.t('call_overlay.employee_empty')}</p>`
@@ -2471,7 +2476,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         const id = tile.participantIdentity;
         const mine = this._myUserId() === state.speaker;
         const ready = ['idle', 'failed', 'undelivered', 'notes_full'].includes(state.phase);
-        const canSpeak = !this._showLoginInCall() && !isGuestSenderId(this._myUserId());
+        const canSpeak = !this._guestInCall;
         const voiceInput = state.phase === 'listening' || state.phase === 'transcribing';
         const send = mine && state.phase === 'listening';
         const replay = state.phase === 'undelivered' && state.requesterSid === this._room?.localParticipant.sid
@@ -2503,6 +2508,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                     <span>${status}</span>
                 </span>
                 <div class="employee-actions">
+                    ${(ready || send) && canSpeak ? html`<platform-price-chip action="employee" compact></platform-price-chip>` : nothing}
                     ${replay ? html`
                         <button type="button" class="ctrl employee-ask motion-enter" ?disabled=${recording}
                             aria-label=${this.t('call_overlay.employee_replay')} title=${this.t('call_overlay.employee_replay')}
@@ -2602,6 +2608,8 @@ export class SyncCallOverlayModal extends PlatformModal {
             }}>
             <strong id="sync-consent">${this._consent === 'speech'
                 ? this.t('call_overlay.speech_saved') : this.t('call_overlay.recording_start_meeting')}</strong>
+            <platform-price-chip .action=${this._consent === 'speech' ? 'speech' : 'recording'}
+                .restricted=${this._guestInCall}></platform-price-chip>
             <p id="sync-consent-detail">${this._consent === 'speech' ? this.t('call_overlay.speech_request')
                 : this._consent === 'recording' ? this.t('call_overlay.capture_join') : this.t('call_overlay.capture_request')}</p>
             <div class="call-options">
@@ -2811,7 +2819,10 @@ export class SyncCallOverlayModal extends PlatformModal {
                                         ${this._renderDevicesMenuFields()}
                                     </div>
                                 ` : ''}
-                                <div class="menu-section-title">${this.t('call_overlay.action_record')}</div>
+                                <div class="menu-section-title">
+                                    ${this.t('call_overlay.action_record')}
+                                    <platform-price-chip action="recording" .restricted=${this._guestInCall}></platform-price-chip>
+                                </div>
                                 <button
                                     type="button"
                                     class="menu-row-btn ${recordingActive ? 'recording-active' : ''}"

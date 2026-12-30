@@ -1028,6 +1028,10 @@ async def test_delete_entity_note_triggers_rebuild(unique_id: str) -> None:
     ("input", "document_window", "analysis_unknown_window"),
     ("input", "document_progress", "analysis_no_progress"),
     ("output", "output_limit", "analysis_output_limit"),
+    ("output", "document_output_calls", "analysis_output_calls"),
+    ("output", "document_output_whole", "analysis_output_whole"),
+    ("output", "document_output_record", "analysis_output_record"),
+    ("output", "document_output_progress", "analysis_output_record"),
     ("", "", "analysis_unavailable"),
 ])
 async def test_analysis_explains_safe_error_without_provider_text(

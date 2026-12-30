@@ -476,7 +476,7 @@ async def test_cache_price_at_exact_reservation_boundary(
         balance_enforcement_exempt_company_ids=[],
     )
     resource = f"cache_write_{lifetime}"
-    await BillingResourcePrice.replace_catalog(request.company_id, {"llm": {resource: base}})
+    await BillingResourcePrice.replace_catalog(request.company_id, {"llm": {"*": 1.0, resource: base}})
     _ = await admit(billing, request, max_age=AGE)
     await BillingResourcePrice.replace_catalog(request.company_id, {"llm": {resource: 3.0}})
     details = {f"cache_write_{lifetime}_tokens": 1} if lifetime in ("5m", "1h") else {

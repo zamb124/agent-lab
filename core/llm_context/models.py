@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import AfterValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from core.llm_context.compaction import (
     ContextRule,
@@ -148,6 +155,23 @@ class LLMContextBudget(StrictBaseModel):
         bound = min(self.max_input_tokens, window or self.max_input_tokens)
         return min(self.output_reserve_tokens or bound, output_cap or bound, bound // 4)
 
+    _output_ceiling: int = PrivateAttr(default=0)
+
+    @property
+    def output_ceiling(self) -> int:
+        """Verified deployment capacity for this calculation, never a user override."""
+        return self._output_ceiling
+
+    def document_attempt(
+        self, *, window: int | None, input_cap: int | None, output_cap: int | None, requested: int | None = None,
+    ) -> LLMContextBudget:
+        """A hard author limit cannot grow. An automatic allocation can use spare combined room."""
+        output = requested or self.document_output(window, output_cap)
+        ceiling = min(output_cap, self.output_reserve_tokens or output_cap) if output_cap and not requested else output
+        budget = self.for_attempt(window=window, output=output, input_cap=input_cap, separate_reasoning=False)
+        budget._output_ceiling = ceiling
+        return budget
+
     def for_attempt(
         self, *, window: int | None, output: int | None,
         input_cap: int | None = None, separate_reasoning: bool = True,
@@ -243,8 +267,28 @@ class LLMContextProfile(StrictBaseModel):
     cache: LLMContextCacheMode = "auto"
     summary: SummaryPolicy = Field(default_factory=SummaryPolicy)
     document_strategy: Literal["auto", "whole"] = "auto"
-    document_max_calls: int = Field(default=24, ge=1, le=128)
+    document_max_calls: int | None = Field(default=None, ge=1)
+    _consumed_calls: int = PrivateAttr(default=0)
     rules: ContextRules = Field(default_factory=default_rules)
+
+    @property
+    def document_call_limit(self) -> int:
+        return self.document_max_calls or 24
+
+    def after_attempts(self, consumed: int) -> "LLMContextProfile":
+        policy = self.model_copy()
+        if self.document_max_calls is not None:
+            policy.document_max_calls = self.document_max_calls - consumed
+        else:
+            policy._consumed_calls = consumed
+        return policy
+
+    def catalog_call_limit(self, types: int) -> int:
+        # A binary partition over N obligations needs at most 2N-1 attempts.
+        # Keep the ordinary recovery allowance. An explicit operator cap always wins.
+        if self.document_max_calls is not None:
+            return self.document_max_calls
+        return self.document_call_limit + 2 * max(types - 1, 0) - self._consumed_calls
 
     @classmethod
     def for_text_packet(cls, output_tokens: int) -> "LLMContextProfile":

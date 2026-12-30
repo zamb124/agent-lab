@@ -1,6 +1,6 @@
 """REST-зеркало команд `frontend/billing/*`."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from apps.frontend.di import Di
 from apps.frontend.models import (
@@ -13,10 +13,12 @@ from apps.frontend.realtime.billing_operations import (
     BillingTopupPayload,
     op_billing_payment_history,
     op_billing_plan_change,
+    op_billing_quotes,
     op_billing_subscription,
     op_billing_topup,
     op_billing_usage,
 )
+from core.billing.quotes import BillingQuotes
 from core.context import require_context
 from core.models.payment_models import (
     CreatePaymentRequest,
@@ -27,6 +29,12 @@ from core.pagination import ListResponse
 from core.websocket import EmptyPayload
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
+
+
+@router.get("/quotes", response_model=BillingQuotes)
+async def get_billing_quotes(di: Di, response: Response) -> BillingQuotes:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_billing_quotes(EmptyPayload(), user=require_context().user, di=di)
 
 
 @router.get("/subscription", response_model=BillingSubscription)

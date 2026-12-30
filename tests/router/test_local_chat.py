@@ -172,7 +172,7 @@ async def test_local_auto(
                         # a smaller packet via a new signed admission. No billed generation is replayed.
                         client = factory.create(provider="linnex_llm", model_name="free")
                         source = "evidence " * 1400
-                        job = DocumentRun("report", DocumentContract(), "Read", {}, "Read", source)
+                        job = DocumentRun("report", DocumentContract(), "Read", {}, "Read", source, {"type": "json_object"})
                         messages = normalize_messages([
                             {"role": "system", "content": "Read"}, {"role": "user", "content": source},
                         ])

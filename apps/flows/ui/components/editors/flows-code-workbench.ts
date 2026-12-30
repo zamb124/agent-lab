@@ -5,6 +5,7 @@
  * variant `resource`: вкладки Код / Параметры (язык).
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { codeValidationStyles } from '@platform/lib/components/code-validation-status.js';
 import { CodeValidation, entrypointField, validationStatus } from '../common/code-validation.js';
 import { watchCodeAllowance } from '../../_helpers/code-allowance.js';
@@ -512,6 +513,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 ></platform-segmented-control>
                 ${this._renderLanguageSegment()}
                 ${entrypointField(this, this.entrypoint, value => this._emitWorkbench({ type: 'entrypoint', value: value || null }))}
+                <platform-price-chip action="sandbox"></platform-price-chip>
                 <platform-button class="verify-code" variant="ghost" density="compact"
                     .loading=${this._validation.status === 'pending'} ?disabled=${!this.code.trim()}
                     @click=${this._runCodeValidation}>${this.t('code_workbench.verify')}</platform-button>

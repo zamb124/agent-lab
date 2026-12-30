@@ -21,10 +21,14 @@ class ContextSample(StrictBaseModel):
     scenario: Literal["chat", "tools", "file", "document"] = "tools"
     window: int = Field(ge=512, le=2_000_000)
     summary_window: int = Field(ge=512, le=2_000_000)
+    input_cap: int | None = Field(default=None, gt=0, le=2_000_000)
+    output_cap: int | None = Field(default=None, gt=0, le=2_000_000)
+    requested_output: int | None = Field(default=None, gt=0, le=2_000_000)
 
 
 class ContextEstimate(StrictBaseModel):
     input_limit: int
+    output_limit: int | None = None
     before: int
     after: int | None = None
     instructions: int
@@ -40,7 +44,7 @@ class ContextEstimate(StrictBaseModel):
     tool_changes: int = 0
     calls: int = 0
     packet: int = 0
-    issue: Literal["input", "prompt", "calls", "packet"] | None = None
+    issue: Literal["input", "prompt", "calls", "packet", "output"] | None = None
 
 
 def _sample_history(sample: ContextSample) -> list[JsonObject]:
@@ -69,20 +73,24 @@ async def estimate_context(sample: ContextSample) -> ContextEstimate:
         text = "Согласование условий поставки. Project update. " * 1200
         instructions = "Extract the facts. " * 80
         schema_tokens = engine.counter.count_text('{"type":"string","description":"field"}' * 40)
-        budget = policy.budget.for_attempt(
-            window=sample.window, output=policy.budget.document_output(sample.window, None), separate_reasoning=False,
+        budget = policy.budget.document_attempt(
+            window=sample.window, input_cap=sample.input_cap, output_cap=sample.output_cap,
+            requested=sample.requested_output,
         )
         limit = max(0, budget.input_limit(sample.window, None))
         fixed = engine.counter.count_message({"role": "system", "content": instructions})
         source = engine.counter.count_message({"role": "user", "content": text})
         result = ContextEstimate(
-            input_limit=limit, before=fixed + source + schema_tokens, instructions=fixed,
+            input_limit=limit, output_limit=budget.output_reserve_tokens, before=fixed + source + schema_tokens, instructions=fixed,
             schemas=schema_tokens, history=source, tools=0,
         )
+        if sample.requested_output and sample.output_cap and sample.requested_output > sample.output_cap:
+            result.issue = "output"
+            return result
         try:
             plan = plan_document(
                 text, instructions=[("full", instructions)], counter=engine.counter, limit=limit,
-                schema_tokens=schema_tokens, max_calls=policy.document_max_calls,
+                schema_tokens=schema_tokens, max_calls=policy.document_call_limit,
                 whole=policy.document_strategy == "whole",
             )
         except LLMContextBudgetError as exc:

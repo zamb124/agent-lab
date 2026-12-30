@@ -1,158 +1,82 @@
-import { html, css } from 'lit';
+import { css, html, nothing, type PropertyDeclarations } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import '@platform/lib/components/platform-spinner.js';
-import '@platform/lib/components/platform-empty-state.js';
+import type { CrawlProfileSummary, CrawlUrlListItem } from '@platform/lib/events/wire/search.gen.js';
 import '@platform/lib/components/platform-metric-card.js';
-import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
-import type { CrawlProfileSummary } from '@platform/lib/events/wire/search.gen.js';
+import '@platform/lib/components/platform-animated-number.js';
+import '@platform/lib/components/platform-icon.js';
+
+export function urlCount(summary: CrawlProfileSummary, status: CrawlUrlListItem['crawl_status']): number {
+    const row = summary.url_counts.find(item => item.status === status);
+    return row ? row.count : 0;
+}
 
 export class CrawlReportMetricStrip extends PlatformElement {
     static i18nNamespace = 'frontend';
 
     static override properties: PropertyDeclarations = {
-        summary: { type: Object },
-        locale: { type: String },
-        busy: { type: Boolean },
-        refreshing: { type: Boolean },
-        errorKind: { type: String },
-        countFromSummary: { attribute: false },
-    }
+        summary: { attribute: false },
+    };
     declare summary: CrawlProfileSummary | null;
-    declare locale: string;
-    declare busy: boolean;
-    declare refreshing: boolean;
-    declare errorKind: string;
-    declare countFromSummary: (key: string) => number;
-;
 
-    static override styles: CSSResultGroup = [
+    static override styles = [
         PlatformElement.styles,
         css`
-            :host { display: block; }
-            .summary-grid {
+            :host {
                 display: grid;
                 grid-template-columns: repeat(4, minmax(0, 1fr));
                 gap: var(--space-3);
                 margin-bottom: var(--space-4);
-                align-items: stretch;
             }
-            @media (max-width: 1200px) {
-                .summary-grid {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
+            platform-icon { color: var(--accent); }
+            platform-icon[name="database"] { color: var(--success); }
+            platform-icon[name="clock"] { color: var(--warning); }
+            platform-icon[name="sparkle"] { color: var(--accent-secondary); }
+            .detail {
+                display: flex;
+                align-items: baseline;
+                flex-wrap: wrap;
+                gap: var(--space-1);
+                color: var(--text-secondary);
+                font-size: var(--text-xs);
+                font-variant-numeric: tabular-nums;
             }
-            @media (max-width: 640px) {
-                .summary-grid {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
+            platform-animated-number { font-weight: var(--font-semibold); }
+            .failed { color: var(--error); }
+            @container (max-width: 335px) {
+                platform-icon { display: none; }
             }
-
-            .state {
-                padding: var(--space-6);
-                text-align: center;
-                color: var(--text-tertiary);
-            }
-            .state-title {
-                color: var(--text-primary);
-                font-weight: var(--font-semibold);
+            @container (max-width: 767px) {
+                :host { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
             }
         `,
     ];
 
-    constructor() {
-        super();
-        this.summary = null;
-        this.locale = 'en';
-        this.busy = false;
-        this.refreshing = false;
-        this.errorKind = '';
-        this.countFromSummary = () => 0;
+    private metric(icon: string, label: string, value: number | undefined, hint: string, count: number | undefined, failed = false) {
+        return html`
+            <platform-metric-card density="compact" .label=${label} .value=${value} .locale=${this.platformLocale}
+                .displayValue=${value === undefined ? '—' : null}>
+                <platform-icon slot="icon" size="16" name=${icon}></platform-icon>
+                <span class=${failed && count ? 'detail failed' : 'detail'}>
+                    ${count === undefined ? '—' : html`<platform-animated-number .value=${count}
+                        .locale=${this.platformLocale}></platform-animated-number>`}
+                    ${hint}
+                </span>
+            </platform-metric-card>
+        `;
     }
 
-    override render(): TemplateResult | null {
-        if (this.errorKind === 'forbidden') {
-            return html`
-                <div class="state">
-                    <div class="state-title">${this.t('crawl_report_page.forbidden')}</div>
-                </div>
-            `;
-        }
-        if (this.errorKind === 'unavailable') {
-            return html`
-                <div class="state">
-                    <div class="state-title">${this.t('crawl_report_page.unavailable')}</div>
-                </div>
-            `;
-        }
-        if (!this.summary && this.busy) {
-            return html`<platform-empty-state loading></platform-empty-state>`;
-        }
-        if (!this.summary) {
-            return null;
-        }
-        const dueCount = this.countFromSummary('domains_due');
-        const fetchingCount = this.countFromSummary('url_fetching');
-        const failedCount = this.countFromSummary('url_failed');
-        const enrichedRaw = this.summary.urls_enriched_total;
-        const pendingRaw = this.summary.urls_enrichment_pending;
-        const enrichedTotal = enrichedRaw === undefined || enrichedRaw === null ? 0 : enrichedRaw;
-        const enrichmentPending = pendingRaw === undefined || pendingRaw === null ? 0 : pendingRaw;
+    override render() {
+        const summary = this.summary;
+        if (!summary) return nothing;
         return html`
-            <div class="summary-grid">
-                <platform-metric-card
-                    label=${this.t('crawl_report_page.domains_total')}
-                    .value=${this.countFromSummary('domains_total')}
-                    .locale=${this.locale}
-                    .refreshing=${this.refreshing}
-                ></platform-metric-card>
-                <platform-metric-card
-                    label=${this.t('crawl_report_page.domains_due')}
-                    .value=${dueCount}
-                    .locale=${this.locale}
-                    tone=${dueCount > 0 ? 'accent' : ''}
-                    .refreshing=${this.refreshing}
-                ></platform-metric-card>
-                <platform-metric-card
-                    label=${this.t('crawl_report_page.urls_indexed')}
-                    .value=${this.countFromSummary('url_indexed')}
-                    .locale=${this.locale}
-                    .refreshing=${this.refreshing}
-                ></platform-metric-card>
-                <platform-metric-card
-                    label=${this.t('crawl_report_page.urls_enriched_total')}
-                    .value=${enrichedTotal}
-                    .locale=${this.locale}
-                    tone=${enrichedTotal > 0 ? 'accent' : ''}
-                    .refreshing=${this.refreshing}
-                ></platform-metric-card>
-                <platform-metric-card
-                    label=${this.t('crawl_report_page.urls_enrichment_pending')}
-                    .value=${enrichmentPending}
-                    .locale=${this.locale}
-                    tone=${enrichmentPending > 0 ? 'warn' : ''}
-                    .refreshing=${this.refreshing}
-                ></platform-metric-card>
-                <platform-metric-card
-                    label=${this.t('crawl_report_page.urls_fetching')}
-                    .value=${fetchingCount}
-                    .locale=${this.locale}
-                    tone=${fetchingCount > 0 ? 'warn' : ''}
-                    .refreshing=${this.refreshing}
-                ></platform-metric-card>
-                <platform-metric-card
-                    label=${this.t('crawl_report_page.urls_pending')}
-                    .value=${this.countFromSummary('url_pending')}
-                    .locale=${this.locale}
-                    .refreshing=${this.refreshing}
-                ></platform-metric-card>
-                <platform-metric-card
-                    label=${this.t('crawl_report_page.urls_failed')}
-                    .value=${failedCount}
-                    .locale=${this.locale}
-                    tone=${failedCount > 0 ? 'danger' : ''}
-                    .refreshing=${this.refreshing}
-                ></platform-metric-card>
-            </div>
+            ${this.metric('globe', this.t('crawl_report_page.domains_total'), summary.domains_total,
+                this.t('crawl_report_page.domains_due'), summary.domains_due)}
+            ${this.metric('database', this.t('crawl_report_page.urls_indexed'), urlCount(summary, 'indexed'),
+                this.t('crawl_report_page.urls_failed'), urlCount(summary, 'failed'), true)}
+            ${this.metric('sparkle', this.t('crawl_report_page.urls_enriched_total'), summary.urls_enriched_total,
+                this.t('crawl_report_page.urls_enrichment_pending'), summary.urls_enrichment_pending)}
+            ${this.metric('clock', this.t('crawl_report_page.urls_pending'), urlCount(summary, 'pending'),
+                this.t('crawl_report_page.urls_fetching'), urlCount(summary, 'fetching'))}
         `;
     }
 }

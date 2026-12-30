@@ -7,7 +7,7 @@
 
 ## ТИПЫ ENTITIES
 
-Полный список разрешённых типов. Копируй идентификатор после маркера списка в `entity_type` без переименования или перевода. Указывай `entity_subtype` только если он сам есть в этом списке.
+Разрешённые типы для текущего запроса. Копируй идентификатор после маркера списка в `entity_type` без переименования или перевода. Указывай `entity_subtype` только если он сам есть в этом списке.
 {for entity_type in entity_types}
 - `{entity_type.type}` — {entity_type.label}{?entity_type.prompt|. {entity_type.prompt}}{?entity_type.anchor}
 {?entity_type.fields|

@@ -192,6 +192,7 @@ async def format_note_description_markdown_task(
     merged = await NetworkleEntity.update_description_if_current(
         note_id,
         expected_description=original_description,
+        imported_from=entity,
         description=markdown,
     )
     if merged is None:

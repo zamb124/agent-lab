@@ -4,6 +4,7 @@
  * Детект — предложение с evidence; в конфиг значения пишутся явно по кнопке «Применить».
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { watchCodeAllowance } from '../../_helpers/code-allowance.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
@@ -1342,7 +1343,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                     </section>
                     ${this._renderDetection()}
                     <section class="section">
-                        <h3 class="section-title">${this.t('code_agent_editor.section_run')}</h3>
+                        <h3 class="section-title">${this.t('code_agent_editor.section_run')}<platform-price-chip action="sandbox"></platform-price-chip></h3>
                         <platform-field
                             data-testid="code-agent-argv"
                             pill-density="compact"

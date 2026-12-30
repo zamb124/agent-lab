@@ -1,3 +1,4 @@
+import './platform-price-chip.js';
 import { html, css } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { buttonFeedbackStyles, surfaceActionStyles } from '../styles/shared/button.styles.js';
@@ -454,6 +455,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                     ${!this.hideTranscription && !transcribeDone
                         ? html`
                     <div class="actions">
+                        <platform-price-chip action="stt" compact></platform-price-chip>
                         <button
                             type="button"
                             class="transcribe-btn surface-action"

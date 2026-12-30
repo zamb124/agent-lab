@@ -1,1241 +1,604 @@
-/**
- * Crawl report — мониторинг platform crawl pipeline (system company).
- */
-import { statusTagStyles } from '../../styles/frontend-shared.styles.js';
-import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
-import { html, css } from 'lit';
+/** Мониторинг и управление обходами принадлежащего Search индекса. */
+import { css, html, nothing, type CSSResultGroup, type PropertyDeclarations } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
+import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
+import { renderAccessDenied, renderLoadError } from '@platform/lib/components/platform-empty-state.js';
+import type { PlatformMenu } from '@platform/lib/components/platform-menu.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
+import type {
+    CrawlDomain, CrawlUrlListItem, CrawlUrlsListPayload,
+} from '@platform/lib/events/wire/search.gen.js';
+import { formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
+import { toolbarShellStyles } from '@platform/lib/styles/shared/toolbar-shell.styles.js';
+import { iconCommandStyles } from '@platform/lib/styles/shared/button.styles.js';
+import '@platform/lib/components/layout/page-header.js';
+import '@platform/lib/components/fields/platform-field.js';
+import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-menu.js';
+import '@platform/lib/components/platform-popover.js';
+import '@platform/lib/components/platform-filter-bar.js';
+import '@platform/lib/components/platform-segmented-control.js';
+import '../../components/crawl-report/crawl-report-enrichment-tags.js';
+import '../../components/crawl-report/crawl-report-running-banner.js';
+import '../../components/crawl-report/crawl-report-charts-panel.js';
+import { urlCount } from '../../components/crawl-report/crawl-report-metric-strip.js';
+import {
+    CONTENT_TYPES, crawlCategoryLabel, crawlContentTypeLabel, crawlStatusLabel, crawlTransportLabel, crawlTriggerLabel,
+} from '../../components/crawl-report/crawl-report-labels.js';
+import {
+    crawlTableStyles, reportDate, reportLink, reportStatus, reportTable,
+} from '../../components/crawl-report/crawl-report-table.js';
 import { FrontendCrawlUrlDetailModal } from '../../modals/crawl-url-detail-modal.js';
 import { FrontendCrawlDomainAddModal } from '../../modals/crawl-domain-add-modal.js';
 import { FrontendCrawlDomainEditModal } from '../../modals/crawl-domain-edit-modal.js';
 import { FrontendCrawlUrlAddModal } from '../../modals/crawl-url-add-modal.js';
 import { FrontendCrawlProfileSettingsModal } from '../../modals/crawl-profile-settings-modal.js';
 
-function optionalText(value: string): string | undefined {
-    return value.length > 0 ? value : undefined;
-}
-
-function textOrDash(value: unknown): string {
-    if (typeof value === 'string' && value.length > 0) return value;
-    if (typeof value === 'number' && Number.isFinite(value) && value !== 0) return String(value);
-    return '—';
-}
-
-function patternList(value: unknown): unknown[] {
-    if (value === undefined || value === null) return [];
-    if (!Array.isArray(value)) throw new Error('crawl-report: url patterns must be an array');
-    return value;
-}
-import '../../components/crawl-report/crawl-report-enrichment-tags.js';
-import '../../components/crawl-report/crawl-report-metric-strip.js';
-import '../../components/crawl-report/crawl-report-running-banner.js';
-import '../../components/crawl-report/crawl-report-charts-panel.js';
-import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-spinner.js';
-import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/platform-help-hint.js';
-import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-button.js';
-import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
-import type { OpController, ResourceController} from '@platform/lib/base/use-resource.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
-
-type CrawlRowSnapshots = {
-    domains: Map<unknown, unknown>;
-    urls: Map<unknown, unknown>;
-    jobs: Map<unknown, unknown>;
-};
-
-function requireText(value: unknown, label: string): string {
-    if (typeof value !== 'string' || value.length === 0) {
-        throw new Error(`crawl-report-page: ${label} required`);
-    }
-    return value;
-}
-
-function listedItems(result: unknown): Record<string, unknown>[] {
-    if (result === null || result === undefined) {
-        return [];
-    }
-    if (!isPlainRecord(result) || !Array.isArray(result.items)) {
-        throw new Error('crawl-report-page: items array required');
-    }
-    const items: Record<string, unknown>[] = [];
-    for (const item of result.items) {
-        if (!isPlainRecord(item)) {
-            throw new Error('crawl-report-page: profile item must be an object');
-        }
-        items.push(item);
-    }
-    return items;
-}
-
-function summaryRecord(value: unknown): Record<string, unknown> | null {
-    return isPlainRecord(value) ? value : null;
-}
-
-function numericCount(value: unknown): number {
-    return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
-
-function rowSnapshot(snapshots: CrawlRowSnapshots, scope: string): Map<unknown, unknown> | null {
-    if (scope === 'domains' || scope === 'urls' || scope === 'jobs') {
-        return snapshots[scope];
-    }
-    return null;
-}
-
-const TABS = Object.freeze(['domains', 'urls', 'jobs']);
-const DEFAULT_PROFILE_ID = 'runet_platform';
-const DOMAIN_STATUS_VALUES = Object.freeze(['active', 'error', 'paused', 'blocked']);
-const URL_STATUS_VALUES = Object.freeze(['indexed', 'failed', 'pending', 'fetching', 'skipped']);
-const CATEGORY_KEYS = Object.freeze([
-    'gov', 'wiki', 'docs', 'forum', 'blog', 'media', 'tech', 'finance', 'ecommerce', 'social',
-    'sport', 'education', 'health', 'travel', 'auto', 'real_estate', 'law', 'culture', 'science',
-    'reference', 'jobs', 'food', 'lifestyle', 'gaming', 'tools', 'news', 'unknown',
-]);
-const CONTENT_TYPE_FILTER_VALUES = Object.freeze([
-    'article', 'news', 'blog', 'product', 'documentation', 'tutorial', 'guide', 'faq', 'review',
-    'research', 'wiki', 'forum', 'legal', 'landing', 'reference', 'other',
-]);
 const ACTIVE_POLL_MS = 5000;
+const PAGE_SIZE = 50;
+const DOMAIN_STATUSES: CrawlDomain['status'][] = ['active', 'error', 'paused', 'blocked'];
+const URL_STATUSES: CrawlUrlListItem['crawl_status'][] = ['indexed', 'failed', 'pending', 'fetching', 'skipped'];
+type Tab = 'domains' | 'urls' | 'jobs';
+type UrlFilters = Pick<CrawlUrlsListPayload, 'domain' | 'crawl_status' | 'content_type' | 'primary_topic' | 'enriched_only'>;
+type FieldChange = CustomEvent<{ value: string }>;
+type DomainMenu = { id: string; anchor: HTMLElement };
 
 export class FrontendCrawlReportPage extends PlatformPage {
+    static i18nNamespace = 'frontend';
+
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         responsiveTableStyles,
-        statusTagStyles,
+        toolbarShellStyles,
+        crawlTableStyles,
         css`
-            :host { display: block; container: crawl-report / inline-size; }
-
-            .control-panel {
-                display: grid;
-                grid-template-columns: minmax(260px, 1fr) auto;
-                gap: var(--space-4);
-                align-items: center;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                padding: var(--space-4);
-                margin-bottom: var(--space-4);
-            }
-            .control-fields {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-3);
-                align-items: flex-end;
-            }
-            .control-fields .field { min-width: 240px; flex: 1 1 240px; }
-            .control-actions {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-                justify-content: flex-end;
-                align-items: center;
-            }
-            .tick-action {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-            }
-            .index-meta {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                margin-top: var(--space-1);
-            }
-            .index-meta strong {
-                color: var(--text-secondary);
-                font-weight: var(--font-medium);
-            }
-
-            .filters-panel {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-3);
-                align-items: flex-end;
-                padding: var(--space-3) var(--space-4);
-                margin-bottom: var(--space-3);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-            }
-            .filters-panel .field { min-width: 200px; flex: 1 1 200px; }
-            .filter-chip-row {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-                align-items: center;
-                width: 100%;
-            }
-            .filter-chip {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-1) var(--space-3);
-                border-radius: var(--radius-full);
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--glass-border-subtle);
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-            }
-            .filter-chip button {
-                background: none;
-                border: none;
-                color: var(--text-tertiary);
-                cursor: pointer;
+            :host { display: block; min-width: 0; container: crawl-report / inline-size; }
+            page-header { margin-bottom: var(--space-4); }
+            .toolbar-shell {
                 padding: 0;
-                font-size: var(--text-xs);
-            }
-            .filter-chip button:hover { color: var(--text-primary); }
-
-            .tabs {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                margin-bottom: var(--space-4);
-            }
-            .tab {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-4);
+                margin-bottom: var(--space-3);
+                box-shadow: none;
+                border: none;
                 background: transparent;
-                border: none;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                font-size: var(--text-sm);
-                border-bottom: 2px solid transparent;
-                margin-bottom: -1px;
             }
-            .tab[aria-selected="true"] {
-                color: var(--text-primary);
-                border-bottom-color: var(--accent);
-                font-weight: var(--font-semibold);
-            }
-            .tab-count {
-                font-size: var(--text-xs);
-                font-weight: var(--font-medium);
-                padding: 1px 7px;
-                border-radius: var(--radius-full);
-                background: var(--glass-solid-medium);
-                color: var(--text-secondary);
-            }
-            .tab[aria-selected="true"] .tab-count {
-                background: color-mix(in srgb, var(--accent) 15%, transparent);
-                color: inherit;
-            }
-
-            .confirm-text {
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-                align-self: center;
-            }
-
-            .table-panel {
-                position: relative;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                overflow: hidden;
-            }
-            .table-panel.refreshing::after {
-                content: '';
-                position: absolute;
-                inset: 0;
-                background: color-mix(in srgb, var(--glass-solid-subtle) 35%, transparent);
-                pointer-events: none;
-            }
-            .table-refresh-indicator {
-                position: absolute;
-                top: var(--space-3);
-                right: var(--space-3);
-                z-index: 1;
-            }
-            .records-table { table-layout: auto; font-size: var(--text-sm); }
-            @container crawl-report (max-width: 44rem) {
-                .control-panel { grid-template-columns: minmax(0, 1fr); }
-                .control-fields .field { min-width: 0; }
-                .control-actions { justify-content: flex-start; }
-                .control-panel { gap: var(--space-2); padding: var(--space-3); }
-                .tick-action { margin-inline-start: auto; }
-            }
-            tr.data-row:hover { background: var(--glass-solid-medium); }
-            tr.data-row.row-updated {
-                animation: crawl-row-highlight 1.5s ease-out;
-            }
-            @keyframes crawl-row-highlight {
-                0% { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-                100% { background: transparent; }
-            }
-            .domain-link, .url-link {
-                background: none;
-                border: none;
-                color: var(--accent);
-                cursor: pointer;
-                padding: 0;
-                font: inherit;
-                text-align: left;
-            }
-            .domain-link:hover, .url-link:hover { text-decoration: underline; }
-            .actions-cell {
+            .toolbar-shell > .toolbar-context { flex: 0 1 auto; flex-wrap: nowrap; }
+            .domain-status { width: 12rem; }
+            platform-filter-bar { margin-bottom: var(--space-3); }
+            platform-filter-bar platform-field { flex: 1 1 8rem; }
+            .pager {
                 display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-            }
-            .status-tag.browser { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
-            .status-tag.category {
-                background: color-mix(in srgb, var(--text-tertiary) 12%, transparent);
-                color: var(--text-secondary);
-            }
-
-            .state {
-                padding: var(--space-8) var(--space-6);
-                text-align: center;
-                color: var(--text-tertiary);
-            }
-            .state .state-title {
-                color: var(--text-primary);
-                font-weight: var(--font-semibold);
-                margin-bottom: var(--space-2);
-            }
-            .mono {
-                font-family: var(--font-mono);
+                gap: var(--space-1);
+                align-items: center;
                 font-size: var(--text-xs);
+                font-variant-numeric: tabular-nums;
                 color: var(--text-secondary);
-                word-break: break-all;
+                white-space: nowrap;
             }
-            .hint {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                margin-bottom: var(--space-3);
+            .pager span { margin-inline: var(--space-2); }
+            .footer { display: flex; justify-content: flex-end; margin-top: var(--space-3); }
+            @container crawl-report (max-width: 1150px) {
+                .charts, .add-domain {
+                    ${iconCommandStyles}
+                    flex: none;
+                    width: var(--control-min-tap-target);
+                }
             }
-
+            @container crawl-report (max-width: 767px) {
+                .toolbar-shell > .toolbar-context { flex: 1 1 100%; justify-content: space-between; }
+                .toolbar-shell > .toolbar-actions { flex: 1; }
+                .domain-status { flex: 1; min-width: 0; }
+                .pager span { margin-inline: 0; }
+            }
+            @container crawl-report (max-width: 455px) {
+                .pager { margin-inline-start: auto; }
+                .domain-status { flex-basis: 60%; }
+                platform-segmented-control { flex: 1; }
+            }
         `,
     ];
 
     static override properties: PropertyDeclarations = {
-        _profileId: { state: true },
-        _activeTab: { state: true },
-        _urlStatusFilter: { state: true },
-        _urlContentTypeFilter: { state: true },
-        _urlPrimaryTopicFilter: { state: true },
-        _urlEnrichedOnlyFilter: { state: true },
-        _domainStatusFilter: { state: true },
-        _urlDomainFilter: { state: true },
-        _runningDomainId: { state: true },
-        _rowHighlightIds: { state: true },
-        _confirmDeleteDomainId: { state: true },
-    }
-    declare _profileId: unknown;
-    declare _activeTab: string;
-    declare _urlStatusFilter: string;
-    declare _urlContentTypeFilter: string;
-    declare _urlPrimaryTopicFilter: string;
-    declare _urlEnrichedOnlyFilter: boolean;
-    declare _domainStatusFilter: string;
-    declare _urlDomainFilter: string;
-    declare _runningDomainId: string | null;
-    private _loaded: boolean;
-    declare _rowHighlightIds: string[];
-    declare _confirmDeleteDomainId: string | null;
-;
+        tab: { state: true },
+        showCharts: { state: true },
+        menu: { state: true },
+    };
+    private declare tab: Tab;
+    private declare showCharts: boolean;
+    private declare menu: DomainMenu | null;
+
+    private searchTimer: number | undefined;
+    private readonly profiles = this.useOp('search/crawl_profiles_load');
+    private readonly summaryOp = this.useOp('search/crawl_summary_load');
+    private readonly lists = {
+        domains: this.useResource('search/crawl_domains'),
+        urls: this.useResource('search/crawl_urls'),
+        jobs: this.useResource('search/crawl_jobs'),
+    };
+    private readonly queue = this.useOp('search/crawl_queue_tick');
+    private readonly runDomain = this.useOp('search/crawl_domain_run');
+    private readonly patchDomain = this.useOp('search/crawl_domain_patch');
+    private readonly deleteDomain = this.useOp('search/crawl_domain_delete');
+    private readonly recrawl = this.useOp('search/crawl_url_recrawl');
+
+    private profileId = 'runet_platform';
+    private domainStatus = '';
+    private urlFilters: UrlFilters = {};
+    private offsets = { domains: 0, urls: 0, jobs: 0 };
+    private pollTimer: number | undefined;
+    private loaded = false;
 
     constructor() {
         super();
-        this._profilesOp = this.useOp('search/crawl_profiles_load');
-        this._summaryOp = this.useOp('search/crawl_summary_load');
-        this._domains = this.useResource('search/crawl_domains');
-        this._urls = this.useResource('search/crawl_urls');
-        this._jobs = this.useResource('search/crawl_jobs');
-        this._queueTickOp = this.useOp('search/crawl_queue_tick');
-        this._domainRun = this.useOp('search/crawl_domain_run');
-        this._domainPatch = this.useOp('search/crawl_domain_patch');
-        this._domainDelete = this.useOp('search/crawl_domain_delete');
-        this._urlRecrawl = this.useOp('search/crawl_url_recrawl');
-        this._localeSel = this.select((state) => {
-            const locale = state.i18n.locale;
-            if (typeof locale !== 'string' || locale.length === 0) {
-                throw new Error('crawl-report-page: i18n.locale is required');
-            }
-            return locale;
-        });
-        this._profileId = DEFAULT_PROFILE_ID;
-        this._activeTab = 'domains';
-        this._urlStatusFilter = '';
-        this._urlContentTypeFilter = '';
-        this._urlPrimaryTopicFilter = '';
-        this._urlEnrichedOnlyFilter = false;
-        this._domainStatusFilter = '';
-        this._urlDomainFilter = '';
-        this._runningDomainId = null;
-        this._loaded = false;
-        this._refreshTimer = null;
-        this._rowHighlightIds = [];
-        this._confirmDeleteDomainId = null;
-        this._rowSnapshots = {
-            domains: new Map(),
-            urls: new Map(),
-            jobs: new Map(),
-        };
+        this.tab = 'domains';
+        this.showCharts = false;
+        this.menu = null;
     }
-    private _profilesOp: OpController;
-    private _summaryOp: OpController;
-    private _domains: ResourceController;
-    private _urls: ResourceController;
-    private _jobs: ResourceController;
-    private _queueTickOp: OpController;
-    private _domainRun: OpController;
-    private _domainPatch: OpController;
-    private _domainDelete: OpController;
-    private _urlRecrawl: OpController;
-    private _localeSel: SelectController<string>;
-    private _refreshTimer: number | null;
-    private _highlightTimer: number | undefined;
-    private _rowSnapshots: CrawlRowSnapshots;
 
+    private get profile() {
+        return { crawl_profile_id: this.profileId };
+    }
+
+    private get summary() {
+        const result = this.summaryOp.lastResult;
+        return result?.profile.profile.crawl_profile_id === this.profileId ? result : null;
+    }
+
+    private get live() {
+        const summary = this.summary;
+        return summary && (summary.running_job || urlCount(summary, 'fetching') || urlCount(summary, 'pending'));
+    }
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this.useDomEvent(document, 'visibilitychange', () => this._syncPollTimer());
+        this.useDomEvent(document, 'visibilitychange', () => this.syncPollTimer());
     }
 
     override platformBusReady(): void {
-        if (!this._loaded) {
-            this._loaded = true;
-            this._profilesOp.run({ limit: 200, offset: 0 });
-            this._reloadAll();
+        if (!this.loaded) {
+            this.loaded = true;
+            this.loadProfile();
         }
-        this._syncPollTimer();
+        this.syncPollTimer();
     }
 
     override disconnectedCallback(): void {
-        this._clearPollTimer();
-        window.clearTimeout(this._highlightTimer);
-        if (this._rowHighlightIds.length) this._rowHighlightIds = [];
+        window.clearTimeout(this.searchTimer);
+        window.clearTimeout(this.pollTimer);
+        this.pollTimer = undefined;
         super.disconnectedCallback();
     }
 
     protected override willUpdate(): void {
-        if (!this._loaded || !this.isConnected) return;
-        if (!this._domainRun.state.busy && this._runningDomainId !== null) {
-            this._runningDomainId = null;
-        }
-        this._trackRowHighlights();
-        this._syncPollTimer();
+        if (this.loaded && this.isConnected) this.syncPollTimer();
     }
 
-    _clearPollTimer() {
-        if (this._refreshTimer !== null) {
-            window.clearTimeout(this._refreshTimer);
-            this._refreshTimer = null;
+    protected override updated(): void {
+        const tab = this.tab;
+        const list = this.lists[tab];
+        const total = list.listTotal;
+        // Deleting the last item on the last page can leave an empty offset.
+        if (total !== null && this.offsets[tab] > 0 && this.offsets[tab] >= total &&
+            !list.loading && !list.refreshing && !list.error) {
+            this.offsets[tab] = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1) * PAGE_SIZE;
+            this.loadList(tab);
         }
     }
 
-    private _syncPollTimer(): void {
-        const active = this._activeTab === 'domains' ? this._domains : this._activeTab === 'urls' ? this._urls : this._jobs;
-        if (document.hidden || !this.isConnected || this._summaryOp.busy ||
-            active.loading || active.refreshing || !this._shouldAutoRefresh()) {
-            this._clearPollTimer();
-            return;
+    private syncPollTimer() {
+        const list = this.lists[this.tab];
+        if (!this.isConnected || document.hidden || !this.live || this.summaryOp.busy || list.loading || list.refreshing) {
+            window.clearTimeout(this.pollTimer);
+            this.pollTimer = undefined;
+        } else if (this.pollTimer === undefined) {
+            this.pollTimer = window.setTimeout(() => {
+                this.pollTimer = undefined;
+                if (this.isConnected && !document.hidden && this.live) this.refresh();
+            }, ACTIVE_POLL_MS);
         }
-        if (this._refreshTimer !== null) return;
-        this._refreshTimer = window.setTimeout(() => {
-            this._refreshTimer = null;
-            if (this.isConnected && !document.hidden && this._shouldAutoRefresh()) this._reloadSummaryAndActiveTab();
-        }, ACTIVE_POLL_MS);
     }
 
-    _shouldAutoRefresh() {
-        const summary = summaryRecord(this._summaryOp.state.lastResult);
-        if (summary === null) return false;
-        if (summary.running_job) return true;
-        return this._countFromSummary('url_fetching') > 0 || this._countFromSummary('url_pending') > 0;
+    private loadProfile() {
+        if (!this.profiles.lastResult || this.profiles.error) this.profiles.run({ limit: 200, offset: 0 });
+        this.summaryOp.run(this.profile);
+        this.loadList('domains');
+        this.loadList('jobs');
+        if (this.tab === 'urls') this.loadList('urls');
     }
 
-    _formatDt(value: unknown) {
-        if (value === null || value === undefined || value === '') return '—';
-        if (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date)) {
-            throw new Error('crawl-report-page: datetime must be a string, number, or Date');
-        }
-        return formatPlatformDateTime(value, this._localeSel.value);
+    private changeProfile(event: FieldChange) {
+        const id = event.detail.value;
+        if (!id || id === this.profileId) return;
+        window.clearTimeout(this.searchTimer);
+        this.profileId = id;
+        this.menu = null;
+        this.domainStatus = '';
+        this.urlFilters = {};
+        this.offsets = { domains: 0, urls: 0, jobs: 0 };
+        this.loadProfile();
     }
 
-    _profileOptions() {
-        const items = listedItems(this._profilesOp.state.lastResult);
-        if (items.length === 0) {
-            return [{ value: this._profileId, label: this._profileId }];
-        }
-        return items.map((item) => {
-            if (!isPlainRecord(item.profile) || typeof item.profile.crawl_profile_id !== 'string') {
-                throw new Error('crawl-report-page: crawl_profile_id required');
-            }
-            const displayName = isPlainRecord(item.search_index) && typeof item.search_index.display_name === 'string'
-                ? item.search_index.display_name
-                : '';
-            return {
-                value: item.profile.crawl_profile_id,
-                label: `${item.profile.crawl_profile_id} · ${displayName}`,
-            };
+    private refresh() {
+        this.summaryOp.run(this.profile);
+        this.loadList(this.tab);
+    }
+
+    private loadList(tab: Tab) {
+        const query = { ...this.profile, limit: PAGE_SIZE, offset: this.offsets[tab] };
+        if (tab === 'urls') this.lists.urls.load({ ...query, ...this.urlFilters });
+        else if (tab === 'domains' && this.domainStatus) this.lists.domains.load({ ...query, status: this.domainStatus });
+        else this.lists[tab].load(query);
+    }
+
+    private changeTab(event: CustomEvent<{ value: Tab }>) {
+        const tab = event.detail.value;
+        if (this.tab === tab) return;
+        this.menu = null;
+        window.clearTimeout(this.searchTimer);
+        this.tab = tab;
+        this.loadList(tab);
+    }
+
+    private filterUrls(filters: UrlFilters) {
+        window.clearTimeout(this.searchTimer);
+        this.tab = 'urls';
+        this.menu = null;
+        this.urlFilters = filters;
+        this.offsets.urls = 0;
+        this.loadList('urls');
+    }
+
+    private setFilter(field: keyof UrlFilters, event: FieldChange) {
+        const filters = { ...this.urlFilters };
+        const value = event.detail.value.trim();
+        if (!value) delete filters[field];
+        else if (field === 'enriched_only') filters.enriched_only = true;
+        else filters[field] = value;
+        if (field === 'domain' && value) {
+            this.urlFilters = filters;
+            window.clearTimeout(this.searchTimer);
+            this.searchTimer = window.setTimeout(() => this.filterUrls(filters), 300);
+        } else this.filterUrls(filters);
+    }
+
+    private renderHeader() {
+        const selected = this.profiles.lastResult?.items.find(item => item.profile.crawl_profile_id === this.profileId);
+        const index = selected?.search_index;
+        const subtitle = [
+            index ? this.t('crawl_report_page.index_name', { name: index.search_index_id }) : '',
+            this.live ? this.t('crawl_report_page.auto_refresh_hint') : '',
+        ].filter(Boolean).join(' · ');
+        const values = this.profiles.lastResult?.items.map(({ profile, search_index }) => ({
+            value: profile.crawl_profile_id,
+            label: `${profile.crawl_profile_id} · ${search_index.display_name}`,
+        }));
+        const queueLabel = this.t('crawl_report_page.queue_tick');
+        return html`
+            <page-header title=${this.t('crawl_report_page.title')} .subtitle=${subtitle}>
+                <platform-field slot="tools" mode="edit" type="enum" aria-label=${this.t('crawl_report_page.profile')}
+                    .value=${this.profileId} .config=${{ values: values === undefined ? [] : values, allowBlank: false }}
+                    @change=${this.changeProfile}></platform-field>
+                <platform-button slot="actions" icon="play" aria-label=${queueLabel}
+                    title=${this.t('crawl_report_page.queue_tick_hint')} ?loading=${this.queue.busy}
+                    ?disabled=${!this.summary || this.queue.busy}
+                    @click=${() => this.queue.run({ ...this.profile, trigger: 'manual' })}>${queueLabel}</platform-button>
+                <platform-button slot="actions" variant="ghost" icon-only icon="refresh"
+                    aria-label=${this.t('crawl_report_page.refresh')} ?disabled=${this.summaryOp.busy}
+                    @click=${this.refresh}></platform-button>
+                <platform-button slot="actions" variant="ghost" icon-only icon="settings"
+                    aria-label=${this.t('crawl_report_page.profile_settings')} ?disabled=${!selected}
+                    @click=${() => selected && this.openModal(FrontendCrawlProfileSettingsModal, {
+                        ...this.profile, profile: selected.profile,
+                    })}></platform-button>
+            </page-header>
+        `;
+    }
+
+    private renderTabs() {
+        const summary = this.summary;
+        const urlTotal = summary?.url_counts.reduce((sum, row) => sum + row.count, 0);
+        const tab = (value: Tab, label: string, count?: number | null) => ({
+            value, label, title: count == null ? label : `${label} · ${formatPlatformNumber(count, this.platformLocale)}`,
         });
+        const items = [
+            tab('domains', this.t('crawl_report_page.tab_domains'), summary?.domains_total),
+            tab('urls', this.t('crawl_report_page.tab_urls'), urlTotal),
+            tab('jobs', this.t('crawl_report_page.tab_jobs'), this.lists.jobs.listTotal),
+        ];
+        return html`
+            <platform-segmented-control aria-label=${this.t('crawl_report_page.title')}
+                .items=${items} .value=${this.tab} @change=${this.changeTab}></platform-segmented-control>
+        `;
     }
 
-    _selectedProfileBundle() {
-        const items = listedItems(this._profilesOp.state.lastResult);
-        const found = items.find((item) => isPlainRecord(item.profile) && item.profile.crawl_profile_id === this._profileId);
-        return found === undefined ? null : found;
-    }
-
-    _profilePayload() {
-        return { crawl_profile_id: this._profileId };
-    }
-
-    _urlListPayload() {
-        return {
-            crawl_profile_id: this._profileId,
-            crawl_status: optionalText(this._urlStatusFilter),
-            domain: optionalText(this._urlDomainFilter),
-            content_type: optionalText(this._urlContentTypeFilter),
-            primary_topic: optionalText(this._urlPrimaryTopicFilter),
-            enriched_only: this._urlEnrichedOnlyFilter === true ? true : undefined,
+    private renderPager() {
+        const list = this.lists[this.tab];
+        const total = list.listTotal;
+        const offset = this.offsets[this.tab];
+        if (total === null || (!total && !offset)) return nothing;
+        const number = (value: number) => formatPlatformNumber(value, this.platformLocale);
+        const range = this.t('crawl_report_page.range', {
+            first: number(Math.min(total, offset + 1)), last: number(Math.min(total, offset + list.items.length)),
+            total: number(total),
+        });
+        const move = (next: number) => {
+            this.menu = null;
+            this.offsets[this.tab] = Math.max(0, next);
+            this.loadList(this.tab);
+            this.renderRoot.querySelector('.toolbar-shell')?.scrollIntoView({ block: 'nearest' });
         };
-    }
-
-    _reloadAll() {
-        const payload = this._profilePayload();
-        this._summaryOp.run(payload);
-        this._domains.load({ ...payload, status: optionalText(this._domainStatusFilter) });
-        this._urls.load(this._urlListPayload());
-        this._jobs.load(payload);
-    }
-
-    _reloadSummaryAndActiveTab() {
-        const payload = this._profilePayload();
-        this._summaryOp.run(payload);
-        if (this._activeTab === 'domains') {
-            this._domains.load({ ...payload, status: optionalText(this._domainStatusFilter) });
-        } else if (this._activeTab === 'urls') {
-            this._urls.load(this._urlListPayload());
-        } else {
-            this._jobs.load(payload);
-        }
-    }
-
-    _onProfileChange(e: CustomEvent) {
-        this._profileId = e.detail.value;
-        this._urlDomainFilter = '';
-        this._urlContentTypeFilter = '';
-        this._urlPrimaryTopicFilter = '';
-        this._urlEnrichedOnlyFilter = false;
-        this._rowSnapshots.domains.clear();
-        this._rowSnapshots.urls.clear();
-        this._rowSnapshots.jobs.clear();
-        this._reloadAll();
-        this._syncPollTimer();
-    }
-
-    _onDomainStatusFilterChange(e: CustomEvent) {
-        this._domainStatusFilter = e.detail.value;
-        this._domains.load({
-            crawl_profile_id: this._profileId,
-            status: optionalText(this._domainStatusFilter),
-        });
-    }
-
-    _onUrlStatusFilterChange(e: CustomEvent) {
-        this._urlStatusFilter = e.detail.value;
-        this._urls.load(this._urlListPayload());
-    }
-
-    _onUrlContentTypeFilterChange(e: CustomEvent) {
-        this._urlContentTypeFilter = e.detail.value;
-        this._urls.load(this._urlListPayload());
-    }
-
-    _onUrlPrimaryTopicFilterChange(e: CustomEvent) {
-        this._urlPrimaryTopicFilter = e.detail.value;
-        this._urls.load(this._urlListPayload());
-    }
-
-    _onUrlEnrichedOnlyFilterChange(e: CustomEvent) {
-        this._urlEnrichedOnlyFilter = e.detail.value === 'true';
-        this._urls.load(this._urlListPayload());
-    }
-
-    _onUrlDomainFilterChange(e: CustomEvent) {
-        this._urlDomainFilter = e.detail.value.trim();
-        this._urls.load(this._urlListPayload());
-    }
-
-    _clearUrlDomainFilter() {
-        this._urlDomainFilter = '';
-        this._urls.load(this._urlListPayload());
-    }
-
-    _viewDomainUrls(domain: unknown) {
-        this._activeTab = 'urls';
-        if (typeof domain !== 'string') {
-            throw new Error('crawl-report-page: domain must be a string');
-        }
-        this._urlDomainFilter = domain;
-        this._urls.load(this._urlListPayload());
-    }
-
-    _openUrlDetail(row: Record<string, unknown>) {
-        this.openModal(FrontendCrawlUrlDetailModal, {
-            crawl_url_id: row.crawl_url_id,
-            crawl_profile_id: this._profileId,
-        });
-    }
-
-    _runDomain(row: Record<string, unknown>) {
-        this._runningDomainId = requireText(row.crawl_domain_id, 'crawl_domain_id');
-        this._domainRun.run({
-            crawl_domain_id: row.crawl_domain_id,
-            crawl_profile_id: this._profileId,
-        });
-    }
-
-    _openProfileSettings() {
-        const bundle = this._selectedProfileBundle();
-        if (!bundle) return;
-        this.openModal(FrontendCrawlProfileSettingsModal, {
-            crawl_profile_id: this._profileId,
-            profile: bundle.profile,
-        });
-    }
-
-    _openAddDomain() {
-        this.openModal(FrontendCrawlDomainAddModal, {
-            crawl_profile_id: this._profileId,
-        });
-    }
-
-    _openEditDomain(row: Record<string, unknown>) {
-        this.openModal(FrontendCrawlDomainEditModal, {
-            crawl_profile_id: this._profileId,
-            crawl_domain_id: row.crawl_domain_id,
-            domain: row.domain,
-            status: row.status,
-            refresh_interval_seconds: row.refresh_interval_seconds,
-            include_url_patterns: patternList(row.include_url_patterns),
-            exclude_url_patterns: patternList(row.exclude_url_patterns),
-        });
-    }
-
-    _openAddUrl(row: Record<string, unknown>) {
-        this.openModal(FrontendCrawlUrlAddModal, {
-            crawl_profile_id: this._profileId,
-            crawl_domain_id: row.crawl_domain_id,
-            domain: row.domain,
-        });
-    }
-
-    _toggleDomainPause(row: Record<string, unknown>) {
-        const nextStatus = row.status === 'paused' ? 'active' : 'paused';
-        this._domainPatch.run({
-            crawl_domain_id: row.crawl_domain_id,
-            crawl_profile_id: this._profileId,
-            status: nextStatus,
-        });
-    }
-
-    _requestDeleteDomain(row: Record<string, unknown>) {
-        this._confirmDeleteDomainId = requireText(row.crawl_domain_id, 'crawl_domain_id');
-    }
-
-    _cancelDeleteDomain() {
-        this._confirmDeleteDomainId = null;
-    }
-
-    _confirmDeleteDomain(row: Record<string, unknown>) {
-        this._confirmDeleteDomainId = null;
-        this._domainDelete.run({
-            crawl_domain_id: row.crawl_domain_id,
-            crawl_profile_id: this._profileId,
-        });
-    }
-
-    _recrawlUrl(row: Record<string, unknown>) {
-        this._urlRecrawl.run({
-            crawl_url_id: row.crawl_url_id,
-            crawl_profile_id: this._profileId,
-        });
-    }
-
-    _statusLabel(status: string) {
-        const key = `crawl_report_page.status_${status}`;
-        const translated = this.t(key);
-        if (translated === key) return status;
-        return translated;
-    }
-
-    _contentTypeLabel(contentType: string) {
-        const key = `crawl_report_page.content_type_${contentType}`;
-        const translated = this.t(key);
-        if (translated === key) return contentType;
-        return translated;
-    }
-
-    _topicLabel(topic: string) {
-        const key = `crawl_report_page.topic_${topic}`;
-        const translated = this.t(key);
-        if (translated === key) return topic;
-        return translated;
-    }
-
-    _categoryLabel(category: string) {
-        const normalized = CATEGORY_KEYS.includes(category) ? category : 'unknown';
-        return this.t(`crawl_report_page.category_${normalized}`);
-    }
-
-    _triggerLabel(trigger: unknown) {
-        if (typeof trigger !== 'string' || trigger.length === 0) {
-            throw new Error('crawl-report-page: trigger required');
-        }
-        const key = `crawl_report_page.trigger_${trigger}`;
-        const translated = this.t(key);
-        if (translated === key) return trigger;
-        return translated;
-    }
-
-    _statusTag(status: unknown) {
-        const s = typeof status === 'string' ? status : '';
-        return html`<span class="status-tag ${s}">${this._statusLabel(s)}</span>`;
-    }
-
-    _categoryTag(category: unknown) {
-        const value = typeof category === 'string' ? category : 'unknown';
-        return html`<span class="status-tag category">${this._categoryLabel(value)}</span>`;
-    }
-
-    _transportTag(fetchTransport: string) {
-        if (fetchTransport !== 'http' && fetchTransport !== 'browser') {
-            return html`<span>—</span>`;
-        }
-        return html`<span class="status-tag ${fetchTransport}">${this.t(`crawl_report_page.transport_${fetchTransport}`)}</span>`;
-    }
-
-    _enrichmentCell(row: Record<string, unknown>) {
         return html`
-            <crawl-report-enrichment-tags
-                .enrichmentSnapshot=${row.enrichment_snapshot}
-                .structuralSignals=${row.structural_signals}
-                compact
-            ></crawl-report-enrichment-tags>
+            <div class="pager">
+                <span>${range}</span>
+                ${total > PAGE_SIZE || offset ? html`
+                    <platform-button icon-only icon="chevron-left" density="compact" variant="ghost"
+                        aria-label=${this.t('crawl_report_page.previous_page')} ?disabled=${!offset || list.refreshing}
+                        @click=${() => move(offset - PAGE_SIZE)}></platform-button>
+                    <platform-button icon-only icon="chevron-right" density="compact" variant="ghost"
+                        aria-label=${this.t('crawl_report_page.next_page')} ?disabled=${offset + PAGE_SIZE >= total || list.refreshing}
+                        @click=${() => move(offset + PAGE_SIZE)}></platform-button>
+                ` : nothing}
+            </div>
         `;
     }
 
-    _primaryTopicFilterValues() {
-        const summary = summaryRecord(this._summaryOp.state.lastResult);
-        const topicCounts = summary === null ? undefined : summary.primary_topic_counts;
-        const rows = Array.isArray(topicCounts) ? topicCounts : [];
+    private statusValues(statuses: string[]) {
         return [
-            { value: '', label: this.t('crawl_report_page.filter_all') },
-            ...rows.slice(0, 40).map((row) => {
-                if (!isPlainRecord(row) || typeof row.status !== 'string') {
-                    throw new Error('crawl-report-page: topic status required');
-                }
-                return {
-                    value: row.status,
-                    label: `${this._topicLabel(row.status)} (${textOrDash(row.count)})`,
-                };
-            }),
+            { value: '', label: this.t('crawl_report_page.all_statuses') },
+            ...statuses.map(value => ({ value, label: crawlStatusLabel(this, value) })),
         ];
     }
 
-    _contentTypeFilterValues() {
-        return [
-            { value: '', label: this.t('crawl_report_page.filter_all') },
-            ...CONTENT_TYPE_FILTER_VALUES.map((contentType) => ({
-                value: contentType,
-                label: this._contentTypeLabel(contentType),
-            })),
+    private renderDomainTools() {
+        const add = this.t('crawl_report_page.add_domain');
+        return html`
+            <platform-field class="domain-status" mode="edit" type="enum"
+                aria-label=${this.t('crawl_report_page.filter_domain_status')}
+                .value=${this.domainStatus} .config=${{ values: this.statusValues(DOMAIN_STATUSES) }}
+                @change=${(event: FieldChange) => {
+                    this.menu = null;
+                    this.domainStatus = event.detail.value;
+                    this.offsets.domains = 0;
+                    this.loadList('domains');
+                }}></platform-field>
+            <platform-button class="add-domain" icon="plus" variant="secondary" aria-label=${add}
+                @click=${() => this.openModal(FrontendCrawlDomainAddModal, this.profile)}>${add}</platform-button>
+        `;
+    }
+
+    private renderUrlFilters() {
+        const filters = this.urlFilters;
+        const topics = this.summary?.primary_topic_counts;
+        const count = Object.keys(filters).length;
+        const field = (key: keyof UrlFilters, label: string, values: { value: string; label: string }[]) => html`
+            <platform-field mode="edit" type="enum" aria-label=${label}
+                .value=${filters[key] === undefined ? '' : String(filters[key])} .config=${{ values }}
+                @change=${(event: FieldChange) => this.setFilter(key, event)}></platform-field>
+        `;
+        return html`
+            <platform-filter-bar .activeCount=${count}>
+                <platform-field slot="search" type="string" input-type="search" mode="edit"
+                    aria-label=${this.t('crawl_report_page.filter_url_domain')}
+                    placeholder=${this.t('crawl_report_page.filter_url_domain')}
+                    .value=${filters.domain} @change=${(event: FieldChange) => this.setFilter('domain', event)}></platform-field>
+                ${field('crawl_status', this.t('crawl_report_page.filter_url_status'), this.statusValues(URL_STATUSES))}
+                ${field('content_type', this.t('crawl_report_page.filter_content_type'), [
+                    { value: '', label: this.t('crawl_report_page.all_types') },
+                    ...CONTENT_TYPES.map(value => ({ value, label: crawlContentTypeLabel(this, value) })),
+                ])}
+                ${field('primary_topic', this.t('crawl_report_page.filter_primary_topic'), [
+                    { value: '', label: this.t('crawl_report_page.all_topics') },
+                    ...(topics === undefined ? [] : topics).map(({ status, count }) => ({
+                        value: status, label: `${status} · ${formatPlatformNumber(count, this.platformLocale)}`,
+                    })),
+                ])}
+                ${field('enriched_only', this.t('crawl_report_page.filter_enriched_only'), [
+                    { value: '', label: this.t('crawl_report_page.any_enrichment') },
+                    { value: 'true', label: this.t('crawl_report_page.filter_enriched_only_yes') },
+                ])}
+                ${count ? html`<platform-button slot="actions" variant="ghost" icon="close" icon-only
+                    aria-label=${this.t('crawl_report_page.reset_filters')} @click=${() => this.filterUrls({})}
+                ></platform-button>` : nothing}
+            </platform-filter-bar>
+        `;
+    }
+
+    private renderDomainMenu() {
+        const menu = this.menu;
+        if (!menu) return nothing;
+        const row = this.lists.domains.byId[menu.id];
+        if (!row) return nothing;
+        const paused = row.status === 'paused';
+        const ref = { ...this.profile, crawl_domain_id: row.crawl_domain_id };
+        const items = [
+            { id: 'add', icon: 'plus', label: this.t('crawl_report_page.add_url') },
+            { id: 'edit', icon: 'edit', label: this.t('crawl_report_page.edit') },
+            { id: 'toggle', icon: paused ? 'play' : 'pause', disabled: this.patchDomain.busy,
+                label: paused ? this.t('crawl_report_page.resume_domain') : this.t('crawl_report_page.pause_domain') },
+            { id: 'delete', icon: 'trash', label: this.t('crawl_report_page.delete'), danger: true, disabled: this.deleteDomain.busy },
         ];
-    }
-
-    _enumValues(statusKeys: readonly string[]) {
-        return [
-            { value: '', label: this.t('crawl_report_page.filter_all') },
-            ...statusKeys.map((status: string) => ({
-                value: status,
-                label: this._statusLabel(status),
-            })),
-        ];
-    }
-
-    _tabCount(tab: string) {
-        if (tab === 'domains') return this._countFromSummary('domains_total');
-        if (tab === 'jobs') {
-            const total = this._jobs.listTotal;
-            if (total !== null) return total;
-            const jobs = this._jobs.state.items;
-            return jobs ? jobs.length : 0;
-        }
-        const indexed = this._countFromSummary('url_indexed');
-        const fetching = this._countFromSummary('url_fetching');
-        const pending = this._countFromSummary('url_pending');
-        const failed = this._countFromSummary('url_failed');
-        return indexed + fetching + pending + failed;
-    }
-
-    _countFromSummary(key: string) {
-        const summary = summaryRecord(this._summaryOp.state.lastResult);
-        if (summary === null) return 0;
-        if (key === 'domains_total') return numericCount(summary.domains_total);
-        if (key === 'domains_due') return numericCount(summary.domains_due);
-        const counts = key.startsWith('url_') ? summary.url_counts : summary.domain_counts;
-        if (!Array.isArray(counts)) return 0;
-        const status = key.replace(/^(url_|domain_)/, '');
-        const found = counts.find((row) => isPlainRecord(row) && row.status === status);
-        if (!isPlainRecord(found)) return 0;
-        return numericCount(found.count);
-    }
-
-    _trackRowHighlights() {
-        const highlights: string[] = [];
-        this._collectRowHighlights('domains', this._domains.items, 'crawl_domain_id', (row) => typeof row.status === 'string' ? row.status : '', highlights);
-        this._collectRowHighlights('urls', this._urls.items, 'crawl_url_id', (row) => typeof row.crawl_status === 'string' ? row.crawl_status : '', highlights);
-        this._collectRowHighlights('jobs', this._jobs.items, 'crawl_job_id', (row: Record<string, unknown>) => (
-            `${row.status}:${row.urls_fetched}:${row.urls_indexed}:${row.urls_enriched}:${row.errors}`
-        ), highlights);
-        if (highlights.length > 0) {
-            this._rowHighlightIds = highlights;
-            window.clearTimeout(this._highlightTimer);
-            this._highlightTimer = window.setTimeout(() => {
-                this._rowHighlightIds = [];
-            }, 1600);
-        }
-    }
-
-    _collectRowHighlights(scope: string, items: readonly Record<string, unknown>[] | undefined, idField: string, signatureFn: (row: Record<string, unknown>) => string, highlights: string[]) {
-        if (!items) return;
-        const snapshot = rowSnapshot(this._rowSnapshots, scope);
-        if (!snapshot) return;
-        for (const row of items) {
-            const rowId = row[idField];
-            const signature = signatureFn(row);
-            const previous = snapshot.get(rowId);
-            if (previous !== undefined && previous !== signature) {
-                highlights.push(`${scope}:${rowId}`);
+        const select = async (event: CustomEvent<{ id: string }>) => {
+            this.menu = null;
+            menu.anchor.focus();
+            switch (event.detail.id) {
+                case 'add':
+                    this.openModal(FrontendCrawlUrlAddModal, { ...ref, domain: row.domain });
+                    break;
+                case 'edit':
+                    this.openModal(FrontendCrawlDomainEditModal, {
+                        ...ref, domain: row.domain, status: row.status,
+                        refresh_interval_seconds: row.refresh_interval_seconds,
+                        include_url_patterns: row.include_url_patterns,
+                        exclude_url_patterns: row.exclude_url_patterns,
+                    });
+                    break;
+                case 'toggle':
+                    this.patchDomain.run({ ...ref, status: paused ? 'active' : 'paused' });
+                    break;
+                case 'delete':
+                    if (await platformConfirm(this.t('crawl_report_page.confirm_delete_domain', { domain: row.domain }), {
+                        confirmText: this.t('crawl_report_page.delete'), confirmVariant: 'danger',
+                    })) this.deleteDomain.run(ref);
+                    break;
             }
-            snapshot.set(rowId, signature);
-        }
-    }
-
-    _rowClass(scope: string, rowId: unknown) {
-        return this._rowHighlightIds.includes(`${scope}:${rowId}`) ? 'data-row row-updated' : 'data-row';
-    }
-
-    _renderFilters() {
-        if (this._activeTab === 'domains') {
-            return html`
-                <platform-field mode="edit"
-                    class="field"
-                    type="enum"
-                    label=${this.t('crawl_report_page.filter_domain_status')}
-                    .value=${this._domainStatusFilter}
-                    .config=${{ values: this._enumValues(DOMAIN_STATUS_VALUES) }}
-                    @change=${this._onDomainStatusFilterChange}
-                ></platform-field>
-                <platform-button
-                    variant="primary"
-                    density="compact"
-                    @click=${() => this._openAddDomain()}
-                >
-                    <platform-icon name="plus" size="16"></platform-icon>
-                    ${this.t('crawl_report_page.add_domain')}
-                </platform-button>
-            `;
-        }
-        if (this._activeTab === 'urls') {
-            return html`
-                <platform-field mode="edit"
-                    class="field"
-                    type="enum"
-                    label=${this.t('crawl_report_page.filter_url_status')}
-                    .value=${this._urlStatusFilter}
-                    .config=${{ values: this._enumValues(URL_STATUS_VALUES) }}
-                    @change=${this._onUrlStatusFilterChange}
-                ></platform-field>
-                <platform-field mode="edit"
-                    class="field"
-                    type="enum"
-                    label=${this.t('crawl_report_page.filter_content_type')}
-                    .value=${this._urlContentTypeFilter}
-                    .config=${{ values: this._contentTypeFilterValues() }}
-                    @change=${this._onUrlContentTypeFilterChange}
-                ></platform-field>
-                <platform-field mode="edit"
-                    class="field"
-                    type="enum"
-                    label=${this.t('crawl_report_page.filter_primary_topic')}
-                    .value=${this._urlPrimaryTopicFilter}
-                    .config=${{ values: this._primaryTopicFilterValues() }}
-                    @change=${this._onUrlPrimaryTopicFilterChange}
-                ></platform-field>
-                <platform-field mode="edit"
-                    class="field"
-                    type="enum"
-                    label=${this.t('crawl_report_page.filter_enriched_only')}
-                    .value=${this._urlEnrichedOnlyFilter ? 'true' : ''}
-                    .config=${{
-                        values: [
-                            { value: '', label: this.t('crawl_report_page.filter_all') },
-                            { value: 'true', label: this.t('crawl_report_page.filter_enriched_only_yes') },
-                        ],
-                    }}
-                    @change=${this._onUrlEnrichedOnlyFilterChange}
-                ></platform-field>
-                <platform-field mode="edit"
-                    class="field"
-                    type="string" input-type="search"
-                    label=${this.t('crawl_report_page.filter_url_domain')}
-                    .value=${this._urlDomainFilter}
-                    @change=${this._onUrlDomainFilterChange}
-                ></platform-field>
-                ${this._urlDomainFilter ? html`
-                    <div class="filter-chip-row">
-                        <span class="filter-chip">
-                            ${this._urlDomainFilter}
-                            <button type="button" @click=${() => this._clearUrlDomainFilter()}>${this.t('crawl_report_page.clear_domain_filter')}</button>
-                        </span>
-                    </div>
-                ` : null}
-            `;
-        }
-        return null;
-    }
-
-    _queueTick() {
-        this._queueTickOp.run({ crawl_profile_id: this._profileId, trigger: 'manual' });
-    }
-
-    _renderTableLoading() {
-        return html`<platform-empty-state loading></platform-empty-state>`;
-    }
-
-    _renderTableShell(refreshing: boolean, content: unknown) {
+        };
         return html`
-            <div class="table-panel ${refreshing ? 'refreshing' : ''}">
-                ${refreshing ? html`<div class="table-refresh-indicator"><platform-spinner size="sm"></platform-spinner></div>` : null}
-                ${content}
+            <platform-popover role="presentation" placement="bottom-end" .anchor=${menu.anchor} open
+                @popover-open=${() => this.renderRoot.querySelector<PlatformMenu>('platform-menu')?.focusFirstItem()}
+                @popover-dismiss=${() => { this.menu = null; }}>
+                <platform-menu aria-label=${row.domain} .items=${items} @menu-select=${select}></platform-menu>
+            </platform-popover>
+        `;
+    }
+
+    private domainActions(row: CrawlDomain) {
+        const id = row.crawl_domain_id;
+        const request = this.runDomain.state.lastRequest?.payload;
+        const open = this.menu?.id === id;
+        return html`
+            <div class="record-actions">
+                <platform-button variant="ghost" density="compact" icon="play" icon-only
+                    ?loading=${this.runDomain.busy && isPlainRecord(request) && request.crawl_domain_id === id}
+                    ?disabled=${this.runDomain.busy} aria-label=${this.t('crawl_report_page.run_domain', { domain: row.domain })}
+                    @click=${() => this.runDomain.run({ ...this.profile, crawl_domain_id: id })}></platform-button>
+                <platform-button variant="ghost" density="compact" icon="more-vertical" icon-only
+                    ?loading=${[this.patchDomain, this.deleteDomain].some(op => {
+                        const payload = op.state.lastRequest?.payload;
+                        return op.busy && isPlainRecord(payload) && payload.crawl_domain_id === id;
+                    })}
+                    aria-label=${`${this.t('crawl_report_page.col_actions')} · ${row.domain}`} aria-expanded=${String(open)}
+                    @click=${(event: MouseEvent) => {
+                        const anchor = event.currentTarget;
+                        if (anchor instanceof HTMLElement) this.menu = open ? null : { id, anchor };
+                    }}></platform-button>
             </div>
         `;
     }
 
-    _renderDomainActions(row: Record<string, unknown>) {
-        if (this._confirmDeleteDomainId === row.crawl_domain_id) {
-            return html`
-                <div class="actions-cell">
-                    <span class="confirm-text">${this.t('crawl_report_page.confirm_delete_domain')}</span>
-                    <button type="button" class="btn btn-danger sm" @click=${() => this._confirmDeleteDomain(row)}>
-                        ${this.t('crawl_report_page.confirm_yes')}
-                    </button>
-                    <button type="button" class="btn btn-secondary sm" @click=${() => this._cancelDeleteDomain()}>
-                        ${this.t('crawl_report_page.confirm_no')}
-                    </button>
-                </div>
-            `;
-        }
-        const pauseLabel = row.status === 'paused'
-            ? this.t('crawl_report_page.resume_domain')
-            : this.t('crawl_report_page.pause_domain');
+    private domainsTable() {
+        return reportTable(this.t('crawl_report_page.tab_domains'), this.lists.domains.items, row => row.crawl_domain_id, [
+            { kind: 'primary', label: this.t('crawl_report_page.col_domain'), cell: row =>
+                reportLink(row.domain, crawlCategoryLabel(this, row.category), this.t('crawl_report_page.view_urls'),
+                    () => this.filterUrls({ domain: row.domain })) },
+            { kind: 'state', label: this.t('crawl_report_page.col_status'), cell: row =>
+                reportStatus(row.status, crawlStatusLabel(this, row.status), row.last_error) },
+            { kind: 'date', label: this.t('crawl_report_page.col_last_crawled'), cell: row =>
+                reportDate(row.last_crawled_at, this.platformLocale) },
+            { kind: 'date', label: this.t('crawl_report_page.col_next_crawl'), cell: row =>
+                reportDate(row.next_crawl_after, this.platformLocale) },
+            { kind: 'record-controls', label: this.t('crawl_report_page.col_actions'), cell: row => this.domainActions(row) },
+        ]);
+    }
+
+    private urlActions(row: CrawlUrlListItem) {
+        const request = this.recrawl.state.lastRequest?.payload;
         return html`
-            <div class="actions-cell">
-                <button
-                    type="button"
-                    class="btn btn-primary sm"
-                    ?disabled=${this._runningDomainId === row.crawl_domain_id && this._domainRun.state.busy}
-                    @click=${() => this._runDomain(row)}
-                >${this.t('crawl_report_page.run_domain')}</button>
-                <button type="button" class="btn btn-secondary sm" @click=${() => this._openAddUrl(row)}>${this.t('crawl_report_page.add_url')}</button>
-                <button type="button" class="btn btn-secondary sm" @click=${() => this._openEditDomain(row)}>${this.t('crawl_report_page.edit')}</button>
-                <button type="button" class="btn btn-secondary sm" @click=${() => this._toggleDomainPause(row)}>${pauseLabel}</button>
-                <button type="button" class="btn btn-danger sm" @click=${() => this._requestDeleteDomain(row)}>${this.t('crawl_report_page.delete')}</button>
+            <div class="record-actions">
+                <platform-button icon="globe" icon-only variant="ghost" density="compact"
+                    aria-label=${`${this.t('crawl_report_page.view_urls')} · ${row.domain}`}
+                    @click=${() => this.filterUrls({ ...this.urlFilters, domain: row.domain })}></platform-button>
+                <platform-button icon="refresh" icon-only variant="ghost" density="compact"
+                    aria-label=${this.t('crawl_report_page.recrawl_url')} ?disabled=${this.recrawl.busy}
+                    ?loading=${this.recrawl.busy && isPlainRecord(request) && request.crawl_url_id === row.crawl_url_id}
+                    @click=${() => this.recrawl.run({ ...this.profile, crawl_url_id: row.crawl_url_id })}></platform-button>
             </div>
         `;
     }
 
-    _renderDomainsTable() {
-        const { items, loading, refreshing } = this._domains.state;
-        if (loading && (!items || items.length === 0)) {
-            return this._renderTableShell(false, this._renderTableLoading());
-        }
-        if (!items || items.length === 0) {
-            return this._renderTableShell(refreshing, html`
-                <div class="state">
-                    <div class="state-title">${this.t('crawl_report_page.empty_domains')}</div>
-                </div>
-            `);
-        }
-        return this._renderTableShell(refreshing, html`
-            <table class="records-table">
-                <thead>
-                    <tr>
-                        <th>${this.t('crawl_report_page.col_domain')}</th>
-                        <th>${this.t('crawl_report_page.col_category')}</th>
-                        <th>${this.t('crawl_report_page.col_status')}</th>
-                        <th>${this.t('crawl_report_page.col_last_crawled')}</th>
-                        <th>${this.t('crawl_report_page.col_next_crawl')}</th>
-                        <th>${this.t('crawl_report_page.col_error')}</th>
-                        <th>${this.t('crawl_report_page.col_actions')}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    ${items.map((row) => html`
-                        <tr class=${this._rowClass('domains', row.crawl_domain_id)}>
-                            <td data-label=${this.t('crawl_report_page.col_domain')}>
-                                <button type="button" class="domain-link" @click=${() => this._viewDomainUrls(row.domain)}>${row.domain}</button>
-                            </td>
-                            <td data-label=${this.t('crawl_report_page.col_category')}>${this._categoryTag(row.category)}</td>
-                            <td data-label=${this.t('crawl_report_page.col_status')}>${this._statusTag(row.status)}</td>
-                            <td data-label=${this.t('crawl_report_page.col_last_crawled')}>${this._formatDt(row.last_crawled_at)}</td>
-                            <td data-label=${this.t('crawl_report_page.col_next_crawl')}>${this._formatDt(row.next_crawl_after)}</td>
-                            <td class="mono" data-label=${this.t('crawl_report_page.col_error')}>${textOrDash(row.last_error)}</td>
-                            <td class="record-controls">
-                                ${this._renderDomainActions(row)}
-                            </td>
-                        </tr>
-                    `)}
-                </tbody>
-            </table>
-        `);
+    private urlsTable() {
+        return reportTable(this.t('crawl_report_page.tab_urls'), this.lists.urls.items, row => row.crawl_url_id, [
+            { kind: 'primary', label: this.t('crawl_report_page.col_url'), cell: row => {
+                const title = row.enrichment_snapshot?.page_title ?? row.extract_title ?? row.structural_signals?.title;
+                return reportLink(title ? title : row.domain, row.url, this.t('crawl_report_page.view_url_detail'),
+                    () => this.openModal(FrontendCrawlUrlDetailModal, { ...this.profile, crawl_url_id: row.crawl_url_id }));
+            } },
+            { kind: 'state', label: this.t('crawl_report_page.col_status'), cell: row =>
+                reportStatus(row.crawl_status, crawlStatusLabel(this, row.crawl_status), row.last_error) },
+            { kind: 'enrichment', label: this.t('crawl_report_page.col_enrichment'), cell: row => html`
+                <crawl-report-enrichment-tags compact .enrichmentSnapshot=${row.enrichment_snapshot}
+                    .structuralSignals=${row.structural_signals}></crawl-report-enrichment-tags>` },
+            { kind: 'transport', label: this.t('crawl_report_page.col_transport'), cell: row =>
+                crawlTransportLabel(this, row.fetch_transport) },
+            { kind: 'date', label: this.t('crawl_report_page.col_last_crawled'), cell: row =>
+                reportDate(row.last_crawled_at, this.platformLocale) },
+            { kind: 'record-controls', label: this.t('crawl_report_page.col_actions'), cell: row => this.urlActions(row) },
+        ]);
     }
 
-    _renderUrlsTable() {
-        const { items, loading, refreshing } = this._urls.state;
-        if (loading && (!items || items.length === 0)) {
-            return this._renderTableShell(false, this._renderTableLoading());
-        }
-        if (!items || items.length === 0) {
-            return this._renderTableShell(refreshing, html`
-                <div class="state">
-                    <div class="state-title">${this.t('crawl_report_page.empty_urls')}</div>
-                </div>
-            `);
-        }
-        return this._renderTableShell(refreshing, html`
-            <table class="records-table">
-                <thead>
-                    <tr>
-                        <th>${this.t('crawl_report_page.col_domain')}</th>
-                        <th>${this.t('crawl_report_page.col_url')}</th>
-                        <th>${this.t('crawl_report_page.col_status')}</th>
-                        <th>${this.t('crawl_report_page.col_enrichment')}</th>
-                        <th>${this.t('crawl_report_page.col_transport')}</th>
-                        <th>${this.t('crawl_report_page.col_last_crawled')}</th>
-                        <th>${this.t('crawl_report_page.col_error')}</th>
-                        <th>${this.t('crawl_report_page.col_actions')}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    ${items.map((row) => html`
-                        <tr class=${this._rowClass('urls', row.crawl_url_id)}>
-                            <td data-label=${this.t('crawl_report_page.col_domain')}>
-                                <button type="button" class="domain-link" @click=${() => this._viewDomainUrls(row.domain)}>${row.domain}</button>
-                            </td>
-                            <td class="mono" data-label=${this.t('crawl_report_page.col_url')}>
-                                <button type="button" class="url-link" @click=${() => this._openUrlDetail(row)}>${row.url}</button>
-                            </td>
-                            <td data-label=${this.t('crawl_report_page.col_status')}>${this._statusTag(row.crawl_status)}</td>
-                            <td data-label=${this.t('crawl_report_page.col_enrichment')}>${this._enrichmentCell(row)}</td>
-                            <td data-label=${this.t('crawl_report_page.col_transport')}>${this._transportTag(typeof row.fetch_transport === 'string' ? row.fetch_transport : '')}</td>
-                            <td data-label=${this.t('crawl_report_page.col_last_crawled')}>${this._formatDt(row.last_crawled_at)}</td>
-                            <td class="mono" data-label=${this.t('crawl_report_page.col_error')}>${textOrDash(row.last_error)}</td>
-                            <td class="record-controls">
-                                <div class="actions-cell">
-                                    <button type="button" class="btn btn-secondary sm" @click=${() => this._openUrlDetail(row)}>
-                                        ${this.t('crawl_report_page.view_url_detail')}
-                                    </button>
-                                    <button type="button" class="btn btn-secondary sm" @click=${() => this._recrawlUrl(row)}>
-                                        ${this.t('crawl_report_page.recrawl_url')}
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    `)}
-                </tbody>
-            </table>
-        `);
+    private jobsTable() {
+        const number = (value: number | undefined) => formatPlatformNumber(value, this.platformLocale);
+        return reportTable(this.t('crawl_report_page.tab_jobs'), this.lists.jobs.items, row => row.crawl_job_id, [
+            { kind: 'started', label: this.t('crawl_report_page.col_started'), cell: row => html`
+                ${reportDate(row.started_at, this.platformLocale)}
+                <span class="trigger">${crawlTriggerLabel(this, row.trigger)}</span>` },
+            { kind: 'state', label: this.t('crawl_report_page.col_status'), cell: row =>
+                reportStatus(row.status, crawlStatusLabel(this, row.status)) },
+            { kind: 'number', label: this.t('crawl_report_page.col_fetched'), cell: row => number(row.urls_fetched) },
+            { kind: 'number', label: this.t('crawl_report_page.col_indexed'), cell: row => number(row.urls_indexed) },
+            { kind: 'number', label: this.t('crawl_report_page.col_enriched'), cell: row => number(row.urls_enriched) },
+            { kind: 'number', label: this.t('crawl_report_page.col_errors'), cell: row => row.errors
+                ? html`<span class="errors">${number(row.errors)}</span>` : number(row.errors) },
+        ]);
     }
 
-    _renderJobsTable() {
-        const { items, loading, refreshing } = this._jobs.state;
-        if (loading && (!items || items.length === 0)) {
-            return this._renderTableShell(false, this._renderTableLoading());
+    private renderResults() {
+        const list = this.lists[this.tab];
+        if (list.error) return renderLoadError(this.t('crawl_report_page.load_failed'),
+            this.t('crawl_report_page.refresh'), () => this.loadList(this.tab));
+        if (!list.items.length) {
+            if (list.loading || list.refreshing) return html`<platform-empty-state loading></platform-empty-state>`;
+            const title = this.tab === 'domains' ? this.t('crawl_report_page.empty_domains')
+                : this.tab === 'urls' ? this.t('crawl_report_page.empty_urls') : this.t('crawl_report_page.empty_jobs');
+            return html`<platform-empty-state icon="globe" .title=${title}></platform-empty-state>`;
         }
-        if (!items || items.length === 0) {
-            return this._renderTableShell(refreshing, html`
-                <div class="state">
-                    <div class="state-title">${this.t('crawl_report_page.empty_jobs')}</div>
-                </div>
-            `);
+        if (this.tab === 'domains') return this.domainsTable();
+        if (this.tab === 'urls') return this.urlsTable();
+        return this.jobsTable();
+    }
+
+    override render() {
+        const summary = this.summary;
+        const error = this.summaryOp.error;
+        const refresh = this.t('crawl_report_page.refresh');
+        if (error || this.profiles.error) {
+            if (this.summaryOp.failureStatus === 403 || error?.includes('403')) {
+                return renderAccessDenied(this.t('crawl_report_page.title'), this.t('crawl_report_page.forbidden'),
+                    refresh, () => this.loadProfile());
+            }
+            const unavailable = this.summaryOp.failureStatus === 503 || error?.includes('503');
+            return renderLoadError(unavailable ? this.t('crawl_report_page.unavailable') : this.t('crawl_report_page.load_failed'),
+                refresh, () => this.loadProfile());
         }
-        return this._renderTableShell(refreshing, html`
-            <table class="records-table">
-                <thead>
-                    <tr>
-                        <th>${this.t('crawl_report_page.col_started')}</th>
-                        <th>${this.t('crawl_report_page.col_status')}</th>
-                        <th>${this.t('crawl_report_page.col_trigger')}</th>
-                        <th>${this.t('crawl_report_page.col_fetched')}</th>
-                        <th>${this.t('crawl_report_page.col_indexed')}</th>
-                        <th>${this.t('crawl_report_page.col_enriched')}</th>
-                        <th>${this.t('crawl_report_page.col_errors')}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    ${items.map((row) => html`
-                        <tr class=${this._rowClass('jobs', row.crawl_job_id)}>
-                            <td data-label=${this.t('crawl_report_page.col_started')}>${this._formatDt(row.started_at)}</td>
-                            <td data-label=${this.t('crawl_report_page.col_status')}>${this._statusTag(row.status)}</td>
-                            <td data-label=${this.t('crawl_report_page.col_trigger')}>${this._triggerLabel(row.trigger)}</td>
-                            <td data-label=${this.t('crawl_report_page.col_fetched')}>${row.urls_fetched}</td>
-                            <td data-label=${this.t('crawl_report_page.col_indexed')}>${row.urls_indexed}</td>
-                            <td data-label=${this.t('crawl_report_page.col_enriched')}>${row.urls_enriched}</td>
-                            <td data-label=${this.t('crawl_report_page.col_errors')}>${row.errors}</td>
-                        </tr>
-                    `)}
-                </tbody>
-            </table>
-        `);
-    }
-
-    _summaryErrorKind() {
-        const error = this._summaryOp.state.error;
-        if (!error) return '';
-        if (error.includes('403')) return 'forbidden';
-        if (error.includes('503')) return 'unavailable';
-        return '';
-    }
-
-    _renderTabContent() {
-        if (this._activeTab === 'domains') return this._renderDomainsTable();
-        if (this._activeTab === 'urls') return this._renderUrlsTable();
-        return this._renderJobsTable();
-    }
-
-    override render(): TemplateResult {
-        const profileBundle = this._selectedProfileBundle();
-        const searchIndex = profileBundle !== null && isPlainRecord(profileBundle.search_index)
-            ? profileBundle.search_index
-            : null;
-        const indexName = searchIndex !== null && typeof searchIndex.display_name === 'string'
-            ? searchIndex.display_name
-            : null;
-        const indexId = searchIndex !== null && typeof searchIndex.search_index_id === 'string'
-            ? searchIndex.search_index_id
-            : null;
-        const summary = this._summaryOp.state.lastResult;
-        const summaryRefreshing = this._summaryOp.state.busy && summary !== null;
+        if (!summary) return html`<platform-empty-state loading></platform-empty-state>`;
+        const list = this.lists[this.tab];
+        const stats = this.t('crawl_report_page.charts_title');
         return html`
-            <page-header
-                title=${this.t('crawl_report_page.title')}
-                subtitle=${this.t('crawl_report_page.subtitle')}
-            ></page-header>
-                <section class="control-panel">
-                    <div>
-                        <div class="control-fields">
-                            <platform-field mode="edit"
-                                class="field"
-                                type="enum"
-                                label=${this.t('crawl_report_page.profile')}
-                                .value=${this._profileId}
-                                .config=${{ values: this._profileOptions() }}
-                                @change=${this._onProfileChange}
-                            ></platform-field>
-                        </div>
-                        ${indexName && indexId ? html`
-                            <div class="index-meta">
-                                ${this.t('crawl_report_page.index_label')}:
-                                <strong>${indexName}</strong> (${indexId})
-                            </div>
-                        ` : null}
-                    </div>
-                    <div class="control-actions">
-                        <platform-button icon-only icon="refresh"
-                            aria-label=${this.t('crawl_report_page.refresh')}
-                            variant="secondary"
-                            density="compact"
-                            ?disabled=${summaryRefreshing}
-                            @click=${() => this._reloadSummaryAndActiveTab()}
-                        ></platform-button>
-                        <platform-button icon-only icon="settings"
-                            aria-label=${this.t('crawl_report_page.profile_settings')}
-                            variant="secondary"
-                            density="compact"
-                            ?disabled=${!this._selectedProfileBundle()}
-                            @click=${() => this._openProfileSettings()}
-                        ></platform-button>
-                        <div class="tick-action">
-                            <platform-button
-                                variant="primary"
-                                density="compact"
-                                ?disabled=${this._queueTickOp.state.busy}
-                                ?loading=${this._queueTickOp.state.busy}
-                                @click=${() => this._queueTick()}
-                            >${this.t('crawl_report_page.queue_tick')}</platform-button>
-                            <platform-help-hint
-                                size="md"
-                                .text=${this.t('crawl_report_page.queue_tick_hint')}
-                            ></platform-help-hint>
-                        </div>
-                    </div>
-                </section>
-
-                <crawl-report-metric-strip
-                    .summary=${summary}
-                    .locale=${this._localeSel.value}
-                    .busy=${this._summaryOp.state.busy}
-                    .refreshing=${summaryRefreshing}
-                    .errorKind=${this._summaryErrorKind()}
-                    .countFromSummary=${(key: string) => this._countFromSummary(key)}
-                ></crawl-report-metric-strip>
-
-                <crawl-report-running-banner
-                    .runningJob=${isPlainRecord(summary) ? summary.running_job : null}
-                    .locale=${this._localeSel.value}
-                ></crawl-report-running-banner>
-
-                <crawl-report-charts-panel
-                    .summary=${summary}
-                    .jobs=${this._jobs.items}
-                    .domains=${this._domains.items}
-                    .locale=${this._localeSel.value}
-                    .statusLabel=${(status: string) => this._statusLabel(status)}
-                    .categoryLabel=${(category: string) => this._categoryLabel(category)}
-                    .contentTypeLabel=${(contentType: string) => this._contentTypeLabel(contentType)}
-                    .topicLabel=${(topic: string) => this._topicLabel(topic)}
-                ></crawl-report-charts-panel>
-
-                ${this._shouldAutoRefresh() ? html`
-                    <div class="hint">${this.t('crawl_report_page.auto_refresh_hint')}</div>
-                ` : null}
-
-                <div class="tabs" role="tablist">
-                    ${TABS.map((tab) => html`
-                        <button
-                            type="button"
-                            class="tab"
-                            role="tab"
-                            aria-selected=${this._activeTab === tab ? 'true' : 'false'}
-                            @click=${() => { this._activeTab = tab; }}
-                        >
-                            ${this.t(`crawl_report_page.tab_${tab}`)}
-                            <span class="tab-count">${this._tabCount(tab)}</span>
-                        </button>
-                    `)}
+            ${this.renderHeader()}
+            <crawl-report-metric-strip .summary=${summary}></crawl-report-metric-strip>
+            <crawl-report-running-banner .runningJob=${summary.running_job}></crawl-report-running-banner>
+            <div class="toolbar-shell">
+                <div class="toolbar-group toolbar-context">
+                    ${this.renderTabs()}
+                    <platform-button class="charts" variant="ghost" icon="chart"
+                        aria-label=${stats} aria-expanded=${String(this.showCharts)}
+                        @click=${() => { this.showCharts = !this.showCharts; }}>${stats}</platform-button>
                 </div>
+                <div class="toolbar-group toolbar-actions">
+                    ${this.tab === 'domains' ? this.renderDomainTools() : nothing}
+                    ${this.renderPager()}
+                </div>
+            </div>
+            ${this.showCharts ? html`
+                <crawl-report-charts-panel .summary=${summary} .jobs=${this.lists.jobs.items}
+                    .domains=${this.lists.domains.items}></crawl-report-charts-panel>` : nothing}
 
-                ${this._renderFilters() ? html`
-                    <div class="filters-panel">${this._renderFilters()}</div>
-                ` : null}
-
-                ${this._renderTabContent()}
+            ${this.tab === 'urls' ? this.renderUrlFilters() : nothing}
+            <section aria-busy=${String(list.loading || list.refreshing)}>
+                ${this.renderResults()}
+            </section>
+            ${list.listTotal !== null && list.listTotal > PAGE_SIZE && list.items.length
+                ? html`<div class="footer">${this.renderPager()}</div>` : nothing}
+            ${this.renderDomainMenu()}
         `;
     }
 }

@@ -5,7 +5,12 @@ import pytest
 from core.llm_context import LLMContextBudgetError, TiktokenTokenCounter
 from core.llm_context.compaction import SummaryPolicy
 from core.llm_context.dialogue import summary_packet
-from core.llm_context.documents import DocumentPacket, execute_document, plan_document
+from core.llm_context.documents import (
+    DocumentOverflow,
+    DocumentPacket,
+    execute_document,
+    plan_document,
+)
 from core.llm_context.models import CompanyContextPatch, LLMContextBudget, LLMContextPatch
 from core.llm_context.resolver import resolve_llm_context_policy
 
@@ -160,3 +165,92 @@ def test_even_one_short_packet_requires_an_available_call(remaining: int) -> Non
             limit=1000, schema_tokens=0, max_calls=remaining, whole=False,
         )
     assert error.value.code == "document_calls"
+
+
+@pytest.mark.asyncio
+async def test_exhaustion_replaces_only_the_failed_range_and_counts_parent() -> None:
+    text = "Счёт 1\nСчёт 2\nСчёт 3\nСчёт 4"
+    counter = TiktokenTokenCounter()
+    plan = plan_document(text, instructions=[("full", "read")], counter=counter, limit=1024, schema_tokens=7,
+                         max_calls=5, whole=False, records=True)
+    calls: list[str] = []
+
+    async def generate(_packet: DocumentPacket, body: str, ordinal: int) -> str | DocumentOverflow:
+        calls.append(body)
+        return DocumentOverflow() if ordinal in (1, 3) else body
+
+    results = await execute_document(text, plan, counter=counter, schema_tokens=7, max_calls=5,
+                                     generate=generate, records=True)
+    assert "".join(results) == text
+    assert calls == [text, "Счёт 1\nСчёт 2\n", "Счёт 3\nСчёт 4", "Счёт 3\n", "Счёт 4"]
+    calls.clear()
+    with pytest.raises(LLMContextBudgetError) as error:
+        _ = await execute_document(text, plan, counter=counter, schema_tokens=7, max_calls=2,
+                                   generate=generate, records=True)
+    assert error.value.code == "document_output_calls"
+    assert calls == [text]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("whole", "records", "reason"), [
+    (True, False, "document_output_whole"),
+    (False, True, "document_output_record"),
+    (False, False, "document_output_record"),
+])
+async def test_growth_is_bounded_and_never_repeats_a_failed_attempt(whole: bool, records: bool, reason: str) -> None:
+    counter = TiktokenTokenCounter()
+    text = "一"
+    plan = plan_document(text, instructions=[("full", "read")], counter=counter, limit=1024, schema_tokens=7,
+                         max_calls=5, whole=whole, records=records)
+    attempted: list[tuple[int, int | None]] = []
+
+    async def limited(packet: DocumentPacket, body: str, ordinal: int) -> str | DocumentOverflow:
+        assert body == text
+        attempted.append((ordinal, packet.output))
+        return DocumentOverflow()
+
+    with pytest.raises(LLMContextBudgetError) as error:
+        _ = await execute_document(text, plan, counter=counter, schema_tokens=7, max_calls=5, records=records,
+                                   generate=limited, output=128, output_ceiling=256)
+    assert error.value.code == reason
+    assert attempted == [(1, None), (2, 256)]
+    attempted.clear()
+    with pytest.raises(LLMContextBudgetError) as error:
+        _ = await execute_document(text, plan, counter=counter, schema_tokens=7, max_calls=5, records=records,
+                                   generate=limited, output=128, output_ceiling=128)
+    assert error.value.code == reason
+    assert attempted == [(1, None)]
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_transport_failure_never_changes_the_plan() -> None:
+    counter = TiktokenTokenCounter()
+    source = "alpha beta gamma"
+    plan = plan_document(source, instructions=[("full", "read")], counter=counter, limit=512, schema_tokens=0,
+                         max_calls=5, whole=False)
+    calls: list[int] = []
+
+    async def disconnected(_packet: DocumentPacket, _body: str, ordinal: int) -> str:
+        calls.append(ordinal)
+        raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        _ = await execute_document(source, plan, counter=counter, schema_tokens=0, max_calls=5, generate=disconnected)
+    assert calls == [1]
+
+
+@pytest.mark.asyncio
+async def test_context_preview_uses_the_same_deployment_caps_as_document_dispatch() -> None:
+    from core.llm_context.preview import ContextSample, estimate_context
+
+    sample = ContextSample(
+        scenario="document", window=12288, input_cap=12000, output_cap=1024, summary_window=4096,
+        policy=LLMContextPatch(),
+    )
+    estimate = await estimate_context(sample)
+    assert (estimate.input_limit, estimate.output_limit) == (11008, 1024)
+    assert estimate.calls and estimate.calls > 1
+    assert estimate.after and estimate.after <= estimate.input_limit
+    smaller = await estimate_context(sample.model_copy(update={"input_cap": 5000}))
+    assert smaller.input_limit == 4744 and smaller.output_limit == 1024
+    assert smaller.calls and smaller.calls > estimate.calls

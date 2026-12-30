@@ -12,15 +12,15 @@ from apps.search.config import (
     SearchTavilyConfig,
     SearchTinyFishConfig,
 )
-from apps.search.services.company_search_schema import (
+from core.ai.company_settings.crypto import decrypt_secret
+from core.models.identity_models import Company
+from core.search.company_settings import (
     CompanyLinkupSearchProvider,
     CompanySearchProviderBase,
     CompanySearchProviders,
     CompanyTavilySearchProvider,
     SearchCredentialSource,
 )
-from core.ai.company_settings.crypto import decrypt_secret
-from core.models.identity_models import Company
 
 
 @dataclass(frozen=True, slots=True)

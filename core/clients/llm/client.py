@@ -390,14 +390,16 @@ class LLMClient:
             options.append(item)
         return options
 
-    def _output_limit(self, candidate: LLMCallConfig, requested: int | None) -> int | None:
+    def _output_limit(
+        self, candidate: LLMCallConfig, requested: int | None, *, document: bool = False,
+    ) -> int | None:
         if requested is not None:
             return requested
         if candidate.max_tokens is not None:
             return candidate.max_tokens
         if self.max_tokens is not None:
             return self.max_tokens
-        if isinstance(candidate, PoolCandidate) and candidate.record.local_connection:
+        if not document and isinstance(candidate, PoolCandidate) and candidate.record.local_connection:
             return candidate.record.max_tokens
         return None
 
@@ -424,7 +426,7 @@ class LLMClient:
         return self.static_candidates[0].input_token_limit if self.static_candidates else None
 
     async def text_route(self, candidate: LLMCallConfig | None = None) -> "LLMClient":
-        """Base packet sizing on the selected route. Recheck all subsequent attempts separately."""
+        """Pin the connection used to size a private sequence of text transformations."""
         options = [candidate] if candidate else await self._resolve_candidates(
             openai_messages=[], tools=None, response_format=None, extra_body=None,
         )
@@ -433,8 +435,7 @@ class LLMClient:
         if not known:
             raise LLMContextBudgetError("Unknown text model window", code="document_window")
         route = self.bind_candidate(known[0])
-        route.static_candidates = tuple(known)
-        route.require_model_window = False
+        route.require_model_window = True
         return route
 
     async def stream(
@@ -489,8 +490,10 @@ class LLMClient:
             candidates = await self._packet_candidates(candidates)
         sources = ContextSources()
 
+        dispatched = 0
+
         async def prepare(candidate: LLMCallConfig, rejected: int | None) -> PreparedLLMContextMessages:
-            requested = self._output_limit(candidate, max_tokens)
+            requested = self._output_limit(candidate, max_tokens, document=packet_factory is not None)
             if candidate.output_token_limit and requested and requested > candidate.output_token_limit:
                 raise LLMContextBudgetError("Model output limit exceeded", code="output_limit")
             local_cap = (
@@ -500,6 +503,7 @@ class LLMClient:
             return await prepare_messages_for_context_layer(
                 normalized_messages, tools=tools, response_format=response_format,
                 candidate=candidate, packet_factory=packet_factory, rejected_packet_tokens=rejected,
+                previous_attempts=dispatched,
                 require_model_window=self.require_model_window,
                 llm_context=llm_context, llm_context_blocks=llm_context_blocks,
                 llm_context_source_registry=llm_context_source_registry, sources=sources,
@@ -509,7 +513,9 @@ class LLMClient:
                 on_context_ready=on_context_ready,
             )
 
-        private = packet_factory is not None or (isinstance(flow_turn, FlowTurn) and flow_turn.purpose == "summary")
+        private = self.require_model_window or packet_factory is not None or (
+            isinstance(flow_turn, FlowTurn) and flow_turn.purpose == "summary"
+        )
         tracer = get_tracer()
         meter = LLMCallMeter()
         started = time.perf_counter()
@@ -520,7 +526,9 @@ class LLMClient:
             llm_provider=self.llm_provider,
         ) as llm_span:
             async def prepare_attempt(candidate: LLMCallConfig, rejected: int | None) -> PreparedLLMContextMessages:
+                nonlocal dispatched
                 prepared = await prepare(candidate, rejected)
+                dispatched += 1
                 if not private:
                     tracer.record_llm_request(llm_span, prepared.openai_messages, prepared.tools, response_format)
                 return prepared
@@ -629,7 +637,8 @@ class LLMClient:
                 route,
                 prepared_context.messages,
                 tools=prepared_context.tools,
-                response_format=response_format,
+                response_format=prepared_context.packet_format or response_format,
+                require_finish=self.require_model_window,
                 task_id=task_id,
                 context_id=context_id,
                 temperature=temperature if temperature is not None else (

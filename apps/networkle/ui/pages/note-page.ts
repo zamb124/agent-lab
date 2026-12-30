@@ -22,7 +22,7 @@
  *   - `entity-open` { entityId} → открытие заметки или карточки по типу записи.
  */
 
-import { analysisStartError } from '../_helpers/note-analysis.js';
+import { activeNoteAnalysis, analysisStartError } from '../_helpers/note-analysis.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { centeredPageState } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
@@ -54,7 +54,6 @@ function anyRecord(value: unknown): Record<string, unknown> | null {
     return isPlainRecord(value) ? value : null;
 }
 
-const ACTIVE_ANALYZE_TASK_STATUSES = new Set(['pending', 'running']);
 const NOTE_MARKDOWN_FORMAT_UI_TIMEOUT_MS = 180000;
 
 export class NetworkleNotePage extends NetworkleNamespacePage {
@@ -432,33 +431,11 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
     }
 
     _activeAnalyzeTask() {
-        const items = this._tasks.items;
-        const found = items.find((task) => {
-            const data = anyRecord(task.payload);
-            const taskNoteId = data !== null && typeof data.note_id === 'string' ? data.note_id : null;
-            return taskNoteId === this.noteId && ACTIVE_ANALYZE_TASK_STATUSES.has(task.status as string);
-        });
-        return found === undefined ? null : found;
+        return activeNoteAnalysis(this._tasks.items, this.noteId);
     }
 
     _isAnalyzingNow() {
         return this._analyzeOp.busy || this._activeAnalyzeTask() !== null;
-    }
-
-    _analyzeProgressPct() {
-        const activeTask = this._activeAnalyzeTask();
-        if (activeTask === null) {
-            return 0;
-        }
-        return typeof activeTask.progress_pct === 'number' ? activeTask.progress_pct : 0;
-    }
-
-    _analyzeProgressStage() {
-        const activeTask = this._activeAnalyzeTask();
-        if (activeTask === null) {
-            return '';
-        }
-        return typeof activeTask.stage === 'string' ? activeTask.stage : '';
     }
 
     _analyzeStatusText() {
@@ -706,8 +683,7 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                     .aiStartError=${analysisStartError(this._analyzeOp, this.noteId)}
                     .aiAnalyzing=${this._isAnalyzingNow()}
                     .aiStatusText=${this._analyzeStatusText()}
-                    .aiProgressPct=${this._analyzeProgressPct()}
-                    .aiProgressStage=${this._analyzeProgressStage()}
+                    .aiTask=${this._activeAnalyzeTask()}
                     .markdownFormatting=${this._markdownFormatting}
                     .markdownFormatProgress=${this._markdownFormatProgress}
                     .mobileHeaderPanel=${this._mobileHeaderPanel}
@@ -715,6 +691,7 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                     @entity-open=${this._onEntityOpen}
                     @delete-note=${this._onDeleteNote}
                     @edit-note=${this._onEditNote}
+                    @adjust-analysis=${() => this.openModal('networkle.ai_analysis', { noteId: this.noteId })}
                     @refresh-summary=${this._onRefreshSummary}
                     @format-markdown-request=${this._onFormatMarkdownRequest}
                     @markdown-format-attachment-queued=${this._onMarkdownFormatAttachmentQueued}

@@ -74,7 +74,11 @@ from apps.networkle.models.networkle_entity import (
 from apps.networkle.models.relationship import Relationship
 from apps.networkle.models.relationship_type import RelationshipType
 from apps.networkle.models.task import NetworkleTask
-from apps.networkle.services.attachment_service import AttachmentService, require_new_attachments
+from apps.networkle.services.attachment_service import (
+    AttachmentService,
+    analysis_sources,
+    require_new_attachments,
+)
 from apps.networkle.services.daily_summary_artifact_service import DailySummaryArtifactService
 from apps.networkle.services.daily_summary_cache_service import DailySummaryCacheService
 from apps.networkle.services.entity_response_enrichment import (
@@ -99,6 +103,7 @@ from apps.networkle.services.saga import EntityDeletionSaga, SagaCompensationErr
 from apps.networkle.services.user_person_service import UserPersonService
 from apps.networkle.system_templates import SYSTEM_RELATIONSHIP_TYPE_TEMPLATES
 from apps.networkle.tasks.task_names import (
+    NETWORKLE_DOCUMENT_PROGRESS,
     NETWORKLE_REBUILD_DAILY_SUMMARY,
     NETWORKLE_REBUILD_PERIOD_SUMMARY,
 )
@@ -317,6 +322,14 @@ def _a2a_call_id_fragment(value: JsonValue) -> str:
     ).hexdigest()[:16]
 
 
+class AnalysisFailure(A2AClientError):
+    """Stable reason for the viewer. The translated message is for the current caller only."""
+
+    def __init__(self, code: str) -> None:
+        self.code: str = code
+        super().__init__(t(f"networkle.note_view.analysis_{code}"))
+
+
 class ApplyAnalysisDraftEntityFailuresError(Exception):
     """После всех раундов ретраев часть строк черновика не сохранилась."""
 
@@ -382,6 +395,7 @@ class _AnalyzePipelineState(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
+    processing: JsonObject = Field(default_factory=dict)
     note: AIExtractedEntity | None = None
     entities: list[AIExtractedEntity] = Field(default_factory=list)
     relationships_extracted: list[AIAnalyzeRelationshipExtracted] = Field(default_factory=list)
@@ -1283,6 +1297,7 @@ class EntityService:
         attachment_text_merged = False
         # Only a file-only capture imports text. Attachments on a written note are separate sources.
         if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID and entity.attachment_ids and not (entity.description or "").strip():
+            imported_versions: dict[str, str | None] = {}
             merged_desc: str | None = entity.description
             for fid in entity.attachment_ids:
                 try:
@@ -1297,12 +1312,15 @@ class EntityService:
                     continue
                 if text.strip():
                     attachment_text_merged = True
+                    imported_versions[fid] = attachments[fid].checksum
                 merged_desc = merge_attachment_extracted_into_description(
                     merged_desc,
                     attachments[fid].original_name,
                     text,
                 )
             entity.description = merged_desc
+            if merged_desc:
+                entity.mark_import(merged_desc, imported_versions)
 
         units = write_units(entity.description or entity.name)
         async with MemoryMonth.write(destination, units=units) as month_id:
@@ -1709,6 +1727,8 @@ class EntityService:
         )
 
         for key, value in updates.items():
+            if key == "attachment_import":
+                raise ValueError("Import provenance is server-managed")
             if not hasattr(entity, key):
                 continue
             if key == "entity_subtype" and value is None:
@@ -1722,6 +1742,8 @@ class EntityService:
             and entity.occurred_end < entity.occurred_start
         ):
             raise ValueError("occurred_end must be greater than or equal to occurred_start")
+        if entity.attachment_import and not entity.imported_versions():
+            entity.attachment_import = {}
         entity.namespace = next_namespace
         if "attributes" in updates:
             entity.attributes = update_attributes
@@ -3513,11 +3535,12 @@ class EntityService:
         snapshot: AIAnalyzeResponse,
         skipped_attachments: int,
         source_revision: str | None,
+        processing: JsonObject,
     ) -> None:
         note = await NetworkleEntity.get(note_id)
         if not note:
             raise ValueError(f"Note not found: {note_id}")
-        if source_revision is not None and note.analysis_revision() != source_revision:
+        if source_revision is not None and (await analysis_sources(note))[0] != source_revision:
             raise PlatformConflictError(t("networkle.note_view.analysis_source_changed"))
         if note.entity_type != NOTE_ROOT_ENTITY_TYPE_ID:
             raise ValueError(
@@ -3526,6 +3549,10 @@ class EntityService:
         attrs = dict(note.attributes or {})
         _ = attrs.pop("ai_analysis_last_error", None)
         _ = attrs.pop("ai_analysis_last_error_at", None)
+        if processing:
+            attrs["ai_analysis_processing"] = processing
+        else:
+            _ = attrs.pop("ai_analysis_processing", None)
         prev = attrs.get("ai_analysis_draft")
         next_ver = 1
         prev_obj = _as_json_object(prev)
@@ -3580,11 +3607,12 @@ class EntityService:
         note_id: str,
         error_message: str,
         *,
+        failure: JsonObject | None = None,
         apply_failures: list[dict[str, str]] | None = None,
         expected_revision: str | None = None,
     ) -> None:
         note = await NetworkleEntity.get(note_id)
-        if note is None or (expected_revision is not None and note.analysis_revision() != expected_revision):
+        if note is None or (expected_revision is not None and (await analysis_sources(note))[0] != expected_revision):
             return
         if note.entity_type != NOTE_ROOT_ENTITY_TYPE_ID:
             return
@@ -3594,7 +3622,7 @@ class EntityService:
         if len(msg) > _AI_NOTE_ANALYSIS_ERROR_MAX_LEN:
             msg = msg[:_AI_NOTE_ANALYSIS_ERROR_MAX_LEN] + "…"
         attrs = dict(note.attributes or {})
-        attrs["ai_analysis_last_error"] = msg
+        attrs["ai_analysis_last_error"] = failure or msg
         attrs["ai_analysis_last_error_at"] = utcnow_iso()
         if apply_failures:
             cleaned: list[dict[str, str]] = []
@@ -3614,7 +3642,7 @@ class EntityService:
 
     async def clear_note_analysis_error(self, note_id: str, *, expected_revision: str | None = None) -> None:
         note = await NetworkleEntity.get(note_id)
-        if note is None or (expected_revision is not None and note.analysis_revision() != expected_revision):
+        if note is None or (expected_revision is not None and (await analysis_sources(note))[0] != expected_revision):
             return
         attrs = dict(note.attributes or {})
         error_keys = (
@@ -3814,6 +3842,7 @@ class EntityService:
         attrs = dict(note.attributes or {})
         keys = (
             "ai_analysis_draft",
+            "ai_analysis_processing",
             "ai_analysis_last_error",
             "ai_analysis_last_error_at",
             "ai_analysis_apply_failures",
@@ -4773,7 +4802,7 @@ class EntityService:
             known_entity_id_map=known_entity_id_map,
         )
         if note_id:
-            await self._persist_analysis_draft_to_note(note_id, ai_result, skipped_attachments, source_revision)
+            await self._persist_analysis_draft_to_note(note_id, ai_result, skipped_attachments, source_revision, state.processing)
 
         return ai_result
 
@@ -4839,7 +4868,9 @@ class EntityService:
         *,
         namespace: str,
     ) -> _AnalyzePipelineState:
+        processing: JsonObject = {}
         result_data = await self._call_networkle_a2a_skill(
+            processing=processing,
             call_id="analyze:" + _a2a_call_id_fragment([source_id, text]),
             content=text,
             branch_id="analyze",
@@ -4910,7 +4941,7 @@ class EntityService:
                     )
 
         return _AnalyzePipelineState(
-            note=note_obj,
+            processing=processing, note=note_obj,
             entities=entity_list,
             relationships_extracted=rel_extracted,
             attachment_summaries=attachment_summaries,
@@ -5069,6 +5100,7 @@ class EntityService:
         variables: JsonObject,
         deadline_seconds: float,
         extra_metadata: JsonObject | None = None,
+        processing: JsonObject | None = None,
     ) -> JsonObject:
         """Structured result_data NetWorkle-ветки flows без синхронного ожидания.
 
@@ -5082,7 +5114,7 @@ class EntityService:
         row = await PlatformA2APendingCall.latest_by_dedup_key_created_at_desc("networkle", dedup_key)
         if row is not None:
             if row.result_payload is not None:
-                return self._a2a_result_data_from_payload(row.result_payload)
+                return self._a2a_result_data_from_payload(row.result_payload, processing=processing)
             if row.status is PendingCallStatus.pending:
                 raise A2ACallPending(row.a2a_task_id)
             raise A2AClientError(
@@ -5102,6 +5134,7 @@ class EntityService:
             content=content,
             branch_id=branch_id,
             continuation=TASK_A2A_CALL_FINISHED,
+            progress_task=NETWORKLE_DOCUMENT_PROGRESS if branch_id == "analyze" else None,
             continuation_kwargs={},
             deadline_seconds=deadline_seconds,
             metadata=metadata,
@@ -5109,33 +5142,40 @@ class EntityService:
         )
         raise A2ACallPending(row.a2a_task_id)
 
-    def _a2a_result_data_from_payload(self, payload: JsonObject) -> JsonObject:
+    def _a2a_result_data_from_payload(self, payload: JsonObject, *, processing: JsonObject | None = None) -> JsonObject:
         status = payload.get("status")
+        task_data = _as_json_object(payload.get("task")) or {}
+        state = _as_json_object(task_data.get("status")) or {}
+        message = _as_json_object(state.get("message")) or {}
+        meta = _as_json_object(message.get("metadata")) or {}
+        if status == "completed" and processing is not None:
+            info = _as_json_object(meta.get("document_processing")) or {}
+            count, reason = info.get("parts"), info.get("reason")
+            if isinstance(count, (int, float)) and 2 <= count <= 2**31 and int(count) == count and reason in ("input", "output"):
+                processing.update({"parts": int(count), "reason": reason})
         if status != "completed":
-            task_data = _as_json_object(payload.get("task")) or {}
-            state = _as_json_object(task_data.get("status")) or {}
-            message = _as_json_object(state.get("message")) or {}
-            meta = _as_json_object(message.get("metadata")) or {}
             limit = meta.get("llm_limit")
             reason = meta.get("llm_limit_reason")
             if limit == "input":
-                if reason == "document_calls":
-                    raise A2AClientError(t("networkle.note_view.analysis_call_limit"))
-                if reason == "document_whole":
-                    raise A2AClientError(t("networkle.note_view.analysis_whole_limit"))
-                if reason == "document_progress":
-                    raise A2AClientError(t("networkle.note_view.analysis_no_progress"))
-                if reason == "document_record":
-                    raise A2AClientError(t("networkle.note_view.analysis_record_limit"))
-                if reason == "document_changed":
-                    raise A2AClientError(t("networkle.note_view.analysis_changed"))
-                if reason == "document_window":
-                    raise A2AClientError(t("networkle.note_view.analysis_unknown_window"))
-                raise A2AClientError(t("networkle.note_view.analysis_input_limit"))
+                codes = {
+                    "document_calls": "call_limit",
+                    "document_whole": "whole_limit",
+                    "document_progress": "no_progress",
+                    "document_record": "record_limit",
+                    "document_changed": "changed",
+                    "document_window": "unknown_window",
+                }
+                raise AnalysisFailure(codes.get(str(reason), "input_limit"))
             if limit == "output":
-                raise A2AClientError(t("networkle.note_view.analysis_output_limit"))
+                codes = {
+                    "document_output_calls": "output_calls",
+                    "document_output_whole": "output_whole",
+                    "document_output_record": "output_record",
+                    "document_output_progress": "output_record",
+                }
+                raise AnalysisFailure(codes.get(str(reason), "output_limit"))
             logger.warning("networkle.a2a.failed", status=status, task_id=task_data.get("id"))
-            raise A2AClientError(t("networkle.note_view.analysis_unavailable"))
+            raise AnalysisFailure("unavailable")
         task = require_json_object(payload.get("task"), "a2a.payload.task")
         return self._extract_data_from_a2a_task(task)
 

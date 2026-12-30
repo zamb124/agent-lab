@@ -7,6 +7,7 @@
  * Поле `lastSecret` живёт в том же slice (extraReducer ресурса) и показывается в
  * баннере до явного `dismissSecret()`.
  */
+import '@platform/lib/components/platform-price-chip.js';
 import { PROVIDER_SETTINGS_PATH, providerSettingsPath } from '@platform/lib/components/llm/model-choice.js';
 import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
 import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
@@ -965,7 +966,7 @@ export class FrontendApiKeysPage extends PlatformPage {
         const guide = resolveDocumentationHref('/documentation/ai-router/', { locale: this.platformLocale.slice(0, 2) });
         return html`<section class="catalog">
             <header>
-                <h2>${this.t('router_console.models')}</h2>
+                <h2>${this.t('router_console.models')}<platform-price-chip action="model"></platform-price-chip></h2>
                 <div class="catalog-actions">
                     ${this._company.value === 'system' && this._canAdmin.value
                         ? html`<a href="/ai-router/models">${this.t('console_sidebar.inference_service')}</a>` : nothing}

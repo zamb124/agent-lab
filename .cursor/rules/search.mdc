@@ -35,7 +35,7 @@ alwaysApply: false
 ## Контракты
 
 - Команды — `SEARCH_OPERATIONS` (`apps/search/realtime/`), REST `/search/api/v1/**`: `search/query/*` (meta-search, доступен гостю публичного поиска), `search/providers/*` (`require_company_admin`), crawl-админка и реестр индексов (`require_system_admin`).
-- Crawl report — страница frontend `frontend-crawl-report-page` через фабрики `search-crawl-report.resource.ts` (`search/crawl_*`, `transport: 'ws'`), без BFF-прокси.
+- Crawl report — страница frontend `frontend-crawl-report-page` через фабрики `search-crawl-report.resource.ts` (`search/crawl_*`, `transport: 'ws'`), без BFF-прокси. Списки используют `limit` и `offset` владельца. Автообновление сохраняет текущие строки только при совпадении профиля, фильтров и страницы. После мутации фабрика повторяет последний запрос затронутого списка для активного профиля.
 - `apps/search/api/mcp.py` — MCP JSON-RPC, не команда.
 
 ## Интеграции

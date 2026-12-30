@@ -707,9 +707,9 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 .tool-short { display: inline; }
             }
 
-            @container markdown (max-width: 282px) {
+            @container markdown (max-width: 320px) {
                 .format-toolbar { gap: 0; }
-                .tool-btn { min-width: 28px; }
+                .tool-btn { min-width: 28px; padding-inline: 0; }
             }
 
             /* compose / wysiwyg surface */

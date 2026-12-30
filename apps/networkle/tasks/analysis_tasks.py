@@ -13,14 +13,18 @@ import core.tracing.attributes as trace_attributes
 from apps.networkle.di import Di
 from apps.networkle.models.api import NoteProcessingConfig
 from apps.networkle.models.task import NetworkleTask
-from apps.networkle.services.entity_service import ApplyAnalysisDraftEntityFailuresError
+from apps.networkle.services.entity_service import (
+    AnalysisFailure,
+    ApplyAnalysisDraftEntityFailuresError,
+)
 from apps.networkle.services.networkle_task_broadcast import (
     publish_networkle_task_snapshot_for_user,
 )
 from apps.networkle.taskiq_analyze_errors import format_validation_for_taskiq
 from apps.networkle.tasks.networkle_context import set_networkle_context
-from apps.networkle.tasks.task_names import NETWORKLE_PROCESS_NOTE
+from apps.networkle.tasks.task_names import NETWORKLE_DOCUMENT_PROGRESS, NETWORKLE_PROCESS_NOTE
 from core.a2a.submit import A2ACallPending, set_a2a_resume_context
+from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
 from core.tasks import platform_task
 from core.tracing.operation_span import traced_operation
@@ -29,6 +33,12 @@ from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
+
+
+@platform_task(NETWORKLE_DOCUMENT_PROGRESS)
+async def document_progress(task_id: str, company_id: str, user_id: str, completed_parts: int) -> None:
+    if await NetworkleTask.advance_document(task_id, company_id, user_id, completed_parts):
+        await publish_networkle_task_snapshot_for_user(user_id=user_id, task_id=task_id, company_id=company_id)
 
 
 async def _notify_analyze_stage(
@@ -265,6 +275,8 @@ async def process_note_task(
         )
         raise ValueError(err_msg) from exc
     except Exception as exc:
+        if mode in {"analyze", "process"} and not isinstance(exc, (AnalysisFailure, PlatformConflictError)):
+            exc = AnalysisFailure("unavailable")
         err_msg = str(exc)
         logger.exception("networkle.note_analyze", task_id=task_id, note_id=note_id)
         await NetworkleTask.patch_progress(
@@ -273,7 +285,14 @@ async def process_note_task(
             error_message=err_msg,
             completed_at=utcnow(),
         )
-        await di.entity_service.record_note_analysis_failure(note_id, err_msg, expected_revision=expected)
+        await di.entity_service.record_note_analysis_failure(
+            note_id, err_msg, expected_revision=expected,
+            failure={
+                "code": exc.code, "task_id": task_id,
+                "extract_entity_types": config_payload.get("extract_entity_types"),
+                "extract_relationship_types": config_payload.get("extract_relationship_types"),
+            } if isinstance(exc, AnalysisFailure) else None,
+        )
         await _notify_analyze_stage(
             user_id,
             company_id,

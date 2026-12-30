@@ -1,3 +1,4 @@
+import '@platform/lib/components/platform-price-chip.js';
 import {css, html, nothing} from 'lit';
 import {PlatformElement} from '@platform/lib/platform-element/index.js';
 import {formatDurationSeconds} from '@platform/lib/utils/format-duration.js';
@@ -197,6 +198,7 @@ export class SyncMessageVideo extends PlatformElement {
             `}
             <div class="tools">
                 ${!this.canTranscribe || this.file.transcription_status === 'done' ? nothing : html`
+                    <platform-price-chip action="stt" compact></platform-price-chip>
                     <button type="button" title=${transcribe} aria-label=${transcribe} ?disabled=${busy}
                         @click=${() => this.emit('request-transcription', {})}>
                         <platform-icon name=${busy ? 'hourglass-top' : 'text-fields'} size="18"></platform-icon>

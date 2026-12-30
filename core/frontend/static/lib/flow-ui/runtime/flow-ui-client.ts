@@ -8,6 +8,7 @@
 import { randomUuid } from '../../utils/uuid.js';
 import { CreatedTaskCatalog } from '../../utils/created-task-catalog.js';
 import { DocumentClient } from '../../utils/document-client.js';
+import { requestModelPrices } from '../../utils/company-prices.js';
 import { chatModelOptions, type ChatModelOption } from '../../components/llm/model-registry.js';
 import { readSkillCatalog } from './skill-catalog.js';
 import { ClientToolLeases, ClientToolTurn } from '../../a2a/client-tool-leases.js';
@@ -457,6 +458,10 @@ export class FlowUIClient {
         return !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform'
             && isPlainRecord(capabilities) && capabilities.model_selection === true;
     }
+
+    readonly modelPrices = (companyId: string, userId: string, signal: AbortSignal) =>
+        requestModelPrices(this.target.baseUrl, this.credentials, () => this._headers(),
+            () => this.canSelectChatModel && !this.disposed, companyId, userId, signal);
 
     async listChatModels(): Promise<ChatModelOption[]> {
         if (!this.canSelectChatModel) return [];

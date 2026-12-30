@@ -4,6 +4,7 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { toolbarShellStyles } from '@platform/lib/styles/shared/toolbar-shell.styles.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-price-chip.js';
 import { iconCommandStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-segmented-control.js';
@@ -550,6 +551,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                         <platform-button variant="danger" density="compact" icon="square"
                             aria-label=${this.t('evaluation.toolbar.cancel')} ?disabled=${this.busy} @click=${this._cancel}></platform-button>
                     ` : html`
+                        <platform-price-chip action="evaluation" compact></platform-price-chip>
                         <platform-button variant="primary" density="compact" icon="play"
                             aria-label=${this.t('evaluation.toolbar.run')} ?disabled=${suiteDisabled || this.busy} @click=${this._run}></platform-button>
                     `}

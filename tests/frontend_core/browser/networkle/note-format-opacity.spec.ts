@@ -5,12 +5,11 @@ import { mockApiFetch } from '../helpers/fake-fetch.js';
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { prices, signIn } from '../helpers/company-prices.js';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
-import networkleRu from '../../../../core/i18n/translations/ru/networkle.json' with { type: 'json' };
 import {
     entitiesResource,
     entityUpdateOp,
@@ -45,20 +44,7 @@ type NoteCard = HTMLElement & {
     updateComplete: Promise<boolean>;
 };
 
-function seedNetworkle(): void {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.ru;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'ru', bundle: { ...previous, networkle: networkleRu } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'ru', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
+const realRequest = platformWs.request;
 
 function isNoteCard(el: Element): el is NoteCard {
     return el instanceof HTMLElement
@@ -118,8 +104,7 @@ describe('note markdown format opacity', function () {
     let restoreFetch = (): void => {};
 
     beforeEach(async () => {
-        resetPlatformState();
-        bootstrapTestBus({
+        await bootstrapLocalizedTestBus('networkle', {
             factories: [
                 entitiesResource,
                 entityUpdateOp,
@@ -134,8 +119,11 @@ describe('note markdown format opacity', function () {
                 relationshipsResource,
             ],
         });
-        setDefaultI18nNamespace('networkle');
-        seedNetworkle();
+        const result = prices('Альфа', '0');
+        result.model_routes.llm_format_markdown = 'free';
+        result.rates.push({key: 'embedding', state: 'paid', amount: '0.003', example_quantity: 1000, example_total: '3'});
+        platformWs.request = async request => request.type === 'frontend/billing/quotes_requested' ? result : realRequest.call(platformWs, request);
+        signIn('Альфа');
         await ensureTokensLoaded();
         restoreFetch = mockApiFetch(async () => Response.json({ items: [], total: 0 }));
         await setViewport({ width: 1200, height: 860 });
@@ -144,6 +132,7 @@ describe('note markdown format opacity', function () {
     });
 
     afterEach(() => {
+        platformWs.request = realRequest;
         restoreFetch();
         fixtureCleanup();
     });
@@ -168,7 +157,6 @@ describe('note markdown format opacity', function () {
         const mutedOpacity = getComputedStyle(muted).opacity;
         const card = noteCard();
         await elementUpdated(card);
-        seedNetworkle();
         await waitUntil(() => formatButton(card).getAttribute('title') === 'Форматировать текст в Markdown', 'format label', { timeout: 3000 });
 
         const island = document.querySelector('platform-island[data-shot="note"]');
@@ -190,6 +178,20 @@ describe('note markdown format opacity', function () {
         expect(shadow(card).querySelector('article.markdown')?.textContent).to.contain('сроки поставки');
         await shoot(card, READY_SHOT);
 
+        const price = shadow(card).querySelector('.format-tools platform-price-chip[action="formatting"]');
+        const trigger = price?.shadowRoot?.querySelector('button');
+        if (!(trigger instanceof HTMLButtonElement)) throw new Error('format price trigger required');
+        expect(ready.contains(trigger)).to.equal(false);
+        trigger.click();
+        expect(formats).to.equal(0);
+        await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true');
+        expect(trigger.dataset.mode).to.equal('paid');
+        const detail = price?.shadowRoot?.querySelector('article');
+        expect(detail?.textContent).to.contain('Оформление заметки').and.contain('Бесплатно').and.contain('0,003').and.not.contain('price.');
+        expect(detail?.querySelector('[data-primary="embedding"]')?.textContent).to.contain('Векторизация').and.contain('0,003');
+        await executeServerCommand('review-screenshot', {path: '/tmp/note-format-price.png', x: 0, y: 0, width: 1060, height: 640});
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => trigger.getAttribute('aria-expanded') === 'false');
         ready.click();
         expect(formats).to.equal(1);
 
@@ -238,7 +240,6 @@ describe('note markdown format opacity', function () {
     it('показывает одну метку области видимости и убирает её на обычной заметке', async () => {
         await fixture(html`<networkle-note-card-view .note=${NOTE}></networkle-note-card-view>`);
         const card = noteCard();
-        seedNetworkle();
         for (const [scope, label] of Object.entries({ agent: 'Общая', user: 'Собеседник', session: 'Сессия' })) {
             card.note = { ...NOTE, attributes: { scope } };
             await card.updateComplete;

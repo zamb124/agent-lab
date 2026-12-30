@@ -486,6 +486,37 @@ export interface BillingPlanChangeResponse {
 }
 
 /**
+ * BillingQuotes
+ */
+export interface BillingQuotes {
+    "default_retrieval": RetrievalStages;
+    "company_id": string;
+    "company_name": string;
+    "user_id": string;
+    "plan": string;
+    "currency": "RUB";
+    "rates": BillingRate[];
+    "provider_options": Record<string, BillingRate[]>;
+    "rerank_models": Record<string, Record<string, BillingRate>>;
+    "speech_sources": Record<string, string>;
+    "sandbox_remaining_ms": number;
+    "model_routes": Record<string, ModelPaymentRoute>;
+    [key: string]: unknown;
+}
+
+/**
+ * BillingRate
+ */
+export interface BillingRate {
+    "key": PriceKey;
+    "state": "paid" | "free" | "external" | "unavailable" | "included" | "disabled";
+    "amount": string | null;
+    "example_quantity": number | null;
+    "example_total": string | null;
+    [key: string]: unknown;
+}
+
+/**
  * Информация о подписке
  */
 export interface BillingSubscription {
@@ -570,6 +601,8 @@ export interface CompanyContextPatch {
     "compaction"?: "off" | "auto" | "force" | null | undefined;
     "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
     "summary"?: SummaryPatch | null | undefined;
+    "document_strategy"?: "auto" | "whole" | null | undefined;
+    "document_max_calls"?: number | null | undefined;
     "rules"?: ContextRule[] | null | undefined;
     "flow_overrides"?: Record<string, LLMContextPatch> | null | undefined;
     "lock_summary_model"?: boolean | null | undefined;
@@ -1367,6 +1400,8 @@ export interface LLMCallConfig {
     "input_modalities"?: string[] | undefined;
     "output_modalities"?: string[] | undefined;
     "context_length"?: number | null | undefined;
+    "input_token_limit"?: number | null | undefined;
+    "output_token_limit"?: number | null | undefined;
     "capability_metadata_verified"?: boolean | undefined;
     [key: string]: unknown;
 }
@@ -1398,6 +1433,8 @@ export interface LLMContextPatch {
     "compaction"?: "off" | "auto" | "force" | null | undefined;
     "cache"?: "off" | "auto" | "provider_hints" | null | undefined;
     "summary"?: SummaryPatch | null | undefined;
+    "document_strategy"?: "auto" | "whole" | null | undefined;
+    "document_max_calls"?: number | null | undefined;
     "rules"?: ContextRule[] | null | undefined;
     [key: string]: unknown;
 }
@@ -1656,6 +1693,8 @@ export interface LocalModelListResponse {
 }
 
 export type ModelName = string;
+
+export type ModelPaymentRoute = "free" | "byok" | "managed" | "unavailable";
 
 export type Money = number | string;
 
@@ -2170,6 +2209,8 @@ export interface PlatformTracingSpanItem {
     [key: string]: unknown;
 }
 
+export type PriceKey = "room" | "recording" | "capture" | "stt" | "tts" | "vad" | "embedding" | "rerank" | "input" | "output" | "cache_read" | "cache_write" | "cache_write_5m" | "cache_write_1h" | "cache_write_30m" | "cache_write_12h" | "usd" | "sandbox" | "tinyfish" | "linkup" | "serper" | "tavily";
+
 /**
  * ProviderBalance
  */
@@ -2207,6 +2248,15 @@ export interface ProviderBalances {
 }
 
 export type ProviderEgress = "direct" | "proxy" | "direct_then_proxy" | "proxy_then_direct" | "blocked";
+
+/**
+ * RetrievalStages
+ */
+export interface RetrievalStages {
+    "semantic": boolean;
+    "rerank": boolean;
+    [key: string]: unknown;
+}
 
 export type RouteAvailability = ProviderEgress | "no_proxy";
 
@@ -2940,6 +2990,7 @@ export interface FrontendCommandMap {
     "frontend/badges/unbind_requested": { payload: BadgeUnbindPayload; result: BadgeResponse },
     "frontend/billing/payment_history_requested": { payload: EmptyPayload; result: ListResponse_TransactionResponse_ },
     "frontend/billing/plan_change_requested": { payload: ChangePlanRequest; result: BillingPlanChangeResponse },
+    "frontend/billing/quotes_requested": { payload: EmptyPayload; result: BillingQuotes },
     "frontend/billing/subscription_requested": { payload: EmptyPayload; result: BillingSubscription },
     "frontend/billing/topup_requested": { payload: BillingTopupPayload; result: CreatePaymentResponse },
     "frontend/billing/usage_requested": { payload: EmptyPayload; result: BillingUsage },
@@ -3103,6 +3154,9 @@ export interface FrontendEventMap {
     "frontend/billing/plan_change_failed": PlatformCommandEventPayload,
     "frontend/billing/plan_change_requested": PlatformCommandEventPayload,
     "frontend/billing/plan_change_succeeded": PlatformCommandEventPayload,
+    "frontend/billing/quotes_failed": PlatformCommandEventPayload,
+    "frontend/billing/quotes_requested": PlatformCommandEventPayload,
+    "frontend/billing/quotes_succeeded": PlatformCommandEventPayload,
     "frontend/billing/subscription_failed": PlatformCommandEventPayload,
     "frontend/billing/subscription_requested": PlatformCommandEventPayload,
     "frontend/billing/subscription_succeeded": PlatformCommandEventPayload,

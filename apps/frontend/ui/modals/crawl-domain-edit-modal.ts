@@ -1,3 +1,4 @@
+import { crawlStatusLabel } from '../components/crawl-report/crawl-report-labels.js';
 /**
  * Модалка редактирования crawl-домена (company system).
  *
@@ -144,7 +145,7 @@ export class FrontendCrawlDomainEditModal extends PlatformFormModal {
     _statusOptions() {
         return STATUS_VALUES.map((status) => ({
             value: status,
-            label: this.t(`crawl_report_page.status_${status}`),
+            label: crawlStatusLabel(this, status),
         }));
     }
 

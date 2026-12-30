@@ -94,3 +94,33 @@ async def test_markdown_joins_only_model_parts_and_validates_each_reply(monkeypa
             _ = await service.format_markdown("Bad result", turn=turn)
     finally:
         model.reset()
+
+
+@pytest.mark.asyncio
+async def test_private_transforms_never_join_a_truncated_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    from core.clients.llm.runtime import setup_mock_responses
+    from core.config import get_settings
+    from core.text_transforms import TextTransformService
+    from tests.fixtures.llm_runtime import capability_turn, make_test_llm_runtime
+
+    monkeypatch.setattr(get_settings().text_transforms, "markdown_chunk_join", "\n")
+    model = setup_mock_responses(response_queue=[
+        {"type": "text", "content": "DISCARD", "finish_reason": "length"}, "Left", "Right",
+        {"type": "text", "content": "DISCARD", "finish_reason": "length"}, "One", "Two", "Both",
+    ])
+    service = TextTransformService(make_test_llm_runtime())
+    try:
+        block = "```python\nx = 42\n```"
+        source = "alpha beta gamma delta " * 9
+        formatted, calls = await service.format_markdown_with_stats(
+            source + "\n" + block, turn=capability_turn("text_transform"),
+        )
+        assert calls == 3 and formatted == "Left\nRight \n" + block
+        session = await service.summary_session()
+        before = session.remaining
+        assert await session.summarize(
+            source, session.plan(source, "Summarize"), turn=capability_turn("text_transform"),
+        ) == "Both"
+        assert before - session.remaining == 4
+    finally:
+        model.reset()

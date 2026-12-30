@@ -11,6 +11,7 @@ import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.ef
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { entitiesResource } from '../../../../apps/networkle/ui/events/resources/entities.resource.js';
 import { entityTypesResource } from '../../../../apps/networkle/ui/events/resources/entity-types.resource.js';
+import { tasksResource } from '../../../../apps/networkle/ui/events/resources/tasks.resource.js';
 import { relationshipTypesResource } from '../../../../apps/networkle/ui/events/resources/relationship-types.resource.js';
 import {
     noteAnalysisDraftDiscardOp,
@@ -19,7 +20,8 @@ import {
     noteAnalysisErrorDismissOp,
     noteAnalyzeStartOp,
 } from '../../../../apps/networkle/ui/events/resources/notes.resource.js';
-import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
+import { seedNetworkle } from './notebook-fixture.js';
+import networkleRu from '../../../../core/i18n/translations/ru/networkle.json' with { type: 'json' };
 import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/networkle/ui/modals/ai-analysis-modal.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
@@ -60,6 +62,7 @@ const FACTORIES = [
     entitiesResource,
     entityTypesResource,
     relationshipTypesResource,
+    tasksResource,
     noteAnalysisDraftSaveOp,
     noteAnalysisDraftDiscardOp,
     noteAnalysisErrorDismissOp,
@@ -68,21 +71,6 @@ const FACTORIES = [
 ];
 
 const realRequest = platformWs.request;
-
-function seedNetworkleTranslations() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, networkle: networkleEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'networkle' },
-        { source: 'system' },
-    );
-}
 
 function modalRoot(): TestEl {
     const modal = document.querySelector('networkle-ai-analysis-modal');
@@ -134,7 +122,7 @@ describe('networkle analysis draft save failure', () => {
             return Promise.reject(new WsTransportError(`unexpected command ${opts.type}`, 'unavailable'));
         };
         bootstrapTestBus({ factories: FACTORIES });
-        seedNetworkleTranslations();
+        seedNetworkle();
         await ensureTokensLoaded();
         await setViewport({ width: 1200, height: 860 });
         document.body.style.margin = '0';
@@ -177,6 +165,98 @@ describe('networkle analysis draft save failure', () => {
         await waitUntil(() => attempts === 2 && !root.querySelector('[role="alert"]'));
     });
 
+    it('retries the exact scope without asking the user to reduce it or filtering by the visible page', async () => {
+        seedNetworkle('ru');
+        const original = platformWs.request;
+        const sent: unknown[] = [];
+        platformWs.request = (opts) => {
+            if (opts.type === 'networkle/entities/item_requested') {
+                return Promise.resolve({ ...NOTE, attributes: {
+                    ai_analysis_last_error: { code: 'output_limit', language: 'en', extract_entity_types: ['task', 'other-page'], extract_relationship_types: [] },
+                } });
+            }
+            if (opts.type === 'networkle/notes/analyze_requested') {
+                sent.push(opts.payload);
+                return new Promise(() => {});
+            }
+            return original(opts);
+        };
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
+            kind: 'networkle.ai_analysis', props: { noteId: NOTE_ID },
+        });
+        await elementUpdated(stack);
+        const root = shadow(modalRoot());
+        await waitUntil(() => !!root.querySelector('.analysis-settings'));
+        expect(root.textContent).to.contain(networkleRu.note_view.analysis_output_limit);
+        expect(root.textContent).not.to.contain('меньше типов');
+        expect(root.querySelector('fieldset')).to.equal(null);
+        expect(sent).to.have.length(0);
+        await shoot('/tmp/networkle-analysis-options.png');
+        await setViewport({ width: 390, height: 844 });
+        await elementUpdated(stack);
+        const panel = qs<HTMLElement>(root, '.analysis-options');
+        expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);
+        await waitUntil(() => {
+            const rect = qs<HTMLElement>(root, '.modal').getBoundingClientRect();
+            return rect.y >= -1 && rect.bottom <= window.innerHeight + 1;
+        });
+        await shoot('/tmp/networkle-analysis-options-mobile.png');
+        const submit = qs<HTMLButtonElement>(root, '.analysis-options .btn-primary');
+        submit.click();
+        await waitUntil(() => sent.length === 1);
+        expect(sent[0]).to.deep.include({ note_id: NOTE_ID, mode: 'analyze',
+            extract_entity_types: ['task', 'other-page'], extract_relationship_types: [] });
+    });
+
+    for (const reason of ['input', 'output', 'single'] as const) {
+        it(`reports ${reason} processing only on completed multi-part analyses`, async () => {
+            seedNetworkle('ru');
+            const original = platformWs.request;
+            platformWs.request = (opts) => {
+                if (opts.type === 'networkle/entities/item_requested') {
+                    return Promise.resolve({ ...NOTE, attributes: {
+                        ...NOTE.attributes, ai_analysis_processing: { reason: reason === 'single' ? 'input' : reason,
+                            parts: reason === 'single' ? 1 : 7 },
+                    } });
+                }
+                return original(opts);
+            };
+            const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+            getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
+                kind: 'networkle.ai_analysis', props: { noteId: NOTE_ID },
+            });
+            await elementUpdated(stack);
+            const root = shadow(modalRoot());
+            await waitUntil(() => !!root.querySelector('.body'));
+            expect(root.querySelector('[role="alert"]')).to.equal(null);
+            if (reason === 'single') {
+                expect(root.querySelector('.analysis-notice')).to.equal(null);
+                return;
+            }
+            const notice = qs<HTMLElement>(root, '.analysis-notice');
+            expect(notice.textContent).to.contain(networkleRu.note_view[`analysis_split_${reason}`]);
+            const link = qs<HTMLAnchorElement>(notice, 'a');
+            expect(link.getAttribute('href')).to.equal('/ai-router/providers?capability=llm_chat');
+            expect(link.target).to.equal('_blank');
+            expect(link.rel).to.contain('noopener');
+            if (reason === 'input') {
+                await shoot('/tmp/networkle-analysis-complete.png');
+                await setViewport({ width: 390, height: 844 });
+                await elementUpdated(stack);
+                await waitUntil(() => {
+                    const rect = qs<HTMLElement>(root, '.modal').getBoundingClientRect();
+                    return rect.y >= -1 && rect.bottom <= window.innerHeight + 1;
+                });
+                for (const element of [notice, ...root.querySelectorAll<HTMLElement>('.footer-actions button')]) {
+                    expect(element.scrollWidth).to.be.at.most(element.clientWidth + 1);
+                    expect(element.getBoundingClientRect().right).to.be.at.most(window.innerWidth);
+                }
+                await shoot('/tmp/networkle-analysis-complete-mobile.png');
+            }
+        });
+    }
+
     it('отказ оставляет правку задачи и показывает текст транспорта', async () => {
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
@@ -188,7 +268,7 @@ describe('networkle analysis draft save failure', () => {
             const input = shadow(modalRoot()).querySelector('.task-title-input');
             return input instanceof HTMLInputElement && input.value === 'Выставить счёт';
         });
-        seedNetworkleTranslations();
+        seedNetworkle();
 
         const title = qs(shadow(modalRoot()), '.task-title-input');
         if (!(title instanceof HTMLInputElement)) {
@@ -197,12 +277,12 @@ describe('networkle analysis draft save failure', () => {
         title.value = TASK_TITLE;
         title.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
         await elementUpdated(modalRoot());
-        seedNetworkleTranslations();
+        seedNetworkle();
         await waitUntil(() => shadow(modalRoot()).textContent?.includes('Save changes') === true);
 
         buttonByText(shadow(modalRoot()), 'Save changes').click();
         await waitUntil(() => shadow(modalRoot()).textContent?.includes('Saving...') === true);
-        seedNetworkleTranslations();
+        seedNetworkle();
         const pendingTitle = qs(shadow(modalRoot()), '.task-title-input');
         if (!(pendingTitle instanceof HTMLInputElement) || pendingTitle.value !== TASK_TITLE) {
             throw new Error('pending task title required');
@@ -211,7 +291,7 @@ describe('networkle analysis draft save failure', () => {
         await shoot(SHOT_PENDING);
 
         await waitUntil(() => shadow(modalRoot()).textContent?.includes(FAILURE) === true);
-        seedNetworkleTranslations();
+        seedNetworkle();
         const failedTitle = qs(shadow(modalRoot()), '.task-title-input');
         if (!(failedTitle instanceof HTMLInputElement) || failedTitle.value !== TASK_TITLE) {
             throw new Error('confirmed task title required after failure');

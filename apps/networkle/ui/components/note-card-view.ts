@@ -39,17 +39,18 @@
  */
 
 import { renderProgress } from '@platform/lib/components/progress.js';
-import { contextProgressStyles, renderContextProgress } from '@platform/lib/components/llm/context-progress.js';
+import { contextProgressStyles } from '@platform/lib/components/llm/context-progress.js';
 import {
     attachmentStyles, detachFile, isMissingFile, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles, type NetworkleFile,
 } from './attachments.js';
-import { lastAnalysisError } from '../_helpers/note-analysis.js';
+import { analysisFailureCode, lastAnalysisError, renderAnalysisProgress, analysisNoticeStyles, renderAnalysisNotice } from '../_helpers/note-analysis.js';
 import { noteActionStyles } from '../styles/note-actions.styles.js';
 import { html, css, nothing, render } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { selectNetworkleSidebarOrDefaultNamespace } from '../_helpers/networkle-namespace-select.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-price-chip.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-popover.js';
 import '@platform/lib/components/glass-card.js';
@@ -153,8 +154,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         aiStartError: { type: String, attribute: false },
         aiAnalyzing: { type: Boolean, attribute: 'ai-analyzing' },
         aiStatusText: { type: String, attribute: 'ai-status-text' },
-        aiProgressPct: { type: Number, attribute: 'ai-progress-pct' },
-        aiProgressStage: { type: String, attribute: 'ai-progress-stage' },
+        aiTask: { attribute: false },
         markdownFormatting: { type: Boolean, attribute: 'markdown-formatting' },
         markdownFormatProgress: { attribute: false },
         /** Узел в slot actions у page-header на мобилке; тулбар портится через lit render(). */
@@ -199,8 +199,7 @@ export class NetworkleNoteCardView extends PlatformElement {
     declare aiStartError: string;
     declare aiAnalyzing: boolean;
     declare aiStatusText: string;
-    declare aiProgressPct: number;
-    declare aiProgressStage: string;
+    declare aiTask: Record<string, unknown> | null;
     declare markdownFormatting: boolean;
     declare markdownFormatProgress: Record<string, unknown> | null;
     declare mobileHeaderActionsHost: HTMLElement | null;
@@ -241,6 +240,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         noteActionStyles,
         attachmentStyles,
         contextProgressStyles,
+        analysisNoticeStyles,
         css`
             :host {
                 container: note / inline-size;
@@ -446,15 +446,18 @@ export class NetworkleNoteCardView extends PlatformElement {
                 box-sizing: border-box;
             }
             .note-text-body-wrap {
-                position: relative;
                 min-height: 48px;
-                padding-inline-end: 48px;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                align-items: start;
             }
+            .format-tools {
+                display: grid;
+                justify-items: center;
+                gap: var(--space-1);
+            }
+            .format-tools platform-price-chip { margin: 0; }
             .note-markdown-format-btn {
-                position: absolute;
-                top: 0;
-                right: 0;
-                z-index: 2;
                 width: 48px;
                 height: 48px;
                 padding: 0;
@@ -650,6 +653,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                 background: var(--networkle-note-summary-bg);
             }
             .summary-card .card-title {
+                flex: 1; min-width: 0; overflow-wrap: anywhere;
                 color: var(--text-primary);
             }
             .summary-title-icon {
@@ -1157,8 +1161,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         this.aiAnalyzing = false;
         this.aiStartError = '';
         this.aiStatusText = '';
-        this.aiProgressPct = 0;
-        this.aiProgressStage = '';
+        this.aiTask = null;
         this.markdownFormatting = false;
         this.markdownFormatProgress = null;
         this.mobileHeaderActionsHost = null;
@@ -3289,31 +3292,34 @@ export class NetworkleNoteCardView extends PlatformElement {
                                                 >
                                                     ${unsafeHTML(renderMarkdownToHtml(description))}
                                                 </article>
-                                                <button
-                                                    type="button"
-                                                    class="note-markdown-format-btn"
-                                                    title=${this.t('note_view.markdown_format_action')}
-                                                    ?disabled=${this.markdownFormatting}
-                                                    @click=${() => this.emit('format-markdown-request')}
-                                                >
-                                                    <svg
-                                                        xmlns="http://www.w3.org/2000/svg"
-                                                        width="20"
-                                                        height="20"
-                                                        viewBox="0 0 24 24"
-                                                        fill="none"
-                                                        stroke="currentColor"
-                                                        stroke-width="2"
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        aria-hidden="true"
+                                                <div class="format-tools">
+                                                    <button
+                                                        type="button"
+                                                        class="note-markdown-format-btn"
+                                                        title=${this.t('note_view.markdown_format_action')}
+                                                        ?disabled=${this.markdownFormatting}
+                                                        @click=${() => this.emit('format-markdown-request')}
                                                     >
-                                                        <path d="M4 6h16" />
-                                                        <path d="M7 12h10" />
-                                                        <path d="M10 18h4" />
-                                                        <path d="M4 18h3" />
-                                                    </svg>
-                                                </button>
+                                                        <svg
+                                                            xmlns="http://www.w3.org/2000/svg"
+                                                            width="20"
+                                                            height="20"
+                                                            viewBox="0 0 24 24"
+                                                            fill="none"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                            aria-hidden="true"
+                                                        >
+                                                            <path d="M4 6h16" />
+                                                            <path d="M7 12h10" />
+                                                            <path d="M10 18h4" />
+                                                            <path d="M4 18h3" />
+                                                        </svg>
+                                                    </button>
+                                                    <platform-price-chip action="formatting" compact></platform-price-chip>
+                                                </div>
                                             `
                                             : html`<button type="button" class="empty-text"
                                                 @click=${(e: MouseEvent) => this._beginWriting(e, false)}
@@ -3342,18 +3348,12 @@ export class NetworkleNoteCardView extends PlatformElement {
     }
 
     _renderSummaryCard(summaryText: string, summaryTime: string, summaryEntities: readonly string[]): unknown {
-        const stage = typeof this.aiProgressStage === 'string' ? this.aiProgressStage : '';
-        const progressPct = Math.max(0, Math.min(100, this.aiProgressPct));
-        const activeStage = ['reading_attachments', 'summarizing', 'preparing', 'analyzing', 'waiting_ai', 'processing_results',
-            'deduplicating', 'building_draft', 'applying'];
-        const stageLabel = activeStage.includes(stage) ? this.t(`note_view.stage_${stage}`)
-            : this.aiStatusText || this.t('note_view.summary_progress_stage_fallback');
         const relatedForLookup = this.card !== null && Array.isArray(this.card.related_entities)
             ? this.card.related_entities
             : [];
         const summaryLookup = buildSummaryEntityLookupFromRelated(relatedForLookup);
         const typeRows = this._entityTypeItems();
-        const analysisErr = this.aiStartError || lastAnalysisError(this.note);
+        const analysisErr = this.aiStartError || lastAnalysisError(this.note, key => this.t(key));
         const attrs = this.note?.attributes;
         const errorAt = isPlainRecord(attrs) ? attrs.ai_analysis_last_error_at : undefined;
         const errorTime = !this.aiStartError && analysisErr && typeof errorAt === 'string'
@@ -3370,6 +3370,9 @@ export class NetworkleNoteCardView extends PlatformElement {
                         <span class="summary-title-icon" aria-hidden="true"></span>
                         <span class="summary-title-text">${this.t('note_view.summary_title')}</span>
                     </h3>
+                    <platform-price-chip action="analysis"
+                        ?with-attachments=${Array.isArray(this.note?.attachment_ids) && this.note.attachment_ids.length > 0}>
+                    </platform-price-chip>
                     <button
                         type="button"
                         class="round-btn"
@@ -3392,17 +3395,22 @@ export class NetworkleNoteCardView extends PlatformElement {
                     <span>${notice}</span>
                 </div>` : nothing}
                 ${this.aiAnalyzing
-                    ? renderContextProgress(stageLabel, progressPct || undefined)
+                    ? renderAnalysisProgress(this.aiTask, key => this.t(key), this.aiStatusText)
                     : summaryText ? html`<p class="summary-text">${summaryText}</p>`
                     : analysisErr || notice ? nothing
                     : html`<p class="summary-text" style="color: var(--networkle-note-text-muted);">${this.t('note_view.no_summary')}</p>`}
+                ${!this.aiAnalyzing && !analysisErr ? renderAnalysisNotice(this.note, key => this.t(key)) : nothing}
                 ${!this.aiAnalyzing && analysisErr ? html`
                     <div class="summary-analysis-error" role="alert">
                         <p class="summary-analysis-error-title">${this.aiStartError
                             ? this.t('note_view.summary_start_failed') : this.t('note_view.summary_analysis_failed_title')}</p>
                         ${errorTime ? html`<p class="summary-meta">${errorTime}</p>` : nothing}
                         <p class="summary-analysis-error-detail">${analysisErr}</p>
-                        ${this.aiStartError ? nothing : html`<p class="summary-analysis-error-hint">${this.t('note_view.summary_analysis_retry_hint')}</p>`}
+                        ${this.aiStartError ? nothing : analysisFailureCode(this.note)
+                            ? html`<platform-button variant="secondary" icon="refresh" @click=${() => this.emit('adjust-analysis')}>
+                                ${this.t('note_view.analysis_adjust')}
+                            </platform-button>`
+                            : html`<p class="summary-analysis-error-hint">${this.t('note_view.summary_analysis_retry_hint')}</p>`}
                     </div>` : nothing}
                 ${summaryEntities.length > 0 ? html`
                     <div class="summary-tags">

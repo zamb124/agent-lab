@@ -28,12 +28,14 @@ function enumText(value: string | null | undefined): string {
  *
  * Если нет явного `value: ''`, список добавляет пустой пункт для сброса.
  * `config.allowBlank: false` выключает этот пункт для обязательного выбора.
+ * `values[].badge` adds a read-only { label, tone, hint } beside the option. It is not part of the stored value.
  * `config.disabledGroup` отделяет недоступные варианты от listbox.
  * В таком каталоге только явный выбор меняет значение, уход к действию сохраняет черновик.
  * Действия в `config.disabledActions` — локальные шаблоны рядом с вариантом.
  */
 
 interface EnumOption {
+    badge?: { label: string; tone: 'neutral' | 'success' | 'accent'; hint: string };
     disabledReason?: string;
     value: string;
     label: string;
@@ -65,6 +67,14 @@ function normalizeOption(raw: unknown): EnumOption {
         const label = typeof labelRaw === 'string' && labelRaw.length > 0 ? labelRaw : optValue;
         if (typeof raw.disabledReason === 'string' && raw.disabledReason.trim()) {
             return { value: optValue, label, disabledReason: raw.disabledReason };
+        }
+        if (isPlainRecord(raw.badge)) {
+            const { label: text, tone, hint } = raw.badge;
+            if (typeof text !== 'string' || typeof hint !== 'string'
+                || (tone !== 'neutral' && tone !== 'success' && tone !== 'accent')) {
+                throw new Error('platform-field-enum: invalid option badge');
+            }
+            return { value: optValue, label, badge: { label: text, tone, hint } };
         }
         return { value: optValue, label };
     }
@@ -156,6 +166,14 @@ export class PlatformFieldEnum extends PlatformElement {
                 white-space: nowrap;
             }
 
+            .enum-option-badge {
+                flex: none; max-width: 46%; overflow-wrap: anywhere;
+                font-size: var(--text-xs); font-weight: var(--font-semibold);
+                border-radius: var(--radius-full); padding: 3px var(--space-2);
+                background: var(--glass-tint-subtle); color: var(--text-secondary);
+            }
+            .enum-option-badge[data-tone=accent] { background: var(--accent-subtle); color: var(--accent); }
+            .enum-option-badge[data-tone=success] { background: var(--success-bg); color: var(--success); }
             .enum-option-check {
                 flex: none;
                 color: var(--accent);
@@ -308,7 +326,7 @@ export class PlatformFieldEnum extends PlatformElement {
     get _filteredDisplayOptions(): EnumOption[] {
         const opts = this._displayOptions;
         return this._deferOptionFilter ? opts : filterOptions(
-            opts, this._filterQuery, option => [option.label, option.value, option.disabledReason],
+            opts, this._filterQuery, option => [option.label, option.value, option.disabledReason, option.badge?.label],
         );
     }
 
@@ -350,6 +368,8 @@ export class PlatformFieldEnum extends PlatformElement {
                       @click=${() => this._pickOption(opt)}
                   >
                       ${opt.disabledReason ? this._lockedLabel(opt) : html`<span class="enum-option-label" title=${opt.label}>${opt.label}</span>`}
+                      ${opt.badge ? html`<span class="enum-option-badge" data-tone=${opt.badge.tone}
+                          title=${opt.badge.hint}>${opt.badge.label}</span>` : nothing}
                       ${selected && !opt.disabledReason ? html`<platform-icon class="enum-option-check" name="check" size="14"></platform-icon>` : nothing}
                   </li>
               `;

@@ -48,8 +48,7 @@ type NoteCard = HTMLElement & {
     aiAnalyzing: boolean;
     aiStartError: string;
     aiStatusText: string;
-    aiProgressStage: string;
-    aiProgressPct: number;
+    aiTask: Record<string, unknown>;
     updateComplete: Promise<boolean>;
 };
 
@@ -337,8 +336,7 @@ describe('note action opacity', function () {
         card.mode = 'view';
         card.aiAnalyzing = true;
         card.aiStatusText = 'Читаем заметку';
-        card.aiProgressStage = 'Сверяем договорённости';
-        card.aiProgressPct = 40;
+        card.aiTask = { stage: 'preparing', progress_pct: 40 };
         await elementUpdated(card);
         const refresh = byTitle(card, 'Обновить резюме');
         await waitUntil(() => refresh.disabled === true, 'summary busy', { timeout: 3000 });
@@ -346,7 +344,18 @@ describe('note action opacity', function () {
         refresh.click();
         const summary = shadow(card).querySelector('section.summary-card');
         if (!(summary instanceof HTMLElement)) throw new Error('summary card required');
-        card.aiProgressStage = 'summarizing';
+        card.note = { ...NOTE, attributes: { ...NOTE.attributes, ai_analysis_processing: { reason: 'input', parts: 4 } } };
+        card.aiTask = { stage: 'document_parts', progress_pct: 60, payload: { completed_parts: 3 } };
+        await elementUpdated(card);
+        expect(summary.textContent).to.contain('Анализируем по частям · Готово частей 3');
+        expect(summary.querySelector('[aria-valuenow]')).to.equal(null);
+        expect(summary.querySelector('.analysis-notice')).to.equal(null);
+        card.aiAnalyzing = false;
+        await elementUpdated(card);
+        expect(summary.querySelector('.analysis-notice .analysis-settings')?.getAttribute('href'))
+            .to.equal('/ai-router/providers?capability=llm_chat');
+        card.aiAnalyzing = true;
+        card.aiTask = { stage: 'summarizing', progress_pct: 40 };
         await elementUpdated(card);
         const status = shadow(card).querySelector('.context-progress [role="status"]');
         expect(status?.textContent?.trim()).to.equal('Составляем сводку по вложениям');

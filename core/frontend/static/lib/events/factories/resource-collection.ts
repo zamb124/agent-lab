@@ -29,7 +29,7 @@
  */
 
 import { CoreEvents } from '../contract.js';
-import { isPlainRecord } from '../payload.js';
+import { isPlainRecord, isStaleOpResult } from '../payload.js';
 import { httpRequest, HttpError } from '../http.js';
 import {
     assertResourceName,
@@ -64,12 +64,12 @@ function _deriveCommandReplyType(commandType: string, replySuffix: string): stri
     return commandType.slice(0, -_REQUESTED_SUFFIX.length) + replySuffix;
 }
 
+const EMPTY_LIST = freeze({ items: freeze([]), byId: freeze({}), listTotal: null });
+
 const INITIAL_SLICE = freeze({
-    items: freeze([]),
-    byId: freeze({}),
+    ...EMPTY_LIST,
     loading: false,
     refreshing: false,
-    listTotal: null,
     listErrorCode: null,
     error: null,
     busyIds: freeze({}),
@@ -145,7 +145,7 @@ export interface ResourceCollectionSlice<TItem = ResourceItem> {
     lastError: Readonly<Record<string, string | null>>;
     createInFlight: boolean;
     createLockEventId: string | null;
-    lastListQuery: { payload: unknown } | null;
+    lastListQuery: { payload: unknown; requestId?: string } | null;
     [key: string]: unknown;
 }
 
@@ -166,7 +166,8 @@ export interface ResourceCollectionOptions<
     listQuery?: (payload: Record<string, unknown>) => Record<string, unknown>;
     mapItem?: (item: TItem) => TItem;
     listFetchAllPages?: boolean;
-    listPreserveItemsOnRefresh?: boolean;
+    listPreserveItemsOnRefresh?: boolean | ((previous: unknown, next: unknown) => boolean);
+    latestListOnly?: boolean;
     buildItemUrl?: (id: string | number) => string;
     reloadAfterMutation?: boolean;
     requestHeaders?: (args: { ctx: EffectCtx; payload: unknown; op: string }) => Record<string, string>;
@@ -317,7 +318,7 @@ export function createResourceCollection<
     const listQuery = options.listQuery || (() => ({ limit: 200 }));
     const mapItem: (item: TItem) => TItem = options.mapItem || ((x) => x);
     const listFetchAllPages = options.listFetchAllPages === true;
-    const listPreserveItemsOnRefresh = options.listPreserveItemsOnRefresh === true;
+    const preserve = options.listPreserveItemsOnRefresh;
     const buildItemUrl = options.buildItemUrl || ((id) => `${baseUrl}/${encodeURIComponent(id)}`);
     const reloadAfterMutation = options.reloadAfterMutation !== false;
     const requestHeaders = typeof options.requestHeaders === 'function' ? options.requestHeaders : null;
@@ -473,6 +474,10 @@ export function createResourceCollection<
     }
 
     function reducer(state: S = initialSlice, event: PlatformEvent): S {
+        if (options.latestListOnly && (event.type === events.LIST_LOADED || event.type === events.LIST_FAILED)) {
+            const id = state.lastListQuery?.requestId;
+            if (id !== undefined && isStaleOpResult(event, id)) return state;
+        }
         const next = _baseReducer(state, event);
         if (extraReducer) {
             const extended = extraReducer(next, event, events);
@@ -525,11 +530,15 @@ export function createResourceCollection<
     function _baseReducer(state: S, event: PlatformEvent): S {
         switch (event.type) {
             case events.LIST_REQUESTED: {
-                const lastListQuery = freeze({ payload: event.payload === undefined ? null : event.payload });
-                if (listPreserveItemsOnRefresh && state.items.length > 0) {
+                const payload = event.payload === undefined ? null : event.payload;
+                const lastListQuery = freeze(options.latestListOnly ? { payload, requestId: event.id } : { payload });
+                const keep = typeof preserve === 'function' ? preserve(state.lastListQuery?.payload, payload) : preserve;
+                if (keep && state.items.length > 0) {
                     return freeze({ ...state, refreshing: true, error: null, listErrorCode: null, lastListQuery });
                 }
-                return freeze({ ...state, loading: true, refreshing: false, error: null, listErrorCode: null, lastListQuery });
+                const reset = typeof preserve === 'function' && !keep
+                    ? EMPTY_LIST : {};
+                return freeze({ ...state, ...reset, loading: true, refreshing: false, error: null, listErrorCode: null, lastListQuery });
             }
             case events.LIST_LOADED: {
                 const page = listResponse(event.payload, `createResourceCollection(${name}): LIST_LOADED`);
@@ -542,7 +551,7 @@ export function createResourceCollection<
                     ? event.payload.error_code : null;
                 // A refused read invalidates the cached list, including its index and total.
                 const snapshot = listErrorCode === 'forbidden'
-                    ? { items: freeze([]), byId: freeze({}), listTotal: null } : {};
+                    ? EMPTY_LIST : {};
                 return freeze({ ...state, ...snapshot, loading: false, refreshing: false, error, listErrorCode });
             }
             case events.ITEM_LOADED:

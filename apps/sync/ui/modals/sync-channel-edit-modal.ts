@@ -6,6 +6,7 @@
  * сгенерированного плейсхолдера (alohe).
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
@@ -578,7 +579,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                     </div>
                     <div class="toggle-row">
                         <div class="toggle-label">
-                            <span class="toggle-title">${this.t('channel_settings.transcribe_voice_label')}</span>
+                            <span class="toggle-title">${this.t('channel_settings.transcribe_voice_label')}<platform-price-chip action="stt"></platform-price-chip></span>
                         </div>
                         <platform-switch aria-label=${this.t('channel_settings.transcribe_voice_label')}
                             .checked=${this._transcribe}
@@ -590,7 +591,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                     </div>
                     <div class="toggle-row">
                         <div class="toggle-label">
-                            <span class="toggle-title">${this.t('channel_settings.speech_to_chat_label')}</span>
+                            <span class="toggle-title">${this.t('channel_settings.speech_to_chat_label')}<platform-price-chip action="speech"></platform-price-chip></span>
                         </div>
                         <platform-switch aria-label=${this.t('channel_settings.speech_to_chat_label')}
                             .checked=${this._speechToChat}

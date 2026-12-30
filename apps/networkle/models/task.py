@@ -122,6 +122,23 @@ class NetworkleTask(PlatformModel):
         ).get_or_none()
 
     @classmethod
+    async def advance_document(cls, task_id: str, company_id: str, user_id: str, completed_parts: int) -> bool:
+        """Delayed or duplicate progress must never replace a newer stage or terminal status."""
+        rows = await execute_raw(
+            """
+            UPDATE networkle_tasks
+            SET stage = 'document_parts', updated_at = $5,
+                payload = payload || jsonb_build_object('completed_parts', $4::int)
+            WHERE task_id = $1 AND company_id = $2 AND user_id = $3
+              AND task_type = 'note_analyze' AND status = 'running' AND NOT cancel_requested
+              AND stage IN ('analyzing', 'waiting_ai', 'document_parts')
+              AND COALESCE((payload ->> 'completed_parts')::int, -1) < $4::int
+            RETURNING task_id
+            """, [task_id, company_id, user_id, completed_parts, utcnow()], using="networkle",
+        )
+        return bool(rows)
+
+    @classmethod
     async def patch_progress(
         cls,
         task_id: str,

@@ -111,7 +111,7 @@ export class FrontendCrawlProfileSettingsModal extends PlatformFormModal {
         if (!this._initialized && this.profile) {
             this._initialized = true;
             const p = this.profile;
-            this._enabled = p.enabled ?? true;
+            this._enabled = p.enabled !== false;
             this._refreshInterval = String(p.refresh_interval_seconds);
             this._maxUrlsPerDomain = String(p.max_urls_per_domain_per_tick);
             this._maxDomains = String(p.max_domains_per_tick);
@@ -119,7 +119,7 @@ export class FrontendCrawlProfileSettingsModal extends PlatformFormModal {
             this._httpConcurrency = String(p.http_concurrency);
             this._sitemapStale = String(p.sitemap_stale_after_seconds);
             this._browserFallback = p.browser_fallback_enabled;
-            this._llmEnrichment = p.llm_enrichment_enabled ?? false;
+            this._llmEnrichment = p.llm_enrichment_enabled === true;
             this._denylistDomains = joinedLines(p.denylist_domains, 'denylist_domains');
             this._includePatterns = joinedLines(p.include_url_patterns, 'include_url_patterns');
             this._excludePatterns = joinedLines(p.exclude_url_patterns, 'exclude_url_patterns');

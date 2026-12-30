@@ -1,3 +1,4 @@
+import { crawlContentTypeLabel, textOrDash } from './crawl-report-labels.js';
 import '@platform/lib/components/fields/platform-field.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -5,11 +6,45 @@ import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js'
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { CrawlPageFilterMetadata, CrawlStructuralSignals, CrawlUrlEnrichmentSnapshot } from '@platform/lib/events/wire/search.gen.js';
 
-function textOrDash(value: unknown): string {
-    if (typeof value === 'string' && value.length > 0) return value;
-    if (typeof value === 'number' && Number.isFinite(value) && value !== 0) return String(value);
-    return '—';
-}
+const AUDIENCE_LABELS = {
+    general: 'crawl_report_page.audience_general',
+    professional: 'crawl_report_page.audience_professional',
+    developer: 'crawl_report_page.audience_developer',
+    consumer: 'crawl_report_page.audience_consumer',
+    internal: 'crawl_report_page.audience_internal',
+};
+
+const FRESHNESS_LABELS = {
+    evergreen: 'crawl_report_page.freshness_evergreen',
+    time_sensitive: 'crawl_report_page.freshness_time_sensitive',
+    archival: 'crawl_report_page.freshness_archival',
+};
+
+export const crawlMetadataStyles = css`
+    .meta-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+        gap: var(--space-3);
+    }
+    .meta-item {
+        padding: var(--space-3);
+        border: 1px solid var(--glass-border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--glass-solid-subtle);
+    }
+    .meta-label {
+        font-size: var(--text-xs);
+        color: var(--text-tertiary);
+        text-transform: uppercase;
+        letter-spacing: var(--tracking-wide);
+    }
+    .meta-value {
+        margin-top: var(--space-1);
+        font-size: var(--text-sm);
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+    }
+`;
 
 export class CrawlReportStructuralPanel extends PlatformElement {
     static i18nNamespace = 'frontend';
@@ -17,49 +52,16 @@ export class CrawlReportStructuralPanel extends PlatformElement {
     static override properties: PropertyDeclarations = {
         signals: { type: Object },
         locale: { type: String },
-    }
+    };
     declare signals: CrawlStructuralSignals | null;
     declare locale: string;
-;
 
-    static override styles: CSSResultGroup = [
-        PlatformElement.styles,
-        css`
-            .meta-grid {
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-                gap: var(--space-3);
-            }
-            .meta-item {
-                padding: var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-            }
-            .meta-label {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
-            .meta-value {
-                margin-top: var(--space-1);
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-                word-break: break-word;
-            }
-        `,
-    ];
+    static override styles: CSSResultGroup = [PlatformElement.styles, crawlMetadataStyles];
 
     constructor() {
         super();
         this.signals = null;
         this.locale = 'en';
-    }
-
-    _formatDate(value: unknown) {
-        if (!value) return '—';
-        return formatPlatformDate(value as string | number | Date, this.locale);
     }
 
     _item(labelKey: string, value: unknown) {
@@ -89,14 +91,14 @@ export class CrawlReportStructuralPanel extends PlatformElement {
             return html`<div class="meta-value">${this.t('crawl_report_page.structural_empty')}</div>`;
         }
         const contentType = signals.content_type_hint
-            ? this.t(`crawl_report_page.content_type_${signals.content_type_hint}`)
+            ? crawlContentTypeLabel(this, signals.content_type_hint)
             : '—';
         return html`
             <div class="meta-grid">
                 ${this._item('crawl_report_page.structural_title', textOrDash(signals.title))}
                 ${this._item('crawl_report_page.structural_content_type_hint', contentType)}
-                ${this._item('crawl_report_page.structural_date_published', this._formatDate(signals.date_published))}
-                ${this._item('crawl_report_page.structural_date_modified', this._formatDate(signals.date_modified))}
+                ${this._item('crawl_report_page.structural_date_published', formatPlatformDate(signals.date_published, this.locale))}
+                ${this._item('crawl_report_page.structural_date_modified', formatPlatformDate(signals.date_modified, this.locale))}
                 ${this._item('crawl_report_page.structural_author', textOrDash(signals.author))}
                 ${this._item('crawl_report_page.structural_publisher', textOrDash(signals.publisher))}
                 ${this._item('crawl_report_page.structural_language', textOrDash(signals.language))}
@@ -116,40 +118,18 @@ export class CrawlReportFilterMetadataPanel extends PlatformElement {
         filterMetadata: { type: Object },
         enrichmentSnapshot: { type: Object },
         locale: { type: String },
-    }
+    };
     declare filterMetadata: CrawlPageFilterMetadata | null;
     declare enrichmentSnapshot: CrawlUrlEnrichmentSnapshot | null;
     declare locale: string;
 
-    static override styles: CSSResultGroup = CrawlReportStructuralPanel.styles;
+    static override styles: CSSResultGroup = [PlatformElement.styles, crawlMetadataStyles];
 
     constructor() {
         super();
         this.filterMetadata = null;
         this.enrichmentSnapshot = null;
         this.locale = 'en';
-    }
-
-    _formatDate(value: unknown) {
-        if (typeof value === 'string') {
-            if (value.length === 0) return '—';
-            return formatPlatformDate(value, this.locale);
-        }
-        if (typeof value === 'number') {
-            if (!Number.isFinite(value) || value === 0) return '—';
-            return formatPlatformDate(value, this.locale);
-        }
-        if (value instanceof Date) {
-            return formatPlatformDate(value, this.locale);
-        }
-        return '—';
-    }
-
-    _label(prefix: string, slug: string) {
-        const key = `crawl_report_page.${prefix}_${slug}`;
-        const translated = this.t(key);
-        if (translated === key) return slug;
-        return translated;
     }
 
     override render(): TemplateResult {
@@ -164,20 +144,20 @@ export class CrawlReportFilterMetadataPanel extends PlatformElement {
             <div class="meta-grid">
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_page_title')}</div>
-                    <div class="meta-value">${textOrDash(snapshot === undefined || snapshot === null ? undefined : snapshot.page_title)}</div>
+                    <div class="meta-value">${textOrDash(snapshot?.page_title)}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_content_type')}</div>
-                    <div class="meta-value">${this._label('content_type', meta.content_type)}</div>
+                    <div class="meta-value">${crawlContentTypeLabel(this, meta.content_type)}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_primary_topic')}</div>
-                    <div class="meta-value">${this._label('topic', meta.primary_topic)}</div>
+                    <div class="meta-value">${meta.primary_topic}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_category_path')}</div>
                     <div class="meta-value">${categoryPath.length > 0
-                        ? categoryPath.map((segment: string) => this._label('topic', segment)).join(' / ')
+                        ? categoryPath.join(' / ')
                         : '—'}</div>
                 </div>
                 <div class="meta-item">
@@ -186,26 +166,26 @@ export class CrawlReportFilterMetadataPanel extends PlatformElement {
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_audience')}</div>
-                    <div class="meta-value">${this._label('audience', meta.audience)}</div>
+                    <div class="meta-value">${this.t(AUDIENCE_LABELS[meta.audience])}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_freshness')}</div>
                     <div class="meta-value">${meta.freshness_relevance
-                        ? this._label('freshness', meta.freshness_relevance)
+                        ? this.t(FRESHNESS_LABELS[meta.freshness_relevance])
                         : '—'}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_date_published')}</div>
-                    <div class="meta-value">${this._formatDate(meta.date_published)}</div>
+                    <div class="meta-value">${formatPlatformDate(meta.date_published, this.locale)}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_date_modified')}</div>
-                    <div class="meta-value">${this._formatDate(meta.date_modified)}</div>
+                    <div class="meta-value">${formatPlatformDate(meta.date_modified, this.locale)}</div>
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_topic_tags')}</div>
                     <platform-field type="array" mode="view" pill-embed
-                        .value=${topicTags.map(tag => this._label('topic', tag))}></platform-field>
+                        .value=${topicTags}></platform-field>
                 </div>
                 ${snapshot?.page_summary ? html`
                     <div class="meta-item" style="grid-column: 1 / -1;">

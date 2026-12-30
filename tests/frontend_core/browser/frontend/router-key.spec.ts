@@ -588,6 +588,11 @@ describe('Router application grants', function () {
             expect(catalogEditor._modelOptionsForProvider('linnex_llm')[0]?.disabledReason).to.equal(virtual?.disabledReason);
             const options = catalogEditor._modelOptionsForProvider('openai');
             expect(options.map(item => item.value)).to.deep.equal(['current', 'old']);
+            const ownKey = locale === 'ru' ? 'Свой ключ' : 'Own key';
+            const metered = locale === 'ru' ? 'По тарифу' : 'Metered';
+            expect(options[0]?.badge?.label).to.equal(ownKey);
+            expect(catalogEditor._modelOptionsForProvider('openrouter')[0]?.badge?.label).to.equal(metered);
+            expect(catalogEditor._modelOptionsForProvider('custom:support')[0]?.badge?.label).to.equal(ownKey);
             expect(options[1]?.disabledReason).to.equal(locale === 'ru' ? 'Модель отключена' : 'Model disabled');
             expect(calls).to.deep.equal(Array(2).fill('frontend/ai_providers/snapshot_requested'));
             await aTimeout(250);
@@ -698,6 +703,11 @@ describe('Router application grants', function () {
             expect(editor.config.folder_id).to.equal(null);
             expect(editor.keyMasked).to.equal(null);
             expect(editor.costOrigin).to.equal('platform');
+            await elementUpdated(editor);
+            const pricing = () => qs(shadow(editor), 'platform-price-chip');
+            expect(pricing().modelRoute).to.equal('managed');
+            expect(pricing().external).to.equal(false);
+            expect(editor._modelOptionsForProvider('openrouter')[0]?.badge?.label).to.equal(metered);
             const choose = (value: string) => new CustomEvent('change', { detail: { value } });
             const save = qs(root, '.capability-card .actions platform-button');
             expect(save.disabled).to.equal(true);
@@ -722,6 +732,8 @@ describe('Router application grants', function () {
             await elementUpdated(page);
             await elementUpdated(editor);
             expect(editor.costOrigin).to.equal('company');
+            expect(pricing().external).to.equal(true);
+            expect(editor._modelOptionsForProvider('openrouter')[0]?.badge?.label).to.equal(ownKey);
             expect(save.disabled).to.equal(true);
             expect(qs(shadow(editor), '.fallback-item [role=status]').textContent?.trim()).to.be.ok;
             editor._onFallbackProviderChange(0, choose('custom:support'));

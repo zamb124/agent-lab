@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
@@ -16,9 +17,12 @@ from playwright.async_api import Locator, Page, expect
 
 from apps.frontend.di import FrontendDi
 from core.ai.router_routes import RouterTarget
+from core.billing.service import BillingService
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.identity_models import Company
+from core.utils.time import utcnow
 from scripts.testing.router_console import console_routes
+from tests.fixtures.ai_provider_defaults import build_test_ai_providers
 from tests.fixtures.auth import AccountCompany, Principal
 from tests.fixtures.emulators import serve_http
 from tests.fixtures.router_gateway import router_executable as router_executable
@@ -163,13 +167,25 @@ async def test_router_console_key_lifecycle(
     sends: list[str] = []
     provider = FastAPI()
     install_chat_provider(provider, sends)
+
+    async def reset_connections() -> None:
+        # The test gateway routes to a fixed tenant for the lifetime of the stack.
+        account = await Company.get(tenant)
+        assert account is not None
+        await account.replace_ai_providers(build_test_ai_providers().to_metadata_dict())
+
     async with (
+        AsyncExitStack() as cleanup,
         serve_http(provider, TEST_ROUTER_PROVIDER_PORT),
         running_router(router_executable, live_stack.http("frontend") + CONTROL) as (peer, _process),
         ui_ingress(
             port=unused_tcp_port, origins={origin}, frontend_port=frontend_ui.spec.port, flows_port=flows_shell.spec.port,
         ),
     ):
+        await reset_connections()
+        _ = cleanup.push_async_callback(reset_connections)
+        previous = await BillingResourcePrice.catalog_for_company(tenant)
+        _ = cleanup.push_async_callback(BillingResourcePrice.replace_catalog, tenant, previous)
         await attach_chat_provider(frontend_client_http, owner.headers, own, model=None)
         await attach_chat_provider(
             frontend_client_http, owner.headers, own.model_copy(update={"provider": "custom:current"}), model="original",
@@ -199,16 +215,24 @@ async def _connect_from_chat(chat: Page, admin: Page, origin: str, flow_id: str,
     await flows_chat_type_composer(chat, draft)
     picker = chat.locator("flows-chat-page flow-ui-model-picker")
     trigger = picker.locator(".trigger")
-    await trigger.click()
+    async with chat.expect_response(f"{origin}/frontend/api/billing/quotes") as opened_quotes:
+        await trigger.click()
+    quotes = await opened_quotes.value
+    assert quotes.ok
+    assert (await quotes.json())["company_id"] == target.company_id
     current = picker.locator('button[data-provider="custom:current"][data-model="original"]')
     # Opening the picker refreshes the catalog. Search before choosing so the
     # option stays in place even when the response arrives during interaction.
     search = picker.get_by_role("combobox")
     await search.fill("original")
     await expect(current).to_be_enabled()
+    await expect(current.locator('[data-payment="byok"]')).to_be_visible()
     await current.click()
     await expect(trigger).to_have_attribute("aria-expanded", "false")
     await expect(trigger.locator(".current")).to_contain_text("original")
+    await expect(trigger).to_have_attribute("data-route", "byok")
+    price = chat.locator("flows-chat-page platform-price-chip:visible button")
+    await expect(price).to_have_attribute("data-mode", "external")
     await trigger.click()
     await expect(current).to_have_attribute("aria-selected", "true")
     locked = picker.locator(".locked-row").filter(has=chat.locator('a[href$="?provider=lab"]'))
@@ -242,6 +266,8 @@ async def _exercise_project(
     http: AsyncClient, target: RouterTarget, mode: str, width: int, sends: list[str],
 ) -> None:
     before = len(sends)
+    budgets = await BillingService.router_project_budgets(target.company_id, [target.project_id], at=utcnow())
+    previous_requests = budgets[target.project_id].byok_admissions
     modal, name = await _open_key(page, origin, mode, width, unique_id)
     await modal.locator("[data-field=project] input:visible").click()
     await page.locator(f'[data-enum-value="{target.project_id}"]:visible').click()
@@ -300,7 +326,7 @@ async def _exercise_project(
     await cap.fill("15,99")
     await save.click()
     await expect(editor).to_have_count(0, timeout=15_000)
-    quota_text = "69 / 70" if mode == "byok" else "70 / 70"
+    quota_text = f"{70 - previous_requests - int(mode == 'byok')} / 70"
     await expect(project).to_contain_text(quota_text)
     await expect(project).to_contain_text(re.compile(r"15[,.]99"))
     await keys.locator('nav a[href="/ai-router/keys"]').click()

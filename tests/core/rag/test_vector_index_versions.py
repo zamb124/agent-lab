@@ -5,10 +5,14 @@ from collections.abc import AsyncIterator
 
 import pytest
 
+from core.config.models import RAGProviderConfig
 from core.models.embedding_space import EmbeddingSpace
-from core.rag.models import ReembedChunk, VectorDocument
-from core.rag.providers.pgvector_provider import LEXICAL_TS_CONFIG, TS_HEADLINE_OPTIONS
+from core.rag.embedding_runtime import RagEmbeddingRuntime
+from core.rag.models import RAGSearchOptions, ReembedChunk, VectorDocument
+from core.rag.providers.pgvector_provider import LEXICAL_TS_CONFIG, TS_HEADLINE_OPTIONS, PgVectorProvider
+from core.rag_indexing_schema import SearchChannelsDefaults
 from core.utils.time import utcnow
+from tests.fixtures.billing import make_test_billing_service
 
 _FIRST = [1.0, 0.0] + [0.0] * 1022
 _SECOND = [0.0, 1.0] + [0.0] * 1022
@@ -43,7 +47,7 @@ async def _pending(scope: str, model: str = "b") -> list[ReembedChunk]:
 
 
 async def _visible(scope: str, model: str) -> set[str]:
-    semantic, lexical, docs, highlights = await VectorDocument.hybrid_candidates_by_rank_asc(
+    semantic, lexical, docs, highlights = await VectorDocument.search_candidates_by_rank_asc(
         namespace_id=scope, embedding_space=model, query_embedding=_FIRST if model == "a" else _SECOND,
         query="договор", lexical_config=LEXICAL_TS_CONFIG, headline_options=TS_HEADLINE_OPTIONS,
         filter_sql=" AND company_id = $7 AND metadata ->> 'acl' = $8", filter_params=[scope, "read"],
@@ -53,6 +57,21 @@ async def _visible(scope: str, model: str) -> set[str]:
     assert all(doc.embedding is None and doc.embedding_space == model for doc in docs.values())
     assert all("**договор**" in text for text in highlights.values())
     return {doc.document_id for doc in docs.values()}
+
+
+async def test_lexical_search_needs_no_embedding_admission_and_respects_scope(index_scope: str) -> None:
+    # No authenticated model context or deployed model exists for this test.
+    runtime = RagEmbeddingRuntime(provider="openai", model=index_scope, dimension=1024, cost_origin="platform")
+    provider = PgVectorProvider(RAGProviderConfig(enabled=True), runtime, billing_service=make_test_billing_service())
+    await _write(index_scope, "allowed", model=runtime.space_id)
+    await _write(index_scope, "hidden", model=runtime.space_id, acl="private")
+    await _write(index_scope, "previous", model="previous")
+    options = RAGSearchOptions(channels=SearchChannelsDefaults(semantic=False, lexical=True), rerank=False)
+    hits = await provider.search(index_scope, "договор", search_options=options, filters={"acl": "read"})
+    assert [row.document_id for row in hits] == ["allowed"]
+    assert hits[0].provenance["channel"] == "lexical"
+    assert "**договор**" in str(hits[0].provenance["headline"])
+    assert await provider.search(index_scope, "телескоп", search_options=options) == []
 
 
 async def test_atomic_switch_and_rollback_without_regeneration(index_scope: str) -> None:
@@ -108,7 +127,7 @@ async def test_rebuild_lexical_channel_only_reads_published_authorized_text(inde
     await _write(scope, "foreign", owner=f"other_{scope}")
 
     async def find(target: str) -> tuple[int, set[str]]:
-        semantic, lexical, docs, highlights = await VectorDocument.hybrid_candidates_by_rank_asc(
+        semantic, lexical, docs, highlights = await VectorDocument.search_candidates_by_rank_asc(
             namespace_id=scope, embedding_space=target, query_embedding=_SECOND, query="договор",
             lexical_config=LEXICAL_TS_CONFIG, headline_options=TS_HEADLINE_OPTIONS,
             filter_sql=" AND company_id = $7 AND metadata ->> 'acl' = $8", filter_params=[scope, "read"],

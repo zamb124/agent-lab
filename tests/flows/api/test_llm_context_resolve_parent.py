@@ -154,6 +154,18 @@ async def test_synthetic_context_estimate_does_not_send_or_expose_history(client
         assert "private instructions" not in result.text
         return ContextEstimate.model_validate(result.json())
 
+    for requested in (600, 1500, 2048):
+        result = await client.post("/flows/api/v1/llm-context/estimate", json={
+            "policy": policy, "window": 4096, "summary_window": 4096, "scenario": "document",
+            "requested_output": requested, "output_cap": 1536, "input_cap": 3000,
+        })
+        assert result.status_code == 200
+        sample = ContextEstimate.model_validate(result.json())
+        assert sample.output_limit == requested
+        if requested > 1536:
+            assert sample.issue == "output" and not sample.calls
+        else:
+            assert sample.input_limit == min(3000, 4096 - requested) - 256
     document = await estimate("document")
     assert document.after is not None
     assert document.after <= document.input_limit < document.before

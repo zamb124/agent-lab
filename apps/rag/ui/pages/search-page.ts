@@ -2,6 +2,7 @@
  * SearchPage — семантический поиск по выбранному namespace.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { renderRagSearchHit, searchPassageStyles } from '@platform/lib/components/search-passage.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -10,6 +11,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import {
     buildAdvancedRetrievalPayloadFromPanel,
+    retrievalStages,
     defaultRetrievalPanelValue,
 } from '@platform/lib/rag/pack_search_request_options.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -212,6 +214,8 @@ export class SearchPage extends PlatformPage {
                         ?disabled=${loading}
                         @change=${(e: CustomEvent<{ value?: unknown }>) => this._onQueryChange(e)}
                     ></platform-field>
+                    <platform-price-chip action="retrieval"
+                        .retrieval=${retrievalStages(this._retrievalPanel, this._platformDefaults())}></platform-price-chip>
                     <button type="submit" class="btn btn-primary search-btn" ?disabled=${loading}>
                         ${loading
                             ? this.t('search_view.searching')

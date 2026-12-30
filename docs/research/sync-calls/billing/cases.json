@@ -1,0 +1,29 @@
+{
+  "scope": "test_only",
+  "rate_rub_per_person_minute": "0.01",
+  "window_fields": ["subject", "device", "from_ms", "until_ms", "eligibility"],
+  "cases": [
+    {"id":"empty-year","duration_ms":31536000000,"windows":[],"seconds":{},"rub":"0"},
+    {"id":"solo","duration_ms":60000,"windows":[["A","a",0,60000,"sfu"]],"seconds":{},"rub":"0"},
+    {"id":"solo-with-lara","duration_ms":60000,"windows":[["A","a",0,60000,"sfu"],["Lara","bot",0,60000,"agent"],["egress","rec",0,60000,"service"]],"seconds":{},"rub":"0"},
+    {"id":"same-human","duration_ms":60000,"windows":[["A","a",0,60000,"sfu"],["A","a2",0,60000,"sfu"]],"seconds":{},"rub":"0"},
+    {"id":"adjacent","duration_ms":60000,"windows":[["A","a",0,30000,"sfu"],["B","b",30000,60000,"sfu"]],"seconds":{},"rub":"0"},
+    {"id":"one-minute","duration_ms":60000,"windows":[["A","a",0,60000,"sfu"],["B","b",0,60000,"sfu"]],"seconds":{"A":60,"B":60},"rub":"0.02"},
+    {"id":"p2p","duration_ms":600000,"windows":[["A","a",0,600000,"p2p"],["B","b",0,600000,"p2p"]],"seconds":{},"rub":"0"},
+    {"id":"handoff","duration_ms":75000,"windows":[["A","A",0,35000,"p2p"],["A","A",35000,45000,"switching"],["A","A",45000,75000,"sfu"],["B","B",0,35000,"p2p"],["B","B",35000,45000,"switching"],["B","B",45000,75000,"sfu"]],"seconds":{"A":30,"B":30},"rub":"0.01"},
+    {"id":"no-authority","duration_ms":45000,"windows":[["A","a",0,45000,"sfu"],["B","b",0,45000,"unknown"],["guest:1","g",0,45000,"lobby"]],"seconds":{},"rub":"0"},
+    {"id":"partial-permission","duration_ms":60000,"windows":[["A","a",0,60000,"sfu"],["B","b",0,15000,"sfu"],["B","b",15000,60000,"uncovered"]],"seconds":{"A":15,"B":15},"rub":"0.005"},
+    {"id":"three-two-one","duration_ms":60000,"windows":[["A","a",0,60000,"sfu"],["B","b",0,45000,"sfu"],["C","c",0,30000,"sfu"]],"seconds":{"A":45,"B":45,"C":30},"rub":"0.02"},
+    {"id":"replace-and-redeliver","duration_ms":60000,"windows":[["A","a",0,40000,"sfu"],["A","a",0,40000,"sfu"],["A","a2",25000,60000,"sfu"],["B","b",3000,57000,"sfu"]],"seconds":{"A":54,"B":54},"rub":"0.018"},
+    {"id":"guest-reentry","duration_ms":70000,"windows":[["A","a",0,70000,"sfu"],["guest:1","g",0,12000,"sfu"],["guest:1","g2",52000,70000,"sfu"]],"seconds":{"A":30,"guest:1":30},"rub":"0.01"},
+    {"id":"unobserved-gap","duration_ms":3600000,"windows":[["A","A",0,15000,"sfu"],["A","A",3585000,3600000,"sfu"],["B","B",0,15000,"sfu"],["B","B",3585000,3600000,"sfu"]],"seconds":{"A":30,"B":30},"rub":"0.01"},
+    {"id":"stale-83901","duration_ms":5034060000,"windows":[["A","a",0,15000,"sfu"],["B","b",0,15000,"sfu"]],"seconds":{"A":15,"B":15},"rub":"0.005"},
+    {"id":"carry","duration_ms":4000,"windows":[["A","a",0,4000,"sfu"],["B","b0",0,250,"sfu"],["B","b1",1000,1250,"sfu"],["B","b2",2000,2250,"sfu"],["B","b3",3000,3250,"sfu"]],"seconds":{"A":1,"B":1},"rub":"0.000333333334"},
+    {"id":"no-cross-subsidy","duration_ms":1800,"windows":[["A","a",0,1800,"sfu"],["B","b",0,900,"sfu"],["C","c",900,1800,"sfu"]],"seconds":{"A":1},"rub":"0.000166666667"},
+    {"id":"subsecond","duration_ms":999,"windows":[["A","a",0,999,"sfu"],["B","b",0,999,"sfu"]],"seconds":{},"rub":"0"},
+    {"id":"minute-plus-one","duration_ms":61000,"windows":[["A","a",0,61000,"sfu"],["B","b",0,61000,"sfu"]],"seconds":{"A":61,"B":61},"rub":"0.020333333334"},
+    {"id":"single-instant","duration_ms":2000,"windows":[["A","a",0,2000,"sfu"],["B","b",1000,1000,"sfu"]],"seconds":{},"rub":"0"},
+    {"id":"hundred-minutes","duration_ms":6000000,"windows":[["A","a",0,300000,"sfu"],["A","a",300000,900000,"p2p"],["B","b",300000,900000,"p2p"],["A","a",900000,2400000,"sfu"],["B","b",900000,2400000,"sfu"],["C","c",900000,2100000,"sfu"],["A","a2",5400000,6000000,"sfu"]],"seconds":{"A":1500,"B":1500,"C":1200},"rub":"0.70"},
+    {"id":"no-gap-billing","duration_ms":7200000,"windows":[["A","a",0,30000,"sfu"],["B","b",0,30000,"sfu"],["A","a2",7170000,7200000,"sfu"],["B","b2",7170000,7200000,"sfu"]],"seconds":{"A":60,"B":60},"rub":"0.02"}
+  ]
+}

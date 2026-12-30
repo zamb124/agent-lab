@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from pydantic import Field
 
 from apps.frontend.di import Di
@@ -14,6 +16,7 @@ from apps.frontend.models import (
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
 from core.authz.types import AuthzRelation
+from core.billing.quotes import BillingQuotes, company_quotes
 from core.clients.payment import PaymentProviderFactory
 from core.context import require_active_company
 from core.errors.boundary import PlatformUnavailableError
@@ -36,6 +39,15 @@ class BillingTopupPayload(StrictBaseModel):
 
     amount: float = Field(ge=100.0, le=1000000.0)
     public_host: str = Field(min_length=1)
+
+
+async def op_billing_quotes(payload: EmptyPayload, *, user: User, di: Di) -> BillingQuotes:
+    _ = payload, user
+    scope = require_company()
+    return await company_quotes(
+        di.billing_service, company=require_active_company(), user_id=scope.user_id, voice=di.voice,
+        rag=di.rag, max_rate_age=timedelta(hours=di.billing.cbr_rate_max_age_hours),
+    )
 
 
 async def op_billing_subscription(

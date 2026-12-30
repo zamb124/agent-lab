@@ -23,15 +23,16 @@
  *   - 'change' { config }  // полный объект (мерж с предыдущим)
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { inlineAlert, inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
 import { watchProviderSettings } from '@platform/lib/components/llm/provider-settings-link.js';
 import { availableFirst, catalogChoice, flowUIText } from '@platform/lib/flow-ui/utils/text.js';
 import { catalogKey } from '../../events/llm-catalog.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
-import { describeModel } from '@platform/lib/components/llm/model-registry.js';
+import { describeModel, modelOptionBadge } from '@platform/lib/components/llm/model-registry.js';
 import {
-    completeFallbacks, fallbackDrafts, matchesFallbackPayer, usesCompanyConnection, LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER, modelChoice, modelEnumConfig,
+    completeFallbacks, fallbackDrafts, matchesFallbackPayer, type StepRoute, stepRoute, LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER, modelChoice, modelEnumConfig,
 } from '@platform/lib/components/llm/model-choice.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -45,14 +46,6 @@ import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResul
 
 const REASONING_LEVELS = Object.freeze(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
 const DEFAULT_LLM_CAPABILITY = 'llm_chat';
-
-type StepRoute = 'byok' | 'managed' | 'free' | 'inherit' | 'choose';
-
-function stepRoute(provider: string, allowInheritance: boolean): StepRoute {
-    if (!provider) return allowInheritance ? 'inherit' : 'choose';
-    if (provider === LINNEX_LLM_PROVIDER) return 'free';
-    return usesCompanyConnection(provider) ? 'byok' : 'managed';
-}
 
 export class FlowsLlmConfigEditor extends PlatformElement {
     static i18nNamespace = 'flows';
@@ -367,7 +360,10 @@ export class FlowsLlmConfigEditor extends PlatformElement {
     private _providerChoices() {
         const primary = this.primaryRoute;
         return (this._providerCatalog?.options ?? []).map(entry => {
-            const option = catalogChoice(entry, this.platformLocale);
+            const option = {
+                ...catalogChoice(entry, this.platformLocale),
+                badge: modelOptionBadge(entry.value, this.platformLocale),
+            };
             if (!primary || primary === 'inherit' || primary === 'choose' || option.disabledReason) return option;
             const fallback = stepRoute(option.value, false);
             if (primary === 'free' && fallback !== 'free') {
@@ -500,13 +496,15 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         const providerOptions = this._providerChoices();
         const modelOptions = (models?.options ?? []).map(item => ({
             ...item, ...describeModel({ provider, model: item.value }, item, this.platformLocale),
+            badge: provider === LINNEX_LLM_PROVIDER && item.value === LINNEX_LLM_FREE_MODEL
+                ? undefined : modelOptionBadge(provider, this.platformLocale),
         })).sort(availableFirst);
         const providerEnumValues = [{ value: '', label: emptyProvider }, ...providerOptions];
         const modelEnumValues = [
             { value: '', label: emptyModel },
             ...modelOptions.filter(item => !(this.primaryRoute && linnexLlm && item.value === LINNEX_LLM_FREE_MODEL)),
         ];
-        const providerRow = providerEnumValues.find(o => o.value === provider);
+        const providerRow = providerOptions.find(o => o.value === provider);
         const modelRow = modelOptions.find(o => o.value === model);
         const providerReason = providerRow?.disabledReason
             ?? (!providerRow && provider && providers?.options.length ? flowUIText(this.platformLocale, 'model_provider_missing') : undefined);
@@ -573,6 +571,8 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                             ${settingsLink}
                         </div>` : html`
                         <div class="connection full" role="status">
+                            ${loading || showIssue || empty || route === 'choose' ? nothing : html`
+                                <platform-price-chip action="model" .modelRoute=${route} .capability=${this.capability}></platform-price-chip>`}
                             <div class="connection-copy">
                                 <span class="connection-title">
                                     ${showIssue ? html`<platform-icon name="lock" size="16" aria-hidden="true"></platform-icon>` : nothing}

@@ -5,13 +5,12 @@
 import { speechConnection, speechProfiles } from '../../helpers/speech-profiles.js';
 import { voiceSettingsFetch } from './voice-settings-fixture.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { prices } from '../helpers/company-prices.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
-import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
-import commonEn from '../../../../core/i18n/translations/en/common.json' with { type: 'json' };
 import { companyVoiceProvidersCatalogLoadOp } from '@platform/lib/events/resources/voice-providers-catalog.resource.js';
 import {
     companyVoiceProvidersLoadOp,
@@ -46,20 +45,7 @@ let testMode: TestMode = 'fail';
 let testCalls = 0;
 let badBody: unknown = {};
 
-function seedFrontend() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, frontend: frontendEn, common: commonEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'frontend' },
-        { source: 'system' },
-    );
-}
+const realRequest = platformWs.request;
 
 function seedCompany() {
     getPlatformBus().dispatch(
@@ -146,8 +132,7 @@ describe('company voice settings', function () {
     this.timeout(30_000);
 
     beforeEach(async () => {
-        resetPlatformState();
-        bootstrapTestBus({
+        await bootstrapLocalizedTestBus('frontend', {
             factories: [
                 companyVoiceProvidersCatalogLoadOp,
                 companyVoiceProvidersLoadOp,
@@ -159,9 +144,12 @@ describe('company voice settings', function () {
                 companyPronunciationRuleDeleteOp,
                 companyPronunciationRuleTestOp,
             ],
-        });
-        setDefaultI18nNamespace('frontend');
-        seedFrontend();
+        }, 'en');
+        const result = prices('co_1', '0');
+        result.user_id = 'u-1';
+        result.provider_options.inference?.push({key: 'tts', state: 'free', amount: '0', example_quantity: 1000, example_total: '0'});
+        result.provider_options.cloud_ru?.push({key: 'tts', state: 'paid', amount: '0.002', example_quantity: 1000, example_total: '2'});
+        platformWs.request = async request => request.type === 'frontend/billing/quotes_requested' ? result : realRequest.call(platformWs, request);
         seedCompany();
         testMode = 'slow-fail';
         testCalls = 0;
@@ -174,6 +162,7 @@ describe('company voice settings', function () {
 
     afterEach(() => {
         window.fetch = realFetch;
+        platformWs.request = realRequest;
         fixtureCleanup();
     });
 
@@ -211,6 +200,9 @@ describe('company voice settings', function () {
             button.click();
         };
         await waitUntil(() => fields()?.length === 7, 'Cloud.ru credentials');
+        const payment = () => card()?.querySelector('platform-price-chip')?.shadowRoot?.querySelector('button')?.dataset.mode;
+        await waitUntil(() => payment() && payment() !== 'loading', 'Saved key');
+        expect(payment()).to.equal('external');
         await change(1, 'openai/tts-1-hd');
         save();
         await waitUntil(() => writes.length === 1 && fields()?.length === 7, 'Model saved');
@@ -219,6 +211,7 @@ describe('company voice settings', function () {
         await change(6, 'test-only');
         await change(0, 'inference');
         expect(fields()?.length).to.equal(6);
+        await waitUntil(() => payment() === 'free', 'New provider must not reuse the saved key');
         await change(1, 'local-tts');
         save();
         await waitUntil(() => writes.length === 2, 'Local selection saved');
@@ -227,9 +220,13 @@ describe('company voice settings', function () {
         });
         expect(writes[1]).not.to.have.property('secrets');
         await waitUntil(() => fields()?.length === 7, 'Page reload after save');
-        const selector = fields()?.[0] as HTMLElement & { config: { values: unknown[] } };
-        expect(selector.config.values).to.deep.include({ value: 'custom:lab', label: 'Lab' });
+        const selector = fields()?.[0] as HTMLElement & { config: { values: {value: string; label: string; badge?: {label: string}}[] } };
+        const options = selector.config.values;
+        expect(options.find(option => option.value === 'custom:lab')).to.include({ label: 'Lab' });
+        expect(options.find(option => option.value === 'custom:lab')?.badge?.label).to.equal('Own key');
+        expect(options.find(option => option.value === 'inference')?.badge?.label).to.equal('Free');
         await change(0, 'custom:lab');
+        await waitUntil(() => payment() === 'external', 'External connection');
         expect(fields()?.length).to.equal(6);
         expect(fields()?.[1]).to.have.property('placeholder', 'voice-a');
         expect(fields()?.[2]).to.have.property('type', 'string');
@@ -248,7 +245,6 @@ describe('company voice settings', function () {
                 <frontend-company-voice-providers-page></frontend-company-voice-providers-page>
             </div>
         `);
-        seedFrontend();
         await elementUpdated(page());
         await waitUntil(
             () => (page().shadowRoot?.textContent ?? '').includes('Pronunciation'),
@@ -321,7 +317,6 @@ describe('company voice settings', function () {
                 <frontend-company-voice-providers-page></frontend-company-voice-providers-page>
             </div>
         `);
-        seedFrontend();
         await elementUpdated(page());
         await waitUntil(
             () => (page().shadowRoot?.textContent ?? '').includes('Pronunciation'),

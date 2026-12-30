@@ -33,6 +33,7 @@ from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.types import AuthzRelation
 from core.files.company_storage_service import CompanyStorageService
 from core.models.api_key import ApiKeyRecord
+from core.models.billing_resource_price import PLATFORM_PRICE_COMPANY_ID, BillingResourcePrice
 from core.models.identity_models import Company, UserBadge
 from core.models.inference_model import InferenceModel
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
@@ -451,7 +452,15 @@ def _price_catalog_without_tools(catalog: JsonObject) -> JsonObject:
     return {category: prices for category, prices in catalog.items() if category != "tool"}
 
 
+async def _restore_prices_after_command(ctx: LiveCtx, company_id: str) -> None:
+    if ctx.suffix == "ws":
+        # A PUT of the effective prices materializes defaults as overrides, even when the totals do not change.
+        previous = await BillingResourcePrice.catalog_for_company(company_id)
+        _ = ctx.cleanup.push_async_callback(BillingResourcePrice.replace_catalog, company_id, previous)
+
+
 async def _setup_prices_update(ctx: LiveCtx) -> JsonObject:
+    await _restore_prices_after_command(ctx, PLATFORM_PRICE_COMPANY_ID)
     prices = await _get(ctx, "/platform-billing/prices")
     return {"catalog": _price_catalog_without_tools(require_json_object(prices["effective"], "prices.effective"))}
 
@@ -466,6 +475,7 @@ async def _setup_settlement_rules_update(ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_company_prices_update(ctx: LiveCtx) -> JsonObject:
+    await _restore_prices_after_command(ctx, ctx.principal.company_id)
     prices = await _get(ctx, f"/platform-billing/prices/company/{ctx.principal.company_id}")
     return {
         "company_id": ctx.principal.company_id,
@@ -909,6 +919,9 @@ _CASES: dict[str, OpCase] = {
     ),
     "frontend/authz_explorer/revoke_requested": OpCase(
         RestMirror("POST", f"{_API}/authz/explorer/revoke", "body"), _setup_explorer_revoke, False
+    ),
+    "frontend/billing/quotes_requested": OpCase(
+        RestMirror("GET", f"{_API}/billing/quotes", "none"), empty_payload, True, principal="throwaway"
     ),
     "frontend/billing/subscription_requested": OpCase(
         RestMirror("GET", f"{_API}/billing/subscription", "none"), empty_payload, True, principal="throwaway"

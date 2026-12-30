@@ -314,3 +314,24 @@ export function resolveAnchorRect(anchor: Element | RectLike | { x: number; y: n
     }
     return null;
 }
+
+/** Position a manual popover in the top layer, accounting for the mobile visual viewport. */
+export function positionTopLayerMenu(anchor: HTMLElement, menu: HTMLElement, maxWidth: number, height: number) {
+    if (!menu.matches(':popover-open')) menu.showPopover();
+    const viewport = readViewportSize();
+    const rect = anchor.getBoundingClientRect();
+    const left = rect.left - (window.visualViewport?.offsetLeft ?? 0);
+    const top = rect.top - (window.visualViewport?.offsetTop ?? 0);
+    const width = Math.max(0, Math.min(maxWidth, viewport.width - 32));
+    const position = computeFloatingPosition({
+        anchorRect: { left, top, width: rect.width, height: rect.height },
+        floatingRect: { width, height }, placement: 'top-start', offset: 8, viewport, viewportPadding: 16,
+    });
+    // Tauri's CSP blocks inline style attributes. Write individual CSSOM properties.
+    const above = position.placement.startsWith('top');
+    menu.style.width = `${width}px`;
+    menu.style.maxHeight = `${Math.min(height, position.maxHeight)}px`;
+    menu.style.left = `${position.x - left + rect.left}px`;
+    menu.style.bottom = above ? `${(window.innerHeight - rect.top) + 8}px` : 'auto';
+    menu.style.top = above ? 'auto' : `${rect.bottom + 8}px`;
+}

@@ -275,9 +275,12 @@ async def test_regular_chat_uses_private_summary_activity_once(runner, started_s
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("reduce", "interrupt_at"), [(False, 0), (False, 2), (True, 0), (True, 2), (True, 3)])
+@pytest.mark.parametrize(("reduce", "interrupt_at", "output_limit"), [
+    (False, 0, False), (False, 2, False), (True, 0, False), (True, 2, False), (True, 3, False),
+    (False, 2, True), (False, 3, True), (True, 4, True),
+])
 async def test_long_document_is_private_complete_and_replayable(
-    di: FlowsDi, started_state: ExecutionState, reduce: bool, interrupt_at: int,
+    di: FlowsDi, started_state: ExecutionState, reduce: bool, interrupt_at: int, output_limit: bool,
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from apps.flows.src.runtime.a2a_messages import build_system_message, build_user_message
@@ -295,19 +298,21 @@ async def test_long_document_is_private_complete_and_replayable(
         mode="off", compaction="off",
         budget=LLMContextBudget(max_input_tokens=1024, output_reserve_tokens=128, safety_buffer_tokens=64),
     )
-    text = "  Начало  " + "test " * 1200 + "  Конец  "
+    text = "  Начало  " + "test " * (100 if output_limit else 1200) + "  Конец  "
     contract = DocumentContract(concatenate=["summary"], summary_key="summary" if reduce else None)
     llm = MockLLM(redis_client=di.redis_client).configure(response_queue=[
-        {"type": "text", "content": json.dumps({"summary": value})}
-        for value in ["first", "last", "merged", "unexpected replay"]
+        {"type": "text", "content": json.dumps({"summary": value}),
+         "finish_reason": "length" if value == "partial" else "stop"}
+        for value in (["partial"] if output_limit else []) + ["first", "last", "merged", "unexpected replay"]
     ])
 
     async def read():
         messages = [build_system_message("Extract facts"), build_user_message(text, "agent", message_id="long")]
-        job = DocumentRun.from_messages("agent", contract, "Extract facts", {}, messages)
+        fmt: JsonObject = {"type": "json_schema", "json_schema": {"name": "doc", "schema": schema, "strict": True}}
+        job = DocumentRun.from_messages("agent", contract, "Extract facts", {}, messages, fmt)
         return [item async for item in runner.stream_turn(
             llm, 128, messages, None, started_state.context_id, started_state.task_id,
-            {"type": "json_schema", "json_schema": {"name": "doc", "schema": schema, "strict": True}},
+            fmt,
             started_state, iteration=1, document=job,
         )]
 
@@ -333,6 +338,10 @@ async def test_long_document_is_private_complete_and_replayable(
     assert json.loads(first.content) == {"summary": "merged" if reduce else "first\nlast"}
     assert await read() == [first]
     calls = await mock_llm_capture()
-    assert len(calls) == (3 if reduce else 2)
+    assert len(calls) == (3 if reduce else 2) + int(output_limit)
+    if output_limit:
+        assert require_json_object(require_json_array(calls[0]["messages"])[1])["text"] == text
+        calls = calls[1:]
+        assert "partial" not in json.dumps(calls)
     parts = [require_json_object(require_json_array(call["messages"])[1]) for call in calls[:2]]
     assert "".join(str(part["text"]) for part in parts) == text

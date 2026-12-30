@@ -23,24 +23,31 @@ import type {
     UpsertStats,
 } from '../wire/search.gen.js';
 
-type QueryObject = Record<string, unknown>;
-
 const WS_TIMEOUT_MS = 8_000;
 
-function requestProfile(payload: unknown): { id: string; payload: Record<string, unknown> } | null {
+function profileId(payload: unknown): string | null {
     if (!isPlainRecord(payload)) return null;
-    const crawlProfileId = payload.crawl_profile_id;
-    if (typeof crawlProfileId !== 'string' || crawlProfileId.length === 0) return null;
-    return { id: crawlProfileId, payload };
+    const id = payload.crawl_profile_id;
+    return typeof id === 'string' && id.length > 0 ? id : null;
 }
 
-function _requireProfileId(payload: unknown, op: string): string {
-    const request = requestProfile(payload);
-    if (request === null) {
-        throw new Error(`${op}: crawl_profile_id required`);
-    }
-    return request.id;
+// Search list payloads contain only scalar filters, profile and pagination.
+// Background refresh keeps rows mounted. A different page or scope starts clean.
+function sameCrawlQuery(previous: unknown, next: unknown): boolean {
+    if (!isPlainRecord(previous) || !isPlainRecord(next)) return false;
+    const keys = Object.keys(previous);
+    return keys.length === Object.keys(next).length && keys.every(key => previous[key] === next[key]);
 }
+
+const crawlList = {
+    wsTimeoutMs: WS_TIMEOUT_MS,
+    latestListOnly: true,
+    listPreserveItemsOnRefresh: sameCrawlQuery,
+    listQuery(payload: Record<string, unknown>) {
+        if (!profileId(payload)) throw new Error('search/crawl: crawl_profile_id required');
+        return payload;
+    },
+};
 
 export const crawlProfilesLoadOp = createAsyncOp<OffsetPage_CrawlProfileWithIndex_>({
     name: 'search/crawl_profiles_load',
@@ -53,6 +60,7 @@ export const crawlProfilesLoadOp = createAsyncOp<OffsetPage_CrawlProfileWithInde
 
 export const crawlSummaryLoadOp = createAsyncOp<CrawlProfileSummary>({
     name: 'search/crawl_summary_load',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
@@ -60,23 +68,13 @@ export const crawlSummaryLoadOp = createAsyncOp<CrawlProfileSummary>({
     restMirror: { method: 'GET', path: '/search/api/v1/crawl/profiles/:crawl_profile_id/summary' },
 });
 
-function _reloadSummary(ctx: EffectCtx, crawlProfileId: string): void {
-    ctx.dispatch(crawlSummaryLoadOp.events.REQUESTED, { crawl_profile_id: crawlProfileId }, { source: 'local' });
-}
-
 export const crawlDomainsResource = createResourceCollection<CrawlDomain>({
     name: 'search/crawl_domains',
     baseUrl: '/search/api/v1/crawl/domains',
     idField: 'crawl_domain_id',
     operations: ['list'],
     transport: 'ws',
-    wsTimeoutMs: WS_TIMEOUT_MS,
-    listPreserveItemsOnRefresh: true,
-    listQuery: (payload) => {
-        const q: QueryObject = { limit: 200, offset: 0, crawl_profile_id: _requireProfileId(payload, 'search/crawl_domains') };
-        if (payload && payload.status) q.status = payload.status;
-        return q;
-    },
+    ...crawlList,
     restMirror: { list: { method: 'GET', path: '/search/api/v1/crawl/domains' } },
 });
 
@@ -86,17 +84,7 @@ export const crawlUrlsResource = createResourceCollection<CrawlUrlListItem>({
     idField: 'crawl_url_id',
     operations: ['list'],
     transport: 'ws',
-    wsTimeoutMs: WS_TIMEOUT_MS,
-    listPreserveItemsOnRefresh: true,
-    listQuery: (payload) => {
-        const q: QueryObject = { limit: 200, offset: 0, crawl_profile_id: _requireProfileId(payload, 'search/crawl_urls') };
-        if (payload && payload.crawl_status) q.crawl_status = payload.crawl_status;
-        if (payload && payload.domain) q.domain = payload.domain;
-        if (payload && payload.content_type) q.content_type = payload.content_type;
-        if (payload && payload.primary_topic) q.primary_topic = payload.primary_topic;
-        if (payload && payload.enriched_only === true) q.enriched_only = true;
-        return q;
-    },
+    ...crawlList,
     restMirror: { list: { method: 'GET', path: '/search/api/v1/crawl/urls' } },
 });
 
@@ -106,18 +94,30 @@ export const crawlJobsResource = createResourceCollection<CrawlJob>({
     idField: 'crawl_job_id',
     operations: ['list'],
     transport: 'ws',
-    wsTimeoutMs: WS_TIMEOUT_MS,
-    listPreserveItemsOnRefresh: true,
-    listQuery: (payload) => {
-        const q: QueryObject = { limit: 100, offset: 0, crawl_profile_id: _requireProfileId(payload, 'search/crawl_jobs') };
-        if (payload && payload.status) q.status = payload.status;
-        return q;
-    },
+    ...crawlList,
     restMirror: { list: { method: 'GET', path: '/search/api/v1/crawl/jobs' } },
 });
 
+type ReportList = typeof crawlDomainsResource | typeof crawlUrlsResource | typeof crawlJobsResource;
+
+// Repeat the current read, never the mutation payload. A late write for a
+// previous profile must not replace the report the operator is looking at.
+function refreshReport(ctx: EffectCtx, payload: unknown, ...lists: ReportList[]): void {
+    const id = profileId(payload);
+    const state = ctx.getState();
+    if (!id || !isPlainRecord(state)) return;
+    const current = crawlSummaryLoadOp.selectors.lastRequest(state);
+    if (current && profileId(current.payload) !== id) return;
+    ctx.dispatch(crawlSummaryLoadOp.events.REQUESTED, { crawl_profile_id: id }, { source: 'local' });
+    for (const list of lists) {
+        const query = list.selectors.slice(state).lastListQuery?.payload;
+        if (profileId(query) === id) ctx.dispatch(list.events.LIST_REQUESTED, query, { source: 'local' });
+    }
+}
+
 export const crawlUrlDetailOp = createAsyncOp<CrawlUrlDetail>({
     name: 'search/crawl_url_detail',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
@@ -134,11 +134,7 @@ export const crawlQueueTickOp = createAsyncOp<CrawlJobQueuedResponse>({
     successToastKey: 'frontend:crawl_report_page.toast_queued',
     errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        const request = requestProfile(event.payload);
-        if (request !== null) {
-            _reloadSummary(ctx, request.id);
-            ctx.dispatch(crawlJobsResource.events.LIST_REQUESTED, request.payload, { source: 'local' });
-        }
+        refreshReport(ctx, event.payload, crawlJobsResource);
     },
 });
 
@@ -151,13 +147,7 @@ export const crawlDomainRunOp = createAsyncOp<CrawlDomainRunResponse>({
     successToastKey: 'frontend:crawl_report_page.toast_domain_queued',
     errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        const request = requestProfile(event.payload);
-        if (request === null) {
-            return;
-        }
-        _reloadSummary(ctx, request.id);
-        ctx.dispatch(crawlJobsResource.events.LIST_REQUESTED, request.payload, { source: 'local' });
-        ctx.dispatch(crawlDomainsResource.events.LIST_REQUESTED, request.payload, { source: 'local' });
+        refreshReport(ctx, event.payload, crawlJobsResource, crawlDomainsResource);
     },
 });
 
@@ -170,11 +160,8 @@ export const crawlProfilePatchOp = createAsyncOp<CrawlProfileWithIndex>({
     successToastKey: 'frontend:crawl_report_page.toast_profile_saved',
     errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        ctx.dispatch(crawlProfilesLoadOp.events.REQUESTED, {}, { source: 'local' });
-        const request = requestProfile(event.payload);
-        if (request !== null) {
-            _reloadSummary(ctx, request.id);
-        }
+        ctx.dispatch(crawlProfilesLoadOp.events.REQUESTED, { limit: 200, offset: 0 }, { source: 'local' });
+        refreshReport(ctx, event.payload);
     },
 });
 
@@ -187,12 +174,7 @@ export const crawlDomainCreateOp = createAsyncOp<CrawlDomain>({
     successToastKey: 'frontend:crawl_report_page.toast_domain_added',
     errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        const request = requestProfile(event.payload);
-        if (request !== null) {
-            const listPayload = { crawl_profile_id: request.id };
-            _reloadSummary(ctx, request.id);
-            ctx.dispatch(crawlDomainsResource.events.LIST_REQUESTED, listPayload, { source: 'local' });
-        }
+        refreshReport(ctx, event.payload, crawlDomainsResource);
     },
 });
 
@@ -205,12 +187,7 @@ export const crawlDomainPatchOp = createAsyncOp<CrawlDomain>({
     successToastKey: 'frontend:crawl_report_page.toast_domain_saved',
     errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        const request = requestProfile(event.payload);
-        if (request !== null) {
-            const listPayload = { crawl_profile_id: request.id };
-            _reloadSummary(ctx, request.id);
-            ctx.dispatch(crawlDomainsResource.events.LIST_REQUESTED, listPayload, { source: 'local' });
-        }
+        refreshReport(ctx, event.payload, crawlDomainsResource);
     },
 });
 
@@ -223,12 +200,7 @@ export const crawlDomainDeleteOp = createAsyncOp<null>({
     successToastKey: 'frontend:crawl_report_page.toast_domain_deleted',
     errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        const request = requestProfile(event.payload);
-        if (request !== null) {
-            const listPayload = { crawl_profile_id: request.id };
-            _reloadSummary(ctx, request.id);
-            ctx.dispatch(crawlDomainsResource.events.LIST_REQUESTED, listPayload, { source: 'local' });
-        }
+        refreshReport(ctx, event.payload, crawlDomainsResource);
     },
 });
 
@@ -241,12 +213,7 @@ export const crawlUrlAddOp = createAsyncOp<UpsertStats>({
     successToastKey: 'frontend:crawl_report_page.toast_urls_added',
     errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        const request = requestProfile(event.payload);
-        if (request !== null) {
-            const listPayload = { crawl_profile_id: request.id };
-            _reloadSummary(ctx, request.id);
-            ctx.dispatch(crawlUrlsResource.events.LIST_REQUESTED, listPayload, { source: 'local' });
-        }
+        refreshReport(ctx, event.payload, crawlUrlsResource);
     },
 });
 
@@ -259,12 +226,7 @@ export const crawlUrlRecrawlOp = createAsyncOp<CrawlUrl>({
     successToastKey: 'frontend:crawl_report_page.toast_url_recrawl',
     errorToastKey: 'common:action_failed',
     onSuccess(ctx, _result, event) {
-        const request = requestProfile(event.payload);
-        if (request !== null) {
-            const listPayload = { crawl_profile_id: request.id };
-            _reloadSummary(ctx, request.id);
-            ctx.dispatch(crawlUrlsResource.events.LIST_REQUESTED, listPayload, { source: 'local' });
-        }
+        refreshReport(ctx, event.payload, crawlUrlsResource);
     },
 });
 

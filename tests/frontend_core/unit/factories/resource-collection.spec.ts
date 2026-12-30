@@ -230,6 +230,28 @@ describe('createResourceCollection: reducer', () => {
 });
 
 describe('createResourceCollection: effect (HTTP)', () => {
+    it('preserves identical reads and ignores late list replies after a scope change', () => {
+        const r = createResourceCollection({
+            ...baseOpts(), latestListOnly: true,
+            listPreserveItemsOnRefresh: (previous, next) => previous === next,
+        });
+        const query = { offset: 0 };
+        const read = r.reducer(r.slice.initial, ev(r.events.LIST_REQUESTED, query, 'first'));
+        const page = { items: [{ id: 'a' }], total: 60 };
+        const seeded = r.reducer(read, ev(r.events.LIST_LOADED, page));
+        const refreshing = r.reducer(seeded, ev(r.events.LIST_REQUESTED, query, 'refresh'));
+        expect(refreshing).toMatchObject({ refreshing: true, items: page.items, listTotal: 60 });
+        const pending = r.reducer(refreshing, ev(r.events.LIST_REQUESTED, { offset: 50 }, 'next'));
+        expect(pending).toMatchObject({ loading: true, refreshing: false, items: [], byId: {}, listTotal: null });
+        for (const type of [r.events.LIST_LOADED, r.events.LIST_FAILED]) {
+            const stale = ev(type, page);
+            expect(r.reducer(pending, { ...stale, meta: { ...stale.meta, causation_id: 'refresh' } })).toBe(pending);
+        }
+        const latest = ev(r.events.LIST_LOADED, { items: [{ id: 'b' }], total: 60 });
+        const result = r.reducer(pending, { ...latest, meta: { ...latest.meta, causation_id: 'next' } });
+        expect(result).toMatchObject({ loading: false, items: [{ id: 'b' }] });
+    });
+
     it('discards a cached page on HTTP 403 and clears the code on a fresh request', async () => {
         const r = createResourceCollection({ ...baseOpts(), listPreserveItemsOnRefresh: true });
         const seeded = r.reducer(r.slice.initial, ev(r.events.LIST_LOADED, { items: [{ id: 'a' }], total: 1 }));

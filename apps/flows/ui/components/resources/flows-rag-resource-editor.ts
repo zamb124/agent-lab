@@ -5,6 +5,7 @@
  * field-pill (suffix +), без отдельной громоздкой формы.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { renderRagSearchHit, searchPassageStyles } from '@platform/lib/components/search-passage.js';
 import { RagDocuments, ragDocumentStyles } from '@platform/lib/components/rag/rag-documents.js';
 import { editorSummary } from '../../styles/flows-shared.styles.js';
@@ -18,6 +19,7 @@ import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/rag/platform-rag-retrieval-panel.js';
 import {
     buildAdvancedRetrievalPayloadFromPanel,
+    retrievalStages,
     panelValueFromSearchOptions,
 } from '@platform/lib/rag/pack_search_request_options.js';
 import './flows-base-resource-editor.js';
@@ -439,7 +441,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
         return html`
             <div class="section">
                 <div class="docs-toolbar">
-                    <div class="section-title">${this.t('rag_resource_editor.section_documents')}</div>
+                    <div class="section-title">${this.t('rag_resource_editor.section_documents')}<platform-price-chip action="indexing"></platform-price-chip></div>
                     <platform-button
                         variant="ghost"
                         icon-only
@@ -464,7 +466,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
         `;
     }
 
-    _renderTestSection() {
+    _renderTestSection(panel: Record<string, unknown>) {
         if (typeof this.nodeId !== 'string' || this.nodeId.length === 0) {
             return '';
         }
@@ -478,7 +480,8 @@ export class FlowsRagResourceEditor extends PlatformElement {
         }
         return html`
             <div class="section">
-                <div class="section-title">${this.t('rag_resource_editor.section_test')}</div>
+                <div class="section-title">${this.t('rag_resource_editor.section_test')}<platform-price-chip action="retrieval"
+                    .retrieval=${retrievalStages(panel, this._platformDefaults())}></platform-price-chip></div>
                 <platform-field
                     pill-density="compact"
                     mode="edit"
@@ -698,7 +701,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
                     </div>
 
                     ${this._renderDocumentsSection(configText(cfg, 'namespace').trim())}
-                    ${this._renderTestSection()}
+                    ${this._renderTestSection(retrievalValue)}
                 </div>
             </flows-base-resource-editor>
         `;

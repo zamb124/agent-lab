@@ -21,6 +21,7 @@ from core.capabilities.platform_operations import PlatformOperations
 from core.capabilities.reviews import ActionReviews
 from core.clients.llm.provider_runtime_status import LLMRuntimeStatusService
 from core.clients.service_client import ServiceClient
+from core.config.models import BillingConfig, RAGConfig, SpeechProvidersConfig
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.files.company_storage_service import CompanyStorageService
@@ -56,6 +57,9 @@ def router_control_http(
 
 
 class FrontendDi(PlatformDi, recipes=(desktop_release_config, router_control_http)):
+    voice: SpeechProvidersConfig
+    rag: RAGConfig
+    billing: BillingConfig
     provider_balance_store: ProviderBalanceStore
     router_http: RouterControlHttp
     action_reviews: ActionReviews

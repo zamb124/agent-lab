@@ -39,6 +39,15 @@ async def attachment_records(company_id: str, file_ids: list[str]) -> dict[str, 
     return {key: record for key, record in files.items() if _available(record, company_id)}
 
 
+async def analysis_sources(note: NetworkleEntity) -> tuple[str, dict[str, FileRecord]]:
+    """One metadata snapshot at each boundary. Never reopen file bytes just to check the revision."""
+    files = await attachment_records(note.company_id, note.attachment_ids)
+    revision = note.analysis_revision({
+        key: (file.original_name, file.checksum, file.file_size) for key, file in files.items()
+    })
+    return revision, files
+
+
 async def require_new_attachments(company_id: str, file_ids: list[str]) -> dict[str, FileRecord]:
     files = await attachment_records(company_id, file_ids)
     if any(fid not in files for fid in file_ids):
@@ -129,6 +138,8 @@ class AttachmentService:
             else:
                 imported_text = merge_attachment_extracted_into_description(None, filename, raw_text)
 
+        if imported_text:
+            entity.mark_import(imported_text, {document_id: record.checksum})
         merged = await self._change_files(entity, document_id, add=True, imported_text=imported_text)
         await index_networkle_entity(self._entity_rag, merged, replace=True)
         if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID:
@@ -186,6 +197,8 @@ class AttachmentService:
                 entity.attachment_ids.append(document_id)
             else:
                 entity.attachment_ids.remove(document_id)
+                if not entity.imported_versions():
+                    entity.attachment_import = {}
             saved = await NetworkleEntity.update_attachments_if_current(entity, imported_text=imported_text)
             if saved is not None:
                 return saved

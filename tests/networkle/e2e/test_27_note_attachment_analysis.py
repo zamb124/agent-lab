@@ -29,6 +29,9 @@ from httpx2 import AsyncClient
 from apps.networkle.config import get_networkle_settings
 from apps.networkle.di import NetworkleDi
 from apps.networkle.models.networkle_entity import NetworkleEntity
+from apps.networkle.models.task import NetworkleTask
+from apps.networkle.services.note_attachment_description import note_source_text
+from core.types import parse_json_object
 from tests.networkle.builders import isolated_note_date
 from tests.networkle.e2e._json_helpers import (
     http_json,
@@ -36,7 +39,10 @@ from tests.networkle.e2e._json_helpers import (
     object_list,
     object_str,
 )
-from tests.networkle.e2e.attachment_upload_helpers import upload_and_attach_networkle_file
+from tests.networkle.e2e.attachment_upload_helpers import (
+    text_pdf_bytes,
+    upload_and_attach_networkle_file,
+)
 from tests.networkle.memory_prompt import CaptureModel
 
 MockLlmRedisFactory = Callable[[list[object]], Awaitable[None]]
@@ -46,6 +52,21 @@ MockLlmRedisFactory = Callable[[list[object]], Awaitable[None]]
 def disable_background_markdown_format(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = get_networkle_settings()
     monkeypatch.setattr(settings, "note_attachment_markdown_format_enabled", False)
+
+
+def test_only_verified_imports_and_exact_sources_can_be_suppressed() -> None:
+    file = ("payment.pdf", "A\n\n---\n\nB")
+    plain = f"{file[0]}\n\n{file[1]}"
+    block = f"=== {file[0]} ===\n\n{file[1]}"
+    for imported in (block, plain):
+        assert note_source_text(imported, [file], verified_import=False) == ""
+        edited = imported + "\nважная правка"
+        assert note_source_text(edited, [file], verified_import=False) == edited
+        assert note_source_text(imported, [], verified_import=False) == imported
+        assert note_source_text(imported, [(file[0], "other")], verified_import=False) == imported
+        mixed = "начало\n\n---\n\n" + imported + "\n\n---\n\nконец"
+        assert note_source_text(mixed, [file], verified_import=False) == "начало\n\n---\n\nконец"
+    assert note_source_text("**A**", [file], verified_import=True) == ""
 
 
 class _DraftResponse:
@@ -189,6 +210,46 @@ class TestResolveNoteText:
         text = source.text
 
         assert description in text
+
+    @pytest.mark.asyncio
+    async def test_verified_import_markdown_and_manual_edit_have_distinct_ownership(
+        self, networkle_client: AsyncClient, networkle_worker_di: NetworkleDi,
+        unique_id: str, auth_headers_system: dict[str, str],
+    ) -> None:
+        title = f"Document {unique_id}"
+        created = await networkle_client.post(
+            "/networkle/api/v1/entities",
+            json={"entity_type": "note", "name": title, "description": "", "namespace": "default",
+                  "note_date": isolated_note_date(unique_id)},
+            headers=auth_headers_system,
+        )
+        assert created.status_code in (200, 201), created.text
+        note_id = object_str(http_json(created).get("entity_id"), field="entity_id")
+        text = f"Payment reference {unique_id}"
+        upload = await upload_and_attach_networkle_file(
+            networkle_client, auth_headers_system, entity_id=note_id, entity_type="note",
+            entity_title=title, filename="payment.txt", content=text.encode(), content_type="text/plain",
+        )
+        assert upload.status_code == 200, upload.text
+        note = await networkle_worker_di.entity_service.get_entity(note_id)
+        assert note and note.description and note.imported_versions()
+        resolve = networkle_worker_di.note_processing_service.resolve_note_text
+        original = await resolve(note_id)
+        assert original.text.count(text) == 1
+        formatted = f"# Payment\n\n**{text}**"
+        saved = await NetworkleEntity.update_description_if_current(
+            note_id, expected_description=note.description, imported_from=note, description=formatted,
+        )
+        assert saved and saved.imported_versions() == note.imported_versions()
+        assert (await resolve(note_id)).text == original.text
+        assert (await resolve(note_id, include_attachments=False)).text == formatted
+        edited = "Important correction"
+        saved = await NetworkleEntity.update_description_if_current(
+            note_id, expected_description=formatted, description=edited,
+        )
+        assert saved and not saved.imported_versions()
+        source = await resolve(note_id)
+        assert edited in source.text and source.text.count(text) == 1
 
     @pytest.mark.asyncio
     async def test_small_attachment_included_verbatim(
@@ -414,6 +475,112 @@ class TestAnalyzeWithAttachments:
                 assert saved["attachment_ids"] == []
 
     @pytest.mark.asyncio
+    async def test_indivisible_output_retains_draft_and_scope(
+        self, networkle_client: AsyncClient, mock_llm_redis: MockLlmRedisFactory, unique_id: str,
+        auth_headers_system: dict[str, str],
+    ) -> None:
+        title = f"One record {unique_id}"
+        created = await networkle_client.post(
+            "/networkle/api/v1/entities",
+            json={"entity_type": "note", "name": title, "description": "A", "namespace": "default",
+                  "note_date": isolated_note_date(unique_id)},
+            headers=auth_headers_system,
+        )
+        assert created.status_code in (200, 201), created.text
+        note_id = object_str(http_json(created).get("entity_id"), field="entity_id")
+        await mock_llm_redis([
+            {"type": "text", "content": _analyze_llm_response(note_name=title, person_name="First result")},
+            {"type": "text", "content": _analyze_llm_response(note_name=title, person_name="SECRET PARTIAL"),
+             "finish_reason": "length"},
+        ])
+        _, draft = await _analyze_note_task(networkle_client, auth_headers_system, note_id, check_duplicates=False)
+        last, current = await _analyze_note_task(
+            networkle_client, auth_headers_system, note_id, fail_on_failed=False, check_duplicates=False,
+            extract_entity_types=["task"], extract_relationship_types=[],
+        )
+        assert last["status"] == "failed"
+        assert draft.json() and current.json() == draft.json()
+        note = http_json(await networkle_client.get(f"/networkle/api/v1/entities/{note_id}", headers=auth_headers_system))
+        attributes = object_dict(note["attributes"], field="attributes")
+        assert "SECRET PARTIAL" not in str(attributes)
+        assert attributes["ai_analysis_last_error"] == {
+            "code": "output_record", "task_id": last["task_id"],
+            "extract_entity_types": ["task"], "extract_relationship_types": [],
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("overflow", [False, True])
+    async def test_pdf_analysis_reads_import_once_and_recovers_in_one_task(
+        self, networkle_client: AsyncClient, mock_llm_capture: CaptureModel,
+        mock_llm_redis: MockLlmRedisFactory, unique_id: str, auth_headers_system: dict[str, str],
+        networkle_worker_di: NetworkleDi, overflow: bool,
+    ) -> None:
+        title = f"Платёж {unique_id}"
+        note = await networkle_client.post(
+            "/networkle/api/v1/entities",
+            json={"entity_type": "note", "name": title, "description": "",
+                  "namespace": "default", "note_date": isolated_note_date(unique_id)},
+            headers=auth_headers_system,
+        )
+        assert note.status_code in (200, 201), note.text
+        note_id = object_str(http_json(note).get("entity_id"), field="entity_id")
+        marker = f"Payment demo {unique_id}"
+        pdf = text_pdf_bytes(f"{marker}\nInvoice 999 on 2026-12-01\nTotal 600.00 RUB\nApprove payment")
+        upload = await upload_and_attach_networkle_file(
+            networkle_client, auth_headers_system, entity_id=note_id, entity_type="note", entity_title=title,
+            filename="invoice.pdf", content=pdf, content_type="application/pdf",
+        )
+        assert upload.status_code == 200, upload.text
+        entity = await networkle_worker_di.entity_service.get_entity(note_id)
+        assert entity and entity.description and marker in entity.description
+        if overflow:
+            # The incident used an older import with a plain filename heading and no provenance.
+            body = entity.description.removeprefix("=== invoice.pdf ===\n\n")
+            assert body != entity.description
+            saved = await NetworkleEntity.update_description_if_current(
+                note_id, expected_description=entity.description, description="invoice.pdf\n\n" + body,
+            )
+            assert saved and not saved.imported_versions()
+        complete = _analyze_llm_response(note_name=title, person_name="Согласовать платёж")
+        row = parse_json_object(complete)
+        links = row.pop("relationships")
+        await mock_llm_redis([
+            {"type": "text", "content": _analyze_llm_response(note_name=title, person_name="ОБРЫВ"),
+             "finish_reason": "length"},
+            {"type": "text", "content": json.dumps(row)},
+            {"type": "text", "content": json.dumps({"relationships": links})},
+        ] if overflow else [{"type": "text", "content": complete}])
+        last, draft = await _analyze_note_task(networkle_client, auth_headers_system, note_id, check_duplicates=False)
+        assert [e["name"] for e in object_list(draft.json().get("entities"))] == ["Согласовать платёж"], last
+        calls = [object_list(c.get("messages")) for c in await mock_llm_capture()]
+        batches = [m for m in calls if len(m) == 2 and "NetWorkle Text Analyzer" in str(m[0].get("text"))]
+        assert len(batches) == (3 if overflow else 1)
+        for batch in batches:
+            text = str(batch[1]["text"])
+            assert text.count(marker) == 1
+            assert text.count("600.00 RUB") == 1
+            assert "ОБРЫВ" not in text
+        saved = http_json(await networkle_client.get(f"/networkle/api/v1/entities/{note_id}", headers=auth_headers_system))
+        attributes = object_dict(saved["attributes"], field="attributes")
+        assert attributes.get("ai_analysis_processing") == ({"parts": 2, "reason": "output"} if overflow else None)
+        if not overflow:
+            return
+        assert object_dict(last.get("payload"), field="payload").get("completed_parts") == 1
+        assert not await NetworkleTask.advance_document(
+            object_str(last["task_id"], field="task_id"), object_str(last["company_id"], field="company_id"),
+            object_str(last["user_id"], field="user_id"), 99,
+        )
+        assert "<references>" in str(batches[2][1]["text"])
+        assert "Согласовать платёж" in str(batches[2][1]["text"])
+
+        # A later single request must clear the notice together with the old draft.
+        await mock_llm_redis([{"type": "text", "content": complete}])
+        _, refreshed = await _analyze_note_task(networkle_client, auth_headers_system, note_id, check_duplicates=False)
+        assert _draft_entity_count(refreshed) == 1
+        updated = http_json(await networkle_client.get(f"/networkle/api/v1/entities/{note_id}", headers=auth_headers_system))
+        assert "ai_analysis_processing" not in object_dict(updated["attributes"], field="attributes")
+
+    @pytest.mark.asyncio
     async def test_small_attachment_single_llm_call(
         self,
         networkle_client: AsyncClient,
@@ -524,6 +691,9 @@ class TestAnalyzeWithAttachments:
             if len(messages) == 2 and "NetWorkle Text Analyzer" in str(messages[0].get("text")):
                 chunks.append(object_str(messages[1].get("text"), field="text"))
         assert len(chunks) == packets
+        saved = http_json(await networkle_client.get(f"/networkle/api/v1/entities/{note_id}", headers=auth_headers_system))
+        attributes = object_dict(saved["attributes"], field="attributes")
+        assert attributes.get("ai_analysis_processing") == ({"parts": packets, "reason": "input"} if packets > 1 else None)
         assert "".join(chunks).endswith(large_content.strip())
 
     @pytest.mark.asyncio

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import cast
 
+import pymupdf
 from httpx2 import AsyncClient, Response
 
 from core.files.create_spec import (
@@ -14,10 +15,17 @@ from core.files.create_spec import (
 )
 from core.files.registry import default_retention_for_source
 from core.types import require_json_object
-from tests.networkle.e2e._json_helpers import object_str
 from tests.files.chunked_upload_helpers import chunked_upload_file
+from tests.networkle.e2e._json_helpers import object_str
 
 NETWORKLE_FILES_API_PREFIX = "/networkle/api/v1/files"
+
+
+def text_pdf_bytes(text: str) -> bytes:
+    with pymupdf.open() as document:
+        page = document.new_page()
+        _ = page.insert_text((72, 72), text)
+        return document.tobytes()
 
 
 def networkle_entity_upload_spec_json(

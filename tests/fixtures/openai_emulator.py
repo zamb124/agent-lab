@@ -105,6 +105,7 @@ def sse_text(
     delay_before_first_chunk: float = 0,
     delay_after_deltas: float = 0,
     end: Literal["done", "invalid", "eof"] = "done",
+    finish_reason: str | None = "stop",
 ) -> Reply:
     def event(delta: JsonObject, reason: str | None) -> str:
         chunk: JsonObject = {
@@ -128,7 +129,8 @@ def sse_text(
         if end == "invalid":
             yield "data: {not-json}\n\n"
         elif end == "done":
-            yield event({}, "stop")
+            if finish_reason is not None:
+                yield event({}, finish_reason)
             yield "data: [DONE]\n\n"
 
     return lambda: StreamingResponse(stream(), media_type="text/event-stream")

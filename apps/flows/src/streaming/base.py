@@ -319,6 +319,7 @@ class BaseEmitter(ABC):
         response: str,
         message_id: str | None = None,
         has_artifact: bool = False,
+        metadata: JsonObject | None = None,
     ) -> None:
         """Публикует событие завершения выполнения."""
         resolved_message_id = message_id or f"status:{self.state.task_id}:completed"
@@ -327,7 +328,7 @@ class BaseEmitter(ABC):
             context_id=self.state.context_id,
             status=make_task_status(
                 TaskState.TASK_STATE_COMPLETED,
-                message=self._create_message(response, message_id=resolved_message_id),
+                message=self._create_message(response, message_id=resolved_message_id, metadata=metadata),
             ),
         )
         _apply_struct_metadata(

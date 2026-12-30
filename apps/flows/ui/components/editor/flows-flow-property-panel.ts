@@ -5,6 +5,7 @@
  * Не привязана к выбранной ноде.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { speechModels, speechProviders, synthesisFormats, synthesisRates, synthesisVoices } from '@platform/lib/voice/speech-options.js';
 import { inspectorPanelStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
@@ -461,7 +462,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         const providers = options(provOpts);
         const ttsRfStr = typeof tts.response_format === 'string' ? tts.response_format : '';
         return html`
-            <h4>${this.t('property_panel.speech_section_stt')}</h4>
+            <h4>${this.t('property_panel.speech_section_stt')}<platform-price-chip action="stt" .provider=${sttSource}></platform-price-chip></h4>
             <platform-field
                 mode="edit"
                 type="enum"
@@ -491,7 +492,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 'property_panel.speech_stt_language_hint',
             )}
 
-            <h4>${this.t('property_panel.speech_section_tts')}</h4>
+            <h4>${this.t('property_panel.speech_section_tts')}<platform-price-chip action="tts" .provider=${ttsSource}></platform-price-chip></h4>
             <platform-field
                 mode="edit"
                 type="enum"
@@ -551,7 +552,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 'property_panel.speech_tts_sample_rate_hint',
             )}
 
-            <h4>${this.t('property_panel.speech_section_vad')}</h4>
+            <h4>${this.t('property_panel.speech_section_vad')}<platform-price-chip action="vad" .provider=${vadProv}></platform-price-chip></h4>
             <platform-field
                 mode="edit"
                 type="enum"

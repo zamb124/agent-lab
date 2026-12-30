@@ -2,6 +2,7 @@
  * platform-rag-retrieval-panel — переиспользуемая панель advanced RAG retrieval overrides.
  */
 
+import '../platform-price-chip.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -11,7 +12,7 @@ function isFieldChange(event: Event): event is CustomEvent<{ value?: unknown }> 
     return event instanceof CustomEvent;
 }
 import '../fields/platform-field.js';
-import { defaultRetrievalPanelValue } from '../../rag/pack_search_request_options.js';
+import { defaultRetrievalPanelValue, retrievalStages } from '../../rag/pack_search_request_options.js';
 
 const RETRIEVAL_MODE_VALUES = Object.freeze(['platform', 'hybrid', 'semantic', 'lexical']);
 
@@ -198,7 +199,8 @@ export class PlatformRagRetrievalPanel extends PlatformElement {
 
         return html`
             <div class=${panelClass}>
-                <div class="title">${this.t('rag_retrieval_panel.title')}</div>
+                <div class="title">${this.t('rag_retrieval_panel.title')}<platform-price-chip action="retrieval"
+                    .retrieval=${retrievalStages(panel, this._defaults())}></platform-price-chip></div>
                 ${this.showPlatformDefaultsToggle ? html`
                     <platform-field
                         type="boolean"

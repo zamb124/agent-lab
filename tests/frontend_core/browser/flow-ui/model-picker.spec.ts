@@ -46,6 +46,144 @@ describe('flow-ui-model-picker', () => {
         expect(options(el).map((option) => option.textContent).join('\n')).to.contain('Claude Sonnet 4.5');
     });
 
+    it('previews the company rate before switching and never changes the model on hover', async function () {
+        this.timeout(12_000);
+        await ensureTokensLoaded();
+        const initial = { width: innerWidth, height: innerHeight };
+        const background = document.body.style.background;
+        document.body.style.background = 'var(--bg-primary)';
+        try {
+            await setViewport({ width: 390, height: 720 });
+            document.documentElement.dataset.theme = 'light';
+            const el = await pickerFixture();
+            el.style.cssText = 'position:fixed;left:20px;bottom:40px;font-family:var(--font-sans)';
+            el.companyId = 'a';
+            el.userId = 'x';
+            el.selected = { provider: 'linnex_llm', model: 'free' };
+            el.options = chatModelOptions({ items: [
+                { provider: { value: 'linnex_llm', label: 'Linnex' }, models: ['free', { value: 'qwen:chat', label: 'Qwen Chat' }] },
+                { provider: { value: 'openrouter', label: 'OpenRouter' }, models: [{ value: 'nova', label: 'Nova' }] },
+                { provider: { value: 'custom:team', label: 'Team' }, models: ['Nova'] },
+            ] });
+            const reads: string[] = [];
+            el.client = { canSelectChatModel: true, modelPrices: async (company, user) => {
+                reads.push(company + '/' + user);
+                return { company: 'Альфа', input: '0.012345', output: '0.077', usd: '100' };
+            } };
+            const sent: unknown[] = [];
+            el.addEventListener('model-select', e => sent.push((e as CustomEvent).detail));
+            await elementUpdated(el);
+            const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
+            expect(trigger.getAttribute('data-route')).to.equal('free');
+            expect(trigger.textContent).to.include('Бесплатно');
+            trigger.click();
+            await elementUpdated(el);
+            await waitUntil(() => shadow(el).querySelector('.estimate')?.textContent?.includes('Модели по тарифу · Альфа') === true);
+            expect(qs(shadow(el), '.estimate').textContent).to.include('0,012345');
+            await aTimeout(220);
+            const menu = qs(shadow(el), '.menu');
+            expect(menu.scrollWidth).to.equal(menu.clientWidth);
+            expect(qs(menu, '.estimate').scrollWidth).to.equal(qs(menu, '.estimate').clientWidth);
+            await executeServerCommand('review-screenshot', {
+                path: '/tmp/company-model-pricing-mobile.png', x: 0, y: 0, width: 390, height: 720,
+            });
+            await setViewport({ width: 492, height: 720 });
+            document.documentElement.dataset.theme = 'dark';
+            const rows = options(el);
+            expect(qs(rows[2]!, '[data-payment=free]').textContent).to.equal('Бесплатно');
+            expect(qs(rows[3]!, '[data-payment=managed]').textContent).to.equal('По тарифу');
+            rows[3]!.dispatchEvent(new MouseEvent('mouseenter'));
+            await elementUpdated(el);
+            const preview = qs(shadow(el), '.estimate');
+            expect(preview.getAttribute('role')).to.equal('status');
+            for (const text of ['могут стать платными', '0,012345', '0,077', '1 000 токенов', '100,00']) {
+                expect(preview.textContent).to.include(text);
+            }
+            expect(rows[1]!.getAttribute('aria-selected')).to.equal('true');
+            expect(reads).to.deep.equal(['a/x']);
+            await aTimeout(220);
+            await executeServerCommand('review-screenshot', {
+                path: '/tmp/company-model-pricing.png', x: 0, y: 0, width: 492, height: 720,
+            });
+            press(input(el), 'ArrowDown');
+            await elementUpdated(el);
+            const own = qs(shadow(el), '.estimate[data-route=byok]');
+            expect(own.textContent).to.include('поставщик');
+            expect(own.textContent).not.to.include('0,077');
+            expect(sent).to.be.empty;
+            press(input(el), 'Enter');
+            const selection = { provider: 'custom:team', model: 'Nova' };
+            expect(sent).to.deep.equal([{ selection }]);
+            el.selected = selection;
+            await elementUpdated(el);
+            expect(trigger.getAttribute('data-route')).to.equal('byok');
+            expect(trigger.textContent).to.include('Свой ключ');
+        } finally {
+            document.body.style.background = background;
+            delete document.documentElement.dataset.theme;
+            await setViewport(initial);
+        }
+    });
+
+    it('shows an explicit failure, then accepts a confirmed zero on reopening', async () => {
+        const el = await pickerFixture();
+        el.selected = { provider: 'openai', model: 'gpt-5.2' };
+        el.companyId = 'a';
+        el.userId = 'reader';
+        let reads = 0;
+        el.client = { canSelectChatModel: true, modelPrices: async () => {
+            if (++reads === 1) throw new Error('offline');
+            return { company: 'Альфа', input: '0', output: '0.10', usd: null };
+        } };
+        await elementUpdated(el);
+        const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
+        trigger.click();
+        await waitUntil(() => !!shadow(el).querySelector('.estimate')?.textContent?.includes('Цена недоступна'));
+        expect(qs(shadow(el), '.estimate').textContent).not.to.include('₽');
+        expect(trigger.textContent).not.to.include('Бесплатно');
+        press(input(el), 'Escape');
+        await elementUpdated(el);
+        trigger.click();
+        await waitUntil(() => !!shadow(el).querySelector('.estimate')?.textContent?.includes('Альфа'));
+        expect(qs(shadow(el), '.amounts b').textContent).to.match(/^0\s*₽$/);
+        expect(qs(shadow(el), '.estimate').textContent).to.include('0,10');
+        expect(qs(shadow(el), '.conversion').textContent).to.include('Цена недоступна');
+        expect(reads).to.equal(2);
+    });
+
+    it('discards late quotes, clears the previous tenant on switch and cancels work on close', async () => {
+        const el = await pickerFixture();
+        el.selected = { provider: 'openai', model: 'gpt-5.2' };
+        el.companyId = 'a';
+        el.userId = 'reader';
+        const requests: {signal: AbortSignal; finish: () => void}[] = [];
+        el.client = { canSelectChatModel: true, modelPrices: (company, user, signal) =>
+            new Promise(resolve => requests.push({ signal, finish: () => resolve({
+                company: company + '/' + user, input: '3', output: null, usd: null,
+            }) })) };
+        await elementUpdated(el);
+        qs<HTMLButtonElement>(shadow(el), '.trigger').click();
+        await elementUpdated(el);
+        el.companyId = 'b';
+        await elementUpdated(el);
+        expect(requests[0]!.signal.aborted).to.equal(true);
+        requests[1]!.finish();
+        const preview = () => qs(shadow(el), '.estimate').textContent;
+        await waitUntil(() => !!preview()?.includes('b/reader'));
+        requests[0]!.finish();
+        await aTimeout(0);
+        expect(preview()).to.include('b/reader');
+        expect(preview()).not.to.include('a/reader');
+        el.userId = 'another';
+        await elementUpdated(el);
+        expect(preview()).not.to.include('b/reader');
+        expect(preview()).not.to.include('3,00');
+        press(input(el), 'Escape');
+        await elementUpdated(el);
+        expect(requests[2]!.signal.aborted).to.equal(true);
+        expect(shadow(el).querySelector('.estimate')).to.equal(null);
+    });
+
     it('requires a new decision after a broken preference, even on Enter', async () => {
         const el = await pickerFixture();
         el.selected = 'invalid';
@@ -170,7 +308,9 @@ describe('flow-ui-model-picker', () => {
         await elementUpdated(el);
         const rows = options(el);
         expect(rows).to.have.length(1);
-        expect(rows[0]?.textContent?.trim()).to.equal('corp · beta');
+        expect(rows[0]?.querySelector('.label')?.textContent?.trim()).to.equal('corp · beta');
+        expect(rows[0]?.textContent?.match(/corp · beta/g)).to.have.length(1);
+        expect(rows[0]?.querySelector('[data-payment=managed]')?.textContent).to.equal('По тарифу');
     });
 
     it('фильтрует по label, provider и model и не принимает free-form значение', async () => {
@@ -321,6 +461,7 @@ describe('flow-ui-model-picker', () => {
                 const hint = qs<HTMLElement>(rows[1]!, '.meta');
                 expect(hint.scrollWidth).to.be.at.most(hint.clientWidth);
                 expect(rows[4]!.getAttribute('aria-disabled')).to.equal('true');
+                expect(rows[4]!.querySelector('[data-payment]')).to.equal(null);
                 expect(rows[5]!.textContent).to.include(locale === 'ru' ? 'не подключён' : 'not connected');
                 rows[4]!.click();
                 const search = input(el);

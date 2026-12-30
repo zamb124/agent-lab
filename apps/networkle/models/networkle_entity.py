@@ -16,6 +16,7 @@ from pydantic import PrivateAttr, computed_field
 
 from core.context import require_active_company
 from core.errors.boundary import PlatformConflictError
+from core.files.checksum import compute_content_checksum_sha256
 from core.i18n.service import t
 from core.logging import get_logger
 from core.models.platform_model import PlatformModel, instant_field
@@ -121,6 +122,7 @@ class NetworkleEntity(PlatformModel):
     occurred_start: datetime | None = instant_field(default=None)
     occurred_end: datetime | None = instant_field(default=None)
     attachment_ids: list[str] = DbField(default_factory=list)
+    attachment_import: JsonObject = DbField(default_factory=dict, db_type="JSONB", db_default="'{}'::jsonb")
     source_entity_id: str | None = DbField(default=None, max_length=100)
     source_company_id: str | None = DbField(default=None, max_length=100)
     relevance: float = DbField(
@@ -257,12 +259,34 @@ class NetworkleEntity(PlatformModel):
         logger.info("networkle.entity.deleted", entity_id=entity_id)
         return row
 
-    def analysis_revision(self) -> str:
+    def mark_import(self, description: str, versions: dict[str, str | None]) -> None:
+        """Only server-generated text with known file versions may replace an analysis source."""
+        self.attachment_import = {
+            "description": compute_content_checksum_sha256(description.encode()),
+            "files": dict(versions),
+        } if versions and all(versions.values()) else {}
+
+    def imported_versions(self) -> dict[str, str]:
+        files = self.attachment_import.get("files")
+        if not isinstance(files, dict) or not files:
+            return {}
+        digest = compute_content_checksum_sha256((self.description or "").encode())
+        if self.attachment_import.get("description") != digest:
+            return {}
+        if any(key not in self.attachment_ids or not value or not isinstance(value, str) for key, value in files.items()):
+            return {}
+        return {key: str(value) for key, value in files.items()}
+
+    def analysis_revision(self, files: dict[str, tuple[str, str | None, int]] | None = None) -> str:
         """Stable across progress/error updates, invalidated by edits and newer drafts."""
         draft = (self.attributes or {}).get("ai_analysis_draft")
         version = draft.get("draft_version") if isinstance(draft, dict) else None
         source = [self.company_id, self.namespace, self.entity_id, self.description, self.attachment_ids, version]
-        return hashlib.sha256(json.dumps(source, ensure_ascii=False).encode()).hexdigest()
+        if files:
+            source.append(files)
+        if self.attachment_import:
+            source.append(self.attachment_import)
+        return hashlib.sha256(json.dumps(source, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
     @classmethod
     async def update_attributes(
@@ -301,11 +325,12 @@ class NetworkleEntity(PlatformModel):
         if imported_text and not (entity.description or "").strip():
             rows = await query.update(
                 returning=True, using="networkle", attachment_ids=entity.attachment_ids,
-                description=imported_text, updated_at=utcnow(),
+                description=imported_text, attachment_import=entity.attachment_import, updated_at=utcnow(),
             )
         else:
             rows = await query.update(
-                returning=True, using="networkle", attachment_ids=entity.attachment_ids, updated_at=utcnow(),
+                returning=True, using="networkle", attachment_ids=entity.attachment_ids,
+                attachment_import=entity.attachment_import, updated_at=utcnow(),
             )
         return rows[0] if rows else None
 
@@ -316,13 +341,25 @@ class NetworkleEntity(PlatformModel):
         *,
         expected_description: str,
         description: str,
+        imported_from: NetworkleEntity | None = None,
     ) -> NetworkleEntity | None:
         company_id = require_active_company().company_id
-        rows = await cls.objects.filter(
+        query = cls.objects.filter(
             entity_id=entity_id,
             company_id=company_id,
             description=expected_description,
-        ).update(
+        )
+        provenance: JsonObject = {}
+        if imported_from and imported_from.imported_versions():
+            if imported_from.entity_id != entity_id or imported_from.description != expected_description:
+                raise ValueError("Mismatched import source")
+            query = query.filter(updated_at=imported_from.updated_at)
+            provenance = {
+                **imported_from.attachment_import,
+                "description": compute_content_checksum_sha256(description.encode()),
+            }
+        rows = await query.update(
+            attachment_import=provenance,
             returning=True,
             using="networkle",
             description=description,

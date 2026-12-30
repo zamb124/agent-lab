@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from apps.search.config import SearchIntegrationConfig
 from apps.search.services.company_config import resolve_search_config_for_company
-from apps.search.services.company_search_schema import CompanySearchProviders
 from core.ai.company_settings import encrypt_secret
 from core.models.identity_models import Company
+from core.search.company_settings import CompanySearchProviders
 from core.search.providers import COMPANY_SEARCH_METADATA_KEY
 
 

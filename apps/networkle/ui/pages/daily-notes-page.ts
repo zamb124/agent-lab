@@ -4,14 +4,15 @@
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { calendarToday, formatPlatformDate, formatPlatformTime, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
 import { isCalendarDay } from '@platform/lib/utils/instant.js';
-import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
+import { contextProgressStyles } from '@platform/lib/components/llm/context-progress.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-price-chip.js';
 import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import { draftId, noteAuthor, readNoteDraft } from '../_helpers/note-draft.js';
 import { selectNetworkleSidebarOrDefaultNamespace } from '../_helpers/networkle-namespace-select.js';
-import { SEARCH_MODES } from '../_helpers/entity-query.js';
+import { entitySearchStages, SEARCH_MODES } from '../_helpers/entity-query.js';
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -32,7 +33,7 @@ import {
     resolveSummaryChipEntity,
     summaryChipUnresolvedIconName,
 } from '../_helpers/related-entity-presenter.js';
-import { lastAnalysisError } from '../_helpers/note-analysis.js';
+import { analysisFailureCode, lastAnalysisError, renderAnalysisProgress, analysisNoticeStyles, renderAnalysisNotice } from '../_helpers/note-analysis.js';
 import { openNetworkleLaraAssistant } from '../_helpers/open-networkle-lara-assistant.js';
 import type {
     CSSResultGroup,
@@ -111,7 +112,8 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
 
     static override styles: CSSResultGroup = [
         NetworkleNamespacePage.styles,
-        progressStyles,
+        contextProgressStyles,
+        analysisNoticeStyles,
         css`
             :host {
                 display: flex;
@@ -219,7 +221,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 gap: var(--space-2);
             }
             .published-at platform-icon, .match-score { color: var(--accent); }
-            .analyze-btn { grid-area: action; }
+            .analysis-controls { grid-area: action; display: flex; align-items: center; position: relative; }
             .note-copy { grid-area: copy; min-width: 0; overflow-wrap: anywhere; }
             .note-title { margin: 0; font-size: var(--text-lg); line-height: 1.4; letter-spacing: -0.02em; }
             .note-open {
@@ -264,7 +266,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 align-items: center;
                 margin-top: var(--space-2);
             }
-            .note-links > *, .analyze-btn { position: relative; }
+            .note-links > * { position: relative; }
             .note-author { display: inline-flex; align-items: center; max-width: 100%; }
             .note-author platform-user-chip { min-width: 0; }
             .file-count {
@@ -305,46 +307,23 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 .note-card:not(.search-match) .published-at { align-self: start; padding-top: var(--space-1); }
             }
             .note-preview-error {
-                margin: 0;
-                display: flex;
-                flex-direction: column;
-                gap: 6px;
-                overflow-wrap: anywhere;
-            }
-            .note-preview-error-title {
-                font-size: 16px;
-                line-height: 20px;
-                font-weight: 700;
-                color: var(--error);
-            }
-            .note-preview-error-detail {
-                margin: 0;
-                font-size: 14px;
-                line-height: 18px;
-                font-weight: 600;
-                color: var(--error);
-                opacity: 0.92;
-            }
-            .note-analysis-progress {
-                margin-top: 2px;
-                display: flex;
-                flex-direction: column;
-                gap: 6px;
-            }
-            .note-analysis-progress-head {
-                display: flex;
+                display: grid;
+                grid-template-columns: auto minmax(0, 1fr);
+                gap: var(--space-1) var(--space-2);
                 align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
+                padding: var(--space-3);
+                border-radius: var(--radius-lg);
+                color: var(--error);
+                background: color-mix(in srgb, currentColor 7%, transparent);
+                overflow-wrap: anywhere;
+                font-size: var(--text-sm);
             }
-            .note-analysis-progress-stage {
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-            }
-            .note-analysis-progress-pct {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                font-weight: var(--font-medium);
+            .note-preview-error-title { font-weight: var(--font-semibold); }
+            .note-preview-error-detail {
+                grid-column: 2;
+                margin: 0;
+                line-height: 1.45;
+                color: var(--text-primary);
             }
             .analyze-btn {
                 border: 1px solid transparent;
@@ -394,7 +373,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             .summary-header {
                 align-items: center;
                 display: grid;
-                grid-template-columns: minmax(0, 1fr) auto;
+                grid-template-columns: minmax(0, 1fr) auto auto;
                 gap: var(--space-2);
                 margin-bottom: var(--space-2);
             }
@@ -992,7 +971,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         if (!note || typeof note.entity_id !== 'string') {
             throw new Error('Note entity_id required for analysis');
         }
-        if (!this._hasAnalysisDraft(note) && !this._hasAnalysisApplied(note) && !this._isAnalyzingNote(note)) {
+        if (!analysisFailureCode(note) && !this._hasAnalysisDraft(note) && !this._hasAnalysisApplied(note) && !this._isAnalyzingNote(note)) {
             this._analyze.run({ note_id: note.entity_id });
         }
         this.openModal('networkle.ai_analysis', { noteId: note.entity_id });
@@ -1038,7 +1017,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         if (!note || typeof note.entity_id !== 'string') {
             return false;
         }
-        const analyzed = this._analyze.lastResult;
+        const analyzed = this._analyze.state.lastRequest?.payload;
         if (this._analyze.busy
             && isPlainRecord(analyzed)
             && analyzed.note_id === note.entity_id) {
@@ -1186,7 +1165,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             if (typeof raw !== 'string' || !raw.trim()) continue;
             const source = stripOuterMarkdownCodeFence(raw).replace(SUMMARY_ENTITY_TOKEN_RE, '$1').trim();
             // The journal only shows a few lines, even for imported documents.
-            const markup = markdownToHtml(source.slice(0, 1200)).replace(/<br\s*\/?>/gi, ' ');
+            const markup = markdownToHtml(source.slice(0, 1200).replace(/<br\s*\/?>/gi, ' ')).replace(/<br\s*\/?>/gi, ' ');
             const text = htmlToPlainText(markup).replace(/\s+/g, ' ').trim();
             if (text && text !== note.name) {
                 const preview = this._truncate(text, 260);
@@ -1203,14 +1182,14 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         return `${s.slice(0, maxLength).trimEnd()}...`;
     }
 
-    _renderNoteCardPreview(note: Record<string, unknown>, text: string) {
+    _renderNoteCardPreview(text: string, error: string) {
         const preview = text ? html`<p class="note-text">${text}</p>` : nothing;
-        const error = lastAnalysisError(note);
         if (error) {
             const detail = this._truncate(error, 220);
             return html`
                 ${preview}
-                <div class="note-preview-error">
+                <div class="note-preview-error" role="status">
+                    <platform-icon name="alert-triangle" size="18" aria-hidden="true"></platform-icon>
                     <span class="note-preview-error-title">${this.t('daily_notes_page.note_preview_analysis_failed_title')}</span>
                     <p class="note-preview-error-detail">${detail}</p>
                 </div>
@@ -1296,6 +1275,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                     <span class="summary-title-icon" aria-hidden="true"></span>
                     <span class="summary-title-text">${this._summaryPanelTitle()}</span>
                 </h3>
+                <platform-price-chip action="summary"></platform-price-chip>
                 <button
                     class="summary-refresh-btn"
                     type="button"
@@ -1351,19 +1331,13 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         const related = Array.isArray(stored) ? stored : [];
         const isAnalyzing = this._isAnalyzingNote(note);
         const analyzeTask = this._analyzeTaskForNote(note.entity_id);
-        const progressPctRaw = analyzeTask && typeof analyzeTask.progress_pct === 'number'
-            ? analyzeTask.progress_pct
-            : 0;
-        const progressPct = Math.max(0, Math.min(100, progressPctRaw));
-        const progressStage = analyzeTask && typeof analyzeTask.stage === 'string' && analyzeTask.stage.length > 0
-            ? analyzeTask.stage
-            : this.t('daily_notes_page.analysis_stage_fallback');
         const draft = this._hasAnalysisDraft(note);
         const applied = this._hasAnalysisApplied(note);
-        const analysisFailed = !isAnalyzing && lastAnalysisError(note).length > 0;
+        const error = isAnalyzing ? '' : lastAnalysisError(note, key => this.t(key));
+        const analysisFailed = error.length > 0;
         const analyzeBtnModifier = analysisFailed ? 'analysis-failed' : draft ? 'has-draft' : applied ? 'has-applied' : '';
         const analyzeTitle = analysisFailed
-            ? this.t('daily_notes_page.analysis_tooltip_after_error')
+            ? this.t(analysisFailureCode(note) ? 'note_view.analysis_adjust' : 'daily_notes_page.analysis_tooltip_after_error')
             : draft
                 ? this.t('daily_notes_page.analysis_open_draft')
                 : applied
@@ -1396,16 +1370,8 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                             ${lead ? html`<span class="note-lead">${lead}</span>` : note.name || this.t('note_page.untitled')}
                         </button>
                     </h3>
-                    ${this._renderNoteCardPreview(note, preview.slice(lead.length).trimStart())}
-                    ${isAnalyzing ? html`
-                        <div class="note-analysis-progress">
-                            <div class="note-analysis-progress-head">
-                                <span class="note-analysis-progress-stage">${progressStage}</span>
-                                <span class="note-analysis-progress-pct">${progressPct}%</span>
-                            </div>
-                            ${renderProgress(progressStage, progressPct)}
-                        </div>
-                    ` : nothing}
+                    ${this._renderNoteCardPreview(preview.slice(lead.length).trimStart(), error)}
+                    ${isAnalyzing ? renderAnalysisProgress(analyzeTask, key => this.t(key)) : renderAnalysisNotice(note, key => this.t(key), true)}
                     ${authorId || files || tags.length || related.length ? html`
                         <div class="note-links">
                             ${files ? html`<span class="file-count" role="img"
@@ -1436,12 +1402,16 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                         </div>
                     ` : nothing}
                 </div>
-                <button class="analyze-btn ${analyzeBtnModifier}" type="button"
-                    ?disabled=${isAnalyzing} @click=${() => this._onAnalyzeNote(note)}
-                    aria-label=${analyzeTitle} title=${analyzeTitle}>
-                    ${isAnalyzing ? html`<platform-spinner size="18"></platform-spinner>`
-                        : html`<platform-icon name="ai" size="18" ?colored=${!analysisFailed}></platform-icon>`}
-                </button>
+                <div class="analysis-controls">
+                    ${!draft && !applied && !isAnalyzing && !analysisFailed
+                        ? html`<platform-price-chip action="analysis" ?with-attachments=${files > 0} compact></platform-price-chip>` : nothing}
+                    <button class="analyze-btn ${analyzeBtnModifier}" type="button"
+                        ?disabled=${isAnalyzing} @click=${() => this._onAnalyzeNote(note)}
+                        aria-label=${analyzeTitle} title=${analyzeTitle}>
+                        ${isAnalyzing ? html`<platform-spinner size="18"></platform-spinner>`
+                            : html`<platform-icon name="ai" size="18" ?colored=${!analysisFailed}></platform-icon>`}
+                    </button>
+                </div>
             </article>
         `;
     }
@@ -1568,6 +1538,8 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                     @change=${this._onSearchInput}
                     @focusout=${() => { this._openResultFor = null; }}
                 >
+                    <platform-price-chip slot="suffix" action="retrieval" compact
+                        .retrieval=${entitySearchStages(this._searchMode)}></platform-price-chip>
                     ${this._isMobile || (searching && !firstMatch) ? nothing : html`<kbd slot="suffix" aria-hidden="true">${searching ? '↵' : '/'}</kbd>`}
                 </platform-modal-search-field>
                 ${searching ? html`

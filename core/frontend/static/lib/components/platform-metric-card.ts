@@ -67,6 +67,18 @@ export class PlatformMetricCard extends PlatformElement {
             @media (max-width: 480px) {
                 .label { text-transform: none; letter-spacing: normal; }
             }
+            :host([density="compact"]) .label {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+                min-height: 0;
+                text-transform: none;
+                letter-spacing: normal;
+                color: var(--text-secondary);
+                font-weight: var(--font-medium);
+            }
+            :host([density="compact"]) .value-row { margin-top: var(--space-1); }
+            :host([density="compact"]) ::slotted(*) { margin-block-start: var(--space-1); }
             .value-row {
                 flex: 0 0 auto;
                 display: flex;
@@ -75,6 +87,7 @@ export class PlatformMetricCard extends PlatformElement {
                 margin-top: var(--space-2);
             }
             ::slotted(*) { margin-block-start: var(--space-2); }
+            .label ::slotted([slot="icon"]) { margin: 0; flex: none; }
             .value {
                 min-width: 0;
                 overflow-wrap: anywhere;
@@ -124,7 +137,7 @@ export class PlatformMetricCard extends PlatformElement {
         const toneClass = this.tone ? `tone-${this.tone}` : '';
         return html`
             <div class="card ${toneClass}">
-                <div class="label">${this.label}</div>
+                <div class="label"><slot name="icon"></slot>${this.label}</div>
                 <div class="value-row" aria-busy=${String(this.refreshing)}>
                     <div class="value">
                         ${this.displayValue ?? html`

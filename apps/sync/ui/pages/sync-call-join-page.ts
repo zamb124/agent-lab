@@ -6,6 +6,7 @@
  * После accept — модалка `sync.call_overlay` (гостевые токены или обычный sync/call_token внутри оверлея).
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { AuthState, AuthUser } from '@platform/lib/events/reducers/auth.js';
@@ -472,6 +473,7 @@ export class SyncCallJoinPage extends PlatformPage {
             <glass-card class="card">
                 <div class="card-inner">
                     <h2 class="title">${title}</h2>
+                    <platform-price-chip action="room" .restricted=${!this._isAuthenticated(auth) || info.company_id !== auth.activeCompanyId}></platform-price-chip>
                     ${this._renderInfoBody(info, auth)}
                 </div>
             </glass-card>

@@ -29,16 +29,13 @@ from apps.networkle.models.networkle_entity import (
 )
 from apps.networkle.models.relationship import Relationship
 from apps.networkle.models.task import NetworkleTask
-from apps.networkle.services.attachment_service import attachment_records
+from apps.networkle.services.attachment_service import analysis_sources
 from apps.networkle.services.entity_service import EntityService
 from apps.networkle.services.knowledge_import_text_store import KnowledgeImportTextStore
 from apps.networkle.services.knowledge_text_split import validate_chunk_max_chars
 from apps.networkle.services.namespace_template_service import NamespaceTemplateService
 from apps.networkle.services.networkle_task_broadcast import (
     broadcast_networkle_task_updated_for_user,
-)
-from apps.networkle.services.note_attachment_description import (
-    strip_auto_merged_attachment_blocks_from_note_description,
 )
 from apps.networkle.services.note_markdown_format_schedule import (
     ActiveTaskExistsError,
@@ -534,12 +531,13 @@ class TaskService:
         if note is None:
             raise ValueError(f"Note not found: {note_id}")
         await self._assert_no_active_task("note_analyze", {"note_id": note_id}, namespace)
+        revision, files = await analysis_sources(note)
         if mode == "apply":
             draft = (note.attributes or {}).get("ai_analysis_draft")
             if not isinstance(draft, dict):
                 raise ValueError("Note has no ai_analysis_draft")
-        elif not strip_auto_merged_attachment_blocks_from_note_description(note.description or ""):
-            if not config.include_attachments or not await attachment_records(note.company_id, note.attachment_ids):
+        elif not (note.description or "").strip():
+            if not config.include_attachments or not files:
                 raise ValueError(t("networkle.note_view.analysis_no_source"))
 
         task_id = str(uuid.uuid4())
@@ -555,7 +553,7 @@ class TaskService:
             payload={
                 "note_id": note_id,
                 "note_name": note_name,
-                "analysis_revision": note.analysis_revision(),
+                "analysis_revision": revision,
                 "mode": mode,
                 "config_payload": config.model_dump(mode="json"),
                 "result_entities_count": None,

@@ -3,9 +3,45 @@ import { FlowUIClient } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
 import {
     chatProfileKey, persistLlmSelection, storedLlmSelection,
 } from '@platform/lib/components/llm/llm-selection.js';
-import { chatModelOptions, selectedModelOption } from '@platform/lib/components/llm/model-registry.js';
+import { readModelPrices } from '@platform/lib/utils/company-prices.js';
+import { chatModelOptions, selectedModelOption, selectedPaymentRoute } from '@platform/lib/components/llm/model-registry.js';
 
 describe('chat model catalog', () => {
+    it('uses the connection rather than a model alias and never assigns a price to a stale pin', () => {
+        const options = chatModelOptions({ items: [
+            { provider: { value: 'linnex_llm', label: 'Linnex' }, models: ['free', 'openai:pin'] },
+            { provider: { value: 'openrouter', label: 'OpenRouter' }, models: ['vendor:free'] },
+            { provider: { value: 'custom:team', label: 'Team' }, models: ['vendor:free'] },
+        ] });
+        expect(selectedPaymentRoute(options, null)).to.equal(undefined);
+        expect(selectedPaymentRoute(options, 'invalid')).to.equal('unavailable');
+        for (const [provider, model, route] of [
+            ['linnex_llm', 'free', 'free'], ['linnex_llm', 'openai:pin', 'free'],
+            ['openrouter', 'vendor:free', 'managed'], ['custom:team', 'vendor:free', 'byok'],
+            ['linnex_llm', 'retired', 'unavailable'], ['custom:team', 'retired', 'unavailable'],
+        ] as const) {
+            expect(selectedPaymentRoute(options, {provider, model})).to.equal(route);
+        }
+    });
+
+    it('rejects account mismatches and never interprets missing, conflicting or invalid amounts as zero', () => {
+        const input = {key: 'input', state: 'paid', example_quantity: 1000, example_total: '0.012345'};
+        const output = {key: 'output', state: 'free', example_quantity: 1000, example_total: '0'};
+        const body = {company_id: 'a', company_name: 'Alpha', user_id: 'x', currency: 'RUB',
+            rates: [input, output, {key: 'usd', state: 'paid', amount: '94.56'}]};
+        expect(readModelPrices(body, 'a', 'x')).to.deep.equal({
+            company: 'Alpha', input: '0.012345', output: '0', usd: '94.56',
+        });
+        for (const [company, user] of [['b','x'], ['a','y'], ['','x'], ['a','']] as const) {
+            expect(() => readModelPrices(body, company, user)).to.throw('scope');
+        }
+        for (const rates of [[], [input, input], [{...input, example_quantity: 1}], [{...input, state: 'unavailable'}],
+            [{...input, example_total: 0}], [{...input, example_total: '0'}], [{...input, state: 'free'}],
+            [{...input, example_total: 'NaN'}], [{...input, example_total: '-3'}]]) {
+            expect(readModelPrices({...body, rates}, 'a', 'x').input).to.equal(null);
+        }
+    });
+
     it('does not request models without permission, for embeds or shared sessions', async () => {
         for (const [mode, allowed] of [['platform', false], ['share', true], ['embed', true]] as const) {
             const client = new FlowUIClient({ baseUrl: '/flows', flowId: 'chat' });
@@ -17,6 +53,9 @@ describe('chat model catalog', () => {
                 });
                 expect(client.canSelectChatModel).to.equal(false);
                 expect(await client.listChatModels()).to.deep.equal([]);
+                const result = await client.modelPrices('a', 'x', new AbortController().signal)
+                    .then(() => 'accepted', (err: Error) => err.message);
+                expect(result).to.equal('No chat pricing scope');
             } finally {
                 client.dispose();
             }

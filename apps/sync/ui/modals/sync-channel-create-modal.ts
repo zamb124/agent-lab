@@ -11,6 +11,7 @@
  * канала, авто-транскрипция голосовых и речь звонка в ленту.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { TeamMemberRecord } from '@platform/lib/events/reducers/team.js';
@@ -247,7 +248,7 @@ export class SyncChannelCreateModal extends PlatformFormModal {
 
             <div class="toggle-row">
                 <div class="toggle-label">
-                    <span class="toggle-title">${this.t('channel_modal.field_transcribe')}</span>
+                    <span class="toggle-title">${this.t('channel_modal.field_transcribe')}<platform-price-chip action="stt"></platform-price-chip></span>
                     <span class="toggle-hint">${this.t('channel_modal.field_transcribe_hint')}</span>
                 </div>
                 <platform-switch aria-label=${this.t('channel_modal.field_transcribe')}
@@ -258,7 +259,7 @@ export class SyncChannelCreateModal extends PlatformFormModal {
 
             <div class="toggle-row">
                 <div class="toggle-label">
-                    <span class="toggle-title">${this.t('channel_modal.field_speech_to_chat')}</span>
+                    <span class="toggle-title">${this.t('channel_modal.field_speech_to_chat')}<platform-price-chip action="speech"></platform-price-chip></span>
                     <span class="toggle-hint">${this.t('channel_modal.field_speech_to_chat_hint')}</span>
                 </div>
                 <platform-switch aria-label=${this.t('channel_modal.field_speech_to_chat')}

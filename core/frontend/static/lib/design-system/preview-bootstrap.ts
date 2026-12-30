@@ -30,6 +30,8 @@ import { geoAddressNearestOp } from '../events/resources/geo-addresses.resource.
 import { buildPlatformAuxiliaryFileCreateSpecJson } from '../utils/file-create-spec.js';
 import type { PaletteItem } from '../components/platform-command-palette.js';
 import { accountDeletionOp } from '../events/resources/account-deletion.resource.js';
+import { billingQuotesOp } from '../events/resources/billing-quotes.resource.js';
+import type { BillingQuotes } from '../events/wire/frontend.gen.js';
 import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
 import { workItemGetOp, worktrackerWorkItemFactories } from '../events/resources/work-items.resource.js';
 import { createIconEffect } from '../events/effects/icon.effect.js';
@@ -150,6 +152,7 @@ async function bootstrapUiKitRuntime(): Promise<void> {
         ...worktrackerWorkItemFactories,
         accountDeletionOp,
         syncSupportResolveOp,
+        billingQuotesOp,
         catalogsListOp,
         documentsListOp,
         documentsSearchOp,
@@ -188,6 +191,18 @@ async function bootstrapUiKitRuntime(): Promise<void> {
     bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale }, { source: 'system' });
     seedDemoState(bus);
     // This isolated playground has no WS transport. Resolve only the specimen from its manifest.
+    bus.subscribeType(billingQuotesOp.events.REQUESTED, event => {
+        const result: BillingQuotes = {
+            company_id: 'demo-company', user_id: 'demo-user-1', company_name: locale === 'ru' ? 'Пример' : 'Example',
+            plan: 'basic', currency: 'RUB', sandbox_remaining_ms: 0, provider_options: {}, default_retrieval: { semantic: true, rerank: true }, rerank_models: {}, speech_sources: {}, model_routes: { llm_chat: 'free' },
+            rates: [
+                { key: 'recording', state: 'paid', amount: '0.075', example_quantity: 20, example_total: '1.50' },
+                { key: 'room', state: 'paid', amount: '0.015', example_quantity: 20, example_total: '0.30' },
+            ],
+        };
+        queueMicrotask(() => bus.dispatch(billingQuotesOp.events.SUCCEEDED, { result },
+            { source: 'system', causation_id: event.id }));
+    });
     bus.subscribeType(workItemGetOp.events.REQUESTED, event => {
         if (!isPlainRecord(event.payload) || event.payload.work_item_id !== 'sample-delivery') return;
         queueMicrotask(() => bus.dispatch(workItemGetOp.events.SUCCEEDED, {

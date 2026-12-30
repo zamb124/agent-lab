@@ -20,7 +20,8 @@
  */
 
 import { recordRoute } from '../_helpers/entity-type-ids.js';
-import { SEARCH_MODES } from '../_helpers/entity-query.js';
+import '@platform/lib/components/platform-price-chip.js';
+import { entitySearchStages, SEARCH_MODES } from '../_helpers/entity-query.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-segmented-control.js';
@@ -1413,7 +1414,10 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                     <platform-modal-search-field slot="search" class="search-box" layout="fill"
                         .placeholder=${this.t('entities.search_placeholder')} .value=${this._query}
                         @change=${this._onSearchInput}
-                    ></platform-modal-search-field>
+                    >
+                        <platform-price-chip slot="suffix" action="retrieval" compact
+                            .retrieval=${entitySearchStages(this._searchMode)}></platform-price-chip>
+                    </platform-modal-search-field>
                     <platform-segmented-control density="dense" ?full-width=${this._isMobile}
                         aria-label=${this.t('entity_filters.search_label')} .value=${this._searchMode}
                         .items=${SEARCH_MODES.map(value => ({ value, label: this.t(`entities.search_modes.${value}`) }))}

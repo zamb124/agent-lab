@@ -24,7 +24,6 @@ from a2a.types import (
 
 from core.a2a.codec import struct_from_mapping
 from core.ai.models.model_record import AIModelRecord, compatible_reasoning_effort
-from core.ai.providers import PROVIDER_INFERENCE
 from core.ai.router_flow import FlowAttempt
 from core.clients.llm.errors import (
     INTER_CHUNK_WARN_SECONDS as _INTER_CHUNK_WARN_SECONDS,
@@ -123,6 +122,7 @@ async def stream_once(
     flow_attempt: FlowAttempt,
     tools: list[JsonObject] | None = None,
     response_format: JsonObject | None = None,
+    require_finish: bool = False,
     task_id: str | None = None,
     context_id: str | None = None,
     temperature: float,
@@ -318,6 +318,8 @@ async def stream_once(
                     if not sse_payload_text:
                         continue
                     if sse_payload_text == "[DONE]":
+                        if not saw_finish and (response_format or require_finish):
+                            raise LLMStreamIncompleteError("llm.stream.incomplete")
                         break
 
                     chunk = parse_json_object(
@@ -359,6 +361,8 @@ async def stream_once(
                     finish_reason = choice.get("finish_reason")
                     if isinstance(finish_reason, str) and finish_reason:
                         saw_finish = True
+                        if finish_reason == "content_filter":
+                            raise LLMStreamIncompleteError("llm.stream.content_filter")
                         truncated = truncated or finish_reason == "length"
                     delta_raw = choice.get("delta")
                     delta = (
@@ -463,7 +467,13 @@ async def stream_once(
                                     tool_calls_buffer[tool_call_index]["arguments"] += (
                                         function_arguments
                                     )
-                if truncated and route.provider == PROVIDER_INFERENCE:
+                if truncated:
+                    logger.info(
+                        "llm.stream.output_limit", provider=route.provider, model=route.model,
+                        operation_id=flow_attempt.operation_id, output_limit=max_tokens,
+                        input_tokens=usage_data.get("input_tokens"), output_tokens=usage_data.get("output_tokens"),
+                        duration_ms=round((time.monotonic() - stream_start_time) * 1000),
+                    )
                     raise LLMOutputLimitError("llm.stream.output_limit")
             finally:
                 if watcher is not None and watch is not None:

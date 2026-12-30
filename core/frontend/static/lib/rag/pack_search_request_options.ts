@@ -76,14 +76,25 @@ export function packAdvancedRetrievalPayload(payload: Record<string, unknown>): 
     return merged;
 }
 
-export function buildAdvancedRetrievalPayloadFromPanel(panelValue: Record<string, unknown>): Record<string, unknown> {
-    if (!panelValue || typeof panelValue !== 'object') {
-        return {};
-    }
+function panelStageOptions(panelValue: Record<string, unknown>) {
     const payload: Record<string, unknown> = {
         usePlatformDefaults: panelValue.usePlatformDefaults === true,
         retrievalMode: typeof panelValue.retrievalMode === 'string' ? panelValue.retrievalMode : 'platform',
     };
+    const rerankRaw = panelValue.rerank;
+    if (rerankRaw === true || rerankRaw === 'true') {
+        payload.rerank = true;
+    } else if (rerankRaw === false || rerankRaw === 'false') {
+        payload.rerank = false;
+    }
+    return payload;
+}
+
+export function buildAdvancedRetrievalPayloadFromPanel(panelValue: Record<string, unknown>): Record<string, unknown> {
+    if (!panelValue || typeof panelValue !== 'object') {
+        return {};
+    }
+    const payload = panelStageOptions(panelValue);
     const rrfK = _optionalPositiveInt(panelValue.rrfK ?? panelValue.rrf_k);
     if (rrfK !== undefined) {
         payload.rrf_k = rrfK;
@@ -91,12 +102,6 @@ export function buildAdvancedRetrievalPayloadFromPanel(panelValue: Record<string
     const perChannelTopK = _optionalPositiveInt(panelValue.perChannelTopK ?? panelValue.per_channel_top_k);
     if (perChannelTopK !== undefined) {
         payload.per_channel_top_k = perChannelTopK;
-    }
-    const rerankRaw = panelValue.rerank;
-    if (rerankRaw === true || rerankRaw === 'true') {
-        payload.rerank = true;
-    } else if (rerankRaw === false || rerankRaw === 'false') {
-        payload.rerank = false;
     }
     const rerankMax = _optionalPositiveInt(
         panelValue.rerankMaxCandidates ?? panelValue.rerank_max_candidates,
@@ -115,6 +120,18 @@ export function buildAdvancedRetrievalPayloadFromPanel(panelValue: Record<string
         payload.freshness_half_life_days = freshnessHalfLife;
     }
     return packAdvancedRetrievalPayload(payload);
+}
+
+/** Project only stages requested by the same payload the search command sends. */
+export function retrievalStages(panel: Record<string, unknown>, defaults: Record<string, unknown> | null) {
+    const options = packAdvancedRetrievalPayload(panelStageOptions(panel));
+    const channels = options.channels ?? defaults?.channels;
+    const rerank = options.rerank ?? defaults?.rerank;
+    return {
+        semantic: isChannelFlags(channels) ? channels.semantic : undefined,
+        // With no explicit policy, rerank_options enables the company's configured reranker.
+        rerank: typeof rerank === 'boolean' ? rerank : defaults ? true : undefined,
+    };
 }
 
 export function panelValueFromSearchOptions(searchOptions: Record<string, unknown> | null | undefined): Record<string, unknown> {

@@ -3,6 +3,7 @@
  * VoiceMediaSession STT-only: PCM → WS /voice/api/ws/session/{id} → VAD → transcript final.
  * Событие `transcribed` detail: { text, provider }.
  */
+import './platform-price-chip.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -239,6 +240,7 @@ export class PlatformVoiceDictation extends PlatformElement {
         const phaseClass: string = this._phase === 'idle' ? '' : this._phase;
         const iconName = this._phase === 'recording' ? 'square' : 'mic';
         return html`
+            <platform-price-chip action="stt" compact .restricted=${!!this.companyId && this.companyId !== this._companyIdSel.value}></platform-price-chip>
             <button
                 type="button"
                 class=${phaseClass}

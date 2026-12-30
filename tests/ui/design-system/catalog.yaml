@@ -494,6 +494,12 @@ components:
   doc_slug: platform-picker-card
   status: production
   tier: T1
+- component: platform-price-chip
+  contracts:
+  - tests/frontend_core/browser/components/platform-price-chip.spec.ts
+  doc_slug: platform-price-chip
+  status: production
+  tier: T0
 - component: platform-popover
   contracts:
   - tests/frontend_core/browser/components/platform-popover.spec.ts

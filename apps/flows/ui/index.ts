@@ -34,15 +34,11 @@ import './components/branch-item.js';
 // CRUD modals (home / catalog / chat)
 import './modals/flows-flow-create-modal.js';
 import './modals/flows-flow-edit-modal.js';
-import './modals/flows-employee-settings-modal.js';
 import './modals/flows-branch-create-modal.js';
 import './modals/flows-sessions-modal.js';
 import './modals/flows-mcp-servers-modal.js';
 import './modals/flows-variable-editor-modal.js';
 import './modals/flows-variables-modal.js';
 import './modals/flows-integrations-modal.js';
-
-// Browser preview (chat + editor)
-import './modals/flows-browser-preview-modal.js';
 
 export { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
