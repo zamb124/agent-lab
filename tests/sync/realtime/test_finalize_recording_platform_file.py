@@ -25,6 +25,8 @@ async def test_call_recording_register_platform_file_then_download_ok(
     company_id: str,
     sync_user_id: str,
     sync_auth_headers: dict[str, str],
+    sync_user2_id: str,
+    sync_auth_headers_user2: dict[str, str],
 ) -> None:
     call_id = uuid.uuid4().hex
     recording_id = uuid.uuid4().hex
@@ -56,13 +58,25 @@ async def test_call_recording_register_platform_file_then_download_ok(
 
         transport = ASGITransport(app=frontend_app)
         async with AsyncClient(transport=transport, base_url="http://testserver") as http:
-            dl = await http.get(
-                f"/frontend/api/v1/files/download/{recording_id}",
-                headers=sync_auth_headers,
-            )
-        assert dl.status_code == 200, dl.text
-        assert dl.content == payload
+            url = f"/frontend/api/v1/files/download/{recording_id}"
+            dl = await http.get(url, headers=sync_auth_headers)
+            assert dl.status_code == 200 and dl.content == payload
+
+            async def denied() -> None:
+                blocked = await http.get(url, headers=sync_auth_headers_user2)
+                assert blocked.status_code in {403, 404}
+                assert payload not in blocked.content and s3_key not in blocked.text
+                assert "location" not in blocked.headers
+
+            await denied()
+            await access.set_member(channel_id, user_id=sync_user2_id, relation="member")
+            invited = await http.get(url, headers=sync_auth_headers_user2)
+            assert invited.status_code == 200 and invited.content == payload
+            await access.remove_member(channel_id, user_id=sync_user2_id)
+            await denied()
+            assert (await http.get(url, headers=sync_auth_headers)).content == payload
     finally:
+        await access.sync_channel_deleted(channel_id)
         await s3_client.delete_file(s3_key)
         from core.files.models import FileRecord
 

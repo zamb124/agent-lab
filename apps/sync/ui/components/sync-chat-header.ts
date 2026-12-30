@@ -28,7 +28,7 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-spinner.js';
 import './sync-call-route.js';
-import { buildChatSubtitle, supportAvatar } from './_helpers/sync-channel-display.js';
+import { buildChatSubtitle, supportAvatar, supportCaption } from './_helpers/sync-channel-display.js';
 import { isOnline, findCompanyMember } from '../_helpers/sync-presence.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
 import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
@@ -525,8 +525,9 @@ export class SyncChatHeader extends PlatformElement {
         const callUi = this._callUi.value;
         const support = supportIdentity(channel);
         const managed = channel.type === 'support';
-        const title = managed ? support?.name ?? this.t('support.unavailable') : resolveChannelTitle(channel);
-        const subtitle = managed ? [this.t(support?.requester ? 'support.private' : 'support.title'), support?.address, support?.requesterName].filter(Boolean).join(' · ') : buildChatSubtitle({
+        const caption = support && supportCaption(support, myUserId, key => this.t(key));
+        const title = managed ? caption?.title ?? this.t('support.unavailable') : resolveChannelTitle(channel);
+        const subtitle = managed ? caption?.detail : buildChatSubtitle({
             channel,
             typingByChannel,
             t: (k, vars) => this.t(k, vars),

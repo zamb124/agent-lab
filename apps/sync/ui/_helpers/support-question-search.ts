@@ -4,7 +4,7 @@ import type {PlatformPage} from '@platform/lib/base/PlatformPage.js';
 import {isPlatformEventType} from '@platform/lib/events/payload.js';
 import type {QuestionResults, SupportSearchPayload} from '@platform/lib/events/wire/sync.gen.js';
 import {formatPlatformDateTime} from '@platform/lib/utils/format-platform-date.js';
-import type {supportIdentity} from './sync-id-resolvers.js';
+import {type supportIdentity, supportStatusKey} from './sync-id-resolvers.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 
 export const questionSearchStyles = css`
@@ -127,7 +127,7 @@ export class SupportQuestionSearch {
                     <bdi>${company.title}</bdi></h2>
                 <small>#${row.root_message_id.slice(0,8)} · ${formatPlatformDateTime(row.created_at, this.locale.value)}</small>
                 <p>${row.preview ?? this.host.t('support.open_question')}</p>
-                <div class="actions"><span>${this.host.t(row.support_state ? 'support.status_' + row.support_state : 'support.status_sent')}</span>
+                <div class="actions"><span>${this.host.t(supportStatusKey(row.support_state))}</span>
                     <platform-button class="reply" @click=${() => this.openQuestion(row.channel_id, row.root_message_id)}>${this.host.t('support.replies')}</platform-button>
                 </div>
             </article>`;

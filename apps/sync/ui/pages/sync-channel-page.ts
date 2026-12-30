@@ -14,6 +14,7 @@ import type { OpController, ControllerFor } from '@platform/lib/base/use-resourc
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { supportSearch, supportSource, supportTopic } from '@platform/lib/utils/linked-objects.js';
+import { supportAudience } from '../components/_helpers/sync-channel-display.js';
 import { supportIdentity, supportSide } from '../_helpers/sync-id-resolvers.js';
 import { loadInitial } from '../_helpers/message-actions.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -360,8 +361,7 @@ export class SyncChannelPage extends PlatformPage {
                     ></sync-message-list>
                     ${support ? html`
                         <div class="support-audience" role="note">
-                            <platform-icon name="users" size="18"></platform-icon>
-                            <span><strong><bdi>${support.title}</bdi></strong> · ${this.t(support.audienceKey)}</span>
+                            ${supportAudience(support, myUserId, key => this.t(key))}
                             ${isCustomer ? html`
                                 <platform-button variant="ghost" density="compact"
                                     @click=${() => this.navigate('support', {}, { search: supportSearch(source?.id, !support.requester, topic?.id) })}>

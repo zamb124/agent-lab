@@ -21,7 +21,8 @@ import { isTerminalWorkItemState } from '@platform/lib/utils/work-item-state.js'
 import '@platform/lib/components/platform-button.js';
 import { messageLane } from '../_helpers/message-actions.js';
 import '@platform/lib/components/platform-user-chip.js';
-import { supportIdentity, supportSide } from '../_helpers/sync-id-resolvers.js';
+import { supportAudience } from './_helpers/sync-channel-display.js';
+import { supportIdentity, supportSide, supportStatusKey } from '../_helpers/sync-id-resolvers.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -63,6 +64,9 @@ export class SyncThreadDrawer extends PlatformElement {
             overflow-wrap: anywhere;
             background: var(--accent-subtle);
         }
+        .audience[role="note"] { display: flex; align-items: flex-start; gap: var(--space-2); }
+        .audience platform-icon { flex: none; color: var(--accent); }
+        .audience strong { color: var(--text-primary); }
         .header {
             display: flex;
             align-items: center;
@@ -205,7 +209,7 @@ export class SyncThreadDrawer extends PlatformElement {
         this.requestUpdate();
     }
 
-    private solutionControl(thread: string, last: string) {
+    private solutionControl(thread: string, last: string, statusKey: string) {
         const version = JSON.stringify([thread, last]);
         const busy = this.confirmOp?.busy;
         return html`<div class="assignment">
@@ -220,8 +224,10 @@ export class SyncThreadDrawer extends PlatformElement {
                     @click=${() => { this.confirmation = ''; this.requestUpdate(); }}>${this.t('chat_view.cancel')}</platform-button>
                 <platform-button class="confirm-done" ?loading=${busy} ?disabled=${busy}
                     @click=${() => this.confirmSolution(thread, last, version)}>${this.t('support.confirm_done')}</platform-button>`
-            : html`<platform-button variant="ghost" class="confirm-answer" ?disabled=${busy}
-                @click=${() => { this.confirmation = version; this.requestUpdate(); }}>${this.t('support.confirm_answer')}</platform-button>`}
+            : html`<span role="status">${this.t(statusKey)}</span>
+                <platform-button variant="ghost" icon="check" class="confirm-answer" ?disabled=${busy}
+                    aria-label=${this.t('support.confirm_answer')}
+                    @click=${() => { this.confirmation = version; this.requestUpdate(); }}></platform-button>`}
         </div>`;
     }
 
@@ -291,8 +297,9 @@ export class SyncThreadDrawer extends PlatformElement {
                     <platform-icon name="x" size="16"></platform-icon>
                 </button>
             </div>
-            ${support ? html`<div class="audience"><strong><bdi>${support.title}</bdi></strong> ·
-                ${this.t(support.audienceKey)}</div>` : null}
+            ${support ? html`<div class="audience" role="note">
+                ${supportAudience(support, this.account.value.user?.user_id ?? '', key => this.t(key))}
+            </div>` : null}
             ${this.history?.error ? html`<button type="button" @click=${this.loadReplies}>${this.t('support.retry')}</button>` : null}
             <div class="body">
                 <sync-message-list .channelId=${this.channelId} .threadId=${threadId}
@@ -303,7 +310,7 @@ export class SyncThreadDrawer extends PlatformElement {
                         ${this.t('support.switch_for_reply', {company: side.name})}
                     </platform-button>` : null}
                 ${operator && !closed ? this.operatorBar() : null}
-                ${author && last && !closed ? this.solutionControl(threadId, last.message_id) : null}
+                ${author && last && !closed ? this.solutionControl(threadId, last.message_id, supportStatusKey(root.support_state)) : null}
                 ${closed ? html`<div class="audience">
                     <p>${this.t('support.closed')}</p>
                     ${customer ? html`<platform-button class="continue" @click=${() => {

@@ -30,7 +30,7 @@ import '@platform/lib/components/platform-icon.js';
 import { resolveChannelTitle, supportIdentity } from '../_helpers/sync-id-resolvers.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
 import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-placeholder-collection.js';
-import { supportAvatar } from './_helpers/sync-channel-display.js';
+import { supportAvatar, supportCaption } from './_helpers/sync-channel-display.js';
 import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
 import { findCompanyMember, isOnline } from '../_helpers/sync-presence.js';
 import { getTypingIndicatorLine } from '../_helpers/sync-typing.js';
@@ -379,16 +379,16 @@ export class SyncChannelRow extends PlatformElement {
         if (!this.channel) return html``;
         const support = supportIdentity(this.channel);
         const managed = this.channel.type === 'support';
-        const title = managed && !support ? this.t('support.unavailable') : resolveChannelTitle(this.channel);
-        const kind = this.t(support?.requester ? 'support.private' : 'support.open_shared');
-        const label = managed ? `${this.t('support.title')} · ${kind} · ${title}` : title;
+        const me = this._authSel.value;
+        const myUserId = me && typeof me.user_id === 'string' ? me.user_id : '';
+        const caption = support && supportCaption(support, myUserId, key => this.t(key));
+        const title = managed ? caption?.title ?? this.t('support.unavailable') : resolveChannelTitle(this.channel);
+        const label = caption?.label ?? title;
         if (this.compact) {
             return chatShortcut(label, this._renderAvatar(), this._onClick, this.channel.unread_count);
         }
         const presence = this._presenceSel.value;
         const typingByChannel = presence && presence.typingByChannel ? presence.typingByChannel : null;
-        const me = this._authSel.value;
-        const myUserId = me && typeof me.user_id === 'string' ? me.user_id : '';
         const typingLine = getTypingIndicatorLine({
             typingByChannel,
             channelId: this.channel.channel_id,
@@ -412,7 +412,7 @@ export class SyncChannelRow extends PlatformElement {
             : this.t('sidebar.channel_settings_aria');
         const isDirectType = this.channel.type === 'direct';
         const kindIconClass = isDirectType ? 'kind-icon-wrap kind-icon-wrap--direct' : 'kind-icon-wrap kind-icon-wrap--group';
-        const kindAria = managed ? kind : isDirectType ? this.t('sidebar.meta_direct') : this.t('sidebar.meta_group');
+        const kindAria = managed ? caption?.kind ?? title : isDirectType ? this.t('sidebar.meta_direct') : this.t('sidebar.meta_group');
         const kindIconName = managed ? (support?.requester ? 'lock' : 'help') : isDirectType ? 'user' : 'users';
         return html`
             <div class="row-body" @click=${this._onClick} title=${label}
@@ -423,11 +423,10 @@ export class SyncChannelRow extends PlatformElement {
             ${this._renderAvatar()}
             <div class="text">
                 <div class="row-top">
-                    <span class="title">${support ? support.name : title}</span>
+                    <span class="title">${title}</span>
                     ${timeLabel !== '' ? html`<span class="time">${timeLabel}</span>` : ''}
                 </div>
-                ${support ? html`<span class="support-address" dir="auto">${support.address}
-                    · ${kind}${support.requester ? html` · <bdi>${support.requesterName}</bdi>` : null}</span>` : null}
+                ${caption ? html`<span class="support-address" dir="auto">${caption.detail}</span>` : null}
                 <div class="row-bottom">
                     ${typingLine !== ''
                         ? html`<span class="preview typing">${typingLine}</span>`

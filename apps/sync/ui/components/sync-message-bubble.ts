@@ -22,6 +22,7 @@
  * chat_ui.deleteErrors — текст отказа под пузырём.
  */
 
+import { supportStatusKey } from '../_helpers/sync-id-resolvers.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import type { ReadPosition } from '../events/sync.types.js';
@@ -1358,9 +1359,7 @@ export class SyncMessageBubble extends PlatformElement {
                             ${isPlainRecord(this.message.thread_activity) && this.message.thread_activity.unread
                                 ? html`<strong class="new-reply"> · ${this.t('support.new_reply')}</strong>` : nothing}
                         </button>
-                        <span class="question-state" role="status">${this.t(
-                            typeof this.message.support_state === 'string' ? `support.status_${this.message.support_state}` : 'support.status_sent'
-                        )}</span>
+                        <span class="question-state" role="status">${this.t(supportStatusKey(this.message.support_state))}</span>
                     ` : nothing}
                     ${isOwn ? messageDelivery(this.message) : nothing}
                     ${videoError ? html`<div class="reaction-error" role="alert">${videoError}</div>` : nothing}

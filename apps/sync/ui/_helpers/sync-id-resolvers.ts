@@ -24,6 +24,10 @@ export function resolveDisplayName(member: Record<string, unknown> | null | unde
     return '';
 }
 
+export function supportStatusKey(state: unknown) {
+    return typeof state === 'string' ? `support.status_${state}` : 'support.status_sent';
+}
+
 /** Поддомен различает одноимённые организации. Для компаний без поддомена показываем их ID. */
 export function supportIdentity(channel: unknown) {
     if (!isPlainRecord(channel) || channel.type !== 'support') return null;

@@ -385,7 +385,9 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         name="realtime",
         app_path="apps.realtime.main:app",
         port=9025,
-        env=fcm_env,
+        # Exercise the actual Redis redelivery loop within a device session. Keep four
+        # retry intervals at least as long as a live push lease (60 s).
+        env={**fcm_env, "EVENTS__AUTOCLAIM_IDLE_MS": "15000"},
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
     ),
     GranianService(

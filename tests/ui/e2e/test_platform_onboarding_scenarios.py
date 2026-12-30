@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.ui.browser_auth import add_auth_token_cookie
 from tests.ui.e2e.platform_menu import (
     language_button,
     open_mobile_user_menu,
@@ -14,8 +16,9 @@ from tests.ui.e2e.platform_menu import (
     select_language,
 )
 from tests.ui.e2e.sync_e2e_helpers import sync_e2e_open
-from tests.ui.e2e_worker import ui_e2e_subdomain_company2
+from tests.ui.e2e_worker import ui_e2e_subdomain, ui_e2e_subdomain_company2
 from tests.ui.harness import AppUI
+from tests.ui.ingress import ui_ingress
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -236,3 +239,43 @@ async def test_profile_support_same_channel(sync_ui: AppUI, ui_page_system: Page
         finally:
             await support.close()
     assert urls[0] == urls[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(140)
+async def test_private_support_returns_after_login_and_browser_back(
+    frontend_ui: AppUI, flows_ui: AppUI, sync_ui: AppUI, unused_tcp_port: int, ui_page_anonymous: Page,
+    auth_token_system: str,
+) -> None:
+    """Возвращаемся в личный вопрос через реальный вход оболочки с восстановленной сессией."""
+    page = ui_page_anonymous
+    tenant = ui_e2e_subdomain()
+    origin = f"http://{tenant}.lvh.me:{unused_tcp_port}"
+    apex = f"http://lvh.me:{unused_tcp_port}"
+    target = "/sync/support?from=wiki&private=1"
+    async with ui_ingress(
+        port=unused_tcp_port, origins={origin, apex}, frontend_port=frontend_ui.spec.port,
+        flows_port=flows_ui.spec.port, sync_port=sync_ui.spec.port,
+    ):
+        # In production the authenticated shell and Sync use a single origin.
+        login = origin + "/login?" + urlencode({"redirect_uri": origin + target})
+        _ = await page.goto(login, wait_until="domcontentloaded")
+        await expect(page.locator("auth-modal")).to_be_visible(timeout=30_000)
+        await add_auth_token_cookie(page.context, auth_token_system)
+        _ = await page.reload(wait_until="domcontentloaded")
+        note = page.locator(".support-audience")
+        await expect(note).to_contain_text("только автор", timeout=40_000)
+        private = page.url
+        assert private.startswith(origin + "/sync/c/")
+        assert parse_qs(urlsplit(private).query) == {"from": ["wiki"]}
+        field = page.locator(".body-main sync-message-composer textarea")
+        draft = "Личный вопрос про Wiki"
+        await field.fill(draft)
+        await note.locator("platform-button").click()
+        await expect(note).to_contain_text("все участники", timeout=30_000)
+        await expect(field).to_have_value("")
+        _ = await page.go_back(wait_until="domcontentloaded")
+        await expect(page).to_have_url(private)
+        await expect(note).to_contain_text("только автор")
+        await expect(field).to_have_value(draft)

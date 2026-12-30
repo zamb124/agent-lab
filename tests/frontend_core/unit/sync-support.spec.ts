@@ -1,12 +1,19 @@
 import {openMailMessage} from '@platform/lib/utils/mail-deeplink.js';
 import {errorFeedback, supportDiagnostic} from '@platform/lib/utils/support-diagnostic.js';
 import {describe, expect, it} from 'vitest';
-import {channelMatchesSearch, resolveChannelTitle, resolveDisplayName, supportIdentity, supportSide} from '../../../apps/sync/ui/_helpers/sync-id-resolvers.js';
+import {channelMatchesSearch, resolveChannelTitle, resolveDisplayName, supportIdentity, supportSide, supportStatusKey} from '../../../apps/sync/ui/_helpers/sync-id-resolvers.js';
 import {documentationService} from '@platform/lib/utils/documentation-url.js';
 import {supportSearch} from '@platform/lib/utils/linked-objects.js';
 import {isTerminalWorkItemState} from '@platform/lib/utils/work-item-state.js';
 
 describe('Support addressees', () => {
+    it('uses the same receipt and question state labels in history, threads and messages', () => {
+        for (const state of [null, undefined]) expect(supportStatusKey(state)).toBe('support.status_sent');
+        for (const state of ['open', 'in_progress', 'blocked', 'done', 'cancelled', 'failed']) {
+            expect(supportStatusKey(state)).toBe(`support.status_${state}`);
+        }
+    });
+
     it('opens the role inbox before targeting the exact message, without a subject or text', () => {
         const events: unknown[] = [];
         openMailMessage({dispatch(type, payload) {

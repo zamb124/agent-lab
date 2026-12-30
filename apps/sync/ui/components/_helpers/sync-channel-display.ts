@@ -6,12 +6,33 @@
  */
 
 import { html } from 'lit';
+import type { supportIdentity } from '../../_helpers/sync-id-resolvers.js';
 import { initialsFromName, syncAvatarHueVar } from '../../_helpers/sync-hue.js';
 import { renderEmptyCollection } from '@platform/lib/components/platform-empty-state.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { getTypingIndicatorLine } from '../../_helpers/sync-typing.js';
 import { findCompanyMember } from '../../_helpers/sync-presence.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+
+/** В своём личном чате адресат — поддержка. Оператору нужен автор и адрес компании. */
+export function supportCaption(
+    identity: NonNullable<ReturnType<typeof supportIdentity>>, viewerId: string, t: (key:string) => string,
+) {
+    const own = identity.requester === viewerId;
+    const kind = t(identity.requester ? 'support.private' : 'support.open_shared');
+    const title = own ? t('support.title') : identity.name;
+    const detail = [identity.address, kind, own ? identity.name : identity.requesterName].filter(Boolean).join(' · ');
+    const label = [t('support.title'), own ? null : title, detail].filter(Boolean).join(' · ');
+    return {title, detail, label, kind};
+}
+
+export function supportAudience(
+    identity: NonNullable<ReturnType<typeof supportIdentity>>, viewerId: unknown, t: (key:string) => string,
+) {
+    const target = identity.requester && identity.requester === viewerId ? identity.name : identity.title;
+    return html`<platform-icon name=${identity.requester ? 'lock' : 'users'} size="18" aria-hidden="true"></platform-icon>
+        <span><strong><bdi>${target}</bdi></strong> · ${t(identity.audienceKey)}</span>`;
+}
 
 export function supportAvatar(company: {id: string; name: string}) {
     return html`<span class="avatar pastel-initials" aria-hidden="true" style=${syncAvatarHueVar(company.id)}>

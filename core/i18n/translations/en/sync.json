@@ -22,7 +22,7 @@
         "no_workspace": "Choose the company you need help with.",
         "question_placeholder": "New question…",
         "reply_placeholder": "Reply to this question…",
-        "confirm_answer": "Issue resolved",
+        "confirm_answer": "Mark as resolved",
         "confirm_prompt": "Close this question? The conversation will remain available.",
         "confirm_done": "Close question",
         "confirm_retry": "Status not confirmed. Refresh the replies and check the latest message.",

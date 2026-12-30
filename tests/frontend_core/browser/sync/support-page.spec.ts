@@ -1,3 +1,4 @@
+import {PLATFORM_LARA_TOGGLE_EVENT} from '@platform/lib/flow-ui/shell/preferences.js';
 import {companyReturnPath} from '@platform/lib/utils/company-url.js';
 import {loginReturnPath} from '@platform/lib/utils/auth-redirect.js';
 import {isPlainRecord} from '@platform/lib/events/payload.js';
@@ -164,6 +165,90 @@ describe('Customer question history', () => {
         await waitUntil(() => question.placeholder === 'Новый вопрос…' && answer.placeholder === 'Ответ по вопросу…');
         expect(question.getAttribute('aria-label')).to.equal(question.placeholder);
         expect(answer.getAttribute('aria-label')).to.equal(answer.placeholder);
+    });
+
+    it('keeps a private draft when the guide or Lara is unavailable and exposes no chat data', async () => {
+        const {target,root,routes} = await history(() => Promise.resolve(result('mine','Личная тема')));
+        const page = target as TestEl & {channelId:string};
+        page.channelId = 'mine';
+        const header = () => shadow(root.querySelector('sync-chat-header')!);
+        await waitUntil(() => header().querySelector('.title')?.textContent === 'Поддержка');
+        expect(header().querySelector('.subtitle')?.textContent).to.contain('@north');
+        expect(header().querySelector('.subtitle')?.textContent).to.contain('Личный вопрос');
+        expect(header().textContent).not.to.contain('Анна');
+        expect(root.querySelector('.support-audience platform-icon')?.getAttribute('name')).to.equal('lock');
+        const textarea = () => shadow(root.querySelector('sync-message-composer')!).querySelector('textarea')!;
+        textarea().value = 'Личный черновик';
+        textarea().dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+        const menu = async () => {
+            header().querySelector<HTMLButtonElement>('.overflow-anchor > button')!.click();
+            await waitUntil(() => !!header().querySelector('[data-action="assistant"]'));
+        };
+        const before = routes.length;
+        await menu();
+        const guide = header().querySelector<HTMLAnchorElement>('a[data-action="guide"]')!;
+        expect(guide.relList.contains('noreferrer')).to.equal(true);
+        expect(guide.target).to.equal('_blank');
+        expect(guide.search + guide.hash).to.equal('');
+        guide.addEventListener('click', event => event.preventDefault(), {once:true});
+        guide.click();
+        await waitUntil(() => !header().querySelector('[data-action="guide"]'));
+        await menu();
+        const requests:unknown[] = [];
+        window.addEventListener(PLATFORM_LARA_TOGGLE_EVENT, event => {
+            if (event instanceof CustomEvent) requests.push(event.detail);
+        }, {once:true});
+        header().querySelector<HTMLButtonElement>('[data-action="assistant"]')!.click();
+        await waitUntil(() => !header().querySelector('[data-action="assistant"]'));
+        expect(requests).to.deep.equal([{open:true}]);
+        expect(routes.length).to.equal(before);
+        expect(textarea().value).to.equal('Личный черновик');
+        expect(textarea().disabled).to.equal(false);
+    });
+
+    it('keeps the operator reply editable when public search fails and resumes with a verified Wiki guide', async () => {
+        const {root} = await history(() => Promise.resolve(result('shared','Вопрос')));
+        const editor = await fixture<TestEl>(html`<sync-message-composer .channelId=${'shared'}
+            .threadId=${'question'} .operatorAfter=${'answer'}></sync-message-composer>`);
+        const area = () => shadow(editor).querySelector('textarea')!;
+        const draft = 'Помогу найти страницу';
+        area().value = draft;
+        area().dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+        const picker = () => shadow(shadow(editor).querySelector('sync-guide-picker')!);
+        const click = (key:string) => picker().querySelector<HTMLElement>(key)!.click();
+        const original = window.fetch;
+        let online = false;
+        const path = '/documentation/scenarios/wiki/publish/';
+        window.fetch = async (input, init) => {
+            const url = String(input);
+            if (!url.startsWith('/documentation/')) return original(input,init);
+            expect(init?.credentials).to.equal('omit');
+            expect(init?.referrerPolicy).to.equal('no-referrer');
+            if (!online) return new Response('', {status:503});
+            if (url === path) return new Response(`<link rel="canonical" href="https://example.test${path}">`);
+            expect(url).to.equal('/documentation/search.json');
+            return Response.json({items:[{level:1,title:'Публикация',location:'scenarios/wiki/publish/'}]});
+        };
+        try {
+            click('.open');
+            await waitUntil(() => !!picker().querySelector('[role=alert]'));
+            expect(area().value).to.equal(draft);
+            expect(area().disabled).to.equal(false);
+            online = true;
+            click('.retry');
+            await waitUntil(() => !!picker().querySelector('.results button'));
+            click('.results button');
+            await waitUntil(() => !!picker().querySelector('.add-link'));
+            const link = picker().querySelector('a')!;
+            expect(link.pathname).to.equal(path);
+            expect(link.relList.contains('noreferrer')).to.equal(true);
+            expect(area().value).to.equal(draft);
+            click('.add-link');
+            await waitUntil(() => area().value === `${draft}\nПубликация\n${link.href}`);
+            expect(shadow(root.querySelector('sync-message-composer')!).querySelector('textarea')!.value).to.equal('');
+        } finally {
+            window.fetch = original;
+        }
     });
 
     it('opens the exact private thread, skips stale searches and keeps the shared draft', async () => {
