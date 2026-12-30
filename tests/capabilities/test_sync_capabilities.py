@@ -15,7 +15,9 @@ from core.context.capability import capability_context
 from core.worktracker.models import UserActor
 from tests.capabilities.capability_language_helpers import assert_domain_methods
 from tests.capabilities.requests_factory import namespace_execution
+from tests.fixtures.auth import Principal
 from tests.flows.fixtures.editor import EditorCode
+from tests.realtime.contracts import CommandSession
 from tests.sandbox.publication import SandboxActor
 from tests.sync.api._helpers import seed_namespace_via_repo
 
@@ -120,6 +122,7 @@ async def test_python_code_node_sync_create_send_and_list(
 
 async def test_sync_signed_session_loses_private_thread_after_removal(
     system_user2_id: str, unique_id: str, sandbox_client, worktracker_di, sync_client, auth_headers_company2,
+    service_clients, auth_token_system_user2: str,
 ) -> None:
     service = worktracker_di.work_item_service
     queue = await service.ensure_support_queue()
@@ -139,21 +142,37 @@ async def test_sync_signed_session_loses_private_thread_after_removal(
         name="sync.list_messages", kwargs={"channel_id": channel},
     )
 
-    async def expect_hidden():
+    principal = Principal(auth_token_system_user2)
+    assert principal.user_id == system_user2_id
+    feed = f"/sync/api/v1/channels/{channel}/messages"
+
+    async def expect_hidden(commands: CommandSession) -> None:
+        for verb, payload in (
+            ("list", {"channel_id": channel}),
+            ("locate", {"channel_id": channel, "message_id": root["message_id"]}),
+        ):
+            result = await commands.send(canonical_type=f"sync/messages/{verb}_requested", payload=payload)
+            assert result["type"] == f"sync/messages/{verb}_failed"
+            assert text not in str(result["payload"])
+        read = await sync_client.get(feed, headers=principal.headers)
+        assert read.status_code in (403, 404) and text not in read.text
         with pytest.raises(ServiceClientError) as denied:
             await sandbox_client.call(request)
         assert denied.value.status_code in (403, 404), denied.value
         assert text not in str(denied.value.response_text) and root["message_id"] not in str(denied.value.response_text)
 
-    await expect_hidden()
-    await service.add_queue_member(
-        company_id="system", work_queue_id=queue.work_queue_id, member=member, actor_user_id=queue.owner_user_id,
-    )
-    try:
-        visible = await sandbox_client.call(request)
-        assert any(row["message_id"] == root["message_id"] for row in visible.result["items"])
-    finally:
-        assert await service.remove_queue_member(
-            company_id=queue.company_id, work_queue_id=queue.work_queue_id, member=member, actor_user_id=queue.owner_user_id,
+    async with CommandSession.shared(principal, service_clients) as commands:
+        await expect_hidden(commands)
+        await service.add_queue_member(
+            company_id="system", work_queue_id=queue.work_queue_id, member=member, actor_user_id=queue.owner_user_id,
         )
-    await expect_hidden()
+        try:
+            frame = await commands.send(canonical_type="sync/messages/list_requested", payload={"channel_id": channel})
+            assert frame["type"] == "sync/messages/list_succeeded" and text in str(frame["payload"])
+            visible = await sandbox_client.call(request)
+            assert any(row["message_id"] == root["message_id"] for row in visible.result["items"])
+        finally:
+            assert await service.remove_queue_member(
+                company_id=queue.company_id, work_queue_id=queue.work_queue_id, member=member, actor_user_id=queue.owner_user_id,
+            )
+        await expect_hidden(commands)

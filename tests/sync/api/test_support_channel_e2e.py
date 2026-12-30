@@ -10,6 +10,7 @@ import pytest_asyncio
 
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channel_company_grant import SyncChannelCompanyGrant
+from apps.sync.models.channel_invite import SyncChannelInvite
 from apps.sync.models.threads import SyncThread
 from core.authz.company_sync import remove_company_member
 from core.authz.models import AuthzObject, AuthzSubject
@@ -436,6 +437,20 @@ async def test_private_question_excludes_colleague_and_revoked_author(
     await remove_company_member(di.authz_service, company_id=company_id, user_id=sync_user2_id)
     assert not await di.channel_access_service.can_view(channel_id, user_id=sync_user2_id)
     assert sync_user2_id not in await di.channel_access_service.list_member_user_ids(channel_id)
+    for endpoint in (feed, f"{feed}/{root}/address"):
+        denied = await sync_client.get(endpoint, headers=sync_auth_headers_user2)
+        assert denied.status_code in {403, 404}
+        assert "private text" not in denied.text and root not in denied.text
+    for target in (channel_id, shared.json()["channel_id"]):
+        invite = await SyncChannelInvite.ensure_for_channel(
+            target, company_id=company_id, link_token=uuid4().hex, created_by_user_id=sync_user2_id,
+        )
+        url = f"/sync/api/v1/channel-invites/{invite.link_token}"
+        for attempt in (await sync_client.get(url + "/preview", headers=sync_auth_headers_user2),
+                        await sync_client.post(url + "/join", headers=sync_auth_headers_user2)):
+            assert attempt.status_code == 404
+            assert target not in attempt.text and personal["owner_company_name"] not in attempt.text
+        assert not await di.channel_access_service.can_view(target, user_id=sync_user2_id)
 
 
 async def test_audit_has_no_side_effects_and_recovery_preserves_address(sync_client, outsider_headers) -> None:

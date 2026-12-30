@@ -193,13 +193,20 @@ class ChannelInviteService:
             join_url=await self._public_url(fresh),
         )
 
-    async def preview(self, *, link_token: str, user_id: str) -> ChannelInvitePreview:
+    @staticmethod
+    async def _resolve_invite(link_token: str) -> tuple[SyncChannelInvite, SyncChannel]:
+        """Only an invitation that can still grant membership may expose the channel."""
         invite = await SyncChannelInvite.by_link_token(link_token)
-        if invite is None or not invite.invite_enabled:
+        channel = await load_channel_row(invite.channel_id) if invite and invite.invite_enabled else None
+        if (
+            invite is None or channel is None or channel.channel_type in _INVITELESS_TYPES
+            or channel.company_id != invite.company_id
+        ):
             raise WsCommandError("not_found", "Invite not found.", error_code="not_found")
-        channel = await load_channel_row(invite.channel_id)
-        if channel is None:
-            raise WsCommandError("not_found", "Invite not found.", error_code="not_found")
+        return invite, channel
+
+    async def preview(self, *, link_token: str, user_id: str) -> ChannelInvitePreview:
+        _, channel = await self._resolve_invite(link_token)
         already = await self._channel_access.can_view(channel.channel_id, user_id=user_id)
         company = await Company.get(channel.company_id)
         return ChannelInvitePreview(
@@ -210,13 +217,7 @@ class ChannelInviteService:
         )
 
     async def join(self, *, link_token: str, user: User) -> ChannelInviteJoinResult:
-        invite = await SyncChannelInvite.by_link_token(link_token)
-        if invite is None or not invite.invite_enabled:
-            raise WsCommandError("not_found", "Invite not found.", error_code="not_found")
-        channel = await load_channel_row(invite.channel_id)
-        if channel is None or channel.channel_type in _INVITELESS_TYPES:
-            raise WsCommandError("not_found", "Invite not found.", error_code="not_found")
-
+        invite, channel = await self._resolve_invite(link_token)
         if len(invite.allowed_company_ids) > 0:
             user_company_ids = set(user.companies.keys())
             if len(user_company_ids & set(invite.allowed_company_ids)) == 0:
