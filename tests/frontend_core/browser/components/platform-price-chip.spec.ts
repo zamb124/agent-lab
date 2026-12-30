@@ -33,6 +33,22 @@ describe('Company price chip', () => {
         delete document.documentElement.dataset.theme;
     });
 
+    it('keeps the complete amount in view for a full-width billing row with no space on either side', async () => {
+        await setViewport({width: 860, height: 600});
+        const el = await fixture<PlatformPriceChip>(html`
+            <platform-price-chip detailed action="recording"></platform-price-chip>`);
+        await waitUntil(() => button(el).dataset.mode === 'paid');
+        button(el).click();
+        await waitUntil(() => el.expanded);
+        await settleAnimations(el);
+        const box = card(el).getBoundingClientRect();
+        expect(box.right).to.be.at.most(860);
+        expect(box.left).to.be.at.least(0);
+        expect(box.top).to.be.at.least(button(el).getBoundingClientRect().bottom);
+        expect(box.bottom).to.be.at.most(600);
+        expect(qs(card(el), '.example b').getBoundingClientRect().right).to.be.at.most(860);
+    });
+
     it('recomputes the actual search stages on every draft change, including platform defaults', async () => {
         const result = prices('Альфа', '0');
         result.rates.push(

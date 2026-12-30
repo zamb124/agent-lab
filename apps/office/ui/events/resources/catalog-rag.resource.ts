@@ -19,6 +19,7 @@ function catalogIdOf(payload: unknown, label: string): string {
 
 export const catalogRagStatusOp = createAsyncOp({
     name: 'office/catalog_rag_status',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,

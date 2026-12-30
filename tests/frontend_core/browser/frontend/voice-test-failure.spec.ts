@@ -7,8 +7,7 @@ import { voiceSettingsFetch } from './voice-settings-fixture.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { prices } from '../helpers/company-prices.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { prices, signIn } from '../helpers/company-prices.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 import { companyVoiceProvidersCatalogLoadOp } from '@platform/lib/events/resources/voice-providers-catalog.resource.js';
@@ -46,14 +45,6 @@ let testCalls = 0;
 let badBody: unknown = {};
 
 const realRequest = platformWs.request;
-
-function seedCompany() {
-    getPlatformBus().dispatch(
-        CoreEvents.AUTH_LOGIN_SUCCEEDED,
-        { user: { user_id: 'u-1', company_id: 'co_1', name: 'Анна Соколова' } },
-        { source: 'local' },
-    );
-}
 
 function stubFetch() {
     const settings = voiceSettingsFetch(realFetch);
@@ -146,11 +137,10 @@ describe('company voice settings', function () {
             ],
         }, 'en');
         const result = prices('co_1', '0');
-        result.user_id = 'u-1';
         result.provider_options.inference?.push({key: 'tts', state: 'free', amount: '0', example_quantity: 1000, example_total: '0'});
         result.provider_options.cloud_ru?.push({key: 'tts', state: 'paid', amount: '0.002', example_quantity: 1000, example_total: '2'});
         platformWs.request = async request => request.type === 'frontend/billing/quotes_requested' ? result : realRequest.call(platformWs, request);
-        seedCompany();
+        signIn('co_1');
         testMode = 'slow-fail';
         testCalls = 0;
         stubFetch();

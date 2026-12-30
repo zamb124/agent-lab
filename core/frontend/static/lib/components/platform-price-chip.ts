@@ -299,7 +299,7 @@ export class PlatformPriceChip extends PlatformElement {
                     ${unit ? html`<small>${unit}</small>` : nothing}</span>` : nothing}
                 <span class="badge"><platform-icon name=${mode === 'free' ? 'check' : 'tag'} size="14"></platform-icon><span>${badge}</span></span>
             </button>
-            <platform-popover id="price" trigger="hover" role="tooltip" placement=${this.narrow.matches ? 'bottom-start' : 'right-start'}
+            <platform-popover id="price" trigger="hover" role="tooltip" placement=${this.detailed ? 'bottom-end' : this.narrow.matches ? 'bottom-start' : 'right-start'}
                 @popover-open=${() => { this.expanded = true; this.refresh(3000); }}
                 @popover-close=${() => { this.expanded = false; }}>
                 <article aria-live="polite">

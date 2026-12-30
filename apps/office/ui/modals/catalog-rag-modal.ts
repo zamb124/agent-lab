@@ -9,9 +9,6 @@ import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date
 import { isJsonObject } from '@platform/lib/utils/json-object.js';
 import {
     buildAdvancedRetrievalPayloadFromPanel,
-    defaultRetrievalPanelValue,
-    packAdvancedRetrievalPayload,
-    packSearchRequestOptions,
     panelValueFromSearchOptions,
 } from '@platform/lib/rag/pack_search_request_options.js';
 import '@platform/lib/components/platform-switch.js';
@@ -40,12 +37,10 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
         catalogId: { type: String },
         catalogTitle: { type: String },
         _retrievalPanel: { state: true },
-        _platformDefaults: { state: true },
     }
     declare catalogId: string;
     declare catalogTitle: string;
-    declare _retrievalPanel: unknown;
-    declare _platformDefaults: unknown;
+    declare _retrievalPanel: Record<string, unknown> | null;
 
 
     static override styles: CSSResultGroup = [
@@ -118,8 +113,7 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
         this.size = 'md';
         this.catalogId = '';
         this.catalogTitle = '';
-        this._retrievalPanel = defaultRetrievalPanelValue();
-        this._platformDefaults = null;
+        this._retrievalPanel = null;
         this._status = this.useOp(STATUS_OP);
         this._enable = this.useOp(ENABLE_OP);
         this._disable = this.useOp(DISABLE_OP);
@@ -137,29 +131,17 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
     private _localeSel: SelectController<unknown>;
 
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        if (typeof this.catalogId === 'string' && this.catalogId.length > 0) {
-            this._status.run({ catalog_id: this.catalogId });
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('catalogId') || (changed.has('open') && this.open)) {
+            this._retrievalPanel = null;
+            if (this.catalogId) void this._status.run({ catalog_id: this.catalogId });
         }
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        if (changed.has('_retrievalPanel' as keyof OfficeCatalogRagModal) || changed.has('catalogId')) {
-            this._syncRetrievalPanelFromStatus();
-        }
-    }
-
-    private _syncRetrievalPanelFromStatus() {
-        const status = this._statusPayload();
-        if (!status) {
-            return;
-        }
-        const searchOptions = status.search_options;
-        this._retrievalPanel = panelValueFromSearchOptions(isJsonObject(searchOptions) ? searchOptions : null);
-        const platformDefaults = status.platform_defaults;
-        this._platformDefaults = isJsonObject(platformDefaults) ? platformDefaults : null;
+    private _searchPanel() {
+        const options = this._statusPayload()?.search_options;
+        return this._retrievalPanel ?? panelValueFromSearchOptions(isJsonObject(options) ? options : null);
     }
 
     override renderHeader() {
@@ -227,21 +209,12 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
         if (typeof this.catalogId !== 'string' || this.catalogId.length === 0) {
             return;
         }
-        const panel = this._retrievalPanel;
-        if (!isJsonObject(panel)) {
-            throw new Error('OfficeCatalogRagModal: invalid retrieval panel state');
-        }
-        /** @type {Record<string, unknown>} */
+        const panel = this._searchPanel();
         const packed: Record<string, unknown> = { catalog_id: this.catalogId };
         if (panel.usePlatformDefaults === true) {
             packed.clear_search_options = true;
         } else {
-            const panelPayload = buildAdvancedRetrievalPayloadFromPanel(panel);
-            Object.assign(
-                packed,
-                packSearchRequestOptions(panelPayload),
-                packAdvancedRetrievalPayload(panelPayload),
-            );
+            Object.assign(packed, buildAdvancedRetrievalPayloadFromPanel(panel));
         }
         await this._settings.run(packed);
         this._catalogs.load(null);
@@ -249,7 +222,7 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
 
     private _onRetrievalPanelChange(e: CustomEvent<{ value?: unknown }>) {
         const value = e.detail && e.detail.value;
-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        if (!isJsonObject(value)) {
             throw new Error('OfficeCatalogRagModal: invalid retrieval panel value');
         }
         this._retrievalPanel = value;
@@ -320,8 +293,8 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
                         <div class="search-options-hint">${this.t('catalog_rag_modal.search_options_hint')}</div>
                         <platform-rag-retrieval-panel
                             compact
-                            .value=${this._retrievalPanel}
-                            .platformDefaults=${this._platformDefaults}
+                            .value=${this._searchPanel()}
+                            .platformDefaults=${isJsonObject(status.platform_defaults) ? status.platform_defaults : null}
                             ?disabled=${busy}
                             @change=${this._onRetrievalPanelChange}
                         ></platform-rag-retrieval-panel>

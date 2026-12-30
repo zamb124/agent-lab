@@ -86,9 +86,14 @@ export class WikiSearchPage extends PlatformPage {
             }
 
 
-            platform-segmented-control {
+            .search-modes {
+                display: flex;
+                flex-wrap: wrap;
+                gap: var(--space-2);
                 margin: var(--space-3) 0 var(--space-4);
             }
+
+            .search-modes platform-price-chip { align-self: stretch; }
 
             .count {
                 margin-bottom: var(--space-2);
@@ -202,17 +207,18 @@ export class WikiSearchPage extends PlatformPage {
                     .placeholder=${this.t('search.placeholder')}
                     .value=${this._query}
                     @change=${this._onInput}
-                >
-                    <platform-price-chip slot="suffix" action="retrieval"
+                ></platform-modal-search-field>
+                <div class="search-modes">
+                    <platform-segmented-control
+                        density="compact"
+                        .value=${this._mode}
+                        .items=${this._modeOptions()}
+                        @change=${(event: CustomEvent<{ value?: unknown }>) => this._onModeChange(event)}
+                    ></platform-segmented-control>
+                    <platform-price-chip action="retrieval"
                         .retrieval=${this._mode === MODE_LEXICAL ? {semantic: false, rerank: false} : undefined}
                     ></platform-price-chip>
-                </platform-modal-search-field>
-                <platform-segmented-control
-                    density="compact"
-                    .value=${this._mode}
-                    .items=${this._modeOptions()}
-                    @change=${(event: CustomEvent<{ value?: unknown }>) => this._onModeChange(event)}
-                ></platform-segmented-control>
+                </div>
 
                 ${this._renderResults()}
             </div>

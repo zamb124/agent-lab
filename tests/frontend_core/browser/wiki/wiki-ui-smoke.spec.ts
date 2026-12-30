@@ -2,8 +2,12 @@
  * Wiki UI — регистрация компонентов и базовые контракты фабрик.
  */
 
-import { expect } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { expect, elementUpdated, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
+import { prices, signIn } from '../helpers/company-prices.js';
+import { ensureTokensLoaded, shadow, qs, settleAnimations } from '../helpers/dom.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { resetPlatformState, bootstrapTestBus, bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { collectFactories } from '@platform/lib/events/index.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 
@@ -47,6 +51,58 @@ describe('wiki ui', () => {
         ];
         for (const tag of tags) {
             expect(customElements.get(tag), tag).to.exist;
+        }
+    });
+
+    it('показывает условия поиска до ввода и учитывает настройки ранжирования', async () => {
+        await bootstrapLocalizedTestBus('wiki', { factories: WikiApp.factories });
+        await ensureTokensLoaded();
+        await setViewport({width: 390, height: 640});
+        const realRequest = platformWs.request;
+        const quote = prices('Альфа', '0');
+        quote.default_retrieval.rerank = false;
+        quote.rates.push(
+            {key: 'embedding', state: 'paid', amount: '0.002', example_quantity: 1000, example_total: '2'},
+            {key: 'rerank', state: 'paid', amount: '0.008', example_quantity: 1000, example_total: '8'},
+        );
+        signIn('Альфа');
+        let searches = 0;
+        platformWs.request = async request => {
+            if (request.type === 'frontend/billing/quotes_requested') return quote;
+            searches++;
+            return [];
+        };
+        try {
+            const page = await fixture<HTMLElement>(html`<wiki-search-page></wiki-search-page>`);
+            const chip = qs(shadow(page), 'platform-price-chip');
+            const trigger = qs(shadow(chip), 'button');
+            await waitUntil(() => trigger.dataset.mode === 'free');
+            const modes = qs(shadow(page), 'platform-segmented-control');
+            modes.dispatchEvent(new CustomEvent('change', {detail: {value: 'semantic'}}));
+            await elementUpdated(page);
+            await waitUntil(() => trigger.dataset.mode === 'paid');
+            trigger.click();
+            await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true');
+            const popover = qs(shadow(chip), 'platform-popover');
+            await settleAnimations(popover);
+            await settleAnimations(qs(shadow(popover), '[part="surface"]'));
+            const article = qs(shadow(chip), 'article');
+            expect(article.textContent).to.contain('Альфа').and.contain('0,002').and.not.contain('0,008');
+            const rect = article.getBoundingClientRect();
+            expect(rect.right).to.be.at.most(390);
+            expect(rect.left).to.be.at.least(0);
+            expect(rect.top).to.be.at.least(modes.getBoundingClientRect().bottom);
+            expect(trigger.getBoundingClientRect().width).to.be.greaterThan(15);
+            await executeServerCommand('review-screenshot', {
+                path: '/tmp/wiki-price-390.png', x: 0, y: 0, width: 390, height: 520,
+            });
+            modes.dispatchEvent(new CustomEvent('change', {detail: {value: 'lexical'}}));
+            await waitUntil(() => trigger.dataset.mode === 'free');
+            expect(article.textContent).not.to.contain('0,002');
+            expect(searches).to.equal(0);
+        } finally {
+            fixtureCleanup();
+            platformWs.request = realRequest;
         }
     });
 

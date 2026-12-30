@@ -120,6 +120,8 @@ describe('wiki page save — WS транспорт и форма ответа', 
     it('_loadPage разворачивает WikiPageResponse — _page это внутренняя страница', async () => {
         const view = await mountPageView();
 
+        await view.updateComplete;
+        expect(view.shadowRoot?.querySelector('.save-state platform-price-chip[action="embedding"]')).to.exist;
         expect(view._page).to.equal(PAGE);
         expect(view._page.content).to.deep.equal(PAGE_CONTENT);
         expect(view._page.page).to.equal(undefined);
@@ -130,6 +132,7 @@ describe('wiki page save — WS транспорт и форма ответа', 
         const view = await mountPageView();
         await view.updateComplete;
         expect(view.shadowRoot?.querySelector('platform-rich-editor')?.hasAttribute('readonly')).to.equal(true);
+        expect(view.shadowRoot?.querySelector('.save-state platform-price-chip')).to.equal(null);
         expect(view.shadowRoot?.querySelector('[data-wiki-title]')?.hasAttribute('readonly')).to.equal(true);
         expect(view.shadowRoot?.querySelector('[data-wiki-icon]')).to.equal(null);
         expect(view._pageMenuItems().map((item: { id: string }) => item.id)).to.deep.equal(['history', 'export_markdown']);

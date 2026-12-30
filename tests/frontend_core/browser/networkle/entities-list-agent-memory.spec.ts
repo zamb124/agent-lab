@@ -527,6 +527,8 @@ describe('networkle entities list — agent memory namespace', function () {
         const bar = page.shadowRoot.querySelector('platform-filter-bar');
         if (!bar) throw new Error('filter bar required');
         const modes = qs(bar, 'platform-segmented-control');
+        const searchPrice = qs(bar, 'platform-price-chip[action="retrieval"]');
+        expect(searchPrice).to.have.deep.property('retrieval', {semantic: true, rerank: true});
         // Пользователь переключает режим на semantic — чистый смысловой recall.
         // i18n-гонка: до ресеидирования текст кнопки — сырой ключ, ждём человеческий
         let semanticButton: HTMLButtonElement | undefined;
