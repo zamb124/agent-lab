@@ -489,6 +489,7 @@ export interface BillingPlanChangeResponse {
  * BillingQuotes
  */
 export interface BillingQuotes {
+    "usd_conversion": UsdConversion | null;
     "default_retrieval": RetrievalStages;
     "company_id": string;
     "company_name": string;
@@ -2538,11 +2539,11 @@ export interface RouterUnitPrice {
  * RouterUsdPrice
  */
 export interface RouterUsdPrice {
-    "source": "usd";
-    "cost_usd": Money;
     "rate_date": string;
     "rub_per_usd": Money;
     "multiplier": Money;
+    "source": "usd";
+    "cost_usd": Money;
     [key: string]: unknown;
 }
 
@@ -2954,6 +2955,16 @@ export interface TransactionResponse {
  * Типы использования ресурсов
  */
 export type UsageType = "tool_call" | "llm_request" | "embedding_request" | "rerank_request" | "agent_execution" | "flow_execution" | "file_upload" | "storage_usage";
+
+/**
+ * Public terms of a captured CBR conversion, shared by quotes and receipts.
+ */
+export interface UsdConversion {
+    "rate_date": string;
+    "rub_per_usd": Money;
+    "multiplier": Money;
+    [key: string]: unknown;
+}
 
 export type dict = Record<string, JsonValue>;
 

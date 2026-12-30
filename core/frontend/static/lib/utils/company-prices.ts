@@ -1,7 +1,9 @@
 import { httpRequest } from '../events/http.js';
 import { isPlainRecord } from '../events/payload.js';
 import type { AuthState } from '../events/reducers/auth.js';
-import type { BillingQuotes, BillingRate, PriceKey } from '../events/wire/frontend.gen.js';
+import type { BillingQuotes, BillingRate, PriceKey, UsdConversion } from '../events/wire/frontend.gen.js';
+import { formatPlatformDate } from './format-platform-date.js';
+import { formatPlatformNumber } from './format-platform-number.js';
 import { accountCompanyId, profileUserId } from './account-profile.js';
 
 export const COMPANY_PRICES_PATH = '/frontend/api/billing/quotes';
@@ -47,6 +49,27 @@ export function formatBillingRub(value: string, locale: string): string {
     return `${number.format(Number(value))} ₽`;
 }
 
+/** Show the exact factors captured by Billing. The server alone calculates the resulting charge. */
+export function conversionTerms(conversion: UsdConversion, locale: string) {
+    return {
+        date: formatPlatformDate(conversion.rate_date, locale),
+        rate: formatBillingRub(String(conversion.rub_per_usd), locale),
+        factor: formatPlatformNumber(Number(conversion.multiplier), locale, { maximumFractionDigits: 20 }),
+    };
+}
+
+function readConversion(value: unknown): UsdConversion | null {
+    if (!isPlainRecord(value) || typeof value.rate_date !== 'string'
+        || !/^\d{4}-\d{2}-\d{2}$/.test(value.rate_date)) return null;
+    const date = new Date(value.rate_date);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value.rate_date) return null;
+    const decimal = (n: unknown): n is string | number => (typeof n === 'number'
+        || (typeof n === 'string' && /^\d+(?:\.\d+)?$/.test(n))) && Number.isFinite(Number(n));
+    const {rate_date, rub_per_usd, multiplier} = value;
+    if (!decimal(rub_per_usd) || Number(rub_per_usd) <= 0 || !decimal(multiplier) || Number(multiplier) < 0) return null;
+    return {rate_date, rub_per_usd, multiplier};
+}
+
 /** Only the scoped model prices cross into the standalone chat. No account data is persisted. */
 export function readModelPrices(body: unknown, companyId: string, userId: string) {
     if (!companyId || !userId || !isPlainRecord(body) || body.company_id !== companyId
@@ -65,7 +88,12 @@ export function readModelPrices(body: unknown, companyId: string, userId: string
             || (row.state === 'free') !== (Number(value) === 0)) return null;
         return value;
     }
-    return { company: body.company_name, input: price('input', 1000), output: price('output', 1000), usd: price('usd') };
+    const usd = price('usd');
+    const conversion = usd === null ? null : readConversion(body.usd_conversion);
+    return {
+        company: body.company_name, input: price('input', 1000), output: price('output', 1000),
+        usd: conversion ? usd : null, conversion,
+    };
 }
 
 export type ModelPrices = ReturnType<typeof readModelPrices>;

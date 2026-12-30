@@ -68,7 +68,8 @@ describe('flow-ui-model-picker', () => {
             const reads: string[] = [];
             el.client = { canSelectChatModel: true, modelPrices: async (company, user) => {
                 reads.push(company + '/' + user);
-                return { company: 'Альфа', input: '0.012345', output: '0.077', usd: '100' };
+                return { company: 'Альфа', input: '0.012345', output: '0.077', usd: '100',
+                    conversion: {rate_date: '2026-01-19', rub_per_usd: '80', multiplier: '1.25'} };
             } };
             const sent: unknown[] = [];
             el.addEventListener('model-select', e => sent.push((e as CustomEvent).detail));
@@ -96,7 +97,7 @@ describe('flow-ui-model-picker', () => {
             await elementUpdated(el);
             const preview = qs(shadow(el), '.estimate');
             expect(preview.getAttribute('role')).to.equal('status');
-            for (const text of ['могут стать платными', '0,012345', '0,077', '1 000 токенов', '100,00']) {
+            for (const text of ['могут стать платными', '0,012345', '0,077', '1 000 токенов', '100,00', 'Курс ЦБ на 19.01.2026', '80,00', '× 1,25']) {
                 expect(preview.textContent).to.include(text);
             }
             expect(rows[1]!.getAttribute('aria-selected')).to.equal('true');
@@ -133,7 +134,7 @@ describe('flow-ui-model-picker', () => {
         let reads = 0;
         el.client = { canSelectChatModel: true, modelPrices: async () => {
             if (++reads === 1) throw new Error('offline');
-            return { company: 'Альфа', input: '0', output: '0.10', usd: null };
+            return { company: 'Альфа', input: '0', output: '0.10', usd: null, conversion: null };
         } };
         await elementUpdated(el);
         const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
@@ -159,7 +160,7 @@ describe('flow-ui-model-picker', () => {
         const requests: {signal: AbortSignal; finish: () => void}[] = [];
         el.client = { canSelectChatModel: true, modelPrices: (company, user, signal) =>
             new Promise(resolve => requests.push({ signal, finish: () => resolve({
-                company: company + '/' + user, input: '3', output: null, usd: null,
+                company: company + '/' + user, input: '3', output: null, usd: null, conversion: null,
             }) })) };
         await elementUpdated(el);
         qs<HTMLButtonElement>(shadow(el), '.trigger').click();

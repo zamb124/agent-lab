@@ -228,6 +228,7 @@
   "model_payment_switch_external": "Your provider may charge for this switch from the free pool.",
   "model_payment_input": "Per 1,000 input tokens",
   "model_payment_output": "Per 1,000 output tokens",
+  "model_payment_conversion": "Bank of Russia on {date} · {rate} × {factor} plan multiplier",
   "model_payment_usd": "Per USD",
   "model_payment_loading": "Checking company rates…",
   "model_payment_unavailable": "Price unavailable",

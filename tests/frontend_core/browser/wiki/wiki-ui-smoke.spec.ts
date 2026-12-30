@@ -4,7 +4,7 @@
 
 import { expect, elementUpdated, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
 import { prices, signIn } from '../helpers/company-prices.js';
-import { ensureTokensLoaded, shadow, qs, settleAnimations } from '../helpers/dom.js';
+import { ensureTokensLoaded, shadow, qs, settlePopover } from '../helpers/dom.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { resetPlatformState, bootstrapTestBus, bootstrapLocalizedTestBus } from '../helpers/reset.js';
@@ -83,9 +83,7 @@ describe('wiki ui', () => {
             await waitUntil(() => trigger.dataset.mode === 'paid');
             trigger.click();
             await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true');
-            const popover = qs(shadow(chip), 'platform-popover');
-            await settleAnimations(popover);
-            await settleAnimations(qs(shadow(popover), '[part="surface"]'));
+            await settlePopover(qs(shadow(chip), 'platform-popover'));
             const article = qs(shadow(chip), 'article');
             expect(article.textContent).to.contain('Альфа').and.contain('0,002').and.not.contain('0,008');
             const rect = article.getBoundingClientRect();

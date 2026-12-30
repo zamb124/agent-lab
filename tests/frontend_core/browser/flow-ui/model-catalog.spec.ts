@@ -27,11 +27,19 @@ describe('chat model catalog', () => {
     it('rejects account mismatches and never interprets missing, conflicting or invalid amounts as zero', () => {
         const input = {key: 'input', state: 'paid', example_quantity: 1000, example_total: '0.012345'};
         const output = {key: 'output', state: 'free', example_quantity: 1000, example_total: '0'};
-        const body = {company_id: 'a', company_name: 'Alpha', user_id: 'x', currency: 'RUB',
+        const conversion = {rate_date: '2026-01-19', rub_per_usd: '78.80', multiplier: '1.2'};
+        const body = {usd_conversion: conversion, company_id: 'a', company_name: 'Alpha', user_id: 'x', currency: 'RUB',
             rates: [input, output, {key: 'usd', state: 'paid', amount: '94.56'}]};
         expect(readModelPrices(body, 'a', 'x')).to.deep.equal({
-            company: 'Alpha', input: '0.012345', output: '0', usd: '94.56',
+            company: 'Alpha', input: '0.012345', output: '0', usd: '94.56', conversion,
         });
+        for (const usd_conversion of [null, {}, {...conversion, rate_date: '2026-02-31'},
+            {...conversion, rub_per_usd: '0'}, {...conversion, multiplier: '-1'}, {...conversion, multiplier: 'NaN'}]) {
+            const result = readModelPrices({...body, usd_conversion}, 'a', 'x');
+            expect(result.usd).to.equal(null);
+            expect(result.conversion).to.equal(null);
+            expect(result.input).to.equal(input.example_total);
+        }
         for (const [company, user] of [['b','x'], ['a','y'], ['','x'], ['a','']] as const) {
             expect(() => readModelPrices(body, company, user)).to.throw('scope');
         }

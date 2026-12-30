@@ -132,12 +132,17 @@ class RouterCacheWrite(StrictBaseModel):
         return result
 
 
-class RouterUsdPrice(StrictBaseModel):
-    source: Literal["usd"]
-    cost_usd: Money
+class UsdConversion(StrictBaseModel):
+    """Public terms of a captured CBR conversion, shared by quotes and receipts."""
+
     rate_date: str
     rub_per_usd: Money
     multiplier: Money
+
+
+class RouterUsdPrice(UsdConversion):
+    source: Literal["usd"]
+    cost_usd: Money
 
 
 class RouterTokenPrice(StrictBaseModel):

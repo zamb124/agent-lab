@@ -15,7 +15,8 @@ from core.ai.providers import (
     platform_provider_specs_for_capability,
 )
 from core.billing.default_settlement_rules import default_settlement_rules_document
-from core.billing.router import is_free_local_retrieval
+from core.billing.model_pricing import ModelTariff
+from core.billing.router import UsdConversion, is_free_local_retrieval
 from core.billing.service import BillingService
 from core.billing.settlement_rules import SettlementRule, SettlementRulesDocument
 from core.clients.speech_provider_catalog import STT_TTS_PROVIDER_IDS, VAD_PROVIDER_IDS
@@ -73,6 +74,7 @@ class RetrievalStages(StrictBaseModel):
 
 
 class BillingQuotes(StrictBaseModel):
+    usd_conversion: UsdConversion | None
     default_retrieval: RetrievalStages
     company_id: str
     company_name: str
@@ -134,9 +136,7 @@ async def company_quotes(
         tariff = await billing.capture_model_tariff(company.tariff_plan, max_age=max_rate_age)
     except ValueError:
         # A missing exchange rate does not invalidate RUB-denominated quotes.
-        usd_price = None
-    else:
-        usd_price = tariff.charge(Decimal(1))
+        tariff = None
     # Only public model choices may appear in a selector. A private pricing rule is not a catalog entry.
     models = catalog.get("rerank", {}).keys() - {"*", "byok"}
     candidates = await AIModelRecord.catalog_entries_by_id_unordered({
@@ -147,14 +147,14 @@ async def company_quotes(
         rerank_choices=tuple(
             (entry.provider, entry.model_id) for entry in candidates.values() if entry.supports(AICapability.RERANK)
         ),
-        rules=rules, allowance=allowance, usd_price=usd_price,
+        rules=rules, allowance=allowance, tariff=tariff,
     )
 
 
 def quote_catalog(
     billing: BillingService, *, company: Company, user_id: str, voice: SpeechProvidersConfig, rag: RAGConfig,
     catalog: dict[str, dict[str, float]], rules: SettlementRulesDocument | None,
-    allowance: SandboxAllowance, usd_price: Decimal | None, rerank_choices: tuple[tuple[str, str], ...] = (),
+    allowance: SandboxAllowance, tariff: ModelTariff | None, rerank_choices: tuple[tuple[str, str], ...] = (),
 ) -> BillingQuotes:
     """Project a single effective catalog. No I/O or platform lookups inside resource pricing."""
     plan = company.tariff_plan
@@ -250,7 +250,14 @@ def quote_catalog(
                 rates.append(_rate(key, price, 1000))
     else:
         rates.extend([_rate("input"), _rate("output")])
-    rates.append(_rate("usd", usd_price if model_priced else None))
+    conversion = None
+    usd_unit = None
+    if tariff is not None and model_priced:
+        if tariff.plan != plan:
+            raise ValueError("USD quote and company tariff plans differ")
+        conversion = UsdConversion.model_validate(tariff, from_attributes=True)
+        usd_unit = tariff.charge(Decimal(1))
+    rates.append(_rate("usd", usd_unit))
     provider_options = {
         provider: [speech_unit("stt", provider), speech_unit("tts", provider)]
         for provider in sorted(STT_TTS_PROVIDER_IDS)
@@ -268,6 +275,7 @@ def quote_catalog(
         rerank_models.setdefault(provider, {})[model] = retrieval_unit("rerank", provider, model)
     options = resolve_platform_search_options(document_indexing=rag.document_indexing)
     return BillingQuotes(
+        usd_conversion=conversion,
         default_retrieval=RetrievalStages(
             semantic=options.channels is not None and options.channels.semantic,
             rerank=options.rerank is not False,

@@ -74,6 +74,12 @@ export async function settleAnimations(el: Element): Promise<void> {
     await Promise.all(el.getAnimations().map((animation) => animation.finished));
 }
 
+/** The popover fades on its host and moves on the surface inside its shadow root. */
+export async function settlePopover(popover: Element): Promise<void> {
+    await settleAnimations(popover);
+    await settleAnimations(qs(shadow(popover), '[part="surface"]'));
+}
+
 /** Reach the native search input so tests exercise the same events as typing. */
 export function searchControl(host: Element | null | undefined): HTMLInputElement | null {
     const field = host?.matches('platform-field') ? host : host?.shadowRoot?.querySelector('platform-field');

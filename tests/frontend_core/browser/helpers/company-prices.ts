@@ -6,7 +6,7 @@ export function prices(company: string, amount: string): BillingQuotes {
         key: 'stt', state: 'free', amount: '0', example_quantity: 120, example_total: '0',
     };
     return {
-        company_id: company, user_id: 'reader', company_name: company, plan: 'basic', currency: 'RUB',
+        usd_conversion: null, company_id: company, user_id: 'reader', company_name: company, plan: 'basic', currency: 'RUB',
         model_routes: { llm_chat: 'free' }, default_retrieval: { semantic: true, rerank: true }, rerank_models: {}, sandbox_remaining_ms: 10000, speech_sources: { stt: 'inference' },
         rates: [
             { key: 'room', state: 'paid', amount: '0.015', example_quantity: 20, example_total: '0.30' },

@@ -94,6 +94,7 @@
         }
     },
     "price": {
+        "conversion": "Bank of Russia on {date} · {rate} × {factor} plan multiplier",
         "chat_default": "Default chat model",
         "title": "Your company’s rates",
         "description": "Hover over a badge or tap it to see the terms and an example.",

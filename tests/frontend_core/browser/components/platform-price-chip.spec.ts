@@ -10,7 +10,7 @@ import '@platform/lib/components/llm/llm-config-editor.js';
 import type { PlatformLlmConfigEditor } from '@platform/lib/components/llm/llm-config-editor.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil, nextFrame } from '../helpers/render.js';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
-import { ensureTokensLoaded, qs, shadow, settleAnimations } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, settleAnimations, settlePopover } from '../helpers/dom.js';
 import { shot } from '../helpers/screenshot.js';
 
 const realRequest = platformWs.request;
@@ -40,13 +40,40 @@ describe('Company price chip', () => {
         await waitUntil(() => button(el).dataset.mode === 'paid');
         button(el).click();
         await waitUntil(() => el.expanded);
-        await settleAnimations(el);
+        await settlePopover(qs(shadow(el), 'platform-popover'));
         const box = card(el).getBoundingClientRect();
         expect(box.right).to.be.at.most(860);
         expect(box.left).to.be.at.least(0);
         expect(box.top).to.be.at.least(button(el).getBoundingClientRect().bottom);
         expect(box.bottom).to.be.at.most(600);
         expect(qs(card(el), '.example b').getBoundingClientRect().right).to.be.at.most(860);
+    });
+
+    it('shows the dated CBR conversion only for a managed charge and clears it on a company switch', async () => {
+        const first = prices('Альфа', '0');
+        first.usd_conversion = {rate_date: '2026-01-19', rub_per_usd: '78.8', multiplier: '1.2'};
+        first.rates.push({key: 'usd', state: 'paid', amount: '94.56', example_quantity: null, example_total: null});
+        platformWs.request = async () => first;
+        const el = await fixture<PlatformPriceChip>(html`
+            <platform-price-chip action="model" .modelRoute=${'managed'}></platform-price-chip>`);
+        await waitUntil(() => button(el).dataset.mode === 'variable');
+        expect(qs(card(el), '[data-rate="usd"] b').textContent).to.contain('94,56');
+        const terms = qs(card(el), '[data-conversion]').textContent;
+        expect(terms).to.contain('Курс ЦБ на 19.01.2026').and.contain('78,80').and.contain('× 1,2');
+        for (const route of ['free', 'byok'] as const) {
+            el.modelRoute = route;
+            await elementUpdated(el);
+            expect(card(el).querySelector('[data-conversion]')).to.equal(null);
+            expect(card(el).textContent).not.to.contain('94,56');
+        }
+        const second = prices('Бета', '0');
+        second.rates.push({key: 'usd', state: 'unavailable', amount: null, example_quantity: null, example_total: null});
+        platformWs.request = async () => second;
+        el.modelRoute = 'managed';
+        signIn('Бета');
+        await waitUntil(() => button(el).dataset.mode === 'unavailable');
+        expect(card(el).textContent).to.contain('Бета').and.not.contain('78,80').and.not.contain('94,56');
+        expect(card(el).querySelector('[data-conversion]')).to.equal(null);
     });
 
     it('recomputes the actual search stages on every draft change, including platform defaults', async () => {
@@ -392,7 +419,7 @@ describe('Company price chip', () => {
             name: button(el).getAttribute('aria-label'), touch: navigator.maxTouchPoints > 0,
         });
         await waitUntil(() => el.expanded);
-        await settleAnimations(el);
+        await settlePopover(qs(shadow(el), 'platform-popover'));
         const rect = card(el).getBoundingClientRect();
         expect(rect.left).to.be.at.least(0);
         expect(rect.width).to.be.greaterThan(220);

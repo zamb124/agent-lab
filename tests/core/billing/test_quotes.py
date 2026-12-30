@@ -19,6 +19,7 @@ from core.config.models import (
 from core.models.billing_models import DEFAULT_TARIFF_PRICES, TariffPlan, UsageRecord
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.billing_settlement_rules import BillingSettlementRules
+from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company
 from core.models.sandbox_month import SandboxMonth
 from core.rag_indexing_schema import IndexProfileSearchDefaults, RerankerSearchDefaults, SearchChannelsDefaults
@@ -87,7 +88,7 @@ async def test_quote_includes_actual_plan_multiplier_once_and_never_uses_diagnos
     rates = _rates(quote_catalog(
         billing, company=company, user_id="reader", voice=SpeechProvidersConfig(), rag=RAGConfig(),
         catalog=billing.get_static_resource_base_prices(), rules=None,
-        allowance=await SandboxMonth.allowance(unique_id), usd_price=None,
+        allowance=await SandboxMonth.allowance(unique_id), tariff=None,
     ))
     assert rates["usd"].state == "unavailable"
     assert Decimal(rates["room"].amount) == Decimal("0.5")
@@ -96,6 +97,34 @@ async def test_quote_includes_actual_plan_multiplier_once_and_never_uses_diagnos
     assert rates["recording"].amount is None and rates["recording"].example_total is None
     assert rates["capture"].state == "unavailable"
     assert rates["input"].state == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_usd_terms_match_the_captured_tariff_and_stale_rate_never_becomes_a_free_offer(
+    frontend_di, usd_rub_rate: ExchangeRate, unique_id: str,
+) -> None:
+    billing = frontend_di.billing_service
+    for plan in (TariffPlan.FREE, TariffPlan.BASIC, TariffPlan.PREMIUM):
+        company = Company(company_id=unique_id, name="FX", tariff_plan=plan)
+        snapshot = await _quotes(billing, company)
+        tariff = await billing.capture_model_tariff(plan, max_age=timedelta(hours=1))
+        terms = snapshot.usd_conversion
+        assert terms is not None
+        assert terms.rate_date == usd_rub_rate.effective_on.isoformat()
+        assert terms.rub_per_usd == Decimal(str(usd_rub_rate.rate))
+        assert terms.multiplier == Decimal(str(billing.managed_usd_multiplier(plan)))
+        assert Decimal(_rates(snapshot)["usd"].amount) == tariff.charge(Decimal(1))
+        assert Decimal(_rates(snapshot)["usd"].amount) == terms.rub_per_usd * terms.multiplier
+        assert "rate_id" not in snapshot.model_dump_json()
+        stale = await company_quotes(
+            billing, company=company, user_id="reader", voice=SpeechProvidersConfig(),
+            rag=RAGConfig(), max_rate_age=timedelta(microseconds=1),
+        )
+        assert stale.usd_conversion is None
+        assert _rates(stale)["usd"].state == "unavailable"
+        assert _rates(stale)["usd"].amount is None
+        assert _rates(stale)["input"] == _rates(snapshot)["input"]
+        assert _rates(stale)["recording"] == _rates(snapshot)["recording"]
 
 
 @pytest.mark.asyncio
@@ -133,7 +162,7 @@ async def test_retrieval_options_respect_local_routes_wildcard_and_model_prices(
     catalog.update({"embedding": {"*": 0.0234}, "rerank": {"*": 0.0005, "extra": 0.004, "promo": 0}})
     snapshot = quote_catalog(
         billing, company=company, user_id="reader", voice=SpeechProvidersConfig(), rag=rag,
-        catalog=catalog, rules=None, allowance=await SandboxMonth.allowance(unique_id), usd_price=None,
+        catalog=catalog, rules=None, allowance=await SandboxMonth.allowance(unique_id), tariff=None,
         rerank_choices=(("cloud_ru", "extra"), ("cloud_ru", "promo")),
     )
     assert snapshot.default_retrieval.model_dump() == {"semantic": False, "rerank": False}

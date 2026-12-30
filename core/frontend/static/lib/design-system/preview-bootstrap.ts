@@ -31,7 +31,9 @@ import { buildPlatformAuxiliaryFileCreateSpecJson } from '../utils/file-create-s
 import type { PaletteItem } from '../components/platform-command-palette.js';
 import { accountDeletionOp } from '../events/resources/account-deletion.resource.js';
 import { billingQuotesOp } from '../events/resources/billing-quotes.resource.js';
-import type { BillingQuotes } from '../events/wire/frontend.gen.js';
+import { CoreAuthEvents, createAuthEffect } from '../events/effects/auth.effect.js';
+import { httpRequest } from '../events/http.js';
+import { COMPANY_PRICES_PATH, PRICE_REQUEST_TIMEOUT_MS } from '../utils/company-prices.js';
 import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
 import { workItemGetOp, worktrackerWorkItemFactories } from '../events/resources/work-items.resource.js';
 import { createIconEffect } from '../events/effects/icon.effect.js';
@@ -170,6 +172,7 @@ async function bootstrapUiKitRuntime(): Promise<void> {
             registerFactory(factory);
         }
     }
+    const pricePreview = new URLSearchParams(location.search).get('component') === 'platform-price-chip';
     const collected = collectFactories(factories);
     if (!hasPlatformBus()) {
         const { reducer, initialState } = buildPlatformReducer(collected.slices);
@@ -181,6 +184,7 @@ async function bootstrapUiKitRuntime(): Promise<void> {
         // Иконки грузятся по требованию через тот же effect, что и в приложении:
         // компоненты диспатчат load_requested, effect доставляет SVG в state.icon.
         bus.registerEffect(createIconEffect({ platformApexOrigin: window.location.origin }));
+        if (pricePreview) bus.registerEffect(createAuthEffect({}));
         setPlatformBus(bus);
     }
     const { getPlatformBus } = await import('../events/bus-singleton.js');
@@ -189,19 +193,22 @@ async function bootstrapUiKitRuntime(): Promise<void> {
     const bundle = await loadLocaleBundle(locale);
     bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle }, { source: 'system' });
     bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale }, { source: 'system' });
-    seedDemoState(bus);
-    // This isolated playground has no WS transport. Resolve only the specimen from its manifest.
+    // The isolated preview has no WebSocket. Use the same scoped, read-only HTTP mirror as standalone chat.
+    if (pricePreview) {
+        bus.dispatch(CoreAuthEvents.USER_SILENT_PROBE_REQUESTED, null, { source: 'system' });
+    } else {
+        seedDemoState(bus);
+    }
     bus.subscribeType(billingQuotesOp.events.REQUESTED, event => {
-        const result: BillingQuotes = {
-            company_id: 'demo-company', user_id: 'demo-user-1', company_name: locale === 'ru' ? 'Пример' : 'Example',
-            plan: 'basic', currency: 'RUB', sandbox_remaining_ms: 0, provider_options: {}, default_retrieval: { semantic: true, rerank: true }, rerank_models: {}, speech_sources: {}, model_routes: { llm_chat: 'free' },
-            rates: [
-                { key: 'recording', state: 'paid', amount: '0.075', example_quantity: 20, example_total: '1.50' },
-                { key: 'room', state: 'paid', amount: '0.015', example_quantity: 20, example_total: '0.30' },
-            ],
-        };
-        queueMicrotask(() => bus.dispatch(billingQuotesOp.events.SUCCEEDED, { result },
-            { source: 'system', causation_id: event.id }));
+        const meta = { source: 'http' as const, causation_id: event.id };
+        const failed = () => bus.dispatch(billingQuotesOp.events.FAILED, { message: 'Price unavailable' }, meta);
+        if (!pricePreview) {
+            queueMicrotask(failed);
+            return;
+        }
+        void httpRequest({
+            url: COMPANY_PRICES_PATH, credentials: 'same-origin', signal: AbortSignal.timeout(PRICE_REQUEST_TIMEOUT_MS),
+        }).then(result => bus.dispatch(billingQuotesOp.events.SUCCEEDED, { result }, meta), failed);
     });
     bus.subscribeType(workItemGetOp.events.REQUESTED, event => {
         if (!isPlainRecord(event.payload) || event.payload.work_item_id !== 'sample-delivery') return;

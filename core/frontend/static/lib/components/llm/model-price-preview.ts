@@ -1,5 +1,5 @@
 import { css, html, nothing, type ReactiveControllerHost } from 'lit';
-import { formatBillingRub, PRICE_REFRESH_MS, type ModelPrices } from '../../utils/company-prices.js';
+import { conversionTerms, formatBillingRub, PRICE_REFRESH_MS, type ModelPrices } from '../../utils/company-prices.js';
 import { flowUIText } from '../../flow-ui/utils/text.js';
 import type { ChatPreference } from './llm-selection.js';
 import { stepRoute } from './model-choice.js';
@@ -71,7 +71,9 @@ export class ModelPricePreview {
                         <div class="conversion">${flowUIText(locale, 'model_payment_or')}
                             <span>${flowUIText(locale, 'model_payment_usd')}<b>${amount(prices.usd)}</b></span>
                         </div>
-                    </div>`}
+                    </div>
+                    ${prices.conversion ? html`<span data-conversion>${flowUIText(locale,
+                        'model_payment_conversion', conversionTerms(prices.conversion, locale))}</span>` : nothing}`}
             ${compare || payment.route === 'free' ? nothing : html`<span>${payment.hint}</span>`}
         </div>`;
     }

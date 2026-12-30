@@ -5,7 +5,7 @@ import type { retrievalStages } from '../rag/pack_search_request_options.js';
 import type { StepRoute } from './llm/model-choice.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { accountCompanyId, profileUserId } from '../utils/account-profile.js';
-import { companyQuotes, formatBillingRub, PRICE_REFRESH_MS, providerRate } from '../utils/company-prices.js';
+import { companyQuotes, conversionTerms, formatBillingRub, PRICE_REFRESH_MS, providerRate } from '../utils/company-prices.js';
 import { MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import './platform-icon.js';
 import './platform-popover.js';
@@ -210,8 +210,16 @@ export class PlatformPriceChip extends PlatformElement {
     private renderLine(rate: BillingRate, primary: boolean): TemplateResult {
         const label = this.t(`price.name.${rate.key}`);
         const unit = this.t(`price.unit.${rate.key}`);
-        if (!primary) return html`
-            <div class="line" data-rate=${rate.key}><span>${label}<small>${unit}</small></span><b>${this.rateValue(rate)}</b></div>`;
+        if (!primary) {
+            const conversion = rate.key === 'usd' && rate.amount !== null ? this.snapshot?.usd_conversion : null;
+            return html`<div class="line" data-rate=${rate.key}>
+                <span>${label}<small>${unit}</small>
+                    ${conversion ? html`<small data-conversion>${this.t('price.conversion',
+                        conversionTerms(conversion, this.locale.value))}</small>` : nothing}
+                </span>
+                <b>${this.rateValue(rate)}</b>
+            </div>`;
+        }
         return html`
             <div class="primary" data-primary=${rate.key}>
                 ${rate.key !== this.action ? html`<span>${label}</span>` : nothing}
@@ -278,7 +286,8 @@ export class PlatformPriceChip extends PlatformElement {
         else if (models.length && !metered && !billed.some(row => row.state === 'paid' || row.state === 'unavailable')) {
             mode = models.some(item => item.route === 'byok') || billed.some(row => row.state === 'external') ? 'external' : 'free';
         } else mode = priceMode(billed, variable);
-        const state = this.t(`price.state.${mode === 'variable' && route === 'managed' ? 'managed' : mode}`);
+        const labelMode = mode === 'restricted' && !this.restricted ? 'unavailable' : mode;
+        const state = this.t(`price.state.${labelMode === 'variable' && route === 'managed' ? 'managed' : labelMode}`);
         const lead = lines[0];
         const detailedRate = this.detailed && !variable && lead?.amount != null && mode === 'paid'
             ? lead : null;
@@ -286,8 +295,8 @@ export class PlatformPriceChip extends PlatformElement {
         const unit = detailedRate ? this.t(`price.unit.${detailedRate.key}`) : '';
         const topic = stages?.semantic === false ? 'lexical'
             : groups.search?.some(key => key === this.action) ? 'search' : this.action;
-        const help = mode === 'unavailable' || mode === 'loading' || mode === 'restricted'
-            ? mode : mode === 'external' && !models.length ? 'external' : route === 'free' ? 'pool' : topic;
+        const help = labelMode === 'unavailable' || labelMode === 'loading' || labelMode === 'restricted'
+            ? labelMode : mode === 'external' && !models.length ? 'external' : route === 'free' ? 'pool' : topic;
         return html`
             <button type="button" aria-expanded=${String(this.expanded)} aria-controls="price"
                 aria-label=${[title, badge, unit].filter(Boolean).join(' · ')} aria-describedby=${this.expanded ? 'price' : nothing} data-mode=${mode}

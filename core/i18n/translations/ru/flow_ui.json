@@ -228,6 +228,7 @@
   "model_payment_switch_external": "При переходе с бесплатной модели плату может взять поставщик.",
   "model_payment_input": "Ввод за 1 000 токенов",
   "model_payment_output": "Вывод за 1 000 токенов",
+  "model_payment_conversion": "Курс ЦБ на {date} · {rate} × {factor} по тарифу",
   "model_payment_usd": "За 1 USD",
   "model_payment_loading": "Уточняем тариф компании…",
   "model_payment_unavailable": "Цена недоступна",
