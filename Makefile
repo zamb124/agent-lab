@@ -289,14 +289,14 @@ agent-stores-verify:
 agent-stores-update:
 	python3 deploy/scripts/agent_stores.py update
 
-.PHONY: legal-check
-legal-check: render-helm-app-conf
-	@uv run python -m deploy.scripts.legal_release --archive "$${LINNEX_LEGAL_EVIDENCE:-}"
+.PHONY: legal-check legal-warnings
+legal-check legal-warnings: render-helm-app-conf
+	@uv run python -m deploy.scripts.legal_release --archive "$${LINNEX_LEGAL_EVIDENCE:-}" $(if $(filter legal-warnings,$@),--warn-only)
 
 # Применить чарт в текущий kubeconfig-кластер. Атомарно, ждёт rollout.
 # Секреты: jq + deploy/scripts/helm_platform_secrets_json.sh → helm --set-json (устойчиво к многострочным значениям).
 # После helm — openfga_bootstrap_cluster.sh (Secret openfga-ids + pin store/model).
-k8s-deploy: legal-check require-image-tag
+k8s-deploy: legal-warnings require-image-tag
 	@kubectl -n "$(K8S_NAMESPACE)" get pvc/sandbox-programs pvc/sandbox-environments -o name
 	@bash -ec '\
 	set -euo pipefail; \

@@ -14,8 +14,29 @@ from core.billing.router import RouterAdmission
 from core.config.models import LegalRelease, SellerTerms, default_platform_brands
 from core.identity.legal_access import current_release, edition, route_digest
 from core.utils.time import utcnow
-from deploy.scripts.legal_release import problems, verify_package
+from deploy.scripts.legal_release import check, problems, verify_package
 from scripts.tools.legal_evidence import incident_deadlines
+
+
+def test_missing_documents_warn_on_deploy_and_fail_strict_audit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    domain = "linnex.io"
+    profile = tmp_path / "production.json"
+    _ = profile.write_text(json.dumps({
+        "server": {"env": "production"},
+        "platform_brands": {domain: default_platform_brands()[domain].model_dump(mode="json")},
+    }))
+    with pytest.raises(SystemExit, match="LINNEX_LEGAL_EVIDENCE"):
+        check(profile, None)
+    check(profile, None, warn_only=True)
+    output = capsys.readouterr()
+    assert not output.out
+    assert "[WARN] Нужен закрытый архив" in output.err and "[WARN] linnex.io" in output.err
+    assert "Выкладка продолжается" in output.err
+    _ = profile.write_text('{"server":{"env":"production"},"platform_brands":{}}')
+    with pytest.raises(ValueError, match="домен оператора"):
+        check(profile, None, warn_only=True)
 
 
 def test_production_domains_can_release_without_regulator_evidence(tmp_path: Path) -> None:
@@ -138,7 +159,8 @@ def test_release_is_bound_to_content_and_archive(tmp_path: Path) -> None:
     assert verify_package(folder, release) == ["contracts", "security"]
     assert problems(profile, folder)
     _ = profile.write_text(json.dumps({"platform_brands": brands, "server": {"env": "development"}}))
-    assert problems(profile, folder)
+    with pytest.raises(ValueError, match="производственный профиль"):
+        check(profile, folder, warn_only=True)
     with pytest.raises(ValidationError):
         _ = LegalRelease.model_validate({**release.model_dump(), "approved_at": now.replace(tzinfo=None)})
 

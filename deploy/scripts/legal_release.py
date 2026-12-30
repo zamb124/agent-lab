@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import sys
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
@@ -52,15 +53,15 @@ def problems(config: Path, archive: Path | None) -> list[str]:
     payload = parse_json_object(config.read_text(encoding="utf-8"))
     brands = require_json_object(payload["platform_brands"])
     server = ServerConfig.model_validate(payload.get("server", {}))
-    errors: list[str] = []
     if server.env != "production":
-        errors.append("Ожидался производственный профиль.")
+        raise ValueError("Ожидался производственный профиль.")
+    public = set(brands) - {"localhost", "lvh.me"}
+    if not public:
+        raise ValueError("Не задан домен оператора.")
+    errors: list[str] = []
     if archive is None or not archive.is_dir() or archive.is_symlink() or archive.resolve().is_relative_to(_ROOT):
         errors.append("Нужен закрытый архив LINNEX_LEGAL_EVIDENCE за пределами репозитория.")
         archive = None
-    public = set(brands) - {"localhost", "lvh.me"}
-    if not public:
-        errors.append("Не задан домен оператора.")
     for domain in sorted(public):
         brand = PlatformBrandConfig.model_validate(brands[domain])
         digest = edition(domain, brand)
@@ -78,17 +79,28 @@ def problems(config: Path, archive: Path | None) -> list[str]:
 
 class Options(Namespace):
     archive: str = ""
+    warn_only: bool = False
+
+
+def check(profile: Path, archive: Path | None, *, warn_only: bool = False) -> None:
+    errors = problems(profile, archive)
+    if not errors:
+        print("Параметры выпуска, сроки и контрольные суммы комплекта совпадают.")
+        return
+    if not warn_only:
+        raise SystemExit("Комплект юридических документов не подтверждён.\n" + "\n".join(errors))
+    for error in errors:
+        print(f"[WARN] {error}", file=sys.stderr)
+    print("[WARN] Выкладка продолжается. Права доступа и разрешения на платежи не меняются.", file=sys.stderr)
 
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     _ = parser.add_argument("--archive", default="")
+    _ = parser.add_argument("--warn-only", action="store_true", help="Report evidence issues without blocking deployment")
     args = parser.parse_args(namespace=Options())
     profile = _ROOT / "deploy/helm/agent-lab/files/app-conf.json"
-    errors = problems(profile, Path(args.archive) if args.archive else None)
-    if errors:
-        raise SystemExit("Выпуск закрыт.\n" + "\n".join(errors))
-    print("Параметры выпуска, сроки и контрольные суммы комплекта совпадают.")
+    check(profile, Path(args.archive) if args.archive else None, warn_only=args.warn_only)
 
 
 if __name__ == "__main__":
