@@ -900,7 +900,64 @@ async def test_cycle_reload_does_not_duplicate_the_id(unique_id: str, di: FlowsD
 
 
 @pytest.mark.asyncio
-async def test_unattached_skill_load_fails(unique_id: str, di: FlowsDi) -> None:
+async def test_strict_skill_binding_is_restored_and_isolated(unique_id: str, di: FlowsDi) -> None:
+    skill_id = f"strict-{unique_id}"
+    flow_id = f"strict_flow_{unique_id}"
+    node_id = f"strict_{unique_id}"
+    await _skill(skill_id, body="Calculate.", tool_id="calculator", depends_on=[])
+    _ = await AgentSkill.update(AgentSkillUpdatePayload(
+        agent_skill_id=skill_id, name=skill_id, description="Math", body_markdown="Calculate.",
+        depends_on=[], references=[], assets=[],
+        tool_refs=[ToolReference(
+            tool_id="calculator", tool_exception_as_response=False,
+            parameters_schema=dict(_CALC_SCHEMA), description="Calculator",
+        )],
+    ))
+    node = _llm_node(node_id, prompt="Calculate.", agent_skills=[skill_id], tools=[{"tool_id": "ask_user"}])
+    await _save_flow(flow_id, {node_id: node}, node_id)
+    _ = setup_mock_responses(response_queue=[
+        _load_call(skill_id),
+        {"type": "tool_calls", "calls": [{"tool": "ask_user", "args": {"question": "Ready?"}}]},
+    ])
+    state = workflow_state(
+        flow_id=flow_id, unique_id=unique_id, content="start", user_id=require_context().user.user_id
+    )
+    parked = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
+    assert parked.interrupt is not None
+    assert parked.loaded_agent_skill_ids == {node_id: [skill_id]}
+    parked.content = "yes"
+    _ = setup_mock_responses(response_queue=[
+        {"type": "tool_calls", "calls": [{"tool": "calculator", "args": {}}]},
+    ])
+    with pytest.raises(ToolExecutionError, match="expression"):
+        _ = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=parked)
+    default = await di.tool_registry.materialize(ToolReference(tool_id="calculator"))
+    assert default is di.tool_registry.get("calculator")
+    assert default.tool_exception_as_response is True
+
+
+@pytest.mark.asyncio
+async def test_explicit_exit_retries_invalid_arguments(unique_id: str, di: FlowsDi) -> None:
+    node_id = f"finish_{unique_id}"
+    flow_id = f"explicit_{unique_id}"
+    node = _llm_node(node_id, prompt="Use finish.", agent_skills=[], tools=[{"tool_id": "finish"}])
+    node["react"] = {"loop_mode": "explicit", "max_iterations": 2}
+    await _save_flow(flow_id, {node_id: node}, node_id)
+    _ = setup_mock_responses(response_queue=[
+        {"type": "tool_calls", "calls": [{"tool": "finish", "args": {}}]},
+        {"type": "tool_calls", "calls": [{"tool": "finish", "args": {"answer": "done"}}]},
+    ])
+    state = workflow_state(
+        flow_id=flow_id, unique_id=unique_id, content="start", user_id=require_context().user.user_id
+    )
+    done = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
+    assert done.response == "done"
+    failure, = done.execution_exceptions
+    assert failure.tool_name == "finish"
+
+
+@pytest.mark.asyncio
+async def test_unattached_skill_is_rejected_and_agent_can_load_attached_skill(unique_id: str, di: FlowsDi) -> None:
     """Skill вне ноды и вне depends_on загруженного skill не активируется."""
     attached_id = f"attached-{unique_id}"
     foreign_id = f"foreign-{unique_id}"
@@ -913,12 +970,18 @@ async def test_unattached_skill_load_fails(unique_id: str, di: FlowsDi) -> None:
         {node_id: _llm_node(node_id, prompt="Load foreign.", agent_skills=[attached_id])},
         node_id,
     )
-    _ = setup_mock_responses(response_queue=[_load_call(foreign_id)])
+    _ = setup_mock_responses(response_queue=[
+        _load_call(foreign_id), _load_call(attached_id), {"type": "text", "content": "recovered"},
+    ])
     state = workflow_state(
         flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
-    with pytest.raises(ToolExecutionError, match="not attached"):
-        _ = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
+    done = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
+    assert done.response == "recovered"
+    assert done.loaded_agent_skill_ids == {node_id: [attached_id]}
+    failure, = done.execution_exceptions
+    assert failure.tool_name == "load_agent_skill"
+    assert "not attached" in failure.message
 
 
 @pytest.mark.asyncio
@@ -936,15 +999,20 @@ async def test_load_depth_safety_stop_persists_the_accepted_prefix(
     depth_node = _llm_node(node_id, prompt="Walk the chain.", agent_skills=[skill_ids[0]])
     depth_node["react"] = {"max_iterations": 80}
     await _save_flow(flow_id, {node_id: depth_node}, node_id)
-    _ = setup_mock_responses(response_queue=[_load_call(skill_id) for skill_id in skill_ids])
+    _ = setup_mock_responses(response_queue=[
+        *(_load_call(skill_id) for skill_id in skill_ids),
+        {"type": "text", "content": "stopped"},
+    ])
     state = workflow_state(
         flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
-    with pytest.raises(ToolExecutionError, match="safety stop"):
-        _ = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
+    done = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
+    assert done.response == "stopped"
+    failure, = done.execution_exceptions
+    assert "safety stop" in failure.message
     persisted = await di.workflow_runtime.get_state(state.session_id)
     assert persisted is not None
-    assert persisted.loaded_agent_skill_ids == {}
+    assert persisted.loaded_agent_skill_ids == {node_id: skill_ids[:64]}
 
 
 async def _park_child(

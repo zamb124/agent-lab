@@ -630,6 +630,9 @@
         "ws_status_disconnected": "Offline"
     },
     "message_bubble": {
+        "play_video": "Play video",
+        "video_unavailable": "Unable to play video",
+        "open_image": "Open photo",
         "action_transcribe": "Transcribe",
         "transcribe_processing": "Transcribing…",
         "waiting_for_connection": "Waiting for connection…",

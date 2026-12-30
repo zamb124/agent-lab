@@ -89,6 +89,7 @@ class BaseTool(ABC):
 
     listed_in_platform_tool_docs: bool = True
 
+    tool_exception_as_response: bool = True
     name: str = "base_tool"
     description: str = "Базовый инструмент"
     parameters_model: type[BaseModel] | None = None

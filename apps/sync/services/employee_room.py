@@ -12,6 +12,7 @@ from typing import Literal, Protocol, final
 from uuid import uuid4
 
 from livekit import rtc
+from livekit.rtc.participant import PublishDataError
 from pydantic import BaseModel, Field, ValidationError
 
 from apps.sync.models.call import SyncCall
@@ -22,7 +23,9 @@ from apps.sync.services.employee_speech import (
     synthesize_answer,
     transcribe_speech,
 )
+from core.ai.provider_error import RouterBillingError, router_billing_error
 from core.clients.redis_client import RedisClient
+from core.clients.tts_client import TTSInferenceHttpError
 from core.context import reset_context, set_context
 from core.context.job_context import build_job_context
 from core.files.media.wav_merge import wav_s16le_mono_to_pcm
@@ -167,6 +170,7 @@ class EmployeeRoom:
         self.turn: asyncio.Task[None] | None = None
         self.speaker = ""
         self.phase = "idle"
+        self.failure_id: str | None = None
         self.pending: _Reply | None = None
         self.pending_until = 0.0
         self.audience_version = 0
@@ -216,6 +220,7 @@ class EmployeeRoom:
             {
                 "kind": "flow_employee",
                 "phase": self.phase,
+                "failure_id": self.failure_id,
                 "reply_id": pending.reply_id if pending else None,
                 "requester_sid": pending.requester_sid if pending else None,
                 "speaker": self.speaker,
@@ -230,6 +235,8 @@ class EmployeeRoom:
         )
 
     async def _state(self, phase: str) -> None:
+        if phase not in {"failed", "undelivered"}:
+            self.failure_id = None
         self.phase = phase
         self.published_notes_id = self.notes_id
         await self.room.local_participant.set_metadata(self.metadata())
@@ -465,6 +472,20 @@ class EmployeeRoom:
         answer = await ask_employee(self.redis, turn, company.company_id)
         return _Reply(answer, participant.sid, capture.audience, uuid4().hex)
 
+    async def _send_failure(self, participant: rtc.RemoteParticipant, code: RouterBillingError) -> None:
+        # Metadata is visible to the entire room. Send only the public code to the
+        # requesting device and bind it to this failed turn, even across a rejoin.
+        if self.room.remote_participants.get(participant.identity) is not participant:
+            return
+        try:
+            async with asyncio.timeout(2):
+                await self.room.local_participant.publish_data(
+                    json.dumps({"id": self.failure_id, "to": participant.sid, "code": code}),
+                    reliable=True, destination_identities=[participant.identity], topic="sync.employee.feedback",
+                )
+        except (PublishDataError, TimeoutError):
+            logger.warning("sync.employee.feedback_undelivered", call_id=self.call.call_id)
+
     async def _answer(
         self,
         company: Company,
@@ -473,6 +494,8 @@ class EmployeeRoom:
         request: _Capture | _Reply,
     ) -> None:
         final = "idle"
+        billing_error: RouterBillingError | None = None
+        self.failure_id = None
         reply: _Reply | None = None
         token = None
         try:
@@ -524,9 +547,14 @@ class EmployeeRoom:
             reply = None
         except _NotesFull:
             final = "notes_full"
-        except Exception:
+        except Exception as exc:
             final = "failed"
-            logger.exception("sync.employee.turn_failed", call_id=self.call.call_id)
+            self.failure_id = uuid4().hex
+            billing_error = exc.billing_error if isinstance(exc, TTSInferenceHttpError) else router_billing_error(exc)
+            if billing_error:
+                logger.warning("sync.employee.turn_denied", call_id=self.call.call_id, phase=self.phase, code=billing_error)
+            else:
+                logger.exception("sync.employee.turn_failed", call_id=self.call.call_id)
         finally:
             if token is not None:
                 reset_context(token)
@@ -542,6 +570,8 @@ class EmployeeRoom:
                         self.pending_until = monotonic() + TURN_TTL
                         self.pending = reply
                 await self._state(final)
+                if billing_error:
+                    await self._send_failure(participant, billing_error)
 
     async def _record(
         self, participant: rtc.RemoteParticipant, pub: rtc.RemoteTrackPublication

@@ -18,7 +18,7 @@ import { registerModalKind } from '../utils/modal-registry.js';
 import { COMPANIES_EVENTS } from '../events/reducers/companies.js';
 import type { CompaniesState } from '../events/reducers/companies.js';
 import type { SelectController } from '../events/select-controller.js';
-import { formatCompanySubdomainLabel } from '../utils/company-url.js';
+import { companyReturnPath, formatCompanySubdomainLabel } from '../utils/company-url.js';
 import { isPlainRecord } from '../events/payload.js';
 
 function payloadString(payload: unknown, field: string): string | undefined {
@@ -125,7 +125,9 @@ export class CompanyModal extends PlatformFormModal {
             if (this.resumeOnCreate) return;
             const url = payloadString(e.payload, 'redirect_url');
             if (url) {
-                window.location.href = url;
+                const path = companyReturnPath(new URL(window.location.href));
+                if (path) window.location.replace(new URL(path, url).href);
+                else window.location.href = url;
             } else {
                 window.location.reload();
             }

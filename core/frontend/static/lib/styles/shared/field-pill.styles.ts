@@ -120,6 +120,11 @@ export const fieldPillStyles = css`
         --field-pill-gap: var(--field-pill-gap-textarea);
     }
 
+    platform-field[type='text']:not([pill-embed]):has(> [slot='suffix']) {
+        --field-pill-padding-y: var(--space-2);
+        --field-pill-textarea-min-height: 4lh;
+    }
+
     .field-pill--compact {
         --field-pill-padding-y: var(--field-pill-compact-padding-y);
         --field-pill-padding-x: var(--field-pill-compact-padding-x);

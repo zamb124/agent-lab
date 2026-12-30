@@ -15,7 +15,7 @@
  *       - ReAct loop (`cfg.react`: loop_mode + max_iterations в одной строке;
  *         при explicit — exit_tool как enum (`finish` + tools ноды, имена совпадают
  *         с LLM-calling именем `sanitize(tool_id)` как в backend) + strict; reminder_message);
- *       - Инструменты (`cfg.tools: ToolReference[]`): chips (иконка + имя) + выбор из библиотеки.
+ *       - Инструменты (`cfg.tools: ToolReference[]`): действия, обработка ошибок и выбор из библиотеки.
  *   6b. Structured-режим (`structured_output=true`):
  *       - Output JSON Schema (`cfg.output_schema`): при первом включении подставляется
  *         учебный strict-шаблон; пустой конфиг показывает тот же шаблон до сохранения.
@@ -26,7 +26,6 @@
  * Все поля — top-level свойства NodeConfig. Никаких parameters_schema.
  */
 
-import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { resourcesBundleResource } from '../../events/resources/resources-bundle.resource.js';
 import type { ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -62,16 +61,9 @@ import type { MemoryPulse } from '../resources/flows-memory-status.js';
 import '../resources/flows-memory-status.js';
 import type { MemoryCatalog, MemoryPublication, MemoryBankPolicy } from '@platform/lib/events/wire/networkle.gen.js';
 import { AGENT_SKILL_ICON, replaceAttachedAgentSkillId } from '../../_helpers/agent-skill-map.js';
-import { getNodeTypeMeta } from '../../_helpers/node-icons.js';
-import {
-    getToolRefVisualMeta,
-    getToolLabel,
-    toolRefLanguage,
-    isLocalToolRef,
-    normalizeToolRef as normalizeVisualToolRef,
-} from '../../_helpers/flows-tool-visual.js';
-import { normalizeToolRef } from '../../_helpers/flows-tool-ref.js';
-import { isMcpToolRegistryItem, parseMcpToolIdToNodeConfig } from '../../_helpers/flows-mcp-tool-registry.js';
+import '../common/flows-tool-list.js';
+import { getToolLabel } from '../../_helpers/flows-tool-visual.js';
+import { normalizeToolRef, toolBindingFromLibrary } from '../../_helpers/flows-tool-ref.js';
 import { sanitizeToolName } from '@platform/lib/utils/sanitize-tool-name.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { buildPromptVariableContext } from '../../_helpers/prompt-variable-catalog.js';
@@ -115,23 +107,6 @@ function _cloneDefaultStructuredOutputSchema() {
     return JSON.parse(JSON.stringify(DEFAULT_STRUCTURED_OUTPUT_SCHEMA));
 }
 
-function _toolListEntryKey(t: unknown) {
-    if (typeof t === 'string') {
-        return `tool:${t}`;
-    }
-    if (!isPlainObject(t)) {
-        return '';
-    }
-    const id = t.tool_id;
-    if (typeof id !== 'string' || id.length === 0) {
-        return '';
-    }
-    if (t.node_type === 'flow') {
-        return `flow:${id}`;
-    }
-    return `tool:${id}`;
-}
-
 function _appendPickerDetailToTools(detail: unknown, tools: unknown[], existingKeys: Set<string>) {
     if (!isPlainObject(detail)) {
         return;
@@ -163,20 +138,7 @@ function _appendPickerDetailToTools(detail: unknown, tools: unknown[], existingK
         });
         return;
     }
-    const item = isPlainObject(detail.item) ? detail.item : null;
-    const ref: Record<string, unknown> = (item !== null && isMcpToolRegistryItem(item)) || toolId.startsWith('mcp:')
-        ? _mcpToolRefFromPicker(toolId, item)
-        : { tool_id: toolId };
-    if (
-        item !== null
-        && typeof item.code === 'string'
-        && item.code.length > 0
-        && typeof item.language === 'string'
-        && item.language.length > 0
-    ) {
-        ref.language = item.language;
-    }
-    tools.push(ref);
+    tools.push(toolBindingFromLibrary(toolId, detail.item));
 }
 
 function catalogRow(catalog: readonly unknown[], resourceId: string): Record<string, unknown> | null {
@@ -185,39 +147,6 @@ function catalogRow(catalog: readonly unknown[], resourceId: string): Record<str
         if (row.resource_id === resourceId) return row;
     }
     return null;
-}
-
-function _mcpToolRefFromPicker(toolId: string, item: unknown): Record<string, unknown> {
-    const ref: Record<string, unknown> = {
-        tool_id: toolId,
-        node_type: 'mcp',
-        code_mode: 'mcp_tool',
-    };
-    if (isPlainObject(item)) {
-        for (const key of ['name', 'title', 'description', 'parameters_schema', 'tags', 'react_role']) {
-            if (item[key] !== undefined && item[key] !== null) {
-                ref[key] = item[key];
-            }
-        }
-    }
-    let serverId = isPlainObject(item) && typeof item.mcp_server_id === 'string' ? item.mcp_server_id : '';
-    let toolName = isPlainObject(item) && typeof item.mcp_tool_name === 'string' ? item.mcp_tool_name : '';
-    if ((serverId.length === 0 || toolName.length === 0) && toolId.startsWith('mcp:')) {
-        const parsed = parseMcpToolIdToNodeConfig(toolId);
-        if (serverId.length === 0) {
-            serverId = parsed.server_id;
-        }
-        if (toolName.length === 0) {
-            toolName = parsed.tool_name;
-        }
-    }
-    if (serverId.length > 0) {
-        ref.mcp_server_id = serverId;
-    }
-    if (toolName.length > 0) {
-        ref.mcp_tool_name = toolName;
-    }
-    return ref;
 }
 
 export class FlowsLlmNodeEditor extends PlatformElement {
@@ -326,22 +255,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 cursor: pointer;
             }
             .chip .chip-label { min-width: 0; }
-            .chip-local {
-                background: color-mix(in srgb, var(--success) 14%, transparent);
-                color: var(--success);
-                outline: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
-                outline-offset: -1px;
-            }
-            .chip-device-badge {
-                font-size: 10px;
-                font-weight: var(--font-semibold, 600);
-                line-height: 1;
-                padding: 3px 6px;
-                border-radius: var(--radius-full);
-                background: color-mix(in srgb, var(--success) 18%, transparent);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
             .chip platform-icon,
             .chip platform-icon[colored] { flex-shrink: 0; }
             .chip platform-button {
@@ -379,18 +292,12 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             .react-composite-row {
                 display: flex;
                 flex-wrap: wrap;
-                align-items: stretch;
+                align-items: flex-end;
                 gap: var(--space-3);
             }
-            .react-composite-row > platform-field {
-                min-width: 0;
-            }
-            .react-field-grow {
-                flex: 1 1 160px;
-            }
-            .react-field-tight {
-                flex: 0 1 112px;
-            }
+            .react-composite-row > platform-field { min-width: 0; }
+            .react-field-grow { flex: 3 1 13rem; }
+            .react-field-tight { flex: 1 1 12rem; }
             .react-exit-strict-row {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto;
@@ -995,7 +902,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             pickMode: 'all',
             onPick: (detail: unknown) => {
                 const tools = Array.isArray(this.nodeConfig?.tools) ? [...this.nodeConfig.tools] : [];
-                const existingKeys = new Set(tools.map((t) => _toolListEntryKey(t)));
+                const existingKeys = new Set(tools.map((entry) => normalizeToolRef(entry).key));
                 _appendPickerDetailToTools(detail, tools, existingKeys);
                 // Modal stack updates may recreate the editor surface before
                 // the picker callback runs. Commit through the shared editor
@@ -1009,7 +916,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 }
                 const picked = detail.items;
                 const tools = Array.isArray(this.nodeConfig?.tools) ? [...this.nodeConfig.tools] : [];
-                const existingKeys = new Set(tools.map((t) => _toolListEntryKey(t)));
+                const existingKeys = new Set(tools.map((entry) => normalizeToolRef(entry).key));
                 for (const item of picked) {
                     if (!isPlainObject(item) || typeof item.tool_id !== 'string' || item.tool_id.length === 0) {
                         continue;
@@ -1200,38 +1107,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             branchId: this.branchId,
             onSave: null,
         });
-    }
-
-    _toolEntryId(t: unknown) {
-        if (typeof t === 'string' && t.length > 0) {
-            return t;
-        }
-        if (isPlainObject(t) && typeof t.tool_id === 'string' && t.tool_id.length > 0) {
-            return t.tool_id;
-        }
-        return '';
-    }
-
-    _toolChipVisualMeta(t: unknown) {
-        const ref = normalizeVisualToolRef(t);
-        if (ref === null) {
-            return getNodeTypeMeta('code');
-        }
-        return getToolRefVisualMeta(ref);
-    }
-
-    _onRemoveTool(toolId: string) {
-        if (typeof toolId !== 'string' || toolId.length === 0) {
-            throw new Error('flows-llm-node-editor: remove tool requires tool_id');
-        }
-        const tools = Array.isArray(this.nodeConfig?.tools) ? this.nodeConfig.tools : [];
-        const next = tools.filter((entry) => {
-            if (typeof entry === 'string') {
-                return entry !== toolId;
-            }
-            return entry && entry.tool_id !== toolId;
-        });
-        this._emitPatch({ tools: next });
     }
 
     _onToggleFlowToolCallType(toolId: string) {
@@ -1776,10 +1651,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         });
         const tools = Array.isArray(this.nodeConfig?.tools) ? this.nodeConfig.tools : [];
         for (const entry of tools) {
-            const tid = this._toolEntryId(entry);
-            if (tid.length === 0) {
-                continue;
-            }
+            const { tool_id: tid } = normalizeToolRef(entry);
             const callName = sanitizeToolName(tid);
             if (byValue.has(callName)) {
                 continue;
@@ -1885,57 +1757,12 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                     '/documentation/scenarios/flows/configure-agent-answers/',
                 )}
                 <div class="block-card content-panel">
-                    <div class="row">
-                        ${tools.map((t) => {
-                            const vm = this._toolChipVisualMeta(t);
-                            const tid = this._toolEntryId(t);
-                            const isLocal = isLocalToolRef(t);
-                            const language = toolRefLanguage(t);
-                            const hasLanguageIcon = language.length > 0 && !isLocal;
-                            const chipIcon = isLocal
-                                ? html`<platform-icon name="monitor" size="14"></platform-icon>`
-                                : hasLanguageIcon
-                                    ? html`<platform-icon colored name=${flowCodeLanguageIconName(language)} size="16" aria-hidden="true"></platform-icon>`
-                                    : html`<platform-icon name=${vm.icon} size="14"></platform-icon>`;
-                            return html`
-                            <span class=${isLocal ? 'chip chip-local' : 'chip'}
-                                title=${isLocal ? this.t('llm_node_editor.local_tool_hint') : nothing}
-                                @click=${() => this._onEditTool(t)}>
-                                ${chipIcon}
-                                <span class="chip-label">${getToolLabel(t)}</span>
-                                ${isLocal ? html`<span class="chip-device-badge">${this.t('llm_node_editor.local_tool_badge')}</span>` : nothing}
-                                ${isPlainObject(t) && t.node_type === 'flow' ? html`
-                                    <platform-button
-                                        variant="secondary"
-                                        density="dense"
-                                        class="chip-call-type"
-                                        data-call-type=${t.call_type === 'handoff' ? 'handoff' : 'call'}
-                                        aria-label=${this.t('llm_node_editor.flow_tool_call_type_aria', {
-                                            name: getToolLabel(t),
-                                        })}
-                                        title=${this.t('llm_node_editor.flow_tool_call_type_hint')}
-                                        @click=${(e: Event) => {
-                                            e.stopPropagation();
-                                            this._onToggleFlowToolCallType(tid);
-                                        }}
-                                    >${t.call_type === 'handoff'
-                                        ? this.t('llm_node_editor.call_type_handoff_short')
-                                        : this.t('llm_node_editor.call_type_call_short')}</platform-button>
-                                ` : nothing}
-                                <platform-button
-                                    variant="ghost"
-                                    icon-only
-                                    density="dense"
-                                    class="chip-remove"
-                                    aria-label=${this.t('llm_node_editor.tools_remove')}
-                                    @click=${(e: Event) => { e.stopPropagation(); this._onRemoveTool(tid); }}
-                                >
-                                    <platform-icon name="x" size="12"></platform-icon>
-                                </platform-button>
-                            </span>
-                        `;
-                        })}
-                    </div>
+                    <flows-tool-list
+                        .tools=${tools}
+                        .onEdit=${(ref: unknown) => this._onEditTool(ref)}
+                        .onCallType=${(id: string) => this._onToggleFlowToolCallType(id)}
+                        .onUpdate=${(tools: unknown[]) => this._emitPatch({ tools })}
+                    ></flows-tool-list>
                     <div class="add-tools">
                         <platform-button variant="secondary" density="compact" @click=${this._onPickTool}>
                             <platform-icon name="plus"></platform-icon>

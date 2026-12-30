@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 import httpx2
@@ -88,6 +89,23 @@ def router_error_code(result: BaseException | httpx2.Response) -> str | None:
         return None
     code = error.get("code")
     return code if isinstance(code, str) else None
+
+
+type RouterBillingError = Literal["billing_balance_blocked", "billing_limit_exceeded"]
+
+
+def router_billing_error(result: BaseException | httpx2.Response) -> RouterBillingError | None:
+    """Only a correlated Router denial can describe the caller's own funds."""
+    response = result.response if isinstance(result, httpx2.HTTPStatusError) else result
+    if not isinstance(response, httpx2.Response) or response.status_code != PAYMENT_HTTP_STATUS:
+        return None
+    match router_error_code(response):
+        case "insufficient_balance":
+            return "billing_balance_blocked"
+        case "company_budget_exceeded" | "project_daily_limit_exceeded" | "key_daily_limit_exceeded":
+            return "billing_limit_exceeded"
+        case _:
+            return None
 
 
 def truncate_llm_provider_error_text(detail: str) -> str:

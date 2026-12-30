@@ -1,4 +1,5 @@
 import { setPlatformFilesRouteSegment, clearPlatformFilesRouteSegment } from '@platform/lib/utils/platform-files-url.js';
+import { employeeFeedback, employeeState } from '../../../../apps/sync/ui/_helpers/employee-feedback.js';
 import { verifiedPath } from '../../../../apps/sync/ui/_helpers/direct-call.js';
 import { setViewport } from '@web/test-runner-commands';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -55,15 +56,17 @@ async function overlay() {
 }
 
 describe('Sync call overlay', () => {
-    beforeEach(async () => {
+    async function setup(locale: string) {
         await bootstrapLocalizedTestBus('sync', { factories: [
             callAdminTransferOp, callEmployeeInviteOp, callHangupOp, callLinkCreateOp,
             callRecordingStartOp, callRecordingStopOp, callMediaOp, callDeviceOp, callTokenOp, callUiResource,
             callPrefsSlice, messagesResource, messagesSendOp, messagesStoreSlice, messagesEditOp,
             channelTypingOp, channelMarkReadOp, channelsResource, companyMembersResource, platformFileCreateOp,
-        ] }, 'en');
+        ] }, locale);
         await ensureTokensLoaded();
-    });
+    }
+
+    beforeEach(() => setup('en'));
 
     afterEach(() => {
         fixtureCleanup();
@@ -226,6 +229,63 @@ describe('Sync call overlay', () => {
         expect([...shadow(el).querySelectorAll('.chat-text')].map(e => e.textContent))
             .to.deep.equal(['Изменено', 'Новое']);
     });
+
+    it('only accepts private, known feedback for the same device, room and failed attempt', () => {
+        const id = 'a'.repeat(32);
+        const packet = (code: string, to = 'sender') => new TextEncoder().encode(JSON.stringify({id, code, to}));
+        const code = 'billing_balance_blocked';
+        const feedback = employeeFeedback(packet(code), 'sender');
+        expect(feedback).to.deep.equal({id, code});
+        expect(employeeFeedback(packet(code, 'another'), 'sender')).to.equal(undefined);
+        expect(employeeFeedback(packet('html or arbitrary text'), 'sender')).to.equal(undefined);
+        expect(employeeFeedback(new Uint8Array(257), 'sender')).to.equal(undefined);
+        expect(employeeFeedback(new Uint8Array([0xff]), 'sender')).to.equal(undefined);
+        const state = (phase: string, ref = id) => JSON.stringify({
+            kind: 'flow_employee', phase, speaker: '', call_id: 'call', failure_id: ref, billingError: code,
+        });
+        expect(employeeState(state('failed'), 'call')?.billingError).to.equal(undefined);
+        expect(employeeState(state('failed'), 'other', feedback)).to.equal(null);
+        expect(employeeState(state('failed', 'b'.repeat(32)), 'call', feedback)?.billingError).to.equal(undefined);
+        expect(employeeState(state('listening'), 'call', feedback)?.billingError).to.equal(undefined);
+        expect(employeeState(state('failed'), 'call', feedback)?.billingError).to.equal(code);
+        expect(employeeState(state('undelivered'), 'call', feedback)?.billingError).to.equal(code);
+    });
+
+    for (const locale of ['ru', 'en']) {
+        it('explains a denied voice request on the requester tile in ' + locale, async () => {
+            if (locale !== 'en') await setup(locale);
+            const el = await overlay();
+            const tile = {isLocal: false, track: null, micMuted: false, isScreen: false, participantIdentity: 'Lara'};
+            const id = 'a'.repeat(32);
+            const metadata = JSON.stringify({kind: 'flow_employee', phase: 'failed', speaker: '', call_id: 'call', failure_id: id});
+            for (const width of [320, 390, 1440]) {
+                await setViewport({width, height: width === 320 ? 568 : 800});
+                for (const [code, reason] of [
+                    ['billing_balance_blocked', locale === 'ru' ? 'Недостаточно средств на балансе компании' : 'Insufficient company balance'],
+                    ['billing_limit_exceeded', locale === 'ru' ? 'Достигнут лимит расходов' : 'Spending limit reached'],
+                ] as const) {
+                    el._tiles = [
+                        {...tile, employee: employeeState(metadata, 'call', {id, code})},
+                        {...tile, participantIdentity: 'other', employee: employeeState(metadata, 'call')},
+                        {...tile, participantIdentity: 'me', isLocal: true, employee: null},
+                    ];
+                    await elementUpdated(el);
+                    const root = shadow(el);
+                    const own = qs(root, '[data-tile-key="Lara"]');
+                    const label = qs(own, '.employee-phase[role=status]');
+                    expect(label.getAttribute('aria-label')).to.equal(reason);
+                    expect(label.textContent?.trim()).to.equal(reason);
+                    expect(qs(root, '[data-tile-key="other"] .employee-phase').textContent?.trim())
+                        .to.equal(locale === 'ru' ? 'Ответ не получен' : 'No reply received');
+                    const text = qs(label, 'span');
+                    expect(text.scrollWidth).to.be.at.most(text.clientWidth + 1);
+                    expect(text.getBoundingClientRect().bottom).to.be.at.most(qs(own, '.employee-actions').getBoundingClientRect().top);
+                    expect(own.scrollHeight).to.be.at.most(own.clientHeight + 1);
+                    if (code === 'billing_balance_blocked') await shot(own, '/tmp/sync-lara-' + locale + '-' + width + '.png');
+                }
+            }
+        });
+    }
 
     it('shows guest recording status separately from ongoing speech and updates the administrator', async () => {
         const bus = getPlatformBus();

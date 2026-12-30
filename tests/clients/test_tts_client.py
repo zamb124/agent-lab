@@ -5,6 +5,8 @@ HTTP-клиенты используют локальный aiohttp-сервер
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 from aiohttp import web
 
@@ -136,6 +138,39 @@ async def test_inference_tts_client_http_error_redacts_upstream_detail(
         await client.synthesize(text=f"hello {unique_id}")
     assert excinfo.value.status_code == 500
     assert unique_id not in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "code", "matches", "expected"), [
+    (402, "insufficient_balance", True, "billing_balance_blocked"),
+    (402, "company_budget_exceeded", True, "billing_limit_exceeded"),
+    (402, "project_daily_limit_exceeded", True, "billing_limit_exceeded"),
+    (402, "key_daily_limit_exceeded", True, "billing_limit_exceeded"),
+    (402, "provider_balance", True, None),
+    (402, "insufficient_balance", False, None),
+    (403, "insufficient_balance", True, None),
+])
+async def test_tts_preserves_only_correlated_router_billing_errors(
+    fake_speech_server: FakeSpeechServer, unique_id: str, status: int, code: str, matches: bool, expected: str | None,
+) -> None:
+    request_id = str(uuid4())
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        await request.read()
+        return web.json_response(
+            {"error": {"code": code, "message": unique_id}, "request_id": request_id},
+            headers={"x-request-id": request_id if matches else str(uuid4())}, status=status,
+        )
+
+    fake_speech_server.route("POST", "/v1/audio/speech", handler)
+    client = InferenceTTSClient(
+        model="qwen3-tts-1.7b-customvoice-ru", default_voice="alloy",
+        default_response_format="wav", default_sample_rate=24000, timeout=10,
+    )
+    with pytest.raises(TTSInferenceHttpError) as failure:
+        await client.synthesize(text="hello")
+    assert failure.value.billing_error == expected
+    assert unique_id not in str(failure.value)
 
 
 @pytest.mark.asyncio

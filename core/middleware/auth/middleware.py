@@ -52,7 +52,7 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User, UserStatus
 from core.platform_brand.resolver import resolve_brand_or_primary
 from core.utils.auth_session_rebind import attach_session_auth_cookie, rebind_session_to_company
-from core.utils.domain import extract_subdomain
+from core.utils.domain import extract_subdomain, get_protocol, is_supported_domain
 from core.utils.time import format_instant, utcnow
 from core.utils.tokens import TokenData, TokenType, get_token_service
 
@@ -60,7 +60,7 @@ from .company_access_error_page import (
     build_company_access_error_response,
     http_exception_detail_to_str,
 )
-from .company_resolver import CompanyResolver, mcp_challenge, mcp_issuer
+from .company_resolver import CompanyResolver, mcp_challenge, mcp_issuer, page_target
 from .context_factory import ContextFactory
 from .platform_handlers import get_platform_handler
 from .route_config import (
@@ -78,8 +78,11 @@ EMBED_SESSION_TOKEN_REQUIRED_SCOPES = {"agents:read", "agents:write"}
 
 
 class CompanyCreationRequired(Exception):
-    """Пользователю нужно создать или выбрать компанию"""
-    pass
+    """Переход из оболочки на домен компании или к выбору компании."""
+
+    def __init__(self, destination: str = "/select-company") -> None:
+        super().__init__(destination)
+        self.destination = destination
 
 
 async def _mcp_login(request: Request, path: str) -> Response:
@@ -212,8 +215,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 attach_session_auth_cookie(response, request, reissue_auth_token)
             return response
 
-        except CompanyCreationRequired:
-            return RedirectResponse(url="/select-company", status_code=307)
+        except CompanyCreationRequired as redirect:
+            return RedirectResponse(url=redirect.destination, status_code=307, headers={"Cache-Control": "no-store"})
         except HTTPException as e:
             accept = request.headers.get("accept", "")
             if path == RESOURCE_PATH:
@@ -226,7 +229,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     OAUTH_PATH + "/connections",
                 } or path.startswith(REVIEW_PATH)):
                     return await _mcp_login(request, path)
-                return RedirectResponse(url=guest_destination(request), status_code=302)
+                destination = guest_destination(request)
+                host = request.headers.get("host", "")
+                if (
+                    destination == "/" and request.method == "GET" and is_supported_domain(host)
+                    and (rule.context_type == "frontend" or (rule.context_type == "a2a" and "/session/" in path))
+                ):
+                    target = f"{get_protocol(host)}://{host}{page_target(request)}"
+                    destination = "/login?" + urlencode({"redirect_uri": target})
+                return RedirectResponse(url=destination, status_code=302, headers={"Cache-Control": "no-store"})
             if e.status_code in (403, 404) and browser_request_accepts_company_access_error_html(
                 request
             ):
@@ -342,6 +353,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     "auth.subdomain_required",
                     path=request.url.path,
                 )
+                if (
+                    request.method == "GET" and browser_request_allows_spa_fallback(request)
+                    and user and token_data and token_type == TokenType.SESSION
+                ):
+                    raise CompanyCreationRequired(await company_resolver.page_destination(request, user, token_data))
                 raise CompanyCreationRequired()
             logger.info("auth.frontend_no_subdomain_allowed", path=request.url.path)
 

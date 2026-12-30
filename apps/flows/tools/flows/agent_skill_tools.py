@@ -159,7 +159,10 @@ async def read_agent_skill_reference(
     host = require_agent_skill_runtime_host()
     skill_id = agent_skill_id.strip()
     if skill_id not in host.loaded_skills:
-        raise ValueError(f"AgentSkill is not loaded: {skill_id}")
+        raise ValueError(
+            f"AgentSkill is not loaded: {skill_id}. For a skill reference, call load_agent_skill first. "
+            + "For a user attachment, load documents-platform then documents-catalog and use read_file with the file_id."
+        )
     if (file_id is None or not file_id.strip()) and (
         original_name is None or not original_name.strip()
     ):

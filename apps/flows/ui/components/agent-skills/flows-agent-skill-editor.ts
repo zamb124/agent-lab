@@ -2,7 +2,8 @@
  * Skill detail editor: index fields, body, tool_refs, depends_on, files.
  */
 
-import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
+import '../common/flows-tool-list.js';
+import { replaceToolRefInToolsList, toolBindingFromLibrary } from '../../_helpers/flows-tool-ref.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -16,33 +17,20 @@ import '../editors/flows-code-editor.js';
 import './flows-agent-skills-how-it-works.js';
 import { asArray, asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import { buildPlatformAuxiliaryFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
-import { AGENT_SKILL_ICON, mapAgentSkillItem, buildAgentSkillDuplicatePayload, suggestAgentSkillCopyId, isValidAgentSkillId, replaceAttachedAgentSkillId } from '../../_helpers/agent-skill-map.js';
+import { AGENT_SKILL_ICON, mapAgentSkillItem, mapAgentSkillTools, buildAgentSkillDuplicatePayload, suggestAgentSkillCopyId, isValidAgentSkillId, replaceAttachedAgentSkillId } from '../../_helpers/agent-skill-map.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
-import {
-    getToolLabel,
-    getToolRefVisualMeta,
-    toolRefLanguage,
-    normalizeToolRef,
-} from '../../_helpers/flows-tool-visual.js';
-
 const EMPTY_SCHEMA = Object.freeze({
     type: 'object',
     properties: {},
     additionalProperties: false,
 });
 
-interface SkillToolRef {
-    tool_id: string;
-    description: string;
-    parameters_schema: Record<string, unknown>;
-}
-
 interface SkillDraft {
     agent_skill_id: string;
     name: string;
     description: string;
     body_markdown: string;
-    tool_refs: SkillToolRef[];
+    tool_refs: ReturnType<typeof mapAgentSkillTools>;
     depends_on: string[];
     references: Record<string, unknown>[];
     assets: Record<string, unknown>[];
@@ -79,26 +67,6 @@ function cloneDepends(value: unknown): string[] {
     });
 }
 
-function cloneToolRefs(value: unknown): SkillToolRef[] {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-    return value.map((item, index) => {
-        if (!isPlainObject(item)) {
-            throw new Error(`flows-agent-skill-editor: tool_refs[${index}] must be an object`);
-        }
-        const toolId = asString(item.tool_id);
-        if (toolId.length === 0) {
-            throw new Error(`flows-agent-skill-editor: tool_refs[${index}].tool_id required`);
-        }
-        return {
-            tool_id: toolId,
-            description: typeof item.description === 'string' && item.description.length > 0 ? item.description : toolId,
-            parameters_schema: isPlainObject(item.parameters_schema) ? item.parameters_schema : { ...EMPTY_SCHEMA },
-        };
-    });
-}
-
 function _cloneSkill(skill: unknown): SkillDraft {
     if (!isPlainObject(skill)) {
         throw new Error('flows-agent-skill-editor: skill required');
@@ -112,7 +80,7 @@ function _cloneSkill(skill: unknown): SkillDraft {
         name: skillText(skill.name, 'name'),
         description: skillText(skill.description, 'description'),
         body_markdown: skillText(skill.body_markdown, 'body_markdown'),
-        tool_refs: cloneToolRefs(skill.tool_refs),
+        tool_refs: mapAgentSkillTools(skill.tool_refs),
         depends_on: cloneDepends(skill.depends_on),
         references: cloneRecords(skill.references, 'references'),
         assets: cloneRecords(skill.assets, 'assets'),
@@ -121,26 +89,6 @@ function _cloneSkill(skill: unknown): SkillDraft {
 
 function _draftEqual(left: SkillDraft, right: SkillDraft) {
     return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function _toolRefFromSave(updated: Record<string, unknown>, previous: unknown): SkillToolRef {
-    const toolId = asString(updated.tool_id);
-    if (toolId.length === 0) {
-        throw new Error('flows-agent-skill-editor: onSave tool_id required');
-    }
-    const description =
-        typeof updated.description === 'string' && updated.description.length > 0
-            ? updated.description
-            : (isPlainObject(previous) && typeof previous.description === 'string' ? previous.description : toolId);
-    const parameters_schema =
-        isPlainObject(updated.parameters_schema)
-            ? updated.parameters_schema
-            : (isPlainObject(previous) && isPlainObject(previous.parameters_schema) ? previous.parameters_schema : { ...EMPTY_SCHEMA });
-    return {
-        tool_id: toolId,
-        description,
-        parameters_schema,
-    };
 }
 
 export class FlowsAgentSkillEditor extends PlatformElement {
@@ -332,7 +280,8 @@ export class FlowsAgentSkillEditor extends PlatformElement {
         this._fileUpload = this.useOp('platform/file_create');
     }
 
-    override updated(changed: PropertyValues<this>): void {
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('skill') && isPlainObject(this.skill)) {
             const next = _cloneSkill(this.skill);
             if (!this._draft || (this._draft).agent_skill_id !== next.agent_skill_id || !this._dirty) {
@@ -350,7 +299,7 @@ export class FlowsAgentSkillEditor extends PlatformElement {
     }
 
     _toolIds() {
-        return asArray((this._draft)?.tool_refs).map((ref) => isPlainObject(ref) ? asString(ref.tool_id) : '').filter((id) => id.length > 0);
+        return this._draft === null ? [] : this._draft.tool_refs.map(ref => ref.tool_id);
     }
 
     _skillLabel(agentSkillId: unknown) {
@@ -360,19 +309,6 @@ export class FlowsAgentSkillEditor extends PlatformElement {
             return found.name;
         }
         return id;
-    }
-
-    _toolChipIcon(ref: unknown) {
-        const normalized = normalizeToolRef(ref);
-        if (normalized === null) {
-            return html`<platform-icon name="tool" size="14"></platform-icon>`;
-        }
-        const rawLanguage = toolRefLanguage(normalized);
-        if (rawLanguage.length > 0) {
-            return html`<platform-icon colored name=${flowCodeLanguageIconName(rawLanguage)} size="16" aria-hidden="true"></platform-icon>`;
-        }
-        const vm = getToolRefVisualMeta(normalized);
-        return html`<platform-icon name=${vm.icon} size="14"></platform-icon>`;
     }
 
     _onPickTools() {
@@ -392,6 +328,7 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                     if (toolId.length === 0 || existing.has(toolId)) continue;
                     existing.add(toolId);
                     nextRefs.push({
+                        ...toolBindingFromLibrary(toolId, item),
                         tool_id: toolId,
                         description: typeof item.description === 'string' ? item.description : toolId,
                         parameters_schema: isPlainObject(item.parameters_schema)
@@ -411,12 +348,7 @@ export class FlowsAgentSkillEditor extends PlatformElement {
         const toolId = asString(ref.tool_id);
         if (toolId.length === 0) return;
         this.openModal('flows.embedded_tool_config', {
-            toolRef: {
-                tool_id: toolId,
-                description: typeof ref.description === 'string' ? ref.description : toolId,
-                parameters_schema:
-                    isPlainObject(ref.parameters_schema) ? ref.parameters_schema : { ...EMPTY_SCHEMA },
-            },
+            toolRef: ref,
             nodeId: '',
             onSaved: null,
             focusMode: false,
@@ -424,17 +356,15 @@ export class FlowsAgentSkillEditor extends PlatformElement {
             branchId: 'base',
             onSave: (updated: unknown) => {
                 if (!isPlainObject(updated)) return;
-                const saved = _toolRefFromSave(updated, ref);
                 const currentRefs = this._draft === null ? [] : this._draft.tool_refs;
-                const nextRefs = currentRefs.map((item) => item.tool_id === saved.tool_id ? saved : item);
-                this._patchDraft({ tool_refs: nextRefs });
+                const nextRefs = replaceToolRefInToolsList(currentRefs, {
+                    description: ref.description,
+                    parameters_schema: ref.parameters_schema,
+                    ...updated,
+                    tool_id: toolId,
+                });
+                this._patchDraft({ tool_refs: mapAgentSkillTools(nextRefs) });
             },
-        });
-    }
-
-    _removeTool(toolId: string) {
-        this._patchDraft({
-            tool_refs: (this._draft === null ? [] : this._draft.tool_refs).filter((ref) => ref.tool_id !== toolId),
         });
     }
 
@@ -893,42 +823,11 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                     <span class="field-label">${this.t('agent_skills.field_tool_refs')}</span>
                     <platform-help-hint .text=${this.t('agent_skills.field_tool_refs_hint')}></platform-help-hint>
                 </div>
-                <div class="chips">
-                    ${asArray(draft.tool_refs).map((ref) => {
-                        if (!isPlainObject(ref)) {
-                            throw new Error('flows-agent-skill-editor: tool ref required');
-                        }
-                        return html`
-                        <span
-                            class="chip"
-                            role="button"
-                            tabindex="0"
-                            @click=${() => this._onEditTool(ref)}
-                            @keydown=${(e: KeyboardEvent) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    this._onEditTool(ref);
-                                }
-                            }}
-                        >
-                            ${this._toolChipIcon(ref)}
-                            <span class="chip-label">${getToolLabel(ref) || asString(ref.tool_id)}</span>
-                            <platform-button
-                                variant="ghost"
-                                icon-only
-                                density="compact"
-                                aria-label=${this.t('agent_skills.tools_remove')}
-                                @click=${(e: Event) => {
-                                    e.stopPropagation();
-                                    this._removeTool(asString(ref.tool_id));
-                                }}
-                            >
-                                <platform-icon name="x" size="12"></platform-icon>
-                            </platform-button>
-                        </span>
-                    `;
-                    })}
-                </div>
+                <flows-tool-list
+                    .tools=${draft.tool_refs}
+                    .onEdit=${(ref: unknown) => this._onEditTool(ref)}
+                    .onUpdate=${(tools: unknown[]) => this._patchDraft({ tool_refs: mapAgentSkillTools(tools) })}
+                ></flows-tool-list>
                 <div class="chip-actions">
                     <platform-button variant="secondary" density="compact" @click=${this._onPickTools}>
                         <platform-icon name="plus" size="14"></platform-icon>

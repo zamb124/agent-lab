@@ -108,17 +108,17 @@ def test_each_resource_bounds_surge_and_oversize_stops_before_upgrade(memory: in
 
 
 def test_database_migration_holds_old_writers_until_replaced() -> None:
-    old = render("abc0123", {})
+    previous = render("abc0123", {})
     target = render("0000002", {})
     writers = {"flows", "flows-worker", "a2a-push-worker", "sync", "sync-worker"}
-    paused = drain_writers(old, target, writers)
-    assert {name for name in old if paused[name] != old[name]} == writers
+    paused = drain_writers(previous, target, writers)
+    assert {name for name in previous if paused[name] != previous[name]} == writers
     assert render("0000002", {name: item.manifest for name, item in paused.items()}) == paused
     assert drain_writers(paused, target, writers) == paused
     assert drain_writers(target, target, writers) == target
-    assert drain_writers(old, target, set()) == old
+    assert drain_writers(previous, target, set()) == previous
     for name in writers:
-        assert "  replicas: 0\n" in paused[name].manifest and old[name].template == paused[name].template
+        assert "  replicas: 0\n" in paused[name].manifest and previous[name].template == paused[name].template
     schedule = list(phases(paused, target, writers))
     steps = {name: i for i, (batch, _) in enumerate(schedule) for name in batch}
     assert steps["router"] < steps["inference"] < steps["flows-worker"]
@@ -130,6 +130,6 @@ def test_database_migration_holds_old_writers_until_replaced() -> None:
         for name in writers.intersection(batch):
             assert name not in held
     with pytest.raises(ValueError, match="Unknown migration writers"):
-        _ = drain_writers(old, target, {"typo"})
+        _ = drain_writers(previous, target, {"typo"})
     with pytest.raises(ValueError, match="Invalid migration writer"):
-        _ = drain_writers(old, target, {"router"})
+        _ = drain_writers(previous, target, {"router"})

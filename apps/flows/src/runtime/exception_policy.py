@@ -1,21 +1,17 @@
 """
-Политика поглощения исключений (exception_as_response на ноде).
+Обработка исключений ноды и ответа инструмента.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 
 from pydantic import ValidationError
 
-from apps.flows.src.runtime.exceptions import BreakpointInterrupt, FlowInterrupt
+from apps.flows.src.runtime.exceptions import BreakpointInterrupt, FlowInterrupt, RemoteTaskParked
 from apps.flows.src.state.cancellation import FlowCancelled
 from core.types import JsonObject, JsonValue, require_json_array
-
-
-def is_tool_arg_validation_error(exc: BaseException) -> bool:
-    """Pydantic ValidationError от валидации аргументов tool — всегда tool result в ReAct."""
-    return isinstance(exc, ValidationError)
 
 
 def normalize_allow_types(raw: JsonValue | None) -> list[str]:
@@ -68,7 +64,7 @@ def should_absorb_exception(
     """
     if not enabled:
         return False
-    if isinstance(exc, (FlowInterrupt, BreakpointInterrupt, FlowCancelled)):
+    if isinstance(exc, (FlowInterrupt, BreakpointInterrupt, FlowCancelled, RemoteTaskParked)):
         return False
     if isinstance(exc, asyncio.CancelledError):
         return False
@@ -77,3 +73,20 @@ def should_absorb_exception(
     if not allow_types:
         return True
     return type(exc).__name__ in allow_types
+
+
+_CREDENTIAL = re.compile(
+    r"""(?i)(\bbearer\s+|\b(?:api[_-]?key|password|token|secret|authorization)["']?\s*[:=]\s*["']?)(?:bearer\s+)?[^\s,;"']+"""
+)
+
+
+def tool_error_message(exc: Exception) -> str:
+    """Short corrective detail, without validation inputs or a traceback, for history and replay."""
+    if isinstance(exc, ValidationError):
+        errors = exc.errors(include_input=False, include_context=False, include_url=False)
+        detail = "; ".join(
+            f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in errors[:5]
+        )
+    else:
+        detail = str(exc).partition("\n")[0]
+    return _CREDENTIAL.sub(r"\1[redacted]", detail)[:1500]

@@ -28,6 +28,8 @@ import { joinCall } from '../_helpers/call-actions.js';
 import { messageDelivery, messageReceipt } from './sync-message-delivery.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import { messageMediaStyles } from '../styles/message-media.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -36,6 +38,7 @@ import '@platform/lib/components/platform-audio-message-player.js';
 import { parseMentionsToSegments } from '../_helpers/sync-mention-text.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
 import './sync-message-file.js';
+import './sync-message-video.js';
 import {
     buildPlatformFileDownloadUrl,
     platformFileImageVariantUrl,
@@ -70,6 +73,10 @@ function _reactionsGroupedByEmoji(raw: unknown) {
 
 function contentRecord(content: Record<string, unknown>): Record<string, unknown> | null {
     return isPlainRecord(content.data) ? content.data : null;
+}
+
+function isPhoto(block: Record<string, unknown> | undefined) {
+    return block?.type === 'file/image' || block?.type === 'mock/image';
 }
 
 function messageSender(message: Record<string, unknown> | null): Record<string, unknown> | null {
@@ -463,86 +470,6 @@ export class SyncMessageBubble extends PlatformElement {
             padding: 0;
             box-sizing: border-box;
         }
-        .image-wrap {
-            margin: -2px 0;
-            max-width: 100%;
-        }
-        .image-wrap img {
-            width: auto;
-            height: auto;
-            max-width: min(320px, 100%);
-            max-height: 360px;
-            border-radius: var(--radius-lg);
-            display: block;
-            cursor: zoom-in;
-            box-shadow: var(--glass-shadow-subtle);
-            transition: opacity var(--motion-duration-micro);
-        }
-        .image-wrap img:hover { opacity: 0.95; }
-        .video-attachment {
-            display: inline-block;
-            max-width: 320px;
-            vertical-align: top;
-        }
-        .video-wrap {
-            position: relative;
-            display: block;
-            border-radius: var(--radius-lg);
-            overflow: hidden;
-            background: var(--sync-call-tile);
-        }
-        .video-wrap video {
-            max-width: 320px;
-            width: 100%;
-            vertical-align: bottom;
-            border-radius: var(--radius-lg);
-            background: black;
-            display: block;
-        }
-        .video-overlay-actions {
-            position: absolute;
-            top: var(--space-2);
-            left: var(--space-2);
-            z-index: 2;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            pointer-events: auto;
-        }
-        .video-action {
-            box-sizing: border-box;
-            width: 32px;
-            height: 32px;
-            padding: 0;
-            border: none;
-            border-radius: var(--radius-md);
-            background: color-mix(in srgb, var(--sync-call-tile) 52%, transparent);
-            color: var(--text-primary);
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            text-decoration: none;
-            backdrop-filter: blur(6px);
-            -webkit-backdrop-filter: blur(6px);
-            transition: background var(--motion-duration-micro);
-        }
-        .video-action:hover:not([disabled]) {
-            background: color-mix(in srgb, var(--sync-call-tile) 68%, transparent);
-        }
-        .video-action[disabled] {
-            opacity: 0.75;
-            cursor: default;
-        }
-        .video-action-a {
-            font-size: var(--text-sm);
-            font-weight: 800;
-            line-height: 1;
-            letter-spacing: -0.02em;
-        }
-        .video-action platform-icon {
-            color: var(--text-primary);
-        }
         .call-boundary {
             display: inline-flex;
             flex-wrap: wrap;
@@ -645,6 +572,9 @@ export class SyncMessageBubble extends PlatformElement {
             display: inline-flex;
             pointer-events: auto;
         }
+        @media (hover: none) {
+            .bubble:has(> .media) .quick-reactions { display: none; }
+        }
         .quick-reactions span {
             cursor: pointer;
             font-size: 16px;
@@ -655,6 +585,7 @@ export class SyncMessageBubble extends PlatformElement {
             transition: transform 100ms ease;
         }
         .quick-reactions span:hover { transform: scale(1.25); background: var(--glass-tint-medium); }
+        ${messageMediaStyles}
     `;
     private _store: ControllerFor<'sync/messages_store'>;
     private _react: OpController;
@@ -857,6 +788,11 @@ export class SyncMessageBubble extends PlatformElement {
         });
     }
 
+    private _videoRequestMatches() {
+        const payload = this._transcribeVideo.state.lastRequest?.payload;
+        return isPlainRecord(payload) && payload.message_id === this.message?.message_id;
+    }
+
     _onTranscribeVideo() {
         if (!this.message) return;
         this._transcribeVideo.run({
@@ -921,19 +857,82 @@ export class SyncMessageBubble extends PlatformElement {
         return html`<pre><code data-lang=${lang}>${code}</code></pre>`;
     }
 
-    _renderImage(content: Record<string, unknown>) {
+    private _renderImage(content: Record<string, unknown>, large: boolean) {
         const data = contentRecord(content);
-        if (!data) return '';
-        let url = '';
-        if (typeof data.url === 'string' && data.url !== '') url = data.url;
-        else if (typeof data.file_id === 'string') url = buildPlatformFileDownloadUrl(data.file_id);
-        if (url === '') return '';
-        const alt = (typeof data.alt_text === 'string' && data.alt_text !== '')
-            ? data.alt_text
-            : (typeof data.original_name === 'string' ? data.original_name : '');
-        // В пузыре — вариант md (480px contain WebP), по клику открываем оригинал.
-        const previewUrl = platformFileImageVariantUrl(url, 'md');
-        return html`<div class="image-wrap"><img src=${previewUrl} alt=${alt} loading="lazy" @click=${() => window.open(url, '_blank')} /></div>`;
+        if (!data) return nothing;
+        const url = typeof data.url === 'string' && data.url !== '' ? data.url
+            : typeof data.file_id === 'string' ? buildPlatformFileDownloadUrl(data.file_id) : '';
+        if (!url) return nothing;
+        const alt = typeof data.alt_text === 'string' && data.alt_text ? data.alt_text
+            : typeof data.original_name === 'string' ? data.original_name : '';
+        const open = this.t('message_bubble.open_image');
+        const preview = platformFileImageVariantUrl(url, 'md');
+        const highDensity = large && preview !== url ? platformFileImageVariantUrl(url, 'lg') + ' 2x' : nothing;
+        return keyed(url, html`
+            <a class="image-wrap" href=${url} target="_blank" rel="noopener"
+                aria-label=${open + ' ' + alt}
+                @click=${(event: MouseEvent) => {
+                    if (typeof data.file_id !== 'string' || !data.file_id || event.metaKey || event.ctrlKey) return;
+                    event.preventDefault();
+                    this.openFile({...data, url}, {source: 'sync_message_image'});
+                }}>
+                <img src=${preview} srcset=${highDensity} alt=${alt} loading="lazy" decoding="async"
+                    @load=${(event: Event) => {
+                        const img = event.currentTarget;
+                        if (img instanceof HTMLImageElement) {
+                            const ratio = img.naturalWidth / img.naturalHeight;
+                            img.toggleAttribute('data-vertical', ratio < 0.72);
+                            img.toggleAttribute('data-tall', ratio <= 1);
+                            img.toggleAttribute('data-wide', ratio >= 1.4);
+                        }
+                    }}
+                    @error=${(event: Event) => {
+                        if (event.currentTarget instanceof HTMLImageElement) event.currentTarget.toggleAttribute('data-failed', true);
+                    }}>
+                <span class="unavailable">${open}</span>
+            </a>`);
+    }
+
+    private _renderPhotos(photos: Record<string, unknown>[], selecting: boolean) {
+        const tiles = photos.map((photo, i) => this._renderImage(photo, i === 0 && (photos.length === 1 || photos.length === 3)));
+        if (tiles.length === 1 || tiles.length === 3) {
+            return html`<div class="media photos" ?inert=${selecting}>${tiles}</div>`;
+        }
+        // A pair absorbs each missing slot in a three-column layout.
+        const pairCount = (3 - tiles.length % 3) % 3;
+        const rows = [];
+        for (let index = 0; index < tiles.length;) {
+            const size = index < pairCount * 2 ? 2 : 3;
+            rows.push(html`<div class="photo-row">${tiles.slice(index, index + size)}</div>`);
+            index += size;
+        }
+        return html`<div class="media photos" ?inert=${selecting}>${rows}</div>`;
+    }
+
+    private _renderBlocks(blocks: Record<string, unknown>[], selecting: boolean) {
+        // The composer sends the caption first. Keep transcripts and interleaved text in reading order.
+        const first = blocks[0];
+        const caption = first?.type === 'text/plain' && !isSpeechOriginText(first) && blocks.length > 1
+            && blocks.slice(1).every(block => isPhoto(block) || block.type === 'file/video');
+        const parts = [];
+        const firstVideo = blocks.find(block => block.type === 'file/video');
+        for (let index = caption ? 1 : 0; index < blocks.length;) {
+            const block = blocks[index];
+            if (!block) break;
+            if (!isPhoto(block)) {
+                parts.push(block.type === 'file/video'
+                    ? this._renderVideo(block, selecting, block === firstVideo)
+                    : this._renderContent(block));
+                index++;
+                continue;
+            }
+            const start = index;
+            while (index < blocks.length && isPhoto(blocks[index])) index++;
+            parts.push(this._renderPhotos(blocks.slice(start, index), selecting));
+        }
+        const tail = this._renderTailRow();
+        parts.push(caption ? html`<div class="caption">${this._renderText(first)}${tail}</div>` : tail);
+        return parts;
     }
 
     _renderAudio(content: Record<string, unknown>) {
@@ -970,60 +969,15 @@ export class SyncMessageBubble extends PlatformElement {
         `;
     }
 
-    _renderVideo(content: Record<string, unknown>) {
+    private _renderVideo(content: Record<string, unknown>, selecting: boolean, firstVideo: boolean) {
         const data = contentRecord(content);
-        const fileId = data ? data.file_id : null;
-        if (typeof fileId !== 'string') return '';
-        const url =
-            (data && typeof data.url === 'string' && data.url !== '')
-                ? data.url
-                : buildPlatformFileDownloadUrl(fileId);
-        const status = data ? data.transcription_status : null;
-        let name = '';
-        if (data && typeof data.original_name === 'string' && data.original_name !== '') {
-            name = data.original_name;
-        } else {
-            name = this.t('bubble.file_fallback');
-        }
-        const transcribeControl = status === 'processing'
-            ? html`
-                <button
-                    type="button"
-                    class="video-action"
-                    disabled
-                    title=${this.t('message_bubble.transcribe_processing')}
-                ><span class="video-action-a" aria-hidden="true">...</span></button>
-            `
-            : status !== 'done'
-                ? html`
-                <button
-                    type="button"
-                    class="video-action"
-                    title=${this.t('message_bubble.action_transcribe')}
-                    @click=${(e: Event) => {
-                        e.stopPropagation();
-                        this._onTranscribeVideo();
-                    }}
-                ><span class="video-action-a">A</span></button>
-            `
-                : '';
-        return html`
-            <div class="video-attachment">
-                <div class="video-wrap">
-                    <video controls src=${url} preload="metadata"></video>
-                    <div class="video-overlay-actions">
-                        ${transcribeControl}
-                        <a
-                            class="video-action"
-                            href=${url}
-                            download=${name}
-                            title=${this.t('bubble.download_title')}
-                            @click=${(e: Event) => e.stopPropagation()}
-                        ><platform-icon name="download" size="16"></platform-icon></a>
-                    </div>
-                </div>
-            </div>
-        `;
+        if (!data || typeof data.file_id !== 'string') return nothing;
+        const url = typeof data.url === 'string' && data.url !== '' ? data.url : buildPlatformFileDownloadUrl(data.file_id);
+        return keyed(url, html`
+            <sync-message-video class="media" ?inert=${selecting} .file=${data} src=${url}
+                .canTranscribe=${firstVideo} .transcribing=${this._videoRequestMatches() && this._transcribeVideo.busy}
+                @request-transcription=${this._onTranscribeVideo}>
+            </sync-message-video>`);
     }
 
     _renderCallBoundary(content: Record<string, unknown>) {
@@ -1105,10 +1059,7 @@ export class SyncMessageBubble extends PlatformElement {
         switch (content.type) {
             case 'text/plain':       return this._renderText(content);
             case 'code/block':       return this._renderCodeBlock(content);
-            case 'mock/image':
-            case 'file/image':       return this._renderImage(content);
             case 'file/audio':       return this._renderAudio(content);
-            case 'file/video':       return this._renderVideo(content);
             case 'call/boundary':    return this._renderCallBoundary(content);
             case 'call/transcript':  return this._renderTranscript(content);
             case 'git/reference':    return this._renderGitRef(content);
@@ -1125,8 +1076,7 @@ export class SyncMessageBubble extends PlatformElement {
         const parentId = this.message && this.message.parent_message_id;
         if (typeof parentId !== 'string' || parentId === '') return '';
         const channelId = this.message !== null && typeof this.message.channel_id === 'string' ? this.message.channel_id : '';
-        const items = this._store.value.byChannelId[channelId]?.items ?? [];
-        const parent = items.find((m: Record<string, unknown>) => m.message_id === parentId);
+        const parent = this._store.value.byChannelId[channelId]?.items.find((m: Record<string, unknown>) => m.message_id === parentId);
         if (!parent) {
             return html`<div class="reply-quote" @click=${this._onReplyQuoteClick}>
                 <span class="who">${this.t('bubble.default_message')}</span>
@@ -1257,14 +1207,9 @@ export class SyncMessageBubble extends PlatformElement {
             const st = this._stringContentType(c);
             if (st == null) continue;
             if (st === 'text/plain') {
-                const data = c.data;
-                if (data && typeof data === 'object' && 'body' in data) {
-                    const b = data.body;
-                    if (b == null) continue;
-                    if (typeof b === 'string' && b.trim() === '') continue;
-                } else {
-                    continue;
-                }
+                const data = contentRecord(c);
+                const body = typeof data?.body === 'string' ? data.body : data?.text;
+                if (typeof body !== 'string' || !body.trim()) continue;
             }
             out.push(c);
         }
@@ -1336,7 +1281,6 @@ export class SyncMessageBubble extends PlatformElement {
                 </div>
             `;
         }
-        const contents = Array.isArray(this.message.contents) ? this.message.contents : [];
         const slice = this._chatUi.value;
         const selectionMode = slice && slice.selectionMode === true;
         const messageId = typeof this.message.message_id === 'string' ? this.message.message_id : '';
@@ -1346,7 +1290,7 @@ export class SyncMessageBubble extends PlatformElement {
         const showSenderName = !isOwn && (this.position === 'first' || this.position === 'single');
         const senderName = sender !== null ? this._senderDisplayName(sender) : '';
         const senderIsGuest = this._isGuestSender(sender);
-        const bodyMain = html`${contents.map((c) => this._renderContent(c))}`;
+        const videoError = this._videoRequestMatches() ? this._transcribeVideo.error : null;
         return html`
             <div class="row"
                  @contextmenu=${this._onContextMenu}
@@ -1362,13 +1306,13 @@ export class SyncMessageBubble extends PlatformElement {
                         ${showSenderName && senderName ? html`<div class="sender${senderIsGuest ? ' guest' : ''}" @click=${this._onSenderClick}>${senderName}</div>` : ''}
                         ${this._renderForwarded()}
                         ${this._renderReplyQuote()}
-                        ${bodyMain}
-                        ${this._renderTailRow()}
+                        ${this._renderBlocks(relevant, selectionMode)}
                         <span class="quick-reactions">
                             ${EMOJI_QUICK.map((e) => html`<span @click=${(ev: Event) => { ev.stopPropagation(); this._onReaction(e); }}>${e}</span>`)}
                         </span>
                     </div>
                     ${isOwn ? messageDelivery(this.message) : nothing}
+                    ${videoError ? html`<div class="reaction-error" role="alert">${videoError}</div>` : nothing}
                     ${this._renderDeleteStatus()}
                     ${this._renderReactionStatus()}
                 </div>

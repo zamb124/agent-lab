@@ -153,13 +153,11 @@ export function applyCompanyHostRedirectIfNeeded(
         }
         return 'wait';
     }
-    const activeCompanySubdomain = resolveActiveCompanySubdomain(auth.user, companiesList);
+    const activeCompanySubdomain = resolveActiveCompanySubdomain(auth.user, companiesList)
+        ?? (hostSubdomain === null && companiesList.length === 1 ? companiesList[0]?.subdomain : null);
+    const rawPath = pathForCompanySubdomain || window.location.pathname + window.location.search + window.location.hash;
     if (activeCompanySubdomain) {
         if (!_companySubdomainMatchesHost(hostSubdomain, activeCompanySubdomain)) {
-            const rawPath =
-                typeof pathForCompanySubdomain === 'string' && pathForCompanySubdomain.length > 0
-                    ? pathForCompanySubdomain
-                    : `${window.location.pathname}${window.location.search}${window.location.hash}`;
             const pathNorm = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
             const next = buildCompanySubdomainUrl(activeCompanySubdomain, pathNorm);
             if (next !== window.location.href) {
@@ -172,10 +170,10 @@ export function applyCompanyHostRedirectIfNeeded(
     if (hostSubdomain !== null) {
         return 'ok';
     }
-    if (window.location.pathname === '/select-company' || window.location.pathname.startsWith('/select-company?')) {
+    if (window.location.pathname === '/select-company' || window.location.pathname === '/select-company/') {
         return 'ok';
     }
-    const selectUrl = buildShellOriginPathUrl('/select-company');
+    const selectUrl = buildShellOriginPathUrl('/select-company?' + new URLSearchParams({ return_path: rawPath }));
     if (selectUrl !== window.location.href) {
         window.location.replace(selectUrl);
         return 'replaced_select';

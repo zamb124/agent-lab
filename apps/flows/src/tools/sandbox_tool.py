@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import override
 from uuid import UUID
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.files.state_file_refs import upsert_state_file
@@ -73,12 +73,7 @@ class SandboxTool(FunctionTool):
 
     @override
     async def _run_impl(self, args: JsonObject, state: ExecutionState) -> JsonValue:
-        try:
-            validated = self.validated_arguments(args)
-        except ValidationError as exc:
-            if not self.name.startswith("flows_editor_"):
-                raise
-            return f"[error] Invalid editor input: {exc.errors(include_input=False, include_url=False)[:5]}"
+        validated = self.validated_arguments(args)
         client = next((c for c in self._clients if isinstance(c, SandboxClient)), None)
         if client is None:
             raise RuntimeError(f"Tool '{self.name}' requires SandboxClient")

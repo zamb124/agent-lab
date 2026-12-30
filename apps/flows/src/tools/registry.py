@@ -10,6 +10,7 @@ Zero-Guess Architecture:
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import copy
 
 from apps.flows.src.contracts import FlowFactoryProtocol
 from apps.flows.src.models import FlowToolReference, MCPServerConfig, NodeConfig, ToolReference
@@ -123,6 +124,7 @@ class ToolRegistry:
         ``node_id`` побеждает, при его отсутствии берётся ``tool_id``.
         """
         data = dict(payload)
+        _ = data.pop("tool_exception_as_response", None)
         raw_node_id = data.get("node_id")
         if raw_node_id is None:
             raw_tool_id = data.get("tool_id")
@@ -148,6 +150,24 @@ class ToolRegistry:
             raise ValueError(f"Tool '{tool_ref}' passed as string. Use a structured tool reference.")
         if isinstance(tool_ref, NodeConfig):
             return await self._create_node_as_tool(tool_ref)
+        if isinstance(tool_ref, dict):
+            as_response = tool_ref.get("tool_exception_as_response", True)
+            if not isinstance(as_response, bool):
+                raise TypeError("tool_exception_as_response: expected bool")
+        else:
+            as_response = tool_ref.tool_exception_as_response
+
+        tool = await self._resolve_reference(tool_ref)
+        if tool.tool_exception_as_response == as_response:
+            return tool
+        # Builtins are shared singletons. Only the binding owns this override.
+        bound = copy(tool)
+        bound.tool_exception_as_response = as_response
+        return bound
+
+    async def _resolve_reference(
+        self, tool_ref: ToolReference | FlowToolReference | JsonObject
+    ) -> BaseTool:
         if isinstance(tool_ref, FlowToolReference):
             return await self._create_node_as_tool(
                 self._node_config_from_tool_payload(tool_ref.model_dump(mode="python"))

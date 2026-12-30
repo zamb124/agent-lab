@@ -7,12 +7,37 @@ import {
     extractBaseDomainFromHostname,
     getPlatformBrandBootstrap,
 } from './platform-brand.js';
+import { notificationPath } from '../pwa/notification-url.js';
 
 export interface CompanyHostContext {
     isProduction: boolean;
     baseDomain: string;
     portSuffix: string;
     protocol: string;
+}
+
+/** Desktop runs on the WebView's local origin. Resolve browser links against the signed-in server. */
+export function companyWebOrigin(server: string, subdomain: string | null): string {
+    const url = new URL(server);
+    const label = subdomain?.trim().toLowerCase();
+    if (!label || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)
+        || url.hostname.startsWith('[') || /^\d+(?:\.\d+){3}$/.test(url.hostname)) return url.origin;
+    const host = url.hostname.replace(/^www\./, '');
+    if (host.startsWith(label + '.')) return url.origin;
+    const domains = getPlatformBrandBootstrap()?.supportedDomains;
+    const base = domains?.find(domain => host === domain || host.endsWith('.' + domain));
+    url.hostname = label + '.' + (base ?? host);
+    return url.origin;
+}
+
+/** Only an explicit link through the picker may resume a page in the chosen company. */
+export function companyReturnPath(page: URL): string | null {
+    if (page.pathname !== '/select-company' && page.pathname !== '/select-company/') return null;
+    const raw = page.searchParams.get('return_path');
+    if (!raw?.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return null;
+    const path = notificationPath(raw, page.origin);
+    if (!path || /^\/(?:frontend\/)?(?:select-company|login|auth|api|desktop-auth)(?:[/?#]|$)/i.test(path)) return null;
+    return path.includes('#') ? path : path + page.hash;
 }
 
 /**

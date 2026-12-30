@@ -27,6 +27,7 @@ import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.
 import { storageGet, storageGetJson, storageRemove, storageSet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { syncPlatformThemeDom } from '@platform/lib/utils/platform-theme-dom.js';
 import { chatObservationUrl, type ChatObservation } from '@platform/lib/utils/chat-observability.js';
+import { companyWebOrigin } from '@platform/lib/utils/company-url.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import {
     desktopErrorKind,
@@ -581,7 +582,7 @@ export class CompanionShell extends PlatformElement {
         const chat = event.currentTarget;
         const credentials = this._credentials;
         if (!credentials || !(chat instanceof PlatformFlowUI) || chat.contextId !== event.detail.contextId) return;
-        const url = chatObservationUrl(credentials.host, chat.flowId, chat.branchId, event.detail);
+        const url = chatObservationUrl(chat.platformUiOrigin, chat.flowId, chat.branchId, event.detail);
         window.open(url, '_blank', 'noopener,noreferrer');
     }
 
@@ -810,7 +811,7 @@ export class CompanionShell extends PlatformElement {
                     display="page"
                     theme="auto"
                     locale=${this._locale}
-                    platform-ui-origin=${credentials.host}
+                    platform-ui-origin=${companyWebOrigin(credentials.host, credentials.account.company_subdomain)}
                     context-id=${this._contextId}
                     company-id=${credentials.account.company_id}
                     user-id=${credentials.account.user_id}

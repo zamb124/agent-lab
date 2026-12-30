@@ -155,7 +155,7 @@ async def test_flows_agent_plan_via_skill(
         screenshot_name="agent-plan-skill-attached",
         label_en="Add the planning Skill",
         details=(
-            "Нажмите «Добавить skill», найдите «agent-planning» (Планирование) и "
+            "Нажмите «Добавить навык», найдите «agent-planning» (Планирование) и "
             "подтвердите. На ноде появится чип Skill — вместе с ним агент получит "
             "инструменты записи и чтения плана шагов."
         ),

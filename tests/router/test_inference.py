@@ -18,6 +18,7 @@ from core.ai.adapters import create_model_catalog_adapter_registry
 from core.ai.company_settings import CompanyAIProviders, CompanyVoiceOverride, encrypt_secret
 from core.ai.inference import VadStream, invoke, rerank_scope, router_root
 from core.ai.inference_contracts import KINDS, MAX_BODY_BYTES, Method, dimension_probe
+from core.ai.provider_error import router_billing_error
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
 from core.ai.router_routes import RouterDeployment
@@ -550,6 +551,21 @@ async def test_router_cloud_speech(
             page = await control.billing.router_project_activity(cid, "inference")
             assert len(page.items) == 6 and all(item.state == "settled" for item in page.items)
             assert sum(item.billing_mode == "byok" for item in page.items) == 4
+
+            # A real rejection returned by the Rust gateway. No additional supplier
+            # request, operation or charge, even if the cached principal has credit.
+            depleted = await Company.get(cid)
+            assert depleted
+            depleted.balance = -1
+            await depleted.save()
+            blocked = await invoke("audio/transcriptions", {"model": "openai/whisper-large-v3", "language": "ru"},
+                                   provider="cloud_ru", audio=wav, file_name="question.wav", content_type="audio/wav", timeout=10)
+            with pytest.raises(httpx2.HTTPStatusError) as denial:
+                blocked.raise_for_status()
+            assert blocked.status_code == 402
+            assert router_billing_error(denial.value) == "billing_balance_blocked"
+            assert router_billing_error(await synthesize(False)) == "billing_balance_blocked"
+            assert len((await control.billing.router_project_activity(cid, "inference")).items) == 6
         with pytest.raises(httpx2.RequestError):
             await synthesize(False)
         assert requests == [

@@ -16,6 +16,7 @@ import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date
 import { buildWorkItemFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import { worktrackerDetailContentStyles } from '../styles/worktracker-detail.styles.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-file-attachments.js';
@@ -123,7 +124,7 @@ export class WorktrackerActivityThread extends PlatformElement {
     private _renderComments() {
         const rows = Array.isArray(this.comments) ? this.comments : [];
         if (rows.length === 0) {
-            return html`<platform-empty-state icon="chat" title=${this.t('detail_page.no_comments')}></platform-empty-state>`;
+            return html`<platform-empty-state icon="chat" .title=${this.t('detail_page.no_comments')}></platform-empty-state>`;
         }
         return html`
             <div class="wt-comment-list">
@@ -168,30 +169,28 @@ export class WorktrackerActivityThread extends PlatformElement {
                     ? html`<p class="wt-activity-subtitle">${this.subtitle}</p>`
                     : nothing}
                 ${this._renderComments()}
-                <div class="wt-composer">
-                    <platform-field
-                        class="wt-composer-field"
-                        type="text"
-                        mode="edit"
-                        pill-embed
-                        pill-density="dense"
-                        data-canon="composer"
-                        .label=${''}
-                        .placeholder=${this.t('detail_page.comment_placeholder')}
-                        .value=${this.commentDraft}
-                        @change=${(e: CustomEvent<{ value?: unknown }>) => this._onCommentChange(e)}
-                        @keydown=${(e: KeyboardEvent) => this._onCommentKeydown(e)}
-                    ></platform-field>
+                <platform-field
+                    class="wt-composer"
+                    type="text"
+                    mode="edit"
+                    data-canon="composer"
+                    aria-label=${this.t('detail_panel.label_comment')}
+                    .placeholder=${this.t('detail_page.comment_placeholder')}
+                    .value=${this.commentDraft}
+                    @change=${this._onCommentChange}
+                    @keydown=${this._onCommentKeydown}
+                >
                     <button
+                        slot="suffix"
                         type="button"
-                        class="wt-composer-send"
+                        class="btn-icon primary wt-composer-send"
                         ?disabled=${!canSubmit}
                         aria-label=${this.t('detail_panel.add_comment')}
-                        @click=${() => this._submit()}
+                        @click=${this._submit}
                     >
                         <platform-icon name="send" size="18"></platform-icon>
                     </button>
-                </div>
+                </platform-field>
                 <div class="wt-composer-files">
                     <platform-file-attachments
                         compact

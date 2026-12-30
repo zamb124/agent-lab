@@ -25,8 +25,10 @@ import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import '../components/sync-message-file.js';
 import { CoreEvents, type PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { formatPlatformError } from '@platform/lib/utils/platform-error-message.js';
+import { employeeFeedback, employeeState, type EmployeeFeedback, type EmployeeState } from '../_helpers/employee-feedback.js';
 import { DirectCall, type PlaybackTrack } from '../_helpers/direct-call.js';
-import type { Track, Room as LkRoom } from 'livekit-client';
+import type { Track, Participant, Room as LkRoom } from 'livekit-client';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -53,40 +55,6 @@ import {
 type LkModule = typeof import('livekit-client');
 type LkTrack = Track;
 type LkVideoEl = HTMLVideoElement & { _pipTrackId?: string };
-
-interface EmployeeState {
-    takingNote: boolean;
-    notesId: string | undefined;
-    notesCount: number;
-    createdCount: number;
-    replyId: string | undefined;
-    requesterSid: string | undefined;
-    phase: string;
-    speaker: string;
-}
-
-function employeeState(metadata: string | undefined, callId: string): EmployeeState | null {
-    if (!metadata?.startsWith('{')) return null;
-    try {
-        const value: unknown = JSON.parse(metadata);
-        if (isPlainRecord(value) && value.kind === 'flow_employee' && value.call_id === callId
-            && typeof value.phase === 'string' && typeof value.speaker === 'string') {
-            return {
-                phase: value.phase, speaker: value.speaker,
-                takingNote: value.taking_note === true,
-                createdCount: typeof value.created_count === 'number' && Number.isSafeInteger(value.created_count)
-                    && value.created_count > 0 ? value.created_count : 0,
-                notesCount: typeof value.notes_count === 'number' ? value.notes_count : 0,
-                notesId: typeof value.notes_id === 'string' ? value.notes_id : undefined,
-                replyId: typeof value.reply_id === 'string' ? value.reply_id : undefined,
-                requesterSid: typeof value.requester_sid === 'string' ? value.requester_sid : undefined,
-            };
-        }
-    } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-    }
-    return null;
-}
 
 interface CallOverlayTile {
     employee: EmployeeState | null;
@@ -853,9 +821,17 @@ export class SyncCallOverlayModal extends PlatformModal {
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
+            .employee-phase[data-denied] > span:last-child {
+                color: var(--sync-call-text);
+                white-space: normal;
+                text-align: center;
+                text-wrap: balance;
+                font-weight: var(--font-semibold);
+            }
             @container (height < 165px) {
                 .employee-phase { min-height: 1.4em; }
-                .employee-receipt + span { display: none; }
+                .employee-phase:not([data-denied]) .employee-receipt + span,
+                .employee-phase[data-denied] .employee-receipt { display: none; }
             }
             @media (prefers-reduced-motion: no-preference) {
                 .employee-body .avatar:is([data-phase="transcribing"], [data-phase="thinking"], [data-phase="synthesizing"], [data-phase="queued"]) {
@@ -1154,6 +1130,7 @@ export class SyncCallOverlayModal extends PlatformModal {
     private _pipDocWindowRef: Window | null;
     private _pipDocVideoEl: LkVideoEl | null;
     private _room: LkRoom | null;
+    private readonly _employeeFeedback = new WeakMap<Participant, EmployeeFeedback>();
     private _lk: LkModule | null;
     private readonly _audio = new Map<PlaybackTrack, HTMLMediaElement>();
     private readonly _video = new Map<HTMLVideoElement, PlaybackTrack>();
@@ -1361,6 +1338,15 @@ export class SyncCallOverlayModal extends PlatformModal {
             const sync = () => this._syncParticipants();
             room.on(ev.ParticipantConnected, sync);
             room.on(ev.ParticipantMetadataChanged, sync);
+            room.on(ev.DataReceived, (bytes, sender, _kind, topic) => {
+                if (topic !== 'sync.employee.feedback' || room !== this._room || !sender
+                    || room.remoteParticipants.get(sender.identity) !== sender
+                    || !employeeState(sender.metadata, this.callId)) return;
+                const feedback = employeeFeedback(bytes, room.localParticipant.sid);
+                if (!feedback) return;
+                this._employeeFeedback.set(sender, feedback);
+                sync();
+            });
             room.on(ev.ParticipantDisconnected, sync);
             room.on(ev.TrackSubscribed, sync);
             room.on(ev.TrackUnsubscribed, sync);
@@ -1567,7 +1553,7 @@ export class SyncCallOverlayModal extends PlatformModal {
             }
             return {
                 participantIdentity: participant.identity,
-                employee: employeeState(participant.metadata, this.callId),
+                employee: employeeState(participant.metadata, this.callId, this._employeeFeedback.get(participant)),
                 isLocal,
                 track: peer ? (isLocal ? peer.local.get('video')
                     : peer.receiving.video && peer.remote.get('video')) || null : track,
@@ -2491,7 +2477,8 @@ export class SyncCallOverlayModal extends PlatformModal {
         const replay = state.phase === 'undelivered' && state.requesterSid === this._room?.localParticipant.sid
             ? state.replyId : undefined;
         let status = this.t('call_overlay.employee_' + state.phase);
-        if (replay) status = this.t('call_overlay.employee_ready_audio');
+        if (state.billingError) status = formatPlatformError(state.billingError);
+        else if (replay) status = this.t('call_overlay.employee_ready_audio');
         else if (state.phase === 'listening') {
             if (!mine) status = this.t('call_overlay.employee_listener', { name: this._resolveDisplayName(state.speaker) });
             else if (state.takingNote) status = this.t('call_overlay.employee_noting');
@@ -2509,7 +2496,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 <div class="avatar" data-phase=${state.phase} aria-hidden="true">
                     <platform-icon name=${state.takingNote ? 'pin' : voiceInput ? 'mic' : 'sparkles'} size="24"></platform-icon>
                 </div>
-                <span class="employee-phase" role="status" aria-atomic="true" aria-label=${feedback} title=${feedback}>
+                <span class="employee-phase" ?data-denied=${!!state.billingError} role="status" aria-atomic="true" aria-label=${feedback} title=${feedback}>
                     ${receipt ? html`<span class="employee-receipt motion-enter">
                         <platform-icon name="check" size="14" aria-hidden="true"></platform-icon>${receipt}
                     </span>` : nothing}

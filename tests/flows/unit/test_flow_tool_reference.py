@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from apps.flows.src.models import FlowToolReference, GraphNodeConfig, NodeConfig
+from apps.flows.src.models import FlowToolReference, GraphNodeConfig, NodeConfig, ToolReference
 from apps.flows.src.models.enums import NodeToolCallType, NodeType
 
 pytestmark = [pytest.mark.no_test_doubles]
@@ -109,3 +109,31 @@ def test_node_as_tool_rejects_handoff_for_non_flow_node() -> None:
                 "call_type": "handoff",
             }
         )
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_binding_policy_is_independent_of_inner_node_policy(enabled: bool) -> None:
+    node = NodeConfig.model_validate({
+        "node_type": "llm_node", "node_id": "agent", "name": "Agent",
+        "tools": [
+            {"tool_id": "calculator"},
+            {"tool_id": "coach", "node_type": "flow", "flow_id": "coach",
+             "tool_exception_as_response": enabled, "exception_as_response": not enabled},
+        ],
+    })
+    restored = NodeConfig.model_validate_json(node.model_dump_json())
+    default, coach = restored.tools
+    assert default.tool_exception_as_response is True
+    assert isinstance(coach, FlowToolReference)
+    assert coach.tool_exception_as_response is enabled
+    assert coach.exception_as_response is not enabled
+
+
+@pytest.mark.parametrize("invalid", [None, "false", 1, 0, []])
+def test_tool_policy_rejects_non_boolean_values(invalid: object) -> None:
+    with pytest.raises(ValidationError, match="tool_exception_as_response"):
+        _ = ToolReference.model_validate({"tool_id": "read_file", "tool_exception_as_response": invalid})
+    with pytest.raises(ValidationError, match="tool_exception_as_response"):
+        _ = FlowToolReference.model_validate({
+            "tool_id": "coach", "flow_id": "coach", "tool_exception_as_response": invalid,
+        })

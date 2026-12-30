@@ -426,6 +426,7 @@
         "program_capacity_exceeded": "Your company has reached its program image storage limit. Reduce build outputs or free up space.",
         "sandbox_slot_busy": "Your company is already running code. Retry when that task finishes.",
         "billing_balance_blocked": "Insufficient company balance",
+        "billing_limit_exceeded": "Spending limit reached",
         "bot_token_required": "Bot token is required",
         "categories_reorder_incomplete": "Category order must include every shop category",
         "category_cycle": "A category cannot be nested inside itself",

@@ -155,6 +155,10 @@ class BillingService:
         )
         self._balance_enforcement_exempt_company_ids: frozenset[str] = frozenset(exempt)
 
+    def _enforces_balance(self, company_id: str) -> bool:
+        """Exemption affects available funds only. Prices, limits and usage still apply."""
+        return self._balance_enforcement_enabled and company_id not in self._balance_enforcement_exempt_company_ids
+
     async def require_balance_for_billable_operation(
         self,
         company_id: str,
@@ -173,8 +177,6 @@ class BillingService:
         """
         if cost_origin == COST_ORIGIN_COMPANY:
             return
-        if not self._balance_enforcement_enabled:
-            return
         cid = (company_id or "").strip()
         if not cid:
             raise ValueError('company_id is required for the balance check')
@@ -189,7 +191,7 @@ class BillingService:
         svc = (notification_service or "").strip()
         if not svc:
             raise ValueError('notification_service cannot be empty')
-        if cid in self._balance_enforcement_exempt_company_ids:
+        if not self._enforces_balance(cid):
             return
         company = await Company.get(cid)
         if company is None:
@@ -245,9 +247,7 @@ class BillingService:
         cid = (company_id or "").strip()
         if not cid:
             raise ValueError('company_id is required for company_may_incur_billable_operation_charge')
-        if not self._balance_enforcement_enabled:
-            return True
-        if cid in self._balance_enforcement_exempt_company_ids:
+        if not self._enforces_balance(cid):
             return True
         company = await Company.get(cid)
         if company is None:
@@ -290,11 +290,12 @@ class BillingService:
         # 2. Проверяем баланс компании (если ресурс платный)
         if resource_cost > 0:
             held = await RouterOperation.held_for_company(actual_company.company_id)
-            available = Decimal(str(actual_company.balance)) - held
-            if available <= 0:
-                return False, f"На балансе компании недостаточно средств (доступно {available:.2f}₽). Пополните баланс."
-            if available < Decimal(str(resource_cost)):
-                return False, f"Недостаточно средств на балансе, доступно {available:.2f}₽, требуется {resource_cost:.2f}₽"
+            if self._enforces_balance(actual_company.company_id):
+                available = Decimal(str(actual_company.balance)) - held
+                if available <= 0:
+                    return False, f"На балансе компании недостаточно средств (доступно {available:.2f}₽). Пополните баланс."
+                if available < Decimal(str(resource_cost)):
+                    return False, f"Недостаточно средств на балансе, доступно {available:.2f}₽, требуется {resource_cost:.2f}₽"
 
             # 3. Проверяем месячный лимит расходов (если установлен)
             projected = Decimal(str(actual_company.current_month_spent)) + held + Decimal(str(resource_cost))
@@ -580,7 +581,7 @@ class BillingService:
             if not request.free_local_retrieval:
                 if held is None:
                     raise ValueError("Missing Managed admission snapshot")
-                if maximum + held > Decimal(str(company.balance)):
+                if self._enforces_balance(company.company_id) and maximum + held > Decimal(str(company.balance)):
                     raise BillingBalanceBlockedError("insufficient_balance")
                 spent = Decimal(str(company.current_month_spent))
                 if company.monthly_budget > 0 and spent + held + maximum > Decimal(str(company.monthly_budget)):
@@ -726,7 +727,7 @@ class BillingService:
         within_budget = company.monthly_budget <= 0 or (
             Decimal(str(company.current_month_spent)) + charge <= Decimal(str(company.monthly_budget))
         )
-        if within_budget and await self.available_balance(company) >= 0:
+        if within_budget and (not self._enforces_balance(company.company_id) or await self.available_balance(company) >= 0):
             await self._settle_router_charge(company, operation, charge, COST_ORIGIN_PLATFORM, decision)
 
     async def _inference_price(self, company: Company, request: RouterAdmission) -> tuple[str, Decimal]:

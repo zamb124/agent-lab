@@ -12,13 +12,14 @@ const ATTACHMENT_FIELD = 'core/frontend/static/lib/components/fields/attachment-
 const ENTRYPOINT_FILES = [
     'core/frontend/static/lib/platform-element/index.ts',
     'apps/sync/ui/components/sync-message-bubble.ts',
+    'apps/sync/ui/components/sync-message-file.ts',
     NETWORKLE_FILES,
     'apps/flows/ui/components/nodes/flows-base-node-editor.ts',
     'core/frontend/static/lib/components/platform-calendar.ts',
 ];
 
 const FILE_ICON_SURFACE_FILES = [
-    'apps/sync/ui/components/sync-message-bubble.ts',
+    'apps/sync/ui/components/sync-message-file.ts',
     ATTACHMENT_FIELD,
     'core/frontend/static/lib/components/platform-calendar.ts',
     'apps/networkle/ui/modals/knowledge-import-modal.ts',
@@ -81,12 +82,13 @@ describe('global file viewer entrypoints', () => {
     });
 
     it('known file surfaces use typed file icons instead of a generic UI file icon', () => {
+        expect(readRepoFile('apps/sync/ui/components/sync-message-bubble.ts')).toContain('<sync-message-file');
         for (const relPath of FILE_ICON_SURFACE_FILES) {
             const src = readRepoFile(relPath);
             expect(src, `${relPath} must resolve file icons by filename/MIME`).toContain('resolveFileIconKey');
             expect(src, `${relPath} must render file SVG icons through platform-icon[file-icon]`).toContain('file-icon');
         }
-        for (const relPath of [...FILE_ICON_SURFACE_FILES, ...NETWORKLE_CARDS, NETWORKLE_FILES]) {
+        for (const relPath of [...FILE_ICON_SURFACE_FILES, ...NETWORKLE_CARDS, NETWORKLE_FILES, 'apps/sync/ui/components/sync-message-bubble.ts']) {
             expect(readRepoFile(relPath), `${relPath} must not render attachments with the generic UI file icon`).not.toMatch(/<platform-icon\s+name=["']file["']/);
         }
     });

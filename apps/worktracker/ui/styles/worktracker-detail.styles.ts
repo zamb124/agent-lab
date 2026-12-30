@@ -107,39 +107,12 @@ export const worktrackerDetailContentStyles = css`
         white-space: pre-wrap;
         line-height: 1.5;
     }
-    .wt-composer {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
-        border: 1px solid var(--glass-border-subtle);
-        border-radius: var(--radius-md);
-        background: var(--glass-tint-subtle);
-    }
-    .wt-composer-field {
-        flex: 1;
-        min-width: 0;
+    .wt-composer::selection {
+        background: var(--selection-bg);
+        color: var(--selection-text);
     }
     .wt-composer-send {
-        flex-shrink: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 32px;
-        height: 32px;
-        border: none;
-        border-radius: var(--radius-md);
-        background: var(--accent);
-        color: var(--text-on-accent);
-        cursor: pointer;
-        transition: background var(--motion-duration-micro) ease;
-    }
-    .wt-composer-send:hover:not(:disabled) {
-        background: var(--accent-hover);
-    }
-    .wt-composer-send:disabled {
-        opacity: 0.4;
-        cursor: default;
+        align-self: flex-end;
     }
     .wt-composer-hint {
         font-size: var(--text-xs);

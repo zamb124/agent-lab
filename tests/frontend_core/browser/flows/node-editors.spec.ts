@@ -1,3 +1,8 @@
+import { createIconEffect } from '@platform/lib/events/effects/icon.effect.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import '../../../../apps/flows/ui/components/agent-skills/flows-agent-skill-editor.js';
+import { nodeConfigToToolRef } from '../../../../apps/flows/ui/_helpers/flows-tool-ref.js';
+import { mapAgentSkillItem } from '../../../../apps/flows/ui/_helpers/agent-skill-map.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 /**
  * Smoke-набор для всех 9 node-editors (llm/code/channel/hitl/external_api/
@@ -13,6 +18,7 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { registerFactory, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
+import flowsRu from '../../../../core/i18n/translations/ru/flows.json' with { type: 'json' };
 import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
 
 import { editorResource } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
@@ -99,7 +105,7 @@ function bootstrap() {
         || (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/datasource_test'
         || (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/datasource_introspect'
     ));
-    const bus = bootstrapTestBus({ slices: collected.slices, effects });
+    const bus = bootstrapTestBus({ slices: collected.slices, effects: [...effects, createIconEffect()] });
     const locale = bus.getState().i18n.locale;
     const previous = bus.getState().i18n.translations[locale] || {};
     bus.dispatch(
@@ -734,7 +740,153 @@ describe('node editors — top-level NodeConfig contract', () => {
         }]);
     });
 
-    it('flows-llm-node-editor — Call/Handoff меняется только на выбранном flow chip', async () => {
+    it('tool errors are configured on the chosen binding, independent of node errors', async () => {
+        await ensureTokensLoaded();
+        const flow = { tool_id: 'workflow', node_type: 'flow', flow_id: 'workflow', call_type: 'handoff',
+            name: 'Research assistant', exception_as_response: false };
+        const tools = [flow, { tool_id: 'read_file', language: 'python' }];
+        const node = { node_id: 'a', node_type: 'llm_node', prompt: 'hi', tools };
+        const el = await fixture<TestEl>(html`
+            <flows-llm-node-editor nodeId="a" .flowId=${'demo'} .branchId=${'base'} .nodeConfig=${node}
+                .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}></flows-llm-node-editor>
+        `);
+        const base = qs(shadow(el), 'flows-base-node-editor');
+        const list = qs(base, 'flows-tool-list');
+        const root = shadow(list);
+        qs(root, '.gear').click();
+        await elementUpdated(list);
+        const toggle = qs(root, 'platform-switch');
+        expect(toggle.checked).to.equal(true);
+        const change = oneEvent(el, 'change');
+        qs(shadow(toggle), 'button').click();
+        const patch = (await change).detail.patch;
+        expect(patch).to.deep.equal({ tools: [{ ...flow, tool_exception_as_response: false }, tools[1]] });
+        el.nodeConfig = { ...node, ...patch };
+        await elementUpdated(el);
+        await elementUpdated(list);
+        expect(qs(root, 'platform-switch').checked).to.equal(false);
+        expect(qs(root, '.status').hasAttribute('data-strict')).to.equal(true);
+        qsa(root, '.gear')[1]!.click();
+        await elementUpdated(list);
+        expect(qsa(root, 'platform-switch')).to.have.lengthOf(1);
+        expect(qs(root, 'platform-switch').checked).to.equal(true);
+        const remove = oneEvent(el, 'change');
+        qsa(root, '.remove')[1]!.click();
+        expect((await remove).detail.patch.tools).to.deep.equal([patch.tools[0]]);
+        const fields = qsa(base, '.react-composite-row platform-field');
+        expect(fields).to.have.lengthOf(2);
+        const [left, right] = fields.map(field => field.getBoundingClientRect());
+        expect(Math.abs(left!.bottom - right!.bottom)).to.be.lessThan(1);
+    });
+
+    it('skill editor retains tool policy when reopening and editing another property', async () => {
+        await ensureTokensLoaded();
+        const skill = mapAgentSkillItem({
+            agent_skill_id: 'reader', name: 'Reader', description: 'Read files', body_markdown: 'Read.',
+            tool_refs: [{ tool_id: 'read_file', description: 'Read file', tool_exception_as_response: false },
+                { tool_id: 'ask_user', description: 'Ask a question' }],
+            references: [], assets: [], depends_on: [],
+        });
+        const el = await fixture<TestEl>(html`<flows-agent-skill-editor .skill=${skill}></flows-agent-skill-editor>`);
+        await elementUpdated(el);
+        const list = qs(shadow(el), 'flows-tool-list');
+        const root = shadow(list);
+        qs(root, '.gear').click();
+        await elementUpdated(list);
+        const toggle = qs(root, 'platform-switch');
+        expect(toggle.checked).to.equal(false);
+        qs(shadow(toggle), 'button').click();
+        await elementUpdated(el);
+        expect(el._dirty).to.equal(true);
+        expect(el._draft.tool_refs[0].tool_exception_as_response).to.equal(true);
+        expect(skill.tool_refs[0]!.tool_exception_as_response).to.equal(false);
+        expect(el._draft.tool_refs[1]).not.to.have.property('tool_exception_as_response');
+        el.openModal = (kind: string, opts: TestEl) => {
+            expect(kind).to.equal('flows.embedded_tool_config');
+            opts.onSave(nodeConfigToToolRef({ node_id: 'read_file', node_type: 'code', description: 'Edited' }, opts.toolRef));
+        };
+        qs(root, '.edit').click();
+        await elementUpdated(el);
+        el._skills.update = async (id: string, body: Record<string, unknown>) => ({ agent_skill_id: id, ...body });
+        el._skills.load = async () => {};
+        const saved = oneEvent(el, 'skills-saved');
+        await el._save();
+        const item = (await saved).detail.item;
+        expect(el._dirty).to.equal(false);
+        expect(item.tool_refs[0]).to.include({ tool_exception_as_response: true, description: 'Edited' });
+        el.skill = item;
+        await elementUpdated(el);
+        expect(qs(root, 'platform-switch').checked).to.equal(true);
+        qs(root, '.remove').click();
+        await elementUpdated(el);
+        expect(el._draft.tool_refs).to.have.lengthOf(1);
+        expect(el._draft.tool_refs[0].tool_id).to.equal('ask_user');
+    });
+
+    for (const width of [360, 960]) {
+        it(`tool list keeps actions visible at ${width}px`, async () => {
+            await ensureTokensLoaded();
+            fetchMock.uninstall();
+            const previous = { width: window.innerWidth, height: window.innerHeight };
+            const bus = getPlatformBus();
+            await setViewport({ width, height: 1280 });
+            const { translations } = bus.getState().i18n;
+            bus.dispatch(CoreEvents.I18N_LOCALE_LOADED,
+                { locale: 'ru', bundle: { ...translations.ru, flows: flowsRu } }, { source: 'system' });
+            bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'flows' });
+            const theme = document.documentElement.dataset.theme;
+            const background = document.documentElement.style.background;
+            document.documentElement.style.background = 'var(--bg-primary)';
+            document.documentElement.dataset.theme = width === 360 ? 'light' : 'dark';
+            try {
+                const tools = [
+                    { tool_id: 'read_file', name: 'Прочитать файл', language: 'python' },
+                    { tool_id: 'mcp:workspace:search', name: 'Поиск по базе знаний', tool_exception_as_response: false },
+                    { tool_id: 'team_research_assistant_with_a_long_name', node_type: 'flow', call_type: 'handoff' },
+                ];
+                const node = { node_id: 'a', node_type: 'llm_node', name: 'Lara', prompt: 'hi', tools };
+                const editor = await fixture<TestEl>(html`
+                    <flows-llm-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'} .nodeConfig=${node}
+                        .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}
+                        .focusMode=${true} .focusSection=${'skills_tools'}></flows-llm-node-editor>
+                `);
+                const base = qs(shadow(editor), 'flows-base-node-editor');
+                const list = qs(base, 'flows-tool-list');
+                const root = shadow(list);
+                qs(root, '.gear').click();
+                await elementUpdated(list);
+                await document.fonts.ready;
+                await waitUntil(() => qsa(root, 'platform-icon').every(icon => q(shadow(icon), 'svg') !== null));
+                expect(list.scrollWidth).to.be.at.most(list.clientWidth + 1);
+                expect(qs(root, 'platform-switch').label).to.equal(flowsRu.tool_list.exception_as_response);
+                const [mode, count] = qsa(base, '.react-composite-row platform-field')
+                    .map(field => field.getBoundingClientRect());
+                if (width > 500) {
+                    expect(Math.abs(mode!.bottom - count!.bottom)).to.be.lessThan(1);
+                    expect(Math.abs(mode!.top - count!.top)).to.be.lessThan(1);
+                } else {
+                    expect(count!.top).to.be.greaterThan(mode!.bottom);
+                    expect(count!.right).to.be.at.most(width);
+                }
+                for (const action of qsa(root, '.gear, .remove, .mode')) {
+                    const bounds = qs(shadow(action), 'button').getBoundingClientRect();
+                    expect(bounds.width).to.be.at.least(30);
+                    expect(bounds.right).to.be.at.most(width);
+                }
+                await executeServerCommand('review-screenshot', {
+                    path: `artifacts/review/tool-list-${width}.png`, x: 0, y: 0, width,
+                    height: Math.ceil(list.getBoundingClientRect().bottom + 78),
+                });
+            } finally {
+                document.documentElement.style.background = background;
+                if (theme === undefined) delete document.documentElement.dataset.theme;
+                else document.documentElement.dataset.theme = theme;
+                await setViewport(previous);
+            }
+        });
+    }
+
+    it('flows-llm-node-editor — Call/Handoff меняется только у выбранного flow', async () => {
         await ensureTokensLoaded();
         const flowTool = {
             tool_id: 'fitness_coach',
@@ -761,22 +913,23 @@ describe('node editors — top-level NodeConfig contract', () => {
         `);
         await elementUpdated(el);
         const base = qs(shadow(el), 'flows-base-node-editor');
-        const modeButton = qs(base!, '.chip-call-type');
+        const list = qs(base, 'flows-tool-list');
+        const modeButton = qs(shadow(list), '.mode');
         expect(modeButton).to.not.be.null;
         expect((modeButton as TestEl).dataset.callType).to.equal('call');
         await modeButton.updateComplete;
-        const chips = [...qsa(base!, '.chip')];
-        expect(chips.length).to.equal(2);
-        const flowChipHeight = chips[0]!.getBoundingClientRect().height;
-        const codeChipHeight = chips[1]!.getBoundingClientRect().height;
+        const rows = qsa(shadow(list), '.tool');
+        expect(rows.length).to.equal(2);
+        const flowRowHeight = rows[0]!.getBoundingClientRect().height;
+        const codeRowHeight = rows[1]!.getBoundingClientRect().height;
         const innerModeButton = qs(shadow(modeButton), 'button');
-        expect(Math.abs(flowChipHeight - codeChipHeight)).to.be.at.most(2);
+        expect(Math.abs(flowRowHeight - codeRowHeight)).to.be.at.most(2);
         const bounds = innerModeButton.getBoundingClientRect();
-        const chip = chips[0]!.getBoundingClientRect();
+        const row = rows[0]!.getBoundingClientRect();
         expect(bounds.height).to.equal(32);
-        expect(bounds.top).to.be.at.least(chip.top);
-        expect(bounds.bottom).to.be.at.most(chip.bottom);
-        expect(bounds.right).to.be.at.most(chip.right);
+        expect(bounds.top).to.be.at.least(row.top);
+        expect(bounds.bottom).to.be.at.most(row.bottom);
+        expect(bounds.right).to.be.at.most(row.right);
 
         setTimeout(() => (modeButton as TestEl).click());
         const changeEv = await oneEvent(el, 'change');

@@ -4335,6 +4335,7 @@ export interface FlowStoreBundleResponse {
  * Настройка конкретного подключения внутреннего flow как LLM tool.
  */
 export interface FlowToolReference {
+    "tool_exception_as_response"?: boolean | undefined;
     "tool_id": string;
     "node_type"?: "flow" | undefined;
     "flow_id": string;
@@ -8329,6 +8330,7 @@ export interface ToolPreviewResponse {
  */
 export interface ToolReference {
     "company_id"?: string | undefined;
+    "tool_exception_as_response"?: boolean | undefined;
     /**
      * ID инструмента
      */

@@ -13,6 +13,7 @@ from httpx2 import Response
 from pydantic import BaseModel, Field
 
 from core.ai.inference import invoke
+from core.ai.provider_error import RouterBillingError, router_billing_error
 from core.clients.speech_provider_catalog import INFERENCE_TTS_FORMATS, TTS_MIME_BY_FORMAT
 from core.clients.tts_pronunciation.pipeline import get_tts_text_pipeline
 from core.files.media.pcm_to_wav import pcm_s16le_mono_to_wav
@@ -51,7 +52,10 @@ def _tts_upstream_error_summary(response: Response) -> str:
 class TTSInferenceHttpError(Exception):
     """Ответ провайдера ``inference`` на ``POST /v1/audio/speech`` с ``status >= 400``."""
 
-    def __init__(self, *, status_code: int, detail: str, url: str) -> None:
+    def __init__(
+        self, *, status_code: int, detail: str, url: str, billing_error: RouterBillingError | None = None,
+    ) -> None:
+        self.billing_error: RouterBillingError | None = billing_error
         self.status_code: int = status_code
         self.detail: str = detail
         self.url: str = url
@@ -167,6 +171,7 @@ class InferenceTTSClient(BaseTTSClient):
                 status_code=response.status_code,
                 detail=detail,
                 url=str(response.request.url),
+                billing_error=router_billing_error(response),
             ) from None
 
         return TTSResult(

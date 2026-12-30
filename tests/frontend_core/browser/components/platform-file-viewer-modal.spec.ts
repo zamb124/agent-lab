@@ -37,7 +37,7 @@ import {
     messagesTranscribeCallOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
 import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
-import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
+import { callAcceptOp, callUiResource } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
 
 import {
     entitiesResource,
@@ -367,6 +367,7 @@ function syncFactories() {
         messagesTranscribeCallOp,
         chatUiResource,
         callAcceptOp,
+        callUiResource,
     ];
 }
 
@@ -779,16 +780,35 @@ describe('global file entrypoints dispatch the shared viewer event', () => {
             ></sync-message-bubble>
         `);
         await elementUpdated(bubble);
-        const syncRows = [...qsa(shadow(bubble), '.file')];
-        const syncIcons = [...qsa(shadow(bubble), '.file platform-icon[file-icon]')].map((icon) => icon.name);
+        const syncRows = qsa(shadow(bubble), 'sync-message-file');
+        const syncIcons = syncRows.map(row => qs(shadow(row), 'platform-icon[file-icon]').name);
         expect(syncRows).to.have.length(2);
         expect(syncIcons).to.deep.equal(['word', 'pdf']);
-        const firstRect = syncRows[0]!.getBoundingClientRect();
-        const secondRect = syncRows[1]!.getBoundingClientRect();
+        const [first, second] = syncRows;
+        if (!first || !second) throw new Error('Expected both Sync attachments');
+        const firstRect = first.getBoundingClientRect();
+        const secondRect = second.getBoundingClientRect();
         expect(secondRect.top - firstRect.bottom).to.be.greaterThan(6);
-        syncRows[0]!.click();
+        qs(shadow(first), 'button').click();
         await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'sync-docx', 'sync attachment opened file');
         expect(lastFileOpenEvent(events).payload.file.original_name).to.equal('Sync.docx');
+    });
+
+    it('Sync opens the selected photo with its original URL', async () => {
+        setupBusWithFactories(syncFactories());
+        getPlatformBus().subscribeAny(event => events.push(event));
+        await mountStack();
+        const bubble = await fixture<TestEl>(html`
+            <sync-message-bubble my-user-id="u1" .message=${{
+                message_id: 'photo', channel_id: 'c1', sender: {user_id: 'u1'},
+                contents: ['first', 'second'].map(file_id => ({
+                    type: 'file/image', data: {file_id, original_name: file_id + '.svg', url: 'data:image/svg+xml,' + encodeURIComponent(MINIMAL_SVG)},
+                })),
+            }}></sync-message-bubble>
+        `);
+        qs(shadow(bubble), '.image-wrap:last-child').click();
+        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'second');
+        expect(lastFileOpenEvent(events).payload.file.url).to.equal('data:image/svg+xml,' + encodeURIComponent(MINIMAL_SVG));
     });
 
     it('NETWORKLE entity and note attachment rows/actions open through the same global viewer event', async () => {

@@ -52,12 +52,13 @@ async def test_mobile_login_entrypoints(frontend_app, tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("app_id, path", [
-    ("io.linnex.app", "/dashboard"),
-    ("io.linnex.agents.app", "/flows/"),
-    ("io.linnex.agents.app", "/flows/chat?thread=test"),
+@pytest.mark.parametrize("app_id, origin, path", [
+    ("io.linnex.app", "https://linnex.io", "/dashboard"),
+    ("io.linnex.agents.app", "https://linnex.io", "/flows/"),
+    ("io.linnex.agents.app", "https://linnex.io", "/flows/chat?thread=test"),
+    ("io.linnex.app", "https://team.linnex.io", "/ai-router/providers?capability=llm_chat&builtin=anthropic"),
 ])
-async def test_mobile_completion_sets_session_without_navigation(frontend_app, monkeypatch, app_id, path, tmp_path):
+async def test_mobile_completion_sets_session_without_navigation(frontend_app, monkeypatch, app_id, origin, path, tmp_path):
     async def exchange(_service: AuthService, request: AuthRequest) -> AuthResult:
         assert request.code == "example"
         return AuthResult(
@@ -71,7 +72,7 @@ async def test_mobile_completion_sets_session_without_navigation(frontend_app, m
     verifier = secrets.token_hex(32)
     params = {"mobile_app": app_id, "return_path": path, "challenge": hashlib.sha256(verifier.encode()).hexdigest()}
     with regional_login(tmp_path):
-        async with AsyncClient(transport=ASGITransport(app=frontend_app), base_url="https://linnex.io",
+        async with AsyncClient(transport=ASGITransport(app=frontend_app), base_url=origin,
                                headers={"X-Forwarded-For": "8.8.8.8"}) as client:
             started = await client.get("/frontend/api/auth/login/google", params=params)
             state, = parse_qs(urlsplit(started.json()["auth_url"]).query)["state"]
@@ -85,6 +86,6 @@ async def test_mobile_completion_sets_session_without_navigation(frontend_app, m
             assert completed.status_code == 200
             assert "location" not in completed.headers
             assert completed.headers["cache-control"] == "no-store"
-            assert completed.json() == {"redirect_url": "https://linnex.io" + path}
+            assert completed.json() == {"redirect_url": origin + path}
             assert completed.cookies["session_id"] == "session"
             assert (await client.post(endpoint, json=proof)).status_code == 400

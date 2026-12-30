@@ -136,8 +136,8 @@
     "field_name": "Name",
     "field_references": "Reference files",
     "field_references_hint": "Tier-3 docs readable via read_agent_skill_reference after load. Click to open in the file viewer.",
-    "field_tool_refs": "Tools unlocked by this skill",
-    "field_tool_refs_hint": "These tools stay hidden until the skill is loaded. Click a chip to view and edit like on llm_node.",
+    "field_tool_refs": "Skill tools",
+    "field_tool_refs_hint": "These tools become available when the skill loads. Select a name to edit the tool or the gear to configure error handling.",
     "file_attach": "Attach file",
     "file_open": "Open file",
     "file_remove": "Remove file",
@@ -157,7 +157,6 @@
     "stat_refs": "References: {{n}}",
     "stat_tools": "Tools: {{n}}",
     "tools_add": "From library",
-    "tools_remove": "Remove tool",
     "back_to_list": "Back to skills",
     "list_start": "Create a skill or import SKILL.md",
     "load_error": "Could not load skills",
@@ -325,7 +324,7 @@
     "exception_allow_types_placeholder": "Select exception type",
     "exception_as_response": "Exception as response",
     "exception_as_response_help_label": "Details",
-    "exception_as_response_hint": "Record errors in state.execution_exceptions; for LLM nodes, also as tool messages",
+    "exception_as_response_hint": "Record node errors in state.execution_exceptions and continue the graph. Configure error responses to the agent separately on each tool.",
     "files_remove": "Remove file",
     "files_section": "Attached files",
     "files_section_hint": "The agent can use these files when running a step that supports attachments.",
@@ -2489,6 +2488,16 @@
     "inherited_capture": "Capture is already configured in agent resources.",
     "choose_hint": "Search public references and company banks. Connect as many as you need."
   },
+  "tool_list": {
+    "edit": "Edit {{name}}",
+    "remove": "Remove {{name}} from this list",
+    "settings": "{{name}} settings. On error — {{mode}}",
+    "exception_as_response": "Treat tool exceptions as tool responses",
+    "stop": "Stop the loop",
+    "return_hint": "The agent sees the error and can adjust its arguments or choose another tool within the iteration limit.",
+    "stop_hint": "An error ends the current agent loop. The node’s error policy then applies.",
+    "return": "Reply to agent"
+  },
   "llm_node_editor": {
     "action_add_tool": "Add tool",
     "agent_skills_add": "Add skill",
@@ -2575,8 +2584,7 @@
     "section_tools": "Tools",
     "structured_output": "Enable structured output",
     "tools_add_library": "From library",
-    "tools_remove": "Remove tool",
-    "tools_section_help": "The tools list defines which actions the LLM node may call. Add only necessary tools to reduce noise and wrong calls."
+    "tools_section_help": "Select the tool name to edit it or the gear to configure error handling. If names match, a directly attached tool takes precedence over a skill tool."
   },
   "logs_modal": {
     "count": "Entries — {{count}}",

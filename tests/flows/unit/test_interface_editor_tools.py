@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from pydantic import ValidationError
 
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
@@ -95,8 +96,10 @@ async def test_interface_tools_park_read_and_validated_proposal(
 async def test_invalid_proposals_cannot_open_confirmation(
     raw: str, editor_state: ExecutionState, sandbox_client
 ) -> None:
-    result = await flows_editor_propose_interface.with_dependencies((sandbox_client,)).run(
-        {"flow_id": "form", "branch_id": "base", "revision": "token", "changes_json": raw},
-        editor_state,
-    )
-    assert "[error]" in str(result)
+    with pytest.raises(ValidationError) as invalid:
+        _ = await flows_editor_propose_interface.with_dependencies((sandbox_client,)).run(
+            {"flow_id": "form", "branch_id": "base", "revision": "token", "changes_json": raw},
+            editor_state,
+        )
+    assert invalid.value.error_count() > 0
+    assert editor_state.interrupt is None

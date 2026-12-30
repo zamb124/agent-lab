@@ -613,8 +613,8 @@ class NodeConfig(CompanyScopedModel):
     exception_as_response: bool = Field(
         default=False,
         description=(
-            "Исключения при выполнении ноды или её tools (llm_node) записывать в state.execution_exceptions "
-            "и не рвать граф; для llm_node ошибка tool попадает ещё в messages как результат вызова"
+            "Записывать исключения ноды в state.execution_exceptions и продолжать граф. "
+            "Возврат ошибки модели настраивается на каждом инструменте отдельно."
         ),
     )
     exception_allow_types: list[ExceptionAbsorbAllowName] = DbField(

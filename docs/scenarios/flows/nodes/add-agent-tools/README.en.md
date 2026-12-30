@@ -20,7 +20,7 @@ In Output mode choose Tools. In this mode the agent can call operations. Structu
 
 ## Step 3. Add a tool from the library
 
-Click From library and pick calculator. After selection it appears as a chip in the node tool list.
+Click From library and pick calculator. After selection it appears as a row in the node tool list.
 
 ![Add a tool from the library](add-agent-tools--03-tool-added-from-library.png)
 

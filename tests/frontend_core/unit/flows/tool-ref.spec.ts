@@ -3,6 +3,7 @@ import {
     nodeConfigToToolRef,
     replaceToolRefInToolsList,
     toolRefNeedsRegistryFetch,
+    toolBindingFromLibrary,
     toolRefToInitialNode,
 } from '../../../../apps/flows/ui/_helpers/flows-tool-ref.js';
 
@@ -12,6 +13,22 @@ describe('flows tool ref helpers', () => {
         const node = { node_type: 'builtin', node_id: 'read_file', params, description: 'generated' };
         expect(nodeConfigToToolRef(node)).toEqual({ tool_id: 'read_file', params });
         expect(nodeConfigToToolRef({ ...node, params: {} })).toEqual({ tool_id: 'read_file' });
+    });
+
+    it('keeps strict tool errors local to the binding when clearing builtin parameters', () => {
+        const binding = { tool_id: 'read_file', tool_exception_as_response: false, params: { page_size: 3 } };
+        expect(nodeConfigToToolRef({ node_type: 'builtin', node_id: 'read_file', params: {} }, binding))
+            .toEqual({ tool_id: 'read_file', tool_exception_as_response: false });
+    });
+
+    it('preserves the MCP schema contract on a tool binding through an edit', () => {
+        const id = 'mcp:docs:search';
+        const metadata = { mcp_schema_hash: 'a'.repeat(64), mcp_schema_version: '1',
+            parameters_schema: { type: 'object', properties: {} }, mcp_output_schema: { type: 'object' } };
+        const binding = { ...toolBindingFromLibrary(id, metadata), tool_exception_as_response: false };
+        expect(binding).toMatchObject({ ...metadata, mcp_server_id: 'docs', mcp_tool_name: 'search' });
+        expect(nodeConfigToToolRef(toolRefToInitialNode(binding, id), binding))
+            .toMatchObject({ ...metadata, tool_exception_as_response: false });
     });
 
     it('maps MCP ToolReference fields to MCP node editor fields', () => {

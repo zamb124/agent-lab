@@ -26,7 +26,13 @@ from core.models.identity_models.contracts import MobileLogin
 from core.push.models import PushSubscription
 from core.push.products import product_catalog
 from core.types import JsonObject, require_json_object
-from core.utils.domain import build_url, get_cookie_domain, get_host_with_port, is_local
+from core.utils.domain import (
+    build_url,
+    extract_company_subdomain,
+    get_cookie_domain,
+    get_host_with_port,
+    is_local,
+)
 from core.utils.time import format_instant, utcnow
 from core.utils.tokens import TokenData, TokenService, get_token_service
 
@@ -433,7 +439,7 @@ async def complete_oauth_callback(
     if return_path:
         if not return_path.startswith("/"):
             raise HTTPException(status_code=400, detail='Invalid return_path')
-        redirect_url = build_url(target_host, return_path)
+        redirect_url = build_url(target_host, return_path, extract_company_subdomain(target_host))
     elif not user.companies or len(user.companies) == 0:
         redirect_url = build_url(target_host, "/select-company?action=create")
     elif len(user.companies) == 1:

@@ -630,6 +630,9 @@
         "ws_status_disconnected": "Нет связи"
     },
     "message_bubble": {
+        "play_video": "Воспроизвести видео",
+        "video_unavailable": "Не удалось воспроизвести видео",
+        "open_image": "Открыть фото",
         "action_transcribe": "Расшифровать",
         "transcribe_processing": "Расшифровка…",
         "waiting_for_connection": "Ждём подключения…",

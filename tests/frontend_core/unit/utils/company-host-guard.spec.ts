@@ -122,6 +122,25 @@ describe('applyCompanyHostRedirectIfNeeded', () => {
         }
     };
 
+    it('продолжает ссылку для единственной компании и сохраняет цель при выборе из нескольких', () => {
+        const link = new URL('http://lvh.me:8002/ai-router/providers?capability=llm_chat&builtin=anthropic#details');
+        const route = link.pathname + link.search + link.hash;
+        const state = { status: 'authenticated', user: {} };
+        const team = { company_id: 'a', subdomain: 'team' };
+        withWindow({
+            hostname: link.hostname, port: link.port, protocol: link.protocol, href: link.href,
+            pathname: link.pathname, search: link.search, hash: link.hash,
+        }, replace => {
+            expect(applyCompanyHostRedirectIfNeeded(state, [team], false)).toBe('replaced');
+            expect(replace).toHaveBeenCalledWith('http://team.lvh.me:8002' + route);
+            expect(applyCompanyHostRedirectIfNeeded(state, [team, { company_id: 'b', subdomain: 'other' }], false))
+                .toBe('replaced_select');
+            const picker = new URL(String(replace.mock?.calls[1]?.[0]));
+            expect(picker.pathname).toBe('/select-company');
+            expect(picker.searchParams.get('return_path')).toBe(route);
+        });
+    });
+
     it('demo.lvh.me + активная компания system -> replace на system (тот же path)', () => {
         withWindow(
             {

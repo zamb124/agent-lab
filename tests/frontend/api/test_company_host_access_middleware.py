@@ -4,6 +4,8 @@ HTML для document/json для API; anonymous-страницы без 403.
 """
 
 
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 
 from core.authz.company_sync import sync_company_member_roles
@@ -11,6 +13,65 @@ from core.models.identity_models import Company, User
 from core.utils.tokens import get_token_service
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", [
+    "/ai-router/providers?capability=llm_chat&builtin=openai",
+    "/ai-router/providers?provider=one%2Btwo%26three",
+    "/settings/account?tab=a&tab=b",
+    "/networkle/namespaces/notes?view=grid",
+])
+async def test_apex_link_keeps_company_and_destination(frontend_client, auth_token, target: str) -> None:
+    session = get_token_service().validate_token(auth_token)
+    assert session is not None
+    company = await Company.get(session.company_id)
+    assert company and company.subdomain
+    frontend_client.cookies.set("auth_token", auth_token)
+    response = await frontend_client.get(
+        target, headers={"Host": "lvh.me:8002", "Accept": "text/html"}, follow_redirects=False,
+    )
+    assert response.status_code == 307
+    assert response.headers["location"] == f"http://{company.subdomain}.lvh.me:8002{target}"
+    assert "no-store" in response.headers["cache-control"]
+
+
+@pytest.mark.asyncio
+async def test_provider_link_before_login_keeps_company_and_filter(frontend_client) -> None:
+    target = "/ai-router/providers?capability=llm_chat&builtin=anthropic"
+    response = await frontend_client.get(
+        target, headers={"Host": "team.lvh.me:8002", "Accept": "text/html"}, follow_redirects=False,
+    )
+    assert response.status_code == 302
+    login = urlsplit(response.headers["location"])
+    assert login.path == "/login"
+    assert parse_qs(login.query) == {"redirect_uri": [f"http://team.lvh.me:8002{target}"]}
+
+
+@pytest.mark.asyncio
+async def test_unresolved_session_keeps_target_for_explicit_choice(
+    frontend_client, auth_token, unique_id: str,
+) -> None:
+    service = get_token_service()
+    session = service.validate_token(auth_token)
+    assert session is not None
+    user = await User.get(session.user_id)
+    assert user is not None
+    second = f"co_alternative_{unique_id}"
+    user.companies[second] = ["member"]
+    await User.set(user)
+    try:
+        target = "/ai-router/providers?provider=one%2Btwo%26three"
+        headers = {"Host": "lvh.me:8002", "Accept": "text/html"}
+        frontend_client.cookies.set("auth_token", service.create_token(user.user_id, "removed", roles=[]))
+        response = await frontend_client.get(target, headers=headers, follow_redirects=False)
+        assert response.status_code == 307
+        picker = urlsplit(response.headers["location"])
+        assert picker.path == "/select-company"
+        assert parse_qs(picker.query) == {"return_path": [target]}
+    finally:
+        del user.companies[second]
+        await User.set(user)
 
 
 @pytest.mark.asyncio
@@ -262,6 +323,12 @@ async def test_stale_session_company_rebinds_to_host(
     try:
         await sync_company_member_roles(authz_service, company_id=other_cid, user_id=user_id, roles=["member"])
         frontend_client.cookies.set("auth_token", bad_token)
+        link = await frontend_client.get(
+            "/ai-router/providers?capability=llm_chat",
+            headers={"Host": "lvh.me:8002", "Accept": "text/html"},
+            follow_redirects=False,
+        )
+        assert link.headers["location"] == f"http://{other_slug}.lvh.me:8002/ai-router/providers?capability=llm_chat"
         response = await frontend_client.get(
             "/frontend/api/auth/me",
             headers={

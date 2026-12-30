@@ -6,6 +6,7 @@ import re
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pytest
 from fastapi import FastAPI
@@ -38,6 +39,27 @@ from tests.ui.e2e.flows_e2e_helpers import (
 from tests.ui.e2e.platform_menu import select_settings_section
 from tests.ui.harness import AppUI, ui_set_platform_field
 from tests.ui.ingress import ui_ingress
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize("choose_company", [False, True], ids=["direct", "picker"])
+async def test_provider_link_from_apex(frontend_ui: AppUI, ui_page_system: Page, choose_company: bool) -> None:
+    """Старые ссылки Desktop сохраняют раздел и фильтр в том числе при ручном выборе компании."""
+    page = ui_page_system
+    target = "/ai-router/providers?capability=llm_chat"
+    if choose_company:
+        picker = "/select-company?" + urlencode({"return_path": target})
+        await page.goto(frontend_ui.apex_origin + picker, wait_until="domcontentloaded")
+        await page.locator("select-company-page .company-card.active").click(timeout=30_000)
+    else:
+        response = await page.goto(frontend_ui.apex_origin + target, wait_until="domcontentloaded")
+        assert response and response.ok
+        assert response.request.redirected_from and response.request.redirected_from.url == frontend_ui.apex_origin + target
+    await expect(page).to_have_url(frontend_ui.origin + target, timeout=30_000)
+    providers = page.locator("company-ai-providers[router-page]")
+    await expect(providers.locator(".capability-card").first).to_be_visible(timeout=30_000)
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
     getCompanyHostContext,
     buildCompanySubdomainUrl,
+    companyWebOrigin,
 } from '@platform/lib/utils/company-url.js';
 import { setPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 
@@ -93,6 +94,19 @@ describe('getCompanyHostContext', () => {
         expect(ctx.baseDomain).toBe('lvh.me');
         expect(ctx.protocol).toBe('http');
         expect(ctx.portSuffix).toBe(':8002');
+    });
+});
+
+describe('companyWebOrigin', () => {
+    it.each([
+        ['https://linnex.io', 'system', 'https://system.linnex.io'],
+        ['http://lvh.me:8002', 'team', 'http://team.lvh.me:8002'],
+        ['https://team.example.test', 'team', 'https://team.example.test'],
+        ['https://example.test', null, 'https://example.test'],
+        ['http://127.0.0.1:8002', 'team', 'http://127.0.0.1:8002'],
+        ['https://example.test', 'a@outside.test', 'https://example.test'],
+    ])('%s и %s', (host, company, expected) => {
+        expect(companyWebOrigin(host, company)).toBe(expected);
     });
 });
 

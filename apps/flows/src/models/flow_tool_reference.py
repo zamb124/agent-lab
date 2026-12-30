@@ -35,6 +35,7 @@ class FlowToolReference(StrictBaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=False)
 
+    tool_exception_as_response: bool = Field(default=True, strict=True)
     tool_id: str = Field(..., min_length=1)
     node_type: Literal[NodeType.FLOW] = NodeType.FLOW
     flow_id: str = Field(..., min_length=1)

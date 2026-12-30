@@ -11,7 +11,7 @@ import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { payloadFields, stringField } from '../payload.js';
 import { mobileChatEntry } from '../../utils/mobile-chat.js';
 import { mobileShell } from '../../utils/mobile-shell.js';
-import { buildCompanySubdomainUrl } from '../../utils/company-url.js';
+import { buildCompanySubdomainUrl, companyReturnPath } from '../../utils/company-url.js';
 import { platformStorageKey } from '../../utils/storage-keys.js';
 import { storageSet } from '../../utils/platform-storage.js';
 
@@ -20,6 +20,8 @@ export const COMPANY_SWITCH_STORAGE_KEY = platformStorageKey('core', 'company_sw
 /** A session and its query string belong to the company that opened them. */
 export function companySwitchRoute(page: URL, notification: string | null, mobile: boolean) {
     if (notification) return { path: notification, replace: true };
+    const destination = companyReturnPath(page);
+    if (destination) return { path: destination, replace: true };
     const { pathname, search, hash } = page;
     if (pathname === '/flows' || pathname.startsWith('/flows/')) {
         return { path: mobile ? mobileChatEntry : '/flows/', replace: true };

@@ -447,10 +447,7 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
     _saveToolRef() {
         if (this._node === null) return;
         this._flushMappingEditorsIntoNode();
-        const ref = nodeConfigToToolRef(this._node);
-        if (!isPlainObject(ref)) {
-            throw new Error('flows-embedded-tool-config-modal: tool ref required');
-        }
+        const ref = nodeConfigToToolRef(this._node, this.toolRef);
         const hostNodeId = asString(this.hostNodeId).trim();
         if (hostNodeId.length > 0) {
             this._commitToolRefToHostNode(ref);

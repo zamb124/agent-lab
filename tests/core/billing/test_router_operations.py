@@ -275,19 +275,26 @@ async def test_reserve_release_and_reconciliation(system_user_id: str, usd_rub_r
     assert company and company.balance == 10 and company.current_month_spent == 0
 
 
-async def test_daily_and_company_limits_include_open_holds(system_user_id: str, usd_rub_rate: ExchangeRate) -> None:
-    request = await admission(system_user_id, balance=100, budget=15)
+@pytest.mark.parametrize("exempt", [False, True])
+async def test_daily_and_company_limits_include_open_holds(
+    system_user_id: str, usd_rub_rate: ExchangeRate, exempt: bool,
+) -> None:
+    request = await admission(system_user_id, balance=-1 if exempt else 100, budget=15)
+    billing = BillingService(
+        tariff_prices={TariffPlan.BASIC: {"billing": {"rub": 1.25}}}, resource_base_prices={},
+        balance_enforcement_exempt_company_ids=[request.company_id] if exempt else [],
+    )
     request.daily_limit_rub = Decimal("10")
-    op = await admit(service(), request, max_age=AGE)
+    op = await admit(billing, request, max_age=AGE)
     assert op.tariff and op.tariff["rate_id"] == usd_rub_rate.rate_id
     another = request.model_copy(update={"operation_id": uuid4(), "idempotency_digest": "b" * 64})
     with pytest.raises(BillingBalanceBlockedError, match="company_budget_exceeded"):
-        _ = await admit(service(), another, max_age=AGE)
+        _ = await admit(billing, another, max_age=AGE)
     another.maximum_usd = Decimal("0.01")
     with pytest.raises(BillingBalanceBlockedError, match="key_daily_limit_exceeded"):
-        _ = await admit(service(), another, max_age=AGE)
+        _ = await admit(billing, another, max_age=AGE)
     another.principal_id = "independent"
-    _ = await admit(service(), another, max_age=AGE)
+    _ = await admit(billing, another, max_age=AGE)
     assert await RouterOperation.held_for_company(request.company_id) == 11
 
 
@@ -581,3 +588,44 @@ async def test_local_retrieval_records_units_without_spending(
     reason = "insufficient_balance" if balance <= 0 else "company_budget_exceeded"
     with pytest.raises(BillingBalanceBlockedError, match=reason):
         _ = await admit(billing, external, max_age=AGE)
+
+
+@pytest.mark.parametrize(("endpoint", "category"), [("audio/transcriptions", "stt"), ("audio/speech", "tts")])
+@pytest.mark.parametrize("policy", ["exempt", "disabled", "enforced"])
+async def test_managed_speech_uses_one_balance_policy_through_settlement(
+    system_user_id: str, endpoint: str, category: str, policy: str,
+) -> None:
+    account = await admission(system_user_id, balance=-2)
+    cid = account.company_id
+    billing = BillingService(
+        tariff_prices={TariffPlan.BASIC: {}}, resource_base_prices={},
+        balance_enforcement_enabled=policy != "disabled",
+        balance_enforcement_exempt_company_ids=[cid] if policy == "exempt" else ["another-company"],
+    )
+    await BillingResourcePrice.replace_catalog(cid, {category: {"inference": 0.25}})
+    request = RouterAdmission(
+        operation_id=uuid4(), request_digest="b" * 64, company_id=cid, user_id=system_user_id,
+        project_id="inference", principal_id="voice", connection_revision="g1",
+        cost_origin="platform", inference_units=4, endpoint=endpoint, model_id="speech",
+    )
+    assert await billing.company_may_incur_billable_operation_charge(cid) is (policy != "enforced")
+    if policy == "enforced":
+        with pytest.raises(BillingBalanceBlockedError, match="^insufficient_balance$"):
+            await admit(billing, request, max_age=AGE)
+        assert not (await billing.router_project_activity(cid, "inference")).items
+        assert await RouterOperation.held_for_company(cid) == 0
+        assert await UsageRecord.by_span_and_rule(str(request.operation_id), "router:inference") is None
+        return
+    op = await admit(billing, request, max_age=AGE)
+    assert op.state == "admitted" and op.held_rub == 1
+    assert await RouterOperation.held_for_company(cid) == 1
+    receipt = RouterReceipt(operation_id=request.operation_id, outcome="completed", inference_units=4)
+    settled, fresh = await billing.settle_router_operation(cid, receipt)
+    assert fresh and settled.state == "settled" and settled.charged_rub == 1
+    repeated, fresh = await billing.settle_router_operation(cid, receipt)
+    assert not fresh and repeated.usage_id == settled.usage_id
+    usage = await UsageRecord.by_span_and_rule(op.operation_id, "router:inference")
+    assert usage and usage.quantity == 4 and usage.resource_name == f"{category}:inference"
+    assert await RouterOperation.held_for_company(cid) == 0
+    company = await Company.get(cid)
+    assert company and company.balance == -3 and company.current_month_spent == 1

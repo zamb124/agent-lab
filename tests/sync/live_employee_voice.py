@@ -22,6 +22,8 @@ from core.ai.runtime import transcribe_audio_bytes
 from core.files.media.pcm_to_wav import pcm_s16le_mono_to_wav
 from core.identity.employee_turn import EMPLOYEE_CALL_PREFIX, MAX_MEETING_NOTES
 from core.models.flow_speech_settings import FlowSpeechTtsBlock
+from core.models.identity_models import Company
+from core.models.router_operation import RouterOperation
 from core.test_scope import sync_session_test_scope
 from core.worktracker.models import WorkItem
 from tests.flows.agent_skills_harness import text_response, tool_call
@@ -827,3 +829,58 @@ async def test_unconfirmed_creation_is_not_spoken_as_success(
             await assert_created(company_id, uid, sync_user2_id)
         else:
             assert not await WorkItem.list_created_desc(company_id)
+
+
+@pytest.mark.usefixtures("speech_models")
+async def test_employee_speech_rejects_empty_balance_privately_and_recovers(
+    sync_auth_token, sync_auth_token_user2, company_id, sync_user_id, sync_user2_id, unique_id, di, mock_llm_capture,
+):
+    """The room is paid for at entry. The company runs out of credit before the question."""
+    async with (
+        employee_flow(company_id, f"balance_{unique_id}", sync_user_id, di, tools=[]) as uid,
+        admitted_meeting(
+            di.redis_client, sync_auth_token, company_id, sync_user2_id, sync_auth_token_user2, uid
+        ) as live,
+    ):
+        speaker, mic = live.microphones[sync_user2_id]
+        other, _ = live.microphones[sync_user_id]
+        await wait_phase(speaker, uid, "idle")
+        received: asyncio.Queue[rtc.DataPacket] = asyncio.Queue()
+        observed: asyncio.Queue[rtc.DataPacket] = asyncio.Queue()
+        speaker.on("data_received", received.put_nowait)
+        other.on("data_received", observed.put_nowait)
+        try:
+            company = await Company.get(company_id)
+            assert company and company_id != "system"
+            await Company.add_balance(company_id, -company.balance - 1)
+            assert await command(speaker, uid, "start") == "ok"
+            await wait_phase(speaker, uid, "listening", sync_user2_id)
+            await mic.say(speech("who_speaks.wav"))
+            assert await command(speaker, uid, "send") == "ok"
+            await wait_phase(speaker, uid, "failed", timeout=30)
+            await wait_phase(other, uid, "failed")
+            metadata = json.loads(other.remote_participants[uid].metadata)
+            assert metadata["failure_id"] and "billing" not in json.dumps(metadata)
+            assert not metadata["reply_id"] and not metadata["notes_count"]
+            packet = await asyncio.wait_for(received.get(), 5)
+            assert packet.topic == "sync.employee.feedback" and packet.participant.identity == uid
+            assert json.loads(packet.data) == {
+                "code": "billing_balance_blocked", "id": metadata["failure_id"], "to": speaker.local_participant.sid,
+            }
+            assert await RouterOperation.held_for_company(company_id) == 0
+            assert not await mock_llm_capture()
+
+            # An explicit new capture must work on this same device and admission.
+            await Company.add_balance(company_id, 1001)
+            assert await command(speaker, uid, "note") == "ok"
+            await wait_phase(speaker, uid, "listening", sync_user2_id)
+            assert json.loads(speaker.remote_participants[uid].metadata)["failure_id"] is None
+            await mic.say(speech("who_speaks.wav"))
+            assert await command(speaker, uid, "send") == "ok"
+            await wait_phase(speaker, uid, "idle", timeout=90)
+            assert json.loads(speaker.remote_participants[uid].metadata)["notes_count"] == 1
+            assert observed.empty() and received.empty()
+            assert not await mock_llm_capture()
+        finally:
+            speaker.off("data_received", received.put_nowait)
+            other.off("data_received", observed.put_nowait)

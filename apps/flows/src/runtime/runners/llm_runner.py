@@ -63,11 +63,8 @@ from apps.flows.src.runtime.effective_llm_config import (
     resolve_effective_llm_config_for_node,
     resolved_image_model,
 )
-from apps.flows.src.runtime.exception_policy import (
-    is_tool_arg_validation_error,
-    should_absorb_exception,
-)
-from apps.flows.src.runtime.exceptions import FlowInterrupt
+from apps.flows.src.runtime.exception_policy import tool_error_message
+from apps.flows.src.runtime.exceptions import BreakpointInterrupt, FlowInterrupt, RemoteTaskParked
 from apps.flows.src.runtime.llm_context_memory import (
     MemoryCapturePlacement,
     RuntimeExperienceDecision,
@@ -128,6 +125,8 @@ from core.clients.llm import (
 from core.clients.llm.context_layer import LLMContextInput
 from core.clients.llm.messages import messages_to_openai
 from core.clients.llm.mock_control import (
+    MockControlError,
+    MockControlPermissionError,
     resolve_llm_node_mock,
     resolve_tool_mock_result,
 )
@@ -135,7 +134,7 @@ from core.clients.networkle_client import NetworkleClient
 from core.clients.redis_client import RedisClient
 from core.config.models import ImageGenConfig
 from core.context import get_context
-from core.errors import FlowExecutionError, ToolExecutionError
+from core.errors import FlowExecutionError, FrozenStateFieldError, ToolExecutionError
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
@@ -286,6 +285,7 @@ class ToolResultPayload(TypedDict):
     tool_call_id: str
     content: str
     parts: NotRequired[list[Part]]
+    is_error: NotRequired[bool]
 
 
 def _format_tool_result_content(result: JsonValue) -> str:
@@ -556,44 +556,32 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return exact_tool
 
         sanitized_name = sanitize_tool_name(call_name)
-        sanitized_tool = next((t for t in tools if t.name == sanitized_name), None)
-        if sanitized_tool:
-            return sanitized_tool
-
-        return None
+        return next((t for t in tools if sanitize_tool_name(t.name) == sanitized_name), None)
 
     def _source_node_id(self) -> str:
         if not self.node_config:
             raise ValueError("LlmNodeRunner.node_config required for message tagging")
         return self.node_config.node_id
 
-    def _exception_policy_from_node_config(self) -> tuple[bool, list[str]]:
-        if not self.node_config:
-            return False, []
-        names = [x.value for x in self.node_config.exception_allow_types]
-        return (self.node_config.exception_as_response, names)
-
     def _record_tool_exception(
         self,
         state: ExecutionState,
         tool_name: str,
         tool_call_id: str,
-        exc: BaseException,
-    ) -> None:
+        exc: Exception,
+    ) -> str:
+        message = tool_error_message(exc)
         state.execution_exceptions.append(
             ExecutionExceptionRecord(
                 node_id=self._source_node_id(),
                 source="tool",
                 exception_type=type(exc).__name__,
-                message=str(exc),
+                message=message,
                 tool_name=tool_name,
                 tool_call_id=tool_call_id,
             )
         )
-
-    @staticmethod
-    def _format_tool_error_content(tool_name: str, exc: BaseException) -> str:
-        return f"Ошибка инструмента '{tool_name}': {type(exc).__name__}: {exc}"
+        return f"Ошибка инструмента '{tool_name}': {type(exc).__name__}: {message}"
 
     def _messages_for_llm_context(self, state: ExecutionState) -> list[Message]:
         if self.llm_node is not None:
@@ -1267,54 +1255,13 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 tool_names=tool_names,
                             )
 
-                            exit_call = self._find_exit_tool_call(tool_calls, exit_tool_name)
-
-                            if exit_call and loop_mode == ReactLoopMode.EXPLICIT:
-                                exit_args = exit_call.arguments
-                                exit_tool = next(t for t in self.tools if t.name == exit_tool_name)
-                                result = await exit_tool.run(exit_args, state)
-                                final_response = (
-                                    str(result) if not isinstance(result, str) else result
-                                )
-
-                                logger.info(
-                                    "llm.exit_tool",
-                                    node=llm_node_label,
-                                    exit_tool_name=exit_tool_name,
-                                )
-
-                                await self._append_session_message(
-                                    state,
-                                    build_assistant_message(
-                                        content,
-                                        sid,
-                                        tool_calls,
-                                        context_id=context_id,
-                                        task_id=task_id,
-                                    ),
-                                )
-
-                                exit_call_id = exit_call.id
-                                await emitter.emit_tool_call(
-                                    exit_tool_name, exit_args, exit_call_id
-                                )
-
-                                await self._append_session_message(
-                                    state,
-                                    build_tool_result_message(
-                                        exit_call_id,
-                                        final_response,
-                                        sid,
-                                        context_id=context_id,
-                                        task_id=task_id,
-                                    ),
-                                )
-                                await emitter.emit_tool_result(
-                                    exit_tool_name, final_response, exit_call_id
-                                )
-                                state.response = final_response
-                                InterruptManager.clear_interrupt_path(state)
-                                break
+                            exit_call = (
+                                self._find_exit_tool_call(tool_calls, exit_tool_name)
+                                if loop_mode == ReactLoopMode.EXPLICIT else None
+                            )
+                            if exit_call is not None:
+                                # Exit takes precedence. Only persist calls that will have results.
+                                tool_calls = [exit_call]
 
                             await self._append_session_message(
                                 state,
@@ -1348,26 +1295,17 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                     tool_calls, state, trace_ctx, emitter
                                 )
 
-                                for tr in tool_results:
-                                    await self._append_session_message(
-                                        state,
-                                        build_tool_result_message(
-                                            tr["tool_call_id"],
-                                            tr["content"],
-                                            sid,
-                                            context_id=context_id,
-                                            task_id=task_id,
-                                            extra_parts=tr.get("parts"),
-                                        ),
+                                await self._write_wave_tool_results(
+                                    state, tool_results, tool_calls, emitter
+                                )
+                                if exit_call is not None and not tool_results[0].get("is_error"):
+                                    final_response = tool_results[0]["content"]
+                                    state.response = final_response
+                                    InterruptManager.clear_interrupt_path(state)
+                                    logger.info(
+                                        "llm.exit_tool", node=llm_node_label, exit_tool_name=exit_tool_name
                                     )
-                                    tool_call_id = tr["tool_call_id"]
-                                    tool_name = next(
-                                        (tc.name for tc in tool_calls if tc.id == tool_call_id),
-                                        "unknown",
-                                    )
-                                    await emitter.emit_tool_result(
-                                        tool_name, tr["content"], tool_call_id
-                                    )
+                                    break
                                 pending_reasoning = state.pending_reasoning
                                 if pending_reasoning:
                                     await emitter.emit_reasoning(
@@ -2014,10 +1952,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         deferred_error: Exception | None = None
         for tc, result, state_copy in zip(tool_calls, results, state_copies):
             tool_name = tc.name
-            tool_call_id = tc.id
 
             if isinstance(result, BaseException):
-                if isinstance(result, FlowCancelled):
+                if isinstance(result, (FlowCancelled, BreakpointInterrupt, LLMStreamUserCancelledError, RemoteTaskParked)):
                     raise result
                 if not isinstance(result, Exception):
                     raise result
@@ -2031,22 +1968,16 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 if isinstance(result, ToolExecutionError):
                     deferred_error = deferred_error or result
                     continue
-                enabled, allow_types = self._exception_policy_from_node_config()
-                if should_absorb_exception(result, enabled=enabled, allow_types=allow_types):
-                    self._record_tool_exception(state, tool_name, tool_call_id, result)
-                    tool_results.append(
-                        {
-                            "tool_call_id": tool_call_id,
-                            "content": self._format_tool_error_content(tool_name, result),
-                        }
-                    )
-                    continue
                 logger.error("flows.llm.tool_failed", tool_name=tool_name, result=result)
                 deferred_error = deferred_error or ToolExecutionError(tool_name, result)
                 continue
 
             if base is not None:
                 merge_parallel_branch(base, state_copy, state, from_tool=True)
+                # The generic tool merge deliberately excludes protected fields. Only
+                # publish the error recorded by the runner for this call.
+                if result.get("is_error"):
+                    state.execution_exceptions.append(state_copy.execution_exceptions[-1])
             tool_results.append(result)
 
         pending_interrupt: FlowInterrupt | None = None
@@ -2117,7 +2048,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if pending_interrupt is not None:
             # Результаты серверных тулов этой волны обязаны попасть в state.messages
             # до парковки: иначе assistant.tool_calls остался бы без парных результатов.
-            await self._write_interrupted_wave_tool_results(
+            await self._write_wave_tool_results(
                 state, tool_results, tool_calls, emitter
             )
             raise pending_interrupt
@@ -2126,14 +2057,14 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
         return tool_results
 
-    async def _write_interrupted_wave_tool_results(
+    async def _write_wave_tool_results(
         self,
         state: ExecutionState,
         tool_results: list[ToolResultPayload],
         tool_calls: list[LLMToolCall],
         emitter: BaseEmitter | None,
     ) -> None:
-        """Сохраняет результаты завершившихся тулов прерванной волны в state.messages и стрим."""
+        """Сохраняет результаты завершившихся тулов волны в state.messages и стрим."""
         sid = self._source_node_id()
         for tr in tool_results:
             await self._append_session_message(
@@ -2176,13 +2107,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             # аргументы: возвращается модели как данные для самокоррекции (ReAct),
             # а не роняет волну. Имена вызовов генерирует модель, не автор flow,
             # поэтому not-found здесь всегда hallucination, а не конфигурация.
-            not_found = RuntimeError(
-                "Tool not found. Flow must be fully inline with all tools loaded."
-            )
-            self._record_tool_exception(state, tool_name, tool_call_id, not_found)
+            not_found = RuntimeError("Tool not found. Choose an available tool or load its skill first.")
             return {
                 "tool_call_id": tool_call_id,
-                "content": self._format_tool_error_content(tool_name, not_found),
+                "content": self._record_tool_exception(state, tool_name, tool_call_id, not_found),
+                "is_error": True,
             }
         tool_name = tool.name
 
@@ -2223,6 +2152,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 "tool_call_id": tool_call_id,
                 "content": _format_tool_result_content(message_result),
                 "parts": tool_parts,
+                "is_error": scheduled_result.get("tool_error") is True,
             }
         attempt_id = await runtime.record_activity_started(activity_id=activity_id)
 
@@ -2240,6 +2170,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 mock_tool_result = await resolve_tool_mock_result(
                     self.redis_client, state.session_id, tool_name
                 )
+                tool_error: Exception | None = None
                 if mock_tool_result is not None:
                     result = mock_tool_result
                 else:
@@ -2251,30 +2182,45 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         emitter=emitter,
                         available_tools=available,
                     ):
-                        if self.agent_skill_host is not None:
-                            with agent_skill_runtime_host_scope(self.agent_skill_host):
-                                result = await tool.run(tool_args, state)
-                        else:
-                            result = await tool.run(tool_args, state)
-                    await self._flush_pending_agent_skill_tools()
-                    self._commit_loaded_agent_skills(state)
-                self._record_reason_tool_call(
-                    tool=tool,
-                    tool_args=tool_args,
-                    state=state,
-                    reasoning_count_before=reasoning_count_before,
-                )
+                        result, tool_error = await self._invoke_tool(tool, tool_args, state)
+                    if tool_error is None:
+                        await self._flush_pending_agent_skill_tools()
+                        self._commit_loaded_agent_skills(state)
+                if tool_error is None:
+                    self._record_reason_tool_call(
+                        tool=tool,
+                        tool_args=tool_args,
+                        state=state,
+                        reasoning_count_before=reasoning_count_before,
+                    )
+                else:
+                    # Do not publish partial writes from an unsuccessful call.
+                    _ = state.drain_ui_events()
+                    for key in state.json_extra().keys() - before_tool_state.json_extra().keys():
+                        delattr(state, key)
+                    state.merge_from(before_tool_state.model_copy(deep=True), full_trust=True)
+                    result = self._record_tool_exception(state, tool_name, tool_call_id, tool_error)
+                    logger.warning(
+                        "flows.llm.tool_error_returned",
+                        tool_name=tool_name,
+                        error_type=type(tool_error).__name__,
+                    )
                 message_result, tool_parts = _split_tool_result_parts(result)
                 state.tool_results[tool_name] = message_result
 
                 tool_duration = (time.time() - tool_start) * 1000
-                tracer.record_tool_result(tool_span, message_result, tool_duration)
+                tracer.record_tool_result(
+                    tool_span, message_result, tool_duration,
+                    error=type(tool_error).__name__ if tool_error is not None else None,
+                )
                 tracer.record_state_snapshot(
                     tool_span, state.model_dump(mode="json", exclude_none=False)
                 )
+                result_json = capture_activity_result(before_tool_state, state, result)
+                if tool_error is not None:
+                    result_json["tool_error"] = True
                 completed = await runtime.record_activity_completed(
-                    activity_attempt_id=attempt_id,
-                    result_json=capture_activity_result(before_tool_state, state, result),
+                    activity_attempt_id=attempt_id, result_json=result_json,
                 )
                 if not completed:
                     raise RuntimeError(
@@ -2285,8 +2231,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     "tool_call_id": tool_call_id,
                     "content": _format_tool_result_content(message_result),
                     "parts": tool_parts,
+                    "is_error": tool_error is not None,
                 }
-            except (FlowInterrupt, FlowCancelled) as signal:
+            except RemoteTaskParked:
+                raise
+            except (FlowInterrupt, BreakpointInterrupt, FlowCancelled, LLMStreamUserCancelledError) as signal:
                 completed = await runtime.record_activity_completed(
                     activity_attempt_id=attempt_id,
                     error=type(signal).__name__,
@@ -2304,17 +2253,26 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 )
                 if not completed:
                     raise RuntimeError(f"Failed to mark tool activity as failed: {activity_id!r}")
-                enabled, allow_types = self._exception_policy_from_node_config()
-                absorb = is_tool_arg_validation_error(e) or should_absorb_exception(
-                    e, enabled=enabled, allow_types=allow_types
-                )
-                if absorb:
-                    self._record_tool_exception(state, tool_name, tool_call_id, e)
-                    return {
-                        "tool_call_id": tool_call_id,
-                        "content": self._format_tool_error_content(tool_name, e),
-                    }
-                raise ToolExecutionError(tool_name, e)
+                raise ToolExecutionError(tool_name, e) from e
+
+    async def _invoke_tool(
+        self, tool: BaseTool, args: ToolArguments, state: ExecutionState,
+    ) -> tuple[JsonValue, Exception | None]:
+        """Only invocation errors can become observations. Scheduling and persistence stay fatal."""
+        try:
+            if self.agent_skill_host is not None:
+                with agent_skill_runtime_host_scope(self.agent_skill_host):
+                    return await tool.run(args, state), None
+            return await tool.run(args, state), None
+        except (
+            FlowInterrupt, BreakpointInterrupt, FlowCancelled, LLMStreamUserCancelledError,
+            RemoteTaskParked, FrozenStateFieldError, FlowExecutionError, MockControlError, MockControlPermissionError,
+        ):
+            raise
+        except Exception as exc:
+            if not tool.tool_exception_as_response:
+                raise
+            return None, exc
 
     def _record_reason_tool_call(
         self,

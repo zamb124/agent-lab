@@ -28,22 +28,36 @@ function _mcpFieldsFromRef(raw: Record<string, unknown>, toolId: string) {
     return { serverId, toolName };
 }
 
-/**
- * @param {unknown} ref
- * @returns {{ tool_id: string, raw: Record<string, unknown> }}
- */
 export function normalizeToolRef(ref: unknown) {
-    if (typeof ref === 'string' && ref.length > 0) {
-        return { tool_id: ref, raw: { tool_id: ref } };
-    }
-    if (!isPlainObject(ref)) {
+    const raw = typeof ref === 'string' ? { tool_id: ref } : ref;
+    if (!isPlainObject(raw)) {
         throw new Error('flows-tool-ref: tool ref must be a string or object');
     }
-    const toolId = asString(ref.tool_id);
-    if (toolId.length === 0) {
-        throw new Error('flows-tool-ref: tool_id is required');
+    const toolId = asString(raw.tool_id);
+    if (!toolId) throw new Error('flows-tool-ref: tool_id is required');
+    const key = `${raw.node_type === 'flow' ? 'flow' : 'tool'}:${toolId}`;
+    return { tool_id: toolId, key, raw };
+}
+
+/** Preserve the MCP contract from discovery. Ordinary tools resolve from the catalog by id. */
+export function toolBindingFromLibrary(toolId: string, item: unknown): Record<string, unknown> {
+    const ref: Record<string, unknown> = { tool_id: toolId };
+    const source = isPlainObject(item) ? item : {};
+    if (isMcpToolRegistryItem(source) || toolId.startsWith('mcp:')) {
+        const { serverId, toolName } = _mcpFieldsFromRef(source, toolId);
+        ref.node_type = 'mcp';
+        ref.code_mode = 'mcp_tool';
+        ref.mcp_server_id = serverId;
+        ref.mcp_tool_name = toolName;
+        for (const key of ['name', 'title', 'description', 'parameters_schema', 'tags', 'react_role',
+            'mcp_schema_hash', 'mcp_schema_version', 'mcp_output_schema', 'mcp_annotations', 'mcp_execution']) {
+            if (source[key] !== undefined && source[key] !== null) ref[key] = source[key];
+        }
+    } else if (typeof source.code === 'string' && source.code.length > 0
+        && typeof source.language === 'string' && source.language.length > 0) {
+        ref.language = source.language;
     }
-    return { tool_id: toolId, raw: { ...ref } };
+    return ref;
 }
 
 const EMBEDDED_NODE_TYPES = new Set([
@@ -197,18 +211,7 @@ export function registryToolItemToNode(t: unknown): Record<string, unknown> {
         };
     }
     if (isMcpToolRegistryItem(t)) {
-        let serverId = typeof t.mcp_server_id === 'string' && t.mcp_server_id.length > 0 ? t.mcp_server_id : '';
-        let toolName =
-            typeof t.mcp_tool_name === 'string' && t.mcp_tool_name.length > 0 ? t.mcp_tool_name : '';
-        if (toolId.startsWith('mcp:')) {
-            const parsed = parseMcpToolIdToNodeConfig(toolId);
-            if (serverId.length === 0) {
-                serverId = parsed.server_id;
-            }
-            if (toolName.length === 0) {
-                toolName = parsed.tool_name;
-            }
-        }
+        const { serverId, toolName } = _mcpFieldsFromRef(t, toolId);
         if (serverId.length === 0 || toolName.length === 0) {
             throw new Error('flows-tool-ref: MCP tool item missing server_id or tool_name');
         }
@@ -332,7 +335,15 @@ const CODE_TOOL_REF_KEYS = new Set([
  * @param {Record<string, unknown>} node
  * @returns {Record<string, unknown>}
  */
-export function nodeConfigToToolRef(node: unknown): Record<string, unknown> {
+export function nodeConfigToToolRef(node: unknown, binding?: unknown): Record<string, unknown> {
+    const ref = toolDefinitionFromNode(node);
+    if (isPlainObject(binding) && typeof binding.tool_exception_as_response === 'boolean') {
+        ref.tool_exception_as_response = binding.tool_exception_as_response;
+    }
+    return ref;
+}
+
+function toolDefinitionFromNode(node: unknown): Record<string, unknown> {
     if (!isPlainObject(node)) {
         throw new Error('flows-tool-ref: node must be an object');
     }

@@ -2275,7 +2275,7 @@ async def flows_click_llm_output_mode(
         mode_pattern = tools_pattern
         ready_probe = editor.get_by_role(
             "button",
-            name=re.compile(r"From library|Из библиотеки|Add skill|Добавить skill", re.I),
+            name=re.compile(r"From library|Из библиотеки|Add skill|Добавить навык", re.I),
         ).first
     else:
         mode_pattern = structured_pattern
@@ -3612,7 +3612,7 @@ async def flows_e2e_attach_skill_to_llm_node(page: Page, skill_query: str) -> No
         "flows-agent-focus-studio flows-llm-node-editor"
     ).first
     await expect(editor).to_be_visible(timeout=30_000)
-    await flows_click_platform_button(editor, "Добавить skill", "Add skill")
+    await flows_click_platform_button(editor, "Добавить навык", "Add skill")
     picker = page.locator("flows-agent-skill-picker-modal").first
     await expect(picker).to_be_visible(timeout=30_000)
     search = picker.locator("platform-modal-search-field").first

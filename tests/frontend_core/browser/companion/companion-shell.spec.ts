@@ -5,6 +5,7 @@
  */
 
 import { blockElement } from '@platform/lib/flow-ui/editor/selection.js';
+import type { Credentials } from '@platform/lib/utils/tauri-desktop-bridge.js';
 import type { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { qs, searchControl, shadow } from '../helpers/dom.js';
@@ -34,7 +35,7 @@ const folderInfo = {
     default_shell: 'zsh', workspace_has_agents_md: false,
 };
 
-function enterChat(mock: TauriIpcMock, credentials = credentialsFixture()): void {
+function enterChat(mock: TauriIpcMock, credentials: Credentials = credentialsFixture()): void {
     mock.respond('get_session', credentials);
     mock.respond('get_workspace', null);
     mock.respond('list_agents', [
@@ -239,7 +240,7 @@ describe('companion-shell', () => {
         catalog.respondJson('GET', (url: string) => url.includes('/interface'), {
             flow_id: 'lara', branch_id: 'default', flow_identity: { title: 'Lara', image_url: null },
             viewer: { can_interact: true, can_edit_flow: canEditFlow, can_share: false, auth_mode: 'platform' },
-            capabilities: { cancel: false, voice: false, files: false }, look: null,
+            capabilities: { cancel: false, voice: false, files: false, model_selection: true }, look: null,
             document: { start_page_id: 'chat', pages: [{ page_id: 'chat', title: 'Lara', blocks: [
                 { type: 'conversation', block_id: 'conversation', settings: {} },
             ] }] },
@@ -251,10 +252,32 @@ describe('companion-shell', () => {
         });
     }
 
+    it('Настроить провайдеров ведёт прямо в компанию Desktop, API остаётся на сервере профиля', async () => {
+        serveProjectCatalog();
+        const { shell, mock } = await renderShell();
+        const profile = credentialsFixture('https://example.test:9443');
+        enterChat(mock, { ...profile, account: { ...profile.account, company_subdomain: 'team' } });
+        await openAccount(shell);
+        const chat = qs<PlatformFlowUI>(shell.renderRoot, 'platform-flow-ui');
+        const picker = () => blockElement(chat, 'conversation')?.querySelector('flow-ui-conversation')
+            ?.shadowRoot?.querySelector('flow-ui-model-picker');
+        await waitUntil(() => !!picker(), 'model picker');
+        const menu = picker();
+        if (!menu) throw new Error('model picker missing');
+        const root = shadow(menu);
+        qs(root, '.trigger').click();
+        await waitUntil(() => !!root.querySelector('provider-settings-link'), 'provider settings');
+        const link = qs<HTMLAnchorElement>(shadow(qs(root, 'provider-settings-link')), 'a');
+        expect(link.href).to.equal('https://team.example.test:9443/ai-router/providers?capability=llm_chat');
+        expect(link.target).to.equal('_blank');
+        expect(chat.getAttribute('base-url')).to.equal(profile.host + '/flows');
+    });
+
     it('открывает трассировку и логи выбранного ответа на сервере текущего профиля', async () => {
         serveProjectCatalog(true);
         const { shell, mock } = await renderShell();
-        const credentials = credentialsFixture('https://team.example.test');
+        const profile = credentialsFixture('https://example.test');
+        const credentials = { ...profile, account: { ...profile.account, company_subdomain: 'team' } };
         enterChat(mock, credentials);
         await openAccount(shell);
         const chat = qs<PlatformFlowUI>(shell.renderRoot, 'platform-flow-ui');
@@ -289,7 +312,7 @@ describe('companion-shell', () => {
         }
         expect(urls.map(url => url.searchParams.get('inspect'))).to.deep.equal(['tracing', 'logs']);
         for (const url of urls) {
-            expect(url.origin).to.equal(credentials.host);
+            expect(url.origin).to.equal('https://team.example.test');
             expect(decodeURIComponent(url.pathname)).to.equal('/flows/lara/session/lara:' + chat.contextId);
             expect(url.searchParams.get('task_id')).to.equal('first+1&2');
             expect(url.href).not.to.contain(credentials.account.api_key);

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from core.files.create_spec import FileCreateSpec
 from tests.fixtures.auth import Principal
 from tests.flows.agent_skills_harness import (
     LaraTurn,
@@ -18,6 +21,38 @@ from tests.flows.fixtures.tools import captured_tool_names
 pytestmark = [pytest.mark.usefixtures("app", "flows_service"), pytest.mark.timeout(180, func_only=True)]
 
 _BRANCH = "documents"
+
+
+@pytest.mark.asyncio
+async def test_lara_recovers_from_wrong_skill_reference_and_reads_csv(
+    lara_as_owner: LaraTurn, mock_llm_capture,
+) -> None:
+    with lara_as_owner.context():
+        record = await lara_as_owner.di.files_service.create(
+            FileCreateSpec.model_validate({
+                "source_kind": "platform_auxiliary", "source_ref": {},
+                "retention": {"kind": "platform_default"}, "post_create": {"is_public": False},
+            }),
+            b"item,count\nblueberry,129\n", original_name="report.csv", content_type="text/csv",
+        )
+    done = await lara_as_owner(_BRANCH, [
+        tool_call("read_agent_skill_reference", agent_skill_id="desktop-workspace",
+                  file_id=record.file_id, original_name=record.original_name),
+        *load_skills("documents-platform", "documents-catalog"),
+        tool_call("read_file", refs=[{"file_id": record.file_id}]),
+        text_response("CSV read"),
+    ])
+    failure, = done.execution_exceptions
+    assert failure.tool_name == "read_agent_skill_reference"
+    assert "not loaded" in failure.message
+    calls = await mock_llm_capture()
+    observed = json.dumps(calls[1]["messages"], ensure_ascii=False)
+    assert failure.tool_call_id and failure.tool_call_id in observed
+    assert "not loaded" in observed and "read_file" in observed
+    assert "read_file" in captured_tool_names(calls[3])
+    assert "blueberry" in str(done.tool_results["read_file"])
+    assert "129" in str(calls[-1]["messages"])
+    assert done.response == "CSV read"
 
 
 @pytest.mark.asyncio

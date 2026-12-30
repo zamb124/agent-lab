@@ -46,6 +46,7 @@ class ToolReference(CompanyScopedModel):
         table_name: str = "tools"
         unique_together: list[tuple[str, str]] = [("company_id", "tool_id")]
 
+    tool_exception_as_response: bool = DbField(default=True, strict=True)
     tool_id: str = DbField(min_length=1, db_index=True, db_type="TEXT", description="ID инструмента")
     company_id: str = DbField(default="", db_index=True)
     tool_row_id: str = DbField(default="", db_pk=True, db_type="TEXT")

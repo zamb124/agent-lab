@@ -122,12 +122,12 @@ async def test_flows_add_agent_tools(
     )
 
     await flows_llm_add_named_tool_from_library(page, "calculator")
-    tool_chip = (
-        page.locator("flows-llm-node-editor .chip")
+    tool_row = (
+        page.locator("flows-llm-node-editor flows-tool-list .tool")
         .filter(has_text=re.compile(r"calculator", re.I))
         .first
     )
-    await expect(tool_chip).to_be_visible(timeout=30_000)
+    await expect(tool_row).to_be_visible(timeout=30_000)
     await scenario.step(
         "Добавьте инструмент из библиотеки",
         page,
@@ -135,13 +135,13 @@ async def test_flows_add_agent_tools(
         label_en="Add a tool from the library",
         details=(
             "Нажмите «Из библиотеки» и выберите calculator. После выбора он появится "
-            "чипом в списке инструментов ноды."
+            "отдельной строкой в списке инструментов ноды."
         ),
         details_en=(
             "Click From library and pick calculator. After selection it appears as a "
-            "chip in the node tool list."
+            "row in the node tool list."
         ),
-        focus=tool_chip,
+        focus=tool_row,
     )
 
     await flows_publish_editor(page)

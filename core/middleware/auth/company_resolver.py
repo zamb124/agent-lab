@@ -4,7 +4,7 @@
 
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import quote_from_bytes, urlencode, urlsplit
 
 from fastapi import HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -16,8 +16,10 @@ from core.identity.membership_revocation import get_membership_revocation_regist
 from core.logging import get_logger
 from core.models.identity_models import Company, User
 from core.utils.domain import (
+    build_company_subdomain_absolute_url,
     extract_company_subdomain,
     extract_subdomain,
+    get_protocol,
     is_supported_domain,
     local_base_domain,
 )
@@ -42,6 +44,14 @@ _IDENTITY_READ_PATHS = frozenset({
 })
 
 
+def page_target(request: Request) -> str:
+    """Keep escaped path segments and repeated query keys across browser redirects."""
+    raw = request.scope.get("raw_path") or request.url.path.encode()
+    path = quote_from_bytes(raw, safe="/%:@!$&'()*+,;=-._~")
+    query = quote_from_bytes(request.scope["query_string"], safe="/%?:@!$&'()*+,;=-._~")
+    return path + ("?" + query if query else "")
+
+
 class CompanyResolver:
     """Resolve one fresh company per request. Its mutable provider settings cannot outlive the request."""
 
@@ -51,6 +61,28 @@ class CompanyResolver:
         return company_id in user.companies and not await get_membership_revocation_registry().is_revoked(
             user.user_id, company_id
         )
+
+    async def page_destination(self, request: Request, user: User, session: TokenData) -> str:
+        """Only navigate. The destination host still resolves membership and binds the session."""
+        host = request.headers.get("host", "")
+        target = page_target(request)
+        # A different device can change user.active_company_id independently of this browser.
+        company_id = session.company_id
+        if company_id not in user.companies and len(user.companies) == 1:
+            company_id = next(iter(user.companies))
+        if await self.has_current_membership(user, company_id):
+            company = await Company.get(company_id)
+            if company and company.status == "active" and company.subdomain:
+                try:
+                    path, _, query = target.partition("?")
+                    return build_company_subdomain_absolute_url(
+                        host_header=host, url_scheme=get_protocol(host), path=path, query=query,
+                        company_subdomain=company.subdomain,
+                    )
+                except ValueError:
+                    # A development server addressed by IP has no tenant DNS.
+                    logger.info("auth.company.no_dns", host=host)
+        return "/select-company?" + urlencode({"return_path": target})
 
     async def resolve(
         self,

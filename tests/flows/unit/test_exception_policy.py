@@ -3,13 +3,12 @@
 import asyncio
 
 import pytest
-from pydantic import BaseModel, ValidationError
 
 from apps.flows.src.runtime.exception_policy import (
-    is_tool_arg_validation_error,
     node_exception_policy,
     normalize_allow_types,
     should_absorb_exception,
+    tool_error_message,
 )
 from apps.flows.src.runtime.exceptions import BreakpointInterrupt, FlowInterrupt
 
@@ -64,16 +63,6 @@ def test_should_absorb_whitelist() -> None:
     )
 
 
-def test_is_tool_arg_validation_error() -> None:
-    class _Args(BaseModel):
-        required_field: str
-
-    with pytest.raises(ValidationError) as caught:
-        _Args.model_validate({})
-    assert is_tool_arg_validation_error(caught.value) is True
-    assert is_tool_arg_validation_error(ValueError("x")) is False
-
-
 def test_normalize_allow_types_strips() -> None:
     assert normalize_allow_types(["  ValueError  ", ""]) == ["ValueError"]
 
@@ -89,3 +78,9 @@ def test_node_exception_policy_from_dict() -> None:
 def test_normalize_allow_types_rejects_non_list() -> None:
     with pytest.raises(TypeError):
         normalize_allow_types("x")
+
+
+def test_tool_error_message_limits_sensitive_or_verbose_details() -> None:
+    detail = tool_error_message(ValueError("Bad field. Authorization: Bearer secret123 token=abc\nprivate"))
+    assert detail == "Bad field. Authorization: [redacted] token=[redacted]"
+    assert len(tool_error_message(ValueError("x" * 8000))) == 1500

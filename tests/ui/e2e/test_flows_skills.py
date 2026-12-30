@@ -290,7 +290,7 @@ async def test_flows_attach_skills_to_agent(
         screenshot_name="skill-chip-attached",
         label_en="Add the Skill from the library",
         details=(
-            "Нажмите «Добавить skill», выберите Skill возврата и подтвердите. На ноде "
+            "Нажмите «Добавить навык», выберите Skill возврата и подтвердите. На ноде "
             "появится чип Skill."
         ),
         details_en=(

@@ -70,7 +70,9 @@ def _interface() -> FlowUIDocument:
     )
 
 
-async def _create_ui_tools_flow(client: AsyncClient, flow_id: str) -> None:
+async def _create_ui_tools_flow(
+    client: AsyncClient, flow_id: str, *, navigation_error_as_response: bool = True,
+) -> None:
     response = await client.post(
         "/flows/api/v1/flows/",
         headers=A2A_HEADERS,
@@ -82,7 +84,11 @@ async def _create_ui_tools_flow(client: AsyncClient, flow_id: str) -> None:
                 "main": {
                     "node_type": "llm_node",
                     "prompt": "Render the summary with ui_render, then answer.",
-                    "tools": ["ui_render", "ui_navigate", "state_set"],
+                    "tools": [
+                        "ui_render",
+                        {"tool_id": "ui_navigate", "tool_exception_as_response": navigation_error_as_response},
+                        "state_set",
+                    ],
                 },
             },
             "edges": [{"from_node": "main", "to_node": None}],
@@ -318,7 +324,9 @@ async def test_invalid_ui_render_arguments_return_to_the_llm_as_tool_error(
 
 
 @pytest.mark.asyncio
-async def test_unknown_navigate_target_fails_the_task_instead_of_guessing(
+@pytest.mark.parametrize("as_response", [True, False])
+async def test_unknown_navigate_target_honors_tool_policy(
+    as_response: bool,
     client: AsyncClient,
     app: object,
     unique_id: str,
@@ -330,16 +338,20 @@ async def test_unknown_navigate_target_fails_the_task_instead_of_guessing(
     mock_llm_with_queue(
         [
             {"type": "tool_call", "tool": "ui_navigate", "args": {"page_id": "nowhere"}},
-            "unreachable",
+            "navigation rejected",
         ]
     )
     flow_id = f"a2a_flow_ui_badpage_{unique_id}"
     context_id = f"ctx-badpage-{unique_id}"
-    await _create_ui_tools_flow(client, flow_id)
+    await _create_ui_tools_flow(client, flow_id, navigation_error_as_response=as_response)
     try:
         task = await a2a_send(client, flow_id=flow_id, message=text_message(context_id=context_id, text="go"))
-        assert task["status"]["state"] == "TASK_STATE_FAILED", task
-        assert "unknown page_id 'nowhere'" in str(task["status"])
+        if as_response:
+            assert task["status"]["state"] == "TASK_STATE_COMPLETED", task
+            assert "navigation rejected" in text_of(task, "response")
+        else:
+            assert task["status"]["state"] == "TASK_STATE_FAILED", task
+            assert "unknown page_id 'nowhere'" in str(task["status"])
         assert ui_events_from_task(task) == []
     finally:
         await delete_flow(client, flow_id)
