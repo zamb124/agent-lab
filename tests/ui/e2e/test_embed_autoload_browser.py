@@ -241,10 +241,23 @@ async def test_embed_autoload_script_mounts_chat_and_streams_reply(
     user_line = f"browser-embed-msg-{unique_id}"
     async with embed_site.open(embed_stream) as site:
         await _assert_linnex_flow_ui_host_api(page)
-        await expect(page.locator("flow-ui-drawer")).to_be_attached(timeout=5_000)
+        drawer = page.locator("flow-ui-drawer")
+        await expect(drawer).to_be_attached(timeout=5_000)
         await site.open_launcher()
         site.assert_platform_assets()
+        bar = drawer.locator(".topbar")
+        await expect(drawer.locator(".greeting-title")).to_be_visible()
+        await expect(bar.locator(".brand-label")).to_have_count(0)
         await site.expect_echo(user_line)
+        await expect(bar.locator(".brand-label")).to_be_visible()
+        message = drawer.get_by_text(user_line, exact=True)
+        for width, height in ((1440, 1024), (768, 1024), (390, 844), (320, 640)):
+            await page.set_viewport_size({"width": width, "height": height})
+            await expect(message).to_be_visible()
+            bar_box = await bar.bounding_box()
+            message_box = await message.bounding_box()
+            assert bar_box and message_box
+            assert bar_box["y"] + bar_box["height"] <= message_box["y"]
 
 
 @pytest.mark.scenario(

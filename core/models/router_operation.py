@@ -66,7 +66,7 @@ class RouterOperation(PlatformModel):
         async with atomic(using="shared"):
             if lock_principal is not None:
                 await lock_principal()
-            yield await Company.for_billing(company_id)
+            yield await Company.lock_by_id(company_id)
 
     async def insert_admission(self) -> None:
         _ = await type(self).objects.create(instance=self)

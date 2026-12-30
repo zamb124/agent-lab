@@ -2,14 +2,16 @@
  * WorkItem — фабрики владельца домена worktracker для всех SPA.
  */
 
+import { isTerminalWorkItemState } from '../../utils/work-item-state.js';
 import { before } from '../../utils/instant.js';
-import { createAsyncOp, createForm, createResourceCollection } from '../index.js';
+import { createAsyncOp, createForm, createResourceCollection, reloadLastList } from '../index.js';
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { isPlatformEventType, isPlainRecord } from '../payload.js';
 import type { ResourceCollectionSlice } from '../factories/resource-collection.js';
 import type { AsyncOpSlice } from '../factories/async-op.js';
 import type {
+    MailWorkItemAddress,
     WorkItem,
     WorkItemComment,
     WorkItemCommentsList,
@@ -85,7 +87,7 @@ function _mergeWorkItem(state: WorkItemSlice, item: WorkItem): WorkItemSlice {
         && !isPlainRecord(item.interaction_policy)
     ) {
         const prev = existing.interaction_policy;
-        const isTerminal = item.state === 'done' || item.state === 'cancelled' || item.state === 'failed';
+        const isTerminal = isTerminalWorkItemState(item.state);
         merged = {
             ...item,
             interaction_policy: {
@@ -146,10 +148,18 @@ export const workItemCountsOp = createAsyncOp<WorkItemMineSummary>({
     },
 });
 
+function changedQueue(event: PlatformEvent) {
+    if (isPlatformEventType(event, 'worktracker/work_queue/access_changed')) return event.payload.work_queue_id;
+    if (event.type === 'worktracker/work_queues/access_lost' && isPlainRecord(event.payload)
+        && typeof event.payload.work_queue_id === 'string') return event.payload.work_queue_id;
+    return null;
+}
+
 export const workItemsResource = createResourceCollection<WorkItem>({
     name: 'worktracker/work_items',
     baseUrl: '/worktracker/api/v1/work-items',
     idField: 'work_item_id',
+    latestListOnly: true,
     operations: ['list', 'get', 'create', 'update'],
     transport: 'ws',
     wsTimeoutMs: 5_000,
@@ -166,6 +176,7 @@ export const workItemsResource = createResourceCollection<WorkItem>({
             'kind',
             'state',
             'work_queue_id',
+            'response_filter',
             'assignee_user_id',
             'assignee_flow_id',
         ]) {
@@ -193,6 +204,13 @@ export const workItemsResource = createResourceCollection<WorkItem>({
         update_error: 'platform:work_item.update_error',
     },
     extraReducer: (state, event) => {
+        const id = changedQueue(event);
+        if (id) {
+            const keep = (item: WorkItem) => !item.queue_only || item.assignment?.assignee_kind !== 'queue'
+                || item.assignment.work_queue_id !== id;
+            return {...state, accessVersion: event.id, items: state.items.filter(keep),
+                byId: Object.fromEntries(Object.entries(state.byId).filter(([, item]) => keep(item)))};
+        }
         if (WORK_ITEM_MUTATION_SUCCEEDED.includes(event.type)) {
             const result = payloadResult(event.payload);
             if (!isWorkItem(result)) {
@@ -229,7 +247,10 @@ export const workItemsResource = createResourceCollection<WorkItem>({
         }
         return _mergeWorkItem(state, item);
     },
-    extraEffect: async (event, ctx, events) => {
+    extraEffect: async (event, ctx, events): Promise<boolean> => {
+        if (changedQueue(event)) {
+            return reloadLastList(ctx, workItemsResource);
+        }
         if (!isPlatformEventType(event, 'flows/hitl_conversation/turn_appended')) {
             return false;
         }
@@ -404,6 +425,26 @@ export const workItemMoveOp = createAsyncOp<WorkItem>({
     extraReducer: workItemMoveReducer,
 });
 
+export const registerMailOp = createAsyncOp<MailWorkItemAddress>({
+    name: 'worktracker/register_mail',
+    transport: 'ws',
+    wsTimeoutMs: 10_000,
+    commandType: 'worktracker/work_items/register_mail_requested',
+    successToastKey: 'worktracker:toast.register_mail',
+    errorToastKey: 'worktracker:toast.register_mail_error',
+    restMirror: { method: 'POST', path: '/worktracker/api/v1/work-items/register-mail' },
+});
+
+export const resolveMailOp = createAsyncOp<MailWorkItemAddress>({
+    name: 'worktracker/resolve_mail',
+    transport: 'ws',
+    wsTimeoutMs: 10_000,
+    commandType: 'worktracker/work_items/resolve_mail_requested',
+    successToastKey: 'worktracker:toast.resolve_mail',
+    errorToastKey: 'worktracker:toast.resolve_mail_error',
+    restMirror: { method: 'GET', path: '/worktracker/api/v1/work-items/:work_item_id/mail' },
+});
+
 export const workItemClaimOp = createAsyncOp<WorkItem>({
     name: 'worktracker/work_item_claim',
     transport: 'ws',
@@ -460,17 +501,6 @@ export const workItemCommentsListOp = createAsyncOp<WorkItemCommentsList>({
     wsTimeoutMs: 5_000,
     commandType: 'worktracker/work_items/comments_list_requested',
     restMirror: { method: 'GET', path: '/worktracker/api/v1/work-items/:work_item_id/comments' },
-    extraInitial: { items: [] },
-    extraReducer: (state, event, events) => {
-        if (event.type !== events.SUCCEEDED || !isPlainRecord(event.payload) || !('result' in event.payload)) {
-            return state;
-        }
-        const result = event.payload.result;
-        if (!isPlainRecord(result) || !Array.isArray(result.items)) {
-            throw new Error('workItemCommentsListOp: expected {items: comment[]}');
-        }
-        return { ...state, items: result.items };
-    },
 });
 
 export const workItemCreateForm = createForm({
@@ -503,6 +533,8 @@ export const worktrackerWorkItemFactories = [
     workItemsResource,
     workItemMoveOp,
     workItemClaimOp,
+    registerMailOp,
+    resolveMailOp,
     workItemCompleteOp,
     workItemCancelOp,
     workItemAssignOp,
@@ -526,6 +558,8 @@ declare module '@platform/lib/events/factory-registry.js' {
         'worktracker/work_items': typeof workItemsResource;
         'worktracker/work_item_move': typeof workItemMoveOp;
         'worktracker/work_item_claim': typeof workItemClaimOp;
+        'worktracker/register_mail': typeof registerMailOp;
+        'worktracker/resolve_mail': typeof resolveMailOp;
         'worktracker/work_item_complete': typeof workItemCompleteOp;
         'worktracker/work_item_cancel': typeof workItemCancelOp;
         'worktracker/work_item_assign': typeof workItemAssignOp;

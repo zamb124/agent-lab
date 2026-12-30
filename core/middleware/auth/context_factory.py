@@ -60,7 +60,7 @@ class ContextFactory:
             auth_token: JWT токен для межсервисной авторизации
             trace_id: ID трассировки для межсервисного взаимодействия
         """
-        language = self._detect_language(request)
+        language = self.detect_language(request)
         host = request.headers.get("host", "")
 
         customer = _customer_ref(request)
@@ -290,7 +290,8 @@ class ContextFactory:
                 companies.append(company)
         return companies
 
-    def _detect_language(self, request: Request) -> Language:
+    @staticmethod
+    def detect_language(request: Request) -> Language:
         """Определяет язык пользователя"""
         # 1. Заголовок HTMX Accept-Language (высший приоритет)
         htmx_lang = (request.headers.get("Accept-Language") or "").lower()

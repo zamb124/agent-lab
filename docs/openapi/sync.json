@@ -3020,6 +3020,18 @@
             "description": "Непрочитанные сообщения основной ленты, где текущего пользователя упомянули.",
             "default": 0
           },
+          "last_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message Id",
+            "description": "Последнее сообщение основной ленты для сверки повторных событий."
+          },
           "last_message_preview": {
             "anyOf": [
               {
@@ -3045,6 +3057,41 @@
             ],
             "title": "Last Message At",
             "description": "Время последнего сообщения основной ленты."
+          },
+          "last_read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Read At"
+          },
+          "last_read_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Read Message Id"
+          },
+          "peer_last_read_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Last Read Message Id"
           },
           "peer_last_read_at": {
             "anyOf": [
@@ -3084,6 +3131,30 @@
             "description": "Tenant-владелец канала: компания, в чьём контуре живут данные канала.",
             "default": ""
           },
+          "support_requester_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Requester Id",
+            "description": "Автор личного канала. Общий канал не имеет единственного автора."
+          },
+          "support_requester_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Requester Name",
+            "description": "Имя автора личной переписки."
+          },
           "owner_company_name": {
             "anyOf": [
               {
@@ -3096,15 +3167,17 @@
             "title": "Owner Company Name",
             "description": "Имя компании-владельца канала (для бейджа внешних чатов)."
           },
-          "membership_kind": {
-            "type": "string",
-            "enum": [
-              "direct",
-              "company_cascade"
+          "owner_company_subdomain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Membership Kind",
-            "description": "Форма членства текущего пользователя: direct — персональный грант, company_cascade — доступ через грант всей его компании.",
-            "default": "direct"
+            "title": "Owner Company Subdomain",
+            "description": "Поддомен компании из платформенного справочника."
           }
         },
         "type": "object",
@@ -3118,6 +3191,38 @@
         ],
         "title": "ChannelRead",
         "description": "Канал или чат (единая сущность)."
+      },
+      "ChannelReadPosition": {
+        "properties": {
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
+          "through_message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through Message Id"
+          }
+        },
+        "type": "object",
+        "title": "ChannelReadPosition"
       },
       "ChannelType": {
         "type": "string",
@@ -7513,6 +7618,41 @@
         "title": "MailboxBindingsMeResponse",
         "description": "Мои mailbox bindings + server-driven company admin capability."
       },
+      "MessageAddress": {
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "title": "Channel Id"
+          },
+          "message_id": {
+            "type": "string",
+            "title": "Message Id"
+          },
+          "root_message_id": {
+            "type": "string",
+            "title": "Root Message Id"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel_id",
+          "message_id",
+          "root_message_id",
+          "thread_id"
+        ],
+        "title": "MessageAddress"
+      },
       "MessageContentModel-Input": {
         "properties": {
           "type": {
@@ -7647,6 +7787,16 @@
       },
       "MessageCreate": {
         "properties": {
+          "reply_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
             "anyOf": [
               {
@@ -7759,8 +7909,109 @@
         "title": "MessageEdit",
         "description": "Тело редактирования сообщения."
       },
+      "MessageIdPayload": {
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Channel Id"
+          },
+          "message_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Message Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel_id",
+          "message_id"
+        ],
+        "title": "MessageIdPayload"
+      },
       "MessageRead": {
         "properties": {
+          "local_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Id",
+            "description": "Ключ подтверждения отправки. В истории доступен только автору."
+          },
+          "thread_anchor": {
+            "type": "boolean",
+            "title": "Thread Anchor",
+            "description": "Содержимое удалено, ответы доступны.",
+            "default": false
+          },
+          "can_register_question": {
+            "type": "boolean",
+            "title": "Can Register Question",
+            "description": "Оператор может принять этот вопрос из истории.",
+            "default": false
+          },
+          "support_thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Thread Id",
+            "description": "Ветка вопроса в поддержке."
+          },
+          "support_team_reply": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Team Reply",
+            "description": "Сторона реплики при её отправке в ветку поддержки."
+          },
+          "thread_activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThreadActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "support_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkItemState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "support_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Updated At"
+          },
           "message_id": {
             "type": "string",
             "title": "Message Id",
@@ -7901,28 +8152,21 @@
         "title": "MessageStatus",
         "description": "Статус доставки сообщения."
       },
-      "MessagesDeletePayload": {
-        "properties": {
-          "channel_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Channel Id"
-          },
-          "message_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Message Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "channel_id",
-          "message_id"
-        ],
-        "title": "MessagesDeletePayload"
-      },
       "MessagesForwardPayload": {
         "properties": {
+          "local_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Id"
+          },
           "from_channel_id": {
             "type": "string",
             "minLength": 1,
@@ -9297,6 +9541,74 @@
         ],
         "title": "PushSuccessResponse"
       },
+      "QuestionMatch": {
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "title": "Channel Id"
+          },
+          "root_message_id": {
+            "type": "string",
+            "title": "Root Message Id"
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "support_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkItemState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel_id",
+          "root_message_id",
+          "created_at",
+          "support_state"
+        ],
+        "title": "QuestionMatch"
+      },
+      "QuestionResults": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionMatch"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "QuestionResults"
+      },
       "ReactionEntry": {
         "properties": {
           "user_id": {
@@ -9381,6 +9693,32 @@
           "file_size"
         ],
         "title": "RegisterS3Request"
+      },
+      "ReplyDecision": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "wait",
+              "resolve"
+            ],
+            "title": "Action"
+          },
+          "after_message_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "After Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "after_message_id"
+        ],
+        "title": "ReplyDecision",
+        "description": "Действие после доставки сообщения. Привязка к последней прочитанной позиции."
       },
       "SidebarNavEntry": {
         "properties": {
@@ -9524,6 +9862,207 @@
         "type": "object",
         "title": "SuggestsSettings",
         "description": "Настройки фоновой генерации саджестов (дубли/пропущенные)."
+      },
+      "SupportChangedPayload": {
+        "properties": {
+          "support_thread_id": {
+            "type": "string",
+            "title": "Support Thread Id"
+          },
+          "channel_id": {
+            "type": "string",
+            "title": "Channel Id"
+          },
+          "message_id": {
+            "type": "string",
+            "title": "Message Id"
+          },
+          "support_state": {
+            "$ref": "#/components/schemas/WorkItemState"
+          },
+          "support_updated_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Support Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "support_thread_id",
+          "channel_id",
+          "message_id",
+          "support_state",
+          "support_updated_at"
+        ],
+        "title": "SupportChangedPayload"
+      },
+      "SupportConfirmPayload": {
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Thread Id"
+          },
+          "after_message_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "After Message Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_id",
+          "after_message_id"
+        ],
+        "title": "SupportConfirmPayload"
+      },
+      "SupportDeskPayload": {
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Thread Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_id"
+        ],
+        "title": "SupportDeskPayload"
+      },
+      "SupportDeskRead": {
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "title": "Thread Id"
+          },
+          "work_item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Item Id"
+          },
+          "claimed_by_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By User Id"
+          },
+          "confirming": {
+            "type": "boolean",
+            "title": "Confirming",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_id"
+        ],
+        "title": "SupportDeskRead"
+      },
+      "SupportPreviewsPayload": {
+        "properties": {
+          "message_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Message Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message_ids"
+        ],
+        "title": "SupportPreviewsPayload"
+      },
+      "SupportPreviewsRead": {
+        "properties": {
+          "previews": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Previews"
+          },
+          "activity": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ThreadActivity"
+            },
+            "type": "object",
+            "title": "Activity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "previews",
+          "activity"
+        ],
+        "title": "SupportPreviewsRead"
+      },
+      "SupportResolvePayload": {
+        "properties": {
+          "private": {
+            "type": "boolean",
+            "title": "Private",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SupportResolvePayload"
+      },
+      "SupportSearchPayload": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "desk",
+              "mine",
+              "company"
+            ],
+            "title": "Scope"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Text"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 30
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "text"
+        ],
+        "title": "SupportSearchPayload"
       },
       "SwitchCompanyRequest": {
         "properties": {
@@ -9779,12 +10318,48 @@
         "title": "TextPlainContent",
         "description": "Текстовый блок с поддержкой Markdown."
       },
+      "ThreadActivity": {
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "title": "Thread Id"
+          },
+          "message_id": {
+            "type": "string",
+            "title": "Message Id"
+          },
+          "sent_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Sent At"
+          },
+          "unread": {
+            "type": "boolean",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_id",
+          "message_id",
+          "sent_at",
+          "unread"
+        ],
+        "title": "ThreadActivity"
+      },
       "ThreadCreate": {
         "properties": {
           "root_message_id": {
             "type": "string",
             "title": "Root Message Id",
             "description": "Корневое сообщение для треда."
+          },
+          "register_question": {
+            "type": "boolean",
+            "title": "Register Question",
+            "description": "Зарегистрировать существующий корень поддержки.",
+            "default": false
           },
           "title": {
             "anyOf": [
@@ -10265,6 +10840,19 @@
         ],
         "title": "VideoAttachmentContent",
         "description": "Видеовложение в сообщении (запись звонка и т.п.)."
+      },
+      "WorkItemState": {
+        "type": "string",
+        "enum": [
+          "open",
+          "in_progress",
+          "blocked",
+          "done",
+          "cancelled",
+          "failed"
+        ],
+        "title": "WorkItemState",
+        "description": "Движковое состояние задачи (стейт-машина ядра)."
       }
     }
   }

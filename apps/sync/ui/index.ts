@@ -28,6 +28,8 @@ import './app/sync-app.js';
 import './pages/sync-join-channel-page.js';
 import './pages/sync-shell-page.js';
 import './pages/sync-channel-page.js';
+import './pages/sync-support-page.js';
+import './pages/sync-support-inbox.js';
 import '@platform/lib/components/platform-calendar.js';
 import './pages/sync-call-join-page.js';
 

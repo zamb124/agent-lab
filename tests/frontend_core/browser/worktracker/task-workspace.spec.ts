@@ -5,7 +5,6 @@ import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
-import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { browserTimeZone, calendarToday } from '@platform/lib/utils/format-platform-date.js';
 import { workItem } from '../../helpers/work-item.js';
 import { WorktrackerApp } from '../../../../apps/worktracker/ui/app/worktracker-app.js';
@@ -28,7 +27,7 @@ describe('Personal task workspace', function () {
     it('opens the current record alongside the list and keeps both usable on resize', async () => {
         await setViewport({ width: 1440, height: 900 });
         const bus = await bootstrapLocalizedTestBus('worktracker', {
-            factories: [...worktrackerWorkItemFactories, syncSupportResolveOp, ...WorktrackerApp.factories],
+            factories: [...worktrackerWorkItemFactories, ...WorktrackerApp.factories],
         });
         await ensureTokensLoaded();
         document.body.style.margin = '0';

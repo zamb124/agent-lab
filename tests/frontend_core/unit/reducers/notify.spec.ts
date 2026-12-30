@@ -8,6 +8,18 @@ const ev = (type: string, payload: unknown, ts = 1234) =>
     ({ ...testEvent(type, payload), meta: { ...testEvent(type, payload).meta, ts } });
 
 describe('notifyReducer', () => {
+    it('discards diagnostics on company change, logout and non-error feedback', () => {
+        const diagnostic = '12d3'.repeat(8);
+        const show = (type: string, value: string) => notifyReducer(initialNotifyState,
+            ev(CoreEvents.UI_TOAST_SHOW, {type, diagnostic: value, message: 'x'}));
+        const active = show('error', diagnostic);
+        expect(active.toasts[0]?.diagnostic).toBe(diagnostic);
+        expect(show('success', diagnostic).toasts[0]?.diagnostic).toBeNull();
+        expect(show('error', 'private').toasts[0]?.diagnostic).toBeNull();
+        for (const type of [CoreEvents.AUTH_COMPANY_SWITCHED, CoreEvents.AUTH_LOGOUT_REQUESTED]) {
+            expect(notifyReducer(active, ev(type, {}))).toEqual(initialNotifyState);
+        }
+    });
     it('initial: пустой список', () => {
         expect(initialNotifyState.toasts).toEqual([]);
     });

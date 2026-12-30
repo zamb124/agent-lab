@@ -2,7 +2,7 @@ import { html, nothing } from 'lit';
 import type { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { providerSettingsPath } from '@platform/lib/components/llm/model-choice.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
-import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
+import { formatBillingNumber, formatBillingRub } from '@platform/lib/utils/company-prices.js';
 import {
     RouterMethodGroups, RouterMethodValues, type Money, type RouterChatProfile, type RouterDailyBudget, type RouterDailyLimit, type RouterKeyPolicy,
     type RouterImageParameter, type RouterMethod, type RouterProjectBudget, type RouterProjectCatalog, type RouterProjectMethod,
@@ -30,9 +30,9 @@ export function routerLimitWindow(host: PlatformElement, locale: string, project
 export function routerOfferTerms(host: PlatformElement, locale: string, offer: RouterProjectMethod, linkProviders = false) {
     const { maximum_token_rub, maximum_usd, project_check, publication } = offer;
     const amount = maximum_token_rub != null
-        ? formatPlatformCurrencyRub(Number(maximum_token_rub), locale, { maximumFractionDigits: 12 })
+        ? formatBillingRub(maximum_token_rub, locale)
         : maximum_usd != null
-            ? formatPlatformNumber(Number(maximum_usd), locale, { maximumFractionDigits: 12 }) + ' USD'
+            ? formatBillingNumber(maximum_usd, locale) + ' USD'
             : null;
     return html`
         ${publication ? html`

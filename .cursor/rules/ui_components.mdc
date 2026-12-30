@@ -41,6 +41,9 @@ alwaysApply: false
 - Слой — `nextModalLayerZIndex()` (`core/frontend/static/lib/utils/modal-z-stack.ts`) → `--platform-modal-layer-z` поверх фиксированных `--z-*` из `tokens.css`; ширина — `--modal-width` на `:host` наследника; стабильная высота тела при async-контенте — `--modal-body-min-block-size`.
 - Запрещены `document.createElement('*-modal')`, `document.body.appendChild(modal)`, `.open = true|false`, `super.showModal()`, слушатели `CustomEvent('open-modal' | 'close')`, наследование модалки от `LitElement` или `PlatformElement`.
 
+- `platform.file_picker` с `copyDestination` требует подтверждения копирования из Office. `destinationSignal` отменяет перенос при смене чата. Чтение оригинала и создание вложения проверяются независимо. Тест — `tests/frontend_core/browser/components/platform-file-picker-modal.spec.ts`.
+- `platform.calendar` с `composeMeeting` открывает пустой черновик. Участники, описание, файлы и метаданные исходного чата не передаются. Проверка — `tests/frontend_core/browser/components/platform-calendar-modal.spec.ts`.
+
 ### Bottom sheets
 
 - База — `PlatformBottomSheet` (`core/frontend/static/lib/components/layout/platform-bottom-sheet.ts`), `static bottomSheetKind = '<scope>.<entity>'` и `registerBottomSheetKind(kind, tag)` (`core/frontend/static/lib/utils/bottom-sheet-registry.ts`); неверный kind — `throw`.

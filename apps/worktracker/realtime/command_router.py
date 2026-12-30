@@ -9,7 +9,9 @@ from apps.worktracker.realtime.operations import (
     BoardIdPayload,
     BoardsListPayload,
     BoardUpdatePayload,
+    RegisterMailPayload,
     WorkItemAssignPayload,
+    WorkItemCancelPayload,
     WorkItemCommentPayload,
     WorkItemCompletePayload,
     WorkItemIdPayload,
@@ -36,6 +38,8 @@ from apps.worktracker.realtime.operations import (
     op_work_items_list,
     op_work_items_mine_summary,
     op_work_items_move,
+    op_work_items_register_mail,
+    op_work_items_resolve_mail,
     op_work_items_update,
     op_work_queues_create,
     op_work_queues_delete,
@@ -98,6 +102,12 @@ def capability_definitions() -> list[CapabilityDefinition]:
 
 
 WORKTRACKER_OPERATIONS: dict[str, RegisteredOperation[WorktrackerDi]] = {
+    "worktracker/work_items/register_mail_requested": Operation(
+        payload_model=RegisterMailPayload, fn=op_work_items_register_mail,
+    ),
+    "worktracker/work_items/resolve_mail_requested": Operation(
+        payload_model=WorkItemIdPayload, fn=op_work_items_resolve_mail,
+    ),
     "worktracker/work_items/list_requested": publish(
         "list", Operation(payload_model=WorkItemListRequest, fn=op_work_items_list),
         title="List WorkItems",
@@ -154,7 +164,7 @@ WORKTRACKER_OPERATIONS: dict[str, RegisteredOperation[WorktrackerDi]] = {
         description="Completes a WorkItem with optional resolution.",
     ),
     "worktracker/work_items/cancel_requested": publish(
-        "cancel", Operation(payload_model=WorkItemIdPayload, fn=op_work_items_cancel),
+        "cancel", Operation(payload_model=WorkItemCancelPayload, fn=op_work_items_cancel),
         title="Cancel WorkItem",
         description="Cancels a WorkItem.",
     ),

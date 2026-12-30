@@ -7,7 +7,7 @@ import { flowUIText } from '../../flow-ui/utils/text.js';
 import { parseLlmSelection } from './llm-selection.js';
 import { LINNEX_LLM_PROVIDER, modelChoice } from './model-choice.js';
 import { modelDisplayName, sameSelection } from './model-registry.js';
-import type { FlowUiConversationHost } from '../../flow-ui/components/flow-ui-conversation.js';
+import type { FlowUIConversation } from '../../flow-ui/components/flow-ui-conversation.js';
 
 function modelIdentity(metadata: unknown) {
     if (!isPlainRecord(metadata)) return null;
@@ -30,8 +30,11 @@ function replyModel(task: A2aAccumulatedTask | null, live: boolean) {
     return isPlainRecord(message) && message.role === 'ROLE_AGENT' ? modelIdentity(message.metadata) : null;
 }
 
-export function chatModelBadge(host: FlowUiConversationHost | null, locale: string, taskId: string | null, live = false) {
-    if (!host || !taskId) return nothing;
+export function chatModelBadge(
+    { host, settings }: Pick<FlowUIConversation, 'host' | 'settings'>,
+    locale: string, taskId: string | null, live = false,
+) {
+    if (settings.show_model === false || !host || !taskId) return nothing;
     const { store, llmSelection, modelOptions } = host;
     if (live && (!store.taskRunning || store.resumingTaskId === taskId
         || (store.pending && store.pending.createdTaskId !== taskId))) return nothing;

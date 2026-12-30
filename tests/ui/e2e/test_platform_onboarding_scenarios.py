@@ -101,12 +101,12 @@ async def test_platform_main_dashboard_user_menu_scenario(
     await expect(menu.locator(".company-list")).to_be_visible(timeout=30000)
     await expect(menu.locator("[data-menu-action='create-company']")).to_be_visible(timeout=30000)
     await scenario.step(
-        "Пункт с названием компании раскрывает список компаний. Галочка показывает текущую компанию, а Create company создает новую компанию.",
+        "Откройте список и выберите «Создать пространство»",
         page,
-        label_en="The company row opens the company list. The checkmark shows the active company, and Create company starts a new company.",
+        label_en="Open the list and choose Create workspace",
         screenshot_name="the-company-row-opens-the-company-list-the-checkmark-shows-the-active-company-and-create-company-starts-a-new-company",
-        details="Пункт с названием компании раскрывает список ваших компаний. Галочка показывает, где вы сейчас; переключение — одним нажатием, а новая компания создаётся кнопкой внизу списка.",
-        details_en="The company-name item expands the list of your companies. The checkmark shows where you are now; switching takes one click, and a new company is created with the button at the list bottom.",
+        details="Галочка отмечает текущее пространство. Внизу списка можно создать ещё одно для себя или команды.",
+        details_en="The checkmark shows the current workspace. Use the button at the bottom to create another for yourself or your team.",
         focus=menu.locator("[data-menu-action='create-company']"),
     )
     await menu.locator("[data-menu-action='apps']").click()
@@ -223,6 +223,7 @@ async def test_profile_support_same_channel(sync_ui: AppUI, ui_page_system: Page
     page = ui_page_system
     await sync_e2e_open(sync_ui, page)
     urls = []
+    await page.evaluate("window.open = () => null")
     for width, open_menu in [(1280, open_user_menu), (390, open_mobile_user_menu)]:
         await page.set_viewport_size({"width": width, "height": 844})
         menu = await open_menu(page)

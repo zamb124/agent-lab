@@ -601,6 +601,7 @@ async def _post_segment_file_as_message(
             call_id=call_id,
         )
         _ = await message_service.send_from_service(
+            active_company_id=row.company_id,
             channel_id=row.channel_id,
             body=body,
             user=participant,

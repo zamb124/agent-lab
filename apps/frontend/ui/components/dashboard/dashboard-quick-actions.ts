@@ -8,7 +8,7 @@
 
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { billingReadOnly } from '../../app/billing-access.js';
+import { canTopup, topupOptions } from '../../app/billing-access.js';
 import './dashboard-quick-action-card.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 
@@ -42,6 +42,8 @@ export class DashboardQuickActions extends PlatformElement {
         `,
     ];
 
+    private readonly subscription = this.useOp('frontend/billing_subscription');
+
     _activate(actionId: string) {
         if (actionId === 'invite') {
             this.navigate('team');
@@ -56,7 +58,7 @@ export class DashboardQuickActions extends PlatformElement {
             return;
         }
         if (actionId === 'topup') {
-            if (!billingReadOnly) this.openModal('frontend.billing_topup');
+            if (canTopup(this.subscription.lastResult)) this.openModal('frontend.billing_topup', topupOptions(this.subscription.lastResult));
             return;
         }
         if (actionId === 'settings') {
@@ -72,7 +74,7 @@ export class DashboardQuickActions extends PlatformElement {
                 <h2 class="title">${this.t('console_home.quick_actions_title')}</h2>
             </div>
             <div class="grid">
-                ${ACTIONS.filter(a => a.id !== 'topup' || !billingReadOnly).map((a) => html`
+                ${ACTIONS.filter(a => a.id !== 'topup' || canTopup(this.subscription.lastResult)).map((a) => html`
                     <dashboard-quick-action-card
                         icon=${a.icon}
                         tone=${a.tone}

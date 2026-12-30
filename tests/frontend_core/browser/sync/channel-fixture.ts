@@ -14,6 +14,8 @@ import {
     messagesPinOp,
     messagesReactOp,
     messagesResource,
+    locateMessageOp,
+    threadMessagesOp,
     messagesSendOp,
     messagesStoreSlice,
     messagesTranscribeAudioOp,
@@ -23,7 +25,10 @@ import {
 import '../../../../apps/sync/ui/pages/sync-channel-page.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
+import {syncSupportSearchOp} from '../../../../apps/sync/ui/events/resources/support.resource.js';
+
 const FACTORIES = [
+    syncSupportSearchOp,
     channelsResource,
     channelMarkReadOp,
     channelTypingOp,
@@ -35,6 +40,8 @@ const FACTORIES = [
     callAcceptOp,
     threadsResource,
     messagesResource,
+    locateMessageOp,
+    threadMessagesOp,
     messagesStoreSlice,
     messagesSendOp,
     messagesEditOp,
@@ -50,6 +57,7 @@ const FACTORIES = [
 type ChannelOptions = {
     channelId: string;
     failure: string;
+    locale?: 'ru' | 'en';
 } & (
     | { pending: 'load'; unread: 0 }
     | { pending: 'read'; unread: number; messages: readonly object[] }
@@ -95,6 +103,8 @@ export function useChannel(options: ChannelOptions) {
                 case 'sync/messages/list_requested':
                     return options.pending === 'load' ? hold()
                         : Promise.resolve({ items: options.messages, next_cursor: null, prev_cursor: null, has_more: false });
+                case 'sync/messages/list_thread_requested':
+                    return Promise.resolve({items: [], offset: 0, limit: 200, total: 0});
                 case 'sync/channels/mark_read_requested':
                     return options.pending === 'read' ? hold() : Promise.resolve({});
                 case 'sync/channels/list_requested':
@@ -105,7 +115,7 @@ export function useChannel(options: ChannelOptions) {
                     return Promise.reject(new WsTransportError(`unexpected command ${type}`, 'ws_stub'));
             }
         };
-        await bootstrapLocalizedTestBus('sync', { factories: FACTORIES }, 'en');
+        await bootstrapLocalizedTestBus('sync', { factories: FACTORIES }, options.locale ?? 'en');
         await Promise.all([ensureTokensLoaded(), setViewport({ width: 520, height: 640 })]);
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

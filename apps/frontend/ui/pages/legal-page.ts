@@ -1,7 +1,7 @@
 /**
  * Страница legal — policy / terms / cookies / cookie_consent по атрибуту kind.
  */
-import { html } from 'lit';
+import { css, html } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { marketingPublicContentPageStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
 import { mergePlatformI18nVars } from '@platform/lib/utils/platform-i18n-vars.js';
@@ -14,12 +14,11 @@ import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
-const PARAGRAPH_KEYS = ['p1', 'p2', 'p3'];
 const LEGAL_KINDS = Object.freeze({
-    policy: Object.freeze({ ns: 'privacy', path: '/policy', sections: 14, descriptionKey: 'meta.policy_description' }),
-    terms: Object.freeze({ ns: 'terms', path: '/terms', sections: 13, descriptionKey: 'meta.terms_description' }),
-    cookies: Object.freeze({ ns: 'cookies', path: '/cookies', sections: 8, descriptionKey: 'meta.cookies_description' }),
-    cookie_consent: Object.freeze({ ns: 'cookie_consent', path: '/consent/cookies', sections: 8, descriptionKey: 'meta.cookie_consent_description' }),
+    policy: Object.freeze({ ns: 'privacy', path: '/policy', descriptionKey: 'meta.policy_description' }),
+    terms: Object.freeze({ ns: 'terms', path: '/terms', descriptionKey: 'meta.terms_description' }),
+    cookies: Object.freeze({ ns: 'cookies', path: '/cookies', descriptionKey: 'meta.cookies_description' }),
+    cookie_consent: Object.freeze({ ns: 'cookie_consent', path: '/consent/cookies', descriptionKey: 'meta.cookie_consent_description' }),
 });
 
 function isLegalKind(kind: string): kind is keyof typeof LEGAL_KINDS {
@@ -59,11 +58,18 @@ const LEGAL_I18N_STRING_KEYS = [
 export class LegalPage extends PlatformPage {
     static override properties: PropertyDeclarations = {
         kind: { type: String },
-    }
+    };
     declare kind: string;
-;
 
-    static override styles: CSSResultGroup = [PlatformPage.styles, ...marketingPublicContentPageStyles];
+    static override styles: CSSResultGroup = [PlatformPage.styles, ...marketingPublicContentPageStyles, css`
+        .marketing-content { hyphens: auto; }
+        .marketing-content :is(h1, h2, .updated) { text-wrap: balance; }
+        @media (max-width: 480px) {
+            .marketing-content { padding-inline: min(5vw, var(--marketing-section-padding-x)); }
+            .marketing-content-title { font-size: clamp(1rem, 0.6rem + 4.5vw, var(--text-2xl)); }
+            .marketing-prose h2 { font-size: clamp(1rem, 0.7rem + 3vw, var(--text-xl)); }
+        }
+    `];
 
     constructor() {
         super();
@@ -73,8 +79,8 @@ export class LegalPage extends PlatformPage {
         this._siteBundle = this.useOp('frontend/public_site_bundle');
         new PublicDocumentMetaSyncController(this, () => this._syncDocumentMeta());
     }
-    private _localeSel: SelectController<any>;
-    private _bundleSel: SelectController<any>;
+    private _localeSel: SelectController<string>;
+    private _bundleSel: SelectController<Record<string, unknown> | undefined>;
     private _siteBundle: OpController;
 
 
@@ -119,7 +125,7 @@ export class LegalPage extends PlatformPage {
         if (!legal) {
             return {};
         }
-        const vars: Record<string, unknown> = {};
+        const vars: Record<string, string | number> = {};
         for (const key of LEGAL_I18N_STRING_KEYS) {
             const value = legal[key];
             if (typeof value !== 'string' || value === '') {
@@ -134,35 +140,26 @@ export class LegalPage extends PlatformPage {
         return vars;
     }
 
-    _lt(key: string, vars: any, ns: any) {
+    _lt(key: string, vars: Record<string, string | number> | undefined, ns: string) {
         return this.t(key, mergePlatformI18nVars({ ...this._legalI18nVars(), ...vars }), ns);
     }
 
-    _bundleSection(index: number) {
-        const ns = this._spec().ns;
-        const bundle = this._bundleSel.value;
-        if (!bundle || !bundle[ns]) return null;
-        const section = bundle[ns][`section_${index}`];
-        if (!section) return null;
-        return section;
-    }
-
-    _renderSection(index: number) {
-        const ns = this._spec().ns;
-        const data = this._bundleSection(index);
-        if (!data) return null;
+    private renderSection(ns: string, section: string, data: unknown) {
+        if (!isPlainRecord(data)) throw new Error('Invalid legal section');
+        const paragraphs = Object.keys(data).filter(key => /^p[0-9]+$/.test(key))
+            .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
         return html`
             <section>
-                <h2>${this._lt(`section_${index}.title`, undefined, ns)}</h2>
-                ${PARAGRAPH_KEYS.map((paragraphKey) =>
+                <h2>${this._lt(`${section}.title`, undefined, ns)}</h2>
+                ${paragraphs.map((paragraphKey) =>
                     typeof data[paragraphKey] === 'string'
-                        ? html`<p>${this._lt(`section_${index}.${paragraphKey}`, undefined, ns)}</p>`
+                        ? html`<p>${this._lt(`${section}.${paragraphKey}`, undefined, ns)}</p>`
                         : null,
                 )}
                 ${Array.isArray(data.list)
                     ? html`<ul>
                           ${data.list.map((_item: unknown, listIndex: number) =>
-                                  html`<li>${this._lt(`section_${index}.list.${listIndex}`, undefined, ns)}</li>`,
+                                  html`<li>${this._lt(`${section}.list.${listIndex}`, undefined, ns)}</li>`,
                           )}
                       </ul>`
                     : null}
@@ -173,18 +170,20 @@ export class LegalPage extends PlatformPage {
     override render(): TemplateResult {
         const spec = this._spec();
         const ns = spec.ns;
-        const total = spec.sections;
-        const indices = Array.from({ length: total }, (_value, index) => index + 1);
+        const bundle = this._bundleSel.value?.[ns];
+        const sections = isPlainRecord(bundle) ? Object.keys(bundle).filter(key => /^section_[0-9]+$/.test(key))
+            .sort((a, b) => Number(a.slice(8)) - Number(b.slice(8)))
+            .map(key => this.renderSection(ns, key, bundle[key])) : [];
         return html`
             <cosmic-scope reading class="marketing-page-container">
                 <landing-header></landing-header>
                 <section data-cosmic-chapter data-cosmic-hue="210" data-cosmic-label=${this._lt('title', undefined, ns)}>
-                <div class="marketing-content">
+                <div class="marketing-content" lang=${this._localeSel.value}>
                     <header class="marketing-content-hero">
                         <h1 class="marketing-content-title motion-fade-in">${this._lt('title', undefined, ns)}</h1>
                         <p class="updated">${this._lt('updated', undefined, ns)} ${this._lt('updated_at', undefined, ns)}</p>
                     </header>
-                    <div class="marketing-prose">${indices.map((index) => this._renderSection(index))}</div>
+                    <div class="marketing-prose">${sections}</div>
                 </div>
                 </section>
                 <landing-footer></landing-footer>

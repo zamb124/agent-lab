@@ -189,11 +189,11 @@ export const flowUIDrawerStyles = css`
             position: absolute;
             right: 3px;
             bottom: 3px;
-            width: 10px;
-            height: 10px;
-            border-right: 2px solid var(--flow-ui-muted, rgba(149, 163, 194, 0.7));
-            border-bottom: 2px solid var(--flow-ui-muted, rgba(149, 163, 194, 0.7));
-            border-radius: 0 0 2px 0;
+            width: 14px;
+            height: 14px;
+            border: solid var(--flow-ui-muted, rgba(149, 163, 194, 0.7));
+            border-width: 0 2px 2px 0;
+            border-bottom-right-radius: 100%;
         }
         :host(:not([open])) .resize-handle,
         :host(:not([data-drawer-gestures='on'])) .resize-handle {

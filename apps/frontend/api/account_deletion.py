@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 
 from apps.frontend.api.public_session_security import enforce_public_session_issue_rate_limit
 from apps.frontend.di import Di
@@ -42,9 +42,11 @@ async def request_account_deletion(
 @router.get("/deletion-requests")
 async def list_deletion_requests(
     di: Di,
+    response: Response,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OffsetPage[AccountDeletionRequest]:
+    response.headers["Cache-Control"] = "private, no-store"
     return await op_deletion_requests_list(
         DeletionRequestsListPayload(limit=limit, offset=offset), user=require_context().user, di=di
     )

@@ -1,12 +1,12 @@
 {
   "title": "Terms of Service",
   "updated": "Last updated",
-  "updated_at": "August 20, 2026",
+  "updated_at": "December 30, 2026",
   "section_1": {
     "title": "1. Parties and acceptance",
-    "p1": "These Terms of Service form a legally binding agreement between {{company_name_en}} ({{legal_form_en}}) and the user of {platformName} services.",
-    "p2": "By accessing or using {platformName} website, web application, integrations or bots, you confirm that you have read and accepted these Terms.",
-    "p3": "If you do not agree with these Terms, you must stop using the services."
+    "p1": "This agreement is between {{company_name_en}} and the individual, sole proprietor or organisation identified when setting up {platformName}. Representatives must act within their authority.",
+    "p2": "We display the terms and attachments before workspace creation. The offer expires at the time shown on screen, within 30 minutes. A representative whose authority has ended cannot accept on the customer’s behalf. Confirm your details and select “Accept terms and create”. The agreement is concluded when we receive your acceptance. Download your copy from your profile.",
+    "p3": "You must be at least {{min_age}} to register on your own. Invitees accept the access rules on their own behalf. Signing in or visiting the website does not place an order."
   },
   "section_2": {
     "title": "2. Services scope",
@@ -37,57 +37,53 @@
   "section_5": {
     "title": "5. Intellectual property",
     "list": [
-      "The platform, software, design and branding remain property of {{company_name_en}} and/or licensors.",
-      "Subject to these Terms, we grant you a limited, non-exclusive, revocable right to use the services.",
-      "You retain rights to your own lawful input/content; you grant us rights required to operate and support the service."
+      "Software, branding and design remain with their rights holders. For the agreement term you may use enabled features via the interface and API under a non-exclusive licence wherever lawful. Free features have no licence fee. Paid fees are defined in the order.",
+      "We use your materials only as needed to provide the service and follow your instructions. Rights remain with their holders. You are responsible for permission to provide the materials.",
+      "AI outputs may contain errors and overlap with other material. Review important conclusions, publishing rights and agent actions. Authorise external services only for agreed tasks."
     ]
   },
   "section_6": {
     "title": "6. Fees and billing",
     "list": [
-      "Certain features may be paid according to selected plans and published pricing.",
-      "Billing operations may be processed through {{billing_provider}}.",
-      "Unless otherwise required by law or separate written terms, paid amounts are non-refundable for already provided service periods."
+      "Creating a workspace does not authorise future payments. Review the price, units, spending limit and included features before ordering. Use of your own key may incur fees under your separate provider agreement.",
+      "When paying an invoice for a company or sole proprietor, transfer the exact amount from the named payer’s account. Copy the full payment reference. We credit your balance after matching the transfer against our bank statement. For help correcting a transfer, email {{support_email}} with your invoice number.",
+      "Payments may be processed by {{billing_provider}}. A top-up increases the available balance. Charges follow each order. Contact {{support_email}} with your transaction ID to dispute a charge.",
+      "To cancel services or request a refund of unused advances contact {{support_email}}. We will verify the amount and respond within the statutory time limit. Consumers may cancel services at any time subject to actual expenses incurred in performing the contract."
     ]
   },
   "section_7": {
     "title": "7. Privacy and data protection",
-    "p1": "Personal data processing is governed by our Privacy Policy available at /policy.",
-    "p2": "You confirm that your use of the service and your data submissions comply with applicable data protection law."
+    "p1": "Our Privacy Policy (/policy) explains account and support data. We request separate consent where necessary. Declining advertising or optional analytics does not prevent use.",
+    "p2": "Before submitting data about other people, establish a lawful basis, provide required notices and consents, and check the processing instructions. Do not send sensitive, biometric identification or third-party data to external models without permission and a lawful route."
   },
   "section_8": {
     "title": "8. Availability and changes",
     "list": [
-      "Services are provided on an \"as is\" and \"as available\" basis.",
-      "We do not guarantee uninterrupted or error-free operation.",
-      "We may modify services, interfaces and technical requirements where reasonably necessary."
+      "We maintain the service and address problems reported to {{support_email}}. Maintenance may interrupt some functions. Agreed order terms remain in effect."
     ]
   },
   "section_9": {
     "title": "9. Liability limitation",
     "list": [
-      "To the maximum extent permitted by law, indirect, consequential, special and lost-profit damages are excluded.",
-      "Our total liability for claims related to the services is limited to the amount paid by you for the relevant paid service period giving rise to the claim.",
-      "Nothing in these Terms limits liability that cannot be limited by mandatory law."
+      "Each party is liable under Russian law. Mandatory consumer rights, including remedies for service defects, are preserved."
     ]
   },
   "section_10": {
     "title": "10. Suspension and termination",
     "list": [
-      "You may stop using the services at any time.",
-      "We may suspend or terminate access for material breach of these Terms, legal violations, or security risks.",
-      "Provisions by nature intended to survive termination remain effective."
+      "You may stop using the service, request an export of data available to you or account closure via {{support_email}}. Specify the workspace and action. We will verify authority and explain the process.",
+      "Where security is threatened or a material breach occurs, affected features may be restricted as permitted by law. Contact support to appeal or obtain documents. Termination does not extinguish payment or refund obligations."
     ]
   },
   "section_11": {
     "title": "11. Governing law and disputes",
-    "p1": "Unless mandatory law requires otherwise, these Terms are governed by the laws of the Russian Federation.",
-    "p2": "Disputes are resolved through mandatory pre-trial claim procedure (claim response period: 30 calendar days), then by court at the location of the operator where permitted by law."
+    "p1": "Russian law applies. Send concerns to {{support_email}}. We respond within the period applicable to your claim.",
+    "p2": "Pre-trial procedures apply only where required by law or by an individual agreement to the extent permitted. Consumers retain their statutory choice of court and need not contact us before filing unless required by law."
   },
   "section_12": {
     "title": "12. Updates to Terms",
-    "p1": "We may amend these Terms from time to time. The updated version becomes effective upon publication on this page, unless a different effective date is stated.",
-    "p2": "Continued use after publication means acceptance of the updated Terms."
+    "p1": "New orders use the version shown before confirmation. Publication does not retroactively change accepted terms.",
+    "p2": "We will give advance notice of material changes and request acceptance when needed. Existing terms apply until lawfully amended or terminated."
   },
   "section_13": {
     "title": "13. Operator details",

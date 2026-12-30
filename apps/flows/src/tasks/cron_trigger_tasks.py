@@ -17,7 +17,7 @@ from apps.flows.src.triggers.handlers.cron import cron_execution_trigger, cron_t
 from apps.flows.src.triggers.owner_identity import flow_owner_user
 from core.context import reset_context, set_context
 from core.context.job_context import build_job_context
-from core.models.identity_models import Company
+from core.identity.legal_access import current_workspace
 from core.tasks import platform_task
 from core.types import JsonObject
 from core.utils.time import utcnow
@@ -51,10 +51,8 @@ async def dispatch_cron_trigger(
     trigger_id: str,
     di: Di,
 ) -> JsonObject:
-    company = await Company.get(company_id)
-    if company is None:
-        raise ValueError(f"cron trigger dispatch: company not found: {company_id}")
     owner = await flow_owner_user(di.authz_service, company_id=company_id, flow_id=flow_id)
+    company = await current_workspace(company_id, owner.user_id)
     context = build_job_context(
         company=company,
         user=owner,

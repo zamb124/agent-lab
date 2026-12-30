@@ -9,17 +9,32 @@ API для приглашений в компанию по ссылке.
 
 import jwt
 from fastapi import APIRouter, Request, Response
+from oxyde import atomic
 from pydantic import BaseModel
 
 from apps.frontend.di import Di
+from apps.frontend.realtime.agreement_operations import (
+    PreviewInviteRequest,
+    PreviewInviteResponse,
+    invite_scope,
+    op_agreement_invite,
+    read_invite_preview,
+)
 from apps.frontend.realtime.company_operations import (
     InviteGenerated,
     InviteGeneratePayload,
     op_invites_generate,
 )
 from core.context import get_context, require_context
+from core.identity.agreements import (
+    Offer,
+    accept_offer,
+    validate_offer,
+)
 from core.identity.company_membership import set_company_member_roles
+from core.identity.legal_access import check_workspace
 from core.logging import get_logger
+from core.models.agreement_models import Confirmation
 from core.models.identity_models import Company, User
 from core.namespace import ensure_personal_namespace_for_user
 from core.short_links.models import PlatformShortLink
@@ -56,6 +71,7 @@ class GenerateInviteResponse(BaseModel):
 
 class AcceptInviteRequest(BaseModel):
     short_code: str
+    confirmation: Confirmation
 
 class AcceptInviteResponse(BaseModel):
     company_id: str
@@ -63,17 +79,6 @@ class AcceptInviteResponse(BaseModel):
     role: list[str]
     already_member: bool
     subdomain: str
-
-class PreviewInviteRequest(BaseModel):
-    short_code: str
-
-class PreviewInviteResponse(BaseModel):
-    company_id: str
-    company_name: str
-    role: str
-    invited_by_user_id: str
-    invited_by_name: str
-
 
 def _require_invite_user() -> User:
     context = get_context()
@@ -93,45 +98,14 @@ async def preview_invite(
     body: PreviewInviteRequest,
     di: Di,
 ) -> PreviewInviteResponse:
-    """
-    Возвращает данные приглашения для экрана /join без авторизации.
-    Не расходует одноразовый токен.
-    """
-    code = body.short_code.strip()
-    if code == "":
-        raise WsCommandError("ws_invalid_payload", "Invite code is not set", error_code="ws_invalid_payload")
+    return await read_invite_preview(body, di)
 
-    short = di.short_link_service
-    jwt_str = await short.get_invite_jwt_by_code(code)
-    if jwt_str is None:
-        raise WsCommandError("not_found", "Invite link not found or expired", error_code="not_found")
 
-    svc = get_invite_token_service()
-    try:
-        invite = svc.validate(jwt_str)
-    except jwt.ExpiredSignatureError:
-        raise WsCommandError("gone", "Invite link is stale", error_code="gone")
-    except (jwt.InvalidTokenError, ValueError):
-        raise WsCommandError("forbidden", "Invalid invite link", error_code="forbidden")
+@router.post("/offer")
+async def invite_offer(body: PreviewInviteRequest, response: Response, di: Di) -> Offer:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_agreement_invite(body, user=require_context().user, di=di)
 
-    if await svc.jti_already_used(invite.jti):
-        raise WsCommandError("gone", "Invite link has already been used", error_code="gone")
-
-    company = await Company.get(invite.company_id)
-    if not company:
-        raise WsCommandError("not_found", "Company not found or was deleted", error_code="not_found")
-
-    inviter = await User.get(invite.invited_by)
-    if not inviter:
-        raise WsCommandError("not_found", "Invite initiator not found", error_code="not_found")
-
-    return PreviewInviteResponse(
-        company_id=company.company_id,
-        company_name=company.name,
-        role=invite.role,
-        invited_by_user_id=inviter.user_id,
-        invited_by_name=inviter.name,
-    )
 
 @router.post("/accept", response_model=AcceptInviteResponse)
 async def accept_invite(
@@ -146,6 +120,7 @@ async def accept_invite(
     Идемпотентен: если пользователь уже участник — возвращает успех
     без расхода одноразового токена.
     """
+    received = utcnow()
     user = _require_invite_user()
 
     code = body.short_code.strip()
@@ -168,6 +143,16 @@ async def accept_invite(
     company = await Company.get(invite.company_id)
     if not company:
         raise WsCommandError("not_found", "Company not found or was deleted", error_code="not_found")
+
+    if company.status != "active":
+        raise WsCommandError("forbidden", "Workspace unavailable", error_code="forbidden")
+    _ = await check_workspace(company, None)
+    async with atomic(using="shared"):
+        offer = await validate_offer(
+            user, body.confirmation, joining=True,
+            scope=invite_scope(company.company_id, company.name, invite.role, code),
+        )
+        _ = await accept_offer(offer, body.confirmation, purpose="joined", received_at=received)
 
     # Уже участник: не расходуем одноразовый токен; активная компания и JWT
     # совпадают с компанией приглашения (тот же перевыпуск, что host-wins в middleware).

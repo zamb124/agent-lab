@@ -14,10 +14,13 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_api_channel_id_by_name,
     sync_api_post_plain_message,
     sync_e2e_click_create_channel,
+    sync_e2e_click_message_context_item,
     sync_e2e_click_platform_button,
     sync_e2e_dismiss_pwa_install_banner,
     sync_e2e_expect_company_member_loaded,
+    sync_e2e_open_message_context_menu,
     sync_e2e_open_sync_defaults,
+    sync_image_attachment,
     sync_sidebar_channel_nav,
     sync_sidebar_channel_settings_gear,
 )
@@ -25,14 +28,6 @@ from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.personas import UiTestUser
 
 _STRICT_STRING = TypeAdapter(str, config=ConfigDict(strict=True))
-
-# Минимальный PNG 1x1. Нужен только как реальное вложение для проверки upload flow.
-_MIN_PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
-    b"\x00\x00\x05\x00\x01\r\n-\xdb\x00\x00\x00\x00IEND\xaeB`\x82"
-)
-
 
 async def _send_text_message(page: Page, text: str) -> None:
     composer = page.locator("sync-message-composer").first
@@ -42,28 +37,6 @@ async def _send_text_message(page: Page, text: str) -> None:
     await expect(
         page.locator("sync-message-bubble").get_by_text(text, exact=True)
     ).to_be_visible(timeout=8_000)
-
-
-async def _open_message_context_menu(page: Page, text: str) -> None:
-    bubble = page.locator("sync-message-bubble").filter(has_text=text).first
-    await expect(bubble).to_be_visible(timeout=8_000)
-    await bubble.click(button="right")
-    await expect(
-        page.locator("sync-message-context-menu platform-popover")
-    ).to_have_attribute(
-        "open",
-        "",
-        timeout=5_000,
-    )
-
-
-async def _click_context_item(page: Page, *labels: str) -> None:
-    pattern = re.compile("|".join(re.escape(label) for label in labels))
-    item = page.locator("sync-message-context-menu").locator(".item").filter(
-        has_text=pattern
-    ).first
-    await expect(item).to_be_visible(timeout=5_000)
-    await item.click()
 
 
 @pytest.mark.asyncio
@@ -206,7 +179,7 @@ async def test_sync_complete_service_guide(
     await expect(mention_bubble.locator(".body")).to_contain_text(mention_text_tail)
 
     png_path = tmp_path / "sync-guide.png"
-    _ = png_path.write_bytes(_MIN_PNG)
+    sync_image_attachment(png_path)
     file_input = composer.locator("input#photopick")
     await expect(file_input).to_be_attached(timeout=5_000)
     await file_input.set_input_files(str(png_path))
@@ -225,14 +198,15 @@ async def test_sync_complete_service_guide(
         ui_page_system.locator("sync-message-bubble .image-wrap img").last
     ).to_be_visible(timeout=8_000)
 
-    await _open_message_context_menu(ui_page_system, intro_text)
-    await _click_context_item(ui_page_system, "Закрепить", "Pin")
+    intro = ui_page_system.locator("sync-message-bubble").filter(has_text=intro_text)
+    await sync_e2e_open_message_context_menu(ui_page_system, intro)
+    await sync_e2e_click_message_context_item(ui_page_system, "Закрепить", "Pin")
     await expect(ui_page_system.locator("sync-pin-strip .row")).to_be_visible(
         timeout=8_000
     )
 
-    await _open_message_context_menu(ui_page_system, intro_text)
-    await _click_context_item(ui_page_system, "Открыть тред", "Open thread")
+    await sync_e2e_open_message_context_menu(ui_page_system, intro)
+    await sync_e2e_click_message_context_item(ui_page_system, "Открыть тред", "Open thread")
     thread_drawer = ui_page_system.locator("sync-thread-drawer")
     await expect(thread_drawer).to_have_attribute("open", "", timeout=8_000)
     thread_composer = thread_drawer.locator("sync-message-composer")

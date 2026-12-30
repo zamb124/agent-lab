@@ -44,7 +44,7 @@ from apps.sync.realtime.operations import (
     FilesUploadCompletedPayload,
     GitResourcesGetPayload,
     GitResourcesUpsertPayload,
-    MessagesDeletePayload,
+    MessageIdPayload,
     MessagesEditPayload,
     MessagesForwardPayload,
     MessagesListPayload,
@@ -56,6 +56,11 @@ from apps.sync.realtime.operations import (
     MessagesTranscribeAudioPayload,
     MessagesTranscribeCallPayload,
     MessagesTranscribeVideoPayload,
+    SupportConfirmPayload,
+    SupportDeskPayload,
+    SupportPreviewsPayload,
+    SupportResolvePayload,
+    SupportSearchPayload,
     SyncCompanyInitPayload,
     ThreadsCreatePayload,
     ThreadsItemPayload,
@@ -99,6 +104,7 @@ from apps.sync.realtime.operations import (
     op_messages_forward,
     op_messages_list,
     op_messages_list_thread,
+    op_messages_locate,
     op_messages_mark_read,
     op_messages_pin,
     op_messages_react,
@@ -106,7 +112,11 @@ from apps.sync.realtime.operations import (
     op_messages_transcribe_audio,
     op_messages_transcribe_call,
     op_messages_transcribe_video,
+    op_support_confirm,
+    op_support_desk,
+    op_support_previews,
     op_support_resolve,
+    op_support_search,
     op_sync_company_init,
     op_threads_create,
     op_threads_item,
@@ -118,7 +128,7 @@ from core.namespace.operations import (
     op_namespaces_list,
     op_namespaces_sync_settings_update,
 )
-from core.websocket import EmptyPayload, Operation, RegisteredOperation
+from core.websocket import Operation, RegisteredOperation
 
 SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
     # каналы
@@ -155,8 +165,24 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
         fn=op_channels_list_members,
     ),
     # поддержка
+    "sync/support/search_requested": Operation(
+        payload_model=SupportSearchPayload,
+        fn=op_support_search,
+    ),
+    "sync/support/confirm_requested": Operation(
+        payload_model=SupportConfirmPayload,
+        fn=op_support_confirm,
+    ),
+    "sync/support/desk_requested": Operation(
+        payload_model=SupportDeskPayload,
+        fn=op_support_desk,
+    ),
+    "sync/support/previews_requested": Operation(
+        payload_model=SupportPreviewsPayload,
+        fn=op_support_previews,
+    ),
     "sync/support/resolve_requested": Operation(
-        payload_model=EmptyPayload,
+        payload_model=SupportResolvePayload,
         fn=op_support_resolve,
     ),
     "sync/company/init_requested": Operation(
@@ -206,6 +232,10 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
         payload_model=MessagesListPayload,
         fn=op_messages_list,
     ),
+    "sync/messages/locate_requested": Operation(
+        payload_model=MessageIdPayload,
+        fn=op_messages_locate,
+    ),
     "sync/messages/list_thread_requested": Operation(
         payload_model=MessagesListThreadPayload,
         fn=op_messages_list_thread,
@@ -219,7 +249,7 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
         fn=op_messages_edit,
     ),
     "sync/messages/delete_requested": Operation(
-        payload_model=MessagesDeletePayload,
+        payload_model=MessageIdPayload,
         fn=op_messages_delete,
     ),
     "sync/messages/forward_requested": Operation(

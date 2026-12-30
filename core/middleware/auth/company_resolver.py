@@ -28,9 +28,10 @@ from core.utils.tokens import TokenData, TokenType
 from .route_config import RouteContextType
 
 logger = get_logger(__name__)
-# POST принятия инвайта: пользователь намеренно ещё не в members этой компании
-_INVITE_ACCEPT_PATHS = frozenset({
+# Для просмотра условий и принятия приглашения у пользователя ещё нет членства.
+_INVITE_ENTRY_PATHS = frozenset({
     "/api/invites/accept",
+    "/frontend/api/invites/offer",
     "/frontend/api/invites/accept",
 })
 
@@ -150,7 +151,7 @@ class CompanyResolver:
             return
         if await self.has_current_membership(user, company_id):
             return
-        if subdomain and request.method == "POST" and request.url.path in _INVITE_ACCEPT_PATHS:
+        if subdomain and request.method == "POST" and request.url.path in _INVITE_ENTRY_PATHS:
             logger.info(
                 "middleware.membership.path",
                 user_id=user.user_id,

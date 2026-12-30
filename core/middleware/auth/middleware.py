@@ -30,7 +30,10 @@ from core.context import reset_context, set_context
 from core.context.job_context import resolve_user_roles_in_company
 from core.di.boundary import require_di
 from core.di.platform import PlatformDi
+from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
 from core.frontend.mobile_discovery import guest_destination
+from core.i18n import t
+from core.identity.legal_access import check_workspace
 from core.identity.mcp_access import (
     ACCESS_PREFIX,
     REVIEW_PATH,
@@ -50,7 +53,7 @@ from core.logging.attributes import (
 from core.models.api_key import ApiKeyRecord
 from core.models.context_models import Context
 from core.models.identity_models import Company, User, UserStatus
-from core.platform_brand.resolver import resolve_brand_or_primary
+from core.platform_brand.resolver import resolve_brand_domain, resolve_brand_or_primary
 from core.utils.auth_session_rebind import attach_session_auth_cookie, rebind_session_to_company
 from core.utils.domain import extract_subdomain, get_protocol, is_supported_domain
 from core.utils.time import format_instant, utcnow
@@ -215,6 +218,23 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 attach_session_auth_cookie(response, request, reissue_auth_token)
             return response
 
+        except (PlatformAccessDeniedError, PlatformUnavailableError) as denied:
+            status = 403 if isinstance(denied, PlatformAccessDeniedError) else 503
+            if (request.method == "GET" and rule.context_type == "frontend"
+                    and browser_request_accepts_company_access_error_html(request)):
+                language = context_factory.detect_language(request)
+                reason = "release" if status == 503 else "agreement"
+                if denied.error_code == "workspace_suspended":
+                    reason = "authority"
+                return build_company_access_error_response(
+                    status, t(f"access_notice.{reason}", language), self._resolve_error_page_platform_name(request),
+                    notice_language=language,
+                )
+            return JSONResponse(
+                status_code=status,
+                content={"error_code": denied.error_code, "detail": denied.detail},
+                headers={"Cache-Control": "private, no-store"},
+            )
         except CompanyCreationRequired as redirect:
             return RedirectResponse(url=redirect.destination, status_code=307, headers={"Cache-Control": "no-store"})
         except HTTPException as e:
@@ -361,6 +381,21 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 raise CompanyCreationRequired()
             logger.info("auth.frontend_no_subdomain_allowed", path=request.url.path)
 
+        delegated = token_type in (TokenType.API, TokenType.EMBED_SESSION, TokenType.FLOW_UI_SHARE)
+        if (company and company.status != "deleting" and (rule.auth_required or request.url.path == RESOURCE_PATH or delegated)
+                and request.url.path not in {
+                    "/frontend/api/companies", "/frontend/api/companies/offer", "/frontend/api/companies/check-slug",
+                    "/frontend/api/companies/documents", "/frontend/api/companies/documents/pdf",
+                    "/frontend/api/invites/accept", "/frontend/api/invites/offer",
+                    "/frontend/api/account-deletion", "/frontend/api/billing/history",
+                    "/api/auth/logout", "/frontend/api/auth/logout",
+                }):
+            host = request.headers.get("host", "")
+            domain = resolve_brand_domain(host) if is_supported_domain(host) else None
+            _ = await check_workspace(
+                company, user.user_id if user else None, domain=domain,
+                delegated_at=token_data.iat if token_data and delegated else None,
+            )
         # Проверка доступа к удаляемой компании
         if company and company.status == "deleting":
             if not self.route_matcher.allows_deleting_company(request.url.path):
@@ -712,7 +747,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             company_id=api_key_record.company_id,
             roles=[],
             token_type=TokenType.API,
-            iat=now,
+            iat=api_key_record.created_at,
             exp=now + timedelta(days=365),
             metadata={
                 "auth_kind": "api_key",

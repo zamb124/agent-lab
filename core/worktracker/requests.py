@@ -22,6 +22,7 @@ from core.worktracker.models import (
     WorkQueueMember,
     WorktrackerModel,
 )
+from core.worktracker.models.response import ResponseFilter, ResponsePolicy
 
 
 class WorkItemListRequest(WorktrackerModel):
@@ -37,6 +38,7 @@ class WorkItemListRequest(WorktrackerModel):
     assignee_flow_id: str | None = None
     exclude_terminal: bool = False
     queue_unclaimed_only: bool = False
+    response_filter: ResponseFilter | None = None
     work_queue_ids: list[str] | None = None
     limit: int = Field(default=200, ge=1, le=1000)
     offset: int = Field(default=0, ge=0)
@@ -84,7 +86,11 @@ class WorkItemCommentRequest(StrictBaseModel):
     files: list[FileRef] = Field(default_factory=list)
 
 
-class WorkItemCompleteRequest(WorktrackerModel):
+class WorkItemCancelRequest(WorktrackerModel):
+    expected_activity_at: UTCInput | None = None
+
+
+class WorkItemCompleteRequest(WorkItemCancelRequest):
     resolution_id: str | None = Field(default=None, min_length=1, max_length=64)
     resolution_text: str = ""
     resolution_files: list[FileRef] = Field(default_factory=list)
@@ -98,6 +104,7 @@ class WorkQueueCreateRequest(StrictBaseModel):
 
 
 class WorkQueueUpdateRequest(StrictBaseModel):
+    response_policy: ResponsePolicy | None = None
     name: str | None = None
     description: str | None = None
 

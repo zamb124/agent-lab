@@ -7,15 +7,17 @@ import re
 import pytest
 from httpx2 import AsyncClient
 
-from apps.frontend.cookie_consent import COOKIE_CONSENT_TEXT_VERSION
+from apps.frontend.models import CookieConsentRecord
+from core.identity.legal_access import analytics_edition
 from core.middleware.auth.route_config import RouteMatcher
+from core.platform_brand.resolver import resolve_brand
 
 
 def _body(**overrides: object) -> dict[str, object]:
     payload: dict[str, object] = {
         "decision": "necessary_only",
         "analytics_allowed": False,
-        "consent_text_version": COOKIE_CONSENT_TEXT_VERSION,
+        "consent_text_version": analytics_edition(resolve_brand("linnex.io")),
         "locale": "ru",
     }
     payload.update(overrides)
@@ -32,16 +34,14 @@ async def test_record_cookie_consent_necessary_only(frontend_client: AsyncClient
     payload = response.json()
     assert payload["decision"] == "necessary_only"
     assert payload["analytics_allowed"] is False
-    assert payload["consent_text_version"] == COOKIE_CONSENT_TEXT_VERSION
+    assert payload["consent_text_version"] == analytics_edition(resolve_brand("linnex.io"))
     assert payload["locale"] == "ru"
     assert isinstance(payload["cookie_consent_id"], str)
     assert payload["cookie_consent_id"]
-    assert payload["brand_host"] == "linnex.io"
-    assert payload["apex_domain"] == "linnex.io"
-    assert isinstance(payload["request_id"], str)
-    assert payload["request_id"]
-    assert re.fullmatch(r"[0-9a-f]{64}", payload["ip_hash"])
-    assert payload["ip_hash"] != "127.0.0.1"
+    assert all(key not in payload for key in ("ip_hash", "request_id", "user_agent", "brand_host", "apex_domain"))
+    record = await CookieConsentRecord.get(payload["cookie_consent_id"])
+    assert record and record.brand_host == "linnex.io" and record.apex_domain == "linnex.io"
+    assert record.request_id and re.fullmatch(r"[0-9a-f]{64}", record.ip_hash)
     assert payload["supersedes_cookie_consent_id"] is None
 
 
@@ -129,9 +129,57 @@ async def test_record_cookie_consent_invalid_locale(frontend_client: AsyncClient
     assert response.status_code == 422
 
 
+async def test_public_grant_check_rechecks_domain_counter_and_revocation(
+    frontend_client: AsyncClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    route = "/frontend/api/public/cookie-consent"
+    for host in ("linnex.io", "agents-lab.ru"):
+        monkeypatch.setattr(resolve_brand(host).public_site, "yandex_metrika_id", "123456")
+    grant = await frontend_client.post(route, json=_body(decision="custom", analytics_allowed=True))
+    assert grant.status_code == 200, grant.text
+    identifier = grant.json()["cookie_consent_id"]
+    check = {
+        "cookie_consent_id": identifier, "consent_text_version": analytics_edition(resolve_brand("linnex.io")),
+        "counter_id": "123456",
+    }
+    for domain, changes, allowed in (
+        ("linnex.io", {}, True),
+        ("agents-lab.ru", {}, False),
+        ("linnex.io", {"cookie_consent_id": "a" * 36}, False),
+        ("linnex.io", {"counter_id": "234567"}, False),
+        ("linnex.io", {"consent_text_version": "previous"}, False),
+    ):
+        result = await frontend_client.post(route + "/check", headers={"Host": domain}, json={**check, **changes})
+        assert result.status_code == 200 and result.json() is allowed, result.text
+        assert "no-store" in result.headers["cache-control"]
+    with monkeypatch.context() as changes_to_site:
+        changes_to_site.setattr(resolve_brand("linnex.io").public_site, "yandex_metrika_id", "234567")
+        bundle = await frontend_client.get("/frontend/api/public/site-bundle")
+        updated = bundle.json()["cookie_consent_text_version"]
+        assert updated != check["consent_text_version"]
+        for version in (updated, check["consent_text_version"]):
+            result = await frontend_client.post(route + "/check", json={
+                **check, "counter_id": "234567", "consent_text_version": version,
+            })
+            assert result.status_code == 200 and result.json() is False
+        stale = await frontend_client.post(route, json=_body(
+            decision="accept_all", analytics_allowed=True, consent_text_version=check["consent_text_version"],
+        ))
+        assert stale.status_code == 409
+    refusal = await frontend_client.post(route, json=_body(supersedes_cookie_consent_id=identifier))
+    assert refusal.status_code == 200
+    for target in (identifier, refusal.json()["cookie_consent_id"]):
+        response = await frontend_client.post(route + "/check", json={**check, "cookie_consent_id": target})
+        assert response.status_code == 200 and response.json() is False
+    invalid = await frontend_client.post(route, json=_body(decision="custom", analytics_allowed="true"))
+    assert invalid.status_code == 422
+
+
 def test_route_matcher_marks_cookie_consent_api_anonymous() -> None:
     matcher = RouteMatcher()
     for path in (
+        "/api/public/cookie-consent/check",
+        "/frontend/api/public/cookie-consent/check",
         "/cookies",
         "/consent/cookies",
         "/api/public/cookie-consent",

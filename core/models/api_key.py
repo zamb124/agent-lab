@@ -228,6 +228,21 @@ class ApiKeyRecord(PlatformModel):
             return key, secret
 
     @classmethod
+    async def revoke_for_authority_by_key_id_asc(cls, company_id: str, actor_id: str) -> int:
+        """Caller holds the same company lock as issuance. Include paused and overlapping keys."""
+        keys = await cls.objects.filter(company_id=company_id, revoked=False).order_by("key_id").for_update().all()
+        for key in keys:
+            await key._revoke(actor_id)
+        return len(keys)
+
+    async def _revoke(self, actor_id: str) -> None:
+        self.revoked = True
+        self.paused = False
+        self.previous_hash = None
+        self.previous_valid_until = None
+        await self._commit_change(actor_id, "revoked", ["revoked", "paused", "previous_hash", "previous_valid_until"])
+
+    @classmethod
     async def change_access(
         cls, key_id: str, company_id: str, actor_id: str, action: Literal["paused", "resumed", "revoked"],
         *, revision: int | None = None,
@@ -238,16 +253,16 @@ class ApiKeyRecord(PlatformModel):
             if key is None:
                 return None
             if action == "revoked":
-                key.revoked = True
-            else:
-                if key.router_policy is None:
-                    return None
-                if key.revision != revision or key.paused == (action == "paused"):
-                    raise KeyStateConflict
-                if action == "resumed" and RouterKeyPolicy.model_validate(key.router_policy).expires_at <= utcnow():
-                    raise KeyStateConflict
+                await key._revoke(actor_id)
+                return key
+            if key.router_policy is None:
+                return None
+            if key.revision != revision or key.paused == (action == "paused"):
+                raise KeyStateConflict
+            if action == "resumed" and RouterKeyPolicy.model_validate(key.router_policy).expires_at <= utcnow():
+                raise KeyStateConflict
             key.paused = action == "paused"
-            await key._commit_change(actor_id, action, ["paused", "revoked"])
+            await key._commit_change(actor_id, action, ["paused"])
             return key
 
     async def _commit_change(self, actor_id: str, action: RouterKeyAction, fields: list[str]) -> None:

@@ -18,6 +18,8 @@ The `default` gallery example shows recording. Use `speech` for capture and reco
 
 For a model, set `action="model"`. Bind `.modelRoute` to `selectedPaymentRoute` for a chat or `stepRoute` for a step. For inheritance, specify the `capability`, such as `llm_summarize` for a summary. Billing resolves that capability for the current company. The `free` state covers only the selected model. Use `modelOptionBadge` for list options.
 
+For search, use `action="retrieval"` and bind `.retrieval` to the search request options. Billing supplies effective defaults for omitted options. In `text-only` mode, the badge shows free text search and a separate comparison with semantic search rates.
+
 The authenticated session determines the company. Changing company or user clears the old rates. A late response cannot replace a newer quote.
 
 ## Keyboard and accessibility
@@ -39,4 +41,4 @@ Import `@platform/lib/components/platform-price-chip.js`. The shared shell regis
 
 ## Visual demonstration
 
-Open `default` in the gallery and hover over the rate. The example company pays ₽1.50 for 20 minutes of recording. In the product Billing supplies the current company’s rates. The gallery test is in `playwright.spec.py`.
+Sign in to a company, open `default` and hover over the badge. The gallery requests the current company’s rate per minute and a 20-minute example from Billing. Signed-out visitors see no amounts. The test in `playwright.spec.py` checks both amounts against the Billing response.

@@ -44,11 +44,20 @@ async def backfill_sync_authz(*, limit: int | None = None) -> int:
         member_rows = await SyncChannelMember.list_all_by_channel_id_and_user_id_asc(limit=limit)
         grant_rows = await SyncChannelCompanyGrant.list_all_by_channel_id_asc(limit=limit)
 
+        ordinary: set[str] = set()
         owners_by_channel: dict[str, str] = {}
         for row in company_rows:
             channel_id = row.channel_id
             company_id = row.company_id
             created_by = row.created_by_user_id
+            if row.channel_type == "support":
+                queue = await di.support_registration.ensure_queue() if row.support_requester_id else None
+                _ = await di.support_channel_service.ensure_support_channel(
+                    company_id, created_by_user_id=created_by,
+                    private_queue_id=queue.work_queue_id if queue else None,
+                )
+                continue
+            ordinary.add(channel_id)
             await authz.write([sync_channel_company_link(channel_id, company_id)])
             written += 1
             if created_by.strip() != "":
@@ -62,7 +71,7 @@ async def backfill_sync_authz(*, limit: int | None = None) -> int:
         for row in member_rows:
             channel_id = row.channel_id
             user_id = row.user_id
-            if owners_by_channel.get(channel_id) == user_id:
+            if channel_id not in ordinary or owners_by_channel.get(channel_id) == user_id:
                 continue
             existing = await authz.list_tuples(AuthzObject.sync_channel(channel_id))
             existing_relations = {
@@ -86,6 +95,8 @@ async def backfill_sync_authz(*, limit: int | None = None) -> int:
             written += 1
 
         for row in grant_rows:
+            if row.channel_id not in ordinary:
+                continue
             await authz.write([sync_channel_company_member_tuple(row.channel_id, row.company_id)])
             written += 1
 

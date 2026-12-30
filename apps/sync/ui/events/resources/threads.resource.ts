@@ -39,8 +39,28 @@ export const threadsResource = createResourceCollection({
         openThread: 'open_requested',
         closeThread: 'drawer_closed',
     },
+    extraEffect(event, ctx, events) {
+        if (event.type !== events.CREATED) return false;
+        const item = isPlainRecord(event.payload) ? event.payload.item : null;
+        const state = ctx.getState();
+        const channels = isPlainRecord(state) ? state.syncChannels : null;
+        if (isPlainRecord(item) && typeof item.thread_id === 'string' && typeof item.channel_id === 'string'
+            && isPlainRecord(channels) && channels.selectedChannelId === item.channel_id) {
+            ctx.dispatch('sync/threads/open_requested', {threadId: item.thread_id}, {causation_id: event.id});
+        }
+        return true;
+    },
     extraReducer: (state: SyncThreadsSlice, event, events) => {
         switch (event.type) {
+            case 'sync/context/channel_revoked': {
+                const row = event.payload;
+                if (!isPlainRecord(row) || typeof row.channel_id !== 'string') return state;
+                const byChannelId = {...state.byChannelId};
+                delete byChannelId[row.channel_id];
+                const items = state.items.filter(thread => thread.channel_id !== row.channel_id);
+                const byId = Object.fromEntries(Object.entries(state.byId).filter(([, t]) => t.channel_id !== row.channel_id));
+                return {...state, byChannelId, items, byId, selectedThreadId: row.active ? null : state.selectedThreadId};
+            }
             case 'sync/context/company_cleared': {
                 return {
                     ...state,
@@ -66,7 +86,6 @@ export const threadsResource = createResourceCollection({
                 const next: SyncThreadsSlice = {
                     ...state,
                     items: hasItem ? state.items : Object.freeze([...state.items, rawItem]),
-                    selectedThreadId: threadId,
                     byChannelId: state.byChannelId,
                 };
                 const channelId = rawItem.channel_id;
@@ -89,6 +108,7 @@ export const threadsResource = createResourceCollection({
                 if (!isPlainRecord(p) || typeof p.threadId !== 'string') return state;
                 return { ...state, selectedThreadId: p.threadId };
             }
+            case 'sync/channels/channel_selected':
             case 'sync/threads/drawer_closed':
                 return { ...state, selectedThreadId: null };
             default:

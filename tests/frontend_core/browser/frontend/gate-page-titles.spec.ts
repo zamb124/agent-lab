@@ -12,7 +12,7 @@ import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { CoreAuthEvents } from '@platform/lib/events/effects/auth.effect.js';
 import authEn from '../../../../core/i18n/translations/en/auth.json' with { type: 'json' };
 import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
-import { previewInviteOp, acceptInviteOp } from '../../../../apps/frontend/ui/events/resources/invites.resource.js';
+import { previewInviteOp, offerInviteOp, acceptInviteOp } from '../../../../apps/frontend/ui/events/resources/invites.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/frontend/ui/pages/select-company-page.js';
@@ -20,7 +20,7 @@ import '../../../../apps/frontend/ui/pages/join-page.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/gate-page-titles.png';
-const TITLE = 'Choose a company';
+const TITLE = 'Choose a workspace';
 
 function seedFrontend() {
     const bus = getPlatformBus();
@@ -45,7 +45,7 @@ describe('gate page titles', function () {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
-        bootstrapTestBus({ factories: [previewInviteOp, acceptInviteOp] });
+        bootstrapTestBus({ factories: [previewInviteOp, offerInviteOp, acceptInviteOp] });
         seedFrontend();
         getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, {}, { source: 'system' });
         await ensureTokensLoaded();

@@ -373,10 +373,6 @@ async def _setup_slug_check(ctx: LiveCtx) -> JsonObject:
 
 
 
-async def _setup_company_create(ctx: LiveCtx) -> JsonObject:
-    return {"name": f"Live created {ctx.token()}", "slug": f"live-created-{ctx.token()}", "public_host": _PUBLIC_HOST}
-
-
 async def _setup_system_access_grant(ctx: LiveCtx) -> JsonObject:
     company = await _seed_target_company(ctx)
     return {"company_id": company.company_id, "role": "viewer"}
@@ -580,7 +576,10 @@ async def _seed_deletion_request(ctx: LiveCtx) -> JsonObject:
     assert row is not None
     ctx.marker = row.request_id
     _ = ctx.cleanup.push_async_callback(AccountDeletionRequest.delete_by_id, row.request_id)
-    return {"request_id": row.request_id}
+    return {
+        "request_id": row.request_id, "resolution": "not_verified", "identity_verified": False,
+        "evidence_sha256": "a" * 64, "response_sha256": "b" * 64,
+    }
 
 
 async def _setup_deletion_queue(ctx: LiveCtx) -> JsonObject:
@@ -884,13 +883,6 @@ _CASES: dict[str, OpCase] = {
     "frontend/companies/slug_check_requested": OpCase(
         RestMirror("POST", f"{_API}/companies/check-slug", "body"), _setup_slug_check, True
     ),
-    "frontend/companies/create_requested": OpCase(
-        RestMirror("POST", f"{_API}/companies", "body", drop=frozenset({"public_host"})),
-        _setup_company_create,
-        False,
-        principal="throwaway",
-        volatile=frozenset({"company_id"}),
-    ),
     "frontend/companies/system_access_grant_requested": OpCase(
         RestMirror("POST", f"{_API}/companies/{{company_id}}/system-access", "body_minus_path"),
         _setup_system_access_grant,
@@ -935,14 +927,6 @@ _CASES: dict[str, OpCase] = {
         False,
         "succeeded_only",
         principal="throwaway",
-    ),
-    # Платёжный провайдер в тестовом стеке не настроен: сверяем одинаковый исход `unavailable`.
-    "frontend/billing/topup_requested": OpCase(
-        RestMirror("POST", f"{_API}/billing/topup", "body"),
-        _payload(amount=100.0, public_host=_PUBLIC_HOST),
-        True,
-        principal="throwaway",
-        expect="failed",
     ),
     "frontend/billing/payment_history_requested": OpCase(
         RestMirror("GET", f"{_API}/billing/history", "none"), empty_payload, True, principal="throwaway"
@@ -1292,6 +1276,12 @@ async def _rest_command(
         assert response.status_code >= 400, f"REST {rest.method} {url} ожидал ошибку, получил {response.status_code}"
         return parse_json_object(response.content)
     return expect_json(response, ok=rest.statuses, label=f"REST {rest.method} {url}")
+
+
+def test_acceptance_requires_original_http_session() -> None:
+    assert "frontend/companies/create_requested" not in FRONTEND_OPERATIONS
+    assert "frontend/billing/topup_requested" not in FRONTEND_OPERATIONS
+    assert not any(key.startswith("frontend/agreements/") for key in FRONTEND_OPERATIONS)
 
 
 def test_every_frontend_operation_has_live_case() -> None:

@@ -25,7 +25,7 @@ const LONG_MEMBER = 'Очень длинное имя участника кот�
 
 function channel(fields: {
     channel_id: string;
-    type: 'group' | 'direct';
+    type: 'group' | 'direct' | 'support';
     name: string;
     last_message_at: string;
     last_message_preview: string;
@@ -178,6 +178,64 @@ describe('sync chat list section tracking', function () {
 
     afterEach(() => {
         fixtureCleanup();
+    });
+
+    it('различает три одинаковых чата по компании и ищет по поддомену и идентификатору', async () => {
+        await setViewport({width: 390, height: 844});
+        await fixture<TestEl>(html`<sync-chat-list mode="page"></sync-chat-list>`);
+        const addresses = ['north', 'south', 'system'];
+        const support = addresses.map(addr => ({
+            ...channel({
+                channel_id: `ch-${addr}`, type: 'support', name: 'Поддержка',
+                last_message_at: '2026-11-20T18:00:00Z', last_message_preview: '',
+            }),
+            owner_company_name: addr === 'system' ? 'System' : 'Компания с одним названием',
+            company_id: `tenant-${addr}`,
+            owner_company_subdomain: addr,
+        }));
+        seedLists(support, []);
+        seedSyncTranslations();
+        await elementUpdated(list());
+        const labels = () => Array.from(list().shadowRoot?.querySelectorAll('sync-channel-row') ?? [],
+            row => row.shadowRoot?.querySelector('.row-body')?.getAttribute('aria-label') ?? '');
+        await waitUntil(() => labels().length === 3 && labels().every(label => label.includes('@')), 'three labelled rows');
+        expect(new Set(labels()).size).to.equal(3);
+        expect(list().scrollWidth).to.be.at.most(list().clientWidth);
+        const input = searchInput();
+        for (const [query, expected] of [['@NORTH', '@north'], ['tenant-south', '@south'], ['System', '@system']] as const) {
+            input.value = query;
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            await waitUntil(() => labels().length === 1 && labels().some(label => label.includes(expected)), query);
+        }
+    });
+
+    it('не прячет открытый канал и обычные чаты, ищет за пределами последних трёх компаний', async () => {
+        await fixture<TestEl>(html`<sync-chat-list mode="page"></sync-chat-list>`);
+        const companies = Array.from({length: 10}, (_, i) => ({
+            ...channel({channel_id: `c-${i}`, type: 'support', name: 'Поддержка',
+                last_message_at: `2026-11-20T1${i}:00:00Z`, last_message_preview: ''}),
+            company_id: `tenant-${i}`, owner_company_name: 'Север', owner_company_subdomain: `north-${i}`,
+        }));
+        seedLists([...companies, ...CHANNELS], []);
+        seedSyncTranslations();
+        getPlatformBus().dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {routeKey: 'channel', params: {channelId: 'c-0'}});
+        const rows = () => list().shadowRoot!.querySelectorAll('sync-channel-row').length;
+        const button = () => list().shadowRoot!.querySelector<HTMLButtonElement>('.show-support');
+        await waitUntil(() => rows() === 7 && text().includes('@north-0') && text().includes('@north-9'), 'active channel');
+        expect(text()).to.include('Support desk');
+        expect(text()).not.to.include('@north-5');
+        expect(button()!.getAttribute('aria-expanded')).to.equal('false');
+        expect(button()!.getAttribute('aria-label')).to.equal('All support chats · 10');
+        button()!.click();
+        await waitUntil(() => rows() === 13, 'all support channels');
+        expect(button()!.getAttribute('aria-expanded')).to.equal('true');
+        button()!.click();
+        await waitUntil(() => rows() === 7, 'collapsed list');
+        const input = searchInput();
+        input.value = 'north';
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+        await waitUntil(() => rows() === 10 && text().includes('@north-5'), 'full search');
+        expect(button()).to.equal(null);
     });
 
     it('подзаголовок совпадает с секцией, список переживает поиск, фильтр и пустоту', async () => {

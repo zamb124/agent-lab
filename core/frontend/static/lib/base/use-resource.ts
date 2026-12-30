@@ -357,6 +357,7 @@ export class OpController<
     private _slice: SelectController<unknown>;
     private _failureStatus: number | null = null;
     private _failureCode: string | null = null;
+    private _failureParams: Readonly<Record<string, unknown>> | null = null;
 
     constructor(host: ControllerHost, op: AsyncOpFactory<TResult, S, ActionMap>) {
         _requireFactory(op, 'async-op', 'OpController');
@@ -372,6 +373,7 @@ export class OpController<
     /** HTTP-статус последнего FAILED этого контроллера; у успеха и не-HTTP отказа — null. */
     get failureStatus(): number | null { return this._failureStatus; }
     get failureCode(): string | null { return this._failureCode; }
+    get failureParams() { return this._failureParams; }
     get lastResult(): S['lastResult'] { return this.state.lastResult; }
     get lastRequestId(): string | null { return this.state.lastRequestId; }
 
@@ -383,6 +385,7 @@ export class OpController<
     run(payload?: unknown): Promise<TResult | null> {
         this._failureStatus = null;
         this._failureCode = null;
+        this._failureParams = null;
         const okType = this.op.events.SUCCEEDED;
         const failType = this.op.events.FAILED;
         const requested = this.bus.dispatch(
@@ -411,12 +414,15 @@ export class OpController<
                     : null;
                 this._failureStatus = null;
                 this._failureCode = null;
+                this._failureParams = null;
                 resolve(out as TResult | null);
             });
             unsubFail = this.bus.subscribeType(failType, (event) => {
                 if (!event || !event.meta || event.meta.causation_id !== requestedId) return;
                 cleanup();
                 this._failureStatus = _httpStatus(event.payload);
+                this._failureParams = isPlainRecord(event.payload) && isPlainRecord(event.payload.error_params)
+                    ? event.payload.error_params : null;
                 this._failureCode = isPlainRecord(event.payload) && typeof event.payload.code === 'string'
                     ? event.payload.code
                     : null;

@@ -1,7 +1,7 @@
 {
   "title": "Cookie Policy",
   "updated": "Last updated",
-  "updated_at": "December 28, 2026",
+  "updated_at": "December 30, 2026",
   "section_1": {
     "title": "1. Cookies and similar technologies",
     "p1": "Cookies are small pieces of data a site stores in the browser. Similar technologies (localStorage, sessionStorage, pixels) can also store device or session identifiers.",
@@ -26,12 +26,12 @@
   "section_4": {
     "title": "4. Analytics cookies",
     "p1": "Yandex Metrica loads only with your consent. You can read the consent form at /consent/cookies.",
-    "p2": "If a Yandex Metrica id is configured, Metrica loads after consent, including Webvisor (session recording to study site usability). Metrica cookie identifiers (_ym_uid and related) and ClientID are treated as personal data under Roskomnadzor practice."
+    "p2": "With your permission, Yandex Metrica counts visits and events. We also save the referring domain and campaign tags to understand how you found us. Session recording is off."
   },
   "section_5": {
     "title": "5. Recipients",
     "list": [
-      "Yandex (Yandex Metrica / Webvisor) — if a Metrica id is configured.",
+      "Yandex (Yandex Metrica) — if a Metrica id is configured.",
       "Other processors listed in the Privacy Policy: {{cloud_provider}}, {{billing_provider}}."
     ]
   },
@@ -56,7 +56,9 @@
   },
   "banner": {
     "title": "Cookies",
-    "body": "Necessary cookies keep the site working. With your permission, we also use Yandex Metrica with Webvisor to analyze visits and record sessions. You can change your choice in Cookie settings.",
+    "body": "With your permission we use Yandex Metrica and remember how you found us. You can opt out in cookie settings.",
+    "withdrawal_failed": "Analytics is off in this browser. The site could not confirm your choice. Check your connection and try again.",
+    "save_failed": "We couldn’t save your choice. Try again or keep only essential cookies.",
     "body_necessary_only": "We use only necessary cookies and browser storage: session, language, theme, and remembering this notice. Analytics scripts are not configured now.",
     "accept_all": "Accept all",
     "necessary_only": "Necessary only",
@@ -68,6 +70,6 @@
     "category_necessary": "Necessary",
     "category_necessary_hint": "Session, language, theme, stored choice. Always on.",
     "category_analytics": "Analytics",
-    "category_analytics_hint": "Yandex Metrica with Webvisor analyzes visits and records sessions. You can turn analytics off."
+    "category_analytics_hint": "Site traffic and enquiry sources. Session recording is off."
   }
 }

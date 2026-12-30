@@ -781,6 +781,8 @@
     "task_add_placeholder": "Add a task",
     "summary_entity_open": "Open entity",
     "graph_inline_title": "Around this note",
+    "markdown_format_short": "Format",
+    "markdown_format_running": "Formatting",
     "markdown_format_action": "Format text as Markdown",
     "markdown_formatting": "Formatting as Markdown…",
     "markdown_format_progress": "Part {{done}} of {{total}}"

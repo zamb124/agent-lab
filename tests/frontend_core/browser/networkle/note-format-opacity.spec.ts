@@ -1,15 +1,11 @@
+/** Оформление заметки, стоимость и прогресс в одной строке. */
 import { mockApiFetch } from '../helpers/fake-fetch.js';
-/**
- * Заметка: кнопка форматирования в Markdown на общей непрозрачности,
- * прогресс, пустой текст и отсутствие заметки.
- */
-
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { prices, signIn } from '../helpers/company-prices.js';
 import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
-import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 import {
     entitiesResource,
     entityUpdateOp,
@@ -40,7 +36,7 @@ type NoteCard = HTMLElement & {
     note: Record<string, unknown> | null;
     mode: string;
     markdownFormatting: boolean;
-    markdownFormatProgress: Record<string, unknown> | null;
+    markdownFormatProgress: { done: number; total: number } | null;
     updateComplete: Promise<boolean>;
 };
 
@@ -69,23 +65,12 @@ function formatButton(root: NoteCard): HTMLButtonElement {
 }
 
 async function shoot(root: NoteCard, path: string): Promise<void> {
-    const text = shadow(root).querySelector('article.markdown');
-    const button = formatButton(root);
-    if (!(text instanceof HTMLElement)) throw new Error('note markdown required');
-    const textBox = text.getBoundingClientRect();
-    const buttonBox = button.getBoundingClientRect();
-    let top = Math.min(textBox.top, buttonBox.top);
-    let bottom = Math.max(textBox.bottom, buttonBox.bottom);
-    let left = Math.min(textBox.left, buttonBox.left);
-    let right = Math.max(textBox.right, buttonBox.right);
-    const banner = shadow(root).querySelector('.note-markdown-format-banner');
-    if (banner instanceof HTMLElement) {
-        const bannerBox = banner.getBoundingClientRect();
-        top = Math.min(top, bannerBox.top);
-        bottom = Math.max(bottom, bannerBox.bottom);
-        left = Math.min(left, bannerBox.left);
-        right = Math.max(right, bannerBox.right);
-    }
+    const textBox = qs(shadow(root), 'article.markdown').getBoundingClientRect();
+    const tools = qs(shadow(root), '.format-tools').getBoundingClientRect();
+    const top = Math.min(textBox.top, tools.top);
+    const bottom = Math.max(textBox.bottom, tools.bottom);
+    const left = Math.min(textBox.left, tools.left);
+    const right = Math.max(textBox.right, tools.right);
     const pad = 16;
     const box = {
         x: left - pad,
@@ -99,9 +84,10 @@ async function shoot(root: NoteCard, path: string): Promise<void> {
     await executeServerCommand('review-screenshot', { path, ...box });
 }
 
-describe('note markdown format opacity', function () {
+describe('note markdown formatting', function () {
     this.timeout(20_000);
     let restoreFetch = (): void => {};
+    let result: ReturnType<typeof prices>;
 
     beforeEach(async () => {
         await bootstrapLocalizedTestBus('networkle', {
@@ -119,7 +105,7 @@ describe('note markdown format opacity', function () {
                 relationshipsResource,
             ],
         });
-        const result = prices('Альфа', '0');
+        result = prices('Альфа', '0');
         result.model_routes.llm_format_markdown = 'free';
         result.rates.push({key: 'embedding', state: 'paid', amount: '0.003', example_quantity: 1000, example_total: '3'});
         platformWs.request = async request => request.type === 'frontend/billing/quotes_requested' ? result : realRequest.call(platformWs, request);
@@ -137,7 +123,7 @@ describe('note markdown format opacity', function () {
         fixtureCleanup();
     });
 
-    it('форматирование гасит кнопку и показывает прогресс', async () => {
+    it('открывает цену отдельно и заменяет команду прогрессом без сдвига текста', async () => {
         let formats = 0;
         await fixture<TestEl>(html`
             <div style="padding:var(--space-6);">
@@ -157,7 +143,7 @@ describe('note markdown format opacity', function () {
         const mutedOpacity = getComputedStyle(muted).opacity;
         const card = noteCard();
         await elementUpdated(card);
-        await waitUntil(() => formatButton(card).getAttribute('title') === 'Форматировать текст в Markdown', 'format label', { timeout: 3000 });
+        await waitUntil(() => formatButton(card).getAttribute('title') === 'Оформить текст в Markdown', 'format label', { timeout: 3000 });
 
         const island = document.querySelector('platform-island[data-shot="note"]');
         if (!(island instanceof HTMLElement) || island.shadowRoot === null) throw new Error('note island required');
@@ -169,9 +155,13 @@ describe('note markdown format opacity', function () {
         const ready = formatButton(card);
         expect(ready.disabled).to.equal(false);
         expect(getComputedStyle(ready).opacity).to.equal('1');
-        expect(getComputedStyle(ready).width).to.equal('48px');
-        expect(getComputedStyle(ready).height).to.equal('48px');
-        expect(shadow(card).querySelector('.note-markdown-format-banner')).to.equal(null);
+        expect(ready.textContent?.trim()).to.equal('Оформить');
+        const root = shadow(card);
+        const tools = qs(root, '.format-tools');
+        const initial = tools.getBoundingClientRect();
+        const text = qs(root, 'article.markdown');
+        const origin = text.getBoundingClientRect();
+        expect(root.querySelector('.format-status')).to.equal(null);
         const title = shadow(card).querySelector('h1.title');
         if (!(title instanceof HTMLElement) || title.textContent === null) throw new Error('note title required');
         expect(title.textContent.trim()).to.equal('Встреча с верфью');
@@ -182,6 +172,11 @@ describe('note markdown format opacity', function () {
         const trigger = price?.shadowRoot?.querySelector('button');
         if (!(trigger instanceof HTMLButtonElement)) throw new Error('format price trigger required');
         expect(ready.contains(trigger)).to.equal(false);
+        const priceBox = trigger.getBoundingClientRect();
+        const command = ready.getBoundingClientRect();
+        expect(priceBox.left).to.be.closeTo(command.right, 1);
+        expect(priceBox.top).to.be.closeTo(command.top, 1);
+        expect(priceBox.height).to.equal(command.height);
         trigger.click();
         expect(formats).to.equal(0);
         await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true');
@@ -202,29 +197,34 @@ describe('note markdown format opacity', function () {
         expect(busy.disabled).to.equal(true);
         expect(getComputedStyle(busy).opacity).to.equal(mutedOpacity);
         expect(getComputedStyle(busy).cursor).to.equal('not-allowed');
-        const banner = shadow(card).querySelector('.note-markdown-format-banner');
-        if (!(banner instanceof HTMLElement) || banner.textContent === null) throw new Error('format banner required');
-        expect(banner.getAttribute('role')).to.equal('status');
-        expect(banner.textContent).to.contain('Часть 1 из 4');
-        expect(banner.textContent).to.contain('25%');
-        const line = shadow(card).querySelector('.note-markdown-format-banner [role=progressbar]');
-        if (!(line instanceof HTMLElement)) throw new Error('format progress line required');
-        expect(line.getAttribute('aria-valuenow')).to.equal('25');
+        expect(getComputedStyle(busy).visibility).to.equal('hidden');
+        const status = qs(tools, '.format-status');
+        expect(qs(status, '[role=status]').getAttribute('aria-label')).to.contain('Часть 1 из 4');
+        expect(status.textContent).to.contain('25%');
+        expect(qs(status, '[role=progressbar]').getAttribute('aria-valuenow')).to.equal('25');
+        expect(status.getBoundingClientRect().width).to.equal(command.width);
+        expect(tools.getBoundingClientRect().width).to.equal(initial.width);
+        expect(text.getBoundingClientRect().top).to.equal(origin.top);
+        expect(getComputedStyle(text).opacity).to.equal('1');
         busy.click();
         expect(formats).to.equal(1);
         await shoot(card, BUSY_SHOT);
 
         card.markdownFormatProgress = null;
         await elementUpdated(card);
-        const plainBanner = shadow(card).querySelector('.note-markdown-format-banner');
-        if (!(plainBanner instanceof HTMLElement) || plainBanner.textContent === null) throw new Error('plain banner required');
-        expect(plainBanner.textContent).to.contain('Форматирование в Markdown…');
-        expect(plainBanner.textContent).not.to.contain('%');
-        expect(plainBanner.querySelector('[role=progressbar]')?.hasAttribute('aria-valuenow')).to.equal(false);
+        expect(status.title).to.equal('Форматирование в Markdown…');
+        expect(status.textContent).not.to.contain('%');
+        expect(qs(status, '[role=progressbar]').hasAttribute('aria-valuenow')).to.equal(false);
         expect(formatButton(card).disabled).to.equal(true);
+        expect(tools.getBoundingClientRect().width).to.equal(initial.width);
+        expect(text.getBoundingClientRect().top).to.equal(origin.top);
+        expect(trigger.isConnected).to.equal(true);
 
-        card.markdownFormatting = false;
         card.note = { ...NOTE, description: '' };
+        await elementUpdated(card);
+        expect(root.querySelector('.format-status [role=progressbar]')).to.exist;
+        expect(root.querySelector('button.note-markdown-format-btn, .empty-text')).to.equal(null);
+        card.markdownFormatting = false;
         await elementUpdated(card);
         expect(shadow(card).querySelector('button.note-markdown-format-btn')).to.equal(null);
         const empty = shadow(card).querySelector('.empty-text');
@@ -235,6 +235,41 @@ describe('note markdown format opacity', function () {
             () => Boolean(shadow(card).querySelector('platform-markdown-editor')?.shadowRoot?.querySelector('.cm-focused')),
             'empty note is ready for typing after one click', { timeout: 5000 },
         );
+    });
+
+    it('держит две независимые цели на узкой карточке и не меняет ширину на 100%', async () => {
+        result.rates = [{ key: 'embedding', state: 'free', amount: '0', example_quantity: 1000, example_total: '0' }];
+        await setViewport({ width: 360, height: 800 });
+        await fixture(html`<networkle-note-card-view .note=${NOTE}></networkle-note-card-view>`);
+        const card = noteCard();
+        const root = shadow(card);
+        const tools = qs(root, '.format-tools');
+        const price = qs(tools, 'platform-price-chip');
+        const trigger = qs(shadow(price), 'button');
+        await waitUntil(() => trigger.dataset.mode === 'free');
+        expect(qs(trigger, 'platform-icon').getAttribute('name')).to.equal('check');
+        const action = formatButton(card);
+        expect(action.getAttribute('aria-label')).to.equal('Оформить текст в Markdown');
+        expect(getComputedStyle(qs(action, '.format-label')).display).to.equal('none');
+        const initial = tools.getBoundingClientRect();
+        const tap = matchMedia('(pointer:coarse), (hover:none)').matches ? 48 : 44;
+        for (const target of [action, trigger]) {
+            const box = target.getBoundingClientRect();
+            expect(box.width).to.be.at.least(tap);
+            expect(box.height).to.be.at.least(tap);
+        }
+        expect(trigger.getBoundingClientRect().left).to.be.at.least(action.getBoundingClientRect().right);
+        card.markdownFormatting = true;
+        card.markdownFormatProgress = { done: 100, total: 100 };
+        await elementUpdated(card);
+        expect(qs(tools, '.format-status').textContent).to.contain('100%');
+        expect(tools.getBoundingClientRect().width).to.equal(initial.width);
+        expect(tools.getBoundingClientRect().height).to.equal(initial.height);
+        card.markdownFormatting = false;
+        await elementUpdated(card);
+        expect(formatButton(card).disabled).to.equal(false);
+        expect(getComputedStyle(action).visibility).to.equal('visible');
+        expect(tools.querySelector('[role=progressbar]')).to.equal(null);
     });
 
     it('показывает одну метку области видимости и убирает её на обычной заметке', async () => {
@@ -264,8 +299,8 @@ describe('note markdown format opacity', function () {
         await card.updateComplete;
         expect(card.mode).to.equal('edit');
         expect(card.shadowRoot?.querySelector('button.note-markdown-format-btn')).to.equal(null);
-        const fields = card.shadowRoot?.querySelectorAll('.note-fields platform-field');
-        expect(Array.from(fields ?? [], field => field.getAttribute('type'))).to.deep.equal(['date', 'array']);
+        const fields = shadow(card).querySelectorAll('.note-fields platform-field');
+        expect(Array.from(fields, field => field.getAttribute('type'))).to.deep.equal(['date', 'array']);
         card.remove();
     });
 });

@@ -1,4 +1,5 @@
 /** Office owns the binding. Files owns the transfer. A retry resumes at the first unconfirmed step. */
+import { renderSupportLink } from '@platform/lib/components/support-link.js';
 import { html, css, nothing, type CSSResultGroup, type PropertyDeclarations } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
@@ -11,6 +12,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformNamespaceHeader } from '@platform/lib/utils/platform-namespace-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-file-card.js';
+import '@platform/lib/components/platform-price-chip.js';
 
 interface UploadEntry {
     key: number;
@@ -33,6 +35,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
     declare initialFiles: File[];
     private readonly files = new FileDropZone({ onFiles: files => this.addFiles(files) });
 
+    private readonly catalogs = this.useResource('office/catalogs');
     private readonly transfer = this.useOp('platform/file_create');
     private readonly register = this.useOp('office/document_upload');
     private readonly entries: UploadEntry[] = [];
@@ -51,6 +54,11 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
         css`
             .form-grid, .file-list { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); }
             .file-list { gap: var(--space-2); }
+            .index-cost {
+                display: flex; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 0;
+                font-size: var(--text-sm); color: var(--text-secondary);
+            }
+            .index-cost platform-price-chip { flex: none; margin: 0; }
             .summary, .status {
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
@@ -277,6 +285,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
     }
 
     override renderBody() {
+        const indexed = this.catalogs.items.some(item => item.catalog_id === this.catalogId && item.rag_index_enabled === true);
         const count = this.entries.length;
         const done = this.entries.filter(entry => entry.status === 'done').length;
         const failed = this.entries.filter(entry => entry.status === 'failed' || entry.status === 'unconfirmed').length;
@@ -299,6 +308,13 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
                         </div>` : nothing}
                     `,
                 })}
+                ${failed && !this.loading ? renderSupportLink(this.t('menu.support', null, 'platform'), {
+                    className: 'btn btn-secondary', icon: 'help', topic: 'upload',
+                }) : nothing}
+                ${indexed ? html`<p class="index-cost">
+                    <platform-price-chip action="indexing"></platform-price-chip>
+                    ${this.t('document_upload_modal.index_cost')}
+                </p>` : nothing}
             </form>
         `;
     }

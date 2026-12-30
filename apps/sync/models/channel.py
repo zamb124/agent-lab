@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import ClassVar, Self
+from uuid import uuid4
 
 from oxyde import Field as DbField
-from oxyde import Index, Q
+from oxyde import Index, Q, execute_raw
 
 from apps.sync.models.channel_company_grant import SyncChannelCompanyGrant
 from apps.sync.models.channel_member import SyncChannelMember
+from apps.sync.models.channels import ChannelType
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.models.platform_model import PlatformModel, instant_field
 from core.utils.time import utcnow
 
@@ -31,12 +34,15 @@ class SyncChannel(PlatformModel):
         indexes: list[Index] = [
             Index(["company_id"]),
             Index(["company_id", "namespace"]),
+            Index(["company_id"], unique=True, where="channel_type = 'support' AND support_requester_id IS NULL", name="uq_sync_support_company"),
+            Index(["company_id", "support_requester_id"], unique=True, where="support_requester_id IS NOT NULL", name="uq_sync_support_requester"),
         ]
 
     channel_id: str = DbField(db_pk=True, max_length=64)
     company_id: str = DbField(max_length=100)
     namespace: str = DbField(max_length=100)
     channel_type: str = DbField(max_length=32)
+    support_requester_id: str | None = DbField(default=None, max_length=64)
     created_by_user_id: str = DbField(max_length=64)
     name: str | None = DbField(default=None, max_length=255)
     is_private: bool = DbField(default=False)
@@ -47,9 +53,60 @@ class SyncChannel(PlatformModel):
     speech_to_chat_enabled: bool = DbField(default=False)
 
     @classmethod
+    async def list_support_by_channel_id_asc(cls, company_id: str) -> list[Self]:
+        return await cls.objects.filter(
+            company_id=company_id, channel_type=ChannelType.SUPPORT.value,
+        ).order_by("channel_id").all()
+
+    @classmethod
+    async def ensure_support(cls, company_id: str, *, created_by_user_id: str, private: bool) -> Self:
+        """Под блокировкой транзакции провижининга сохраняет исходный ID канала."""
+        _ = await execute_raw(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0)) IS NULL AS locked",
+            [f"sync:support:{company_id}"],
+            using="sync",
+        )
+        requester = created_by_user_id if private else None
+        existing = await cls.objects.filter(
+            company_id=company_id, channel_type=ChannelType.SUPPORT.value, support_requester_id=requester
+        ).get_or_none()
+        if existing is not None:
+            return existing
+        channel = cls(
+            company_id=company_id,
+            channel_id=uuid4().hex,
+            namespace="default",
+            channel_type=ChannelType.SUPPORT.value,
+            created_by_user_id=created_by_user_id,
+            is_private=private,
+            support_requester_id=requester,
+        )
+        _ = await cls.set(channel)
+        return channel
+
+    @classmethod
     async def save_changed(cls, channel: Self) -> Self:
         _ = await channel.save(using="sync")
         return channel
+
+    @classmethod
+    async def support_channels(cls) -> list[Self]:
+        return await cls.objects.filter(channel_type=ChannelType.SUPPORT.value).all()
+
+    @classmethod
+    async def customer_support_channels(cls, company_id: str, requester: str | None) -> list[Self]:
+        audience = Q(support_requester_id__isnull=True)
+        if requester:
+            audience = audience | Q(support_requester_id=requester)
+        return await cls.objects.filter(
+            company_id=company_id, channel_type=ChannelType.SUPPORT.value,
+        ).filter(audience).all()
+
+    @classmethod
+    async def support_by_ids(cls, ids: set[str]) -> list[Self]:
+        if not ids:
+            return []
+        return await cls.objects.filter(channel_type=ChannelType.SUPPORT.value, channel_id__in=sorted(ids)).all()
 
     @classmethod
     async def by_channel_id(cls, company_id: str, channel_id: str) -> Self | None:
@@ -88,7 +145,7 @@ class SyncChannel(PlatformModel):
         company_ids: list[str],
         active_company_id: str,
         namespace: str | None,
-        limit: int,
+        limit: int | None,
         offset: int,
     ) -> list[Self]:
         """Каналы всех членств пользователя ORDER BY channel_type, name ASC, окно limit и offset.
@@ -101,13 +158,20 @@ class SyncChannel(PlatformModel):
         member_rows = await SyncChannelMember.objects.filter(user_id=user_id).all()
         direct_ids = {row.channel_id for row in member_rows}
         grant_ids = set(await SyncChannelCompanyGrant.list_channel_ids_for_companies(company_ids))
-        channel_ids = sorted(direct_ids | grant_ids)
+        private = cls.objects.filter(support_requester_id__isnull=False)
+        if SYSTEM_COMPANY_ID not in company_ids:
+            private = private.filter(support_requester_id=user_id)
+        personal = {row.channel_id for row in await private.all()}
+        channel_ids = sorted(direct_ids | grant_ids | personal)
         if len(channel_ids) == 0:
             return []
         rows = cls.objects.filter(channel_id__in=channel_ids)
         if namespace is not None:
             rows = rows.filter(Q(namespace=namespace) | ~Q(company_id=active_company_id))
-        return await rows.order_by("channel_type", "name").limit(limit).offset(offset).all()
+        ordered = rows.order_by("channel_type", "name", "channel_id").offset(offset)
+        if limit is not None:
+            ordered = ordered.limit(limit)
+        return await ordered.all()
 
     @classmethod
     async def list_for_both_members_by_type_and_name_asc(
@@ -115,10 +179,10 @@ class SyncChannel(PlatformModel):
         user_id_a: str,
         user_id_b: str,
         *,
-        limit: int,
+        limit: int | None,
         offset: int,
     ) -> list[Self]:
-        """Каналы любого tenant, где оба user_id есть среди участников, ORDER BY channel_type, name ASC. Окно limit и offset. Нет общего канала — []. limit и offset в теле не проверяются."""
+        """Каналы любого tenant, где оба user_id есть среди участников, ORDER BY channel_type, name, channel_id ASC. Окно limit и offset. Нет общего канала — []. limit и offset в теле не проверяются."""
         rows_a = await SyncChannelMember.objects.filter(
             user_id=user_id_a,
         ).all()
@@ -129,15 +193,10 @@ class SyncChannel(PlatformModel):
         shared = [row.channel_id for row in rows_a if row.channel_id in ids_b]
         if len(shared) == 0:
             return []
-        return (
-            await cls.objects.filter(
-                channel_id__in=shared,
-            )
-            .order_by("channel_type", "name")
-            .limit(limit)
-            .offset(offset)
-            .all()
-        )
+        query = cls.objects.filter(channel_id__in=shared).order_by("channel_type", "name", "channel_id").offset(offset)
+        if limit is not None:
+            query = query.limit(limit)
+        return await query.all()
 
     @classmethod
     async def list_by_name_asc(

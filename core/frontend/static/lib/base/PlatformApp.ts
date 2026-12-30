@@ -50,7 +50,8 @@ import type { PlatformEvent } from '../events/contract.js';
 import { isI18nBundleReady, translate } from '../events/effects/i18n.effect.js';
 import { mergePlatformI18nVars } from '../utils/platform-i18n-vars.js';
 import { CoreAuthEvents } from '../events/effects/auth.effect.js';
-import { mobileLauncherTarget, redirectToLogin } from '../utils/auth-redirect.js';
+import { mobileLauncherTarget } from '../utils/auth-redirect.js';
+import { redirectToLogin } from '../utils/build-service-entry-url.js';
 import { repeat } from 'lit/directives/repeat.js';
 import type { PlatformFactory } from '../events/factory-registry.js';
 import { collectFactories } from '../events/factories/register.js';
@@ -62,7 +63,6 @@ import {
 } from '../events/resources/work-items.resource.js';
 import { accountDeletionOp } from '../events/resources/account-deletion.resource.js';
 import { billingQuotesOp } from '../events/resources/billing-quotes.resource.js';
-import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
 import { setDefaultI18nNamespace } from '../utils/i18n-namespace.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 import { resolveVoiceHttpOrigin } from '../voice/voice-http-origin.js';
@@ -91,7 +91,6 @@ import '../components/platform-user-info-modal.js';
 import '../components/platform-work-item-modal.js';
 import '../components/platform-services-modal.js';
 import '../components/platform-file-viewer-modal.js';
-import '../components/platform-file-picker-modal.js';
 import './platform-services-page.js';
 import '../flow-ui/shell/drawer.js';
 
@@ -406,10 +405,7 @@ export class PlatformApp extends PlatformElement {
         }
         const factories: CollectableFactory[] = [
             ...collectableFactories(worktrackerWorkItemFactories, 'worktrackerWorkItemFactories'),
-            // platform-user живёт во всех shell: его support-op проволочен core-уровнем,
-            // иначе effect не подписан и run() виснет молча (продакшн-баг клика «Поддержка»).
             accountDeletionOp,
-            syncSupportResolveOp,
             billingQuotesOp,
             ...(Array.isArray(ctor.factories) ? ctor.factories : []),
         ];
@@ -670,6 +666,7 @@ export class PlatformApp extends PlatformElement {
                         .type=${toast.type}
                         .message=${this._resolveToastMessage(toast)}
                         .duration=${toast.duration}
+                        .diagnostic=${toast.diagnostic}
                         @close=${() => this.dispatch(CoreEvents.UI_TOAST_DISMISS, { id: toast.id })}
                     ></glass-toast>
                 `)}

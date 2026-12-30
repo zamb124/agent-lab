@@ -35,6 +35,7 @@ import { accountAvatarStyles, UserAvatar } from './user-avatar.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import './platform-popover.js';
 import type { SelectController } from '../events/select-controller.js';
+import { renderSupportLink } from './support-link.js';
 import { AccountMenu, accountMenuStyles } from './account-menu.js';
 import { renderMenuIcon } from './platform-icon.js';
 
@@ -172,6 +173,7 @@ export class PlatformUser extends PlatformElement {
         if (!avatar.user_id) throw new Error('platform-user: missing user id');
         const name = displayName || this.t('menu.user_fallback');
         return html`
+            ${this.block ? renderSupportLink(this.t('menu.support'), {className: 'support-entry', icon: 'help'}) : null}
             <div class="user-actions">
             <button
                 type="button" class="user-button" aria-haspopup="dialog" aria-expanded=${this._menuOpen}
@@ -312,6 +314,27 @@ export class PlatformUser extends PlatformElement {
             :host { display: inline-block; position: relative; }
             :host([block]) { display: block; width: 100%; container: profile / inline-size; }
 
+            .support-entry {
+                display: flex;
+                box-sizing: border-box;
+                text-decoration: none;
+                align-items: center;
+                gap: var(--space-3);
+                width: 100%;
+                min-height: 44px;
+                border-radius: var(--radius-lg);
+                border: 0;
+                padding: var(--space-2) var(--space-3);
+                margin-block-end: var(--space-1);
+                color: var(--text-primary);
+                background: transparent;
+                font-size: var(--text-sm);
+                font-weight: var(--font-semibold);
+                cursor: pointer;
+            }
+            .support-entry platform-icon { color: var(--accent); }
+            .support-entry:hover { background: var(--accent-subtle); }
+            .support-entry:focus-visible { outline: var(--focus-outline); }
             .user-actions {
                 display: flex;
                 align-items: center;
@@ -352,6 +375,8 @@ export class PlatformUser extends PlatformElement {
             .user-heading { display: flex; align-items: center; gap: var(--space-1); }
             .chevron { flex: none; }
             @container profile (max-width: 10rem) {
+                .support-entry { padding: var(--space-1); justify-content: center; }
+                .support-entry span { display: none; }
                 .user-actions {
                     flex-direction: column;
                     width: fit-content;

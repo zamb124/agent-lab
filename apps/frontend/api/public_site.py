@@ -4,24 +4,25 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
-from apps.frontend.cookie_consent import COOKIE_CONSENT_TEXT_VERSION
 from apps.frontend.di import Di
 from apps.frontend.models import (
     CookieConsentCreateBody,
-    CookieConsentRecord,
     PublicBlogListResponse,
     PublicBlogPost,
     PublicSiteBundle,
     PublicStartupCard,
 )
+from apps.frontend.models.cookie_consent import CookieConsentCheck, CookieConsentReceipt
 from apps.frontend.seo.blog_files import blog_body_path, read_blog_body, read_blog_index
 from apps.frontend.seo.ld_json import product_marketing_names
 from apps.frontend.services.cookie_consent_service import analytics_configured
+from core.identity.legal_access import analytics_edition
 from core.identity.mcp_clients import EDITORS, RESOURCE_PATH
 from core.middleware.auth.company_resolver import public_mcp_issuer
 from core.platform_brand.resolver import (
@@ -86,22 +87,34 @@ async def get_site_bundle(request: Request, di: Di) -> PublicSiteBundle:
     return PublicSiteBundle(
         legal=brand.legal,
         marketing=brand.public_site,
-        cookie_consent_text_version=COOKIE_CONSENT_TEXT_VERSION,
+        cookie_consent_text_version=await asyncio.to_thread(analytics_edition, brand),
         analytics_configured=analytics_configured(brand.public_site),
     )
 
 
-@router.post("/cookie-consent", response_model=CookieConsentRecord, tags=["public-site", "public"])
+@router.post("/cookie-consent/check", tags=["public-site", "public"])
+async def check_cookie_consent(request: Request, response: Response, body: CookieConsentCheck, di: Di) -> bool:
+    response.headers["Cache-Control"] = "private, no-store"
+    host = request.headers.get("host", "").strip()
+    if not host:
+        return False
+    return await di.cookie_consent_service.permits_analytics(
+        body.cookie_consent_id, host=host, counter_id=body.counter_id, version=body.consent_text_version,
+    )
+
+
+@router.post("/cookie-consent", response_model=CookieConsentReceipt, tags=["public-site", "public"])
 async def record_cookie_consent(
     request: Request,
     body: CookieConsentCreateBody,
     di: Di,
-) -> CookieConsentRecord:
+) -> CookieConsentReceipt:
     host = request.headers.get("host")
     if host is None or not str(host).strip():
         raise WsCommandError("ws_invalid_payload", "Host header is required", error_code="ws_invalid_payload")
     brand = resolve_brand(str(host).strip())
-    return await di.cookie_consent_service.record(body, request=request, brand=brand)
+    record = await di.cookie_consent_service.record(body, request=request, brand=brand)
+    return CookieConsentReceipt.model_validate(record, from_attributes=True)
 
 
 @router.get("/blog", response_model=PublicBlogListResponse)

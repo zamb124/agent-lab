@@ -19,6 +19,7 @@ import {
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/frontend/ui/pages/billing/billing-page.js';
+import '../../../../apps/frontend/ui/components/dashboard/dashboard-quick-actions.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/billing-label-tracking.png';
@@ -49,14 +50,18 @@ function pageRoot(): HTMLElement {
 
 describe('billing label tracking', function () {
     this.timeout(20_000);
+    let permitted = true;
 
     beforeEach(async () => {
+        permitted = true;
         resetPlatformState();
         setDefaultI18nNamespace('billing');
         platformWs.request = (opts) => {
             if (opts.type === 'frontend/billing/subscription_requested') {
                 return Promise.resolve({
                     plan: 'basic',
+                    can_topup: permitted,
+                    can_change_plan: permitted,
                     balance: 1200,
                     available_balance: 950,
                     router_held: 250,
@@ -103,6 +108,23 @@ describe('billing label tracking', function () {
         fixtureCleanup();
     });
 
+    for (const decision of [true, false]) {
+        it(`применяет разрешение на оплату в кабинете и на главной — ${decision}`, async () => {
+            permitted = decision;
+            const stage = await fixture<TestEl>(html`<platform-island>
+                <frontend-billing-page></frontend-billing-page>
+                <dashboard-quick-actions></dashboard-quick-actions>
+            </platform-island>`);
+            seedBilling();
+            const billing = pageRoot().shadowRoot!;
+            const dashboard = stage.querySelector('dashboard-quick-actions')!.shadowRoot!;
+            await waitUntil(() => billing.textContent?.includes(billingEn.current_plan.router_held) === true);
+            await waitUntil(() => dashboard.querySelectorAll('dashboard-quick-action-card').length === (decision ? 5 : 4));
+            expect(Boolean(billing.querySelector('button[slot="actions"]'))).to.equal(decision);
+            expect(Boolean(billing.querySelector('.plan-row'))).to.equal(decision);
+        });
+    }
+
     it('подписи плана и таблицы стоят на общем трекинге', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="padding:var(--space-6);">
@@ -144,6 +166,25 @@ describe('billing label tracking', function () {
             width: box.width,
             height: Math.min(box.height, 700),
         });
+    });
+
+    it('keeps charged fractions, exact zeros and missing amounts distinct in the ledger', async () => {
+        const original = platformWs.request;
+        platformWs.request = opts => opts.type !== 'frontend/billing/usage_requested' ? original(opts)
+            : Promise.resolve({
+                total_cost: '0.0000000000000123456789', total_calls: 2,
+                by_resource: {
+                    'llm:*': {calls: 1, cost: '0.0000000000000123456789'},
+                    'stt:*': {calls: 1, cost: 0},
+                    'tts:*': {calls: 0, cost: null},
+                },
+            });
+        await fixture(html`<frontend-billing-page></frontend-billing-page>`);
+        seedBilling('ru');
+        const costs = () => [...pageRoot().shadowRoot!.querySelectorAll('tr td.num:last-child')]
+            .map(cell => cell.textContent?.trim());
+        await waitUntil(() => costs().length === 3);
+        expect(costs()).to.deep.equal(['0,0000000000000123456789 ₽', '0 ₽', '—']);
     });
 
     it('shows the hold beside available funds on a narrow account page', async () => {

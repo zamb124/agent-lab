@@ -1698,6 +1698,11 @@
           "title": "Show Memory",
           "type": "boolean"
         },
+        "show_model": {
+          "default": true,
+          "title": "Show Model",
+          "type": "boolean"
+        },
         "show_reasoning": {
           "default": false,
           "title": "Show Reasoning",

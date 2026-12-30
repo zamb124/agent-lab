@@ -189,6 +189,22 @@ async def test_platform_billing_company_prices_roundtrip(frontend_client_system,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", [
+    {"llm": {"*": -0.01}}, {"llm": {" ": 0}}, {" llm": {"*": 0}}, {"llm": {"*": False}},
+])
+async def test_invalid_tariffs_cannot_replace_an_explicit_zero(frontend_client_system, unique_id, invalid):
+    endpoint = f"/frontend/api/platform-billing/prices/company/{unique_id}"
+    existing = {"llm": {"*": 0.0}}
+    await BillingResourcePrice.replace_catalog(unique_id, existing)
+    try:
+        response = await frontend_client_system.put(endpoint, json=invalid)
+        assert response.status_code == 400
+        assert await BillingResourcePrice.catalog_for_company(unique_id) == existing
+    finally:
+        await BillingResourcePrice.replace_catalog(unique_id, {})
+
+
+@pytest.mark.asyncio
 async def test_platform_billing_company_prices_include_tariff_unit_price(
     frontend_client_system,
     frontend_di,
@@ -219,6 +235,11 @@ async def test_platform_billing_company_prices_include_tariff_unit_price(
         assert data["effective"]["llm"]["gpt-test"] == pytest.approx(0.03)
         assert data["tariff_plan"] == "basic"
         assert data["tariff_multipliers"]["llm"]["*"] == pytest.approx(1.25)
+        assert data["tariff_multipliers"]["llm"]["gpt-test"] == data["tariff_multipliers"]["llm"]["*"]
+        for category, resources in data["effective"].items():
+            for resource, base_price in resources.items():
+                multiplier = data["tariff_multipliers"][category][resource]
+                assert data["unit_effective"][category][resource] == pytest.approx(base_price * multiplier)
         assert data["managed_usd_multiplier"] == data["tariff_multipliers"]["billing"]["*"]
         assert data["unit_effective"]["llm"]["gpt-test"] == pytest.approx(0.03 * 1.25)
     finally:

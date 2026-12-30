@@ -14,7 +14,7 @@ import asyncio
 from uuid import UUID
 
 from apps.flows.config import get_settings as get_flows_settings
-from apps.flows.src.models.flow_dispatch import FlowRun
+from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from apps.flows.src.models.hitl_schemas import HitlHandoffCommand, HitlInterruptSnapshot
 from apps.flows.src.observability.hitl_timing import (
     maybe_record_hitl_operator_response,
@@ -275,11 +275,13 @@ class HitlWorkItemService:
         resume_context = Context.from_dict(context_data)
         _ = set_context(resume_context)
         try:
-            resolved_company_id = company_id
-            if resolved_company_id is None:
-                if resume_context.active_company is None:
-                    raise ValueError("resume_from_completion: company_id is missing")
-                resolved_company_id = resume_context.active_company.company_id
+            if resume_context.active_company is None:
+                raise ValueError("resume_from_completion: company_id is missing")
+            resolved_company_id = resume_context.active_company.company_id
+            if company_id is not None and company_id != resolved_company_id:
+                raise ValueError("resume_from_completion: company mismatch")
+            if not await FlowDispatch.admit_execution(resume_context, task_id=task_id, context_id=context_id):
+                return
 
             # Closing reply → durable messages + Redis stream до resume (live resubscribe).
             content = resolution.text

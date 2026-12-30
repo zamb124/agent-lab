@@ -86,6 +86,7 @@ async def test_op_messages_pin_owner_only(
     sync_di,
     op_context: None,
     unique_id: str,
+    platform_events_listener,
 ) -> None:
     channel_id, message_id = await _setup_message(op_user, sync_di, unique_id)
     pinned_channel = await op_messages_pin(
@@ -94,6 +95,14 @@ async def test_op_messages_pin_owner_only(
         di=sync_di,
     )
     assert message_id in pinned_channel.pinned_message_ids
+    assert pinned_channel.owner_company_name
+    notices = await platform_events_listener(
+        "sync/channel/pins_changed", op_user.user_id, 10.0,
+        match=lambda body: body.get("channel_id") == channel_id,
+    )
+    assert [notice["payload"] for notice in notices] == [
+        {"channel_id": channel_id, "pinned_message_ids": [message_id]},
+    ]
 
     unpinned = await op_messages_pin(
         MessagesPinPayload(channel_id=channel_id, message_id=message_id, action="remove"),

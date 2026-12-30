@@ -22,12 +22,24 @@ from tests.ui.design_system_doc import ComponentDocRecorder
 )
 @pytest.mark.asyncio
 async def test_platform_price_chip_gallery(ui_kit_page, component_doc: ComponentDocRecorder, auth_token_system: str) -> None:
+    quote_requests = []
+    ui_kit_page.page.on("request", lambda r: quote_requests.append(r.url) if r.url.endswith("/frontend/api/billing/quotes") else None)
+    async with ui_kit_page.page.expect_response("**/frontend/api/auth/probe"):
+        await ui_kit_page.load("platform-price-chip", "default")
+    await ui_kit_page.wait_rendered()
+    guest = ui_kit_page.root_locator
+    await expect(guest.get_by_role("button")).to_have_attribute("data-mode", "restricted")
+    await expect(guest.locator(".payer, .example, .primary")).to_have_count(0)
+    assert not quote_requests
+
     await add_auth_token_cookie(ui_kit_page.page.context, auth_token_system)
     await ui_kit_page.page.set_viewport_size({"width": 840, "height": 480})
     async with ui_kit_page.page.expect_response("**/frontend/api/billing/quotes") as captured:
         await ui_kit_page.load("platform-price-chip", "default")
     response = await captured.value
     assert response.ok
+    assert len(quote_requests) == 1
+    assert "no-store" in response.headers["cache-control"]
     quote = await response.json()
     rate, = (item for item in quote["rates"] if item["key"] == "recording")
     root = ui_kit_page.root_locator

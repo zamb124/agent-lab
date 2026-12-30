@@ -25,7 +25,8 @@ import { chatModelBadge, chatModelStyles } from '../../components/llm/chat-model
 import { modelPickerSelection } from '../../components/llm/llm-selection.js';
 import { selectedModelOption } from '../../components/llm/model-registry.js';
 import type { PlatformFlowUI } from './platform-flow-ui.js';
-import type { ConversationDraft, ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
+import type { FlowUIConversationSettings } from '../../events/wire/flows.gen.js';
+import type { ConversationDraft, ConversationTurn, ConversationTurnDialogueItem } from '../runtime/conversation.js';
 import { conversationTurn, lastReplyAuthor, reasoningActivity } from '../runtime/conversation.js';
 import { hostIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { canInspectChatResponse, type ChatObservation } from '../../utils/chat-observability.js';
@@ -50,7 +51,7 @@ export interface ConversationDrafts {
 export type FlowUiConversationHost = Pick<PlatformFlowUI,
     'store' | 'interface' | 'platformUiOrigin' | 'conversationDrafts' | 'resolvedLocale' | 'assistantName' | 'sessionNavigation'
     | 'companyId' | 'userId' | 'contextId' | 'editing' | 'effectiveReadonly' | 'capabilities' | 'hitlMode' | 'userHandoff' | 'voiceSessionActive'
-    | 'voiceSessionReady' | 'toggleVoiceSession' | 'modelPicker' | 'client' | 'modelOptions' | 'llmSelection'
+    | 'voicePrice' | 'voiceSessionReady' | 'toggleVoiceSession' | 'modelPicker' | 'client' | 'modelOptions' | 'llmSelection'
     | 'refreshChatModels' | 'selectLlm' | 'requestTaskCancellation' | 'sendText' | 'blockContext' | 'dispatchEvent'>;
 
 interface ActionButtonExtra {
@@ -60,7 +61,7 @@ interface ActionButtonExtra {
 
 export class FlowUIConversation extends LitElement {
     declare host: FlowUiConversationHost | null;
-    declare settings: FlowUiSettings;
+    declare settings: FlowUIConversationSettings;
     declare blockId: string;
     declare editing: boolean;
     declare _text: string;
@@ -406,7 +407,7 @@ export class FlowUIConversation extends LitElement {
     private _messageActions(turn: ConversationTurn) {
         if (!turn.settled || !turn.text) return nothing;
         return html`<div class="bubble-observability-actions">
-            ${chatModelBadge(this.host, this._locale, turn.taskId)}
+            ${chatModelBadge(this, this._locale, turn.taskId)}
             ${this._actionButton(
                 'copy-btn',
                 flowUIText(this._locale, this._copiedTaskId === turn.taskId ? 'message_copied' : 'message_copy'),
@@ -539,7 +540,7 @@ export class FlowUIConversation extends LitElement {
         const turnActive = !editing && host.store.turnActive;
         const streaming = !editing && host.store.streaming;
         const runningModel = turnActive && host.hitlMode === null
-            ? chatModelBadge(host, locale, host.store.activeTaskId, true) : nothing;
+            ? chatModelBadge(this, locale, host.store.activeTaskId, true) : nothing;
         const canStop = !editing && !host.effectiveReadonly && host.store.taskWorking && this.settings.allow_cancel !== false
             && host.capabilities.cancel === true && host.hitlMode === null;
         const sendLabel = hitlComposerSendLabel(locale, host.hitlMode) ?? flowUIText(locale, 'composer_send');
@@ -608,6 +609,7 @@ export class FlowUIConversation extends LitElement {
                 ` : nothing}
                 ${runningModel === nothing && showModels ? this._modelPicker(host, turnActive || streaming) : runningModel}
                 <span class="spacer"></span>
+                ${voiceAllowed ? host.voicePrice : nothing}
                 ${voiceAllowed ? html`<button type="button" class="icon-btn composer-voice-session" aria-pressed=${host.voiceSessionActive ? 'true' : 'false'}
                     aria-label=${voiceLabel} title=${voiceLabel}
                     @click=${() => host.toggleVoiceSession()}>${flowUIGlyph(host.voiceSessionActive ? 'mic-off' : 'mic', 18, host.platformUiOrigin)}</button>` : ''}
@@ -627,8 +629,7 @@ export class FlowUIConversation extends LitElement {
         const host = this.host;
         const { store } = host;
         const tasks = store.orderedTasks();
-        const { pending } = store;
-        const empty = tasks.length === 0 && pending === null;
+        const { pending, conversationEmpty: empty } = store;
         const pendingTask = pending?.createdTaskId ? store.task(pending.createdTaskId) : null;
         // The editor can mutate settings in place. Snapshot them once for the whole feed.
         const presentation = [JSON.stringify(this.settings), this._locale, host.interface, store.document,

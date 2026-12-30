@@ -19,18 +19,20 @@ from apps.realtime.services.bus_service import RealtimeBusService
 from apps.realtime.services.command_dispatcher import CommandDispatcher
 from apps.realtime.services.notifications import (
     PushConsumer,
-    current_recipients,
+    delivery_audience,
     personal_notification,
 )
 from apps.sync.models.call_link import SyncCallLink
 from apps.sync.models.calls import CallLinkCreate
 from apps.sync.services.call_link_service import SyncCallLinkService
+from apps.sync.services.call_sessions import CallSessions
 from apps.sync.services.channel_service import SyncChannelService
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from apps.sync.ws_presence import SyncPresenceService
 from core.api.calendar import CalendarUpsertRequest
 from core.authz.bootstrap import bootstrap_openfga
 from core.authz.factory import build_authz_service
+from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.calendar.reminders import (
     calendar_notification_id,
@@ -51,6 +53,7 @@ from core.integrations.oauth_service import OAuthService
 from core.models.calendar_models import CalendarAttendee, CalendarEvent, CalendarEventSource
 from core.models.identity_models import Company, User
 from core.namespace import NamespaceService
+from core.platform_brand.resolver import BrandResolver, install_brand_resolver, reset_brand_resolver
 from core.push.channels import build_push_channels, install_push_channels
 from core.push.message import PushMessage
 from core.realtime.submit import bind_local_event_ingest
@@ -82,11 +85,10 @@ async def connect_databases(first: bool) -> None:
     await db.init(default=urls["shared"], shared=urls["shared"], sync=urls["sync"], realtime=urls["realtime"])
 
 
-async def create_meeting(redis: RedisClient) -> CalendarEvent:
-    settings = get_settings()
+async def probe_authz() -> AuthzService:
     url = f"http://127.0.0.1:{port(os.environ['PROBE_FGA'], 8080)}"
     store, model = await bootstrap_openfga(api_url=url, api_token="", store_id="")
-    authz = build_authz_service(
+    return build_authz_service(
         OpenFGAConfig(
             enabled=True,
             api_url=url,
@@ -94,17 +96,27 @@ async def create_meeting(redis: RedisClient) -> CalendarEvent:
             authorization_model_id=model,
         )
     )
+
+
+async def create_meeting(redis: RedisClient, authz: AuthzService) -> CalendarEvent:
+    settings = get_settings()
     owner = User(
         user_id="owner", name="Owner", active_company_id=COMPANY, companies={COMPANY: ["owner"]}
     )
-    _ = await Company.set(
-        Company(company_id=COMPANY, name="UTC", members={"owner": ["owner"], "reader": ["member"]})
-    )
+    for company_id in (COMPANY, "other"):
+        _ = await Company.set(
+            Company(
+                company_id=company_id,
+                name=f"UTC {company_id}",
+                members={"owner": ["owner"], "reader": ["member"]},
+            )
+        )
     access = SyncChannelAccessService(authz)
     billing = billing_service.function(settings.billing)
     assert isinstance(billing, BillingService)
     links = SyncCallLinkService(
         authz,
+        CallSessions(redis, DatabaseConfig(sync_url=os.environ["PROBE_PG"] + "sync")),
         access,
         ShortLinkService(),
         SyncChannelService(
@@ -129,20 +141,17 @@ async def create_meeting(redis: RedisClient) -> CalendarEvent:
             }
         )
     )
-    try:
-        link = await links.create_link(
-            CallLinkCreate(
-                calendar_event_id=MEETING,
-                scheduled_title=request.title,
-                scheduled_start_at=request.start_at,
-                scheduled_end_at=request.end_at,
-                calendar_member_user_ids=["reader"],
-            ),
-            user=owner,
-            company_id=COMPANY,
-        )
-    finally:
-        await authz.close()
+    link = await links.create_link(
+        CallLinkCreate(
+            calendar_event_id=MEETING,
+            scheduled_title=request.title,
+            scheduled_start_at=request.start_at,
+            scheduled_end_at=request.end_at,
+            calendar_member_user_ids=["reader"],
+        ),
+        user=owner,
+        company_id=COMPANY,
+    )
     stored = await SyncCallLink.find_by_calendar_event(COMPANY, MEETING)
     assert stored and stored.scheduled_start_at == start and stored.scheduled_end_at == end
     assert stored.link_token == link.link_token and link.scheduled_start_at == start
@@ -200,14 +209,24 @@ async def exercise(first: bool) -> None:
     install_platform_events_redis(bus_redis)
     settings = RealtimeConfig(sweeper_interval_seconds=1)
     dispatcher = CommandDispatcher(settings)
-    bus = RealtimeBusService(settings, dispatcher)
+    authz = await probe_authz()
+    bus = RealtimeBusService(settings, dispatcher, authz)
     bind_local_event_ingest(bus.ingest)
     calendar = CalendarService(
         OAuthService(redis, config.server), ServiceClient(), config.calendar_sync, config.server
     )
+    install_brand_resolver(
+        BrandResolver(
+            platform_brands=config.platform_brands,
+            primary_platform_domain=config.primary_platform_domain,
+            auth=config.auth,
+            push=config.push,
+            server=config.server,
+        )
+    )
     try:
         if first:
-            _ = await create_meeting(redis)
+            _ = await create_meeting(redis, authz)
         event = await pending()
         key = calendar_notification_id(event, "start")
         assert event.deep_link
@@ -243,22 +262,24 @@ async def exercise(first: bool) -> None:
             print("OK Redis confirmed, Centrifugo stopped, no false receipt")
             return
         if sys.argv[1] == "publish":
-            await push_group(redis).prepare()
+            await push_group(redis, authz).prepare()
             _ = await bus.ingest(await bus.get_event(key))
             raise AssertionError("Missing PostgreSQL barrier")
-        await verify_restart(bus, calendar, redis, event, key, url)
+        await verify_restart(bus, calendar, redis, event, key, url, authz)
     finally:
+        reset_brand_resolver()
+        await authz.close()
         await dispatcher.aclose()
         await bus_redis.aclose()
         await redis.close()
         await db.close()
 
 
-def push_group(redis: RedisClient) -> PlatformEventGroupConsumer:
+def push_group(redis: RedisClient, authz: AuthzService) -> PlatformEventGroupConsumer:
     return PlatformEventGroupConsumer(
         group="realtime",
         consumer_name="calendar-probe",
-        on_event=PushConsumer(redis).handle_event,
+        on_event=PushConsumer(redis, authz).handle_event,
     )
 
 
@@ -293,6 +314,7 @@ async def verify_restart(
     event: CalendarEvent,
     key: str,
     url: str,
+    authz: AuthzService,
 ) -> None:
     config = get_settings()
     snapshot = await bus.get_event(key)
@@ -345,13 +367,13 @@ async def verify_restart(
 
     channels = build_push_channels(config)
     install_push_channels(channels)
-    task = asyncio.create_task(push_group(redis).run())
+    task = asyncio.create_task(push_group(redis, authz).run())
     try:
         await check_group(url, 1)
         changes = await verify_reschedule(calendar, bus, saved, messages[0])
         await verify_transports(url, [snapshot, *changes])
         await check_group(url, 3)
-        await verify_delayed(bus, url, saved, [snapshot, *changes])
+        await verify_delayed(bus, url, saved, [snapshot, *changes], authz)
     finally:
         await finish_background_task(task)
         await channels.aclose()
@@ -410,11 +432,12 @@ async def verify_delayed(
     url: str,
     saved: CalendarEvent,
     history: list[PlatformEvent],
+    authz: AuthzService,
 ) -> None:
     async def recipients(event: PlatformEvent) -> set[str]:
         notice = personal_notification(event)
         assert notice is not None
-        return await current_recipients(event, notice)
+        return await delivery_audience(event, authz) or set()
 
     start, move, cancel = history
     # Проверяем границу шины, а не только конструктор уведомления у отправителя.

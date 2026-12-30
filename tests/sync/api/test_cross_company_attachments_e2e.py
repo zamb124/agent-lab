@@ -12,8 +12,11 @@ import pytest
 from apps.sync.models.channel_invite import SyncChannelInvite
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import default_retention_for_source
+from core.utils.tokens import get_token_service
+from tests.core.files.golden.bytes import png_with_text
 from tests.files.chunked_upload_helpers import chunked_upload_file
 from tests.sync.api._helpers import create_topic_channel_via_http, make_company_user
+from tests.sync.conftest import require_sync_di
 
 pytestmark = [pytest.mark.timeout(180)]
 
@@ -43,7 +46,7 @@ async def _join_via_invite(sync_client, owner_headers, guest_headers, channel_id
     assert jr.status_code == 200, jr.text
 
 
-async def _send_file_message(sync_client, headers, channel_id: str, file: dict) -> None:
+async def _send_file_message(sync_client, headers, channel_id: str, file: dict[str, object]) -> None:
     sr = await sync_client.post(
         f"/sync/api/v1/channels/{channel_id}/messages",
         headers=headers,
@@ -52,7 +55,7 @@ async def _send_file_message(sync_client, headers, channel_id: str, file: dict) 
             "parent_message_id": None,
             "contents": [
                 {
-                    "type": "file/document",
+                    "type": "file/image" if file["content_type"] == "image/png" else "file/document",
                     "order": 0,
                     "data": {
                         "file_id": file["file_id"],
@@ -190,3 +193,44 @@ async def test_stranger_cannot_upload_into_foreign_channel(
         files_api_prefix="/sync/api/v1/files",
     )
     assert up.status_code in (403, 404), up.text
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("photo", [True, False], ids=["photo-only", "document-only"])
+async def test_private_question_file_follows_the_personal_channel_only(
+    sync_client, sync_auth_headers, sync_auth_headers_user2, auth_headers_system_user2, photo: bool,
+):
+    author = sync_auth_headers_user2
+    private = await sync_client.post("/sync/api/v1/support/resolve", headers=author, json={"private": True})
+    channel_id = private.raise_for_status().json()["channel_id"]
+    queue = await require_sync_di().support_registration.ensure_queue()
+    token = get_token_service().create_token(queue.owner_user_id, company_id="system")
+    operator = {"Authorization": f"Bearer {token}"}
+    content = png_with_text("Question") if photo else b"%PDF-1.4 personal support attachment"
+    uploaded = await chunked_upload_file(
+        sync_client, author, content=content, original_name="question.png" if photo else "question.pdf",
+        content_type="image/png" if photo else "application/pdf",
+        spec_json=_sync_message_spec_json(channel_id), files_api_prefix="/sync/api/v1/files",
+    )
+    document = uploaded.raise_for_status().json()
+    await _send_file_message(sync_client, author, channel_id, document)
+    page = await sync_client.get(f"/sync/api/v1/channels/{channel_id}/messages", headers=operator)
+    message = page.raise_for_status().json()["items"][0]
+    assert message["support_thread_id"]
+    assert [block["type"] for block in message["contents"]] == ["file/image" if photo else "file/document"]
+    desk = await sync_client.post(
+        "/sync/api/v1/support/desk", headers=operator, json={"thread_id": message["support_thread_id"]},
+    )
+    assert desk.raise_for_status().json()["work_item_id"]
+    for prefix in ("", "download/"):
+        path = f"/sync/api/v1/files/{prefix}{document['file_id']}"
+        for headers in (author, operator):
+            result = await sync_client.get(path, headers=headers)
+            assert result.status_code == 200
+            if prefix:
+                assert result.content == content
+        for headers in (sync_auth_headers, auth_headers_system_user2):
+            denied = await sync_client.get(path, headers=headers)
+            assert denied.status_code in {403, 404}
+            assert content not in denied.content

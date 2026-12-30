@@ -18,11 +18,11 @@ The user menu is open: profile, company switching, language, color theme and sig
 
 ![Open the user menu. It contains apps, profile, company, calendar, documentation, language, theme, and sign out.](main-dashboard-user-menu--02-open-the-user-menu-it-contains-apps-profile-company-calendar.png)
 
-## Step 3. The company row opens the company list. The checkmark shows the active company, and Create company starts a new company.
+## Step 3. Open the list and choose Create workspace
 
-The company-name item expands the list of your companies. The checkmark shows where you are now; switching takes one click, and a new company is created with the button at the list bottom.
+The checkmark shows the current workspace. Use the button at the bottom to create another for yourself or your team.
 
-![The company row opens the company list. The checkmark shows the active company, and Create company starts a new company.](main-dashboard-user-menu--03-the-company-row-opens-the-company-list-the-checkmark-shows.png)
+![Open the list and choose Create workspace](main-dashboard-user-menu--03-the-company-row-opens-the-company-list-the-checkmark-shows.png)
 
 ## Step 4. Apps opens the service launcher. It is a quick way to go to Flows, NetWorkle, Documents, Sync, or Wiki.
 

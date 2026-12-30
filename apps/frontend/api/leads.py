@@ -15,6 +15,7 @@ from apps.frontend.realtime.leads_operations import (
     op_lead_requests_list,
 )
 from core.context import require_context
+from core.identity.legal_access import require_release
 from core.logging import get_logger
 from core.models.lead_request import LeadRequest
 from core.pagination import CursorPage
@@ -29,7 +30,10 @@ lead_requests_router = APIRouter(prefix="/api/lead-requests", tags=["lead-reques
 @leads_router.post("", response_model=LeadCreateResponse)
 async def create_lead(body: LeadCreateBody, di: Di) -> LeadCreateResponse:
     """Публичная форма лендинга: строка lead_requests без сессии."""
-    _ = di
+    _ = await require_release(require_context().host)
+    attribution = await di.cookie_consent_service.permits_analytics(
+        body.cookie_consent_id, host=require_context().host,
+    )
     lead_request_id = str(uuid.uuid4())
     _ = await LeadRequest.create(
         lead_request_id=lead_request_id,
@@ -39,28 +43,18 @@ async def create_lead(body: LeadCreateBody, di: Di) -> LeadCreateResponse:
         organization_name=body.organization_name,
         comment=body.comment,
         job_title=body.job_title,
-        headcount_range=body.headcount_range,
+        headcount_range=body.headcount_range or "",
         interested_products=[product.value for product in body.interested_products],
         created_at=utcnow(),
-        utm_source=body.utm_source,
-        utm_medium=body.utm_medium,
-        utm_campaign=body.utm_campaign,
-        utm_term=body.utm_term,
-        utm_content=body.utm_content,
-        referer_host=body.referer_host,
-        landing_path=body.landing_path,
+        utm_source=body.utm_source if attribution else None,
+        utm_medium=body.utm_medium if attribution else None,
+        utm_campaign=body.utm_campaign if attribution else None,
+        utm_term=body.utm_term if attribution else None,
+        utm_content=body.utm_content if attribution else None,
+        referer_host=body.referer_host if attribution else None,
+        landing_path=body.landing_path if attribution else None,
     )
-    logger.info(
-        "seo.lead_saved",
-        lead_request_id=lead_request_id,
-        utm_source=body.utm_source or "",
-        utm_medium=body.utm_medium or "",
-        utm_campaign=body.utm_campaign or "",
-        utm_term=body.utm_term or "",
-        utm_content=body.utm_content or "",
-        referer_host=body.referer_host or "",
-        landing_path=body.landing_path or "",
-    )
+    logger.info("seo.lead_saved", lead_request_id=lead_request_id)
     return LeadCreateResponse(
         message="Заявка принята. Мы свяжемся с вами в ближайшее время.",
         lead_request_id=lead_request_id,

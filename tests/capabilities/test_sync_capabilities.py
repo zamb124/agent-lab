@@ -9,11 +9,14 @@ from core.capabilities import (
     CapabilityManifest,
 )
 from core.capabilities.sync_capabilities import SYNC
+from core.clients.service_client import ServiceClientError
 from core.clients.sync_client import SyncClient
 from core.context.capability import capability_context
+from core.worktracker.models import UserActor
 from tests.capabilities.capability_language_helpers import assert_domain_methods
 from tests.capabilities.requests_factory import namespace_execution
 from tests.flows.fixtures.editor import EditorCode
+from tests.sandbox.publication import SandboxActor
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("sync_service")]
@@ -113,3 +116,44 @@ async def test_python_code_node_sync_create_send_and_list(
     previews = output["previews"]
     assert isinstance(previews, list)
     assert any(text in str(preview) for preview in previews)
+
+
+async def test_sync_signed_session_loses_private_thread_after_removal(
+    system_user2_id: str, unique_id: str, sandbox_client, worktracker_di, sync_client, auth_headers_company2,
+) -> None:
+    service = worktracker_di.work_item_service
+    queue = await service.ensure_support_queue()
+    member = UserActor(user_id=system_user2_id)
+    assert member.user_id != queue.owner_user_id
+    channel = (await sync_client.post(
+        "/sync/api/v1/support/resolve", headers=auth_headers_company2, json={"private": True},
+    )).raise_for_status().json()["channel_id"]
+    text = f"Private question {unique_id}"
+    sent = await sync_client.post(
+        f"/sync/api/v1/channels/{channel}/messages", headers=auth_headers_company2,
+        json={"contents": [{"type": "text/plain", "data": {"body": text}, "order": 0}]},
+    )
+    root = sent.raise_for_status().json()
+    request = CapabilityCallRequest(
+        context=SandboxActor(system_user2_id, unique_id, ("sync.list_messages",), company_id="system").context(),
+        name="sync.list_messages", kwargs={"channel_id": channel},
+    )
+
+    async def expect_hidden():
+        with pytest.raises(ServiceClientError) as denied:
+            await sandbox_client.call(request)
+        assert denied.value.status_code in (403, 404), denied.value
+        assert text not in str(denied.value.response_text) and root["message_id"] not in str(denied.value.response_text)
+
+    await expect_hidden()
+    await service.add_queue_member(
+        company_id="system", work_queue_id=queue.work_queue_id, member=member, actor_user_id=queue.owner_user_id,
+    )
+    try:
+        visible = await sandbox_client.call(request)
+        assert any(row["message_id"] == root["message_id"] for row in visible.result["items"])
+    finally:
+        assert await service.remove_queue_member(
+            company_id=queue.company_id, work_queue_id=queue.work_queue_id, member=member, actor_user_id=queue.owner_user_id,
+        )
+    await expect_hidden()

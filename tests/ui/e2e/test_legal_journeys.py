@@ -1,0 +1,776 @@
+"""Реальный путь от выбора заказчика до сверки скачанного договора на тестовом стенде."""
+
+import re
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+
+import pymupdf
+import pytest
+from httpx2 import AsyncClient
+from playwright.async_api import Locator, Page, Route, expect
+
+from core.identity.agreements import Offer, document_copy
+from core.identity.authority import set_workspace_hold
+from core.models.i18n_models import Language
+from core.models.identity_models import Company, LegalRecord
+from core.models.payment_models import CreatePaymentResponse
+from core.platform_brand.resolver import resolve_brand
+from core.types import parse_json_array, parse_json_object, require_json_object
+from core.utils.time import format_instant
+from scripts.tools.legal_evidence import verify_export
+from tests.fixtures.agreements import allow_test_checkout, business_workspace, checkout_request
+from tests.ui.e2e.platform_menu import (
+    open_mobile_user_menu,
+    open_profile,
+    open_received_agreement,
+    open_user_menu,
+)
+from tests.ui.e2e.sync_e2e_helpers import sync_e2e_dismiss_pwa_install_banner
+from tests.ui.e2e.ui_gallery import OUT, SYSTEM_FRONTEND, capture_screen
+from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_form_submit
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(120)]
+
+_COMPANIES = "/frontend/api/companies"
+_LEGAL_NAME = "ООО «Мастерская Маяк»"
+
+
+async def _view(page: Page, width: int) -> None:
+    await page.set_viewport_size({"width": width, "height": 900 if width > 480 else 736})
+    await page.emulate_media(reduced_motion="reduce")
+
+
+async def _screen(page: Page, name: str, root: Locator) -> None:
+    await expect(root).to_be_visible()
+    assert page.viewport_size
+    width = page.viewport_size["width"]
+    await capture_screen(page, OUT / "contracts" / f"{name}-{width}.png")
+    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    measurement = await root.evaluate_handle("""root => {
+        const issues = [];
+        function visit(node) {
+            if (node.shadowRoot) visit(node.shadowRoot);
+            for (const el of node.children) {
+                if (el.clientWidth && el.scrollWidth > el.clientWidth + 2 &&
+                    el.matches('.modal-content, .agreement, .choices, .archive, .bool-row, button, .save, summary, code, .agreement-text')) {
+                    issues.push([el.localName, el.className, el.scrollWidth, el.clientWidth]);
+                }
+                visit(el);
+            }
+        }
+        visit(root);
+        return issues;
+    }""")
+    try:
+        assert await measurement.evaluate("issues => issues.length === 0"), await measurement.json_value()
+    finally:
+        await measurement.dispose()
+
+
+async def _open_draft(page: Page, app: AppUI, width: int) -> Locator:
+    await _view(page, width)
+    _ = await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true')")
+    _ = await page.goto(f"{app.origin}/dashboard", wait_until="domcontentloaded")
+    if width <= 480:
+        menu = await open_mobile_user_menu(page)
+        await menu.locator(".company-picker-toggle").click()
+        await menu.locator(".company-picker-item--create").click()
+    else:
+        menu = await open_user_menu(page)
+        await menu.locator("[data-menu-action='company-selector']").click()
+        await menu.locator(".company-create-item").click()
+    modal = page.locator("company-modal")
+    await expect(modal).to_be_visible()
+    return modal
+
+
+async def _download_receipt(page: Page, entry: Locator, case: str, digest: str) -> str:
+    link = entry.locator("a.print")
+    await link.scroll_into_view_if_needed()
+    await expect(link).to_be_in_viewport(ratio=1)
+    await link.focus()
+    async with page.expect_download() as downloading:
+        await link.press("Enter")
+    saved = await downloading.value
+    assert saved.suggested_filename.endswith(".pdf")
+    path = OUT / "receipts" / f"{case}.pdf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    await saved.save_as(path)
+    with pymupdf.open(path) as document:
+        assert all(any(marker in str(sheet.get_text()) for marker in ("ТЕСТОВЫЙ ЭКЗЕМПЛЯР", "TEST COPY"))
+                   for sheet in document)
+        printed = "".join(str(sheet.get_text(clip=pymupdf.Rect(0, 80, 595, 782))) for sheet in document)
+        assert all(sheet.rect.contains(pymupdf.Rect(block[:4])) for sheet in document for block in sheet.get_text("blocks"))
+    assert digest in printed and "UTC" in printed
+    await link.press("Tab")
+    proof = entry.locator(".proof > summary")
+    await expect(proof).to_be_focused()
+    await proof.press("Enter")
+    await expect(entry.locator(".save")).to_be_visible()
+    return printed
+
+
+async def _check_archive(
+    page: Page, kind: str, role: str, name: str, text: str, digest: str, destination: Path,
+) -> None:
+    modal = await open_profile(page)
+    entry = await open_received_agreement(modal, name)
+    await expect(entry.locator(".agreement-text")).to_have_text(text)
+    await expect(entry.locator("time")).to_have_attribute("datetime", re.compile(r"\d{4}-"))
+    for width in (1440, 320):
+        await _view(page, width)
+        await entry.scroll_into_view_if_needed()
+        await _screen(page, f"{'proxy' if role == 'proxy' else kind}-archive", modal.locator("platform-agreement-archive"))
+    printed = await _download_receipt(page, entry, role if kind == "company" else kind, digest)
+    assert name in printed
+    assert "".join(text.split()) in "".join(printed.split())
+    if role == "director":
+        await entry.locator("button.save").scroll_into_view_if_needed()
+        await _screen(page, "company-proof", entry)
+    async with page.expect_download() as downloading:
+        await entry.locator("button.save").click()
+    download = await downloading.value
+    # Chromium runs in a separate container on the shared test stack.
+    await download.save_as(destination)
+    copy = parse_json_object(destination.read_bytes())
+    assert isinstance(copy["original"], str) and isinstance(copy["record"], str)
+    assert verify_export(copy) == (copy["sha256"],)
+    assert copy["original_sha256"] == digest and str(copy["sha256"]) in printed
+    original = require_json_object(parse_json_object(copy["original"])["data"])
+    assert require_json_object(original["presentation"])["text"] == text
+    assert require_json_object(original["party"])["kind"] == kind
+    assert require_json_object(original["party"])["authority"] == role
+    if kind in ("company", "entrepreneur"):
+        assert require_json_object(original["party"])["registered_name"] == (
+            _LEGAL_NAME if kind == "company" else "ИП Маяк М. М."
+        )
+    assert "review_id" not in original
+    assert require_json_object(parse_json_object(copy["record"])["data"])["received_at"]
+
+
+@pytest.mark.parametrize(("kind", "role", "width"), [
+    ("personal", "self", 1440), ("company", "director", 390), ("company", "proxy", 320),
+    ("entrepreneur", "self", 320), ("self_employed", "self", 390),
+])
+async def test_workspace_customer_to_receipt(
+    frontend_ui: AppUI, ui_page_system: Page, unique_id: str,
+    kind: str, role: str, width: int, tmp_path: Path,
+) -> None:
+    page = ui_page_system
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    modal = await _open_draft(page, frontend_ui, width)
+    variant = "proxy" if role == "proxy" else kind
+    name = f"Мастерская Маяк {unique_id[:6]}"
+    fields = modal.locator("platform-field input")
+    submit = ui_form_submit(modal)
+    await fields.first.fill(name)
+    await expect(fields.nth(1)).to_have_value(re.compile("masterskaya-mayak-.+"))
+    await expect(submit).to_be_disabled()
+    company = modal.locator('[data-option="company"]')
+    personal = modal.locator('[data-option="personal"]')
+    await expect(personal).to_have_accessible_name("Физическое лицо")
+    await expect(company).to_have_accessible_name("Юридическое лицо")
+    await expect(modal.locator('[data-option][aria-pressed="true"]')).to_have_count(0)
+    if kind == "company":
+        await company.click()
+        await modal.locator('[data-option="proxy"]').click()
+        await fields.nth(2).fill("12345")
+        await expect(submit).to_be_disabled()
+    await personal.click()
+    await expect(fields).to_have_count(2)
+    await expect(modal.locator(".choices")).to_have_count(1)
+    await expect(submit).to_be_enabled()
+    party = {"kind": kind, "authority": "self", "inn": "", "registered_name": ""}
+    if kind == "company":
+        await company.click()
+        await expect(fields.nth(2)).to_have_value("")
+        await expect(modal.locator('[data-option="proxy"]')).to_have_attribute("aria-pressed", "false")
+        party = {"kind": kind, "authority": role, "inn": str(int(unique_id[:8], 16)).zfill(10)}
+        await expect(fields.nth(2)).to_have_attribute("inputmode", "numeric")
+        await fields.nth(2).fill(party["inn"])
+        party["registered_name"] = _LEGAL_NAME
+        await fields.nth(3).fill(_LEGAL_NAME)
+        await expect(submit).to_be_disabled()
+        await modal.locator(f'[data-option="{role}"]').click()
+    elif kind != "personal":
+        await modal.locator(f'[data-option="{kind}"]').click()
+        await expect(modal.locator('[data-option="director"]')).to_have_count(0)
+        if kind == "entrepreneur":
+            party["inn"] = "123456789012"
+            party["registered_name"] = "ИП Маяк М. М."
+            await fields.nth(2).fill(party["inn"][:10])
+            await fields.nth(3).fill(party["registered_name"])
+            await expect(submit).to_be_disabled()
+            await fields.nth(2).fill(party["inn"])
+        else:
+            await expect(fields).to_have_count(2)
+    await expect(submit).to_be_enabled()
+    slug = await fields.nth(1).input_value()
+    for size in (1440, 390, 320):
+        await _view(page, size)
+        await _screen(page, f"{variant}-draft", modal)
+    await _view(page, width)
+    await submit.click()
+    agreement = modal.locator(".agreement")
+    await expect(agreement).to_be_visible()
+    checks = agreement.locator(".bool-row")
+    await expect(checks).to_have_count(2 if kind == "company" else 1)
+    if kind == "company":
+        await expect(modal.locator(".agreement-header")).to_contain_text(_LEGAL_NAME)
+        await expect(modal.get_by_text("Проверить статус")).to_have_count(0)
+    await expect(submit).to_be_disabled()
+    await checks.first.click()
+    await modal.locator(".agreement-header button").click()
+    await expect(fields.first).to_have_value(name)
+    await expect(fields.nth(1)).to_have_value(slug)
+    if kind == "company":
+        await expect(fields.nth(2)).to_have_value(party["inn"])
+        await expect(modal.locator(f'[data-option="{role}"]')).to_have_attribute("aria-pressed", "true")
+    async with page.expect_response(f"**{_COMPANIES}/offer") as offered:
+        await submit.click()
+    response = await offered.value
+    assert require_json_object(response.request.post_data_json)["party"] == party
+    offer = Offer.model_validate_json(await response.body())
+    await expect(submit).to_be_disabled()
+    await expect(agreement.get_by_role("switch", checked=False)).to_have_count(2 if kind == "company" else 1)
+    age = agreement.get_by_role("switch", name=offer.adult_label, exact=True)
+    await age.press("Space")
+    await expect(age).to_be_checked()
+    if kind == "company":
+        await expect(submit).to_be_disabled()
+        await agreement.get_by_role("switch", name=offer.authority_label, exact=True).click()
+    await expect(submit).to_be_enabled()
+    await expect(submit).to_have_accessible_name(offer.action)
+    await expect(agreement.locator("time")).to_have_attribute("datetime", format_instant(offer.expires_at))
+    for size in (1440, 390, 320):
+        await _view(page, size)
+        await _screen(page, f"{variant}-terms", modal)
+        await expect(submit).to_be_in_viewport(ratio=1)
+    summary = agreement.locator("summary")
+    await summary.press("Enter")
+    text_area = agreement.locator(".agreement-text")
+    await expect(text_area).to_have_text(offer.text)
+    await _screen(page, f"{variant}-full", modal)
+    if kind == "personal" or role == "proxy":
+        await summary.press("Tab")
+        await expect(text_area).to_be_focused()
+        await text_area.press("End")
+        await text_area.evaluate("""async el => {
+            for (let i=0; i<120 && el.scrollTop + el.clientHeight < el.scrollHeight - 2; i++)
+                await new Promise(resolve => requestAnimationFrame(resolve));
+        }""")
+        assert await text_area.evaluate("el => el.scrollTop + el.clientHeight >= el.scrollHeight - 2")
+        await text_area.press("Tab")
+        policy = agreement.get_by_role("link")
+        await expect(policy).to_be_focused()
+        async with page.context.expect_page() as opened:
+            await policy.press("Enter")
+        privacy = await opened.value
+        try:
+            await expect(privacy.locator("legal-page h1")).to_be_visible(timeout=20000)
+            assert await privacy.evaluate("window.opener === null")
+        finally:
+            await privacy.close()
+        await expect(age).to_be_checked()
+        await expect(submit).to_be_enabled()
+        await expect(text_area).to_have_text(offer.text)
+        if role == "proxy":
+            await expect(agreement.get_by_role("switch", name=offer.authority_label, exact=True)).to_be_checked()
+        await _screen(page, variant + "-policy-return", modal)
+    await _view(page, 1440)
+    async with page.expect_response(f"**{_COMPANIES}") as creation:
+        await submit.click()
+    result = await creation.value
+    assert result.ok
+    assert require_json_object(result.request.post_data_json)["confirmation"] == {
+        "offer_id": offer.offer_id, "digest": offer.digest, "adult": True,
+        "accepted": True, "authorized": kind == "company",
+    }
+    await page.wait_for_url(f"**://{slug}.*/**", timeout=30000)
+    copy_path = tmp_path / "agreement.json"
+    await _check_archive(page, kind, role, name, offer.text, offer.digest, copy_path)
+    if role == "director":
+        company_record = await Company.by_subdomain(slug)
+        assert company_record
+        receipt = await LegalRecord.get(str(company_record.metadata["agreement_id"]))
+        assert receipt
+        await set_workspace_hold(receipt, actor_id="test-incident", held=True)
+        workspace_url = frontend_ui.company_origin(slug)
+        await page.context.add_cookies([{"name": "language", "value": "ru", "url": workspace_url + "/"}])
+        # The shared page fixture sets light on every navigation. Apply the test preference at startup.
+        _ = await page.add_init_script("""
+            localStorage.setItem('platform:core:theme', sessionStorage.getItem('notice-theme') || 'dark')
+        """)
+        blocked = await page.goto(f"{workspace_url}/dashboard", wait_until="domcontentloaded")
+        assert blocked and blocked.status == 403 and "no-store" in blocked.headers["cache-control"]
+        await expect(page.get_by_role("heading", level=1)).to_have_text("Работа в пространстве приостановлена")
+        download = page.get_by_role("link", name="Скачать документы")
+        support = page.get_by_role("link", name="Написать в поддержку")
+        for size, theme in ((1440, "dark"), (320, "light")):
+            await _view(page, size)
+            if theme == "light":
+                await page.evaluate("sessionStorage.setItem('notice-theme', 'light')")
+                _ = await page.reload(wait_until="domcontentloaded")
+            await expect(page.locator("html")).to_have_attribute("data-theme", theme)
+            await expect(download).to_be_in_viewport(ratio=1)
+            await expect(support).to_be_in_viewport(ratio=1)
+            await _screen(page, "workspace-paused", page.get_by_role("main"))
+        async with page.expect_download() as downloading:
+            await download.click()
+        archive = tmp_path / "paused.json"
+        await (await downloading.value).save_as(archive)
+        downloaded = parse_json_array(archive.read_bytes())
+        personal_copy = parse_json_object(copy_path.read_bytes())
+        assert personal_copy in downloaded
+        reference, = verify_export(personal_copy)
+        assert reference in verify_export(downloaded, reference)
+        await support.click()
+        await page.wait_for_url("**/support")
+    assert not errors, errors
+
+
+@pytest.mark.parametrize("route", ["terms", "policy", "cookies", "consent/cookies"])
+async def test_public_documents(frontend_ui: AppUI, ui_page_anonymous: Page, route: str) -> None:
+    page = ui_page_anonymous
+    await _view(page, 1440)
+    _ = await page.goto(f"{frontend_ui.apex_origin}/{route}", wait_until="domcontentloaded")
+    doc = page.locator("legal-page")
+    await expect(doc.locator("h1")).to_be_visible(timeout=20000)
+    await expect(doc.locator(".marketing-prose p").first).to_be_visible()
+    await dismiss_cookie_banner(page)
+    for width in (1440, 320):
+        await _view(page, width)
+        await _screen(page, route.replace("/", "-"), doc.locator(".marketing-content"))
+        assert await doc.locator(".marketing-prose").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    namespace = {"policy": "privacy", "consent/cookies": "cookie_consent"}.get(route, route)
+    canonical = document_copy(resolve_brand(frontend_ui.domain), Language.RU, namespace)
+    visible = await doc.locator(".marketing-content").evaluate("""root =>
+        Array.from(root.querySelectorAll('h1,h2,p,li'), el =>
+            (el.matches('li') ? '• ' : '') + el.innerText).join(' ')
+    """)
+    assert " ".join(visible.split()) == " ".join(canonical.split())
+    await page.evaluate("document.documentElement.style.fontSize = '200%'")
+    for selector in (".logo", ".theme-toggle", ".lang-option:not(.active)", ".header-actions .login-btn", ".burger"):
+        await expect(doc.locator("landing-header").locator(selector)).to_be_in_viewport(ratio=1)
+    await _screen(page, route.replace("/", "-") + "-large", doc.locator(".marketing-content"))
+    assert await doc.locator(".marketing-prose").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+
+async def test_request_deletion(frontend_ui: AppUI, ui_page_system: Page, unique_id: str) -> None:
+    page = ui_page_system
+    await _view(page, 1440)
+    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
+    modal = await open_profile(page)
+    deletion = modal.locator("platform-account-deletion")
+    await deletion.locator("summary").click()
+    await _view(page, 320)
+    submit = deletion.locator("platform-button button")
+    await expect(submit).to_be_disabled()
+    email = deletion.locator("input").first
+    await email.fill("invalid")
+    await deletion.locator(".bool-row").click()
+    await submit.click()
+    await expect(deletion.locator("form")).to_be_visible()
+    await email.fill(f"delete-{unique_id}@example.test")
+    await expect(submit).to_be_disabled()
+    await deletion.locator(".bool-row").click()
+    await expect(submit).to_be_enabled()
+    await submit.scroll_into_view_if_needed()
+    await _screen(page, "deletion-form", deletion)
+    async with page.expect_response("**/frontend/api/public/account-deletion") as submitted:
+        await submit.click()
+    response = await submitted.value
+    assert response.status == 202
+    assert parse_json_object(await response.text())["accepted"] is True
+    await expect(deletion.get_by_role("status")).to_be_visible()
+    await expect(deletion.locator("form")).to_have_count(0)
+    await _screen(page, "deletion-confirmation", deletion)
+
+
+async def _checkout_route(page: Page, frontend_client: AsyncClient, endpoint: str) -> None:
+    """Use a test-only release in ASGI without enabling payments on the shared workers."""
+    async def approved_checkout(route: Route) -> None:
+        request = route.request
+        headers = await request.all_headers()
+        assert request.method == "POST" and request.url.endswith(endpoint)
+        forwarded = await frontend_client.post(request.url, content=request.post_data_buffer, headers={
+            key: value for key, value in headers.items()
+            if key in ("accept-language", "content-type", "cookie", "authorization",
+                       "origin", "referer", "x-csrf-token")
+        })
+        await route.fulfill(status=forwarded.status_code, body=forwarded.content, content_type="application/json")
+
+    _ = await page.route("**" + endpoint, approved_checkout)
+
+
+async def test_system_ledger_invoice_lookup(
+    ui_page_system_admin: Page, frontend_client: AsyncClient, auth_headers: dict[str, str],
+    unique_id: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    domain = "linnex.io"
+    _ = allow_test_checkout(monkeypatch, domain)
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id)
+    owner = {"Authorization": f"Bearer {workspace.token}", "Host": f"{workspace.company.subdomain}.{domain}"}
+    body = await checkout_request(frontend_client, owner, 10900, "invoice")
+    result = await frontend_client.post("/frontend/api/billing/topup", headers=owner, json=body)
+    assert result.status_code == 200, result.text
+    invoice = CreatePaymentResponse.model_validate_json(result.text)
+    original = await frontend_client.get(invoice.payment_url, headers=owner)
+    assert original.status_code == 200
+    await _settle_in_system(ui_page_system_admin, frontend_client, workspace.company, invoice, original.content, tmp_path)
+
+
+async def _settle_in_system(
+    page: Page, frontend_client: AsyncClient, company: Company, invoice: CreatePaymentResponse,
+    pdf: bytes, tmp_path: Path,
+) -> None:
+    assert invoice.payment_purpose is not None
+    await _view(page, 1440)
+    _ = await page.goto(SYSTEM_FRONTEND + "/platform-billing", wait_until="domcontentloaded")
+    await page.get_by_role("tab", name="Пополнения").click()
+    ledger = page.locator("frontend-payment-ledger")
+    await expect(ledger).to_be_visible()
+    search = ledger.locator(".filters platform-field").first.locator("input")
+    await expect(search).to_be_enabled()
+    await search.fill(invoice.payment_purpose)
+    async with page.expect_response("**/frontend/api/platform-billing/transactions") as response:
+        await ledger.get_by_role("button", name="Найти").click()
+    found = await response.value
+    assert found.status == 200
+    assert require_json_object(found.request.post_data_json)["reference"] == invoice.payment_purpose
+    row = ledger.locator("article")
+    await expect(row).to_have_count(1)
+    await expect(row).to_contain_text(invoice.transaction_id)
+    await expect(row).to_contain_text(company.name)
+    await expect(row).to_contain_text("Ожидает оплаты")
+    confirmation = row.get_by_role("link", name="Зачисление · JSON")
+    await expect(confirmation).to_have_count(0)
+    initial_balance = company.balance
+    async with page.expect_download() as downloaded:
+        await row.locator("a[download]").click()
+    destination = tmp_path / "invoice.pdf"
+    await (await downloaded.value).save_as(destination)
+    assert destination.read_bytes() == pdf
+    assert destination.read_bytes().startswith(b"%PDF")
+    await row.get_by_role("button", name="Сверить перевод").click()
+    await expect(row.get_by_role("button", name=re.compile("Зачислить"))).to_be_disabled()
+    for width in (1440, 390, 320):
+        await _view(page, width)
+        if width == 1440:
+            assert await row.locator("code").evaluate("el => el.clientHeight < 2 * parseFloat(getComputedStyle(el).fontSize)")
+        else:
+            await row.locator(".match").evaluate("el => el.scrollIntoView({block:'center'})")
+            await expect(row.get_by_role("button", name=re.compile("Зачислить"))).to_be_in_viewport()
+        await _screen(page, "ledger-invoice", ledger)
+    form = row.locator(".match")
+    inputs = form.locator("platform-field input:visible")
+    await expect(inputs.first).to_have_value(invoice.payment_purpose)
+    operation = f"op-{invoice.transaction_id[3:16].lower()}"
+    await inputs.nth(1).fill(operation)
+    await inputs.nth(2).fill("9999999999")
+    await inputs.nth(3).fill("10901")
+    credit = form.get_by_role("button", name=re.compile("Зачислить"))
+    check = form.get_by_role("switch")
+    await check.click()
+    await expect(credit).to_be_disabled()
+    await expect(form.get_by_role("alert")).to_contain_text("Сумма перевода")
+    await inputs.nth(3).fill("10900")
+    await expect(check).not_to_be_checked()
+    await check.click()
+    await expect(credit).to_be_enabled()
+    endpoint = "/frontend/api/platform-billing/transactions/reconcile"
+    async with page.expect_response("**" + endpoint) as mismatch:
+        await credit.click()
+    assert (await mismatch.value).status == 409
+    await expect(form.get_by_role("alert")).to_contain_text("ИНН")
+    await expect(check).not_to_be_checked()
+    actions = form.locator(".actions")
+    await expect(actions).to_be_in_viewport(ratio=1)
+    assert await actions.evaluate("""el => Array.from(el.querySelectorAll('button')).every(button => {
+        const box = button.getBoundingClientRect();
+        let top = document.elementFromPoint(box.x + box.width/2, box.bottom - 3);
+        while (top?.shadowRoot) {
+            const child = top.shadowRoot.elementFromPoint(box.x + box.width/2, box.bottom - 3);
+            if (!child || top === child) break;
+            top = child;
+        }
+        return button.contains(top);
+    })""")
+    await _screen(page, "ledger-mismatch", ledger)
+    await inputs.nth(2).fill("1234567890")
+    await check.click()
+    # The shared HTTP worker has no fiscal release. It must reject a valid transfer.
+    async with page.expect_response("**" + endpoint) as denied:
+        await credit.click()
+    assert (await denied.value).status == 503
+    await expect(form.get_by_role("alert")).to_contain_text("проверку документов")
+    await expect(check).not_to_be_checked()
+    unchanged = await Company.get(company.company_id)
+    assert unchanged and unchanged.balance == initial_balance
+    assert not await LegalRecord.get("settled:" + invoice.transaction_id)
+
+    # Only the test process has an invoice-only approval. Relay the actual browser request
+    # to the same ASGI endpoint with its own cookies, preserving authentication and the DB.
+    await _checkout_route(page, frontend_client, endpoint)
+    await check.click()
+    async with page.expect_response("**" + endpoint) as accepted:
+        await credit.click()
+    applied = await accepted.value
+    assert applied.status == 200, await applied.text()
+    assert parse_json_object(await applied.text())["applied"] is True
+    await expect(ledger.locator(".feedback")).to_have_text("Пополнение учтено")
+    await expect(row).to_contain_text("Зачислено")
+    await expect(row).to_contain_text(operation.upper())
+    await expect(form).to_have_count(0)
+    await expect(row.get_by_role("button", name="Сверить перевод")).to_have_count(0)
+    for width in (320, 390, 1440):
+        await _view(page, width)
+        await row.scroll_into_view_if_needed()
+        await _screen(page, "ledger-settled", ledger)
+    await expect(confirmation).to_be_visible()
+    async with page.expect_download() as downloaded_confirmation:
+        await confirmation.click()
+    proof = tmp_path / "confirmation.json"
+    await (await downloaded_confirmation.value).save_as(proof)
+    package = parse_json_object(proof.read_bytes())
+    transfer = await LegalRecord.get("settled:" + invoice.transaction_id)
+    assert transfer and package["settlement"] == transfer.body
+    assert verify_export(package, transfer.digest, invoice=pdf) == (transfer.digest,)
+    await search.fill(operation.lower())
+    async with page.expect_response("**/frontend/api/platform-billing/transactions") as searched:
+        await ledger.get_by_role("button", name="Найти").click()
+    assert (await searched.value).status == 200
+    await expect(row).to_have_count(1)
+    await expect(row).to_contain_text(invoice.transaction_id)
+    posted = await Company.get(company.company_id)
+    assert posted and posted.balance == pytest.approx(initial_balance + invoice.amount)
+
+
+@pytest.mark.parametrize("language", ["ru", "en"])
+async def test_invoice_history_and_profile_copy(
+    frontend_ui: AppUI, frontend_client: AsyncClient, auth_headers: dict[str, str],
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, language: str,
+) -> None:
+    domain = frontend_ui.domain
+    _ = allow_test_checkout(monkeypatch, domain)
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id, domain=domain)
+    slug = workspace.company.subdomain
+    assert slug
+    owner = {"Authorization": f"Bearer {workspace.token}", "Host": f"{slug}.{domain}"}
+    owner["Accept-Language"] = language
+    body = await checkout_request(frontend_client, owner, 2499.99, "invoice")
+    switched = await frontend_client.post("/frontend/api/billing/topup", json=body,
+                                          headers={**owner, "Accept-Language": "ru" if language == "en" else "en"})
+    assert switched.status_code == 403
+    assert not await LegalRecord.get("order:" + str(body["quote_id"]))
+    result = await frontend_client.post("/frontend/api/billing/topup", headers=owner, json=body)
+    assert result.status_code == 200, result.text
+    invoice = CreatePaymentResponse.model_validate_json(result.text)
+    page = await ui_authenticated_page_factory(workspace.token)
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    await _view(page, 1440)
+    _ = await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true')")
+    # A hand-written return URL must never turn a pending invoice into a success.
+    url = frontend_ui.company_origin(slug) + "/billing"
+    _ = await page.goto(f"{url}?payment=success&transaction_id={invoice.transaction_id}", wait_until="domcontentloaded")
+    billing = page.locator("frontend-billing-page")
+    row = billing.locator("tbody tr").filter(has_text=invoice.transaction_id)
+    await expect(row).to_be_visible(timeout=20000)
+    await page.wait_for_url(url)
+    await expect(row).to_contain_text("Ожидает оплаты")
+    await expect(row).not_to_contain_text("Зачислено")
+    await expect(billing.locator('button[slot="actions"]')).to_have_count(0)
+    await expect(page.get_by_text("Оплата прошла", exact=False)).to_have_count(0)
+    await expect(page.get_by_text("Статус платежа — в истории пополнений.", exact=False)).to_be_hidden(timeout=12000)
+    link = row.locator("a[download]")
+    for width in (1440, 390, 320):
+        await _view(page, width)
+        await link.scroll_into_view_if_needed()
+        await link.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+        await expect(link).to_be_in_viewport(ratio=1)
+        if language == "ru":
+            await _screen(page, "invoice-history", row)
+    async with page.expect_download() as downloaded:
+        await row.locator("a[download]").click()
+    destination = tmp_path / "issued.pdf"
+    await (await downloaded.value).save_as(destination)
+    pdf = destination.read_bytes()
+    assert pdf.startswith(b"%PDF")
+    await _view(page, 1440)
+    modal = await open_profile(page)
+    entry = await open_received_agreement(modal, invoice.transaction_id)
+    await expect(entry.locator(".agreement-text")).to_contain_text("ООО «Маяк»")
+    await expect(entry.locator(".agreement-text")).to_contain_text("Плательщик" if language == "ru" else "Payer")
+    for width in (1440, 320):
+        await _view(page, width)
+        await entry.scroll_into_view_if_needed()
+        await _screen(page, f"invoice-order-{language}", entry)
+    printed = await _download_receipt(page, entry, "order-" + language, str(body["digest"]))
+    assert invoice.transaction_id in printed and "ООО «Маяк»" in printed
+    assert ("Подтверждение заказа" if language == "ru" else "Order confirmation") in printed
+    async with page.expect_download() as archived:
+        await entry.locator("button.save").click()
+    receipt = tmp_path / "invoice.json"
+    await (await archived.value).save_as(receipt)
+    copy = parse_json_object(receipt.read_bytes())
+    assert verify_export(copy, invoice=pdf) == (copy["sha256"],)
+    assert copy["original_sha256"] == body["digest"]
+    assert not errors, errors
+    assert not await LegalRecord.get("settled:" + invoice.transaction_id)
+    current = await Company.get(workspace.company.company_id)
+    assert current and current.balance == workspace.company.balance
+
+
+async def test_payment_help_is_private(sync_ui: AppUI, ui_page_system: Page) -> None:
+    page = ui_page_system
+    await _view(page, 390)
+    _ = await page.goto(f"{sync_ui.origin}/sync/support?from=frontend&topic=topup&private=1", wait_until="domcontentloaded")
+    await sync_ui.expect_shell(page)
+    await sync_e2e_dismiss_pwa_install_banner(page)
+    await expect(page.locator("sync-message-composer")).to_be_visible(timeout=30000)
+    await expect(page.locator("sync-support-page")).to_have_count(0)
+    audience = page.locator(".support-audience")
+    await expect(audience).to_contain_text("только автор")
+    assert "topic=topup" in page.url and "from=frontend" in page.url
+    for width in (390, 1440):
+        await _view(page, width)
+        await expect(audience).to_be_in_viewport()
+        await _screen(page, "invoice-support", audience)
+
+
+async def test_issue_from_billing_dialog(
+    ui_page_system_admin: Page, frontend_ui: AppUI, frontend_client: AsyncClient, auth_headers: dict[str, str],
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    domain = frontend_ui.domain
+    _ = allow_test_checkout(monkeypatch, domain)
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id, domain=domain)
+    slug = workspace.company.subdomain
+    assert slug
+    owner = {"Authorization": f"Bearer {workspace.token}", "Host": f"{slug}.{domain}"}
+    subscription = await frontend_client.get("/frontend/api/billing/subscription", headers=owner)
+    assert subscription.status_code == 200
+    methods = parse_json_object(subscription.text)
+    assert methods["can_invoice"] is True and methods["can_topup"] is False
+    page = await ui_authenticated_page_factory(workspace.token)
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    await _view(page, 320)
+    _ = await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true')")
+    _ = await page.goto(frontend_ui.company_origin(slug) + "/billing", wait_until="domcontentloaded")
+    billing = page.locator("frontend-billing-page")
+    await expect(billing).to_be_visible(timeout=20000)
+    endpoint = "/frontend/api/billing/topup"
+    await _checkout_route(page, frontend_client, endpoint + "/quote")
+    await _checkout_route(page, frontend_client, endpoint)
+    # The shared worker has no payment approval. Feed the ASGI subscription through the
+    # normal response event, then follow the actual billing button and modal.
+    await page.wait_for_load_state("networkidle")
+    await page.wait_for_function("""() => {
+        const state = window.__PLATFORM_BUS__?.getState();
+        return state?.frontendBillingSubscription?.lastResult && !state.frontendBillingSubscription.busy
+            && state.frontendBillingHistory?.lastResult && !state.frontendBillingUsage.busy;
+    }""")
+    topup = billing.get_by_role("button", name="Пополнить баланс")
+    await expect(billing.locator('page-header button[slot]')).to_have_count(0)
+    await page.evaluate("""result => window.__PLATFORM_BUS__.dispatch(
+        'frontend/billing_subscription/succeeded', {result, request: null}, {source: 'ws'}
+    )""", methods)
+    action = billing.locator('page-header button[slot]')
+    await expect(action).to_have_count(1)
+    await page.evaluate("document.fonts.ready")
+    await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    if await action.get_attribute("slot") == "overflow":
+        await billing.locator("page-header .more").click()
+    await expect(topup).to_be_in_viewport()
+    await _screen(page, "invoice-entry", billing)
+    await topup.click()
+    dialog = page.locator("frontend-topup-modal")
+    field = dialog.locator("platform-field input:visible")
+    submit = ui_form_submit(dialog)
+    await expect(field).to_be_visible()
+    await expect(dialog).to_contain_text("Пополнение по счёту")
+    await _screen(page, "invoice-amount", dialog)
+    await field.fill("99")
+    await field.blur()
+    await expect(submit).to_be_disabled()
+    for amount in (500, 10900):
+        await field.fill(str(amount))
+        await field.blur()
+        await expect(submit).to_be_enabled()
+        async with page.expect_response("**" + endpoint + "/quote") as proposal:
+            await submit.click()
+        quote = await proposal.value
+        assert quote.status == 200, await quote.text()
+        assert quote.request.post_data_json == {"amount": amount, "method": "invoice"}
+        preview = parse_json_object(await quote.text())
+        await expect(dialog.locator(".review")).to_contain_text(str(preview["text"]))
+        await expect(submit).to_have_accessible_name(str(preview["action"]))
+        assert not await LegalRecord.get("order:" + str(preview["quote_id"]))
+        if amount == 500:
+            await dialog.get_by_role("button", name="Изменить сумму").click()
+            await expect(field).to_have_value("500")
+    for width in (1440, 320):
+        await _view(page, width)
+        await expect(submit).to_be_in_viewport(ratio=1)
+        await _screen(page, "invoice-preview", dialog)
+    async with page.expect_response("**" + endpoint) as confirmed:
+        await submit.click()
+    response = await confirmed.value
+    assert response.status == 200, await response.text()
+    assert response.request.post_data_json == {
+        "amount": 10900, "method": "invoice", "confirmed": True,
+        "quote_id": preview["quote_id"], "digest": preview["digest"],
+    }
+    invoice = CreatePaymentResponse.model_validate_json(await response.text())
+    assert invoice.transaction_id == "LX-" + str(preview["quote_id"]).upper()
+    assert invoice.payment_purpose and invoice.transaction_id in invoice.payment_purpose
+    await expect(dialog.locator(".issued code")).to_have_text(invoice.transaction_id)
+    download = dialog.locator(".issued a[download]")
+    await expect(download).to_have_attribute("href", invoice.payment_url)
+    for width in (1440, 320):
+        await _view(page, width)
+        await _screen(page, "invoice-issued", dialog)
+        await expect(download).to_be_in_viewport(ratio=1)
+        await expect(dialog.get_by_role("button", name="Скопировать назначение платежа")).to_be_in_viewport(ratio=1)
+    async with page.expect_download() as downloaded:
+        await download.click()
+    first = tmp_path / "issued.pdf"
+    await (await downloaded.value).save_as(first)
+    assert first.read_bytes().startswith(b"%PDF")
+    await dialog.get_by_role("button", name="Готово").click()
+    await expect(dialog).to_be_hidden()
+    row = billing.locator("tbody tr").filter(has_text=invoice.transaction_id)
+    await expect(row).to_have_count(1)
+    await expect(row).to_contain_text("Ожидает оплаты")
+    history_link = row.locator("a[download]")
+    await history_link.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+    await expect(history_link).to_be_in_viewport(ratio=1)
+    async with page.expect_download() as duplicate:
+        await history_link.click()
+    second = tmp_path / "history.pdf"
+    await (await duplicate.value).save_as(second)
+    assert first.read_bytes() == second.read_bytes()
+    current = await Company.get(workspace.company.company_id)
+    assert current and current.balance == workspace.company.balance
+    await _settle_in_system(ui_page_system_admin, frontend_client, workspace.company, invoice, first.read_bytes(), tmp_path)
+    _ = await page.reload(wait_until="domcontentloaded")
+    await expect(row).to_have_count(1, timeout=20000)
+    await expect(row).to_contain_text("Зачислено")
+    await expect(row).not_to_contain_text("Ожидает оплаты")
+    await expect(row.get_by_text("Зачисление · JSON")).to_have_count(0)
+    await expect(row.locator("a[download]")).to_have_count(1)
+    for width in (320, 390, 1440):
+        await _view(page, width)
+        await row.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+        await _screen(page, "invoice-credited", row)
+    async with page.expect_download() as paid:
+        await history_link.click()
+    after = tmp_path / "paid.pdf"
+    await (await paid.value).save_as(after)
+    assert first.read_bytes() == after.read_bytes()
+    assert not errors, errors

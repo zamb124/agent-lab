@@ -5,7 +5,6 @@
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { memoryCatalogOp } from '../../../../apps/networkle/ui/events/resources/memory.resource.js';
-import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
@@ -54,7 +53,7 @@ describe('networkle sidebar nav title tracking', function () {
             }
             return Promise.resolve({});
         };
-        bootstrapTestBus({ factories: [memoryCatalogOp, syncSupportResolveOp, namespacesResource, entityTypesResource] });
+        bootstrapTestBus({ factories: [memoryCatalogOp, namespacesResource, entityTypesResource] });
         seedNetworkle();
         await ensureTokensLoaded();
         await setViewport({ width: 1100, height: 900 });

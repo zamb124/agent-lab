@@ -234,7 +234,7 @@ async def test_public_message_cannot_assert_speech_provenance(
     call = await op_calls_invite(CallsInvitePayload(channel_id=channel_id), user=op_user, di=di)
     with pytest.raises(WsCommandError, match="Reserved call content"):
         await di.message_service.send(
-            channel_id=channel_id, user=op_user, body=_speech_audio_body(call_id=call.call_id)
+            active_company_id=op_user.active_company_id, channel_id=channel_id, user=op_user, body=_speech_audio_body(call_id=call.call_id)
         )
 
 

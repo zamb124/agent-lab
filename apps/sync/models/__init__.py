@@ -11,6 +11,7 @@ from apps.sync.models.message import SyncMessage
 from apps.sync.models.message_content import SyncMessageContent
 from apps.sync.models.message_file import SyncMessageFile
 from apps.sync.models.speech_egress import SyncCallSpeechEgressTrack
+from apps.sync.models.thread_read import SyncThreadRead
 from apps.sync.models.threads import SyncThread
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "SyncMessageContent",
     "SyncMessageFile",
     "SyncThread",
+    "SyncThreadRead",
 ]

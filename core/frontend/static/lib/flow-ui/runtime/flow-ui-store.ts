@@ -10,9 +10,11 @@
  * - ``pageId`` — активная страница документа.
  */
 
+import type { TemplateResult, nothing } from 'lit';
 import { plainDay, utcInstant } from '../../utils/instant.js';
 import type { TaskWorkspace } from '../../utils/created-task-catalog.js';
 import { isPlainRecord } from '../../events/payload.js';
+import type { FlowUIConversationSettings } from '../../events/wire/flows.gen.js';
 import { isInterruptedTaskState, isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
 import type { A2aFileSource, A2aUiActionInput } from '../../a2a/a2a-codec.js';
 import { historyHasUserMessage } from '../../a2a/a2a-task-queries.js';
@@ -63,6 +65,7 @@ export interface CollectFieldsResult {
 /** Хост ``<platform-flow-ui>``, видимый рендерерам блоков через ``ctx.host``. */
 export interface FlowUiHostLike {
     voiceSessionActive: boolean;
+    readonly voicePrice?: TemplateResult | typeof nothing;
     voiceSessionReady(): boolean;
     toggleVoiceSession(): void;
     openBrowserPreview(options: Record<string, unknown>): void;
@@ -205,15 +208,13 @@ export class FlowUIStore {
         this.emitChange();
     }
 
-    conversationSettings(): FlowUiRecord {
-        const settings: FlowUiRecord = {};
-        if (!this.document) return settings;
-        for (const page of this.document.pages) {
+    conversationSettings(): FlowUIConversationSettings {
+        for (const page of this.document?.pages ?? []) {
             for (const block of iterBlocks(page.blocks)) {
-                if (block.type === 'conversation') return isPlainRecord(block.settings) ? block.settings : settings;
+                if (block.type === 'conversation') return isPlainRecord(block.settings) ? block.settings : {};
             }
         }
-        return settings;
+        return {};
     }
 
     /** Значение поля ввода: локальная правка приоритетнее проекции state. */
@@ -439,6 +440,10 @@ export class FlowUIStore {
     /** Ход ещё идёт: локальный ход до первого кадра Task или выполняющийся Task. */
     get turnActive(): boolean {
         return this.pending !== null || this.taskWorking || this.cancelling;
+    }
+
+    get conversationEmpty(): boolean {
+        return this.pending === null && this.tasks.taskOrder.length === 0;
     }
 
     orderedTasks(): import('../../a2a/a2a-task-accumulator.js').A2aAccumulatedTask[] {

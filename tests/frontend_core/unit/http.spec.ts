@@ -74,6 +74,20 @@ describe('httpRequest: errors', () => {
         await expect(Reflect.apply(httpRequest, null, [{}])).rejects.toThrow(/url/);
     });
 
+    it('сбой сети завершает операцию без автоматического повтора', async () => {
+        fetchMock.respondError('POST', '/api/confirm', new TypeError('Failed to fetch'));
+        await expect(httpRequest({ method: 'POST', url: '/api/confirm' })).rejects.toMatchObject({
+            name: 'HttpError', status: 0, error_code: 'network_unavailable',
+        });
+        expect(fetchMock.calls).toHaveLength(1);
+    });
+
+    it('отмена пользователем остаётся отменой', async () => {
+        const cancel = new DOMException('Cancelled', 'AbortError');
+        fetchMock.respondError('GET', '/api/abort', cancel);
+        await expect(httpRequest({ url: '/api/abort' })).rejects.toBe(cancel);
+    });
+
     it('4xx бросает HttpError со статусом и body', async () => {
         fetchMock.respondStatus('GET', '/api/x', 404, { detail: 'not found' });
         await expect(httpRequest({ method: 'GET', url: '/api/x' })).rejects.toMatchObject({

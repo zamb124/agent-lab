@@ -24,7 +24,7 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 from scripts.docs.source_dates import source_dates
-from scripts.seo.seo_config import platform_name, seo_base_url
+from scripts.seo.seo_config import cookie_settings_link, platform_name, seo_base_url
 
 BASE_URL = seo_base_url()
 DOC_BASE_RU = f"{BASE_URL}/documentation"
@@ -246,6 +246,9 @@ def _process_tree(dist_root: Path, build_root: Path, base: str, locale: str) -> 
         injections.append('<script type="module" src="/static/frontend/static-analytics.js"></script>')
         injections.append(_ld_script(page_url, locale, title, dates[page_url], md_url))
         html = re.sub(r"<!-- docs-seo -->.*?<!-- /docs-seo -->\n?", "", html, flags=re.S)
+        if "data-cookie-settings" not in html:
+            footer = '<div class="md-footer-meta__inner md-grid">'
+            html = html.replace(footer, footer + cookie_settings_link(locale), 1)
         block = "\n".join(["<!-- docs-seo -->", *injections, "<!-- /docs-seo -->"])
         html_path.write_text(_inject_head(html, block), encoding="utf-8")
     return dates

@@ -13,6 +13,7 @@ from core.models.base import StrictBaseModel
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
+from core.utils.time import Instant, format_instant, utcnow
 
 
 class Context(StrictBaseModel):
@@ -27,6 +28,7 @@ class Context(StrictBaseModel):
         arbitrary_types_allowed=True,
     )
 
+    issued_at: Instant = Field(default_factory=utcnow, title="Время выдачи контекста исполнения")
     user: User = Field(
         title="Пользователь",
         description="Пользователь выполняющий запрос",
@@ -113,6 +115,7 @@ class Context(StrictBaseModel):
         """
         return require_json_object(
             {
+                "issued_at": format_instant(self.issued_at),
                 "user": require_json_object(self.user.model_dump(mode="json"), "Context.user"),
                 "active_company": (
                     require_json_object(
@@ -163,4 +166,6 @@ class Context(StrictBaseModel):
         """
         if data.get("user") is None:
             raise ValueError("Context.user is required")
+        if not data.get("issued_at"):
+            raise ValueError("Context.issued_at is required for saved work")
         return cls.model_validate(data)

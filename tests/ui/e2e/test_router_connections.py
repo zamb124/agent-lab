@@ -41,7 +41,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_llm_payload,
 )
 from tests.ui.e2e.platform_menu import select_settings_section
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_set_platform_field
 from tests.ui.ingress import ui_ingress
 
 
@@ -77,9 +77,7 @@ async def test_custom_provider_task_fields(frontend_ui: AppUI, ui_page_system: P
     _ = await page.goto(f"{frontend_ui.origin}/settings", wait_until="domcontentloaded")
     settings = page.locator("frontend-settings-page")
     await expect(settings.locator(".info-grid")).to_be_visible(timeout=30000)
-    cookies = page.locator("cookie-consent-banner .cosmic-btn--primary")
-    if await cookies.is_visible():
-        await cookies.click()
+    await dismiss_cookie_banner(page, optional=True)
     await select_settings_section(settings, "AI-провайдеры")
     await expect(settings.locator(".capability-card").first).to_be_visible(timeout=30000)
     await settings.get_by_text(re.compile("Добавить провайдера|Add provider", re.I)).first.click()
@@ -116,9 +114,7 @@ async def _open_key(page: Page, origin: str, mode: str, width: int, unique_id: s
     _ = await page.goto(f"{origin}/api-keys", wait_until="domcontentloaded")
     keys = page.locator("frontend-api-keys-page")
     await expect(keys.locator("platform-empty-state[icon=key], .records-table")).to_be_visible(timeout=30_000)
-    cookies = page.locator("cookie-consent-banner .cosmic-btn--primary")
-    if await cookies.is_visible():
-        await cookies.click()
+    await dismiss_cookie_banner(page, optional=True)
     await keys.locator("page-header platform-button[icon=plus] button").click()
     modal, name_input = await _key_form(page)
     name = f"router-{mode}-{unique_id}"
@@ -213,6 +209,17 @@ async def _connect_from_chat(chat: Page, admin: Page, origin: str, flow_id: str,
     await flows_chat_wait_ready(chat)
     draft = f"Черновик {flow_id}"
     await flows_chat_type_composer(chat, draft)
+    voice = chat.locator('flows-chat-page platform-price-chip[action="voice"]:visible')
+    voice_button = voice.locator("button")
+    await expect(voice_button).to_have_attribute("data-mode", re.compile("free|paid|external|included"))
+    voice_state = await voice_button.get_attribute("data-mode")
+    await voice_button.hover()
+    await expect(voice.locator("article")).to_be_visible()
+    for stage in ("stt", "tts", "vad"):
+        await expect(voice.locator(f'[data-rate="{stage}"]')).to_be_visible()
+    voice_rates = await voice.locator("[data-rate] b").all_text_contents()
+    await chat.keyboard.press("Escape")
+    await expect(voice_button).to_have_attribute("aria-expanded", "false")
     picker = chat.locator("flows-chat-page flow-ui-model-picker")
     trigger = picker.locator(".trigger")
     async with chat.expect_response(f"{origin}/frontend/api/billing/quotes") as opened_quotes:
@@ -231,8 +238,10 @@ async def _connect_from_chat(chat: Page, admin: Page, origin: str, flow_id: str,
     await expect(trigger).to_have_attribute("aria-expanded", "false")
     await expect(trigger.locator(".current")).to_contain_text("original")
     await expect(trigger).to_have_attribute("data-route", "byok")
-    price = chat.locator("flows-chat-page platform-price-chip:visible button")
+    price = chat.locator('flows-chat-page platform-price-chip[action="model"]:visible button')
     await expect(price).to_have_attribute("data-mode", "external")
+    assert await voice_button.get_attribute("data-mode") == voice_state
+    assert await voice.locator("[data-rate] b").all_text_contents() == voice_rates
     await trigger.click()
     await expect(current).to_have_attribute("aria-selected", "true")
     locked = picker.locator(".locked-row").filter(has=chat.locator('a[href$="?provider=lab"]'))
@@ -398,9 +407,7 @@ async def test_router_public_access(frontend_ui: AppUI, ui_page_anonymous: Page)
     _ = await page.goto(f"{frontend_ui.origin}/products/ai-router", wait_until="domcontentloaded")
     product = page.locator("product-ai-router-page")
     await expect(product.locator(".intro h1")).to_be_visible(timeout=30_000)
-    cookies = page.locator("cookie-consent-banner .cosmic-btn--primary")
-    if await cookies.is_visible():
-        await cookies.click()
+    await dismiss_cookie_banner(page, optional=True)
     payer = product.locator(".intro .switch platform-button")
     await expect(payer.first).to_have_attribute("aria-pressed", "true")
     await expect(product.locator(".explain")).to_contain_text("0")
@@ -428,9 +435,7 @@ async def test_router_workspace(frontend_ui: AppUI, ui_page_system: Page) -> Non
     _ = await page.goto(f"{frontend_ui.origin}/products/ai-router", wait_until="domcontentloaded")
     entry = page.locator("product-ai-router-page .open-console")
     await expect(entry).to_be_visible(timeout=30_000)
-    cookies = page.locator("cookie-consent-banner .cosmic-btn--primary")
-    if await cookies.is_visible():
-        await cookies.click()
+    await dismiss_cookie_banner(page, optional=True)
     await entry.click()
     screen = page.locator("frontend-api-keys-page[section=ai-router]")
     await expect(screen).to_be_visible(timeout=30_000)

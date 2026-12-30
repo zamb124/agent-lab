@@ -7,10 +7,11 @@ from typing import ClassVar
 
 from oxyde import Field as DbField
 from oxyde import Index
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from apps.frontend.cookie_consent import CookieConsentDecision, CookieConsentLocale
 from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import Instant
 
 
 class CookieConsentCreateBody(BaseModel):
@@ -19,19 +20,22 @@ class CookieConsentCreateBody(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     decision: CookieConsentDecision
-    analytics_allowed: bool
-    consent_text_version: str = Field(min_length=1)
+    analytics_allowed: StrictBool
+    consent_text_version: str = Field(min_length=1, max_length=64)
     locale: CookieConsentLocale
-    supersedes_cookie_consent_id: str | None = None
+    supersedes_cookie_consent_id: str | None = Field(default=None, pattern=r"^[a-f0-9-]{36}$")
 
-    @field_validator("supersedes_cookie_consent_id")
-    @classmethod
-    def supersedes_id_non_empty(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if value.strip() == "":
-            raise ValueError("supersedes_cookie_consent_id must be non-empty when set")
-        return value.strip()
+
+class CookieConsentCheck(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    cookie_consent_id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    consent_text_version: str = Field(min_length=1, max_length=64)
+    counter_id: str = Field(pattern=r"^[0-9]{1,20}$")
+
+
+class CookieConsentReceipt(CookieConsentCreateBody):
+    cookie_consent_id: str
+    created_at: Instant
 
 
 class CookieConsentRecord(PlatformModel):

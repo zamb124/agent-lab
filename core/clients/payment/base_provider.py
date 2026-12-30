@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from core.models.payment_models import (
     PaymentSyncCandidate,
     PaymentSyncOperation,
+    ReceiptTerms,
 )
 from core.types import JsonObject
 
@@ -30,6 +31,10 @@ class PaymentProviderConfig(BaseModel, Generic[ProviderTypeT]):
 
 class PaymentRequest(BaseModel):
     """Запрос на создание платежа"""
+
+    receipt: ReceiptTerms | None = None
+    customer_name: str | None = None
+    customer_inn: str | None = None
 
     amount: float = Field(ge=0.01, description="Сумма платежа")
     company_id: str = Field(description="ID компании")

@@ -573,6 +573,12 @@ async def test_flows_chat_settings_for_customers(
     page = ui_page_system
     await flows_open_interface_editor_workspace(page, flows_ui, flow_id)
     await flows_interface_canvas_block(page, "conversation").click()
+    model = page.locator(
+        'flows-interface-properties-panel [data-setting="show_model"]'
+    ).get_by_role("switch")
+    await expect(model).to_be_checked()
+    await model.click()
+    await expect(model).not_to_be_checked()
     toggle = page.locator(
         'flows-interface-properties-panel [data-setting="show_skill_loads"]'
     ).get_by_role("switch")
@@ -629,6 +635,8 @@ async def test_flows_chat_settings_for_customers(
     await flows_chat_send_message(page, "Нужен возврат заказа")
     chip = await flows_e2e_expect_skill_load_chip(page, skill_name)
     await expect(chip).to_be_visible(timeout=5_000)
+    await expect(chat.get_by_text("Приняли заявку на возврат.", exact=True)).to_be_visible()
+    await expect(chat.locator(".chat-model")).to_have_count(0)
     await scenario.step(
         "Проверьте чат с видимыми чипами",
         page,
@@ -648,6 +656,7 @@ async def test_flows_chat_settings_for_customers(
     await flows_open_interface_editor_workspace(page, flows_ui, flow_id)
     await flows_interface_canvas_block(page, "conversation").click()
     await expect(toggle).to_be_checked()
+    await expect(model).not_to_be_checked()
     await toggle.click()
     await expect(toggle).not_to_be_checked()
     await flows_publish_editor(page)

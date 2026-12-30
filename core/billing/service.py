@@ -59,6 +59,7 @@ from core.billing.span_billing_settlement import SpanBillingSettlement
 from core.context import get_context
 from core.errors.boundary import PlatformConflictError
 from core.i18n import t
+from core.identity.legal_access import check_model_route
 from core.logging import get_logger
 from core.models.billing_models import (
     BillingCostOrigin,
@@ -261,7 +262,7 @@ class BillingService:
     async def subscription_funds(self, company_id: str) -> tuple[Company, Decimal, Decimal]:
         """Consistent view of posted balance and outstanding Router holds across settlement."""
         async with atomic(using="shared"):
-            company = await Company.for_billing(company_id)
+            company = await Company.lock_by_id(company_id)
             available = await self.available_balance(company)
             return company, available, Decimal(str(company.balance)) - available
 
@@ -427,7 +428,7 @@ class BillingService:
         self, company_id: str, actor: str, change: RouterProjectLimits,
     ) -> RouterProjectBudget:
         async with atomic(using="shared"):
-            _ = await Company.for_billing(company_id)
+            _ = await Company.lock_by_id(company_id)
             if not await RouterProjectLimit.replace_locked(
                 company_id, change.project_id, actor, change.revision,
                 change.managed_daily_limit_rub, change.byok_daily_requests,
@@ -467,6 +468,7 @@ class BillingService:
         """Resolve, reserve and bind one grant under the same principal and account locks."""
         async with RouterOperation.lock_admission(company_id, lock_principal) as company:
             request, route = authorize(company)
+            await check_model_route(company, request, network_path)
             operation = await self._reserve_router_operation(
                 company, request, max_age=max_age, network_path=network_path, replacing=replacing,
             )
@@ -615,7 +617,7 @@ class BillingService:
         evidence = model_json_object(receipt, exclude_none=True)
         operation_id = str(receipt.operation_id)
         async with atomic(using="shared"):
-            company = await Company.for_billing(company_id)
+            company = await Company.lock_by_id(company_id)
             operation = await RouterOperation.for_settlement(company_id, operation_id)
             if operation is None:
                 raise ValueError("Router operation not found")
@@ -638,7 +640,7 @@ class BillingService:
         operation_id = str(receipt.operation_id)
         data = model_json_object(decision, exclude_none=True)
         async with atomic(using="shared"):
-            company = await Company.for_billing(company_id)
+            company = await Company.lock_by_id(company_id)
             operation = await RouterOperation.for_settlement(company_id, operation_id)
             if operation is None:
                 raise ValueError("Router operation not found")
@@ -797,8 +799,20 @@ class BillingService:
     def get_static_resource_base_prices(self) -> dict[str, dict[str, float]]:
         return copy.deepcopy(self._resource_base_prices_static)
 
-    def get_tariff_multipliers_for_plan(self, plan: TariffPlan) -> dict[str, dict[str, float]]:
-        return copy.deepcopy(self._tariff_prices.get(plan, {}))
+    def _tariff_multiplier(self, plan: TariffPlan, category: str, resource: str) -> float:
+        factors = self._tariff_prices.get(plan, {}).get(category, {})
+        return factors.get(resource, factors.get("*", 1.0))
+
+    def get_tariff_multipliers_for_plan(
+        self, plan: TariffPlan, catalog: dict[str, dict[str, float]],
+    ) -> dict[str, dict[str, float]]:
+        """Include the resolved factor of each displayed resource, including plan defaults."""
+        resolved = copy.deepcopy(self._tariff_prices.get(plan, {}))
+        for category, resources in catalog.items():
+            bucket = resolved.setdefault(category, {})
+            for resource in resources:
+                bucket[resource] = self._tariff_multiplier(plan, category, resource)
+        return resolved
 
     def apply_tariff_multipliers_to_base_prices(
         self,
@@ -814,8 +828,7 @@ class BillingService:
         }
 
     def _tariff_unit(self, plan: TariffPlan, category: str, resource: str, base_cost: float) -> Decimal:
-        factors = self._tariff_prices.get(plan, {}).get(category, {})
-        multiplier = factors.get(resource, factors.get("*", 1.0))
+        multiplier = self._tariff_multiplier(plan, category, resource)
         return Decimal(str(base_cost)) * Decimal(str(multiplier))
 
     async def get_effective_resource_base_prices_for_company(self, company_id: str) -> dict[str, dict[str, float]]:
@@ -935,7 +948,7 @@ class BillingService:
 
         try:
             async with atomic(using="shared"):
-                current = await Company.for_billing(company.company_id)
+                current = await Company.lock_by_id(company.company_id)
                 usage_id = await self._record_locked_usage(
                     user=user, company=current, resource_name=resource_name, cost=cost,
                     usage_type=usage_type, quantity=quantity, metadata=metadata,

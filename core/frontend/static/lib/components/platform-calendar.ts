@@ -401,6 +401,7 @@ export class PlatformCalendar extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         ...PlatformElement.properties,
+        composeMeeting: { type: Boolean },
         meetingsOnly: { type: Boolean, attribute: 'meetings-only', reflect: true },
         dismissible: { type: Boolean },
         _eventRequestId: { state: true },
@@ -435,6 +436,7 @@ export class PlatformCalendar extends PlatformElement {
     };
     declare _view: 'day' | 'week' | 'month';
     declare _anchorDate: string;
+    declare composeMeeting: boolean;
     declare meetingsOnly: boolean;
     declare dismissible: boolean;
     private declare _loadError: string | null;
@@ -2290,6 +2292,7 @@ export class PlatformCalendar extends PlatformElement {
 
     constructor() {
         super();
+        this.composeMeeting = false;
         this.meetingsOnly = false;
         this.dismissible = false;
         this.protectPendingChanges(() => !!this._eventRequestId || this._uploadingAttachments);
@@ -2353,6 +2356,11 @@ export class PlatformCalendar extends PlatformElement {
 
     _calendarLocaleTag() {
         return this._localeSelect.value === 'ru' ? 'ru-RU' : 'en-US';
+    }
+
+    protected override firstUpdated(changed: PropertyValues<this>): void {
+        super.firstUpdated(changed);
+        if (this.composeMeeting) this._openCreateEventDialog(new Date());
     }
 
     private _kickInitialLoad() {
@@ -3810,6 +3818,14 @@ export class PlatformCalendar extends PlatformElement {
         const c = (key: string, params?: Record<string, string | number>) => this._calT(key, params);
         return html`
             <div class="event-compose">
+                ${this.composeMeeting && !this._selectedEventId && !this._mailSelect.value.activeMailboxBindingId ? html`
+                    <div class="event-compose-row">
+                        <platform-button variant="ghost" @click=${() => this.openModal('platform.mail', {})}>
+                            ${this.t('menu.mail', null, 'platform')}
+                        </platform-button>
+                        <span class="event-source-hint">${c('err_mailbox_required')}</span>
+                    </div>
+                ` : nothing}
                 <div class="event-compose-row">
                     <label class="event-compose-label">${c('label_title')}</label>
                     <div class="event-compose-control">

@@ -1,0 +1,13 @@
+component: platform-agreement-archive
+doc_slug: platform-agreement-archive
+tier: T0
+title_ru: Мои документы и заказы
+title_en: My agreements and orders
+import: "@platform/lib/components/agreement-archive.js"
+variants:
+  - id: default
+    props: {}
+    scenarios: [render]
+playwright:
+  min_steps: 2
+  min_screenshots: 2

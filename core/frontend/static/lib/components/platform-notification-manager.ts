@@ -3,14 +3,13 @@ import { formatPlatformDateTime } from '../utils/format-platform-date.js';
 import { html, css, unsafeCSS } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
-import { CoreEvents } from '../events/contract.js';
+import { openMailMessage } from '../utils/mail-deeplink.js';
 import { NOTIFICATIONS_EVENTS } from '../events/reducers/notifications.js';
 import type { NotificationItem } from '../events/reducers/notifications.js';
 import type { PwaState } from '../events/reducers/pwa.js';
 import type { I18nState } from '../events/reducers/i18n.js';
 import type { SelectController } from '../events/select-controller.js';
 import './platform-popover.js';
-import { MAIL_EVENTS } from '../events/reducers/mail.js';
 import { PWA_EVENTS } from '../events/effects/pwa.effect.js';
 import { translate } from '../events/effects/i18n.effect.js';
 import { isPlainRecord } from '../events/payload.js';
@@ -272,11 +271,7 @@ export class PlatformNotificationManager extends PlatformElement {
         if (bindingId.length === 0 || uid.length === 0) {
             throw new Error('platform-notification-manager: mail notification requires mailbox_binding_id and uid');
         }
-        this.dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.mail', props: {} });
-        this.dispatch(MAIL_EVENTS.OPEN_FROM_NOTIFICATION, {
-            mailbox_binding_id: bindingId,
-            uid,
-        });
+        openMailMessage(this, bindingId, uid);
     }
 
     _onActionClick(event: Event, item: NotificationItem): void {

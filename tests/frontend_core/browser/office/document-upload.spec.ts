@@ -1,16 +1,16 @@
+import { catalogsResource } from '../../../../apps/office/ui/events/resources/catalogs.resource.js';
+import { prices } from '../helpers/company-prices.js';
+import { shot } from '../helpers/screenshot.js';
 import { officeDocument } from '../helpers/records.js';
-import { emulateMedia, sendKeys, sendMouse } from '@web/test-runner-commands';
+import { emulateMedia, sendKeys, sendMouse, setViewport } from '@web/test-runner-commands';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
+import { ensureTokensLoaded, qs, qsa, shadow, settleAnimations, type TestEl } from '../helpers/dom.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { CoreEvents, getPlatformBus, platformFileCreateOp } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import { documentsOp, documentUploadOp } from '../../../../apps/office/ui/events/resources/documents.resource.js';
 import '../../../../apps/office/ui/modals/document-upload-modal.js';
-import form_modal from '../../../../core/i18n/translations/ru/form_modal.json' with { type: 'json' };
-import documents from '../../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
-import platform from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
 
 function reply(data: unknown, status = 200) {
     return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -54,13 +54,11 @@ describe('Office upload via Files', function () {
     let afterPart: (() => void | Promise<void>) | undefined;
     let namespaces: (string | null)[];
     beforeEach(async () => {
-        resetPlatformState();
-        bootstrapTestBus({ factories: [documentsOp, documentUploadOp, platformFileCreateOp] });
+        const bus = await bootstrapLocalizedTestBus('documents', {
+            factories: [catalogsResource, documentsOp, documentUploadOp, platformFileCreateOp],
+        });
         await ensureTokensLoaded();
-        const bus = getPlatformBus();
         bus.dispatch(CoreEvents.AUTH_USER_LOADED, { user: { user_id: 'u1', company_id: 'c1', raw: { user_id: 'u1' } } });
-        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { platform, documents, form_modal } });
-        bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'documents' });
         created = [];
         bound = [];
         namespaces = [];
@@ -106,6 +104,45 @@ describe('Office upload via Files', function () {
         window.fetch = original;
         fixtureCleanup();
         qsa(document, 'office-document-upload-modal').forEach(node => node.remove());
+    });
+
+    it('shows only indexing applicable to the destination and tracks its live status before upload', async () => {
+        await setViewport({width: 390, height: 794});
+        const previous = platformWs.request;
+        const quote = prices('c1', '0');
+        quote.user_id = 'u1';
+        quote.model_routes.llm_vision = 'free';
+        quote.rates.push({key: 'embedding', amount: '0.003', state: 'paid', example_quantity: null, example_total: null});
+        const refresh = (enabled: boolean) => getPlatformBus().dispatch(catalogsResource.events.LIST_LOADED, {
+            items: [{catalog_id: 'other', rag_index_enabled: true}, {catalog_id: 'team', rag_index_enabled: enabled}],
+            total: 2,
+        });
+        try {
+            platformWs.request = async () => quote;
+            refresh(false);
+            const modal = await openUpload();
+            const root = shadow(modal);
+            drop(qs(root, '.drop-zone'), [file('Договор.pdf')]);
+            const selector = 'platform-price-chip[action=indexing]';
+            expect(root.querySelector(selector)).to.equal(null);
+            refresh(true);
+            await waitUntil(() => !!root.querySelector(selector));
+            const chip = shadow(qs(root, selector));
+            await waitUntil(() => qs(chip, 'button').dataset.mode === 'paid');
+            expect(qs(chip, '[data-primary=embedding]').textContent).to.contain('0,003');
+            expect(qs(chip, '[data-model-stage=llm_vision]').dataset.route).to.equal('free');
+            const form = qs(root, '.form-grid');
+            await waitUntil(() => form.getBoundingClientRect().width > 0);
+            await settleAnimations(qs(root, '.modal'));
+            expect(form.scrollWidth).to.be.at.most(form.clientWidth + 1);
+            await shot(form, '/tmp/office-index-390.png');
+            refresh(false);
+            await waitUntil(() => !root.querySelector(selector));
+            expect(created).to.deep.equal([]);
+        } finally {
+            platformWs.request = previous;
+            await setViewport({width: 1280, height: 800});
+        }
     });
 
     it('retries only the failed registration without sending the bytes twice', async () => {
@@ -178,6 +215,10 @@ describe('Office upload via Files', function () {
         const modal = await openUpload({ initialFiles: [file('a.pdf')] });
         const root = shadow(modal);
         await waitUntil(() => root.querySelector('.failed'), 'transfer failed');
+        const help = root.querySelector<HTMLAnchorElement>('a[href*="/sync/support"]');
+        expect(help?.search).to.equal('?from=documents&topic=upload');
+        expect(help?.rel).to.equal('noopener noreferrer');
+        expect(help?.href).not.to.contain('a.pdf');
         expect(aborted).to.equal(1);
         expect(bound).to.deep.equal([]);
         failFile = false;

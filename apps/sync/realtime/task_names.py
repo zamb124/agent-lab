@@ -14,11 +14,9 @@ SYNC_SPEECH_TO_CHAT_POLL = declare_task("sync_speech_to_chat_poll", queue="sync"
 DELIVER_CHANNEL_MESSAGE_NOTIFICATION = declare_task(
     "deliver_channel_message_notification", queue="sync"
 )
-DELIVER_SYNC_MENTION_NOTIFICATION = declare_task("deliver_sync_mention_notification", queue="sync")
 
 __all__ = [
     "DELIVER_CHANNEL_MESSAGE_NOTIFICATION",
-    "DELIVER_SYNC_MENTION_NOTIFICATION",
     "SYNC_AGGREGATE_CALL_TRANSCRIPT",
     "SYNC_FINALIZE_RECORDING",
     "SYNC_SPEECH_TO_CHAT_POLL",

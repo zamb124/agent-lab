@@ -1,10 +1,8 @@
 import { html, css } from 'lit';
 import type { PlatformElement } from '../platform-element/index.js';
-import type { ControllerFor } from '../base/use-resource.js';
 import type { AuthState } from '../events/reducers/auth.js';
-import '../events/resources/sync-support.resource.js';
 import { profileUserId } from '../utils/account-profile.js';
-import { serviceObjectUrl } from '../utils/linked-objects.js';
+import { renderSupportLink } from './support-link.js';
 import { openUrlSameWindowOrTab } from '../utils/native-app-shell.js';
 import { buildScenarioDocumentationUrl } from '../utils/documentation-url.js';
 import { renderMenuIcon } from './platform-icon.js';
@@ -26,27 +24,13 @@ export const accountMenuStyles = css`
         font-size: var(--text-base);
         color: var(--text-primary);
     }
+    a[data-menu-action] { text-decoration: none; box-sizing: border-box; }
     .menu-item-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 `;
 
 /** The sidebar and mobile sheet choose the layout. Commands, icons and labels stay together. */
 export class AccountMenu {
-    private readonly support: ControllerFor<'sync/support_resolve'>;
-
-    constructor(private readonly host: PlatformElement, private readonly close: () => void) {
-        this.support = host.useOp('sync/support_resolve');
-    }
-
-    private async openSupport(): Promise<void> {
-        if (this.support.busy) return;
-        const result = await this.support.run({});
-        const id = result?.channel_id;
-        if (typeof id !== 'string' || !id.trim()) {
-            this.host.toast('menu.support_failed', { type: 'error' });
-            return;
-        }
-        openUrlSameWindowOrTab(serviceObjectUrl({ kind: 'sync_channel', id }));
-    }
+    constructor(private readonly host: PlatformElement, private readonly close: () => void) {}
 
     render(auth: AuthState, locale: string, buttonClass: string, documentationTag?: string | null) {
         const host = this.host;
@@ -64,7 +48,9 @@ export class AccountMenu {
             }),
             calendar: command('calendar', 'calendar', () => host.openModal('platform.calendar', {})),
             mail: command('mail', 'mail', () => host.openModal('platform.mail', {})),
-            support: command('support', 'help', () => this.openSupport()),
+            support: renderSupportLink(host.t('menu.support', null, 'platform'), {
+                className: buttonClass, icon: 'help', closeMenu: () => this.close(),
+            }),
             documentation: command('documentation', 'book-open', () => openUrlSameWindowOrTab(
                 buildScenarioDocumentationUrl({ tag: documentationTag?.trim() || null, locale }),
             )),

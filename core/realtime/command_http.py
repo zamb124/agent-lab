@@ -8,10 +8,16 @@ from fastapi import APIRouter, Request
 
 from core.config import get_settings
 from core.context import get_context
-from core.context.command import reset_command_event_id, set_command_event_id
+from core.context.command import (
+    command_reply_requirements,
+    reset_command_event_id,
+    set_command_event_id,
+)
 from core.di.state import app_di
+from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
 from core.events import publish_event_to_user
 from core.events.contract import PlatformEvent
+from core.identity.legal_access import current_workspace
 from core.logging import get_logger
 from core.logging.attributes import (
     EVENT_WS_COMMAND,
@@ -65,15 +71,24 @@ async def execute_realtime_command(
         # Непредвиденное исключение op_* обязано стать терминалом *_failed:
         # иначе команда висит до deadline_exceeded при живом владельце.
         # WsCommandError и boundary-ошибки dispatch_ws_command мапит сам;
-        # здесь — только unexpected.
+        # здесь обрабатываем также смену допуска за время ожидания команды.
         reply_payload: JsonObject | None
         try:
+            if (context.active_company is None or context.active_company.company_id != event.company_id
+                    or context.user.user_id != event.meta.actor_user_id):
+                raise PlatformAccessDeniedError("Invalid command context")
+            context.active_company = await current_workspace(
+                event.company_id, context.user.user_id, delegated_at=event.meta.occurred_at,
+            )
             reply_type, reply_payload = await dispatch_ws_command(
                 event.type,
                 event.payload,
                 context.user,
                 di,
             )
+        except (PlatformAccessDeniedError, PlatformUnavailableError) as exc:
+            reply_type = derive_failed_type(event.type)
+            reply_payload = {"error_code": exc.error_code, "detail": exc.detail}
         except Exception as exc:
             logger.exception(
                 "realtime.command.op_crashed",
@@ -87,6 +102,7 @@ async def execute_realtime_command(
                 "error_detail": detail[:500],
                 "detail": detail[:500],
             }
+        requirements = command_reply_requirements() if reply_type.endswith("_succeeded") else ()
     finally:
         reset_command_event_id(command_token)
     command_status = "error" if reply_type.endswith("_failed") else "ok"
@@ -113,6 +129,7 @@ async def execute_realtime_command(
         context.user.user_id,
         reply_type,
         published_payload,
+        requirements=requirements,
         company_id=event.company_id,
         actor_user_id=context.user.user_id,
         causation_id=event.event_id,

@@ -10,17 +10,23 @@ WorkItemService — чистая стейт-машина и валидация �
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
+from oxyde import atomic
 from oxyde.exceptions import IntegrityError
 from pydantic import Field
 
-from core.authz.models import AuthzObject
+from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
+from core.authz.types import AuthzObjectType, AuthzRelation, AuthzSubjectKind
+from core.context.command import protect_command_reply
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import is_flow_employee_user_id
+from core.lanes import publish_lane_run
 from core.logging import get_logger
-from core.utils.time import utcnow
+from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.utils.time import format_instant, utcnow
 from core.variables.models import VariableMap, normalize_variables_map
 from core.websocket.publisher import Notification, NotificationType, notify_user
 from core.worktracker.events import (
@@ -30,8 +36,11 @@ from core.worktracker.events import (
     WORK_ITEM_MOVED,
     WORK_ITEM_UPDATED,
     WorkItemEventType,
+    operator_requirement,
+    publish_queue_access_changed,
     publish_work_item_assigned,
     publish_work_item_events,
+    queue_view_requirement,
     work_item_platform_event,
 )
 from core.worktracker.hook_dispatcher import hook_dispatch_internal_user_id
@@ -39,7 +48,10 @@ from core.worktracker.models import (
     TERMINAL_WORK_ITEM_STATES,
     Board,
     BoardColumn,
+    MailThreadLink,
     QueueAssignment,
+    SyncMessageLink,
+    SystemActor,
     UnassignedAssignment,
     UserActor,
     UsersAssignment,
@@ -53,17 +65,31 @@ from core.worktracker.models import (
     WorkItemInteractionSpec,
     WorkItemKind,
     WorkItemLink,
+    WorkItemLinkRelation,
     WorkItemPriority,
     WorkItemResolution,
     WorkItemState,
+    WorkItemToWorkItemLink,
     WorkQueue,
     WorkQueueMember,
     WorktrackerModel,
     build_generic_board_columns,
 )
+from core.worktracker.models.response import QueueResponse, ReplyIntent, ResponsePolicy
+from core.worktracker.models.work_item import WorkItemNotFound
 from core.worktracker.queue_access import WorkQueueAccessPort, WorkQueueMemberRelation
 
 logger = get_logger(__name__)
+
+
+class WorkItemClaimConflict(ValueError):
+    """Версия назначения известна только участнику с правом захвата."""
+
+    def __init__(self, item: WorkItem, owner: str) -> None:
+        super().__init__("Task is already claimed by another queue member")
+        self.work_item_id: str = item.work_item_id
+        self.claimed_by_user_id: str = owner
+        self.updated_at: str = format_instant(item.updated_at)
 
 
 class WorkQueueNotFound(ValueError):
@@ -97,6 +123,52 @@ class WorkItemService:
 
     # === Чтение ===
 
+    async def operator_queue_ids(self, user_id: str) -> list[str]:
+        if is_flow_employee_user_id(user_id):
+            return []
+        objects = await self._authz.list_objects(
+            AuthzSubject.user(user_id), AuthzRelation.OPERATOR, AuthzObjectType.WORK_QUEUE
+        )
+        return [obj.object_key for obj in objects]
+
+    async def require_visible(self, company_id: str, work_item_id: str, user_id: str) -> WorkItem:
+        item = await WorkItem.require_in_company(company_id, work_item_id)
+        await self._require_visibility(item, user_id)
+        return item
+
+    async def _require_visibility(self, item: WorkItem, user_id: str | None) -> None:
+        if item.queue_only:
+            if not isinstance(item.assignment, QueueAssignment) or not user_id or not await self._can_operate(item, user_id):
+                raise WorkItemNotFound(item.work_item_id)
+            protect_command_reply(operator_requirement(item.assignment.work_queue_id))
+
+    async def _can_operate(self, item: WorkItem, user_id: str) -> bool:
+        if not isinstance(item.assignment, QueueAssignment) or is_flow_employee_user_id(user_id):
+            return False
+        return await self._authz.check(
+            AuthzSubject.user(user_id), AuthzRelation.OPERATOR,
+            AuthzObject.work_queue(item.assignment.work_queue_id),
+        )
+
+    @staticmethod
+    def _is_requester(item: WorkItem, user_id: str) -> bool:
+        source = item.links[0] if item.queue_only and item.links else None
+        return isinstance(source, SyncMessageLink) and source.requester_user_id == user_id
+
+    async def _require_claim(self, item: WorkItem, user_id: str | None) -> None:
+        if not item.queue_only:
+            return
+        await self._require_visibility(item, user_id)
+        if item.reply_intent:
+            raise ValueError("A reply is pending")
+        if (
+            not isinstance(item.assignment, QueueAssignment)
+            or not user_id
+            or item.assignment.claimed_by_user_id != user_id
+            or self._is_requester(item, user_id)
+        ):
+            raise ValueError("This operation requires the active claim")
+
     async def mine_summary(self, company_id: str, user_id: str) -> WorkItemMineSummary:
         assigned_open_count = await WorkItem.count_for_filters(
             company_id,
@@ -111,11 +183,16 @@ class WorkItemService:
         queue_ids = [qid for qid in queue_ids if qid in company_queue_ids]
         queue_inbox_count = 0
         if queue_ids:
+            operators = set(await self.operator_queue_ids(user_id)).intersection(queue_ids)
+            protect_command_reply(*(
+                operator_requirement(qid) if qid in operators else queue_view_requirement(qid) for qid in queue_ids
+            ))
             queue_inbox_count = await WorkItem.count_for_filters(
                 company_id,
                 exclude_terminal=True,
                 queue_unclaimed_only=True,
                 work_queue_ids=queue_ids,
+                operator_queue_ids=sorted(operators),
             )
         return WorkItemMineSummary(
             assigned_open_count=assigned_open_count,
@@ -124,6 +201,16 @@ class WorkItemService:
         )
 
     # === Создание ===
+
+    @staticmethod
+    def source_id(company_id: str, source: SyncMessageLink | MailThreadLink) -> str:
+        if isinstance(source, MailThreadLink):
+            key = f"worktracker:{company_id}:mail:{source.mailbox_binding_id}:{source.thread_key}"
+        elif not source.message_id:
+            raise ValueError("A source must address one Sync message")
+        else:
+            key = f"worktracker:{company_id}:sync:{source.channel_id}:{source.message_id}"
+        return f"wi_{uuid.uuid5(uuid.NAMESPACE_URL, key).hex}"
 
     async def create(
         self,
@@ -146,13 +233,23 @@ class WorkItemService:
         links: list[WorkItemLink] | None = None,
         variables: VariableMap | None = None,
         attachments: list[FileRef] | None = None,
+        source: SyncMessageLink | MailThreadLink | None = None,
+        response: QueueResponse | None = None,
     ) -> WorkItem:
+        if (
+            isinstance(assignment, QueueAssignment)
+            and assignment.work_queue_id in WorkQueue.RESERVED.values()
+            and (assignment.work_queue_id == WorkQueue.CONTRACTS_ID or source is None or company_id != SYSTEM_COMPANY_ID)
+        ):
+            raise ValueError("This queue only accepts registered support questions")
+        if links and any(isinstance(link, MailThreadLink) for link in links):
+            raise ValueError("Mail threads must be registered from a role mailbox")
         state, resolved_column_id = await self._resolve_board_placement(
             company_id, board_id, board_column_id
         )
         now = utcnow()
         item = WorkItem(
-            work_item_id=f"wi_{uuid.uuid4().hex}",
+            work_item_id=self.source_id(company_id, source) if source else f"wi_{uuid.uuid4().hex}",
             company_id=company_id,
             namespace=namespace,
             title=title,
@@ -170,12 +267,34 @@ class WorkItemService:
             interaction=interaction,
             hooks=hooks or [],
             resolution=None,
-            links=links or [],
+            queue_only=source is not None,
+            links=[source] if source else links or [],
             variables=variables or {},
             attachments=attachments or [],
             created_at=now,
             updated_at=now,
         )
+        if source is not None:
+            if links or not isinstance(created_by, SystemActor) or not isinstance(assignment, QueueAssignment):
+                raise ValueError("Source registration requires a queue, system actor and a single source")
+            if assignment.claimed_by_user_id:
+                raise ValueError("A registered source must enter its queue unclaimed")
+            if response is not None:
+                queue = await WorkQueue.by_id(company_id, assignment.work_queue_id)
+                if queue is None:
+                    raise ValueError("Unknown source queue")
+                item.response = response
+                item.due_date, item.response_alert_at = response.alarms(queue.response_policy)
+            recipients = await self._queue_recipients(item)
+            if not recipients:
+                raise ValueError("Queue has no members")
+            event = work_item_platform_event(
+                type=WORK_ITEM_CREATED, item=item, recipient_user_ids=recipients,
+                payload={"work_item": item.model_dump(mode="json")},
+            )
+            run = await WorkItem.create_from_source(item, event=event, actor_user_id=hook_dispatch_internal_user_id(item))
+            await publish_lane_run(run, using="worktracker")
+            return await WorkItem.require_in_company(company_id, item.work_item_id)
         saved = await WorkItem.create(item)
         await self._publish(saved, WORK_ITEM_CREATED)
         await self._after_assignment_change(saved)
@@ -186,6 +305,147 @@ class WorkItemService:
             blocking=saved.blocking,
         )
         return saved
+
+    async def reserve_reply(self, company_id: str, source: SyncMessageLink, intent: ReplyIntent) -> WorkItem:
+        """Зафиксировать право ответа до отправки. Транзакция завершается до записи в Sync."""
+        work_item_id = self.source_id(company_id, source)
+        if intent.team:
+            _ = await self.require_visible(company_id, work_item_id, intent.sender_id)
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            if (
+                not item.queue_only or not isinstance(item.assignment, QueueAssignment)
+                or not item.links or not isinstance(item.links[0], SyncMessageLink)
+                or item.links[0].channel_id != source.channel_id or item.links[0].message_id != source.message_id
+                or item.state in TERMINAL_WORK_ITEM_STATES
+            ):
+                raise ValueError("Question is closed or unavailable")
+            if intent.team and (
+                item.assignment.claimed_by_user_id != intent.sender_id or self._is_requester(item, intent.sender_id)
+            ):
+                raise ValueError("This operation requires the active claim")
+            if intent.decision and not intent.team:
+                raise ValueError("Only the operator can decide the outcome")
+            if item.reply_intent:
+                raise ValueError("A reply is pending")
+            item.reply_intent = intent
+            _ = await WorkItem.set(item)
+        return item
+
+    async def discard_reply(self, company_id: str, work_item_id: str, intent: ReplyIntent) -> None:
+        """Только после проверки отсутствия квитанции у источника."""
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            if item.reply_intent == intent:
+                item.reply_intent = None
+                _ = await WorkItem.set(item)
+
+    async def record_response(
+        self, company_id: str, work_item_id: str, response: QueueResponse, *, receipt: ReplyIntent | None = None,
+    ) -> WorkItem:
+        """Меняем фазу и применяем решение только при подтверждённой доставке."""
+        event = WORK_ITEM_UPDATED
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            if not item.queue_only or not isinstance(item.assignment, QueueAssignment):
+                raise ValueError("Expected registered work")
+            current = item.response
+            if item.reply_intent != receipt or item.state in TERMINAL_WORK_ITEM_STATES:
+                return item
+            if current and current.activity_at >= response.activity_at:
+                return item
+            if current and current.waiting_since == response.waiting_since:
+                response.notified, response.escalated = current.notified, current.escalated
+            queue = await WorkQueue.by_id(company_id, item.assignment.work_queue_id)
+            if queue is None:
+                raise ValueError("Unknown source queue")
+            item.response = response
+            item.due_date, item.response_alert_at = response.alarms(queue.response_policy)
+            item.reply_intent = None
+            if current and current.waiting_for_customer and item.state == WorkItemState.BLOCKED:
+                item.state = WorkItemState.IN_PROGRESS if item.assignment.claimed_by_user_id else WorkItemState.OPEN
+            if receipt and receipt.decision and not response.waiting_since:
+                if receipt.decision.action == "wait":
+                    response.waiting_for_customer = True
+                    item.state = WorkItemState.BLOCKED
+                else:
+                    response.resolved_by_reply = True
+                    self._mark_terminal(item, WorkItemState.DONE)
+                    event = WORK_ITEM_COMPLETED
+            item.updated_at = utcnow()
+            _ = await WorkItem.set(item)
+        await self._publish(item, event)
+        return item
+
+    async def release_inactive_claims(self, company_id: str, queue_id: str) -> int:
+        """После отзыва прав работа возвращается в свободные даже без нового сообщения и графика."""
+        operators = await self._operators(queue_id)
+        if not operators:
+            return 0
+        released = 0
+        after = ""
+        while pending := await WorkItem.list_sources_by_work_item_id_asc(
+            company_id, queue_id, after=after, limit=100, claimed_outside=operators,
+        ):
+            after = pending[-1].work_item_id
+            for candidate in pending:
+                async with WorkItem.for_change(company_id, candidate.work_item_id) as item:
+                    assignment = item.assignment
+                    if (
+                        item.reply_intent or not item.queue_only or item.state in TERMINAL_WORK_ITEM_STATES
+                        or not isinstance(assignment, QueueAssignment) or assignment.work_queue_id != queue_id
+                        or not assignment.claimed_by_user_id or await self._can_operate(item, assignment.claimed_by_user_id)
+                    ):
+                        continue
+                    item.assignment = QueueAssignment(work_queue_id=queue_id)
+                    item.state = WorkItemState.OPEN
+                    item.updated_at = utcnow()
+                    _ = await WorkItem.set(item)
+                await self._publish(item, WORK_ITEM_UPDATED)
+                released += 1
+        return released
+
+    async def check_response_alarm(
+        self, company_id: str, work_item_id: str, now: datetime,
+        deliver: Callable[[WorkItem, list[str], bool, str], Awaitable[None]],
+    ) -> None:
+        """Сверяем актуальные права, смену, срок и стадию под блокировкой задачи."""
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            phase = item.response
+            if (
+                item.reply_intent or not phase or not phase.waiting_since or not item.queue_only
+                or item.state in TERMINAL_WORK_ITEM_STATES or not isinstance(item.assignment, QueueAssignment)
+                or item.response_alert_at is None or item.response_alert_at > now
+            ):
+                return
+            queue = await WorkQueue.by_id(company_id, item.assignment.work_queue_id)
+            if queue is None:
+                raise ValueError("Unknown source queue")
+            policy = queue.response_policy
+            due, alarm = phase.alarms(policy)
+            if alarm and alarm <= now:
+                members = {uid for uid in await self._queue_recipients(item) if not self._is_requester(item, uid)}
+                assignee = item.assignment.claimed_by_user_id
+                duty = members
+                if policy and policy.enabled and policy.operator_ids:
+                    duty = members.intersection(policy.operator_ids)
+                if assignee and assignee in members:
+                    duty = {assignee}
+                elif assignee:
+                    item.assignment.claimed_by_user_id = None
+                    item.state = WorkItemState.OPEN
+                overdue = due is not None and due <= now
+                escalate = overdue or not duty
+                if escalate:
+                    duty = {queue.owner_user_id} if queue.owner_user_id in members else members
+                if not duty:
+                    raise ValueError("Queue needs another active operator")
+                key = f"{work_item_id}:{format_instant(phase.waiting_since)}:{escalate}"
+                await deliver(item, sorted(duty), escalate, uuid.uuid5(uuid.NAMESPACE_URL, key).hex)
+                phase.notified = True
+                phase.escalated = escalate
+                due, alarm = phase.alarms(policy)
+            item.due_date, item.response_alert_at = due, alarm
+            item.updated_at = utcnow()
+            _ = await WorkItem.set(item)
+        await self._publish(item, WORK_ITEM_UPDATED)
 
     async def create_manual_task(
         self,
@@ -239,11 +499,37 @@ class WorkItemService:
 
     # === Изменение ===
 
+    @staticmethod
+    async def _validate_related_task(
+        item: WorkItem, actor_user_id: str | None, links: list[WorkItemLink],
+    ) -> None:
+        """Однонаправленная связь. Никакой ссылки на закрытый источник в публичной задаче."""
+        if (
+            item.state in TERMINAL_WORK_ITEM_STATES or not item.links or links[:1] != item.links[:1]
+            or not actor_user_id
+        ):
+            raise ValueError("A registered source is immutable")
+        existing, proposed = item.links[1:], links[1:]
+        if len(proposed) + 1 == len(existing) and any(proposed == existing[:i] + existing[i + 1:] for i in range(len(existing))):
+            return
+        if not proposed or proposed[:-1] != existing or proposed[-1] in existing:
+            raise ValueError("Change one related task at a time")
+        link = proposed[-1]
+        if not isinstance(link, WorkItemToWorkItemLink) or link.relation != WorkItemLinkRelation.RELATED:
+            raise ValueError("Expected a related task")
+        target = await WorkItem.require_in_company(item.company_id, link.work_item_id)
+        if (
+            target.queue_only or not isinstance(target.created_by, UserActor)
+            or target.created_by.user_id != actor_user_id
+        ):
+            raise ValueError("Choose a task you created")
+
     async def update(
         self,
         *,
         company_id: str,
         work_item_id: str,
+        actor_user_id: str | None = None,
         title: str | None = None,
         description: str | None = None,
         priority: WorkItemPriority | None = None,
@@ -253,25 +539,33 @@ class WorkItemService:
         variables: VariableMap | None = None,
         attachments: list[FileRef] | None = None,
     ) -> WorkItem:
-        item = await WorkItem.require_in_company(company_id, work_item_id)
-        if title is not None:
-            item.title = title
-        if description is not None:
-            item.description = description
-        if priority is not None:
-            item.priority = priority
-        if due_date is not None:
-            item.due_date = due_date
-        if labels is not None:
-            item.labels = labels
-        if links is not None:
-            item.links = links
-        if variables is not None:
-            item.variables = normalize_variables_map(variables)
-        if attachments is not None:
-            item.attachments = list(attachments)
-        item.updated_at = utcnow()
-        _ = await WorkItem.set(item)
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            await self._require_claim(item, actor_user_id)
+            if item.response and due_date is not None and due_date != item.due_date:
+                raise ValueError("Response deadlines are set by the queue")
+            if links is not None and links != item.links:
+                if item.queue_only:
+                    await self._validate_related_task(item, actor_user_id, links)
+                elif any(isinstance(link, MailThreadLink) for link in links):
+                    raise ValueError("Mail threads must be registered from a role mailbox")
+            if title is not None:
+                item.title = title
+            if description is not None:
+                item.description = description
+            if priority is not None:
+                item.priority = priority
+            if due_date is not None:
+                item.due_date = due_date
+            if labels is not None:
+                item.labels = labels
+            if links is not None:
+                item.links = links
+            if variables is not None:
+                item.variables = normalize_variables_map(variables)
+            if attachments is not None:
+                item.attachments = list(attachments)
+            item.updated_at = utcnow()
+            _ = await WorkItem.set(item)
         saved = item
         await self._publish(saved, WORK_ITEM_UPDATED)
         if title is not None or description is not None:
@@ -283,20 +577,40 @@ class WorkItemService:
         *,
         company_id: str,
         work_item_id: str,
+        actor_user_id: str | None = None,
         assignment: WorkItemAssignment,
     ) -> WorkItem:
         """Сменить исполнителя любой non-terminal задачи (человек/очередь/агент).
 
         Работает для всех kind, включая operator_handoff (оператор -> flow и обратно).
         """
-        item = await WorkItem.require_in_company(company_id, work_item_id)
-        if item.state in TERMINAL_WORK_ITEM_STATES:
-            raise ValueError(
-                f"WorkItem {work_item_id!r} is in terminal state {item.state.value!r}"
-            )
-        item.assignment = assignment
-        item.updated_at = utcnow()
-        _ = await WorkItem.set(item)
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            await self._require_claim(item, actor_user_id)
+            if item.state in TERMINAL_WORK_ITEM_STATES:
+                raise ValueError(
+                    f"WorkItem {work_item_id!r} is in terminal state {item.state.value!r}"
+                )
+            if item.queue_only:
+                if (
+                    not isinstance(item.assignment, QueueAssignment)
+                    or not isinstance(assignment, QueueAssignment)
+                    or assignment.work_queue_id != item.assignment.work_queue_id
+                ):
+                    raise ValueError("A registered source must stay in its queue")
+                successor = assignment.claimed_by_user_id
+                if successor is not None:
+                    if successor == actor_user_id:
+                        return item
+                    if self._is_requester(item, successor):
+                        raise ValueError("Cannot assign a question to its requester")
+                    if not await self._can_operate(item, successor):
+                        raise ValueError("Only active operators can take over")
+                item.state = WorkItemState.IN_PROGRESS if successor else WorkItemState.OPEN
+            elif isinstance(assignment, QueueAssignment) and assignment.work_queue_id in WorkQueue.RESERVED.values():
+                raise ValueError("This queue only accepts registered support questions")
+            item.assignment = assignment
+            item.updated_at = utcnow()
+            _ = await WorkItem.set(item)
         saved = item
         await self._publish(saved, WORK_ITEM_UPDATED)
         await self._after_assignment_change(saved)
@@ -307,24 +621,28 @@ class WorkItemService:
         *,
         company_id: str,
         work_item_id: str,
+        actor_user_id: str | None = None,
         board_column_id: str | None = None,
         state: WorkItemState | None = None,
     ) -> WorkItem:
-        item = await WorkItem.require_in_company(company_id, work_item_id)
-        if item.state in TERMINAL_WORK_ITEM_STATES:
-            raise ValueError(
-                f"WorkItem {work_item_id!r} is in terminal state {item.state.value!r}"
-            )
-        target_state = state
-        if board_column_id is not None:
-            column = await self._require_column(company_id, item.board_id, board_column_id)
-            item.board_column_id = board_column_id
-            target_state = column.state
-        if target_state is not None:
-            self._assert_transition(item.state)
-            item.state = target_state
-        item.updated_at = utcnow()
-        _ = await WorkItem.set(item)
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            await self._require_claim(item, actor_user_id)
+            if item.queue_only and state in TERMINAL_WORK_ITEM_STATES:
+                raise ValueError("Complete the task through its resolution")
+            if item.state in TERMINAL_WORK_ITEM_STATES:
+                raise ValueError(
+                    f"WorkItem {work_item_id!r} is in terminal state {item.state.value!r}"
+                )
+            target_state = state
+            if board_column_id is not None:
+                column = await self._require_column(company_id, item.board_id, board_column_id)
+                item.board_column_id = board_column_id
+                target_state = column.state
+            if target_state is not None:
+                self._assert_transition(item.state)
+                item.state = target_state
+            item.updated_at = utcnow()
+            _ = await WorkItem.set(item)
         saved = item
         await self._publish(saved, WORK_ITEM_MOVED)
         return saved
@@ -336,63 +654,103 @@ class WorkItemService:
         work_item_id: str,
         user_id: str,
     ) -> WorkItem:
-        item = await WorkItem.require_in_company(company_id, work_item_id)
-        if not isinstance(item.assignment, QueueAssignment):
-            raise ValueError('claim is available only for queued tasks')
-        if (
-            item.assignment.claimed_by_user_id is not None
-            and item.assignment.claimed_by_user_id != user_id
-        ):
-            raise ValueError('Task is already claimed by another queue member')
-        if not await self._authz.can_view(
-            AuthzObject.work_queue(item.assignment.work_queue_id), user_id=user_id
-        ):
-            raise PermissionError('No access to this task queue')
-        item.assignment = QueueAssignment(
-            work_queue_id=item.assignment.work_queue_id,
-            claimed_by_user_id=user_id,
-        )
-        if item.state == WorkItemState.OPEN:
-            item.state = WorkItemState.IN_PROGRESS
-        item.updated_at = utcnow()
-        _ = await WorkItem.set(item)
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            if not isinstance(item.assignment, QueueAssignment):
+                raise ValueError('claim is available only for queued tasks')
+            if not await self._can_view_queue(item, user_id):
+                if item.queue_only:
+                    raise WorkItemNotFound(work_item_id)
+                raise PermissionError('No access to this task queue')
+            if item.queue_only:
+                protect_command_reply(operator_requirement(item.assignment.work_queue_id))
+            if self._is_requester(item, user_id):
+                raise PermissionError("Cannot claim one's own question")
+            self._assert_transition(item.state)
+            if item.assignment.claimed_by_user_id == user_id:
+                return item
+            if item.reply_intent:
+                raise ValueError("A reply is pending")
+            if (
+                item.assignment.claimed_by_user_id is not None
+                and item.assignment.claimed_by_user_id != user_id
+                and (not item.queue_only or await self._can_operate(item, item.assignment.claimed_by_user_id))
+            ):
+                raise WorkItemClaimConflict(item, item.assignment.claimed_by_user_id)
+            item.assignment = QueueAssignment(
+                work_queue_id=item.assignment.work_queue_id,
+                claimed_by_user_id=user_id,
+            )
+            if item.state == WorkItemState.OPEN:
+                item.state = WorkItemState.IN_PROGRESS
+            item.updated_at = utcnow()
+            _ = await WorkItem.set(item)
         saved = item
         await self._publish(saved, WORK_ITEM_UPDATED)
         return saved
+
+    @staticmethod
+    def _mark_terminal(item: WorkItem, state: WorkItemState) -> None:
+        item.state = state
+        if item.response:
+            item.response.waiting_for_customer = False
+            item.response_alert_at = None
+            item.due_date = None
 
     async def complete(
         self,
         *,
         company_id: str,
         work_item_id: str,
+        actor_user_id: str | None = None,
         resolution: WorkItemResolution | None = None,
         terminal_state: WorkItemState = WorkItemState.DONE,
+        expected_activity_at: datetime | None = None,
+        confirmation: SyncMessageLink | None = None,
     ) -> WorkItemCompletion:
         if terminal_state not in TERMINAL_WORK_ITEM_STATES:
             raise ValueError(f"{terminal_state.value!r} is not a terminal state")
-        item = await WorkItem.require_in_company(company_id, work_item_id)
-        if item.state in TERMINAL_WORK_ITEM_STATES:
-            return WorkItemCompletion(item, newly_terminal=False)
-        if (
-            terminal_state == WorkItemState.DONE
-            and item.kind == WorkItemKind.OPERATOR_HANDOFF
-            and item.interaction is not None
-            and item.interaction.mode == WorkItemInteractionMode.SINGLE_REPLY
-        ):
-            resolution_text = ""
-            resolution_files: list[FileRef] = []
+        async with WorkItem.for_change(company_id, work_item_id) as item:
+            if confirmation is None:
+                await self._require_claim(item, actor_user_id)
+            else:
+                # The source owner verifies channel membership before calling this internal path.
+                if (
+                    not actor_user_id or not self._is_requester(item, actor_user_id)
+                    or confirmation.requester_user_id != actor_user_id
+                    or self.source_id(company_id, confirmation) != work_item_id
+                    or not isinstance(item.assignment, QueueAssignment)
+                    or not isinstance(item.links[0], SyncMessageLink)
+                    or item.links[0].channel_id != confirmation.channel_id
+                    or item.links[0].message_id != confirmation.message_id
+                    or item.reply_intent or terminal_state != WorkItemState.DONE or resolution is not None
+                ):
+                    raise ValueError("Invalid source confirmation")
+            if item.state in TERMINAL_WORK_ITEM_STATES:
+                return WorkItemCompletion(item, newly_terminal=False)
+            if item.queue_only and item.response and item.response.activity_at != expected_activity_at:
+                raise ValueError("Read the latest reply before completing the question")
+            if (
+                terminal_state == WorkItemState.DONE
+                and item.kind == WorkItemKind.OPERATOR_HANDOFF
+                and item.interaction is not None
+                and item.interaction.mode == WorkItemInteractionMode.SINGLE_REPLY
+            ):
+                resolution_text = ""
+                resolution_files: list[FileRef] = []
+                if resolution is not None:
+                    resolution_text = resolution.text.strip()
+                    resolution_files = resolution.files
+                if resolution_text == "" and len(resolution_files) == 0:
+                    raise ValueError(
+                        "HITL single_reply complete requires resolution text or files"
+                    )
+            if confirmation and item.response:
+                item.response.confirmed_by_requester = True
+            self._mark_terminal(item, terminal_state)
             if resolution is not None:
-                resolution_text = resolution.text.strip()
-                resolution_files = resolution.files
-            if resolution_text == "" and len(resolution_files) == 0:
-                raise ValueError(
-                    "HITL single_reply complete requires resolution text or files"
-                )
-        item.state = terminal_state
-        if resolution is not None:
-            item.resolution = resolution
-        item.updated_at = utcnow()
-        _ = await WorkItem.set(item)
+                item.resolution = resolution
+            item.updated_at = utcnow()
+            _ = await WorkItem.set(item)
         saved = item
         await self._publish(saved, WORK_ITEM_COMPLETED)
         logger.info(
@@ -402,11 +760,16 @@ class WorkItemService:
         )
         return WorkItemCompletion(saved, newly_terminal=True)
 
-    async def cancel(self, *, company_id: str, work_item_id: str) -> WorkItemCompletion:
+    async def cancel(
+        self, *, company_id: str, work_item_id: str, actor_user_id: str | None = None,
+        expected_activity_at: datetime | None = None,
+    ) -> WorkItemCompletion:
         return await self.complete(
             company_id=company_id,
             work_item_id=work_item_id,
             terminal_state=WorkItemState.CANCELLED,
+            expected_activity_at=expected_activity_at,
+            actor_user_id=actor_user_id,
         )
 
     async def reject(
@@ -421,6 +784,12 @@ class WorkItemService:
 
     # === Комментарии ===
 
+    async def require_comment_access(self, company_id: str, work_item_id: str, user_id: str) -> WorkItem:
+        item = await self.require_visible(company_id, work_item_id, user_id)
+        if self._is_requester(item, user_id):
+            raise WorkItemNotFound(work_item_id)
+        return item
+
     async def add_comment(
         self,
         *,
@@ -431,7 +800,12 @@ class WorkItemService:
         text: str = "",
         files: list[FileRef] | None = None,
     ) -> WorkItemComment:
-        item = await WorkItem.require_in_company(company_id, work_item_id)
+        if isinstance(author, UserActor):
+            item = await self.require_comment_access(company_id, work_item_id, author.user_id)
+        else:
+            item = await WorkItem.require_in_company(company_id, work_item_id)
+            if item.queue_only:
+                raise WorkItemNotFound(work_item_id)
         comment = WorkItemComment(
             comment_id=f"wic_{uuid.uuid4().hex}",
             work_item_id=work_item_id,
@@ -443,6 +817,10 @@ class WorkItemService:
             created_at=utcnow(),
         )
         saved = await WorkItemComment.create(comment)
+        recipients = (
+            [uid for uid in await self._queue_recipients(item) if not self._is_requester(item, uid)]
+            if item.queue_only else self._recipient_user_ids(item)
+        )
         await publish_work_item_events(
             [
                 work_item_platform_event(
@@ -451,8 +829,8 @@ class WorkItemService:
                         "work_item_id": work_item_id,
                         "comment": saved.model_dump(mode="json"),
                     },
-                    company_id=company_id,
-                    recipient_user_ids=self._recipient_user_ids(item),
+                    item=item,
+                    recipient_user_ids=recipients,
                 )
             ]
         )
@@ -467,6 +845,50 @@ class WorkItemService:
 
     # === Очереди ===
 
+    async def ensure_support_queue(self) -> WorkQueue:
+        return await self._reserved_queue(WorkQueue.SUPPORT_SLUG, "Поддержка")
+
+    async def _reserved_queue(self, slug: str, name: str) -> WorkQueue:
+        queue = await WorkQueue.by_slug(SYSTEM_COMPANY_ID, slug)
+        if queue is None:
+            try:
+                queue = await self.create_queue(company_id=SYSTEM_COMPANY_ID, name=name, slug=slug)
+            except ValueError:
+                queue = await WorkQueue.by_slug(SYSTEM_COMPANY_ID, slug)
+                if queue is None:
+                    raise
+        if queue.work_queue_id != WorkQueue.RESERVED[slug]:
+            raise ValueError("The reserved queue address is occupied")
+        return queue
+
+    async def archive_contract(self, reference: str) -> WorkItem:
+        """Register a completed fact, without creating an open support case or assigning a user."""
+        if len(reference) != 32 or uuid.UUID(hex=reference).hex != reference:
+            raise ValueError("Invalid contract reference")
+        queue = await self._reserved_queue(WorkQueue.CONTRACTS_SLUG, "Договоры")
+        now = utcnow()
+        item = WorkItem(
+            work_item_id=f"wi_contract_{reference}", company_id=SYSTEM_COMPANY_ID,
+            title=f"Договор принят · {reference[:10].upper()}", created_by=SystemActor(),
+            description="Условия приняты при создании пространства. Ответ не требуется.",
+            assignment=QueueAssignment(work_queue_id=queue.work_queue_id), queue_only=True,
+            created_at=now, updated_at=now, state=WorkItemState.DONE,
+            resolution=WorkItemResolution(resolved_by=SystemActor(), text="Копия сохранена"),
+        )
+        recipients = await self._queue_recipients(item)
+        if not recipients:
+            raise ValueError("The contract queue has no owner")
+        event = work_item_platform_event(
+            type=WORK_ITEM_CREATED, item=item, recipient_user_ids=recipients,
+            payload={"work_item": item.model_dump(mode="json")},
+        )
+        run = await WorkItem.create_from_source(item, event=event, actor_user_id=hook_dispatch_internal_user_id(item))
+        await publish_lane_run(run, using="worktracker")
+        saved = await WorkItem.require_in_company(item.company_id, item.work_item_id)
+        if not saved.queue_only or saved.assignment != item.assignment or saved.state != WorkItemState.DONE:
+            raise ValueError("Conflicting contract ticket")
+        return saved
+
     async def create_queue(
         self,
         *,
@@ -476,6 +898,9 @@ class WorkItemService:
         description: str | None = None,
         creator: WorkActor | None = None,
     ) -> WorkQueue:
+        reserved = company_id == SYSTEM_COMPANY_ID and slug in WorkQueue.RESERVED
+        if reserved and creator is not None:
+            raise ValueError("Reserved queue address")
         existing = await WorkQueue.by_slug(company_id, slug)
         if existing is not None:
             raise ValueError(f"Queue with slug {slug!r} already exists")
@@ -487,7 +912,7 @@ class WorkItemService:
             owner_user_id = await self._queue_access.resolve_company_admin_owner(company_id)
         now = utcnow()
         queue = WorkQueue(
-            work_queue_id=f"wq_{uuid.uuid4().hex}",
+            work_queue_id=WorkQueue.RESERVED[slug] if reserved else f"wq_{uuid.uuid4().hex}",
             company_id=company_id,
             name=name,
             work_queue_slug=slug,
@@ -515,6 +940,13 @@ class WorkItemService:
             raise
         return saved
 
+    @staticmethod
+    async def _require_queue(company_id: str, work_queue_id: str) -> WorkQueue:
+        queue = await WorkQueue.by_id(company_id, work_queue_id)
+        if queue is None:
+            raise WorkQueueNotFound(f"Queue {work_queue_id!r} not found")
+        return queue
+
     async def delete_queue(
         self,
         *,
@@ -525,9 +957,9 @@ class WorkItemService:
         await self._authz.require_can_admin(
             AuthzObject.work_queue(work_queue_id), user_id=actor_user_id
         )
-        queue = await WorkQueue.by_id(company_id, work_queue_id)
-        if queue is None:
-            raise ValueError(f"Queue {work_queue_id!r} not found")
+        _ = await self._require_queue(company_id, work_queue_id)
+        if work_queue_id in WorkQueue.RESERVED.values():
+            raise ValueError("This queue is managed by the platform")
         await self._queue_access.sync_queue_deleted(work_queue_id)
         _ = await WorkQueue.delete_for_company(company_id, work_queue_id)
 
@@ -538,20 +970,28 @@ class WorkItemService:
         work_queue_id: str,
         name: str | None = None,
         description: str | None = None,
+        response_policy: ResponsePolicy | None = None,
         actor_user_id: str,
     ) -> WorkQueue:
         await self._authz.require_can_admin(
             AuthzObject.work_queue(work_queue_id), user_id=actor_user_id
         )
-        queue = await WorkQueue.by_id(company_id, work_queue_id)
-        if queue is None:
-            raise ValueError(f"Queue {work_queue_id!r} not found")
+        queue = await self._require_queue(company_id, work_queue_id)
         if name is not None:
             queue.name = name
         if description is not None:
             queue.description = description
+        changed = response_policy is not None and response_policy != queue.response_policy
+        if changed and response_policy is not None:
+            members = await self._operators(work_queue_id)
+            if set(response_policy.operator_ids).difference(members):
+                raise ValueError("Select active queue operators")
+            queue.response_policy = response_policy
         queue.updated_at = utcnow()
-        _ = await WorkQueue.set(queue)
+        async with atomic(using="worktracker"):
+            _ = await WorkQueue.set(queue)
+            if changed:
+                await WorkItem.reschedule_queue(company_id, work_queue_id, queue.updated_at)
         return queue
 
     async def get_queue_by_slug(self, company_id: str, slug: str) -> WorkQueue:
@@ -577,21 +1017,30 @@ class WorkItemService:
         role: WorkQueueMemberRelation = "member",
         actor_user_id: str | None = None,
     ) -> WorkQueueMember:
-        _ = company_id
         if not isinstance(member, UserActor):
             raise ValueError('queue member must be UserActor')
+        if work_queue_id in WorkQueue.RESERVED.values() and (
+            company_id != SYSTEM_COMPANY_ID or is_flow_employee_user_id(member.user_id)
+            or not await self._authz.check(
+                AuthzSubject.user(member.user_id), AuthzRelation.MEMBER, AuthzObject.company(company_id)
+            )
+        ):
+            raise ValueError("Support operators must be members of the platform team")
         if actor_user_id is not None:
             await self._authz.require_can_admin(
                 AuthzObject.work_queue(work_queue_id), user_id=actor_user_id
             )
+        queue = await self._require_queue(company_id, work_queue_id)
         await self._queue_access.set_member(
             work_queue_id, user_id=member.user_id, relation=role
         )
+        await publish_queue_access_changed(queue, member.user_id, removed=False)
         return WorkQueueMember(work_queue_id=work_queue_id, member=member, role=role)
 
     async def remove_queue_member(
         self,
         *,
+        company_id: str,
         work_queue_id: str,
         member: WorkActor,
         actor_user_id: str,
@@ -601,14 +1050,19 @@ class WorkItemService:
         await self._authz.require_can_admin(
             AuthzObject.work_queue(work_queue_id), user_id=actor_user_id
         )
+        queue = await self._require_queue(company_id, work_queue_id)
         if not await self._authz.can_view(
             AuthzObject.work_queue(work_queue_id), user_id=member.user_id
         ):
             return False
+        if work_queue_id in WorkQueue.RESERVED.values() and queue.owner_user_id == member.user_id:
+            raise ValueError("This queue requires an owner")
         await self._queue_access.remove_member(work_queue_id, user_id=member.user_id)
+        await publish_queue_access_changed(queue, member.user_id, removed=True)
         return True
 
-    async def list_queue_members(self, work_queue_id: str) -> list[WorkQueueMember]:
+    async def list_queue_members(self, company_id: str, work_queue_id: str) -> list[WorkQueueMember]:
+        _ = await self._require_queue(company_id, work_queue_id)
         rows = await self._queue_access.list_member_rows_by_user_id_asc(work_queue_id)
         return [
             WorkQueueMember(
@@ -636,8 +1090,15 @@ class WorkItemService:
             and assignment.claimed_by_user_id != user_id
         ):
             return False
+        return not self._is_requester(item, user_id) and await self._can_view_queue(item, user_id)
+
+    async def _can_view_queue(self, item: WorkItem, user_id: str) -> bool:
+        if not isinstance(item.assignment, QueueAssignment):
+            return False
+        if item.queue_only:
+            return await self._can_operate(item, user_id)
         return await self._authz.can_view(
-            AuthzObject.work_queue(assignment.work_queue_id), user_id=user_id
+            AuthzObject.work_queue(item.assignment.work_queue_id), user_id=user_id
         )
 
     # === Доски ===
@@ -771,6 +1232,20 @@ class WorkItemService:
             assigned_by_user_id=hook_dispatch_internal_user_id(item),
         )
 
+    async def _queue_recipients(self, item: WorkItem) -> list[str]:
+        if not isinstance(item.assignment, QueueAssignment):
+            raise ValueError("A restricted work item must have a queue")
+        return await self._operators(item.assignment.work_queue_id)
+
+    async def _operators(self, work_queue_id: str) -> list[str]:
+        subjects = await self._authz.list_users(
+            AuthzObject.work_queue(work_queue_id), AuthzRelation.OPERATOR
+        )
+        return sorted({
+            s.value for s in subjects
+            if s.kind is AuthzSubjectKind.USER and not is_flow_employee_user_id(s.value)
+        })
+
     async def _publish(self, item: WorkItem, event_type: WorkItemEventType) -> None:
         company_broadcast_types: frozenset[WorkItemEventType] = frozenset(
             {
@@ -780,7 +1255,7 @@ class WorkItemService:
                 WORK_ITEM_COMPLETED,
             }
         )
-        recipients = (
+        recipients = await self._queue_recipients(item) if item.queue_only else (
             None
             if event_type in company_broadcast_types
             else self._recipient_user_ids(item)
@@ -790,7 +1265,7 @@ class WorkItemService:
                 work_item_platform_event(
                     type=event_type,
                     payload={"work_item": item.model_dump(mode="json")},
-                    company_id=item.company_id,
+                    item=item,
                     recipient_user_ids=recipients,
                 )
             ]
@@ -835,4 +1310,4 @@ class WorkItemService:
                 ),
             )
 
-__all__ = ["WorkItemService", "WorkItemCompletion", "WorkItemMineSummary"]
+__all__ = ["WorkItemService", "WorkItemClaimConflict", "WorkItemCompletion", "WorkItemMineSummary"]

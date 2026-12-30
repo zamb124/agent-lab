@@ -2,6 +2,7 @@
  * Эффект companies — список компаний пользователя, проверка slug, создание.
  */
 
+import type { OfferRequest } from '../wire/frontend.gen.js';
 import { httpRequest } from '../http.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { COMPANIES_EVENTS } from '../reducers/companies.js';
@@ -14,7 +15,12 @@ function errorMessage(err: unknown): string {
 }
 
 /** Создание и check-slug — только frontend API; GET /me — на baseUrl сервиса (core router). */
-const FRONTEND_COMPANIES_API_PREFIX = '/frontend/api/companies';
+export const FRONTEND_COMPANIES_API_PREFIX = '/frontend/api/companies';
+
+// Legal documents and tax IDs stay outside the shared event history.
+export function presentAgreement(body: OfferRequest): Promise<unknown> {
+    return httpRequest({ method: 'POST', url: `${FRONTEND_COMPANIES_API_PREFIX}/offer`, body });
+}
 
 async function loadMyCompanies(base: string): Promise<unknown[]> {
     const data = await httpRequest({ method: 'GET', url: `${base}/api/companies/me` });
@@ -52,12 +58,10 @@ export function createCompaniesEffect({ baseUrl }: { baseUrl?: string }): (event
                 return;
             }
             case COMPANIES_EVENTS.CREATE_REQUESTED: {
-                const fields = payloadFields(event);
-                const name = stringField(fields.name);
-                const slug = stringField(fields.slug);
-                if (name === null || slug === null) throw new Error('companies.effect: name and slug required');
+                const { draft, confirmation } = payloadFields(event);
+                if (!isPlainRecord(draft) || !isPlainRecord(confirmation)) throw new Error('companies.effect: draft and confirmation required');
                 try {
-                    const data = await httpRequest({ method: 'POST', url: FRONTEND_COMPANIES_API_PREFIX, body: { name, slug } });
+                    const data = await httpRequest({ method: 'POST', url: FRONTEND_COMPANIES_API_PREFIX, body: { draft, confirmation } });
                     if (!isPlainRecord(data)) {
                         throw new Error('companies.effect: create response must be an object');
                     }

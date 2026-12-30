@@ -2,4 +2,5 @@
 
 from __future__ import annotations
 
-LANE_DATABASES: tuple[str, ...] = ("stock",)
+SUPPORT_LANE_DATABASES: tuple[str, ...] = ("sync", "worktracker")
+LANE_DATABASES: tuple[str, ...] = ("stock", *SUPPORT_LANE_DATABASES)

@@ -26,9 +26,11 @@ from core.models.identity_models.contracts import (
     UserStatus,
     is_platform_user_id,
 )
+from core.models.identity_models.legal_record import LegalRecord
 from core.models.identity_models.namespace import (
     Namespace,
 )
+from core.models.identity_models.pending_proposal import PendingProposal
 from core.models.identity_models.user import (
     User,
 )
@@ -58,6 +60,8 @@ __all__ = [
     "NamespaceNetworkleSettings",
     "NamespaceSyncSettings",
     "NamespaceKind",
+    "LegalRecord",
+    "PendingProposal",
     "Namespace",
     "User",
     "UserBadge",

@@ -792,10 +792,6 @@ export const marketingContentStyles = css`
         color: var(--error);
     }
 
-    .marketing-form-status.is-ok {
-        color: var(--success);
-    }
-
     .marketing-form-note {
         font-size: var(--text-sm);
         color: var(--text-tertiary);

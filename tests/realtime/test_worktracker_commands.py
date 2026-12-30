@@ -16,8 +16,10 @@ from typing import Literal
 import pytest
 from httpx2 import AsyncClient
 
+from apps.worktracker.di import WorktrackerDi
 from apps.worktracker.realtime.command_router import WORKTRACKER_OPERATIONS
 from core.types import JsonObject, JsonValue, require_json_object
+from core.worktracker.models import UserActor
 from tests.realtime.contracts import (
     CommandResult,
     CommandSession,
@@ -31,6 +33,8 @@ from tests.worktracker.helpers.builders import (
     build_manual_work_item_payload,
     build_queue_payload,
 )
+from tests.worktracker.helpers.restricted import restricted_question
+from tests.worktracker.helpers.support_mail import seed_mail
 
 _API = "/worktracker/api/v1"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
@@ -66,6 +70,7 @@ class OpCase:
 @dataclass
 class LiveCtx:
     client: AsyncClient
+    di: WorktrackerDi
     headers: dict[str, str]
     unique_id: str
     suffix: str
@@ -274,7 +279,25 @@ async def _setup_member_remove(ctx: LiveCtx) -> JsonObject:
     }
 
 
+async def _setup_mail(ctx: LiveCtx) -> JsonObject:
+    binding = await seed_mail(ctx.di, ctx.system_user_id, ctx.unique_id)
+    return {"mailbox_binding_id": binding, "uid": 1}
+
+
+async def _setup_mail_task(ctx: LiveCtx) -> JsonObject:
+    response = await ctx.client.post(
+        f"{_API}/work-items/register-mail", headers=ctx.headers, json=await _setup_mail(ctx),
+    )
+    return {"work_item_id": str_field(expect_json(response, ok=(200,), label="register_mail"), "work_item_id")}
+
+
 _CASES: dict[str, OpCase] = {
+    "worktracker/work_items/register_mail_requested": OpCase(
+        RestMirror("POST", f"{_API}/work-items/register-mail", "body_minus_path"), _setup_mail, True, "exact",
+    ),
+    "worktracker/work_items/resolve_mail_requested": OpCase(
+        RestMirror("GET", f"{_API}/work-items/{{work_item_id}}/mail", "none"), _setup_mail_task, True, "exact",
+    ),
     "worktracker/work_items/list_requested": OpCase(
         RestMirror("GET", f"{_API}/work-items", "query"),
         _setup_items_list,
@@ -422,6 +445,7 @@ async def _rest_command(
     headers: dict[str, str],
     rest: RestMirror[PayloadStrategy],
     payload: JsonObject,
+    ok: tuple[int, ...] = (200, 201, 204),
 ) -> JsonObject:
     path_params: dict[str, str] = {}
     for match in _PATH_PLACEHOLDER.finditer(rest.url):
@@ -452,7 +476,7 @@ async def _rest_command(
     )
     return expect_json(
         response,
-        ok=(200, 201, 204),
+        ok=ok,
         label=f"REST {rest.method} {url}",
     )
 
@@ -525,6 +549,7 @@ async def test_worktracker_op_ws_rest_identical(
     worktracker_http_service: None,
     realtime_service: None,
     worktracker_client_http: AsyncClient,
+    worktracker_di: WorktrackerDi,
     system_commands: CommandSession,
     system_user2_id: str,
     unique_id: str,
@@ -532,6 +557,7 @@ async def test_worktracker_op_ws_rest_identical(
     _ = worktracker_http_service, realtime_service
     case = _CASES[canonical_type]
     ws_ctx = LiveCtx(
+        di=worktracker_di,
         client=worktracker_client_http,
         headers=system_commands.principal.headers,
         unique_id=unique_id,
@@ -554,6 +580,7 @@ async def test_worktracker_op_ws_rest_identical(
         rest_marker = ws_ctx.marker
     else:
         rest_ctx = LiveCtx(
+            di=worktracker_di,
             client=worktracker_client_http,
             headers=system_commands.principal.headers,
             unique_id=unique_id,
@@ -624,3 +651,98 @@ async def test_worktracker_create_empty_payload_failed_terminal(
     assert event["type"] == "worktracker/work_items/create_failed"
     payload = event_payload(event)
     assert payload["error_code"] == "ws_invalid_payload"
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(90)
+async def test_restricted_queue_revocation_on_open_connection(
+    realtime_session_client: AsyncClient,
+    worktracker_http_service: None,
+    realtime_service: None,
+    worktracker_client_http: AsyncClient,
+    worktracker_di: WorktrackerDi,
+    system_commands: CommandSession,
+    system_user2_id: str,
+    unique_id: str,
+) -> None:
+    """Прямые команды на том же сокете и по HTTP после отзыва роли не подтверждают существование задачи."""
+    _ = worktracker_http_service, realtime_service
+    service = worktracker_di.work_item_service
+    owner = UserActor(user_id=system_user2_id)
+    member = UserActor(user_id=system_commands.principal.user_id)
+    queue, item = await restricted_question(service, owner.user_id, unique_id)
+    key = item.work_item_id
+    note = await service.add_comment(company_id="system", work_item_id=key, author=owner, text=f"Note-{unique_id}")
+
+    snapshots: dict[str, tuple[str, str]] = {}
+
+    async def request(
+        verb: str, payload: JsonObject, *, hidden: bool = False, resource: str = "work_items",
+    ) -> tuple[JsonObject, JsonObject]:
+        path = f"worktracker/{resource}/{verb}"
+        command = f"{path}_requested"
+        event = await system_commands.send(canonical_type=command, payload=payload, timeout_sec=10.0)
+        assert event["type"] == path + ("_failed" if hidden else "_succeeded"), event
+        ws = event_payload(event)
+        if not hidden:
+            name = f"{resource}/{verb}/{payload.get('offset', 0)}"
+            snapshots[name] = str_field(event, "event_id"), str_field(require_json_object(event["meta"]), "causation_id")
+        http = await _rest_command(
+            client=worktracker_client_http, headers=system_commands.principal.headers,
+            rest=_CASES[command].rest, payload=payload, ok=(404,) if hidden else (200,),
+        )
+        if hidden:
+            assert ws["error_code"] == "not_found"
+            for response in (ws, http):
+                assert item.title not in str(response) and note.text not in str(response)
+                assert queue.work_queue_id not in str(response) and owner.user_id not in str(response)
+        return ws, http
+
+    async def check_projection(visible: bool) -> None:
+        for response in await request("list", {"work_item_id": key, "work_queue_id": queue.work_queue_id}):
+            assert response["total"] == int(visible)
+            assert (item.title in str(response["items"])) is visible
+        for response in await request("list", {"work_queue_id": queue.work_queue_id, "offset": 1}):
+            assert response["total"] == int(visible) and response["items"] == []
+        for response in await request("list", {"limit": 1000}, resource="work_queues"):
+            assert (queue.work_queue_id in str(response["items"])) is visible
+        if visible:
+            for response in await request("members_list", {"work_queue_id": queue.work_queue_id}, resource="work_queues"):
+                assert owner.user_id in str(response["items"])
+        for response in await request("mine_summary", {}):
+            assert (queue.work_queue_id in str(response["work_queue_ids"])) is visible
+        for response in await request("item", {"work_item_id": key}, hidden=not visible):
+            assert (item.title in str(response)) is visible
+        for response in await request("comments_list", {"work_item_id": key}, hidden=not visible):
+            assert (note.text in str(response)) is visible
+
+    await check_projection(False)
+    await service.add_queue_member(
+        company_id="system", work_queue_id=queue.work_queue_id, member=member, actor_user_id=owner.user_id,
+    )
+    try:
+        await check_projection(True)
+        _ = await service.claim(company_id="system", work_item_id=key, user_id=member.user_id)
+    finally:
+        assert await service.remove_queue_member(
+            company_id=queue.company_id, work_queue_id=queue.work_queue_id, member=member, actor_user_id=owner.user_id,
+        )
+    assert set(snapshots) == {
+        "work_items/list/0", "work_items/list/1", "work_items/mine_summary/0", "work_items/item/0",
+        "work_items/comments_list/0", "work_queues/list/0", "work_queues/members_list/0",
+    }
+    for event_id, origin in snapshots.values():
+        for suffix in (event_id, f"{origin}/terminal"):
+            response = await realtime_session_client.get(f"/realtime/api/v1/events/{suffix}")
+            assert response.status_code == 404, response.text
+            assert item.title not in response.text and note.text not in response.text
+    await check_projection(False)
+    attempts: dict[str, JsonObject] = {
+        "claim": {}, "update": {"title": "Changed"}, "comment": {"text": "Hidden"},
+        "move": {"state": "blocked"}, "assign": {"assignment": {"assignee_kind": "users", "user_ids": [member.user_id]}},
+        "complete": {"resolution_text": "Close"}, "cancel": {}, "resolve_mail": {},
+    }
+    for verb, body in attempts.items():
+        await request(verb, {"work_item_id": key, **body}, hidden=True)
+    unchanged = await service.require_visible("system", key, owner.user_id)
+    assert unchanged.title == item.title and unchanged.state == "in_progress"

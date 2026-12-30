@@ -958,6 +958,16 @@ export interface ListResponse_IntegrationManifestItem_ {
 }
 
 /**
+ * Только адрес цепочки. Заголовки Message-ID и тема остаются в Почте.
+ */
+export interface MailThreadLink {
+    "link_kind"?: "mail_thread" | undefined;
+    "mailbox_binding_id": string;
+    "thread_key": string;
+    [key: string]: unknown;
+}
+
+/**
  * MemoryAllowance
  */
 export interface MemoryAllowance {
@@ -2331,6 +2341,21 @@ export interface QueueAssignment {
 }
 
 /**
+ * Фаза меняется только от принятого сообщения, независимо от назначения.
+ */
+export interface QueueResponse {
+    "activity_at": string;
+    "waiting_since": string | null;
+    "first_answered_at"?: string | null | undefined;
+    "waiting_for_customer"?: boolean | undefined;
+    "resolved_by_reply"?: boolean | undefined;
+    "confirmed_by_requester"?: boolean | undefined;
+    "notified"?: boolean | undefined;
+    "escalated"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * RagDocumentLink
  */
 export interface RagDocumentLink {
@@ -2447,6 +2472,26 @@ export interface RelationshipTypeCreate {
     "icon"?: string | null | undefined;
     "color"?: string | null | undefined;
     "weight_default"?: number | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Действие после доставки сообщения. Привязка к последней прочитанной позиции.
+ */
+export interface ReplyDecision {
+    "action": "wait" | "resolve";
+    "after_message_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Только адрес квитанции. Содержание переписки хранится в её источнике.
+ */
+export interface ReplyIntent {
+    "message_id": string;
+    "sender_id": string;
+    "team": boolean;
+    "decision"?: ReplyDecision | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2655,6 +2700,8 @@ export interface SyncMessageLink {
     "link_kind"?: "sync_message" | undefined;
     "channel_id": string;
     "message_id"?: string | null | undefined;
+    "requester_user_id"?: string | null | undefined;
+    "continues_message_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2753,11 +2800,15 @@ export interface WorkItem {
     "due_date"?: string | null | undefined;
     "labels"?: string[] | undefined;
     "assignment"?: UnassignedAssignment | UsersAssignment | QueueAssignment | undefined;
+    "reply_intent"?: ReplyIntent | null | undefined;
+    "response"?: QueueResponse | null | undefined;
+    "response_alert_at"?: string | null | undefined;
+    "queue_only"?: boolean | undefined;
     "blocking"?: boolean | undefined;
     "interaction"?: WorkItemInteractionSpec | null | undefined;
     "hooks"?: WorkItemHook[] | undefined;
     "resolution"?: WorkItemResolution | null | undefined;
-    "links"?: (NetworkleEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
+    "links"?: (NetworkleEntityLink | FlowSessionLink | MailThreadLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
     "variables"?: Record<string, VariableEntry> | undefined;
     "attachments"?: FileRef[] | undefined;
     "interaction_policy"?: WorkItemInteractionPolicy | null | undefined;

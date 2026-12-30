@@ -6,10 +6,10 @@ import asyncio
 from uuid import uuid4
 
 from apps.sync.channel_read_helpers import (
-    channel_read_entity_minimal,
     channel_read_from_entity,
 )
 from apps.sync.events import (
+    channel_requirement,
     event_channel_created,
     event_channel_member_added,
     event_channel_read_updated,
@@ -30,38 +30,27 @@ from apps.sync.models.channels import (
 from apps.sync.models.common import UserBrief
 from apps.sync.models.company_members import CompanyMemberRead
 from apps.sync.models.message import SyncMessage
-from apps.sync.models.threads import SyncThread
-from apps.sync.services.channel_scope import require_channel_scope
+from apps.sync.models.thread_read import SupportPreviewsRead, SyncThreadRead
+from apps.sync.models.threads import QuestionResults, QuestionScope, SyncThread
+from apps.sync.services.channel_scope import require_channel_scope, require_unmanaged_channel
+from apps.sync.services.support_history import is_support_operator
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from apps.sync.ws_presence import SyncPresenceService
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
+from core.context.command import protect_command_reply
 from core.events import publish_events
 from core.logging import get_logger
-from core.models.identity_models import Company, User
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.namespace import NamespaceService
 from core.pagination import ListResponse, OffsetPage
 from core.utils.time import utcnow
 from core.websocket import WsCommandError
+from core.worktracker.events import operator_requirement
+from core.worktracker.models import WorkQueue
 
 logger = get_logger(__name__)
-
-
-async def _channel_read_for_viewer(
-    entity: SyncChannel,
-    *,
-    viewer_user_id: str,
-    channel_access: SyncChannelAccessService,
-) -> ChannelRead:
-    """ChannelRead для ответа create/list: direct с заполненным peer."""
-    return await channel_read_from_entity(
-        entity,
-        viewer_user_id=viewer_user_id,
-        channel_access=channel_access,
-        resolve_user=True,
-        lane_summary=None,
-    )
 
 
 async def _update_channel_row(
@@ -70,6 +59,7 @@ async def _update_channel_row(
     *,
     actor_user_id: str,
     authz: AuthzService,
+    channel_access: SyncChannelAccessService,
 ) -> ChannelRead:
     data = body.model_dump(exclude_unset=True)
     if not data:
@@ -82,6 +72,7 @@ async def _update_channel_row(
         channel_id, user_id=actor_user_id, authz=authz, relation="admin"
     )
     entity = scope.channel
+    require_unmanaged_channel(entity.channel_type)
     if "name" in data:
         entity.name = data["name"]
     if "is_private" in data:
@@ -93,7 +84,7 @@ async def _update_channel_row(
     if "speech_to_chat_enabled" in data:
         entity.speech_to_chat_enabled = data["speech_to_chat_enabled"]
     saved = await SyncChannel.save_changed(entity)
-    return channel_read_entity_minimal(saved)
+    return await channel_read_from_entity(saved, viewer_user_id=actor_user_id, channel_access=channel_access)
 
 
 async def _find_existing_direct_for_pair(
@@ -138,6 +129,7 @@ async def _create_channel_row(
     Возвращает (ChannelRead, created_new). Для direct с тем же собеседником
     и namespace возвращается существующий канал с created_new=False (без дублей).
     """
+    require_unmanaged_channel(body.type.value)
     if body.type == ChannelType.DIRECT:
         mids = body.member_ids
         if mids is None or len(mids) != 1:
@@ -173,7 +165,7 @@ async def _create_channel_row(
             channel_access=channel_access,
         )
         if existing is not None:
-            read = await _channel_read_for_viewer(
+            read = await channel_read_from_entity(
                 existing,
                 viewer_user_id=actor_user_id,
                 channel_access=channel_access,
@@ -210,7 +202,7 @@ async def _create_channel_row(
         _ = await SyncChannel.delete_by_id(channel_id)
         raise
 
-    read = await _channel_read_for_viewer(
+    read = await channel_read_from_entity(
         entity,
         viewer_user_id=actor_user_id,
         channel_access=channel_access,
@@ -241,8 +233,16 @@ class SyncChannelService:
         peer_user_id: str | None = None,
     ) -> list[SyncChannel]:
         """SQL-кандидаты пересекаются с FGA can_view."""
-        if not channels:
-            return []
+        # В одном пакете до 100 проверок. Общий список требует двух проверок на канал.
+        chunk_size = 100 if peer_user_id is None else 50
+        visible: list[SyncChannel] = []
+        for start in range(0, len(channels), chunk_size):
+            visible.extend(await self._visible_batch(channels[start:start + chunk_size], user_id, peer_user_id))
+        return visible
+
+    async def _visible_batch(
+        self, channels: list[SyncChannel], user_id: str, peer_user_id: str | None,
+    ) -> list[SyncChannel]:
         checks: list[AuthzCheckItem] = [
             AuthzCheckItem(
                 subject=AuthzSubject.user(user_id),
@@ -273,6 +273,57 @@ class SyncChannelService:
             if viewer_ok and peer_ok
         ]
 
+    async def search_questions(
+        self, *, scope: QuestionScope, company_id: str, user_id: str, text: str, limit: int, offset: int,
+    ) -> QuestionResults:
+        participant = user_id if scope == "mine" else None
+        if scope == "desk":
+            if company_id != SYSTEM_COMPANY_ID or not await is_support_operator(self._authz, user_id):
+                raise WsCommandError("forbidden", "Operator access required", error_code="forbidden")
+            protect_command_reply(operator_requirement(WorkQueue.SUPPORT_ID))
+            candidates = await SyncChannel.support_channels()
+        else:
+            if not await self._channel_access.is_company_member(company_id, user_id):
+                raise WsCommandError("forbidden", "Company membership required", error_code="forbidden")
+            candidates = await SyncChannel.customer_support_channels(company_id, participant)
+        channels = await self.filter_visible(candidates, user_id=user_id)
+        owners = {c.channel_id: c.company_id for c in channels}
+        matching: set[str] = set()
+        if scope == "desk" and text:
+            directory = await Company.directory_by_ids(sorted(set(owners.values())))
+            term = text.casefold()
+            companies = {
+                company.company_id for company in directory.values()
+                if term in company.name.casefold() or term in company.company_id.casefold()
+                or (company.subdomain and term in f"@{company.subdomain}".casefold())
+            }
+            matching = {key for key, owner in owners.items() if owner in companies}
+        page = await SyncThread.search_questions_by_created_at_and_thread_id_desc(
+            text.removeprefix("#") if text.startswith("#") and len(text) > 1 else text,
+            visible=owners, matching=matching, participant=participant,
+            limit=limit, offset=offset,
+        )
+        protect_command_reply(*(channel_requirement(cid) for cid in sorted({m.channel_id for m in page.items})))
+        titles = await SyncMessage.root_previews({m.root_message_id: m.channel_id for m in page.items})
+        for result in page.items:
+            result.preview = titles.get(result.root_message_id)
+        return page
+
+    async def support_previews(self, message_ids: list[str], *, user_id: str) -> SupportPreviewsRead:
+        questions = await SyncThread.support_questions(message_ids)
+        channels = await SyncChannel.support_by_ids({q.channel_id for q in questions.values()})
+        visible = await self.filter_visible(channels, user_id=user_id)
+        owners = {channel.channel_id: channel.company_id for channel in visible}
+        allowed = {root: q for root, q in questions.items() if owners.get(q.channel_id) == q.company_id}
+        protect_command_reply(*(channel_requirement(cid) for cid in owners))
+        activity = await SyncThreadRead.latest_by_sent_at_and_message_id_desc(
+            [q.thread_id for q in allowed.values()], user_id,
+        )
+        return SupportPreviewsRead(
+            previews=await SyncMessage.root_previews({root: q.channel_id for root, q in allowed.items()}),
+            activity={root: activity[q.thread_id] for root, q in allowed.items() if q.thread_id in activity},
+        )
+
     async def list_channels(
         self,
         *,
@@ -293,21 +344,28 @@ class SyncChannelService:
             company_ids=company_ids,
             active_company_id=active_company_id,
             namespace=namespace,
-            limit=limit,
-            offset=offset,
+            limit=None,
+            offset=0,
         )
-        channels = await self.filter_visible(candidates, user_id=user_id)
-        return await self._channel_page(channels, user_id=user_id, limit=limit, offset=offset)
+        visible = await self.filter_visible(candidates, user_id=user_id)
+        return await self._channel_page(visible, user_id=user_id, limit=limit, offset=offset)
 
     async def _channel_page(
-        self, channels: list[SyncChannel], *, user_id: str, limit: int, offset: int,
+        self, visible: list[SyncChannel], *, user_id: str, limit: int, offset: int,
     ) -> OffsetPage[ChannelRead]:
+        channels = visible[offset:offset + limit]
+        protect_command_reply(*(
+            channel_requirement(row.channel_id) for row in channels if row.channel_type == ChannelType.SUPPORT.value
+        ))
         channel_ids = [channel.channel_id for channel in channels]
         summaries = await SyncMessage.channel_lane_summaries_by_channel_id_asc_and_sent_at_desc(
             channel_ids=channel_ids,
             viewer_user_id=user_id,
         )
-        company_names = await self._company_names_for(channels)
+        requester_ids = sorted({c.support_requester_id for c in channels if c.support_requester_id})
+        requesters = await User.get_many(requester_ids) if requester_ids else {}
+        viewer_settings = await SyncChannelMember.viewer_settings(user_id, channel_ids)
+        directory = await Company.directory_by_ids(sorted({c.company_id for c in channels}))
         sessions = await SyncCall.open_in_channels(channel_ids)
         invited = await SyncCallParticipant.invitations_for(user_id, [call.call_id for call in sessions])
         joinable = {call.channel_id: call.call_id for call in sessions if call.call_id in invited}
@@ -319,18 +377,13 @@ class SyncChannelService:
                 channel_access=self._channel_access,
                 resolve_user=True,
                 lane_summary=summaries[channel.channel_id],
-                owner_company_name=company_names.get(channel.company_id),
+                directory=directory,
+                requesters=requesters,
+                viewer_settings=viewer_settings,
             )
             read.active_call_id = joinable.get(channel.channel_id)
             items.append(read)
-        return OffsetPage[ChannelRead](items=items, total=len(items), limit=limit, offset=offset)
-
-    async def _company_names_for(self, channels: list[SyncChannel]) -> dict[str, str]:
-        company_ids = sorted({channel.company_id for channel in channels})
-        if len(company_ids) == 0:
-            return {}
-        companies = await Company.get_many(company_ids)
-        return {company_id: company.name for company_id, company in companies.items()}
+        return OffsetPage[ChannelRead](items=items, total=len(visible), limit=limit, offset=offset)
 
     async def create_channel(
         self,
@@ -369,27 +422,37 @@ class SyncChannelService:
             body,
             actor_user_id=actor_user_id,
             authz=self._authz,
+            channel_access=self._channel_access,
         )
 
     async def mark_read(
-        self, *, channel_id: str, user_id: str, through_message_id: str | None,
+        self, *, channel_id: str, user_id: str, through_message_id: str | None, thread_id: str | None = None,
     ) -> None:
         scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        if thread_id and not through_message_id:
+            raise WsCommandError("not_found", "Thread position required", error_code="not_found")
         if through_message_id is None:
             rows = await SyncMessage.list_root_lane_by_sent_at_and_message_id_desc(channel_id, limit=1)
             message = rows[0] if rows else None
         else:
             message = await SyncMessage.by_message_id(through_message_id)
             if (message is None or message.channel_id != channel_id
-                or message.company_id != scope.tenant_company_id or message.thread_id is not None
+                or message.company_id != scope.tenant_company_id or message.thread_id != thread_id
                 or message.deleted_at is not None):
                 raise WsCommandError("not_found", "Message not found.", error_code="not_found")
-        await SyncChannelMember.ensure_member(channel_id, user_id, company_id=scope.tenant_company_id)
-        if message is None or not await SyncChannelMember.update_last_read_at(
-            channel_id, user_id, message.sent_at, message_id=message.message_id,
-        ):
+        if message is None:
             return
-        recipients = await self._channel_access.list_member_user_ids(channel_id)
+        if thread_id:
+            if not await SyncThreadRead.advance(thread_id, user_id, message.message_id, message.sent_at):
+                return
+            recipients = [user_id]
+        else:
+            await SyncChannelMember.ensure_member(channel_id, user_id, company_id=scope.tenant_company_id)
+            if not await SyncChannelMember.update_last_read_at(
+                channel_id, user_id, message.sent_at, message_id=message.message_id,
+            ):
+                return
+            recipients = await self._channel_access.list_member_user_ids(channel_id)
         await publish_events(
             [
                 event_channel_read_updated(
@@ -397,6 +460,7 @@ class SyncChannelService:
                     user_id,
                     message.sent_at,
                     message_id=message.message_id,
+                    thread_id=thread_id,
                     company_id=scope.tenant_company_id,
                     recipient_user_ids=recipients,
                 ),
@@ -481,6 +545,7 @@ class SyncChannelService:
         scope = await require_channel_scope(
             channel_id, user_id=actor_user_id, authz=self._authz, relation="admin"
         )
+        require_unmanaged_channel(scope.channel.channel_type)
         await SyncChannelMember.ensure_member(
             channel_id, member_user_id, company_id=scope.tenant_company_id
         )
@@ -571,25 +636,12 @@ class SyncChannelService:
         if peer is None:
             raise WsCommandError("not_found", "User not found.", error_code="not_found")
         if peer_user_id == user_id:
-            candidates = await SyncChannel.list_member_channels_unified_by_type_and_name_asc(
-                user_id,
-                company_ids=company_ids,
-                active_company_id=active_company_id,
-                namespace=None,
-                limit=limit,
-                offset=offset,
+            return await self.list_channels(
+                user_id=user_id, company_ids=company_ids, active_company_id=active_company_id,
+                namespace=None, limit=limit, offset=offset,
             )
-            channels = await self.filter_visible(candidates, user_id=user_id)
-        else:
-            candidates = await SyncChannel.list_for_both_members_by_type_and_name_asc(
-                user_id,
-                peer_user_id,
-                limit=limit,
-                offset=offset,
-            )
-            channels = await self.filter_visible(
-                candidates,
-                user_id=user_id,
-                peer_user_id=peer_user_id,
-            )
-        return await self._channel_page(channels, user_id=user_id, limit=limit, offset=offset)
+        candidates = await SyncChannel.list_for_both_members_by_type_and_name_asc(
+            user_id, peer_user_id, limit=None, offset=0,
+        )
+        visible = await self.filter_visible(candidates, user_id=user_id, peer_user_id=peer_user_id)
+        return await self._channel_page(visible, user_id=user_id, limit=limit, offset=offset)

@@ -7,11 +7,30 @@ Ingress-канал пишет входящее Message хода verbatim (с fil
 
 from __future__ import annotations
 
-from a2a.types import Message, Part, Role, Task, TaskState, TaskStatus
+from a2a.types import Message, Part, Role, Task, TaskState, TaskStatus, TaskStatusUpdateEvent
 
 from apps.flows.src.message_identity import turn_message_id
-from core.a2a import set_task_status_state
+from core.a2a import make_task_status, set_task_status_state
 from core.a2a.client_tools import client_tool_results_from_message
+from core.a2a.codec import struct_from_mapping
+
+
+def canceled_status(task_id: str) -> TaskStatus:
+    """CancelTask и воркер могут одновременно зафиксировать одну и ту же отмену."""
+    return make_task_status(
+        TaskState.TASK_STATE_CANCELED,
+        message=Message(
+            message_id=f"status:{task_id}:canceled",
+            role=Role.ROLE_AGENT,
+            parts=[Part(text="Task cancelled")],
+        ),
+    )
+
+
+def canceled_event(task_id: str, context_id: str) -> TaskStatusUpdateEvent:
+    event = TaskStatusUpdateEvent(task_id=task_id, context_id=context_id, status=canceled_status(task_id))
+    event.metadata.CopyFrom(struct_from_mapping({"platformEventId": f"terminal:{task_id}:canceled"}))
+    return event
 
 
 def ingress_input_message_id(message: Message | None, content: str, task_id: str) -> str:

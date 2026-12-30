@@ -1,33 +1,33 @@
-# Subscription, usage and invoices
+# Balance, service prices and top-up history
 
-**Purpose:** Compare the balance with monthly spending and find your invoices.
+**Purpose:** Check the balance and see how much the team has spent this month.
 
-**Problems solved:** understand how much is being spent and download invoices without writing to support.
+**Problems solved:** Distinguish usage charges from the amounts you added to your balance.
 
-**Result:** plan, usage meters and history visible at a glance.
+**Result:** You can find a service price, check team spending and see the status of a top-up.
 
-## Step 1. Open «Billing»: plan and balance
+## Step 1. Check your plan and balance
 
-At the top, cards show the active plan, balance and period limits. If a usage nears its limit you see it here before it slows the work.
+See the plan, remaining balance, spending this month and billing period at the top.
 
-![Open «Billing»: plan and balance](billing-and-limits--01-billing-overview.png)
+![Check your plan and balance](billing-and-limits--01-billing-overview.png)
 
-## Step 2. Check the current plan
+## Step 2. Check the price of an operation
 
-Read the company’s plan name and remaining balance before reviewing the charges.
+Find the service you use. Hover over its price or tap the label to see how the charge is calculated.
 
-![Check the current plan](billing-and-limits--02-starting-screen.png)
+![Check the price of an operation](billing-and-limits--02-billing-prices.png)
 
-## Step 3. This month's usage, item by item
+## Step 3. Review monthly usage
 
-Scrolling down, the usage section details how much of each paid service was used (agents, document recognition, calls). The figures update by themselves.
+Check total calls and cost. The breakdown below shows the services your team used.
 
-![This month's usage, item by item](billing-and-limits--03-billing-usage.png)
+![Review monthly usage](billing-and-limits--03-billing-usage.png)
 
-## Step 4. Invoice history
+## Step 4. Check top-up history
 
-**Result demonstration.** At the bottom the history table lists past transactions and invoices with date and amount: one glance answers «when did we pay».
+**Result demonstration.** The history shows the date, amount and status of each payment. The list stays empty until your first top-up.
 
-**Summary.** Full control: plan, usage and invoices on one page, no support requests needed.
+**Summary.** Top-ups show money added to your account. The usage section shows monthly spending.
 
-![Invoice history](billing-and-limits--04-billing-history.png)
+![Check top-up history](billing-and-limits--04-billing-history.png)

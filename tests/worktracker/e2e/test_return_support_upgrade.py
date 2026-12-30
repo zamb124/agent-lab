@@ -49,7 +49,11 @@ async def test_registry_revision_requires_unmodified_source_and_content(archived
     assert previous.flow_id == candidate.flow_id == BUNDLE
     assert previous.content_signature() != candidate.content_signature()
     require_safe_bundle_update(BUNDLE, previous, candidate)
+    customized = previous.model_copy(deep=True)
+    assert customized.interface is not None
+    customized.interface.conversation_settings().show_model = False
     for changed in (
+        customized,
         previous.model_copy(update={"source": "api"}),
         previous.model_copy(update={"permission": ["restricted"]}),
         previous.model_copy(update={"hidden": not previous.hidden}),

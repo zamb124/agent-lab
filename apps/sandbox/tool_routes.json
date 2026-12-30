@@ -195,7 +195,7 @@
     },
     "sync.list_channels": {
       "owner": "frontend",
-      "fingerprint": "9d6cd921d6ed13fc428fb02f3e06c871ce4261c0a7fda77b7c8006919f766a5b",
+      "fingerprint": "97c0ece42a91855363e4155957a90c5bb9be8acecd48286b6b5e94706088655b",
       "target": "channel_id"
     },
     "sync.list_messages": {
@@ -11180,6 +11180,11 @@
               "show_reasoning": {
                 "default": false,
                 "title": "Show Reasoning",
+                "type": "boolean"
+              },
+              "show_model": {
+                "default": true,
+                "title": "Show Model",
                 "type": "boolean"
               },
               "show_memory": {

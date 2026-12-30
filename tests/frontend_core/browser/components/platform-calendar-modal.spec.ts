@@ -53,6 +53,23 @@ describe('platform-calendar-modal', () => {
         document.querySelector('platform-calendar-modal')?.remove();
     });
 
+    it('opens a new meeting with no conversation data and sends nothing on cancellation', async () => {
+        document.querySelector('platform-calendar-modal')?.remove();
+        modal = await fixture<TestEl>(html`<platform-calendar meetings-only .composeMeeting=${true}></platform-calendar>`);
+        const root = shadow(modal);
+        await waitUntil(() => !!root.querySelector('.event-compose'));
+        expect(qs<HTMLInputElement>(root, '.event-compose-title-input').value).to.equal('');
+        expect(modal._eventForm.attendees).to.deep.equal([]);
+        expect(modal._eventForm.description).to.equal('');
+        expect(modal._eventMetadata).to.deep.equal({});
+        expect(modal._eventAttachments).to.deep.equal([]);
+        expect(root.querySelector('.event-compose-row platform-button')).to.exist;
+        qs(root, '.event-dialog-header-actions button').click();
+        await elementUpdated(modal);
+        expect(root.querySelector('.event-compose')).to.equal(null);
+        expect(api.calls.some(call => call.url.endsWith('/calendar/events'))).to.equal(false);
+    });
+
     it('embeds the same calendar for meetings without the mail rail or a nested modal', async () => {
         document.querySelector('platform-calendar-modal')?.remove();
         modal = await fixture<TestEl>(html`<platform-calendar meetings-only style="height: 100dvh"></platform-calendar>`);
@@ -160,9 +177,12 @@ describe('platform-calendar-modal', () => {
     });
 
     it('positions overlapping meetings side by side after async load and reuses the week', async () => {
-        loadMeetings(2, modal._anchorDate);
-        await elementUpdated(modal);
         const root = shadow(modal);
+        // Wait for the first range response before delivering the update for the same week.
+        await waitUntil(() => api.calls.some(call => call.url.endsWith('/calendar/events/list'))
+            && !getPlatformBus().getState().calendar.loading && !!root.querySelector('.day-empty'));
+        loadMeetings(2, modal._anchorDate);
+        await waitUntil(() => root.querySelectorAll('.day-event-block').length === 2);
         const bounds = Array.from(root.querySelectorAll('.day-event-block'), el => el.getBoundingClientRect());
         expect(bounds).to.have.length(2);
         const [first, second] = bounds;

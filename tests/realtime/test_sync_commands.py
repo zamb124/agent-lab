@@ -19,14 +19,17 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.sync.realtime.command_router import SYNC_OPERATIONS
+from apps.worktracker.di import WorktrackerDi
 from core.config import get_settings
 from core.di.platform import PlatformDi
 from core.types import JsonObject, require_json_object
+from core.utils.tokens import get_token_service
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
     platform_auxiliary_upload_spec_json,
 )
 from tests.fixtures.audio_bytes import minimal_wav_silence
+from tests.fixtures.auth import Principal
 from tests.fixtures.shared_setup import exclusive_slot
 from tests.realtime.contracts import (
     CommandResult,
@@ -358,6 +361,30 @@ async def _setup_messages_edit(ctx: LiveCtx) -> JsonObject:
     }
 
 
+async def _setup_support_search(ctx: LiveCtx) -> JsonObject:
+    thread = await _setup_support_desk(ctx)
+    response = await ctx.client.post(f"{_API}/support/desk", headers=ctx.headers, json=thread)
+    item = expect_json(response, ok=(200,), label="registered support question")
+    assert str_field(item, "work_item_id")
+    return {"scope": "desk", "text": f"question{_token(ctx)}"}
+
+
+async def _setup_support_desk(ctx: LiveCtx) -> JsonObject:
+    question = await _setup_support_confirm(ctx)
+    return {"thread_id": question["thread_id"]}
+
+
+async def _setup_support_confirm(ctx: LiveCtx) -> JsonObject:
+    result = await ctx.client.post(f"{_API}/support/resolve", headers=ctx.headers, json={"private": True})
+    channel = expect_json(result, ok=(200,), label="resolve personal support")
+    root = await _send_text(ctx, str_field(channel, "channel_id"), f"question{_token(ctx)}")
+    return {"thread_id": str_field(root, "support_thread_id"), "after_message_id": str_field(root, "message_id")}
+
+
+async def _setup_support_previews(ctx: LiveCtx) -> JsonObject:
+    return {"message_ids": [str(ctx.unique_id)]}
+
+
 async def _setup_message_ids(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     sent = await _send_text(ctx, channel_id, f"msg{_token(ctx)}")
@@ -661,6 +688,18 @@ async def _setup_namespaces_update(ctx: LiveCtx) -> JsonObject:
 
 
 _CASES: dict[str, OpCase] = {
+    "sync/support/search_requested": _op(
+        "POST", f"{_API}/support/search", "body", _setup_support_search, same=True,
+    ),
+    "sync/support/confirm_requested": _op(
+        "POST", f"{_API}/support/confirm", "body", _setup_support_confirm, same=True,
+    ),
+    "sync/support/desk_requested": _op(
+        "POST", f"{_API}/support/desk", "body", _setup_support_desk, same=True,
+    ),
+    "sync/support/previews_requested": _op(
+        "POST", f"{_API}/support/previews", "body", _setup_support_previews, same=True,
+    ),
     "sync/support/resolve_requested": _op(
         "POST", f"{_API}/support/resolve", "none", empty_payload, same=True,
     ),
@@ -745,6 +784,9 @@ _CASES: dict[str, OpCase] = {
     ),
     "sync/messages/list_requested": _op(
         "GET", f"{_API}/channels/{{channel_id}}/messages", "query", _setup_messages_list, same=True,
+    ),
+    "sync/messages/locate_requested": _op(
+        "GET", f"{_API}/channels/{{channel_id}}/messages/{{message_id}}/address", "none", _setup_message_ids, same=True,
     ),
     "sync/messages/list_thread_requested": _op(
         "GET",
@@ -995,12 +1037,18 @@ async def test_sync_op_ws_rest_identical(
     sync_client_http: AsyncClient,
     auth_headers_system_user2: dict[str, str],
     system_commands: CommandSession,
+    worktracker_di: WorktrackerDi,
     command_cleanup: AsyncExitStack,
     system_user2_id: str,
     unique_id: str,
     frontend_di,
 ) -> None:
     _ = sync_service, sync_worker, realtime_service
+    if canonical_type in {"sync/support/search_requested", "sync/support/desk_requested"}:
+        # Членство в System не гарантирует работу в очереди. Оба транспорта используют её владельца.
+        queue = await worktracker_di.work_item_service.ensure_support_queue()
+        token = get_token_service().create_token(queue.owner_user_id, company_id=_COMPANY_ID)
+        system_commands = CommandSession(Principal(token), system_commands.clients)
     headers = {**system_commands.principal.headers, "Accept-Language": "ru"}
     case = _CASES[canonical_type]
     ws_ctx = LiveCtx(
@@ -1044,6 +1092,10 @@ async def test_sync_op_ws_rest_identical(
         payload=rest_payload,
         expect=case.expect,
     )
+    if canonical_type == "sync/support/search_requested":
+        ws_items, rest_items = ws_result["items"], rest_result["items"]
+        assert isinstance(ws_items, list) and isinstance(rest_items, list)
+        assert len(ws_items) == len(rest_items) == 1
     if canonical_type == "sync/messages/transcribe_audio_requested":
         assert ws_result["message_id"] == ws_payload["message_id"]
         assert rest_result["message_id"] == rest_payload["message_id"]

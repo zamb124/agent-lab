@@ -304,6 +304,38 @@ describe('createResourceCollection: effect (HTTP)', () => {
         expect(getCalls).toHaveLength(2);
     });
 
+    it('requires a complete ordered snapshot for removal signals', () => {
+        for (const flags of [{latestListOnly:true}, {listFetchAllPages:true}]) {
+            expect(() => createResourceCollection({...baseOpts(), ...flags, onListRemoval: () => {}}))
+                .toThrow('onListRemoval requires listFetchAllPages and latestListOnly');
+        }
+    });
+
+    it('does not infer lost access from an incomplete, filtered, duplicate or superseded snapshot', async () => {
+        const removed: unknown[] = [];
+        const r = createResourceCollection({
+            ...baseOpts(), listFetchAllPages:true, latestListOnly:true,
+            onListRemoval: row => removed.push(row.id),
+        });
+        const current = r.reducer(r.slice.initial, ev(r.events.LIST_LOADED, {items:[{id:'a'},{id:'b'}]}));
+        const pending = r.reducer(current, ev(r.events.LIST_REQUESTED, null, 'current'));
+        const ctx = buildCtx(() => ({[r.sliceKey]:pending}));
+        for (const [request, payload, items, total] of [
+            ['old', null, [], 0],
+            ['current', {namespace:'other'}, [], 0],
+            ['current', {offset:10}, [], 0],
+            ['current', null, [{id:'a'}], 2],
+            ['current', null, [{id:'a'},{id:'a'}], 2],
+        ] as const) {
+            fetchMock.respondJson('GET', /^\/api\/items\?limit=200&/, {items,total});
+            await r.effect(ev(r.events.LIST_REQUESTED, payload, request),ctx);
+        }
+        expect(removed).toEqual([]);
+        fetchMock.respondJson('GET', '/api/items?limit=200&offset=0', {items:[{id:'b'}], total:1});
+        await r.effect(ev(r.events.LIST_REQUESTED,null,'current'),ctx);
+        expect(removed).toEqual(['a']);
+    });
+
     it('CREATE_REQUESTED → fetch POST → CREATED + UI_TOAST_SHOW', async () => {
         const r = createResourceCollection(baseOpts());
         fetchMock.respondJson('POST', '/api/items', { id: 'new', name: 'Hi' });

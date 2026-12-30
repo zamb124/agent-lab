@@ -1,7 +1,7 @@
 """ShopOrderService — сценарии заказа: приём с витрины, статусная машина.
 
 Авторитетный слой — PostgreSQL; публичный ответ содержит только
-``public_code``. Идемпотентность по (shop_id, idempotency_key): повторный
+``public_code``. Идемпотентность по (shop_id, customer_id, idempotency_key): повторный
 submit формы возвращает тот же заказ без дубля строк.
 """
 
@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
+
+from oxyde import atomic
+from oxyde.exceptions import UniqueViolationError
 
 from apps.shop.config import ShopSettings
 from apps.shop.events import (
@@ -55,6 +58,7 @@ from apps.shop.services.modifier_pricing import (
     validate_and_price,
 )
 from apps.shop.services.promo_engine import CartLine, PricedCart, evaluate
+from apps.shop.services.seller import require_seller
 from apps.shop.services.shop_service import shop_scopes
 from apps.shop.tasks.task_names import SHOP_NOTIFY_CUSTOMER, SHOP_NOTIFY_ORDER
 from core.catalog.service import CatalogService
@@ -67,6 +71,7 @@ from core.errors.boundary import (
     PlatformConflictError,
     PlatformNotFoundError,
 )
+from core.models.identity_models.legal_record import document_digest
 from core.pagination import OffsetPage
 from core.request_scope import CustomerScope
 from core.tasks import enqueue
@@ -358,6 +363,15 @@ class ShopOrderService:
             raise PlatformNotFoundError("Storefront not found", error_code="storefront_not_found")
         return shop
 
+    @staticmethod
+    async def _duplicate(shop: Shop, customer: CustomerScope, key: str, digest: str) -> ShopOrder | None:
+        if not key:
+            return None
+        existing = await ShopOrder.get_by_idempotency_key(shop.shop_id, customer.customer_id, key)
+        if existing and existing.seller_snapshot.get("request_sha256") != digest:
+            raise PlatformConflictError("Order contents changed", error_code="order_changed")
+        return existing
+
     async def create_order(
         self, shop: Shop, payload: ShopOrderCreateRequest, *, customer: CustomerScope
     ) -> ShopOrder:
@@ -372,6 +386,14 @@ class ShopOrderService:
                 "Customer session scope does not match this storefront",
                 error_code="forbidden_scope",
             )
+        digest = document_digest(payload.model_dump_json())
+        existing = await self._duplicate(shop, customer, payload.idempotency_key, digest)
+        if existing:
+            return existing
+        seller = await require_seller(shop)
+        if seller and (payload.seller_digest != seller["digest"] or payload.confirmed_total_minor is None
+                       or not payload.idempotency_key):
+            raise PlatformConflictError("Review updated terms", error_code="seller_changed")
         open_state = shop_open_state(shop.working_hours, shop.timezone, utcnow())
         if not open_state.open:
             raise PlatformConflictError(
@@ -452,10 +474,6 @@ class ShopOrderService:
                 )
             table_id = table.shop_table_id
             table_label = table.label
-        if payload.idempotency_key:
-            existing = await ShopOrder.get_by_idempotency_key(shop.shop_id, payload.idempotency_key)
-            if existing is not None:
-                return existing
         priced = await self._price_items(shop, payload.items)
         priced_cart = await self._evaluate_promos(shop, priced, payload.delivery_type)
         items_total = sum(p.unit_minor * p.qty for p in priced)
@@ -493,6 +511,7 @@ class ShopOrderService:
         order = ShopOrder(
             shop_order_id=order_id,
             shop_id=shop.shop_id,
+            seller_snapshot={"terms": seller, "request_sha256": digest, "confirmed_total_minor": payload.confirmed_total_minor},
             public_code=public_code,
             customer_name=payload.customer_name,
             customer_phone=customer.phone_e164,
@@ -533,8 +552,17 @@ class ShopOrderService:
             status_history=[{"status": ShopOrderStatus.NEW.value, "at": format_instant(now)}],
         )
         try:
-            _ = await ShopOrder.create(order)
-            _ = await ShopOrderItem.create_many(order_items)
+            if payload.confirmed_total_minor is not None and payload.confirmed_total_minor != order.total_minor:
+                raise PlatformConflictError("Review updated total", error_code="order_total_changed")
+            async with atomic(using="shop"):
+                _ = await ShopOrder.create(order)
+                _ = await ShopOrderItem.create_many(order_items)
+        except UniqueViolationError:
+            await self._loyalty.refund_reward(order)
+            existing = await self._duplicate(shop, customer, payload.idempotency_key, digest)
+            if existing:
+                return existing
+            raise
         except Exception:
             # Claim уже произошёл — возвращаем награду, пока заказа нет.
             await self._loyalty.refund_reward(order)

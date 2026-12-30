@@ -673,7 +673,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     from apps.rag.tasks.task_names import RAG_INDEX_FILE
     from apps.sync.realtime.task_names import (
         DELIVER_CHANNEL_MESSAGE_NOTIFICATION,
-        DELIVER_SYNC_MENTION_NOTIFICATION,
         SYNC_AGGREGATE_CALL_TRANSCRIPT,
         SYNC_FINALIZE_RECORDING,
         SYNC_SPEECH_TO_CHAT_POLL,
@@ -838,9 +837,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         SYNC_SPEECH_TO_CHAT_POLL: sync_realtime_tasks.sync_speech_to_chat_poll_task,
         DELIVER_CHANNEL_MESSAGE_NOTIFICATION: (
             sync_notification_tasks.deliver_channel_message_notification
-        ),
-        DELIVER_SYNC_MENTION_NOTIFICATION: (
-            sync_notification_tasks.deliver_sync_mention_notification
         ),
         RAG_INDEX_FILE: rag_indexing_tasks.index_rag_file_task,
         # Mail worker tasks требуют IdleDi и IMAP port теста.

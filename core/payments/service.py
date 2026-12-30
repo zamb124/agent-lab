@@ -2,39 +2,45 @@
 Сервис для обработки платежей и пополнения баланса компаний.
 """
 
+import re
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING
 
 from core.clients.payment.base_provider import (
-    BasePaymentProvider,
-    PaymentProviderConfig,
     PaymentRequest,
     WebhookVerificationResult,
 )
+from core.clients.payment.tinkoff_provider import TinkoffProvider
 from core.clients.payment.tinkoff_token import (
     TINKOFF_ORDER_ID_MAX_LEN,
     TINKOFF_TRANSACTION_SUFFIX_HEX_LEN,
+    rubles_to_kopecks,
 )
+from core.context import require_context
+from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
 from core.models.identity_models import Company, User
 from core.models.payment_models import (
+    ACQUIRING_PROVIDERS,
+    INVOICE_NUMBER,
     BalanceGrantResult,
     CreatePaymentResponse,
+    PaymentConfirmation,
     PaymentProviderType,
     PaymentStatus,
     PaymentSyncOperation,
+    ReceiptTerms,
     TinkoffNotificationPayload,
 )
 from core.models.payment_notification import PaymentNotification
 from core.models.payment_transaction import PaymentTransaction
+from core.payments.checkout import receipt_email, reserve_checkout
+from core.payments.invoices import invoice_for
+from core.payments.orders import verified_order
 from core.short_links.service import require_platform_public_base_url
 from core.types import JsonObject
 from core.utils.domain import build_company_subdomain_absolute_url, get_protocol
 from core.utils.time import utcnow
-
-if TYPE_CHECKING:
-    pass
 
 logger = get_logger(__name__)
 
@@ -71,15 +77,6 @@ def _payment_provider_type(provider_name: str) -> PaymentProviderType:
     raise ValueError(f"Unknown provider: {provider_name}")
 
 
-def _customer_email(user: User) -> str | None:
-    if not user.emails:
-        return None
-    email = user.emails[0].strip()
-    if email == "":
-        raise ValueError("user email must be a non-empty string")
-    return email
-
-
 def payment_browser_return_url(
     *,
     host: str,
@@ -111,11 +108,22 @@ class PaymentService:
         self,
         company: Company,
         user: User,
-        amount: float,
-        provider: BasePaymentProvider[PaymentProviderConfig[str]],
-        *,
-        host: str,
+        payment: PaymentConfirmation,
+        provider: TinkoffProvider | None,
     ) -> CreatePaymentResponse:
+        host = require_context().host
+        amount = payment.amount
+        if provider is None:
+            number = "LX-" + payment.quote_id.upper()
+            invoice, _ = await reserve_checkout(company, user, payment, None, number)
+            if invoice.status not in (PaymentStatus.PENDING, PaymentStatus.SUCCESS):
+                raise PlatformConflictError("Check the existing order", error_code="order_in_progress")
+            archive = await invoice_for(invoice)
+            return CreatePaymentResponse(
+                payment_purpose=archive.purpose if invoice.status == PaymentStatus.PENDING else None,
+                transaction_id=invoice.transaction_id, payment_url=f"/frontend/api/billing/invoices/{number}",
+                provider=PaymentProviderType.INVOICE.value, status=invoice.status.value, amount=invoice.amount,
+            )
         transaction_id = generate_payment_transaction_id(company.company_id)
 
         logger.info(
@@ -151,41 +159,30 @@ class PaymentService:
             success_url=success_url,
             fail_url=fail_url,
             notification_url=notification_url,
-            customer_email=_customer_email(user),
+            customer_email=receipt_email(user),
             language="ru",
-            metadata={
-                "company_name": company.name,
-                "user_name": user.name,
-            },
+            metadata={},
         )
-
-        payment_response = await provider.create_payment(payment_request)
-
-        transaction = PaymentTransaction(
-            transaction_id=transaction_id,
-            company_id=company.company_id,
-            user_id=user.user_id,
-            amount=amount,
-            status=PaymentStatus.PENDING,
-            payment_provider=PaymentProviderType(provider.provider_name),
-            external_payment_id=payment_response.external_payment_id,
-            payment_url=payment_response.payment_url,
-            metadata=payment_response.metadata,
-        )
-
-        _ = await PaymentTransaction.set(transaction)
-
-        logger.info(
-            "payments.transaction_created",
-            transaction_id=transaction_id,
-            payment_url=payment_response.payment_url,
-        )
-
+        transaction, reserved = await reserve_checkout(company, user, payment, provider, transaction_id)
+        if reserved:
+            _, terms = await verified_order(transaction)
+            payment_request.receipt = ReceiptTerms.model_validate(terms["receipt"])
+            if terms.get("corporate_cards"):
+                payment_request.customer_name = str(terms["buyer"])
+                payment_request.customer_inn = str(terms["inn"])
+            payment_response = await provider.create_payment(payment_request)
+            if not payment_response.external_payment_id:
+                raise ValueError("Payment identifier missing")
+            transaction = await PaymentTransaction.bind_checkout(
+                transaction_id, payment_response.external_payment_id, payment_response.payment_url,
+            )
+        if transaction.status != PaymentStatus.PENDING or not transaction.payment_url:
+            raise PlatformConflictError("Check the existing order", error_code="order_in_progress")
         return CreatePaymentResponse(
-            transaction_id=transaction_id,
-            payment_url=payment_response.payment_url,
+            transaction_id=transaction.transaction_id,
+            payment_url=transaction.payment_url,
             provider=provider.provider_name,
-            status=PaymentStatus.PENDING.value,
+            status=transaction.status.value,
             amount=amount,
         )
 
@@ -255,6 +252,8 @@ class PaymentService:
             status=verification_result.status,
         )
 
+        if not verification_result.is_valid:
+            raise ValueError("Payment notification was not verified")
         notification_id = f"notif_{uuid.uuid4().hex[:16]}"
         provider_type = _payment_provider_type(provider_name)
         notification = PaymentNotification(
@@ -262,7 +261,7 @@ class PaymentService:
             provider=provider_type,
             transaction_id=verification_result.transaction_id,
             external_payment_id=verification_result.external_payment_id,
-            raw_data=raw_data,
+            raw_data=raw_data.model_copy(update={"Token": "[redacted]"}),
             processed=False,
         )
 
@@ -298,7 +297,21 @@ class PaymentService:
             _ = await PaymentNotification.set(notification)
             return
 
-        if abs(transaction.amount - amount) > 0.001:
+        if (transaction.payment_provider != provider_type
+                or transaction.metadata.get("provider", provider_name) != provider_name
+                or not verification_result.external_payment_id
+                or transaction.external_payment_id and transaction.external_payment_id != verification_result.external_payment_id):
+            raise ValueError("Payment webhook order mismatch")
+        if status in (PaymentStatus.SUCCESS.value, PaymentStatus.REFUNDED.value, PaymentStatus.REVIEW.value):
+            if not raw_data.Success or raw_data.ErrorCode != "0":
+                raise ValueError("Bank operation was not successful")
+        if status in (PaymentStatus.REFUNDED.value, PaymentStatus.REVIEW.value):
+            transaction.external_payment_id = verification_result.external_payment_id
+            _ = await self._apply_return(transaction, PaymentStatus(status), amount)
+            notification.processed = True
+            _ = await PaymentNotification.set(notification)
+            return
+        if transaction.amount != amount or raw_data.Amount != rubles_to_kopecks(transaction.amount):
             raise ValueError(
                 "Payment webhook amount mismatch: "
                 + f"transaction={transaction.amount} webhook={amount}"
@@ -329,13 +342,6 @@ class PaymentService:
             _ = await PaymentNotification.set(notification)
             return
 
-        if status == PaymentStatus.REFUNDED.value:
-            transaction.status = PaymentStatus.REFUNDED
-            await self.close_unsuccessful_payment(transaction)
-            notification.processed = True
-            _ = await PaymentNotification.set(notification)
-            return
-
         if status != PaymentStatus.SUCCESS.value:
             raise ValueError(f"Unexpected payment webhook status: {status}")
 
@@ -357,8 +363,8 @@ class PaymentService:
 
     async def get_transaction(self, transaction_id: str) -> PaymentTransaction | None:
         """Получает транзакцию по ID"""
-        if ":" not in transaction_id:
-            raise ValueError("transaction_id must include company_id prefix")
+        if ":" not in transaction_id and not re.fullmatch(INVOICE_NUMBER, transaction_id):
+            raise ValueError("Expected a company-prefixed transaction ID or invoice number")
         return await PaymentTransaction.by_transaction_id(transaction_id)
 
     async def list_pending_transactions(
@@ -390,7 +396,7 @@ class PaymentService:
         stored = await self.get_transaction(transaction.transaction_id)
         if stored is None:
             return False
-        if stored.status != PaymentStatus.PENDING:
+        if stored.status != PaymentStatus.PENDING or stored.payment_provider not in ACQUIRING_PROVIDERS:
             return False
         stored.status = PaymentStatus.FAILED
         stored.completed_at = utcnow()
@@ -403,37 +409,47 @@ class PaymentService:
         return True
 
     async def close_unsuccessful_payment(self, transaction: PaymentTransaction) -> None:
-        if transaction.status not in {PaymentStatus.FAILED, PaymentStatus.REFUNDED}:
-            raise ValueError(
-                "close_unsuccessful_payment requires failed or refunded, got "
-                + transaction.status.value
-            )
-        _ = await PaymentTransaction.set(transaction)
+        if transaction.status != PaymentStatus.FAILED:
+            raise ValueError("Expected failed payment")
+        _ = await PaymentTransaction.close_pending(transaction)
+
+    @staticmethod
+    async def _apply_return(transaction: PaymentTransaction, status: PaymentStatus, amount: float) -> bool:
+        full = status == PaymentStatus.REFUNDED and transaction.amount == amount
+        if not full:
+            logger.warning("payments.return_requires_review", transaction_id=transaction.transaction_id)
+        return await PaymentTransaction.apply_return(
+            transaction, full=full, reported_kopecks=rubles_to_kopecks(amount),
+        )
 
     async def apply_sync_operation(
         self,
         transaction: PaymentTransaction,
         operation: PaymentSyncOperation,
     ) -> bool:
-        if transaction.status != PaymentStatus.PENDING:
-            logger.warning(
-                "payments.transaction_already_processed",
-                transaction_id=transaction.transaction_id,
-                status=transaction.status,
-            )
-            return False
+        if transaction.payment_provider not in ACQUIRING_PROVIDERS:
+            raise ValueError("This order does not support acquiring sync")
+        if operation.transaction_id != transaction.transaction_id or operation.amount is None:
+            raise ValueError("Bank operation does not match the order")
         operation_id = operation.operation_id
         if operation_id is None or operation_id.strip() == "":
             raise ValueError("payment sync operation_id is required")
+        if transaction.external_payment_id and transaction.external_payment_id != operation_id:
+            raise ValueError("Bank payment identifier mismatch")
         transaction.external_payment_id = operation_id
+        if operation.status in (PaymentStatus.REFUNDED, PaymentStatus.REVIEW):
+            return await self._apply_return(transaction, operation.status, operation.amount)
+        if operation.amount != transaction.amount:
+            raise ValueError("Bank operation does not match the order")
+        if transaction.status != PaymentStatus.PENDING:
+            return False
         transaction.completed_at = utcnow()
         if operation.status == PaymentStatus.SUCCESS:
             transaction.status = PaymentStatus.SUCCESS
             return await self.finalize_successful_payment(transaction)
-        if operation.status in {PaymentStatus.FAILED, PaymentStatus.REFUNDED}:
+        if operation.status == PaymentStatus.FAILED:
             transaction.status = operation.status
-            await self.close_unsuccessful_payment(transaction)
-            return True
+            return await PaymentTransaction.close_pending(transaction)
         raise ValueError(f"unexpected payment sync status: {operation.status.value}")
 
     async def finalize_successful_payment(self, transaction: PaymentTransaction) -> bool:

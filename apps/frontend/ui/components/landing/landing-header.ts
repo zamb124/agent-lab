@@ -3,6 +3,7 @@
  */
 import { html, css } from 'lit';
 import { productLogoSrc } from '@platform/lib/utils/platform-services-catalog.js';
+import { publicSupportPath } from '@platform/lib/utils/build-service-entry-url.js';
 import { prefersReducedMotion } from '@platform/lib/utils/motion.js';
 import '@platform/lib/components/platform-icon.js';
 import { classMap } from 'lit/directives/class-map.js';
@@ -598,7 +599,7 @@ export class LandingHeader extends PlatformElement {
 
             @media (max-width: 400px) {
                 .lang-separator, .lang-option.active { display: none; }
-                .logo-wordmark { height: var(--space-8); }
+                .logo-wordmark { height: min(32px, var(--space-8)); }
             }
             @media (max-width: 639px), (max-width: 1023px) and (max-height: 480px) {
                 :host {
@@ -685,6 +686,9 @@ export class LandingHeader extends PlatformElement {
                     );
                 }
             
+                .logo { min-width: 0; flex-shrink: 1; }
+                .logo-wordmark { max-width: 100%; min-width: 0; flex-shrink: 1; }
+
                 .header-actions {
                     gap: 6px;
                 }
@@ -1018,7 +1022,7 @@ export class LandingHeader extends PlatformElement {
                         </div>
                     </div>
                     <a href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'} class="nav-link">${h('docs')}</a>
-                    <a href=${prefix + '/support'} class="nav-link" @click=${this._handleNavClick}>${h('support')}</a>
+                    <a href=${publicSupportPath(uiLocale)} class="nav-link" @click=${this._handleNavClick}>${h('support')}</a>
                     <a href=${prefix + '/blog'} class="nav-link" @click=${this._handleNavClick}>${h('blog')}</a>
                     <a href=${prefix + '/about'} class="nav-link" @click=${this._handleNavClick}>${h('company_page')}</a>
                     <a href=${prefix + '/roadmap'} class="nav-link" @click=${this._handleNavClick}>${h('roadmap')}</a>
@@ -1102,7 +1106,7 @@ export class LandingHeader extends PlatformElement {
                         </div>
                         <div class="mobile-secondary-grid">
                             <a href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('docs')}</a>
-                            <a href=${prefix + '/support'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('support')}</a>
+                            <a href=${publicSupportPath(uiLocale)} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('support')}</a>
                             <a href=${prefix + '/blog'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('blog')}</a>
                             <a href=${prefix + '/about'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('company_page')}</a>
                             <a href=${prefix + '/roadmap'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('roadmap')}</a>

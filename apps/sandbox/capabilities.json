@@ -12516,6 +12516,32 @@
               "title": "Channel Id",
               "type": "string"
             },
+            "company_id": {
+              "title": "Company Id",
+              "type": "string"
+            },
+            "owner_company_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Owner Company Name"
+            },
+            "owner_company_subdomain": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Owner Company Subdomain"
+            },
             "type": {
               "title": "Type",
               "type": "string"
@@ -12602,6 +12628,9 @@
           },
           "required": [
             "channel_id",
+            "company_id",
+            "owner_company_name",
+            "owner_company_subdomain",
             "type",
             "name",
             "namespace",
@@ -16699,6 +16728,20 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "expected_activity_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Activity At"
+        },
         "work_item_id": {
           "minLength": 1,
           "title": "Work Item Id",
@@ -16708,7 +16751,7 @@
       "required": [
         "work_item_id"
       ],
-      "title": "WorkItemIdPayload",
+      "title": "WorkItemCancelPayload",
       "type": "object"
     },
     "output_schema": {
@@ -16967,6 +17010,20 @@
       },
       "additionalProperties": false,
       "properties": {
+        "expected_activity_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Activity At"
+        },
         "resolution_id": {
           "anyOf": [
             {
@@ -17431,6 +17488,35 @@
           "type": "object"
         },
         "JsonValue": {},
+        "MailThreadLink": {
+          "additionalProperties": false,
+          "description": "Только адрес цепочки. Заголовки Message-ID и тема остаются в Почте.",
+          "properties": {
+            "link_kind": {
+              "const": "mail_thread",
+              "default": "mail_thread",
+              "title": "Link Kind",
+              "type": "string"
+            },
+            "mailbox_binding_id": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Mailbox Binding Id",
+              "type": "string"
+            },
+            "thread_key": {
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Thread Key",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mailbox_binding_id",
+            "thread_key"
+          ],
+          "title": "MailThreadLink",
+          "type": "object"
+        },
         "NetworkleEntityLink": {
           "additionalProperties": false,
           "properties": {
@@ -17573,6 +17659,34 @@
               ],
               "default": null,
               "title": "Message Id"
+            },
+            "requester_user_id": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requester User Id"
+            },
+            "continues_message_id": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Continues Message Id"
             }
           },
           "required": [
@@ -17853,6 +17967,7 @@
                 "calendar_event": "#/$defs/CalendarEventLink",
                 "file": "#/$defs/FileLink",
                 "flow_session": "#/$defs/FlowSessionLink",
+                "mail_thread": "#/$defs/MailThreadLink",
                 "networkle_entity": "#/$defs/NetworkleEntityLink",
                 "rag_document": "#/$defs/RagDocumentLink",
                 "stock_location": "#/$defs/StockLocationLink",
@@ -17868,6 +17983,9 @@
               },
               {
                 "$ref": "#/$defs/FlowSessionLink"
+              },
+              {
+                "$ref": "#/$defs/MailThreadLink"
               },
               {
                 "$ref": "#/$defs/SyncMessageLink"
@@ -18220,6 +18338,25 @@
           "default": false,
           "title": "Queue Unclaimed Only",
           "type": "boolean"
+        },
+        "response_filter": {
+          "anyOf": [
+            {
+              "enum": [
+                "waiting",
+                "answered",
+                "customer",
+                "overdue",
+                "closed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Response Filter"
         },
         "work_queue_ids": {
           "anyOf": [
@@ -19065,6 +19202,35 @@
           "type": "object"
         },
         "JsonValue": {},
+        "MailThreadLink": {
+          "additionalProperties": false,
+          "description": "Только адрес цепочки. Заголовки Message-ID и тема остаются в Почте.",
+          "properties": {
+            "link_kind": {
+              "const": "mail_thread",
+              "default": "mail_thread",
+              "title": "Link Kind",
+              "type": "string"
+            },
+            "mailbox_binding_id": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Mailbox Binding Id",
+              "type": "string"
+            },
+            "thread_key": {
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Thread Key",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mailbox_binding_id",
+            "thread_key"
+          ],
+          "title": "MailThreadLink",
+          "type": "object"
+        },
         "NetworkleEntityLink": {
           "additionalProperties": false,
           "properties": {
@@ -19174,6 +19340,34 @@
               ],
               "default": null,
               "title": "Message Id"
+            },
+            "requester_user_id": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requester User Id"
+            },
+            "continues_message_id": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Continues Message Id"
             }
           },
           "required": [
@@ -19362,6 +19556,7 @@
                     "calendar_event": "#/$defs/CalendarEventLink",
                     "file": "#/$defs/FileLink",
                     "flow_session": "#/$defs/FlowSessionLink",
+                    "mail_thread": "#/$defs/MailThreadLink",
                     "networkle_entity": "#/$defs/NetworkleEntityLink",
                     "rag_document": "#/$defs/RagDocumentLink",
                     "stock_location": "#/$defs/StockLocationLink",
@@ -19377,6 +19572,9 @@
                   },
                   {
                     "$ref": "#/$defs/FlowSessionLink"
+                  },
+                  {
+                    "$ref": "#/$defs/MailThreadLink"
                   },
                   {
                     "$ref": "#/$defs/SyncMessageLink"
@@ -19585,8 +19783,94 @@
     "description": "Patches queue name/description.",
     "execution_mode": "async",
     "input_schema": {
+      "$defs": {
+        "ResponsePolicy": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "title": "Enabled",
+              "type": "boolean"
+            },
+            "timezone": {
+              "title": "Timezone",
+              "type": "string"
+            },
+            "starts": {
+              "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+              "title": "Starts",
+              "type": "string"
+            },
+            "ends": {
+              "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+              "title": "Ends",
+              "type": "string"
+            },
+            "weekdays": {
+              "items": {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 7,
+              "minItems": 1,
+              "title": "Weekdays",
+              "type": "array"
+            },
+            "days_off": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 366,
+              "title": "Days Off",
+              "type": "array"
+            },
+            "operator_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 500,
+              "title": "Operator Ids",
+              "type": "array"
+            },
+            "first_minutes": {
+              "maximum": 1440,
+              "minimum": 1,
+              "title": "First Minutes",
+              "type": "integer"
+            },
+            "next_minutes": {
+              "maximum": 1440,
+              "minimum": 1,
+              "title": "Next Minutes",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "enabled",
+            "timezone",
+            "starts",
+            "ends",
+            "weekdays",
+            "first_minutes",
+            "next_minutes"
+          ],
+          "title": "ResponsePolicy",
+          "type": "object"
+        }
+      },
       "additionalProperties": false,
       "properties": {
+        "response_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResponsePolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "name": {
           "anyOf": [
             {

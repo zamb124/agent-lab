@@ -8,10 +8,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import pytest
 
 from apps.sync.constants import CHANNEL_TYPE_CALENDAR_MEETING
+from apps.sync.models.call_link import SyncCallLink
 
 
 @pytest.mark.asyncio
@@ -271,3 +273,33 @@ async def test_calendar_channel_type_is_calendar_meeting(
     row = next((c for c in listed.json()["items"] if c["channel_id"] == channel_id), None)
     assert row is not None
     assert row["type"] == CHANNEL_TYPE_CALENDAR_MEETING
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("private", [False, True])
+async def test_support_uses_separate_meeting_and_rejects_an_old_public_link(
+    sync_client, sync_auth_headers, sync_user_id, private: bool,
+) -> None:
+    result = await sync_client.post(
+        "/sync/api/v1/support/resolve", headers=sync_auth_headers, json={"private": private},
+    )
+    assert result.status_code == 200, result.text
+    channel = result.json()
+    channel_id = channel["channel_id"]
+    for path in ("invite", "links"):
+        denied = await sync_client.post(
+            f"/sync/api/v1/calls/{path}", headers=sync_auth_headers, json={"channel_id": channel_id},
+        )
+        assert denied.status_code == 403, denied.text
+
+    token = uuid4().hex
+    _ = await SyncCallLink.set(SyncCallLink(
+        link_token=token, channel_id=channel_id, company_id=channel["company_id"],
+        created_by_user_id=sync_user_id, expires_at=datetime.now(UTC) + timedelta(days=1),
+        is_persistent_channel_link=True,
+    ))
+    address = f"/sync/api/v1/calls/join/{token}"
+    info = await sync_client.get(address)
+    assert info.status_code == 404 and channel_id not in info.text, info.text
+    guest = await sync_client.post(address, json={"guest_name": "Guest"})
+    assert guest.status_code == 404 and channel_id not in guest.text, guest.text

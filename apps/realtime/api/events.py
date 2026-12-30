@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from apps.realtime.di import Di
+from apps.realtime.services.notifications import delivery_audience
 from core.context import get_context
 from core.events.contract import PlatformEvent
 from core.models.context_models import Context
@@ -22,8 +23,8 @@ async def get_terminal_platform_event(event_id: str, di: Di) -> PlatformEvent:
         terminal = await di.bus_service.get_terminal_for_causation(event_id)
     except KeyError:
         raise WsCommandError("not_found", f"terminal for {event_id} not found", error_code="not_found") from None
-    _require_readable_snapshot(
-        terminal,
+    await _require_readable_snapshot(
+        terminal, di,
         user_id=context.user.user_id,
         company_id=_require_active_company_id(context),
         not_found_detail=f"terminal for {event_id} not found",
@@ -40,8 +41,8 @@ async def get_platform_event(event_id: str, di: Di) -> PlatformEvent:
         event = await di.bus_service.get_event(event_id)
     except KeyError:
         raise WsCommandError("not_found", f"event {event_id} not found", error_code="not_found") from None
-    _require_readable_snapshot(
-        event,
+    await _require_readable_snapshot(
+        event, di,
         user_id=context.user.user_id,
         company_id=_require_active_company_id(context),
         not_found_detail=f"event {event_id} not found",
@@ -55,8 +56,9 @@ def _require_active_company_id(context: Context) -> str:
     return context.active_company.company_id
 
 
-def _require_readable_snapshot(
+async def _require_readable_snapshot(
     event: PlatformEvent,
+    di: Di,
     *,
     user_id: str,
     company_id: str,
@@ -64,6 +66,9 @@ def _require_readable_snapshot(
 ) -> None:
     if not _user_may_read_event(event, user_id=user_id):
         raise WsCommandError("not_found", not_found_detail, error_code="not_found")
+    if event.delivery and event.delivery.requirements:
+        if user_id not in (await delivery_audience(event, di.authz_service) or set()):
+            raise WsCommandError("not_found", not_found_detail, error_code="not_found")
     if event.company_id != company_id and event.company_id != "system":
         raise WsCommandError("not_found", not_found_detail, error_code="not_found")
 

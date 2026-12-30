@@ -2,6 +2,7 @@ import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/ren
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { sendKeys, setViewport } from '@web/test-runner-commands';
+import { registerMailOp } from '@platform/lib/events/resources/work-items.resource.js';
 import { MAIL_EVENTS } from '@platform/lib/events/reducers/mail.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -14,7 +15,7 @@ describe('platform mail-navigation', function () {
     this.timeout(15000);
     beforeEach(async () => {
         resetPlatformState();
-        bootstrapTestBus();
+        bootstrapTestBus({factories: [registerMailOp]});
         await ensureTokensLoaded();
     });
 

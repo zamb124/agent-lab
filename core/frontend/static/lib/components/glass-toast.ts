@@ -1,4 +1,5 @@
-import { html, css } from 'lit';
+import { renderSupportLink } from './support-link.js';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { notificationMotionStyles } from '../styles/shared/motion.styles.js';
@@ -54,6 +55,13 @@ export class GlassToast extends PlatformElement {
                 line-height: 1.4;
             }
 
+            .diagnostic { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+            .diagnostic code { flex: 1 0 100%; user-select: all; font-size: var(--text-xs); }
+            .diagnostic button, .diagnostic a {
+                padding: var(--space-1); border: none; background: transparent; color: var(--text-primary);
+                cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 0.2em;
+            }
+
             .close {
                 flex: none;
                 width: var(--control-min-tap-target);
@@ -68,12 +76,14 @@ export class GlassToast extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         message: { type: String },
+        diagnostic: {attribute: false},
         type: { type: String },
         duration: { type: Number },
         closing: { type: Boolean, reflect: true },
     };
 
     declare message: string;
+    declare diagnostic: string | null;
     declare type: string;
     declare duration: number;
     declare closing: boolean;
@@ -156,7 +166,14 @@ export class GlassToast extends PlatformElement {
                 <span class="icon ${kind}" role="img" aria-label=${this.t(`notice_${kind}`, {}, 'common')}>
                     <platform-icon name=${kind} size="20" aria-hidden="true"></platform-icon>
                 </span>
-                <div class="message">${this.message}</div>
+                <div class="message">${this.message}${kind === 'error' && this.diagnostic ? html`
+                    <div class="diagnostic">
+                        <code>${this.diagnostic}</code>
+                        <button type="button" @click=${() => this.diagnostic && this.copyToClipboard(this.diagnostic, {
+                            success_i18n_key: 'platform:menu.diagnostic_copied', error_i18n_key: 'platform:menu.diagnostic_copy_failed',
+                        })}>${this.t('menu.diagnostic_copy', {}, 'platform')}</button>
+                        ${renderSupportLink(this.t('menu.support', {}, 'platform'))}
+                    </div>` : nothing}</div>
                 <button type="button" class="btn-icon close" aria-label=${this.t('close', {}, 'common')} @click=${this.close}>
                     <platform-icon name="close" size="18" aria-hidden="true"></platform-icon>
                 </button>

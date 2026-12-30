@@ -6,11 +6,11 @@
 
 **Result:** support answers in the request channel, the history is preserved.
 
-## Step 1. Open support from the user menu
+## Step 1. Open Support above your profile
 
-Choose Support in the user menu — your personal channel with the platform team opens in a new tab.
+Select Support above your profile. Everyone in your company and the support team can read this chat.
 
-![Open support from the user menu](support-channel-platform-team-reply--01-support-channel-opened.png)
+![Open Support above your profile](support-channel-platform-team-reply--01-support-channel-opened.png)
 
 ## Step 2. Write your question to the support channel
 
@@ -26,13 +26,13 @@ The request appears in the support team chat list — the agent opens the channe
 
 ## Step 4. Agent answers in the request channel
 
-The answer is written right in the request channel — the user receives it instantly.
+Select View and reply below the question. Check the company subdomain and select Take before replying.
 
 ![Agent answers in the request channel](support-channel-platform-team-reply--04-agent-answer-sent.png)
 
 ## Step 5. Support reply received
 
-**Result demonstration.** The platform team reply appears in the channel in real time.
+**Result demonstration.** Open the replies below the question. The thread remains available after reloading.
 
 **Summary.** Support is reachable right from chat — no email or external systems.
 

@@ -33,6 +33,9 @@ class AuthzConsistency(StrEnum):
 
 
 class AuthzRelation(StrEnum):
+    REQUESTER = "requester"
+    OPERATOR = "operator"
+    SUPPORT_QUEUE = "support_queue"
     OWNER = "owner"
     ADMIN = "admin"
     EDITOR = "editor"

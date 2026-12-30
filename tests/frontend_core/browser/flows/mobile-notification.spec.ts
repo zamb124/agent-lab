@@ -26,6 +26,19 @@ describe('переход из уведомления в мобильной об�
             .to.deep.equal({ company: 'first', path: banner.url });
     });
 
+    it('keeps the recipient workspace of a Sync reply even when System is not the active company', () => {
+        const url = '/sync/c/support?message=reply';
+        for (const [current, destination] of [['first', 'system'], ['system', 'first']] as const) {
+            const android = {event_id:'event', recipient_id:session.user?.user_id, company_id:destination, url};
+            const auth = {...session, activeCompanyId:current};
+            for (const data of [android, {...android, service:'sync'}]) {
+                expect(notificationTarget(tap(data), auth)).to.deep.equal({company:destination, path:url});
+                expect(notificationTarget(tap({...data, recipient_id:'other'}), auth)).to.equal(null);
+                expect(notificationTarget(tap(data), initialAuthState)).to.equal(null);
+            }
+        }
+    });
+
     it('открывает с таймером только разрешённый маршрут получателя', () => {
         const data = { ...banner, company_id: 'second' };
         for (const action of ['tap', 'LINNEX_OPEN', 'LINNEX_OPEN_TRACK']) {

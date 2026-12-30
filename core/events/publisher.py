@@ -21,6 +21,7 @@ from collections.abc import Sequence
 
 from core.context import get_context
 from core.events.contract import (
+    DeliveryRequirement,
     EventDelivery,
     PlatformEvent,
     PlatformEventMeta,
@@ -107,6 +108,7 @@ async def publish_event_to_user(
     type: str,
     payload: JsonValue = None,
     *,
+    requirements: tuple[DeliveryRequirement, ...] = (),
     company_id: str | None = None,
     actor_user_id: str | None = None,
     correlation_id: str | None = None,
@@ -119,6 +121,7 @@ async def publish_event_to_user(
         [user_id],
         type,
         payload,
+        requirements=requirements,
         company_id=company_id,
         actor_user_id=actor_user_id,
         correlation_id=correlation_id,
@@ -133,6 +136,7 @@ async def publish_event_to_users(
     type: str,
     payload: JsonValue = None,
     *,
+    requirements: tuple[DeliveryRequirement, ...] = (),
     company_id: str | None = None,
     event_id: str | None = None,
     actor_user_id: str | None = None,
@@ -155,7 +159,7 @@ async def publish_event_to_users(
             trace_id=trace_id or _resolve_trace_id(),
             request_id=request_id or _resolve_request_id(),
         ),
-        delivery=EventDelivery(user_ids=user_ids),
+        delivery=EventDelivery(user_ids=user_ids, requirements=requirements),
     )
     await publish_event(event)
 

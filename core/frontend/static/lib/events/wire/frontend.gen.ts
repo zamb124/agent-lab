@@ -408,7 +408,7 @@ export type AuthzObjectType = "user" | "group" | "company" | "platform" | "platf
 /**
  * AuthzRelation
  */
-export type AuthzRelation = "owner" | "admin" | "editor" | "viewer" | "member" | "manager" | "parent" | "company" | "platform" | "namespace" | "catalog" | "source" | "lister" | "flow" | "company_viewer" | "can_share" | "can_view" | "can_edit" | "can_admin" | "can_list";
+export type AuthzRelation = "requester" | "operator" | "support_queue" | "owner" | "admin" | "editor" | "viewer" | "member" | "manager" | "parent" | "company" | "platform" | "namespace" | "catalog" | "source" | "lister" | "flow" | "company_viewer" | "can_share" | "can_view" | "can_edit" | "can_admin" | "can_list";
 
 /**
  * AuthzSubjectKind
@@ -476,6 +476,19 @@ export interface BalanceAmount {
 }
 
 /**
+ * BankReceipt
+ */
+export interface BankReceipt {
+    "amount": number;
+    "number": string;
+    "operation": string;
+    "payer_inn": string;
+    "reference": string;
+    "confirmed": boolean;
+    [key: string]: unknown;
+}
+
+/**
  * Результат смены тарифного плана компании.
  */
 export interface BillingPlanChangeResponse {
@@ -521,6 +534,9 @@ export interface BillingRate {
  * Информация о подписке
  */
 export interface BillingSubscription {
+    "can_topup": boolean;
+    "can_invoice"?: boolean | undefined;
+    "can_change_plan": boolean;
     "plan": string;
     "balance": number;
     "available_balance": number;
@@ -529,15 +545,6 @@ export interface BillingSubscription {
     "current_month_spent": number;
     "billing_period_start": string;
     "sandbox": SandboxAllowance;
-    [key: string]: unknown;
-}
-
-/**
- * Сумма пополнения и origin браузера для redirect URL платёжного провайдера.
- */
-export interface BillingTopupPayload {
-    "amount": number;
-    "public_host": string;
     [key: string]: unknown;
 }
 
@@ -587,6 +594,11 @@ export interface ChangePlanRequest {
  */
 export interface CloseDeletionRequest {
     "request_id": string;
+    "resolution": "erased" | "partially_retained" | "not_verified" | "withdrawn" | "no_account";
+    "identity_verified": boolean;
+    "evidence_sha256": string;
+    "response_sha256": string;
+    "retention_basis_sha256"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -614,12 +626,8 @@ export interface CompanyContextPatch {
  * CompanyCreatePayload
  */
 export interface CompanyCreatePayload {
-    "name": string;
-    "slug": string;
-    /**
-     * Host браузера — apex для redirect_url на субдомен
-     */
-    "public_host": string;
+    "draft": CompanyDraft;
+    "confirmation": Confirmation;
     [key: string]: unknown;
 }
 
@@ -631,6 +639,15 @@ export interface CompanyCreated {
     "name": string;
     "subdomain": string;
     "redirect_url": string;
+    [key: string]: unknown;
+}
+
+/**
+ * CompanyDraft
+ */
+export interface CompanyDraft {
+    "name": string;
+    "slug": string;
     [key: string]: unknown;
 }
 
@@ -788,6 +805,18 @@ export interface Condition {
 }
 
 /**
+ * Confirmation
+ */
+export interface Confirmation {
+    "offer_id": string;
+    "digest": string;
+    "adult": boolean;
+    "accepted": boolean;
+    "authorized": boolean;
+    [key: string]: unknown;
+}
+
+/**
  * Lightweight company_workspace без NETWORKLE template.
  */
 export interface ConsoleNamespaceCreatePayload {
@@ -921,9 +950,19 @@ export interface CreateEmbedConfigRequest {
 }
 
 /**
+ * Amount entered for a preview. This alone never authorises Init.
+ */
+export interface CreatePaymentRequest {
+    "method"?: "card" | "invoice" | undefined;
+    "amount": number;
+    [key: string]: unknown;
+}
+
+/**
  * Ответ при создании платежа
  */
 export interface CreatePaymentResponse {
+    "payment_purpose"?: string | null | undefined;
     /**
      * ID транзакции
      */
@@ -1326,6 +1365,7 @@ export interface FlowUIConversationSettings {
     "suggested_prompts"?: string[] | undefined;
     "placeholder"?: string | undefined;
     "show_reasoning"?: boolean | undefined;
+    "show_model"?: boolean | undefined;
     "show_memory"?: boolean | undefined;
     "tool_calls"?: "hidden" | "compact" | "detailed" | undefined;
     "show_activity"?: boolean | undefined;
@@ -1608,6 +1648,34 @@ export interface LeadRequestsListPayload {
 }
 
 /**
+ * LedgerEntry
+ */
+export interface LedgerEntry {
+    "transaction_id": string;
+    "company_id": string;
+    "company_name": string;
+    "amount": number;
+    "status": PaymentStatus;
+    "provider": PaymentProviderType;
+    "operation": string | null;
+    "created_at": string;
+    "completed_at": string | null;
+    [key: string]: unknown;
+}
+
+/**
+ * LedgerPage
+ */
+export interface LedgerPage {
+    "provider"?: PaymentProviderType | null | undefined;
+    "status"?: PaymentStatus | null | undefined;
+    "reference"?: string | undefined;
+    "offset"?: number | undefined;
+    "limit"?: number | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * ListResponse[TransactionResponse]
  */
 export interface ListResponse_TransactionResponse_ {
@@ -1844,6 +1912,29 @@ export interface ObjectStorage {
 }
 
 /**
+ * Offer
+ */
+export interface Offer {
+    "offer_id": string;
+    "digest": string;
+    "expires_at": string;
+    "text": string;
+    "action": string;
+    "adult_label": string;
+    "authority_label": string;
+    [key: string]: unknown;
+}
+
+/**
+ * OfferRequest
+ */
+export interface OfferRequest {
+    "draft": CompanyDraft;
+    "party": Party;
+    [key: string]: unknown;
+}
+
+/**
  * OffsetPage[AccountDeletionRequest]
  */
 export interface OffsetPage_AccountDeletionRequest_ {
@@ -1974,14 +2065,49 @@ export interface OffsetPayload {
 }
 
 /**
- * Источник пополнения. Новые Init — только tinkoff/grant.
+ * Party
  */
-export type PaymentProviderType = "tinkoff" | "grant" | "yoomoney";
+export interface Party {
+    "kind": "personal" | "self_employed" | "entrepreneur" | "company";
+    "authority": "self" | "director" | "proxy";
+    "inn": string;
+    "registered_name"?: string | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * PaymentConfirmation
+ */
+export interface PaymentConfirmation {
+    "method"?: "card" | "invoice" | undefined;
+    "amount": number;
+    "quote_id": string;
+    "digest": string;
+    "confirmed": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * Источник пополнения. Для перевода по реквизитам используем invoice.
+ */
+export type PaymentProviderType = "tinkoff" | "grant" | "invoice" | "yoomoney";
+
+/**
+ * PaymentQuote
+ */
+export interface PaymentQuote {
+    "quote_id": string;
+    "digest": string;
+    "expires_at": string;
+    "text": string;
+    "action": string;
+    [key: string]: unknown;
+}
 
 /**
  * Статус транзакции пополнения
  */
-export type PaymentStatus = "pending" | "success" | "failed" | "cancelled" | "refunded";
+export type PaymentStatus = "pending" | "success" | "failed" | "cancelled" | "refunded" | "review";
 
 /**
  * Начисление гранта на баланс (только компания system).
@@ -2207,6 +2333,22 @@ export interface PlatformTracingSpanItem {
     "events"?: TraceSpanEvent[] | undefined;
     "company_name"?: string | null | undefined;
     "user_display_name"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * PostingResult
+ */
+export interface PostingResult {
+    "applied": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * PreviewInviteRequest
+ */
+export interface PreviewInviteRequest {
+    "short_code": string;
     [key: string]: unknown;
 }
 
@@ -3003,9 +3145,7 @@ export interface FrontendCommandMap {
     "frontend/billing/plan_change_requested": { payload: ChangePlanRequest; result: BillingPlanChangeResponse },
     "frontend/billing/quotes_requested": { payload: EmptyPayload; result: BillingQuotes },
     "frontend/billing/subscription_requested": { payload: EmptyPayload; result: BillingSubscription },
-    "frontend/billing/topup_requested": { payload: BillingTopupPayload; result: CreatePaymentResponse },
     "frontend/billing/usage_requested": { payload: EmptyPayload; result: BillingUsage },
-    "frontend/companies/create_requested": { payload: CompanyCreatePayload; result: CompanyCreated },
     "frontend/companies/slug_check_requested": { payload: CompanySlugCheckPayload; result: CompanySlugCheckResult },
     "frontend/companies/system_access_grant_requested": { payload: SystemAccessGrantPayload; result: SystemAccessGranted },
     "frontend/companies/system_access_revoke_requested": { payload: SystemAccessRevokePayload; result: SystemAccessRevoked },
@@ -3171,15 +3311,9 @@ export interface FrontendEventMap {
     "frontend/billing/subscription_failed": PlatformCommandEventPayload,
     "frontend/billing/subscription_requested": PlatformCommandEventPayload,
     "frontend/billing/subscription_succeeded": PlatformCommandEventPayload,
-    "frontend/billing/topup_failed": PlatformCommandEventPayload,
-    "frontend/billing/topup_requested": PlatformCommandEventPayload,
-    "frontend/billing/topup_succeeded": PlatformCommandEventPayload,
     "frontend/billing/usage_failed": PlatformCommandEventPayload,
     "frontend/billing/usage_requested": PlatformCommandEventPayload,
     "frontend/billing/usage_succeeded": PlatformCommandEventPayload,
-    "frontend/companies/create_failed": PlatformCommandEventPayload,
-    "frontend/companies/create_requested": PlatformCommandEventPayload,
-    "frontend/companies/create_succeeded": PlatformCommandEventPayload,
     "frontend/companies/slug_check_failed": PlatformCommandEventPayload,
     "frontend/companies/slug_check_requested": PlatformCommandEventPayload,
     "frontend/companies/slug_check_succeeded": PlatformCommandEventPayload,

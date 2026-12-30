@@ -4,6 +4,8 @@
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
+import './payment-ledger.js';
+import { formatBillingNumber } from '@platform/lib/utils/company-prices.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -50,7 +52,7 @@ interface PricingLayerRow {
     global_override: number | null;
     company_override: number | null;
     base_effective: number | null;
-    tariff_multiplier: number;
+    tariff_multiplier: number | null;
     unit_effective: number | null;
     source: string;
 }
@@ -162,7 +164,7 @@ function objectList(value: unknown, label: string): Record<string, unknown>[] {
 
 const COMPANIES_PAGE_SIZE = 50;
 
-const TABS = Object.freeze(['companies', 'prices_rules', 'usage']);
+const TABS = Object.freeze(['companies', 'transactions', 'prices_rules', 'usage']);
 const BILLING_RULE_ATTR_SUGGESTIONS = Object.freeze([
     'platform.billing.quantity',
     'platform.billing.settlement_quantity_rub',
@@ -203,7 +205,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
     declare _rulesDraftError: string;
     declare _matchModeDraft: Record<string, string>;
     declare _usageFilters: Record<string, string>;
-;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -226,6 +227,14 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 cursor: pointer;
                 font-size: var(--text-sm);
                 border-bottom: 2px solid transparent;
+            }
+            @media (max-width: 600px) {
+                .tabs {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: var(--space-1);
+                }
+                .tab { min-height: 44px; padding: var(--space-2) var(--space-1); }
             }
             .tab[aria-selected="true"] {
                 color: var(--text-primary);
@@ -384,8 +393,17 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
             }
-            .source.company { color: var(--accent); border-color: var(--accent); }
-            .source.global { color: var(--warning); border-color: var(--warning); }
+            .source.company, .unit-price { color: var(--accent); background: var(--accent-subtle); }
+            .source.company { border-color: color-mix(in srgb, currentColor 28%, transparent); }
+            .unit-price { font-weight: var(--font-semibold); font-variant-numeric: tabular-nums; }
+            .stack section { min-width: 0; margin-bottom: 0; }
+            .stack td { font-variant-numeric: tabular-nums; }
+            @media (max-width: 760px) {
+                .stack .section-head { flex-direction: column; align-items: flex-start; }
+                .stack .badge-row { justify-content: flex-start; }
+                .stack .source { justify-self: start; max-width: 100%; }
+                .stack td.unit-price { padding: var(--space-2); border-radius: var(--radius-sm); }
+            }
             .badge-row {
                 display: flex;
                 gap: var(--space-2);
@@ -652,24 +670,21 @@ export class FrontendBillingAdminPage extends PlatformPage {
     private _loadedTabs: Set<string>;
 
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated && super.updated(changed);
-        if (this._tab === 'companies' && !this._loadedTabs.has('companies')) {
-            this._loadedTabs.add('companies');
-            this._companies.run({ limit: COMPANIES_PAGE_SIZE, offset: 0 });
-        }
-        if (this._tab === 'prices_rules' && !this._loadedTabs.has('prices_rules')) {
-            this._loadedTabs.add('prices_rules');
-            this._pricesGlobal.run(null);
-        }
-        if (this._tab === 'usage' && !this._loadedTabs.has('usage')) {
-            this._loadedTabs.add('usage');
-            this._usage.run(this._usagePayload(0, this._usage.state.limit as number));
-        }
+    override platformBusReady(): void {
+        this._loadTab(this._tab);
+    }
+
+    private _loadTab(tab: string): void {
+        if (this._loadedTabs.has(tab)) return;
+        this._loadedTabs.add(tab);
+        if (tab === 'companies') this._companies.run({ limit: COMPANIES_PAGE_SIZE, offset: 0 });
+        if (tab === 'prices_rules') this._pricesGlobal.run(null);
+        if (tab === 'usage') this._usage.run(this._usagePayload(0, this._usage.state.limit as number));
     }
 
     _selectTab(tab: string) {
         this._tab = tab;
+        this._loadTab(tab);
     }
 
     _companyLabelFromParts(companyId: string, name: string, subdomain: string) {
@@ -707,21 +722,20 @@ export class FrontendBillingAdminPage extends PlatformPage {
         this._companyPricesDraft = null;
         this._rulesDraft = null;
         this._rulesDraftError = '';
+        this._matchModeDraft = {};
         this._usageFilters = { ...this._usageFilters, company_id: companyId };
+        if (this._tab === 'usage') this._applySelectedCompanyToUsage();
         await Promise.all([
             this._companyPrices.run({ company_id: companyId }),
             this._rules.run({ company_id: companyId }),
         ]);
-        if (this._tab === 'usage') {
-            this._usage.run(this._usagePayload(0, this._usage.state.limit as number));
-        }
     }
 
     async _resolveCompany() {
         const q = this._companyQuery.trim();
         if (!q) return;
         const result = await this._companyResolve.run({ q });
-        if (!isPlainRecord(result) || typeof result.company_id !== 'string' || result.company_id.length === 0) return;
+        if (this._companyQuery.trim() !== q || !isPlainRecord(result) || typeof result.company_id !== 'string' || result.company_id.length === 0) return;
         if (typeof result.name !== 'string' || typeof result.subdomain !== 'string') {
             throw new Error('billing-admin: company resolve name and subdomain required');
         }
@@ -887,10 +901,10 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                             <td class="mono" data-label=${this.t('platform_billing_page.col_company_id')}>${companyId}</td>
                                             <td data-label=${this.t('platform_billing_page.col_name')}>${displayText(r.name)}</td>
                                             <td data-label=${this.t('platform_billing_page.col_subdomain')}>${displayText(r.subdomain)}</td>
-                                            <td data-label=${this.t('platform_billing_page.col_tariff')}>${displayText(r.tariff_plan)}</td>
-                                            <td data-label=${this.t('platform_billing_page.col_balance')}>${this._formatNumber(r.balance, 2)}</td>
-                                            <td data-label=${this.t('platform_billing_page.col_monthly_budget')}>${this._formatNumber(r.monthly_budget, 2)}</td>
-                                            <td data-label=${this.t('platform_billing_page.col_spent_month')}>${this._formatNumber(r.current_month_spent, 2)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_tariff')}>${this._planName(r.tariff_plan)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_balance')}>${this._formatNumber(r.balance)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_monthly_budget')}>${this._formatNumber(r.monthly_budget)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_spent_month')}>${this._formatNumber(r.current_month_spent)}</td>
                                             <td class="record-controls">
                                                 <div class="actions">
                                                     <button class="btn btn-secondary" @click=${() => this.openModal(FrontendBalanceGrantModal, { company_id: companyId })}>
@@ -964,21 +978,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
         return typeof value === 'number' && !Number.isNaN(value) ? value : null;
     }
 
-    _tariffMultiplier(tariffMultipliers: Record<string, unknown> | null | undefined, category: string, resourceName: string) {
-        if (!tariffMultipliers || typeof tariffMultipliers !== 'object') return 1;
-        const bucket = tariffMultipliers[category];
-        if (!isPlainRecord(bucket)) return 1;
-        if (Object.prototype.hasOwnProperty.call(bucket, resourceName)) {
-            const value = bucket[resourceName];
-            return typeof value === 'number' && !Number.isNaN(value) ? value : 1;
-        }
-        if (Object.prototype.hasOwnProperty.call(bucket, '*')) {
-            const value = bucket['*'];
-            return typeof value === 'number' && !Number.isNaN(value) ? value : 1;
-        }
-        return 1;
-    }
-
     _pricingLayerRows({ staticBase, globalOverride, companyOverride, effective, unitEffective, tariffMultipliers }: Record<string, Record<string, unknown> | null>) {
         const keys = new Set<string>();
         for (const catalog of [staticBase, globalOverride, companyOverride, effective, unitEffective]) {
@@ -1000,7 +999,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 global_override: this._catalogValue(globalOverride, category, resourceName),
                 company_override: this._catalogValue(companyOverride, category, resourceName),
                 base_effective: this._catalogValue(effective, category, resourceName),
-                tariff_multiplier: this._tariffMultiplier(tariffMultipliers, category, resourceName),
+                tariff_multiplier: this._catalogValue(tariffMultipliers, category, resourceName),
                 unit_effective: this._catalogValue(unitEffective, category, resourceName),
             };
             rows.push({
@@ -1013,50 +1012,23 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
 
     _buildCatalog(rows: readonly PriceRow[]) {
-        const catalog: Record<string, Record<string, number>> = {};
+        const catalog: Record<string, Record<string, number>> = Object.create(null);
         for (const r of rows) {
             const cat = r.category.trim();
             const name = r.resource_name.trim();
-            if (cat.length === 0 || name.length === 0) continue;
             const price = Number(r.price);
-            if (Number.isNaN(price)) throw new Error(`invalid price for ${cat}:${name}`);
-            const bucket = catalog[cat];
-            if (bucket === undefined) catalog[cat] = { [name]: price };
-            else bucket[name] = price;
+            if (!cat || !name || !r.price.trim() || !Number.isFinite(price) || price < 0) {
+                throw new Error(`invalid price for ${cat}:${name}`);
+            }
+            const bucket = catalog[cat] ??= Object.create(null);
+            if (Object.hasOwn(bucket, name)) throw new Error(`duplicate price for ${cat}:${name}`);
+            bucket[name] = price;
         }
         return catalog;
     }
 
     _renderPriceSource(source: string) {
         return html`<span class="source ${source}">${this.t(`platform_billing_page.price_source_${source}`)}</span>`;
-    }
-
-    _renderReadonlyPriceTable(rows: ReadonlyArray<PriceRow & { source?: string }>, showSource: boolean) {
-        if (rows.length === 0) {
-            return html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.empty')}></platform-empty-state>`;
-        }
-        return html`
-            <div class="records-table-scroll">
-                <table class="records-table">
-                    <thead><tr>
-                        <th>${this.t('platform_billing_page.price_col_category')}</th>
-                        <th>${this.t('platform_billing_page.price_col_resource')}</th>
-                        <th>${this.t('platform_billing_page.price_col_price')}</th>
-                        ${showSource ? html`<th>${this.t('platform_billing_page.price_col_source')}</th>` : null}
-                    </tr></thead>
-                    <tbody>
-                        ${rows.map((r) => html`
-                            <tr>
-                                <td data-label=${this.t('platform_billing_page.price_col_category')}>${r.category}</td>
-                                <td class="mono" data-label=${this.t('platform_billing_page.price_col_resource')}>${r.resource_name}</td>
-                                <td data-label=${this.t('platform_billing_page.price_col_price')}>${r.price}</td>
-                                ${showSource && typeof r.source === 'string' ? html`<td data-label=${this.t('platform_billing_page.price_col_source')}>${this._renderPriceSource(r.source)}</td>` : null}
-                            </tr>
-                        `)}
-                    </tbody>
-                </table>
-            </div>
-        `;
     }
 
     _renderPricingLayerTable(rows: readonly PricingLayerRow[], showCompanyPricing: boolean) {
@@ -1082,12 +1054,12 @@ export class FrontendBillingAdminPage extends PlatformPage {
                             <tr>
                                 <td data-label=${this.t('platform_billing_page.price_col_category')}>${r.category}</td>
                                 <td class="mono" data-label=${this.t('platform_billing_page.price_col_resource')}>${r.resource_name}</td>
-                                <td data-label=${this.t('platform_billing_page.price_col_static_base')}>${this._formatNumber(r.static_base, 8)}</td>
-                                <td data-label=${this.t('platform_billing_page.price_col_global_override')}>${this._formatNumber(r.global_override, 8)}</td>
-                                ${showCompanyPricing ? html`<td data-label=${this.t('platform_billing_page.price_col_company_override')}>${this._formatNumber(r.company_override, 8)}</td>` : null}
-                                <td data-label=${this.t('platform_billing_page.price_col_base_effective')}>${this._formatNumber(r.base_effective, 8)}</td>
-                                ${showCompanyPricing ? html`<td data-label=${this.t('platform_billing_page.price_col_tariff_multiplier')}>${this._formatNumber(r.tariff_multiplier, 4)}</td>` : null}
-                                ${showCompanyPricing ? html`<td data-label=${this.t('platform_billing_page.price_col_final_unit')}>${this._formatNumber(r.unit_effective, 8)}</td>` : null}
+                                <td data-label=${this.t('platform_billing_page.price_col_static_base')}>${this._formatNumber(r.static_base)}</td>
+                                <td data-label=${this.t('platform_billing_page.price_col_global_override')}>${this._formatNumber(r.global_override)}</td>
+                                ${showCompanyPricing ? html`<td data-label=${this.t('platform_billing_page.price_col_company_override')}>${this._formatNumber(r.company_override)}</td>` : null}
+                                <td data-label=${this.t('platform_billing_page.price_col_base_effective')}>${this._formatNumber(r.base_effective)}</td>
+                                ${showCompanyPricing ? html`<td data-label=${this.t('platform_billing_page.price_col_tariff_multiplier')}>${this._formatNumber(r.tariff_multiplier)}</td>` : null}
+                                ${showCompanyPricing ? html`<td class=${r.unit_effective === null ? '' : 'unit-price'} data-label=${this.t('platform_billing_page.price_col_final_unit')}>${this._formatNumber(r.unit_effective)}</td>` : null}
                                 <td data-label=${this.t('platform_billing_page.price_col_source')}>${this._renderPriceSource(r.source)}</td>
                             </tr>
                         `)}
@@ -1154,16 +1126,17 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                             type="number"
                                             mode="edit"
                                             label=""
-                                            .value=${Number(r.price)}
+                                            min="0"
+                                            .value=${r.price === '' ? null : Number(r.price)}
                                             @change=${(e: CustomEvent) => {
-                                                if (!e.detail || e.detail.value === null || typeof e.detail.value !== 'number') {
+                                                if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'number')) {
                                                     throw new Error('billing prices: price expects numeric detail.value');
                                                 }
                                                 const row = rows[idx];
                                                 if (row === undefined) {
                                                     throw new Error('billing prices: row missing');
                                                 }
-                                                row.price = String(e.detail.value);
+                                                row.price = e.detail.value === null ? '' : String(e.detail.value);
                                                 onChange([...rows]);
                                             }}
                                         ></platform-field>
@@ -1181,7 +1154,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 </div>
             `}
             <div class="actions">
-                <button class="btn btn-secondary" @click=${() => onChange([...rows, { category: '', resource_name: '', price: '0' }])}>
+                <button class="btn btn-secondary" @click=${() => onChange([...rows, { category: '', resource_name: '', price: '' }])}>
                     <platform-icon name="plus" size="16"></platform-icon>
                     ${this.t('platform_billing_page.price_add_row')}
                 </button>
@@ -1189,16 +1162,34 @@ export class FrontendBillingAdminPage extends PlatformPage {
         `;
     }
 
-    _syncPriceDrafts() {
+    private _companyResult(op: OpController) {
+        const payload = op.state.lastRequest?.payload;
+        return !op.busy && !op.error && isPlainRecord(payload) && payload.company_id === this._companyId
+            && isPlainRecord(op.lastResult) ? op.lastResult : null;
+    }
+
+    private get _currentPrices() {
+        const data = this._companyResult(this._companyPrices);
+        return data?.company_id === this._companyId && nestedRecord(data, 'unit_effective') ? data : null;
+    }
+
+    private _pendingPriceSection(op: OpController) {
+        return html`<section><platform-empty-state ?loading=${op.busy} icon="alert-triangle"
+            title=${op.busy ? '' : this.t('platform_billing_page.unavailable')}></platform-empty-state></section>`;
+    }
+
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
+        if (this._tab !== 'prices_rules') return;
         const pricesData = this._pricesGlobal.lastResult;
-        if (this._pricesDraft === null && isPlainRecord(pricesData)) {
+        if (this._pricesDraft === null && !this._pricesGlobal.busy && isPlainRecord(pricesData)) {
             this._pricesDraft = this._flattenPrices(pricesData.storage_override);
         }
-        const companyPrices = this._companyPrices.lastResult;
-        if (this._companyId && this._companyPricesDraft === null && isPlainRecord(companyPrices) && companyPrices.company_id === this._companyId) {
+        const companyPrices = this._currentPrices;
+        if (this._companyId && this._companyPricesDraft === null && companyPrices) {
             this._companyPricesDraft = this._flattenPrices(companyPrices.storage_override);
         }
-        const rulesData = this._rules.lastResult;
+        const rulesData = this._companyResult(this._rules);
         if (this._companyId && this._rulesDraft === null && isPlainRecord(rulesData) && rulesData.document) {
             this._rulesDraft = JSON.stringify(rulesData.document, null, 2);
         }
@@ -1229,13 +1220,11 @@ export class FrontendBillingAdminPage extends PlatformPage {
 
     _renderEffectivePricesSection() {
         const pricesData = this._pricesGlobal.lastResult;
-        const companyPricesResult = this._companyPrices.lastResult;
-        const companyPrices = isPlainRecord(companyPricesResult) && companyPricesResult.company_id === this._companyId ? companyPricesResult : null;
-        const sourceData = this._companyId && companyPrices ? companyPrices : pricesData;
-        if (!sourceData && (this._pricesGlobal.busy || this._companyPrices.busy)) {
-            return html`<section><platform-empty-state loading></platform-empty-state></section>`;
-        }
-        const showCompanyPricing = !!(this._companyId && companyPrices);
+        const companyPrices = this._currentPrices;
+        if (this._companyId && !companyPrices) return this._pendingPriceSection(this._companyPrices);
+        if (!pricesData || this._pricesGlobal.busy) return this._pendingPriceSection(this._pricesGlobal);
+        const showCompanyPricing = Boolean(this._companyId);
+        const sourceData = showCompanyPricing ? companyPrices : pricesData;
         const staticBase = nestedRecord(sourceData, 'static_base');
         const effective = nestedRecord(sourceData, 'effective');
         const globalOverride = nestedRecord(pricesData, 'storage_override');
@@ -1262,13 +1251,13 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     <div class="badge-row">
                         <span class="source">${this.t('platform_billing_page.billing_readonly_catalog_rows', { count: rows.length })}</span>
                         ${showCompanyPricing ? html`
-                            <span class="source">${this.t('platform_billing_page.price_tariff_badge', { tariff: displayText(companyPrices ? companyPrices.tariff_plan : '') })}</span>
+                            <span class="source">${this.t('platform_billing_page.price_tariff_badge', { tariff: this._planName(companyPrices?.tariff_plan) })}</span>
                         ` : null}
                     </div>
                 </div>
                 ${showCompanyPricing && typeof companyPrices?.managed_usd_multiplier === 'number' ? html`
                     <p class="source">${this.t('platform_billing_page.managed_usd_formula', {
-                        multiplier: String(companyPrices.managed_usd_multiplier),
+                        multiplier: this._formatNumber(companyPrices.managed_usd_multiplier),
                     })}</p>
                 ` : null}
                 ${this._renderPricingLayerTable(rows, showCompanyPricing)}
@@ -1277,8 +1266,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
 
     _renderPriceOverridesSection() {
-        const globalRows = Array.isArray(this._pricesDraft) ? this._pricesDraft : [];
-        const companyRows = Array.isArray(this._companyPricesDraft) ? this._companyPricesDraft : [];
+        const globalRows = this._pricesDraft;
+        const companyRows = this._companyPricesDraft;
         return html`
             <div class="split">
                 <section>
@@ -1288,9 +1277,10 @@ export class FrontendBillingAdminPage extends PlatformPage {
                             <div class="section-subtitle">${this.t('platform_billing_page.hint_prices_global_scope')}</div>
                         </div>
                     </div>
-                    ${this._renderPricesEditor(globalRows, (rows: PriceRow[]) => { this._pricesDraft = rows; })}
+                    ${globalRows === null ? this._pendingPriceSection(this._pricesGlobal)
+                        : this._renderPricesEditor(globalRows, (rows: PriceRow[]) => { this._pricesDraft = rows; })}
                     <div class="actions">
-                        <button class="btn primary" ?disabled=${this._pricesGlobalSave.busy} @click=${() => this._saveGlobalPrices()}>
+                        <button class="btn primary" ?disabled=${globalRows === null || this._pricesGlobal.busy || this._pricesGlobalSave.busy} @click=${() => this._saveGlobalPrices()}>
                             <platform-icon name="save" size="16"></platform-icon>
                             ${this.t('platform_billing_page.save_override')}
                         </button>
@@ -1309,8 +1299,9 @@ export class FrontendBillingAdminPage extends PlatformPage {
                             <div class="section-subtitle">${this.t('platform_billing_page.hint_company_prices_scope')}</div>
                         </div>
                     </div>
-                    ${this._companyId
-                        ? html`
+                    ${this._companyId && (!this._currentPrices || companyRows === null)
+                        ? this._pendingPriceSection(this._companyPrices)
+                        : this._companyId && companyRows ? html`
                             ${this._renderPricesEditor(companyRows, (rows: PriceRow[]) => { this._companyPricesDraft = rows; })}
                             <div class="actions">
                                 <button class="btn primary" ?disabled=${this._companyPricesSave.busy} @click=${() => this._saveCompanyPrices()}>
@@ -2106,9 +2097,10 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
 
     async _loadRulesDefault() {
-        if (!(await platformConfirm(this.t('platform_billing_page.confirm_replace_rules_default')))) return;
+        const company = this._companyId;
+        if (!(await platformConfirm(this.t('platform_billing_page.confirm_replace_rules_default'))) || company !== this._companyId) return;
         const result = await this._rulesDefault.run(null);
-        if (isPlainRecord(result) && result.document) {
+        if (company === this._companyId && isPlainRecord(result) && result.document) {
             this._rulesDraft = JSON.stringify(result.document, null, 2);
             this._rulesDraftError = '';
         }
@@ -2123,9 +2115,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 </section>
             `;
         }
-        if (this._rules.busy && !this._rulesDraft) {
-            return html`<section><platform-empty-state loading></platform-empty-state></section>`;
-        }
+        if (!this._companyResult(this._rules) || this._rulesDraft === null) return this._pendingPriceSection(this._rules);
         const parsedDoc = this._rulesDocFromDraft();
         const doc = parsedDoc || this._emptyRulesDoc();
         return html`
@@ -2173,7 +2163,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
 
     _renderPricesRulesTab() {
-        this._syncPriceDrafts();
         return html`
             <div class="stack">
                 ${this._renderEffectivePricesSection()}
@@ -2262,11 +2251,11 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     <span class="summary-label">${this.t('platform_billing_page.usage_summary_rows')}</span>
                 </div>
                 <div class="summary-item">
-                    <span class="summary-value">${this._formatNumber(summary.cost, 4)}</span>
+                    <span class="summary-value">${this._formatNumber(summary.cost)}</span>
                     <span class="summary-label">${this.t('platform_billing_page.usage_summary_cost')}</span>
                 </div>
                 <div class="summary-item">
-                    <span class="summary-value">${this._formatNumber(summary.quantity, 0)}</span>
+                    <span class="summary-value">${this._formatNumber(summary.quantity)}</span>
                     <span class="summary-label">${this.t('platform_billing_page.usage_summary_quantity')}</span>
                 </div>
                 <div class="summary-item">
@@ -2350,9 +2339,9 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                                 </td>
                                                 <td data-label=${this.t('platform_billing_page.col_type')}>${displayText(r.usage_type)}</td>
                                                 <td class="mono" data-label=${this.t('platform_billing_page.col_resource')}>${displayText(r.resource_name)}</td>
-                                                <td data-label=${this.t('platform_billing_page.col_quantity')}>${this._formatNumber(r.quantity, 0)}</td>
-                                                <td data-label=${this.t('platform_billing_page.col_unit_cost')}>${this._formatNumber(r.unit_cost, 8)}</td>
-                                                <td data-label=${this.t('platform_billing_page.col_cost')}>${this._formatNumber(r.cost, 4)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_quantity')}>${this._formatNumber(r.quantity)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_unit_cost')}>${this._formatNumber(r.unit_cost)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_cost')}>${this._formatNumber(r.cost)}</td>
                                                 <td class="mono" data-label=${this.t('platform_billing_page.col_span')}>${typeof r.span_id === 'string' ? r.span_id.slice(0, 16) : ''}</td>
                                                 <td class="mono" data-label=${this.t('platform_billing_page.col_rule')}>${displayText(r.rule_id)}</td>
                                             </tr>
@@ -2380,17 +2369,19 @@ export class FrontendBillingAdminPage extends PlatformPage {
         `;
     }
 
-    _formatNumber(value: unknown, maximumFractionDigits: number) {
-        if (typeof value !== 'number' || Number.isNaN(value)) return '';
-        return new Intl.NumberFormat(undefined, {
-            maximumFractionDigits,
-        }).format(value);
+    private _planName(plan: unknown) {
+        return typeof plan === 'string' && plan ? this.t(`tariff_plans.${plan}.name`, null, 'billing') : '—';
+    }
+
+    private _formatNumber(value: unknown) {
+        return formatBillingNumber(value, this.platformLocale);
     }
 
     override render(): TemplateResult {
         let content;
         if (this._tab === 'companies') content = this._renderCompaniesTab();
         else if (this._tab === 'prices_rules') content = this._renderPricesRulesTab();
+        else if (this._tab === 'transactions') content = html`<frontend-payment-ledger></frontend-payment-ledger>`;
         else if (this._tab === 'usage') content = this._renderUsageTab();
 
         return html`
@@ -2399,7 +2390,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 subtitle=${this.t('platform_billing_page.subtitle')}
             ></page-header>
                 ${this._renderTabs()}
-                ${this._tab !== 'companies' ? this._renderCompanyScope() : null}
+                ${this._tab !== 'companies' && this._tab !== 'transactions' ? this._renderCompanyScope() : null}
                 ${content}
         `;
     }

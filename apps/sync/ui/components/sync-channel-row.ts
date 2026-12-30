@@ -27,9 +27,10 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { ChannelRead } from '@platform/lib/events/wire/sync.gen.js';
 import '@platform/lib/components/platform-icon.js';
-import { resolveChannelTitle } from '../_helpers/sync-id-resolvers.js';
+import { resolveChannelTitle, supportIdentity } from '../_helpers/sync-id-resolvers.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
 import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-placeholder-collection.js';
+import { supportAvatar } from './_helpers/sync-channel-display.js';
 import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
 import { findCompanyMember, isOnline } from '../_helpers/sync-presence.js';
 import { getTypingIndicatorLine } from '../_helpers/sync-typing.js';
@@ -101,6 +102,12 @@ export class SyncChannelRow extends PlatformElement {
             color: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-fg), var(--sync-pastel-avatar-l-fg));
             box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
         }
+        .support-address {
+            color: var(--accent);
+            font-size: var(--text-xs);
+            overflow-wrap: anywhere;
+        }
+        .row-body:focus-visible { outline: var(--focus-outline); border-radius: var(--radius-md); }
         .avatar img {
             width: 100%;
             height: 100%;
@@ -328,6 +335,8 @@ export class SyncChannelRow extends PlatformElement {
     _renderAvatar() {
         const channel = this.channel;
         if (!channel) return html``;
+        const support = supportIdentity(channel);
+        if (support) return supportAvatar(support);
         const peer = channel.peer;
         if (channel.type === 'direct' && peer) {
             const member = findCompanyMember(this._members.items, peer.user_id);
@@ -368,8 +377,13 @@ export class SyncChannelRow extends PlatformElement {
 
     override render(): TemplateResult {
         if (!this.channel) return html``;
+        const support = supportIdentity(this.channel);
+        const managed = this.channel.type === 'support';
+        const title = managed && !support ? this.t('support.unavailable') : resolveChannelTitle(this.channel);
+        const kind = this.t(support?.requester ? 'support.private' : 'support.open_shared');
+        const label = managed ? `${this.t('support.title')} · ${kind} · ${title}` : title;
         if (this.compact) {
-            return chatShortcut(resolveChannelTitle(this.channel), this._renderAvatar(), this._onClick, this.channel.unread_count);
+            return chatShortcut(label, this._renderAvatar(), this._onClick, this.channel.unread_count);
         }
         const presence = this._presenceSel.value;
         const typingByChannel = presence && presence.typingByChannel ? presence.typingByChannel : null;
@@ -398,20 +412,27 @@ export class SyncChannelRow extends PlatformElement {
             : this.t('sidebar.channel_settings_aria');
         const isDirectType = this.channel.type === 'direct';
         const kindIconClass = isDirectType ? 'kind-icon-wrap kind-icon-wrap--direct' : 'kind-icon-wrap kind-icon-wrap--group';
-        const kindAria = isDirectType ? this.t('sidebar.meta_direct') : this.t('sidebar.meta_group');
-        const kindIconName = isDirectType ? 'user' : 'users';
+        const kindAria = managed ? kind : isDirectType ? this.t('sidebar.meta_direct') : this.t('sidebar.meta_group');
+        const kindIconName = managed ? (support?.requester ? 'lock' : 'help') : isDirectType ? 'user' : 'users';
         return html`
-            <div class="row-body" @click=${this._onClick}>
+            <div class="row-body" @click=${this._onClick} title=${label}
+                role=${this.pickMode ? 'presentation' : 'link'} tabindex=${this.pickMode ? -1 : 0}
+                aria-label=${label} @keydown=${(e: KeyboardEvent) => {
+                    if (e.target === e.currentTarget && e.key === 'Enter') this._onClick();
+                }}>
             ${this._renderAvatar()}
             <div class="text">
                 <div class="row-top">
-                    <span class="title">${resolveChannelTitle(this.channel)}</span>
+                    <span class="title">${support ? support.name : title}</span>
                     ${timeLabel !== '' ? html`<span class="time">${timeLabel}</span>` : ''}
                 </div>
+                ${support ? html`<span class="support-address" dir="auto">${support.address}
+                    · ${kind}${support.requester ? html` · <bdi>${support.requesterName}</bdi>` : null}</span>` : null}
                 <div class="row-bottom">
                     ${typingLine !== ''
                         ? html`<span class="preview typing">${typingLine}</span>`
-                        : html`<span class="preview">${previewText}</span>`}
+                        : html`<span class="preview">${support?.requester && this.channel.last_message_id
+                            ? this.t('support.hidden_preview') : managed && !previewText ? this.t('support.empty') : previewText}</span>`}
                     <div class="row-bottom-trail">
                         <span class=${kindIconClass} title=${kindAria} aria-label=${kindAria} role="img">
                             <platform-icon name=${kindIconName} size="14"></platform-icon>

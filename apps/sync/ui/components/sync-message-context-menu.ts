@@ -35,8 +35,10 @@ function isStoreRecord(value: unknown): value is Record<string, unknown> {
 export class SyncMessageContextMenu extends PlatformElement {
     static override properties: PropertyDeclarations = {
         channelId: { type: String },
+        privateSupport: { type: Boolean, attribute: false },
     };
     declare channelId: string;
+    declare privateSupport: boolean;
 
     static override styles: CSSResultGroup = css`
         :host { display: contents; }
@@ -111,11 +113,7 @@ export class SyncMessageContextMenu extends PlatformElement {
         const channelData = isPlainRecord(slice.byChannelId[channelId]) ? slice.byChannelId[channelId] : null;
         if (!channelData || !Array.isArray(channelData.items)) return null;
         const found = channelData.items.find((m: Record<string, unknown>) => m.message_id === target.messageId);
-        if (found) return found;
-        const pendingMap = channelData.pendingByLocalId;
-        const pendingMessageId = typeof target.messageId === 'string' ? target.messageId : '';
-        const pending = isPlainRecord(pendingMap) ? pendingMap[pendingMessageId] : null;
-        return isPlainRecord(pending) ? pending : null;
+        return found ?? null;
     }
 
     _dismiss() {
@@ -125,7 +123,12 @@ export class SyncMessageContextMenu extends PlatformElement {
     _onReply() {
         const t = this._currentTarget();
         if (!t) return;
-        this._messagesStore.setReplyMode({ messageId: t.messageId });
+        const current = this._currentMessage();
+        if (typeof current?.support_thread_id === 'string') {
+            this.dispatch('sync/threads/open_requested', {threadId: current.support_thread_id});
+        } else {
+            this._messagesStore.setReplyMode({ messageId: t.messageId });
+        }
         this._dismiss();
     }
 
@@ -227,35 +230,42 @@ export class SyncMessageContextMenu extends PlatformElement {
         this._dismiss();
     }
 
-    _onOpenThread() {
+    _onOpenThread(register = false) {
         const t = this._currentTarget();
         if (!t) return;
         const message = this._currentMessage();
-        if (message && message.thread_id) {
-            this.dispatch('sync/threads/open_requested', { threadId: message.thread_id });
-        } else {
+        const threadId = message?.support_thread_id ?? message?.thread_id;
+        if (threadId) {
+            this.dispatch('sync/threads/open_requested', { threadId });
+        } else if (!register || message?.can_register_question) {
             this._threads.create({
-                body: { root_message_id: t.messageId },
+                body: { root_message_id: t.messageId, register_question: register },
             });
         }
         this._dismiss();
     }
 
     _actionItems(isOwn: boolean, hasText: boolean) {
-        const items: Array<{ id: string; label: string; icon: string; danger?: boolean }> = [
-            { id: 'reply', label: this.t('context_menu.action_reply'), icon: 'reply' },
-            { id: 'thread', label: this.t('context_menu.action_open_thread'), icon: 'message-square' },
-        ];
+        const items: Array<{ id: string; label: string; icon: string; danger?: boolean }> = [];
+        const message = this._currentMessage();
+        if (message?.support_thread_id) {
+            items.push({id: 'thread', label: this.t('support.replies'), icon: 'message-square'});
+            if (message.thread_anchor) return items;
+        } else {
+            items.push({id: 'reply', label: this.t('context_menu.action_reply'), icon: 'reply'});
+            items.push({id: 'thread', label: this.t('context_menu.action_open_thread'), icon: 'message-square'});
+            if (message?.can_register_question) {
+                items.push({id: 'register', label: this.t('support.register_question'), icon: 'inbox'});
+            }
+        }
         if (isOwn && hasText) {
             items.push({ id: 'edit', label: this.t('context_menu.action_edit'), icon: 'edit' });
         }
         if (hasText) {
             items.push({ id: 'copy', label: this.t('context_menu.action_copy'), icon: 'copy' });
         }
-        items.push(
-            { id: 'forward', label: this.t('context_menu.forward'), icon: 'forward' },
-            { id: 'pin', label: this.t('context_menu.action_pin'), icon: 'pin' },
-        );
+        if (!this.privateSupport) items.push({ id: 'forward', label: this.t('context_menu.forward'), icon: 'forward' });
+        items.push({ id: 'pin', label: this.t('context_menu.action_pin'), icon: 'pin' });
         if (isOwn) {
             items.push({
                 id: 'delete',
@@ -273,6 +283,7 @@ export class SyncMessageContextMenu extends PlatformElement {
         }
         const detail = isStoreRecord(event.detail) ? event.detail : null;
         const actionId = detail === null || typeof detail.id !== 'string' ? '' : detail.id;
+        if (actionId === 'register') return this._onOpenThread(true);
         if (actionId === 'reply') return this._onReply();
         if (actionId === 'thread') return this._onOpenThread();
         if (actionId === 'edit') return this._onEdit();
@@ -287,12 +298,13 @@ export class SyncMessageContextMenu extends PlatformElement {
         const target = this._currentTarget();
         if (!target) return nothing;
         const message = this._currentMessage();
+        if (!message) return nothing;
         const me = this._authSel.value;
         const userId = me === null ? undefined : me.user_id;
         const myId = typeof userId === 'string' ? userId : '';
-        const sender = message === null ? null : message.sender;
+        const sender = message.sender;
         const isOwn = isStoreRecord(sender) && sender.user_id === myId;
-        const contents = message === null ? undefined : message.contents;
+        const contents = message.contents;
         const hasText = Array.isArray(contents) && contents.some((part) => isStoreRecord(part) && part.type === 'text/plain');
         const anchor = {
             x: typeof target.x === 'number' ? target.x : 0,

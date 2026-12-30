@@ -23,6 +23,7 @@ from core.clients.payment.tinkoff_provider import (
 from core.clients.payment.tinkoff_token import TINKOFF_ORDER_ID_MAX_LEN
 from core.models.identity_models import Company, User
 from core.models.payment_models import CreatePaymentRequest, PaymentStatus
+from core.payments.service import generate_payment_transaction_id
 from core.utils.tokens import get_token_service
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.frontend.api.tinkoff_live import (
@@ -32,6 +33,7 @@ from tests.frontend.api.tinkoff_live import (
     DEMO_CARD_SUCCESS,
     DEMO_CVV,
     DEMO_EXPIRY,
+    TEST_RECEIPT,
     TINKOFF_LIVE_AMOUNT,
     TinkoffLiveCompany,
     create_billing_topup,
@@ -64,10 +66,9 @@ class TestTinkoffLiveInit:
         self,
         tinkoff_live_provider: TinkoffProvider,
         tinkoff_pay_company: TinkoffLiveCompany,
-        unique_id: str,
     ) -> None:
         request = make_tinkoff_payment_request(
-            transaction_id=f"{tinkoff_pay_company.company_id}:{unique_id}",
+            transaction_id=generate_payment_transaction_id(tinkoff_pay_company.company_id),
             amount=TINKOFF_LIVE_AMOUNT,
             customer_email=tinkoff_pay_company.email,
             provider=tinkoff_live_provider,
@@ -111,10 +112,9 @@ class TestTinkoffLiveInit:
         self,
         tinkoff_wrong_password_provider: TinkoffProvider,
         tinkoff_pay_company: TinkoffLiveCompany,
-        unique_id: str,
     ) -> None:
         request = make_tinkoff_payment_request(
-            transaction_id=f"{tinkoff_pay_company.company_id}:{unique_id}",
+            transaction_id=generate_payment_transaction_id(tinkoff_pay_company.company_id),
             amount=TINKOFF_LIVE_AMOUNT,
             customer_email=tinkoff_pay_company.email,
             provider=tinkoff_wrong_password_provider,
@@ -149,7 +149,7 @@ class TestTinkoffLiveBillingGuards:
         with pytest.raises(ValidationError):
             CreatePaymentRequest(amount=50.0)
         response = await frontend_client.post(
-            "/frontend/api/billing/topup",
+            "/frontend/api/billing/topup/quote",
             headers={"Authorization": f"Bearer {tinkoff_pay_company.token}"},
             json={"amount": 50.0},
         )
@@ -157,7 +157,7 @@ class TestTinkoffLiveBillingGuards:
 
     async def test_topup_without_jwt_401(self, frontend_client: AsyncClient) -> None:
         response = await frontend_client.post(
-            "/frontend/api/billing/topup",
+            "/frontend/api/billing/topup/quote",
             json={"amount": TINKOFF_LIVE_AMOUNT},
         )
         assert response.status_code == 401
@@ -195,7 +195,7 @@ class TestTinkoffLiveBillingGuards:
         )
         token = get_token_service().create_token(user_id, company_id=company_id)
         response = await frontend_client.post(
-            "/frontend/api/billing/topup",
+            "/frontend/api/billing/topup/quote",
             headers={"Authorization": f"Bearer {token}"},
             json={"amount": TINKOFF_LIVE_AMOUNT},
         )
@@ -209,7 +209,7 @@ class TestTinkoffLiveBillingGuards:
         frontend_di,
     ) -> None:
         request = make_tinkoff_payment_request(
-            transaction_id=f"{tinkoff_pay_company.company_id}:{unique_id}",
+            transaction_id=generate_payment_transaction_id(tinkoff_pay_company.company_id),
             amount=TINKOFF_LIVE_AMOUNT,
             customer_email=tinkoff_pay_company.email,
             provider=tinkoff_unreachable_provider,
@@ -357,6 +357,7 @@ class TestTinkoffLiveCards:
         )
         cancel_status = await tinkoff_live_provider.cancel_payment(
             payment_id,
+            receipt=TEST_RECEIPT,
             amount=payment.amount,
             customer_email=tinkoff_pay_company.email,
         )
@@ -540,6 +541,7 @@ class TestTinkoffLiveBreakage:
         with pytest.raises(ValueError, match="customer_email"):
             await tinkoff_live_provider.cancel_payment(
                 "1",
+                receipt=TEST_RECEIPT,
                 amount=TINKOFF_LIVE_AMOUNT,
                 customer_email=None,
             )
@@ -552,6 +554,7 @@ class TestTinkoffLiveBreakage:
         with pytest.raises((ValueError, HTTPError)):
             await tinkoff_live_provider.cancel_payment(
                 "0",
+                receipt=TEST_RECEIPT,
                 amount=TINKOFF_LIVE_AMOUNT,
                 customer_email=tinkoff_pay_company.email,
             )
@@ -569,6 +572,7 @@ class TestTinkoffLiveBreakage:
         )
         cancel_status = await tinkoff_live_provider.cancel_payment(
             payment_id,
+            receipt=TEST_RECEIPT,
             amount=payment.amount,
             customer_email=tinkoff_pay_company.email,
         )
@@ -653,11 +657,10 @@ class TestTinkoffLiveWebhookContract:
         frontend_di,
         tinkoff_live_provider: TinkoffProvider,
         tinkoff_pay_company: TinkoffLiveCompany,
-        unique_id: str,
     ) -> None:
         payload = signed_tinkoff_notification(
             tinkoff_live_provider,
-            order_id=f"{tinkoff_pay_company.company_id}:{unique_id}",
+            order_id=generate_payment_transaction_id(tinkoff_pay_company.company_id),
             payment_id="1",
             amount_kopecks=10000,
             status="CONFIRMED",

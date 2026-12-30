@@ -12,6 +12,7 @@
 
 import { covers, viewerPosition } from '../../_helpers/read-position.js';
 import { createAsyncOp, createResourceCollection, reloadLastList } from '@platform/lib/events/index.js';
+import type { EffectCtx } from '@platform/lib/events/contract.js';
 import type { ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
 import type { SyncChannelsSlice } from '../sync.types.js';
 import { isPlainRecord, isPlatformEventType } from '@platform/lib/events/payload.js';
@@ -25,7 +26,7 @@ function isChannelRead(value: unknown): value is ChannelRead {
     return isPlainRecord(value)
         && typeof value.channel_id === 'string'
         && typeof value.namespace === 'string'
-        && (value.type === 'direct' || value.type === 'group' || value.type === 'topic' || value.type === 'calendar_meeting')
+        && (value.type === 'direct' || value.type === 'group' || value.type === 'topic' || value.type === 'support' || value.type === 'calendar_meeting')
         && typeof value.is_private === 'boolean'
         && typeof value.created_at === 'string'
         && typeof value.created_by_user_id === 'string';
@@ -58,11 +59,24 @@ function _normalizeChannel(channel: ChannelRead): ChannelRead {
     });
 }
 
+function revokeChannel(id: string, ctx: EffectCtx, cause: string): void {
+    const state = eventRecord(ctx.getState());
+    if (!state) return;
+    ctx.dispatch('sync/context/channel_revoked', {
+        channel_id: id, active: channelsResource.selectors.slice(state).selectedChannelId === id,
+    }, {source: 'local', causation_id: cause});
+}
+
 export const channelsResource = createResourceCollection({
     name: 'sync/channels',
     baseUrl: '/sync/api/v1/channels',
     idField: 'channel_id',
+    latestListOnly: true,
     operations: ['list', 'create'],
+    listFetchAllPages: true,
+    onListRemoval(row, ctx, cause) {
+        if (row.type === 'support') revokeChannel(row.channel_id, ctx, cause);
+    },
     transport: 'ws',
     wsTimeoutMs: 5_000,
     toastKeys: {
@@ -84,6 +98,21 @@ export const channelsResource = createResourceCollection({
         selectChannel: 'channel_selected',
     },
     extraEffect(event, ctx, events): boolean {
+        if (isPlatformEventType(event, 'worktracker/work_queue/access_changed')) {
+            const {removed, user_id, work_queue_slug} = event.payload;
+            if (work_queue_slug !== 'sync-support') return false;
+            const root = eventRecord(ctx.getState());
+            if (!root || eventRecord(eventRecord(root.auth)?.user)?.user_id !== user_id) return false;
+            if (removed) {
+                const channels = channelsResource.selectors.slice(root);
+                for (const row of channels.items) {
+                    if (row.type === 'support' && row.support_requester_id && row.support_requester_id !== user_id) {
+                        revokeChannel(row.channel_id, ctx, event.id);
+                    }
+                }
+            }
+            return reloadLastList(ctx, channelsResource);
+        }
         const created = isPlatformEventType(event, 'sync/message/created');
         const updated = isPlatformEventType(event, 'sync/message/updated');
         const deleted = isPlatformEventType(event, 'sync/message/deleted');
@@ -98,6 +127,13 @@ export const channelsResource = createResourceCollection({
         if (receipt) {
             const row = event.payload;
             const own = row.reader_user_id === viewer;
+            if (row.thread_id) {
+                if (own) ctx.dispatch('sync/messages_store/thread_activity', {
+                    channel_id: row.channel_id, thread_id: row.thread_id, message_id: row.message_id,
+                    sent_at: row.read_at, unread: false,
+                }, {causation_id: event.id, source: 'local'});
+                return true;
+            }
             const previous = own ? viewerPosition(channel) : channels.peerReadByChannel[row.channel_id];
             if (!row.reader_user_id || covers(previous, row.read_at, row.message_id)) return true;
             if (events.READ_RECEIVED) ctx.dispatch(events.READ_RECEIVED, {
@@ -117,6 +153,12 @@ export const channelsResource = createResourceCollection({
             return true;
         }
         const row = event.payload;
+        if (row.thread_id && created && row.sender.user_id !== viewer) {
+            ctx.dispatch('sync/messages_store/thread_activity', {
+                channel_id: row.channel_id, thread_id: row.thread_id, message_id: row.message_id,
+                sent_at: row.sent_at, unread: true,
+            }, {causation_id: event.id, source: 'local'});
+        }
         if (row.thread_id || (updated && !latest) || (created && latest)) return true;
         if (!latest && channel.last_message_at && channel.last_message_id
             && covers({at: channel.last_message_at, id: channel.last_message_id}, row.sent_at, row.message_id)) return true;
@@ -127,7 +169,7 @@ export const channelsResource = createResourceCollection({
             channel_id: row.channel_id,
             last_message_id: row.message_id,
             last_message_at: row.sent_at,
-            last_message_preview: row.preview,
+            last_message_preview: channel.support_requester_id ? null : row.preview,
             unread_count: (channel.unread_count ?? 0) + (incoming ? 1 : 0),
             mention_unread_count: (channel.mention_unread_count ?? 0) + (mentioned ? 1 : 0),
         }, {causation_id: event.id, source: 'local'});
@@ -136,6 +178,19 @@ export const channelsResource = createResourceCollection({
     extraReducer: (state: SyncChannelsSlice, event, events) => {
         const s = state;
         switch (event.type) {
+            case 'sync/context/channel_revoked': {
+                const p = eventRecord(event.payload);
+                if (!p || typeof p.channel_id !== 'string') return s;
+                const id = p.channel_id;
+                const byId = {...s.byId};
+                const membersByChannel = {...s.membersByChannel};
+                const peerReadByChannel = {...s.peerReadByChannel};
+                delete byId[id];
+                delete membersByChannel[id];
+                delete peerReadByChannel[id];
+                return {...s, byId, membersByChannel, peerReadByChannel, items: s.items.filter(c => c.channel_id !== id),
+                    selectedChannelId: s.selectedChannelId === id ? null : s.selectedChannelId};
+            }
             case 'sync/context/company_cleared': {
                 return {
                     ...s,
@@ -192,17 +247,19 @@ export const channelsResource = createResourceCollection({
                     }),
                 };
             }
+            case 'sync/messages_pin/succeeded':
             case 'sync/channel/pins_changed': {
-                if (!isPlatformEventType(event, 'sync/channel/pins_changed')) return state;
-                const p = event.payload;
+                const p = isPlatformEventType(event, 'sync/channel/pins_changed')
+                    ? event.payload : eventRecord(eventRecord(event.payload)?.result);
+                if (!p || typeof p.channel_id !== 'string' || !Array.isArray(p.pinned_message_ids)) return state;
+                const pinned = p.pinned_message_ids.filter((id): id is string => typeof id === 'string');
                 const idx = s.items.findIndex((x) => x.channel_id === p.channel_id);
                 if (idx === -1) return state;
-                const items = s.items.map((x, i) => (i === idx ? _normalizeChannel({ ...x, ...p }) : x));
+                const items = s.items.map((x, i) => (i === idx ? _normalizeChannel({ ...x, pinned_message_ids: pinned }) : x));
                 return { ...s, items: Object.freeze(items) };
             }
             case 'sync/channel_update/succeeded':
-            case 'sync/channel_notifications_update/succeeded':
-            case 'sync/messages_pin/succeeded': {
+            case 'sync/channel_notifications_update/succeeded': {
                 const payload = eventRecord(event.payload);
                 const result = payload !== null && isPlainRecord(payload.result) ? payload.result : null;
                 return _mergeChannelReadIntoItems(s, result);
@@ -212,6 +269,7 @@ export const channelsResource = createResourceCollection({
             case 'sync/channel_mark_read/succeeded': {
                 const payload = eventRecord(event.payload);
                 const request = eventRecord(payload?.request);
+                if (request?.thread_id) return state;
                 const channel = s.items.find(item => item.channel_id === request?.channel_id);
                 if (!channel || !channel.last_message_id || !channel.last_message_at
                     || channel.last_message_id !== request?.through_message_id) return state;

@@ -14,6 +14,12 @@ from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.enums import MergeMode
 from apps.flows.src.models.resource import ResourceReference
 from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
+from core.models.flow_speech_settings import (
+    FlowSpeechSettings,
+    FlowSpeechSttBlock,
+    FlowSpeechTtsBlock,
+    FlowSpeechVadBlock,
+)
 from core.ui_document.document import (
     FlowUIAgentIdentity,
     FlowUIConversation,
@@ -113,12 +119,48 @@ async def test_flow_interface_capabilities_follow_conversation_settings(
     auth_headers, flow_id = embed_flow.actor.headers, embed_flow.flow_id
     async with _edit_flow(embed_flow) as config:
         config.interface = _chat_document(greeting="Привет", allow_cancel=False)
+        config.speech = FlowSpeechSettings(stt=FlowSpeechSttBlock(provider="inference"))
     response = await flows_client.get(f"/flows/api/v1/{flow_id}/interface", headers=auth_headers)
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["capabilities"] == {"cancel": False, "files": False, "voice": False, "model_selection": False}
     document = FlowUIDocument.model_validate(payload["document"])
     assert _conversation(document).settings.greeting == "Привет"
+    assert "voice_providers" not in payload
+
+
+@pytest.mark.asyncio
+async def test_interface_provider_names_match_voice_session_across_branches(
+    flows_client: AsyncClient, embed_flow: EmbedFlow,
+) -> None:
+    from apps.flows.src.models.flow_config import BranchConfig
+
+    async with _edit_flow(embed_flow) as config:
+        config.speech = FlowSpeechSettings(
+            stt=FlowSpeechSttBlock(provider="inference", model="internal-model"),
+            tts=FlowSpeechTtsBlock(provider="cloud_ru", voice="internal-voice"),
+            vad=FlowSpeechVadBlock(provider="inference", threshold=0.3),
+        )
+        config.branches = {"support": BranchConfig(
+            name="Support",
+            speech=FlowSpeechSettings(stt=FlowSpeechSttBlock(provider="cloud_ru")),
+        )}
+
+    for branch, stt in (("default", "inference"), ("support", "cloud_ru")):
+        params = {"branch_id": branch}
+        headers = embed_flow.actor.headers
+        interface = await flows_client.get(
+            f"/flows/api/v1/{embed_flow.flow_id}/interface", params=params, headers=headers,
+        )
+        assert interface.status_code == 200, interface.text
+        providers = interface.json()["voice_providers"]
+        assert providers == {"stt": stt, "tts": "cloud_ru", "vad": "inference"}
+        session = await flows_client.get(
+            f"/flows/api/v1/flows/{embed_flow.flow_id}/voice-session-query", params=params, headers=headers,
+        )
+        assert session.status_code == 200, session.text
+        query = session.json()["query"]
+        assert providers == {key: query[f"{key}_provider_name"] for key in ("stt", "tts", "vad")}
 
 
 @pytest.mark.asyncio
@@ -250,9 +292,11 @@ async def test_embed_interface_applies_conversation_override(
     flow_id = embeds.flow.flow_id
     async with _edit_flow(embeds.flow) as config:
         config.interface = _chat_document(greeting="Flow greeting", allow_cancel=True)
+        config.speech = FlowSpeechSettings(tts=FlowSpeechTtsBlock(provider="cloud_ru"))
     embed_id, embed_token = await embeds.session(
         conversation={
             "greeting": "Embed greeting",
+            "show_model": False,
             "allow_cancel": False,
             "show_files_panel": False,
         },
@@ -262,6 +306,7 @@ async def test_embed_interface_applies_conversation_override(
         f"/flows/api/v1/embed/{embed_id}/interface", headers=embed_headers(embed_token)
     )
     assert embed_interface.status_code == 200, embed_interface.text
+    assert "voice_providers" not in embed_interface.json()
     # voice для embed дополнительно ограничен look.voice_enabled (по умолчанию выключен).
     assert embed_interface.json()["capabilities"] == {
         "cancel": False,
@@ -271,6 +316,7 @@ async def test_embed_interface_applies_conversation_override(
     }
     embed_document = FlowUIDocument.model_validate(embed_interface.json()["document"])
     assert _conversation(embed_document).settings.greeting == "Embed greeting"
+    assert _conversation(embed_document).settings.show_model is False
 
     session_interface = await flows_client.get(
         f"/flows/api/v1/{flow_id}/interface", headers=embeds.flow.actor.headers
@@ -282,8 +328,10 @@ async def test_embed_interface_applies_conversation_override(
         "voice": True,
         "model_selection": False,
     }
+    assert session_interface.json()["voice_providers"] == {"tts": "cloud_ru"}
     session_document = FlowUIDocument.model_validate(session_interface.json()["document"])
     assert _conversation(session_document).settings.greeting == "Flow greeting"
+    assert _conversation(session_document).settings.show_model is True
 
 
 @pytest.mark.asyncio

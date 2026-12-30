@@ -636,6 +636,8 @@ class ShopOrderCreateRequest(StrictBaseModel):
     обязателен при ``delivery_type == onsite`` — стол из QR-ссылки витрины.
     """
 
+    seller_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    confirmed_total_minor: int | None = Field(default=None, ge=0, strict=True)
     items: list[ShopOrderItemRequest] = Field(min_length=1, max_length=99)
     customer_name: str = Field(min_length=1, max_length=200)
     delivery_type: ShopDeliveryType

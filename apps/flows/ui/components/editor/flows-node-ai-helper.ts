@@ -2,6 +2,7 @@ import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/flow-ui/components/platform-flow-ui.js';
+import '@platform/lib/components/platform-price-chip.js';
 import {
     buildLaraFlowsContext,
     flattenLaraFlowsContext,
@@ -114,6 +115,7 @@ export class FlowsNodeAiHelper extends PlatformElement {
             <div class="chat-shell">
                 <div class="target" role="status">
                     <strong title=${this.nodeId}>${this.nodeTitle}</strong>
+                    <platform-price-chip action="execution" compact></platform-price-chip>
                     <span>${context.target_branch_id === 'base' ? this.t('floating_panel.base_branch') : context.target_branch_id}</span>
                     ${context.editor_dirty ? html`<span class="unsaved">${this.t('floating_panel.save_before_edit')}</span>` : nothing}
                 </div>

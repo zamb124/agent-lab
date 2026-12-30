@@ -22,9 +22,6 @@ import '@platform/lib/components/platform-shell-page.js';
 
 import './app/flows-app.js';
 
-// Shell pages
-import './pages/flows-home-page.js';
-
 // Shell components
 import './components/flows-sidebar.js';
 import './components/flows-catalog-list.js';
@@ -39,6 +36,5 @@ import './modals/flows-sessions-modal.js';
 import './modals/flows-mcp-servers-modal.js';
 import './modals/flows-variable-editor-modal.js';
 import './modals/flows-variables-modal.js';
-import './modals/flows-integrations-modal.js';
 
 export { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';

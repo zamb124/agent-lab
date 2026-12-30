@@ -19,6 +19,8 @@ from core.provider_balances import ProviderBalanceStore
 from core.redis_inventory.service import RedisInventoryService
 from core.scheduler.platform_schedules_gc import PlatformSchedulesGcService
 from core.short_links import ShortLinkService
+from core.worktracker.di import work_queue_access
+from core.worktracker.service import WorkItemService
 
 
 @recipe
@@ -30,7 +32,7 @@ async def broker_redis_client(tasks: TasksConfig) -> AsyncIterator[BrokerRedisCl
     await client.close()
 
 
-class IdleDi(PlatformDi, recipes=(broker_redis_client,)):
+class IdleDi(PlatformDi, recipes=(work_queue_access, broker_redis_client,)):
     provider_balance_store: ProviderBalanceStore
     llm: LLMConfig
     proxy: ProxyConfig
@@ -41,6 +43,7 @@ class IdleDi(PlatformDi, recipes=(broker_redis_client,)):
     platform_free_models_cache: PlatformFreeModelsCache
     platform_schedules_gc_service: PlatformSchedulesGcService
     redis_inventory_service: RedisInventoryService
+    work_items: WorkItemService
     service_client: ServiceClient
     span_billing_settlement: SpanBillingSettlement
     short_link_service: ShortLinkService

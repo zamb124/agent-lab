@@ -34,7 +34,6 @@ import { billingQuotesOp } from '../events/resources/billing-quotes.resource.js'
 import { CoreAuthEvents, createAuthEffect } from '../events/effects/auth.effect.js';
 import { httpRequest } from '../events/http.js';
 import { COMPANY_PRICES_PATH, PRICE_REQUEST_TIMEOUT_MS } from '../utils/company-prices.js';
-import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
 import { workItemGetOp, worktrackerWorkItemFactories } from '../events/resources/work-items.resource.js';
 import { createIconEffect } from '../events/effects/icon.effect.js';
 import { geoLayersOp, geoLayerFeaturesOp, geoMapSlice } from '../events/resources/geo-layers.resource.js';
@@ -153,7 +152,6 @@ async function bootstrapUiKitRuntime(): Promise<void> {
     const factories = [
         ...worktrackerWorkItemFactories,
         accountDeletionOp,
-        syncSupportResolveOp,
         billingQuotesOp,
         catalogsListOp,
         documentsListOp,

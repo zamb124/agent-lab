@@ -243,6 +243,9 @@ __all__ = [
 
 class ChannelSummary(BaseModel):
     channel_id: str
+    company_id: str
+    owner_company_name: str | None
+    owner_company_subdomain: str | None
     type: str
     name: str | None
     namespace: str | None

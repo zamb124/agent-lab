@@ -245,7 +245,7 @@ async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_th
     (muted по умолчанию), mention — пробивается (sync.mdc)."""
     from tests.sync.api._helpers import make_company_user
 
-    guest_company_id, guest_user_id, _guest_headers = await make_company_user(
+    guest_company_id, guest_user_id, guest_headers = await make_company_user(
         unique_id, "cascnotify"
     )
     guest_subdomain = f"cascnotify-{unique_id}".replace("_", "-")
@@ -306,3 +306,17 @@ async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_th
         f"mention обязан пробиваться каскадному участнику; got={mention_events!r}"
     )
     assert mention_events[0]["payload"].get("data", {}).get("channel_id") == channel_id
+
+    # После чтения появляется строка настроек. Участник живёт в другой компании,
+    # и запрос presence от его имени в tenant канала привёл бы к 403.
+    read = await sync_client.post(f"/sync/api/v1/channels/{channel_id}/read", headers=guest_headers)
+    assert read.status_code == 204, read.text
+    async with http_owner(sync_auth_token) as http:
+        sent = await send_text_message(http, channel_id=channel_id, text=f"after read {unique_id}")
+    delivered = await platform_events_listener(
+        "notify/sync/sync_new_message_received", guest_user_id, 10.0,
+        match=lambda payload: payload.get("data", {}).get("message_id") == sent["message_id"],
+    )
+    assert len(delivered) == 1
+    assert delivered[0]["company_id"] == guest_company_id
+    assert delivered[0]["payload"]["action_url"] == f"/sync/c/{channel_id}?message={sent['message_id']}"

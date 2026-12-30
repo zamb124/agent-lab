@@ -41,7 +41,7 @@ interface FilePickerCatalog {
     file_count?: unknown;
 }
 
-interface PickedFile {
+export interface PickedFile {
     file_id: string;
     original_name: string;
     content_type: string;
@@ -191,6 +191,9 @@ export class PlatformFilePickerModal extends PlatformModal {
         catalogsOpName: { type: String, attribute: 'catalogs-op-name' },
         documentsOpName: { type: String, attribute: 'documents-op-name' },
         searchOpName: { type: String, attribute: 'search-op-name' },
+        copyDestination: { attribute: false },
+        destinationSignal: { attribute: false },
+        _pendingCopy: { state: true },
         onSelect: { attribute: false },
         _catalogId: { state: true },
         _catalogs: { state: true },
@@ -203,9 +206,12 @@ export class PlatformFilePickerModal extends PlatformModal {
     declare acceptMimePrefix: string;
     declare uploadOpName: FactoryNameOfKind<'async-op'>;
     declare uploadSpec: string;
-    declare catalogsOpName: FactoryNameOfKind<'async-op'> | null;
-    declare documentsOpName: FactoryNameOfKind<'async-op'> | null;
-    declare searchOpName: FactoryNameOfKind<'async-op'> | null;
+    declare catalogsOpName: FactoryNameOfKind<'async-op'>;
+    declare documentsOpName: FactoryNameOfKind<'async-op'>;
+    declare searchOpName: FactoryNameOfKind<'async-op'>;
+    declare copyDestination: string;
+    declare destinationSignal?: AbortSignal;
+    declare _pendingCopy: PickedFile | null;
     declare onSelect: ((file: PickedFile) => void) | null;
     declare _catalogId: string;
     declare _catalogs: FilePickerCatalog[];
@@ -230,6 +236,15 @@ export class PlatformFilePickerModal extends PlatformModal {
         PlatformModal.styles,
         fileDropZoneStyles,
         css`
+            .copy-preview {
+                display: grid;
+                gap: var(--space-3);
+                overflow-wrap: anywhere;
+                padding: var(--space-3);
+                border-radius: var(--radius-lg);
+                background: var(--glass-tint-medium);
+            }
+            .copy-preview p { margin: 0; color: var(--text-secondary); }
             .layout {
                 display: grid;
                 grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
@@ -335,9 +350,11 @@ export class PlatformFilePickerModal extends PlatformModal {
         this.acceptMimePrefix = '';
         this.uploadOpName = 'platform/file_create';
         this.uploadSpec = '';
-        this.catalogsOpName = null;
-        this.documentsOpName = null;
-        this.searchOpName = null;
+        this.catalogsOpName = 'office/catalogs_list';
+        this.documentsOpName = 'office/documents_list';
+        this.searchOpName = 'office/documents_search';
+        this.copyDestination = '';
+        this._pendingCopy = null;
         this.onSelect = null;
         this._catalogId = '';
         this._catalogs = [];
@@ -356,6 +373,7 @@ export class PlatformFilePickerModal extends PlatformModal {
     override connectedCallback(): void {
         super.connectedCallback();
         this.heading = this.t('file_picker.title');
+        this.destinationSignal?.addEventListener('abort', this._leaveDestination, { once: true });
         this._localeSel = this.select((state) => state.i18n.locale);
         this._ensureControllers();
     }
@@ -376,7 +394,13 @@ export class PlatformFilePickerModal extends PlatformModal {
         return super.requestPlatformClose();
     }
 
+    private readonly _leaveDestination = () => {
+        this._transfer?.abort();
+        this.close();
+    };
+
     override disconnectedCallback(): void {
+        this.destinationSignal?.removeEventListener('abort', this._leaveDestination);
         this._transfer?.abort();
         super.disconnectedCallback();
     }
@@ -388,6 +412,7 @@ export class PlatformFilePickerModal extends PlatformModal {
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         if (changed.has('open')) {
+            this._pendingCopy = null;
             this.reads.clear();
             this._catalogs = [];
             this._documents = [];
@@ -418,15 +443,6 @@ export class PlatformFilePickerModal extends PlatformModal {
     }
 
     _ensureControllers(): void {
-        if (this.catalogsOpName === null) {
-            throw new Error('platform-file-picker: catalogsOpName required');
-        }
-        if (this.documentsOpName === null) {
-            throw new Error('platform-file-picker: documentsOpName required');
-        }
-        if (this.searchOpName === null) {
-            throw new Error('platform-file-picker: searchOpName required');
-        }
         if (typeof this.uploadOpName !== 'string' || this.uploadOpName.length === 0) {
             throw new Error('platform-file-picker: uploadOpName required');
         }
@@ -538,6 +554,11 @@ export class PlatformFilePickerModal extends PlatformModal {
             this._error = () => this.t('file_picker.error_not_data_table');
             return;
         }
+        await this._transferFile({file});
+    }
+
+    private async _transferFile(source: {file: File} | {officeDocument: PickedFile}): Promise<void> {
+        if (this._transfer || !this.open || this.destinationSignal?.aborted) return;
         const transfer = new AbortController();
         this._transfer = transfer;
         this._error = null;
@@ -547,7 +568,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                 throw new Error('platform-file-picker: upload op required');
             }
             const result = await uploadOp.run({
-                file,
+                ...source,
                 spec: this.uploadSpec,
                 signal: transfer.signal,
             });
@@ -579,6 +600,11 @@ export class PlatformFilePickerModal extends PlatformModal {
             return;
         }
         const picked = _pickedFromDocument(item);
+        if (this.copyDestination) {
+            this._pendingCopy = picked;
+            this._error = null;
+            return;
+        }
         const onSelect = this.onSelect;
         if (onSelect === null) {
             throw new Error('platform-file-picker: onSelect required');
@@ -588,6 +614,17 @@ export class PlatformFilePickerModal extends PlatformModal {
     }
 
     override renderBody(): TemplateResult {
+        const doc = this._pendingCopy;
+        if (doc) return html`
+            <section class="copy-preview" aria-live="polite">
+                <strong>${doc.original_name}</strong>
+                <p>${this.t('file_picker.copy_notice', { destination: this.copyDestination })}</p>
+                <platform-button variant="ghost" ?disabled=${!!this._transfer}
+                    @click=${() => this.openFile(doc.file_id, { source: 'office' })}>
+                    ${this.t('file_picker.preview')}
+                </platform-button>
+                ${this._error ? html`<div role="alert">${this._error()}</div>` : nothing}
+            </section>`;
         const catalogs = Array.isArray(this._catalogs) ? this._catalogs : [];
         const docs = this._visibleDocuments();
         const source = this._searchResults !== null ? 'search' : this._catalogId ? 'documents' : 'catalogs';
@@ -673,6 +710,16 @@ export class PlatformFilePickerModal extends PlatformModal {
     }
 
     override renderFooter(): TemplateResult {
+        const doc = this._pendingCopy;
+        if (doc) return html`
+            <platform-button variant="ghost" @click=${() => {
+                if (this._transfer) this._leaveDestination();
+                else { this._pendingCopy = null; this._error = null; }
+            }}>${this.t(this._transfer ? 'file_picker.cancel' : 'file_picker.back')}</platform-button>
+            <platform-button class="confirm-copy" variant="primary" ?disabled=${!!this._transfer}
+                @click=${() => this._transferFile({officeDocument: doc})}>
+                ${this.t(this._transfer ? 'file_picker.uploading' : 'file_picker.attach_copy')}
+            </platform-button>`;
         return html`
             <platform-button variant="ghost" @click=${() => this.close()}>
                 ${this.t('file_picker.cancel')}

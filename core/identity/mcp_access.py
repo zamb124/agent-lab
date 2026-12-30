@@ -11,6 +11,8 @@ from pydantic import Field, model_validator
 
 from core.clients.flows_models import ASSISTANT_LIMIT, AssistantBinding
 from core.clients.redis_client import RedisClient
+from core.errors.boundary import PlatformAccessDeniedError
+from core.identity.legal_access import current_workspace
 from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH, SERVER_DOCUMENTS
 from core.identity.pkce import verify_pkce_s256
 from core.logging import get_logger
@@ -91,6 +93,7 @@ class _Permission(StrictBaseModel):
     client_id: str
     company_id: str
     user_id: str
+    started_at: Instant
     namespace: str
     contracts: dict[str, str]
     targets: dict[str, str]
@@ -111,6 +114,12 @@ class _Permission(StrictBaseModel):
             ):
                 raise ValueError("Invalid assistant grant")
         return self
+
+    async def require_workspace(self) -> None:
+        try:
+            _ = await current_workspace(self.company_id, self.user_id, delegated_at=self.started_at)
+        except PlatformAccessDeniedError as exc:
+            raise ValueError("Workspace access revoked") from exc
 
     @property
     def methods(self) -> list[str]:
@@ -194,6 +203,7 @@ class McpAccess:
         return client
 
     async def begin(self, request: Authorization) -> tuple[str, str]:
+        await request.require_workspace()
         client = await self.client(request.issuer, request.client_id)
         if (
             request.redirect_uri not in client.redirects
@@ -228,6 +238,7 @@ class McpAccess:
             raise ValueError("Invalid consent")
         if not selected:
             return auth, None
+        await auth.require_workspace()
         if not propose:
             auth.scope = SCOPE
         auth.targets = targets
@@ -258,7 +269,9 @@ class McpAccess:
             or not verify_pkce_s256(code_verifier=verifier, code_challenge=auth.challenge)
         ):
             raise ValueError("Invalid exchange")
+        await auth.require_workspace()
         grant = Grant(
+            started_at=auth.started_at,
             resource=auth.resource,
             issuer=issuer,
             client_id=client_id,
@@ -332,7 +345,7 @@ class McpAccess:
         _ = await self._redis.eval(script, 2, grant_key(handle), _key(key, handle), value)
 
     async def disconnect(self, issuer: str, company_id: str, user_id: str, handle: str) -> None:
-        grant = await self.require_grant(handle, issuer)
+        grant = await self._stored_grant(grant_key(handle), issuer)
         if grant.company_id != company_id or grant.user_id != user_id:
             raise ValueError("Grant outside account")
         await self._remove(handle, grant, "user")
@@ -365,6 +378,11 @@ class McpAccess:
         return await self.grant_at(grant_key(handle), issuer)
 
     async def grant_at(self, key: str, issuer: str) -> Grant:
+        grant = await self._stored_grant(key, issuer)
+        await grant.require_workspace()
+        return grant
+
+    async def _stored_grant(self, key: str, issuer: str) -> Grant:
         if not re.fullmatch(r"mcp:oauth:grant:[a-f0-9]{64}", key):
             raise ValueError("Invalid grant reference")
         raw = await self._redis.get(key)
@@ -395,7 +413,7 @@ class McpAccess:
         handle = await self._redis.get(_key(kind, token))
         if handle:
             try:
-                grant = await self.require_grant(handle, issuer)
+                grant = await self._stored_grant(grant_key(handle), issuer)
             except ValueError:
                 return
             if grant.client_id == client_id:
@@ -415,7 +433,7 @@ class McpAccess:
             company_id=grant.company_id,
             token_type=TokenType.API,
             exp=min(grant.expires, now + timedelta(seconds=_ACCESS_TTL)),
-            iat=now,
+            iat=grant.started_at,
             metadata={
                 "auth_kind": "mcp",
                 "mcp_client": grant.client_id,

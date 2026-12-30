@@ -16,6 +16,7 @@ from core.files.object_store.principals import (
     SessionPrincipal,
     SignedFileGrant,
 )
+from core.identity.legal_access import current_workspace
 from core.types import JsonObject
 
 
@@ -247,6 +248,10 @@ async def authorize_file(
         if authz is None:
             raise ValueError("SessionPrincipal requires AuthzService")
         await authz.require_can_view(_session_view_target(record, principal), user_id=principal.user_id)
+        # Downloads allow anonymous public files. A private parent can also be shared across companies.
+        _ = await current_workspace(principal.company_id, principal.user_id)
+        if principal.company_id != record.company_id:
+            _ = await current_workspace(record.company_id)
         return
     if isinstance(principal, ExecutionPrincipal):
         target = _parent_authz_object(record)

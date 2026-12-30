@@ -24,6 +24,7 @@ from apps.sync.models.calls import (
 )
 from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channel_member import SyncChannelMember
+from apps.sync.models.channels import ChannelType
 from apps.sync.realtime.handlers import channel_recipient_user_ids
 from apps.sync.services.call_service import boundary_event
 from apps.sync.services.call_sessions import (
@@ -33,7 +34,11 @@ from apps.sync.services.call_sessions import (
     open_call,
     require_sfu,
 )
-from apps.sync.services.channel_scope import load_channel_row, require_channel_scope
+from apps.sync.services.channel_scope import (
+    load_channel_row,
+    require_channel_scope,
+    require_unmanaged_channel,
+)
 from apps.sync.services.channel_service import SyncChannelService
 from apps.sync.services.livekit_client import livekit_client
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
@@ -262,6 +267,7 @@ class SyncCallLinkService:
                 )
             channel_id = body.channel_id
             scope = await require_channel_scope(channel_id, user_id=actor_id, authz=self._authz)
+            require_unmanaged_channel(scope.channel.channel_type)
             company_id = scope.tenant_company_id
             expires_at = utcnow() + timedelta(hours=ttl_hours)
             current = await SyncCall.find_open_in_channel(channel_id)
@@ -372,6 +378,7 @@ class SyncCallLinkService:
                 error_code="forbidden",
             )
         scope = await require_channel_scope(link.channel_id, user_id=user.user_id, authz=self._authz)
+        require_unmanaged_channel(scope.channel.channel_type)
         if scope.tenant_company_id != link.company_id:
             raise WsCommandError("forbidden", "No access to the link.", error_code="forbidden")
 
@@ -470,16 +477,19 @@ class SyncCallLinkService:
             _ = await SyncChannel.delete_by_id(channel_id)
         return None
 
-    async def join_info(self, payload: CallsJoinInfoPayload) -> CallLinkInfo:
+    @staticmethod
+    async def _join_target(link_token: str) -> tuple[SyncCallLink, SyncChannel]:
         try:
-            link = await SyncCallLink.require_active_call_link(payload.link_token)
+            link = await SyncCallLink.require_active_call_link(link_token)
         except ValueError as exc:
-            raise WsCommandError("not_found", str(exc), error_code="not_found") from exc
-
+            raise WsCommandError("not_found", "Link not found.", error_code="not_found") from exc
         channel = await load_channel_row(link.channel_id)
-        if channel is None or channel.company_id != link.company_id:
-            raise WsCommandError("not_found", "Link channel not found.", error_code="not_found")
+        if channel is None or channel.company_id != link.company_id or channel.channel_type == ChannelType.SUPPORT.value:
+            raise WsCommandError("not_found", "Link not found.", error_code="not_found")
+        return link, channel
 
+    async def join_info(self, payload: CallsJoinInfoPayload) -> CallLinkInfo:
+        link, channel = await self._join_target(payload.link_token)
         creator_name = link.created_by_user_id
         creator_avatar_url: str | None = None
         creator = await User.get(link.created_by_user_id)
@@ -504,11 +514,7 @@ class SyncCallLinkService:
         *,
         user: User,
     ) -> JoinResponse:
-        try:
-            link = await SyncCallLink.require_active_call_link(payload.link_token)
-        except ValueError as exc:
-            raise WsCommandError("not_found", str(exc), error_code="not_found") from exc
-
+        link, _ = await self._join_target(payload.link_token)
         is_authenticated = user.user_id not in ("anonymous", "")
 
         participant_identity: str
@@ -528,7 +534,10 @@ class SyncCallLinkService:
             participant_identity = f"guest:{uuid4().hex[:16]}:{display_name[:41]}"
 
         async with self._sessions.channel(link.channel_id):
-            link = await SyncCallLink.require_active_call_link(payload.link_token)
+            current, _ = await self._join_target(payload.link_token)
+            if current.channel_id != link.channel_id:
+                raise WsCommandError("not_found", "Link not found.", error_code="not_found")
+            link = current
             call = await SyncCall.find_open_in_channel(link.channel_id)
             created = call is None
             if call is None:

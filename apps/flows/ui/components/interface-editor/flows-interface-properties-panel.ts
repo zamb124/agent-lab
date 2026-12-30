@@ -440,7 +440,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
                     throw new Error(`flows-interface-properties-panel: conversation property ${name} required`);
                 }
                 const label = this.t(`interface_editor.conversation_${name}`);
-                const current = settings[name];
+                const current = settings[name] ?? propertySchema.default;
                 const set = (next: unknown) => this._change('settings', { ...settings, [name]: next });
                 const options = propertySchema.enum;
                 if (propertySchema.type === 'boolean') return html`<platform-field mode="edit" type="boolean" data-setting=${name} pill-embed .label=${label} .value=${current} @change=${(event: CustomEvent) => set(event.detail.value)}></platform-field>`;

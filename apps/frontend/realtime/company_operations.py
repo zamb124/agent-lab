@@ -40,6 +40,7 @@ from core.identity.company_membership import (
     remove_company_membership,
     set_company_member_roles,
 )
+from core.identity.legal_access import current_workspace
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord, KeyStateConflict
@@ -377,11 +378,11 @@ async def op_api_keys_create(
             )
     try:
         async with atomic(using="shared"):
+            company = await current_workspace(scope.company_id, user.user_id, lock=True)
             if payload.router_policy is not None:
                 if not payload.router_offers or payload.router_issuance_id is None:
                     raise_invalid(ValueError("Confirm the current Router offers and issuance ID"))
                 access = di.router_http.access
-                company = await Company.for_billing(scope.company_id)
                 # Same company lock as the insert. A lost response can be reconciled
                 # even after the catalog changes, without issuing another credential.
                 key_id = ApiKeyRecord.router_key_id(scope.company_id, user.user_id, payload.router_issuance_id)

@@ -9,6 +9,7 @@
  * вручную с пустым baseUrl.
  */
 
+import { ledgerSearchOp, ledgerReconcileOp } from '../events/resources/payment-ledger.resource.js';
 import { mobileResumeHash } from '@platform/lib/utils/mobile-chat.js';
 import { billingReadOnly } from './billing-access.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
@@ -102,6 +103,7 @@ import {
     billingHistoryLoadOp,
     billingPlanChangeOp,
     billingTopupOp,
+    billingTopupQuoteOp,
 } from '../events/resources/billing.resource.js';
 import {
     providerBalancesLoadOp,
@@ -174,7 +176,7 @@ import {
     llmModelScoresRefreshCacheOp,
     llmModelScoresProbeProvidersOp,
 } from '../events/resources/llm-model-scores.resource.js';
-import { acceptInviteOp, previewInviteOp } from '../events/resources/invites.resource.js';
+import { acceptInviteOp, offerInviteOp, previewInviteOp } from '../events/resources/invites.resource.js';
 import { desktopAuthApproveOp } from '../events/resources/desktop-auth.resource.js';
 import { servicesStatusLoadOp } from '../events/resources/services-status.resource.js';
 import {
@@ -189,8 +191,8 @@ import {
 import { applyPublicDocumentMeta } from '../_helpers/public-document-meta.js';
 import { buildFrontendAssistantContext } from '../_helpers/platform-assistant-context.js';
 import { canInjectPublicAnalytics, shouldFetchPublicSiteBundle } from '../_helpers/cookie-consent-analytics.js';
+import { startPublicAnalytics } from '../events/resources/public-site-bundle.js';
 import {
-    injectPublicAnalytics,
     publicAnalyticsInjected,
     trackPublicHit,
 } from '../_helpers/public-analytics.js';
@@ -214,7 +216,7 @@ const apiKeysPage = routeModule(() => import('../pages/api-keys/api-keys-page.js
 import '../pages/company-variables/company-variables-page.js';
 import '../pages/company-voice-providers/company-voice-providers-page.js';
 import '../pages/embed-configs-page.js';
-import '../pages/billing/billing-page.js';
+const billingPage = routeModule(() => import('../pages/billing/billing-page.js'));
 import '../pages/scheduler-tasks-page.js';
 const providersPage = routeModule(() => import('../components/company-ai-providers.js'));
 const settingsPage = routeModule(() => import('../pages/settings/settings-page.js'));
@@ -319,7 +321,7 @@ export class FrontendApp extends PlatformApp {
         billingSubscriptionLoadOp,
         billingUsageLoadOp,
         billingHistoryLoadOp,
-        ...(billingReadOnly ? [] : [billingPlanChangeOp, billingTopupOp]),
+        ...(billingReadOnly ? [] : [billingPlanChangeOp, billingTopupQuoteOp, billingTopupOp]),
         providerBalancesLoadOp,
         settingsLoadOp,
         companyStoragesLoadOp,
@@ -375,6 +377,8 @@ export class FrontendApp extends PlatformApp {
         usageReportLoadOp,
         billingAdminFacets,
         balanceGrantOp,
+        ledgerSearchOp,
+        ledgerReconcileOp,
         systemAccessEnterOp,
         systemAccessLeaveOp,
         llmModelScoresLoadOp,
@@ -384,6 +388,7 @@ export class FrontendApp extends PlatformApp {
         llmModelScoresProbeProvidersOp,
         acceptInviteOp,
         previewInviteOp,
+        offerInviteOp,
         desktopAuthApproveOp,
         servicesStatusLoadOp,
         publicSiteBundleOp,
@@ -554,6 +559,7 @@ export class FrontendApp extends PlatformApp {
             }
             this._syncPublicHtmlMeta(routeKey);
             this._maybeBootstrapPublicAnalytics();
+            if (!LANDING_ROUTE_KEYS.has(routeKey) || !publicAnalyticsInjected()) return;
             trackPublicHit(window.location.href);
             captureLeadAttribution({
                 search: window.location.search,
@@ -693,9 +699,8 @@ export class FrontendApp extends PlatformApp {
             throw new Error('FrontendApp: marketing required');
         }
 
-        injectPublicAnalytics({
-            yandexMetrikaId: marketing.yandex_metrika_id,
-            initialUrl: window.location.href,
+        void startPublicAnalytics(version, marketing.yandex_metrika_id).then(started => {
+            if (started && this.isConnected) this.requestUpdate();
         });
     }
 
@@ -761,7 +766,7 @@ export class FrontendApp extends PlatformApp {
             case 'company-variables': content = html`<frontend-company-variables-page></frontend-company-variables-page>`; break;
             case 'company-voice-providers': content = html`<frontend-company-voice-providers-page></frontend-company-voice-providers-page>`; break;
             case 'embed-configs':     content = html`<frontend-embed-configs-page></frontend-embed-configs-page>`; break;
-            case 'billing':           content = html`<frontend-billing-page></frontend-billing-page>`; break;
+            case 'billing':           content = billingPage(html`<frontend-billing-page></frontend-billing-page>`); break;
             case 'scheduler-tasks':   content = html`<frontend-scheduler-tasks-page></frontend-scheduler-tasks-page>`; break;
             case 'settings':          content = settingsPage(html`<frontend-settings-page></frontend-settings-page>`); break;
             case 'lead-requests':     content = html`<frontend-leads-requests-page></frontend-leads-requests-page>`; break;

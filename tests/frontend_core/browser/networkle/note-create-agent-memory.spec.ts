@@ -597,6 +597,8 @@ describe('networkle note create — memory capture zero step', function () {
                 'writing surface', { timeout: 10000 });
             const title = qs<HTMLTextAreaElement>(root, 'textarea.title-input');
             const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
+            const indexing = qs(root, '.note-fields platform-price-chip');
+            expect(indexing.getAttribute('action')).to.equal('note_import');
             title.value = 'Встреча в мастерской Ивана\nКак выбрать бумагу для первого тиража';
             title.dispatchEvent(new Event('input', { bubbles: true }));
             await elementUpdated(title);
@@ -611,7 +613,9 @@ describe('networkle note create — memory capture zero step', function () {
             const text = 'Договорились напечатать небольшой тираж. Иван пришлёт образцы бумаги в пятницу.';
             editor.insertTextAtCursor(text);
             await elementUpdated(editor);
+            await waitUntil(() => indexing.getAttribute('action') === 'indexing');
             await document.fonts.ready;
+            expect(indexing.getBoundingClientRect().right).to.be.at.most(width);
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/networkle-compose-${width}-${theme}.png`, x: 0, y: 0, width, height,
             });

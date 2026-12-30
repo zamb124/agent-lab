@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; connect-src 'none'; base-uri 'none'"
+    />
+    <title>Linnex · Уведомление Роскомнадзора</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f6f7fb;
+        color: #191b2e;
+        font:
+          16px/1.53 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+      main,
+      nav {
+        max-width: 976px;
+        padding: 24px;
+        margin: auto;
+      }
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+        font-size: 14px;
+      }
+      nav b {
+        font-size: 21px;
+        letter-spacing: -0.7px;
+      }
+      nav span {
+        flex: 1;
+        color: #575c77;
+      }
+      h1 {
+        font-size: clamp(32px, 5vw, 47px);
+        letter-spacing: -1.6px;
+        line-height: 1.04;
+        margin: 2px 0 16px;
+      }
+      h2 {
+        font-size: 23px;
+        line-height: 1.24;
+        letter-spacing: -0.6px;
+        margin: 6px 0 18px;
+      }
+      p {
+        margin: 8px 0 14px;
+      }
+      header {
+        background: #fff;
+        border-bottom: 1px solid #e4e6f0;
+      }
+      section,
+      aside {
+        background: white;
+        border: 1px solid #dfe1ea;
+        border-radius: 20px;
+        margin: 18px 0;
+        padding: 24px;
+      }
+      aside {
+        background: #efedff;
+        border: 0;
+        color: #3e309f;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      a {
+        color: #513bc8;
+        text-underline-offset: 3px;
+      }
+      input,
+      textarea,
+      select,
+      button,
+      .btn {
+        font: inherit;
+        border: 1px solid #c9cadd;
+        border-radius: 9px;
+        padding: 10px 12px;
+        color: inherit;
+        background: #fff;
+      }
+      input,
+      textarea,
+      select {
+        width: 100%;
+        margin: 5px 0;
+        font-weight: 400;
+        font-size: 15px;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 84px;
+      }
+      button,
+      .btn {
+        display: inline-block;
+        cursor: pointer;
+        background: #5441cc;
+        color: white;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        border: 0;
+      }
+      .btn[hidden] {
+        display: none;
+      }
+      button.plain,
+      .plain {
+        color: #4d3bb2;
+        background: #efedff;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        font-size: 14px;
+        margin: 8px 0;
+      }
+      label.verify {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        margin: 14px 0;
+      }
+      input[type="checkbox"] {
+        width: 19px;
+        height: 19px;
+        margin: 1px 0;
+        accent-color: #5142c7;
+        flex-shrink: 0;
+      }
+      small,
+      .hint {
+        color: #5d637b;
+        font-size: 14px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 650;
+      }
+      details {
+        padding: 14px 0;
+        border-top: 1px solid #e7e8ee;
+      }
+      summary span {
+        color: #5f4bc4;
+        padding-right: 10px;
+      }
+      fieldset {
+        margin: 15px 0;
+        padding: 10px 17px;
+        border-radius: 12px;
+        border: 1px solid #dbdeeb;
+      }
+      button:disabled,
+      .btn[aria-disabled="true"] {
+        background: #e2e4ec;
+        color: #575a70;
+        cursor: not-allowed;
+      }
+      *:focus-visible {
+        outline: 3px solid #7666d6;
+        outline-offset: 3px;
+      }
+      .warn {
+        color: #8f4200;
+      }
+      #state {
+        font-size: 15px;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font: inherit;
+        font-size: 14px;
+      }
+      #print {
+        display: none;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .check {
+        padding: 12px 0;
+        color: #5345b6;
+        font-weight: 650;
+      }
+      .ok {
+        color: #086a47;
+      }
+      dialog {
+        border: none;
+        border-radius: 10px;
+      }
+      input:invalid,
+      textarea:invalid {
+        border-color: #ad763d;
+      }
+      @media (max-width: 670px) {
+        main,
+        nav {
+          padding: 14px;
+        }
+        aside,
+        section {
+          padding: 17px;
+          overflow-wrap: anywhere;
+        }
+        .grid {
+          display: block;
+        }
+        nav {
+          gap: 8px;
+        }
+        nav b {
+          margin-right: auto;
+        }
+        nav button.plain {
+          padding: 10px;
+        }
+        nav span {
+          display: none;
+        }
+      }
+      @media print {
+        body {
+          background: white;
+          font: 11pt/1.4 Arial;
+        }
+        header,
+        main {
+          display: none;
+        }
+        #print {
+          display: block;
+          font: 10pt/1.45 Arial;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <b>Linnex</b><span>Защита данных · Внутренний документ</span
+        ><button id="backup" class="plain" title="Сохранить черновик в JSON">Сохранить</button
+        ><button id="restore" class="plain" title="Открыть черновик из JSON">Открыть</button
+        ><input id="upload" type="file" accept=".json" hidden />
+      </nav>
+    </header>
+    <main>
+      <h1>Уведомление Роскомнадзора</h1>
+      <p>
+        Рабочий лист <span id="entity"></span>. Проверьте сведения об организации и перенесите их в
+        официальную форму на портале РКН.
+      </p>
+      <aside>
+        <b>Черновик хранится во вкладке.</b> Перед закрытием сохраните его в защищённом месте.
+        Файл JSON не зашифрован. Не указывайте пароли, ключи и данные клиентов.
+      </aside>
+      <section>
+        <h2>01　Сверка с реестром</h2>
+        <p id="registryHistory" hidden></p>
+        <p>
+          <a id="registryLink" href="https://pd.rkn.gov.ru/operators-registry/operators-list/"
+            target="_blank" rel="noreferrer">Проверить реестр по ИНН <b id="inn"></b> ↗</a>
+        </p>
+        <p>
+          У РКН есть 30 дней со дня получения уведомления на внесение записи. Проверьте квитанции
+          и исходящие письма ООО.
+          Если уведомление отправляли через портал РКН,
+          <a href="https://pd.rkn.gov.ru/operators-registry/notification_check/" target="_blank"
+            rel="noreferrer">проверьте его состояние по номеру и ключу</a>.
+          Вводите ключ только на сайте РКН.
+        </p>
+        <label
+          >Результат проверки<select id="registry">
+            <option value="">Пока неизвестно</option>
+            <option value="first">Первичная подача · предыдущего уведомления нет</option>
+            <option value="change">Запись есть · сведения изменились</option>
+            <option value="actual">Запись есть · сведения актуальны</option>
+            <option value="waiting">Ранее подано · ждём результата</option>
+          </select></label
+        >
+        <div id="delta" hidden>
+          <label>Номер записи и дата изменения<input id="record" /></label
+          ><label>Какие сведения изменились<textarea id="changes"></textarea></label>
+          <p>
+            Для корректировки сверить
+            <a
+              href="https://www.consultant.ru/document/cons_doc_LAW_434375/81fe62c7696f6aa2b2cc550adaf5b2f6b1fdd822/"
+              target="_blank"
+              rel="noreferrer"
+              >приложение 2</a
+            >. Сообщите об изменениях не позднее 15-го числа месяца, следующего за месяцем изменения.
+          </p>
+        </div>
+        <p id="decision" class="warn"></p>
+      </section>
+      <section>
+        <h2>02　Оператор и ответственный</h2>
+        <div class="grid" id="operator"></div>
+        <small
+          >Реквизиты подставлены из конфигурации бренда. Сверьте с ЕГРЮЛ и приказом о назначении
+          ответственного. Укажите дату начала обработки с учётом первых заявок, данных сотрудников и тестов с
+          реальными людьми. Если обработка только планируется, укажите плановую дату.</small
+        >
+      </section>
+      <section>
+        <h2>03　Цели обработки</h2>
+        <p>
+          Ниже — гипотезы по функциям Linnex. Сверьте каждую цель с фактической работой ООО и добавьте другие
+          процессы ООО, например кадры или бухгалтерию. Данные покупателей магазинов требуют отдельного
+          анализа роли исполнителя по поручению.
+        </p>
+        <div id="goals"></div>
+        <button id="add" class="plain">Добавить цель</button>
+      </section>
+      <section>
+        <h2>04　Защита и расположение баз</h2>
+        <p>
+          В настройках Linnex указаны <strong id="cloud"></strong>. Для подачи нужны подтверждённые места
+          хранения всех баз, в том числе резервных копий.
+        </p>
+        <div id="controls"></div>
+        <label
+          >Трансграничная передача<select id="cross">
+            <option value="">Требуется проверка</option>
+            <option value="no">Отсутствует по результатам проверки</option>
+            <option value="yes">Осуществляется или планируется</option>
+          </select></label
+        >
+        <div id="foreign" hidden>
+          <p class="warn">
+            До начала соответствующей деятельности требуется отдельная проверка и уведомление по
+            <a
+              href="https://www.consultant.ru/document/cons_doc_LAW_61801/e4ebbe1780de623c7cf32a59ca82a7bb523a25dd/"
+              target="_blank"
+              rel="noreferrer"
+              >ст. 12</a
+            >. Первичное уведомление по ст. 22 его не заменяет. Учтите сроки рассмотрения и запреты для
+            конкретной страны.
+          </p>
+          <label
+            >Страны, цели, основания, категории данных и субъектов, получатели, оценка мер и отдельный статус
+            уведомления<textarea id="countries"></textarea>
+          </label>
+        </div>
+        <label class="verify"
+          ><input type="checkbox" id="verified" />Ответственный проверил цели, основания, фактические адреса
+          баз, меры защиты, внешних получателей и полномочия заявителя.</label
+        >
+      </section>
+      <section>
+        <h2>05　Перенос и отправка</h2>
+        <div id="state" role="status"></div>
+        <p>
+          Для подачи через Госуслуги понадобится подтверждённая учётная запись, привязанная к ООО.
+          Перенесите сведения в форму РКН и проверьте каждое поле. Уведомление отправляет уполномоченный
+          представитель. Также можно воспользоваться УКЭП или подать документы на бумаге.
+        </p>
+        <div class="actions">
+          <button id="make" class="plain">Скачать рабочий лист</button
+          ><button id="paper" class="plain">Печать</button
+          ><a id="portal" class="btn" aria-disabled="true" target="_blank" rel="noreferrer"
+            >Открыть форму РКН ↗</a
+          >
+        </div>
+        <details>
+          <summary>Предпросмотр сведений</summary>
+          <pre id="preview"></pre>
+        </details>
+        <p class="hint">
+          Открытие портала ничего не отправляет. Официальное подтверждение хранится у оператора. Этот лист не
+          заменяет подписанное уведомление.
+        </p>
+      </section>
+      <section>
+        <h2>06　Учёт подачи</h2>
+        <div class="grid" id="filing"></div>
+        <label>Сверить файл квитанции на этом устройстве<input id="receipt" type="file" /></label>
+        <p id="hashState" role="status">
+          При выборе файла сохранится только контрольная сумма SHA-256. Оригинал храните отдельно.
+        </p>
+        <p id="filed" role="status"></p>
+        <button id="savecopy">Сохранить лист с реквизитами квитанции</button>
+      </section>
+      <p class="hint">
+        <a
+          href="https://www.consultant.ru/document/cons_doc_LAW_61801/d996966e22e1320c9de1ab82d9f6be12c3d9d765/"
+          target="_blank"
+          rel="noreferrer"
+          >Ст. 22 Закона № 152-ФЗ</a
+        >
+        ·
+        <a
+          href="https://www.consultant.ru/document/cons_doc_LAW_434375/610847bfc8ae74f476b1e823486a11deae8b437c/"
+          target="_blank"
+          rel="noreferrer"
+          >Приказ № 180, приложение 1</a
+        >
+        ·
+        <a
+          href="https://www.irkraion.ru/roskomnadzor/16005-upravlenie-roskomnadzora-po-irkutskoj-oblasti-informiruet?vi=0"
+          target="_blank"
+          rel="noreferrer"
+          >Способы подачи</a
+        >
+      </p>
+    </main>
+    <pre id="print"></pre>
+    <script>
+      const cfg = "RKN_OPERATOR_RECORD",
+        el = (id) => document.getElementById(id)
+      el("inn").textContent = cfg.inn
+      const search = new URL(el("registryLink").href)
+      search.search = new URLSearchParams({ act: "search", name_full: "", inn: cfg.inn, regn: "" })
+      el("registryLink").href = search.href
+      el("registryHistory").textContent = cfg.registry_check
+      el("registryHistory").hidden = !cfg.registry_check
+      el("cloud").textContent = cfg.cloud
+      el("entity").textContent = cfg.short
+      function field(parent, id, title, value = "", kind = "text") {
+        const l = document.createElement("label"),
+          x = document.createElement(kind === "memo" ? "textarea" : "input")
+        x.id = id
+        x.dataset.title = title
+        if (kind !== "memo") x.type = kind
+        x.value = value
+        l.textContent = title
+        l.append(x)
+        parent.append(l)
+        return x
+      }
+      const operator = [
+        ["fullname", "Полное наименование", cfg.full],
+        ["short", "Краткое наименование", cfg.short],
+        ["tax", "ИНН", cfg.inn],
+        ["reg", "ОГРН", cfg.ogrn],
+        ["kpp", "КПП", cfg.kpp],
+        ["address", "Адрес оператора", cfg.address, "memo"],
+        ["post", "Почтовый адрес"],
+        ["tel", "Контактный телефон организации", cfg.phone],
+        ["region", "Территориальный орган"],
+        ["start", "Дата начала обработки", "", "date"],
+        ["dpo", "Ответственный по приказу"],
+        ["phone", "Телефон ответственного"],
+        ["mail", "Электронная почта ответственного", cfg.mail, "email"],
+        ["dpost", "Почтовый адрес ответственного"],
+        ["rep", "Уполномоченное лицо и основание полномочий"],
+        ["territory", "Территории обработки"],
+      ]
+      const controls = [
+        ["end", "Срок или условие окончания обработки по целям"],
+        ["location", "Страна и полный адрес каждой базы данных. Проверить у хостинга и резервных площадок"],
+        ["providers", "Где хранятся данные и кто получает доступ по договорам"],
+        ["measures", "Фактические меры по ст. 18.1 и 19, локальные акты и контроль"],
+        ["crypto", "Наличие и наименование используемых средств криптозащиты либо подтверждённое отсутствие"],
+        ["security", "Обеспечение безопасности в соответствии с требованиями Правительства РФ"],
+        [
+          "government",
+          "Доступ к данным государственных и муниципальных систем либо подтверждение неприменимости",
+        ],
+      ]
+      const filing = [
+        ["ticket", "Номер квитанции или входящий номер"],
+        ["sent", "Дата фактической подачи", "", "date"],
+        ["archive", "Внутренняя ссылка или номер дела с оригиналом"],
+        ["result", "Результат проверки в реестре и дата"],
+        ["checksum", "SHA-256 файла квитанции"],
+      ]
+      for (const a of operator) field(el("operator"), ...a)
+      el("tax").readOnly = el("reg").readOnly = true
+      for (const a of controls) field(el("controls"), ...a, "", "memo")
+      for (const a of filing) field(el("filing"), ...a)
+      el("checksum").readOnly = true
+      el("receipt").onchange = async (e) => {
+        const file = e.target.files[0]
+        if (!file) return
+        try {
+          if (file.size > 25000000 || !file.size) throw Error()
+          const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))
+          const sum = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+          if (el("checksum").value) {
+            el("hashState").textContent =
+              el("checksum").value === sum
+                ? "Файл совпадает с сохранённой копией."
+                : "Контрольная сумма отличается. Выберите исходный файл. Сохранённое значение оставлено без изменений."
+          } else {
+            el("checksum").value = sum
+            el("hashState").textContent =
+              "Контрольная сумма рассчитана. Сохраните рабочий лист и оригинал отдельно."
+          }
+          update()
+        } catch {
+          el("hashState").textContent =
+            "Не удалось рассчитать сумму. Проверьте файл и его размер, максимум 25 МБ."
+        }
+      }
+      const seeds = [
+        [
+          "Предоставление доступа и сопровождение аккаунта",
+          "Пользователи, сотрудники и представители заказчиков",
+          "Имя, идентификатор входа, контакт, роль и рабочее пространство",
+        ],
+        [
+          "Ответы на заявки и обращения",
+          "Заявители и представители потенциальных заказчиков",
+          "Имя, почта или телефон, содержание обращения и выбранные продукты",
+        ],
+        [
+          "Заключение договора и подтверждение полномочий",
+          "Заказчики и их представители",
+          "Идентификатор, подтверждение возраста, полномочия, версия и время принятия, ИНН ИП при необходимости",
+        ],
+        [
+          "Расчёты и исполнение обязанностей по учёту",
+          "Плательщики и представители заказчиков",
+          "Почта для чека, сумма, идентификатор операции, статус и заказ",
+        ],
+        [
+          "Обеспечение безопасности сервиса",
+          "Посетители, пользователи и администраторы",
+          "Идентификаторы сессий, технические события и сетевые сведения",
+        ],
+        [
+          "Аналитика использования сайта",
+          "Посетители сайта",
+          "Решение по cookie, технические сведения о визите, идентификаторы аналитики",
+        ],
+      ]
+      let count = 0
+      function add(seed = []) {
+        const i = ++count
+        const d = document.createElement("details"),
+          s = document.createElement("summary")
+        d.append(s)
+        el("goals").append(d)
+        const names = [
+          "Цель",
+          "Категории субъектов",
+          "Категории и перечень данных",
+          "Правовые основания именно этой цели",
+          "Действия с данными",
+          "Способы обработки и передачи",
+        ]
+        names.forEach((v, j) => field(d, "g" + i + "_" + j, v, seed[j] || "", j === 0 ? "text" : "memo"))
+        const l = document.createElement("label")
+        l.textContent = "Результат проверки"
+        const x = document.createElement("select")
+        x.id = "g" + i + "_state"
+        for (const [v, t] of [
+          ["", "Нужна проверка"],
+          ["yes", "Включить подтверждённую цель"],
+          ["no", "Не применяется"],
+        ])
+          x.add(new Option(t, v))
+        l.append(x)
+        d.append(l)
+        d.open = !seed.length
+      }
+      seeds.forEach(add)
+      const fields = () => [
+        ...document.querySelectorAll("main input:not([type=file]), main textarea, main select"),
+      ]
+      const val = (id) => el(id).value.trim()
+      function update() {
+        const mode = val("registry"),
+          change = mode === "change",
+          missing = [],
+          lines = [
+            "Черновик для сверки · не является квитанцией РКН",
+            el("registry").selectedOptions[0].textContent,
+          ]
+        if (cfg.registry_check) lines.push(cfg.registry_check, el("registryLink").href)
+        el("delta").hidden = !change
+        el("foreign").hidden = val("cross") !== "yes"
+        el("decision").textContent =
+          {
+            actual: "Повторная подача не требуется. Проверьте отдельно трансграничную передачу.",
+            waiting: "Проверьте статус ранее поданного уведомления перед повторной отправкой.",
+            first:
+              "Первичное уведомление подают до начала обработки. Если обработка уже началась, укажите реальную дату и обсудите просрочку с юристом.",
+            change: "Для корректировки выберите на портале изменение сведений.",
+          }[mode] || "Выберите вариант после сверки реестра и документов ООО."
+        function take(id, title) {
+          const x = el(id),
+            name = title || x.dataset.title
+          if (!val(id) || !x.validity.valid) missing.push(name)
+          lines.push(name + " — " + (val(id) || "проверить"))
+        }
+        if (!mode) missing.push("статус в реестре")
+        if (change) {
+          take("record", "Номер и дата изменения")
+          take("changes", "Изменённые сведения")
+        }
+        operator.forEach(([id]) => take(id))
+        if (val("tax") !== cfg.inn || val("reg") !== cfg.ogrn || !/^\d{9}$/.test(val("kpp")))
+          missing.push("ИНН, ОГРН и КПП организации")
+        let active = 0
+        for (let i = 1; i <= count; i++) {
+          const p = "g" + i + "_",
+            state = val(p + "state")
+          el(p + "0")
+            .closest("details")
+            .querySelector("summary").textContent =
+            i +
+            ". " +
+            (val(p + "0") || "Новая цель") +
+            " · " +
+            (state === "yes" ? "включена" : state === "no" ? "не применяется" : "проверить")
+          if (!state) missing.push("решение по цели " + i)
+          if (state !== "yes") continue
+          active++
+          lines.push("")
+          for (let j = 0; j < 6; j++) take(p + j)
+        }
+        if (!active) missing.push("минимум одна подтверждённая цель")
+        lines.push("")
+        controls.forEach(([id]) => take(id))
+        if (!val("cross")) missing.push("трансграничная передача")
+        lines.push("Трансграничная передача — " + el("cross").selectedOptions[0].textContent)
+        if (val("cross") === "yes") take("countries", "Отдельная проверка трансграничной передачи")
+        if (!el("verified").checked) missing.push("подтверждение проверки")
+        const ok = !missing.length && ["first", "change"].includes(mode)
+        el("state").textContent = missing.length
+          ? "Осталось проверить " +
+            missing.length +
+            ({ one: " пункт — ", few: " пункта — ", many: " пунктов — " }[
+              new Intl.PluralRules("ru").select(missing.length)
+            ]) +
+            missing.slice(0, 4).join(" · ") +
+            (missing.length > 4 ? " …" : "")
+          : ok
+            ? "Рабочий лист заполнен. Нужна проверка представителя и подача на портале."
+            : "Дополнительная подача по выбранному статусу не запланирована."
+        const noSubmission = mode === "actual" || mode === "waiting"
+        if (noSubmission) el("state").textContent = el("decision").textContent
+        el("state").className = ok || mode === "actual" ? "ok" : "warn"
+        if (ok)
+          el("portal").href = change
+            ? "https://pd.rkn.gov.ru/operators-registry/notification/updateform/"
+            : "https://pd.rkn.gov.ru/operators-registry/notification/form/"
+        else el("portal").removeAttribute("href")
+        el("portal").setAttribute("aria-disabled", String(!ok))
+        el("portal").hidden = !mode || noSubmission
+        el("portal").textContent = change
+          ? "Открыть форму изменения сведений ↗"
+          : "Открыть первичную форму РКН ↗"
+        el("filed").textContent =
+          val("ticket") && val("sent") && val("archive")
+            ? "Реквизиты внесены вручную. Статус подачи не проверен через портал."
+            : "Квитанция не зафиксирована."
+        for (const [id, title] of filing) if (val(id)) lines.push(title + " — " + val(id))
+        lines.push("", el("state").textContent, el("filed").textContent)
+        el("preview").textContent = el("print").textContent = lines.join("\n")
+      }
+      function download(name, text) {
+        const link = document.createElement("a")
+        link.download = "Linnex-RKN." + name
+        link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }))
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      }
+      function save() {
+        download(
+          "json",
+          JSON.stringify(
+            {
+              version: 1,
+              count,
+              fields: Object.fromEntries(
+                fields().map((x) => [x.id, x.type === "checkbox" ? x.checked : x.value]),
+              ),
+            },
+            null,
+            2,
+          ),
+        )
+      }
+      el("backup").onclick = el("savecopy").onclick = save
+      el("restore").onclick = () => el("upload").click()
+      el("upload").onchange = async (e) => {
+        try {
+          const file = e.target.files[0]
+          if (!file || file.size > 1000000) throw Error()
+          const v = JSON.parse(await file.text())
+          if (
+            v.version !== 1 ||
+            !v.fields ||
+            !Number.isInteger(v.count) ||
+            v.count < 6 ||
+            v.count > 100 ||
+            v.fields.tax !== cfg.inn ||
+            v.fields.reg !== cfg.ogrn
+          )
+            throw Error()
+          el("receipt").value = ""
+          el("hashState").textContent = "Выберите оригинал для сверки с сохранённой суммой."
+          el("goals").replaceChildren()
+          count = 0
+          while (count < v.count) add()
+          for (const x of fields()) {
+            if (x.id === "verified") x.checked = false
+            else x.value = typeof v.fields[x.id] === "string" ? v.fields[x.id] : ""
+          }
+          update()
+        } catch {
+          el("state").textContent = "Не удалось открыть этот черновик. Проверьте формат и ИНН."
+        }
+      }
+      document.querySelector("main").oninput = (e) => {
+        if (e.target.id !== "receipt" && e.target.id !== "verified" && !el("filing").contains(e.target))
+          el("verified").checked = false
+        update()
+      }
+      el("add").onclick = () => {
+        add()
+        el("verified").checked = false
+        update()
+      }
+      el("make").onclick = () => download("txt", el("preview").textContent)
+      el("paper").onclick = () => window.print()
+      update()
+    </script>
+  </body>
+</html>

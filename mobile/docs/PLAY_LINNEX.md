@@ -58,7 +58,7 @@
 | Поле | Черновик |
 |------|----------|
 | **Website** | `https://linnex.io` |
-| **Email** | `info@linnex.io` (или ваш контакт поддержки) |
+| **Email** | `info@linnex.io` |
 | **Phone** | По желанию |
 | **Privacy Policy** | URL вашей страницы политики (тот же, что в App Store Connect и в Setup → App content) |
 
@@ -103,6 +103,6 @@
 
 ---
 
-## Legacy brand (linnex.io)
+## Поддержка Linnex
 
-Для legacy apex используйте имя **Linnex** на витрине, `https://linnex.io` и `support@linnex.io`. Package name `io.linnex.app` остаётся без изменений.
+Перед публикацией откройте [страницу поддержки](https://linnex.io/support) без входа. Сверьте адрес `info@linnex.io` в карточке с `PlatformBrand.support_email` и ссылкой для письма на странице. При расхождении проверьте настройки бренда и приём письма. Сохраните Package name `io.linnex.app`.

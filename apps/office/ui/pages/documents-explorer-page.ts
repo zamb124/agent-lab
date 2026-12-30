@@ -147,7 +147,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     private _searchTimer: number | undefined;
     private origin: EditorOrigin | null = null;
     private area: HTMLElement | null = null;
-    private anchor: { id: string; offset: number } | null = null;
+    private anchor: { id: string; offset: number; width: number; height: number } | null = null;
     private readonly resize = new ResizeObserver(() => this.alignEntry());
     private frame = 0;
 
@@ -210,8 +210,11 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             this.anchor = null;
             return;
         }
+        const { clientWidth: width, clientHeight: height } = this.area;
+        // WebKit can scroll to the new grid end before ResizeObserver restores the selected file.
+        if (this.anchor?.id === id && (this.anchor.width !== width || this.anchor.height !== height)) return;
         const offset = entry.getBoundingClientRect().top - this.area.getBoundingClientRect().top;
-        this.anchor = offset >= 0 && offset < this.area.clientHeight ? { id, offset } : null;
+        this.anchor = offset >= 0 && offset < height ? { id, offset, width, height } : null;
     };
 
     /** Keep the same file in view across list refresh, column changes and rotation. */
@@ -243,7 +246,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             entry.shadowRoot?.querySelector<HTMLElement>('.file-name')?.focus({ preventScroll: true });
         }
         this.origin = null;
-        this.anchor = { id, offset };
+        this.anchor = { id, offset, width: area.clientWidth, height: area.clientHeight };
     }
 
     private _restoreViewMode() {
@@ -1344,6 +1347,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                     <div class="drop-overlay-inner">
                         <platform-icon name="cloud" size="40"></platform-icon>
                         <span>${this.t('explorer.dropOverlay')}</span>
+                        ${semanticSearchAvailable ? html`<span class="index-cost">${this.t('document_upload_modal.index_cost')}</span>` : nothing}
                     </div>
                 </div>
             ` : ''}

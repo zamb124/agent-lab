@@ -167,8 +167,9 @@ class LeadCreateBody(BaseModel):
     organization_name: str | None = Field(default=None, max_length=200)
     comment: str | None = Field(default=None, max_length=4000)
     job_title: str | None = Field(default=None, max_length=200)
-    headcount_range: Literal["1_49", "50_199", "200_499", "500_plus"]
+    headcount_range: Literal["1_49", "50_199", "200_499", "500_plus"] | None = None
     interested_products: list[ProductKey] = Field(min_length=1)
+    cookie_consent_id: str | None = Field(default=None, min_length=1, max_length=36)
     utm_source: str | None = Field(default=None, max_length=200)
     utm_medium: str | None = Field(default=None, max_length=200)
     utm_campaign: str | None = Field(default=None, max_length=200)
@@ -372,6 +373,9 @@ class ServiceStatus(BaseModel):
 
 class BillingSubscription(BaseModel):
     """Информация о подписке"""
+    can_topup: bool
+    can_invoice: bool = False
+    can_change_plan: bool
     plan: str
     balance: float
     available_balance: float

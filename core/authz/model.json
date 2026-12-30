@@ -1094,6 +1094,7 @@
               }
             ]
           },
+          "current_requester": {},
           "member": {
             "directly_related_user_types": [
               {
@@ -1109,6 +1110,20 @@
             "directly_related_user_types": [
               {
                 "type": "user"
+              }
+            ]
+          },
+          "requester": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "support_queue": {
+            "directly_related_user_types": [
+              {
+                "type": "work_queue"
               }
             ]
           }
@@ -1135,24 +1150,8 @@
           }
         },
         "can_edit": {
-          "union": {
-            "child": [
-              {
-                "computedUserset": {
-                  "relation": "member"
-                }
-              },
-              {
-                "computedUserset": {
-                  "relation": "admin"
-                }
-              },
-              {
-                "computedUserset": {
-                  "relation": "owner"
-                }
-              }
-            ]
+          "computedUserset": {
+            "relation": "can_view"
           }
         },
         "can_view": {
@@ -1172,6 +1171,21 @@
                 "computedUserset": {
                   "relation": "owner"
                 }
+              },
+              {
+                "computedUserset": {
+                  "relation": "current_requester"
+                }
+              },
+              {
+                "tupleToUserset": {
+                  "computedUserset": {
+                    "relation": "operator"
+                  },
+                  "tupleset": {
+                    "relation": "support_queue"
+                  }
+                }
               }
             ]
           }
@@ -1179,10 +1193,37 @@
         "company": {
           "this": {}
         },
+        "current_requester": {
+          "intersection": {
+            "child": [
+              {
+                "computedUserset": {
+                  "relation": "requester"
+                }
+              },
+              {
+                "tupleToUserset": {
+                  "computedUserset": {
+                    "relation": "member"
+                  },
+                  "tupleset": {
+                    "relation": "company"
+                  }
+                }
+              }
+            ]
+          }
+        },
         "member": {
           "this": {}
         },
         "owner": {
+          "this": {}
+        },
+        "requester": {
+          "this": {}
+        },
+        "support_queue": {
           "this": {}
         }
       },
@@ -1208,6 +1249,7 @@
               }
             ]
           },
+          "operator": {},
           "owner": {
             "directly_related_user_types": [
               {
@@ -1260,6 +1302,27 @@
         },
         "member": {
           "this": {}
+        },
+        "operator": {
+          "intersection": {
+            "child": [
+              {
+                "computedUserset": {
+                  "relation": "can_view"
+                }
+              },
+              {
+                "tupleToUserset": {
+                  "computedUserset": {
+                    "relation": "member"
+                  },
+                  "tupleset": {
+                    "relation": "company"
+                  }
+                }
+              }
+            ]
+          }
         },
         "owner": {
           "this": {}

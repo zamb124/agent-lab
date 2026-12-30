@@ -2,10 +2,24 @@
  * public-analytics: сниппеты счётчиков, инжект, SPA-хиты и цели конверсии.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
     buildYandexMetrikaScriptText,
 } from '../../../../apps/frontend/ui/_helpers/public-analytics.js';
+
+import { installFakeStorage } from '../../helpers/fake-storage.js';
+import { consentKey } from '../../../../apps/frontend/ui/_helpers/analytics-permission.js';
+
+let storage: ReturnType<typeof installFakeStorage>;
+
+beforeEach(() => {
+    storage = installFakeStorage();
+    storage.localStorage.setItem(consentKey, JSON.stringify({
+        analyticsOffered: true, analyticsAllowed: true, decision: 'custom',
+        consentTextVersion: 'v1', cookieConsentId: 'consent-1',
+    }));
+});
+afterEach(() => storage.uninstall());
 
 type AnalyticsModule = typeof import('../../../../apps/frontend/ui/_helpers/public-analytics.js');
 
@@ -16,7 +30,7 @@ async function freshAnalytics(): Promise<AnalyticsModule> {
 
 function withWindow(ym?: unknown) {
     const prev = globalThis.window;
-    const fakeWindow: Record<string, unknown> = {};
+    const fakeWindow: Record<string, unknown> = { addEventListener: vi.fn() };
     if (ym !== undefined) fakeWindow.ym = ym;
     Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true, writable: true });
     return () => {
@@ -33,6 +47,7 @@ function withDocument(): FakeDocument {
     const prev = globalThis.document;
     const inserted: Array<Record<string, unknown>> = [];
     const fakeDocument = {
+        addEventListener: vi.fn(),
         head: {
             appendChild(el: Record<string, unknown>) {
                 inserted.push(el);
@@ -56,6 +71,7 @@ function injectMetrika(analytics: AnalyticsModule) {
     analytics.injectPublicAnalytics({
         yandexMetrikaId: '115021887',
         initialUrl: 'https://linnex.io/',
+        version: 'v1',
     });
 }
 
@@ -69,12 +85,12 @@ describe('buildYandexMetrikaScriptText', () => {
     it('несёт точные параметры инициализации счётчика владельца', () => {
         const text = buildYandexMetrikaScriptText('115021887');
         expect(text).toContain('ssr:true');
-        expect(text).toContain('webvisor:true');
-        expect(text).toContain('clickmap:true');
-        expect(text).toContain('referrer:document.referrer');
-        expect(text).toContain('url:location.href');
-        expect(text).toContain('accurateTrackBounce:true');
-        expect(text).toContain('trackLinks:true');
+        expect(text).toContain('webvisor:false');
+        expect(text).toContain('clickmap:false');
+        expect(text).toContain('referrer:""');
+        expect(text).toContain('url:location.origin+location.pathname');
+        expect(text).toContain('accurateTrackBounce:false');
+        expect(text).toContain('trackLinks:false');
     });
 
     it('отказывает нечисловому и пустому id', () => {
@@ -125,6 +141,7 @@ describe('injectPublicAnalytics', () => {
         restoreDocument = doc.restore;
         expect(() => analytics.injectPublicAnalytics({
             yandexMetrikaId: 'abc',
+            version: 'v1',
             initialUrl: 'https://linnex.io/',
         })).toThrow('numeric counterId');
         expect(doc.inserted).toHaveLength(0);
@@ -136,6 +153,7 @@ describe('injectPublicAnalytics', () => {
         restoreDocument = doc.restore;
         expect(() => analytics.injectPublicAnalytics({
             yandexMetrikaId: null,
+            version: 'v1',
             initialUrl: 'https://linnex.io/',
         })).toThrow('counter id required');
     });
@@ -146,6 +164,7 @@ describe('injectPublicAnalytics', () => {
         restoreDocument = doc.restore;
         expect(() => analytics.injectPublicAnalytics({
             yandexMetrikaId: '115021887',
+            version: 'v1',
             initialUrl: '',
         })).toThrow('initialUrl');
     });
@@ -173,7 +192,19 @@ describe('trackPublicHit', () => {
         expect(() => analytics.trackPublicHit('https://linnex.io/products/networkle')).not.toThrow();
     });
 
-    it('первый переход после инжекта стреляет ym hit с полным URL', async () => {
+    it('скрывает параметры и прекращает отправку сразу после отзыва в соседней вкладке', async () => {
+        const analytics = await freshAnalytics();
+        const calls: unknown[][] = [];
+        restore = withWindow((...args: unknown[]) => calls.push(args));
+        injectWithDocument(analytics);
+        analytics.trackPublicHit('https://linnex.io/products?email=private#token');
+        storage.localStorage.removeItem(consentKey);
+        analytics.trackPublicHit('https://linnex.io/pricing');
+        analytics.trackPublicGoal('lead_submit');
+        expect(calls).toEqual([[115021887, 'hit', 'https://linnex.io/products']]);
+    });
+
+    it('первый переход после инжекта отправляет адрес страницы', async () => {
         const analytics = await freshAnalytics();
         const calls: unknown[][] = [];
         restore = withWindow((...args: unknown[]) => calls.push(args));

@@ -9,6 +9,7 @@
  */
 
 import { createAsyncOp } from '@platform/lib/events/index.js';
+import { httpRequest } from '@platform/lib/events/http.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -54,14 +55,27 @@ export const billingPlanChangeOp = createAsyncOp({
     },
 });
 
+export const billingTopupQuoteOp = createAsyncOp({
+    name: 'frontend/billing_topup_quote',
+    silent: true,
+    restMirror: { method: 'POST', path: '/frontend/api/billing/topup/quote' },
+    request: ({ payload }) => httpRequest({
+        method: 'POST', url: '/frontend/api/billing/topup/quote', body: payload,
+    }),
+});
+
 export const billingTopupOp = createAsyncOp({
     name: 'frontend/billing_topup',
     silent: true,
-    transport: 'ws',
-    wsTimeoutMs: 15_000,
-    commandType: 'frontend/billing/topup_requested',
     restMirror: { method: 'POST', path: '/frontend/api/billing/topup' },
+    request: ({ payload }) => httpRequest({
+        method: 'POST', url: '/frontend/api/billing/topup', body: payload,
+    }),
     onSuccess: (ctx, result) => {
+        if (isPlainRecord(result) && result.provider === 'invoice') {
+            ctx.dispatch(billingHistoryLoadOp.events.REQUESTED, null, { source: 'local' });
+            return;
+        }
         ctx.dispatch(
             CoreEvents.UI_TOAST_SHOW,
             { i18n_key: 'frontend:topup_modal.toast_redirect' },
@@ -84,6 +98,7 @@ declare module '@platform/lib/events/factory-registry.js' {
         'frontend/billing_usage': typeof billingUsageLoadOp;
         'frontend/billing_history': typeof billingHistoryLoadOp;
         'frontend/billing_plan_change': typeof billingPlanChangeOp;
+        'frontend/billing_topup_quote': typeof billingTopupQuoteOp;
         'frontend/billing_topup': typeof billingTopupOp;
     }
 }

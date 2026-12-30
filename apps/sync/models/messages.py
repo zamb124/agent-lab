@@ -9,12 +9,15 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from apps.sync.models.common import UserBrief
+from apps.sync.models.thread_read import ThreadActivity
 from core.files.models import (
     AudioAttachmentContent,
     VideoAttachmentContent,
 )
 from core.types import JsonValue
 from core.utils.time import Instant
+from core.worktracker.models import WorkItemState
+from core.worktracker.models.response import ReplyDecision
 
 # Один текстовый блок text/plain — как лимит одного сообщения в Telegram (4096).
 SYNC_MESSAGE_TEXT_MAX_CHARS = 4096
@@ -199,6 +202,13 @@ class ForwardedFromChannel(BaseModel):
     )
 
 
+class MessageAddress(BaseModel):
+    channel_id: str
+    message_id: str
+    root_message_id: str
+    thread_id: str | None
+
+
 class MessageRead(BaseModel):
     """Сообщение, возвращаемое из API."""
 
@@ -206,6 +216,13 @@ class MessageRead(BaseModel):
         default=None, description="Ключ подтверждения отправки. В истории доступен только автору.",
     )
 
+    thread_anchor: bool = Field(default=False, description="Содержимое удалено, ответы доступны.")
+    can_register_question: bool = Field(default=False, description="Оператор может принять этот вопрос из истории.")
+    support_thread_id: str | None = Field(default=None, description="Ветка вопроса в поддержке.")
+    support_team_reply: bool | None = Field(default=None, description="Сторона реплики при её отправке в ветку поддержки.")
+    thread_activity: ThreadActivity | None = None
+    support_state: WorkItemState | None = None
+    support_updated_at: Instant | None = None
     message_id: str = Field(description="Идентификатор сообщения.")
     channel_id: str = Field(description="Канал, в котором находится сообщение.")
     thread_id: str | None = Field(
@@ -247,6 +264,7 @@ class MessageRead(BaseModel):
 class MessageCreate(BaseModel):
     """Тело запроса для создания сообщения."""
 
+    reply_decision: ReplyDecision | None = None
     request_id: UUID | None = Field(default=None, description="Stable identifier for a retry of the same text reply.")
 
     thread_id: str | None = Field(

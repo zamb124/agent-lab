@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
+from tests.fixtures.agreements import business_workspace
 from tests.realtime.bus_events import bus_notify_event
 from tests.realtime.centrifugo_ws import (
     assert_no_platform_event,
@@ -141,3 +142,39 @@ async def test_broadcast_reaches_both_connections(
             timeout=10.0,
         )
         assert owner_frame["event_id"] == peer_frame["event_id"] == event_id
+
+
+@pytest.mark.asyncio
+async def test_open_socket_stops_receiving_company_and_personal_events_after_revocation(
+    realtime_session_client: AsyncClient, frontend_client_http: AsyncClient,
+    auth_headers: dict[str, str], auth_headers_system: dict[str, str], unique_id: str,
+) -> None:
+    workspace = await business_workspace(frontend_client_http, auth_headers, unique_id)
+    company = workspace.company
+    assert company.owner_user_id
+
+    async def send(title: str, *, everyone: bool = False) -> None:
+        assert company.owner_user_id
+        message = bus_notify_event(
+            event_id=f"e_{title}", user_id=company.owner_user_id, title=title, company_id=company.company_id,
+        )
+        if everyone:
+            message["delivery"] = {"company_id": company.company_id}
+        posted = await realtime_session_client.post("/realtime/api/v1/internal/events", json=message)
+        assert posted.status_code == 200, posted.text
+
+    kind = "notify/test/system_received"
+    async with connect_centrifugo(workspace.token) as browser:
+        for everyone in (False, True):
+            title = f"before-{everyone}-{unique_id}"
+            await send(title, everyone=everyone)
+            _ = await wait_platform_event(browser, type_=kind, where={"title": title})
+        await workspace.hold(True)
+        for everyone in (False, True):
+            title = f"blocked-{everyone}-{unique_id}"
+            await send(title, everyone=everyone)
+            await assert_no_platform_event(browser, type_=kind, duration=0.6, where={"title": title})
+        await workspace.hold(False)
+        title = f"after-{unique_id}"
+        await send(title)
+        _ = await wait_platform_event(browser, type_=kind, where={"title": title})

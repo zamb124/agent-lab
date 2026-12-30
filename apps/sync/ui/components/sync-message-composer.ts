@@ -16,6 +16,9 @@
  * Загрузка файла — `useOp('platform/file_create')` с FileCreateSpec.
  */
 
+import type { ReplyDecision } from '@platform/lib/events/wire/sync.gen.js';
+import { keyed } from 'lit/directives/keyed.js';
+import './sync-guide-picker.js';
 import { sendOptimistic } from '../_helpers/message-actions.js';
 import { composerFieldStyles, installComposerSizing } from '@platform/lib/components/composer-field.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
@@ -28,8 +31,10 @@ import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResul
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { buildSyncMessageFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-button.js';
 import { SYNC_MESSAGE_TEXT_MAX_CHARS } from './_helpers/sync-limits.js';
-import { resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
+import { PlatformFilePickerModal, type PickedFile } from '@platform/lib/components/platform-file-picker-modal.js';
+import { resolveChannelTitle, resolveDisplayName, supportIdentity } from '../_helpers/sync-id-resolvers.js';
 import { hasGetUserMediaApi, pickVoiceMimeType } from '@platform/lib/utils/voice-recording.js';
 import { formatDurationMs } from '@platform/lib/utils/format-duration.js';
 
@@ -55,6 +60,8 @@ function composerTextarea(root: ParentNode): HTMLTextAreaElement | null {
 export class SyncMessageComposer extends PlatformElement {
     static override properties: PropertyDeclarations = {
         channelId: { type: String },
+        supportService: { attribute: false },
+        operatorAfter: { attribute: false },
         callId: { type: String, attribute: 'call-id' },
         _uploadCount: { state: true },
         _uploadFailed: { state: true },
@@ -69,6 +76,8 @@ export class SyncMessageComposer extends PlatformElement {
         _mentionIndex: { state: true },
     };
     declare channelId: string;
+    declare supportService?: string;
+    declare operatorAfter?: string;
     declare callId: string;
     declare _uploadCount: number;
     declare _uploadFailed: boolean;
@@ -165,6 +174,13 @@ export class SyncMessageComposer extends PlatformElement {
         }
         button.icon:hover { background: var(--glass-tint-medium); color: var(--accent); }
         button.icon.recording { color: var(--error); }
+        .decisions {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            gap: var(--space-1);
+        }
+        .decisions platform-button { flex: 1 1 auto; }
         button.send {
             display: inline-flex;
             align-items: center;
@@ -223,6 +239,7 @@ export class SyncMessageComposer extends PlatformElement {
             color: var(--text-secondary);
             cursor: pointer;
         }
+        .include-service { align-self: flex-start; }
         .voice-draft {
             display: flex;
             align-items: center;
@@ -343,15 +360,15 @@ export class SyncMessageComposer extends PlatformElement {
         @container message-composer (max-width: 430px) {
             .pill {
                 display: grid;
-                grid-template-columns: auto minmax(0, 1fr) auto;
+                grid-template-columns: auto repeat(2, minmax(0, 1fr)) auto;
                 gap: 0;
                 padding: var(--space-1);
             }
             button.tools { display: inline-flex; grid-area: 1 / 1; }
             button.tools[aria-expanded="true"] { background: var(--selection-bg); color: var(--selection-text); }
-            .pill textarea { grid-area: 1 / 2; font-size: 1rem; width: 100%; padding-inline: var(--space-1); }
+            .pill textarea { grid-area: 1 / 2 / 2 / 4; font-size: 1rem; width: 100%; padding-inline: var(--space-1); }
             .pill textarea::placeholder { white-space: nowrap; text-overflow: ellipsis; }
-            button.send { grid-area: 1 / 3; }
+            button.send { grid-area: 1 / 4; }
             .pill > button.icon:not(.tools), .emoji-anchor { grid-row: 2; justify-self: center; }
             .emoji-anchor { position: static; }
             .tools[aria-expanded="false"] ~ :is(button.icon, .emoji-anchor) { display: none; }
@@ -405,6 +422,8 @@ export class SyncMessageComposer extends PlatformElement {
     private _mediaRecorder: MediaRecorder | null;
     private _session = new AbortController();
     private _draftKey = '';
+    private _draftChannel = '';
+    private decisionAt = '';
     private _draftCallId = '';
     private _beforeEdit: string | null = null;
     private _typingTimer: ReturnType<typeof setTimeout> | null;
@@ -434,6 +453,9 @@ export class SyncMessageComposer extends PlatformElement {
         this._members = this.useResource('sync/company_members');
         this._store = this.useSlice('sync/messages_store');
         this._authSel = this.select((s) => s.auth.user);
+        this.useEvent('sync/context/channel_revoked', event => {
+            if (isPlainRecord(event.payload) && event.payload.channel_id === this._draftChannel) this._leaveDraft(false);
+        });
         this.useEvent('sync/context/company_cleared', () => this._leaveDraft(false));
         this.useEvent('sync/call_ui/overlay_closed', () => {
             if (this.callId) this._leaveDraft(false);
@@ -461,11 +483,12 @@ export class SyncMessageComposer extends PlatformElement {
         this._typingTimer = null;
         if (save && this._draftKey) {
             this._store.saveDraft({
-                key: this._draftKey, callId: this._draftCallId,
+                key: this._draftKey, channelId: this._draftChannel, callId: this._draftCallId,
                 text: this._beforeEdit ?? this._draft, attachments: this._attachments,
             });
         }
         this._draftKey = '';
+        this.decisionAt = '';
         this._draft = '';
         this._beforeEdit = null;
         this._activeEdit = null;
@@ -487,6 +510,7 @@ export class SyncMessageComposer extends PlatformElement {
             if (this._draftKey) this._leaveDraft(true);
             this._session = new AbortController();
             this._draftKey = key;
+            this._draftChannel = this.channelId;
             this._draftCallId = this.callId;
             const saved = this._store.value.drafts[key];
             this._draft = saved?.text ?? '';
@@ -511,6 +535,8 @@ export class SyncMessageComposer extends PlatformElement {
         }
         if (replyId && replyId !== this._activeReply) this._focusTextarea();
         this._activeReply = replyId;
+        if (!this._draft.trim() && !this._attachments.length) this.decisionAt = '';
+        else if (!editId && this.operatorAfter && !this.decisionAt) this.decisionAt = this.operatorAfter;
     }
 
     _clickPicker(id: string): void {
@@ -521,6 +547,11 @@ export class SyncMessageComposer extends PlatformElement {
         this._toolsOpen = false;
         this._emojiOpen = false;
         node.click();
+    }
+
+    focusRootDraft() {
+        this._cancelMode();
+        this._focusTextarea();
     }
 
     private _focusTextarea() {
@@ -548,7 +579,7 @@ export class SyncMessageComposer extends PlatformElement {
     _maybeNotifyTyping() {
         if (this._typingTimer) return;
         if (!this.channelId) return;
-        this._typing.run({ channel_id: this.channelId, typing: true });
+        this._typing.run({channel_id: this.channelId, typing: true, ...(this.threadId && {thread_id: this.threadId})});
         this._typingTimer = setTimeout(() => { this._typingTimer = null; }, TYPING_DEBOUNCE_MS);
     }
 
@@ -656,6 +687,30 @@ export class SyncMessageComposer extends PlatformElement {
         const insert = `@${member.user_id} `;
         this._draft = `${before}${insert}${after}`;
         this._mentionQuery = null;
+    }
+
+    private _pickDocument() {
+        const channel = this._channels.items.find(c => c.channel_id === this.channelId);
+        const {signal} = this._session;
+        if (!channel || signal.aborted || this._editMessageId()) return;
+        this._toolsOpen = false;
+        this._emojiOpen = false;
+        const support = supportIdentity(channel);
+        const title = resolveChannelTitle(channel);
+        if (!title) return;
+        const copyDestination = support
+            ? `${title} · ${this.t(support.requester ? 'support.private' : 'support.open_shared')}`
+            : title;
+        this.openModal(PlatformFilePickerModal, {
+            copyDestination, destinationSignal: signal,
+            uploadSpec: buildSyncMessageFileCreateSpecJson({channelId: this.channelId}),
+            onSelect: (file: PickedFile) => {
+                if (signal.aborted) return;
+                const { file_id, original_name, content_type, file_size } = file;
+                this._attachments = [...this._attachments, { file_id, original_name, content_type, file_size }];
+                this._focusTextarea();
+            },
+        });
     }
 
     async _onPickFiles(e: Event) {
@@ -824,6 +879,12 @@ export class SyncMessageComposer extends PlatformElement {
     }
 
     async _send() {
+        await this._submit();
+    }
+
+    async _submit(decision?: ReplyDecision) {
+        if (decision && (!this.threadId || this.decisionAt !== decision.after_message_id
+            || this.operatorAfter !== decision.after_message_id || this._sendOp.busy)) return;
         const text = this._draft.trim();
         const editId = this._editMessageId();
         if (!text && (editId || !this._attachments.length)) return;
@@ -879,6 +940,7 @@ export class SyncMessageComposer extends PlatformElement {
         const reply = this._replyMessage();
         const sending = sendOptimistic(this._store, this._sendOp, this.channelId, this._authSel.value, contents, {
             ...(this.threadId && {thread_id: this.threadId}),
+            ...(decision && {reply_decision: decision}),
             ...(this.callId && {call_id: this.callId}),
             ...(reply && {parent_message_id: reply.message_id}),
         });
@@ -895,8 +957,28 @@ export class SyncMessageComposer extends PlatformElement {
         const editing = this._editMessageId();
         const overLimit = this._draft.length > SYNC_MESSAGE_TEXT_MAX_CHARS;
         const memberSuggestions = this._filteredMembers();
+        const channel = this._channels.items.find(row => row.channel_id === this.channelId);
+        const placeholder = !editing && channel?.type === 'support'
+            ? this.t(this.threadId ? 'support.reply_placeholder' : 'support.question_placeholder')
+            : this.t('composer.placeholder');
+        const service = this.supportService;
+        const context = service && !editing && !this.callId && !this.threadId
+            ? this.t('support.context', {service}) : '';
         const emojis = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '😮', '😢', '🙏', '🤔', '💯', '🚀', '✨', '🌟', '💡', '✅', '⚡', '🎯'];
         return html`
+            ${this.operatorAfter && !editing && !this._recording ? keyed(
+                JSON.stringify([this._draftKey, this.platformLocale]),
+                html`<sync-guide-picker .insert=${(link: string) => {
+                    if (!this._draft.includes(link)) this._draft = this._draft ? `${this._draft}\n${link}` : link;
+                    this._focusTextarea();
+                }}></sync-guide-picker>`,
+            ) : null}
+            ${service && context && !this._draft.includes(context) ? html`
+                <platform-button class="include-service" variant="ghost" @click=${() => {
+                    this._draft = `${context}\n${this._draft}`;
+                    this._focusTextarea();
+                }}>${this.t('support.include_service', {service})}</platform-button>
+            ` : nothing}
             ${reply ? html`
                 <div class="mode-bar">
                     <span>${this.t('composer.reply_to', { name: resolveDisplayName(isPlainRecord(reply.sender) ? reply.sender : null) })}</span>
@@ -1007,6 +1089,10 @@ export class SyncMessageComposer extends PlatformElement {
                 <button class="icon" ?disabled=${!!editing} title=${this.t('composer.attach_file')} @click=${() => this._clickPicker('filepick')}>
                     <platform-icon name="paperclip" size="22"></platform-icon>
                 </button>
+                <button class="icon" type="button" ?disabled=${!!editing || !channel}
+                    title=${this.t('composer.office')} aria-label=${this.t('composer.office')} @click=${this._pickDocument}>
+                    <platform-icon name="folder" size="22"></platform-icon>
+                </button>
                 <textarea
                     data-canon="composer"
                     rows="1"
@@ -1014,8 +1100,8 @@ export class SyncMessageComposer extends PlatformElement {
                     @input=${this._onInput}
                     @keydown=${this._onKeyDown}
                     @paste=${this._onPaste}
-                    aria-label=${this.t('composer.placeholder')}
-                    placeholder=${this.t('composer.placeholder')}
+                    aria-label=${placeholder}
+                    placeholder=${placeholder}
                 ></textarea>
                 <span class="emoji-anchor">
                     ${this._emojiOpen ? html`
@@ -1060,6 +1146,24 @@ export class SyncMessageComposer extends PlatformElement {
                     ><platform-icon name="mic" size="20"></platform-icon></button>`;
                 })()}
             </div>
+            ${this.operatorAfter && !editing && !this._recording ? html`
+                ${this.decisionAt && this.decisionAt !== this.operatorAfter ? html`
+                    <div class="warn" role="status">${this.t('support.new_while_writing')}</div>
+                    <platform-button variant="ghost" class="reviewed" @click=${() => {
+                        if (this.operatorAfter) this.decisionAt = this.operatorAfter;
+                        this.requestUpdate();
+                    }}>${this.t('support.reviewed')}</platform-button>`
+                : html`<div class="decisions">
+                    ${(['wait','resolve'] as const).map(action => {
+                        const disabled = (!this._draft.trim() && !this._attachments.length) || overLimit || this._sendOp.busy
+                            || !!this._uploadCount || this._uploadFailed || this._requestingMic;
+                        const label = this.t(action === 'resolve' ? 'support.send_resolve' : 'support.send_wait');
+                        const after = this.operatorAfter;
+                        return html`<platform-button class=${action} variant="ghost" ?disabled=${disabled}
+                            title=${action === 'wait' ? this.t('support.wait_hint') : label}
+                            @click=${() => after && this._submit({action, after_message_id: after})}>${label}</platform-button>`;
+                    })}
+                </div>`}` : null}
             ${overLimit ? html`<div class="warn">${this.t('composer.over_limit', { max: SYNC_MESSAGE_TEXT_MAX_CHARS })}</div>` : ''}
         `;
     }

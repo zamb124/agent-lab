@@ -9,11 +9,13 @@
 # Перед запуском: остановите приложения (kubectl scale deployment ... --replicas=0)
 # или гарантируйте отсутствие активных сессий, иначе DROP DATABASE упадёт.
 
-set -uo pipefail
+set -euo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=_common.sh
 source "$SCRIPT_DIR/_common.sh"
+source "$SCRIPT_DIR/_postgres-dump.sh"
 
 require_command kubectl 2>/dev/null || require_command microk8s || exit 1
 K="$KUBECTL"
@@ -31,13 +33,13 @@ while [ $# -gt 0 ]; do
 done
 
 # Скачиваем из S3 если нужно
-TMP_FILE=""
 if [ -n "$S3_PATH" ]; then
   require_command aws
-  TMP_FILE="$(mktemp -t pgrestore.XXXXXX.sql.gz)"
-  log_do "aws s3 cp $S3_PATH $TMP_FILE"
-  aws s3 cp "$S3_PATH" "$TMP_FILE"
-  INPUT="$TMP_FILE"
+  staging=$(mktemp -d "${TMPDIR:-/tmp}/pgrestore.XXXXXX")
+  trap 'rm -f "$staging/backup.gz"; rmdir "$staging"' EXIT
+  INPUT="$staging/backup.gz"
+  log_do "aws s3 cp $S3_PATH $INPUT"
+  aws s3 cp "$S3_PATH" "$INPUT"
 fi
 
 if [ -z "$INPUT" ] || [ ! -f "$INPUT" ]; then
@@ -46,6 +48,16 @@ if [ -z "$INPUT" ] || [ ! -f "$INPUT" ]; then
 fi
 
 log_section "Restore Postgres ← $INPUT"
+if ! check_cluster_dump "$INPUT"; then
+  log_error "Архив повреждён или дамп pg_dumpall не завершён"
+  exit 1
+fi
+digest=$(cluster_dump_digest "$INPUT")
+if [[ -n "${BACKUP_SHA256:-}" && "$digest" != "$BACKUP_SHA256" ]]; then
+  log_error "Контрольная сумма копии не совпадает с эталоном"
+  exit 1
+fi
+log_info "SHA-256 $digest"
 
 # Sanity: подтверждение
 if [ "${YES:-0}" != "1" ]; then
@@ -53,7 +65,6 @@ if [ "${YES:-0}" != "1" ]; then
   read -r ans
   if [ "$ans" != "yes" ]; then
     log_warn "Отмена пользователем"
-    [ -n "$TMP_FILE" ] && rm -f "$TMP_FILE"
     exit 1
   fi
 fi
@@ -65,20 +76,13 @@ fi
 
 log_do "Стрим дампа в psql -U platform_user (через kubectl exec stdin)"
 
-# Распаковываем (если .gz) и стримим в kubectl exec stdin
-if [[ "$INPUT" == *.gz ]]; then
-  gunzip -c "$INPUT"
-else
-  cat "$INPUT"
-fi | $K exec -i -n "$PLATFORM_NS" postgres-0 -- \
-  bash -lc 'psql -U platform_user -d postgres -v ON_ERROR_STOP=1' \
+restore_cluster_stream "$INPUT" | $K exec -i -n "$PLATFORM_NS" postgres-0 -- \
+  bash -lc 'psql -X -U platform_user -d postgres -v ON_ERROR_STOP=1' \
   || {
     log_error "psql упал — смотрите вывод выше"
-    [ -n "$TMP_FILE" ] && rm -f "$TMP_FILE"
     exit 1
   }
 
-[ -n "$TMP_FILE" ] && rm -f "$TMP_FILE"
 
 log_ok "Restore завершён"
 log_info "Список БД после restore:"

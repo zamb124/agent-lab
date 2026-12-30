@@ -1,33 +1,45 @@
-# Create another company
+# Create a workspace for yourself or an organisation
 
-**Purpose:** Create a company and switch to it from the account menu.
+**Purpose:** Create a workspace and keep a copy of your agreement.
 
-**Problems solved:** creation takes one field — just the name; the new company appears in the switcher at once, and you enter it with one click.
+**Problems solved:** Personal use requires no tax ID. For an organisation, enter its tax ID and registered name and indicate how you represent it.
 
-**Result:** the company is created and available in the company switcher.
+**Result:** Your workspace appears in the menu. Your profile keeps the exact agreement you accepted.
 
 ## Step 1. Open the account menu and the company list
 
-Click your name at the bottom left, then the row with the current company — the list of your companies and the Create company button opens.
+Click your name at the bottom left, then the row with the current company — the list of your companies and the Create workspace button opens.
 
 ![Open the account menu and the company list](create-company--01-company-menu.png)
 
-## Step 2. Check for an existing company
+## Step 2. If you represent an organisation
 
-Look for the company in the list. Ask for an invitation if a colleague has already created it.
+Check the workspace address. Select the organisation option, indicate your authority and enter its 10-digit tax ID and registered name. Continue to the terms. Skip this step if you are acting for yourself.
 
-![Check for an existing company](create-company--02-starting-screen.png)
+![If you represent an organisation](create-company--02-company-authority.png)
 
-## Step 3. Type the new company name
+## Step 3. If you are acting for yourself
 
-Type the name — the address (subdomain) is suggested automatically and can be edited. The Create button provisions the company.
+Enter a name and check the suggested address. Choose who the agreement is for. In this example you act for yourself. Continue to the terms.
 
-![Type the new company name](create-company--03-create-company-modal.png)
+![If you are acting for yourself](create-company--03-create-company-modal.png)
 
-## Step 4. The company appears in the switcher
+## Step 4. Review the terms and confirm your age
 
-**Result demonstration.** The new company is created and already in the list — you can switch between companies at any time.
+Check the workspace name and the customer. Read the agreement. Confirm that you are at least 18 and, for an organisation, that you can act on its behalf. If you agree, accept the terms and create the workspace.
 
-**Summary.** One account covers several companies; each has its own people, data and settings.
+![Review the terms and confirm your age](create-company--04-company-terms.png)
 
-![The company appears in the switcher](create-company--04-company-created.png)
+## Step 5. Find the new workspace in the list
+
+Find the workspace by name. You can switch companies from this list.
+
+![Find the new workspace in the list](create-company--05-company-created.png)
+
+## Step 6. Find your agreement
+
+**Result demonstration.** Open My documents and orders in your profile. Find the agreement by workspace name and check when you accepted it.
+
+**Summary.** The button below the terms saves the agreement and receipt in one file. You keep the version you accepted even if the terms change.
+
+![Find your agreement](create-company--06-company-agreement.png)

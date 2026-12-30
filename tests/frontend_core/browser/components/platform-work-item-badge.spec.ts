@@ -7,25 +7,14 @@ import { getPlatformBus } from '@platform/lib/events/index.js';
 import { isI18nBundleReady } from '@platform/lib/events/effects/i18n.effect.js';
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import '@platform/lib/components/platform-work-item-badge.js';
-import {
-    workItemGetOp,
-    worktrackerWorkItemFactories,
-} from '@platform/lib/events/resources/work-items.resource.js';
+import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
 import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-work-item-badge', () => {
     beforeEach(() => {
         resetPlatformState();
-        for (const factory of worktrackerWorkItemFactories) {
-            registerFactory(factory);
-        }
-        bootstrapTestBus({
-            slices: {
-                [workItemGetOp.sliceKey]: workItemGetOp.slice,
-            },
-        });
+        bootstrapTestBus({ factories: [...worktrackerWorkItemFactories] });
     });
 
     it('без work-item-id и .item — throw при render', async () => {

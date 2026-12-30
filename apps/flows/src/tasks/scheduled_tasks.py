@@ -22,8 +22,9 @@ from core.identity.flow_employee import (
     is_flow_employee,
     is_flow_employee_user_id,
 )
+from core.identity.legal_access import current_workspace
 from core.logging import get_logger
-from core.models.identity_models import Company, User
+from core.models.identity_models import User
 from core.push.presentation import PushPresentation
 from core.scheduler import get_schedule_source
 from core.scheduler.models import (
@@ -101,9 +102,7 @@ async def execute_scheduled_task(
     if company_id is None:
         raise ValueError("company_id is required for scheduled task")
 
-    company = await Company.get(company_id)
-    if company is None:
-        raise ValueError(f"scheduled task: company {company_id} not found")
+    company = await current_workspace(company_id, user_id)
     initiator_user = await User.get(user_id)
     if initiator_user is None:
         raise ValueError(f"scheduled task: user {user_id} not found")

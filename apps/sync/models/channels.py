@@ -102,16 +102,16 @@ class ChannelRead(BaseModel):
         default="",
         description="Tenant-владелец канала: компания, в чьём контуре живут данные канала.",
     )
+    support_requester_id: str | None = Field(
+        default=None, description="Автор личного канала. Общий канал не имеет единственного автора."
+    )
+    support_requester_name: str | None = Field(default=None, description="Имя автора личной переписки.")
     owner_company_name: str | None = Field(
         default=None,
         description="Имя компании-владельца канала (для бейджа внешних чатов).",
     )
-    membership_kind: Literal["direct", "company_cascade"] = Field(
-        default="direct",
-        description=(
-            "Форма членства текущего пользователя: direct — персональный грант, "
-            "company_cascade — доступ через грант всей его компании."
-        ),
+    owner_company_subdomain: str | None = Field(
+        default=None, description="Поддомен компании из платформенного справочника."
     )
 
 

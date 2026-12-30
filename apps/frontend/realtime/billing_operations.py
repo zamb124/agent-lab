@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from pydantic import Field
-
 from apps.frontend.di import Di
 from apps.frontend.models import (
     BillingPlanChangeResponse,
@@ -18,27 +16,32 @@ from core.authz.models import AuthzObject
 from core.authz.types import AuthzRelation
 from core.billing.quotes import BillingQuotes, company_quotes
 from core.clients.payment import PaymentProviderFactory
-from core.context import require_active_company
-from core.errors.boundary import PlatformUnavailableError
+from core.clients.payment.tinkoff_provider import TinkoffProvider
+from core.context import require_active_company, require_context
+from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
+from core.identity.agreements import legal_session
+from core.identity.legal_access import agreement_for, require_release
 from core.logging import get_logger
-from core.models import StrictBaseModel
 from core.models.billing_models import TariffPlan
-from core.models.identity_models import Company, User
-from core.models.payment_models import CreatePaymentResponse, TransactionResponse
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.models.payment_models import (
+    CreatePaymentRequest,
+    CreatePaymentResponse,
+    PaymentConfirmation,
+    PaymentQuote,
+    TransactionResponse,
+)
 from core.models.payment_transaction import PaymentTransaction
 from core.models.sandbox_month import SandboxMonth
 from core.pagination import ListResponse
-from core.request_scope import require_company, require_company_admin
+from core.payments.checkout import quote_topup
+from core.payments.invoices import invoice_for
+from core.platform_brand.resolver import require_brand_resolver
+from core.request_scope import require_company, require_company_admin, require_system_admin
+from core.types import require_json_object
 from core.websocket import EmptyPayload, raise_forbidden, raise_invalid
 
 logger = get_logger(__name__)
-
-
-class BillingTopupPayload(StrictBaseModel):
-    """Сумма пополнения и origin браузера для redirect URL платёжного провайдера."""
-
-    amount: float = Field(ge=100.0, le=1000000.0)
-    public_host: str = Field(min_length=1)
 
 
 async def op_billing_quotes(payload: EmptyPayload, *, user: User, di: Di) -> BillingQuotes:
@@ -50,13 +53,42 @@ async def op_billing_quotes(payload: EmptyPayload, *, user: User, di: Di) -> Bil
     )
 
 
+def _can_change_plan(company: Company, user: User) -> bool:
+    return (
+        company.owner_user_id == user.user_id and "agreement_id" not in company.metadata
+        and require_brand_resolver().server.env in ("test", "development")
+    )
+
+
+async def _payment_methods(company: Company, user: User, di: Di) -> tuple[bool, bool]:
+    if "agreement_id" not in company.metadata or company.owner_user_id != user.user_id:
+        return False, False
+    try:
+        release = await require_release(require_context().host, payments=True)
+        await di.authz_service.require_company_admin(company_id=company.company_id, user_id=user.user_id)
+    except (PlatformUnavailableError, AuthzDenied):
+        return False, False
+    if not release:
+        return False, False
+    agreement = await agreement_for(company)
+    party = require_json_object(agreement.original.verified_data()["party"])
+    business = party["kind"] in ("company", "entrepreneur")
+    provider = PaymentProviderFactory.get_default_provider()
+    card = bool(release.card_receipt and (not business or release.corporate_cards) and provider and provider.is_enabled()
+                and provider.config.receipt_enabled and user.emails and user.emails[0].strip())
+    return card, business and release.invoice_vat is not None
+
+
 async def op_billing_subscription(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> BillingSubscription:
     _ = payload, user
     scope = require_company()
     company, available, held = await di.billing_service.subscription_funds(scope.company_id)
+    card, invoice = await _payment_methods(company, user, di)
     return BillingSubscription(
+        can_topup=card, can_invoice=invoice,
+        can_change_plan=_can_change_plan(company, user),
         sandbox=await SandboxMonth.allowance(company.company_id),
         plan=company.tariff_plan.value,
         balance=company.balance,
@@ -95,23 +127,52 @@ async def op_billing_plan_change(
         raise_invalid(ValueError("invalid tariff. allowed: free, basic, premium, enterprise"))
     if tariff == company.tariff_plan:
         raise_invalid(ValueError("company already uses this tariff"))
+    if not _can_change_plan(company, user):
+        # Contracted workspaces need an approved schedule before their pricing may change.
+        raise PlatformUnavailableError("No approved tariff amendment", error_code="legal_release_required")
     company.tariff_plan = tariff
     _ = await Company.set(company)
     logger.info("billing.plan_changed", company_id=company.company_id, plan=tariff.value)
     return BillingPlanChangeResponse(success=True, plan=tariff.value, message=f"Тариф успешно изменен на {tariff.value}")
 
 
-async def op_billing_topup(
-    payload: BillingTopupPayload, *, user: User, di: Di
-) -> CreatePaymentResponse:
+async def _checkout_provider(di: Di, method: str) -> TinkoffProvider | None:
     _ = await require_company_admin(di.authz_service)
-    company = require_active_company()
+    _ = await require_release(require_context().host, payments=True)
+    if method == "invoice":
+        return None
     provider = PaymentProviderFactory.get_default_provider()
-    if provider is None:
-        raise PlatformUnavailableError("Payment provider is not configured", error_code='unavailable')
+    if provider is None or not provider.is_enabled():
+        raise PlatformUnavailableError("Payment provider is not configured", error_code="unavailable")
+    return provider
+
+
+async def op_billing_topup_quote(payload: CreatePaymentRequest, *, user: User, di: Di) -> PaymentQuote:
+    provider = await _checkout_provider(di, payload.method)
+    return await quote_topup(require_active_company(), user, payload.amount, provider)
+
+
+async def op_billing_topup(
+    payload: PaymentConfirmation, *, user: User, di: Di,
+) -> CreatePaymentResponse:
+    provider = await _checkout_provider(di, payload.method)
     return await di.payment_service.create_payment(
-        company=company, user=user, amount=payload.amount, provider=provider, host=payload.public_host.strip()
+        company=require_active_company(), user=user, payment=payload, provider=provider,
     )
+
+
+async def op_billing_invoice(number: str, *, user: User, di: Di) -> bytes:
+    _ = legal_session(user)
+    company = require_active_company()
+    if company.company_id == SYSTEM_COMPANY_ID:
+        _ = await require_system_admin(di.authz_service)
+    else:
+        _ = await require_company_admin(di.authz_service)
+    transaction = await PaymentTransaction.by_transaction_id(number)
+    if (not transaction or company.company_id != SYSTEM_COMPANY_ID and (
+            company.company_id != transaction.company_id or user.user_id != transaction.user_id)):
+        raise PlatformAccessDeniedError("Invoice unavailable")
+    return (await invoice_for(transaction)).pdf
 
 
 async def op_billing_payment_history(

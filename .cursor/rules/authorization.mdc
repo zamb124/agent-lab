@@ -50,6 +50,14 @@ alwaysApply: false
 11. OpenFGA недоступен — `AuthzUnavailable` (503); отказ — `AuthzDenied` (403); `enabled=true` без `store_id`/`authorization_model_id` — `AuthzConfigError` на старте (`build_authz_service`).
 12. `AuthzService` — поле `PlatformDi`; сервис получает его constructor-аргументом `authz: AuthzService`.
 
+### Договор и доступ
+
+- `core/identity/agreements.py` привязывает предложение к человеку, сессии, домену и содержанию операции. Юридическое действие доступно из личной HTTP-сессии. `PendingProposal` хранит неподтверждённое предложение до истечения срока. Перенос в `LegalRecord` вместе с подтверждением выполняется в одной транзакции. Активация записывается отдельным событием. В PDF и JSON выдавай одну и ту же принятую редакцию. Выгрузка сверяет пару и ограничена автором и доменом. [без гейта]
+- В `company-modal` человек выбирает сторону договора. Физлицу и самозанятому без ИП не задаём вопросы о полномочиях. Организация и ИП указывают наименование и ИНН. Представитель сам подтверждает основание полномочий. System не согласует регистрацию. При правке данных сбрасывай предложение и отметки. Пути до скачивания копии проверяет `tests/ui/e2e/test_legal_journeys.py`. [без гейта]
+- Договор привязан к `Company`. Создание `Namespace` не требует нового договора. После акцепта `file_accepted_contracts` регистрирует закрытую задачу с защищённой ссылкой на копию в очереди `system/contracts`. Доступ и оплату не связывай с доставкой задачи. [без гейта]
+- При выдаче ключа и приостановке доступа через `set_workspace_hold` используй одну блокировку `Company.lock_by_id`. Приостановка и отключение всех ключей компании атомарны. Для делегированной работы проверяй `current_workspace` с исходным временем выдачи. Очередь сохраняет `Context.issued_at`, обработчик проверяет `refresh_execution`. Продление не должно восстанавливать отозванные разрешения. Личные копии остаются доступны. [без гейта]
+- `core/identity/legal_access.py` проверяет договор в дополнение к OpenFGA. Доступ компании требует принятия владельцем и активации. Участнику нужен собственный акцепт. Поле `agreement_id` служит только указателем. Для выпуска → infrastructure.mdc § Допуск выпуска. [без гейта]
+
 ### Типы
 
 | Тип | Tenancy `company` | Company-visible | Helpers / backfill |
@@ -58,8 +66,8 @@ alwaysApply: false
 | `networkle_namespace`, `networkle_entity` | всегда | namespace — viewer и editor; entity public — `user:*` viewer | `apps/networkle/authz/` |
 | `wiki_page` | всегда | `company_viewer` (не каскадирует через `parent`) | `apps/wiki/authz/` |
 | `document_catalog` / `document_file` | каталог — всегда / файл — через `catalog` | `lister` корня, `source` якоря, viewer каталога | `core/documents/authz/` |
-| `sync_channel` | всегда | не пишется; `can_view = can_edit` = member ∨ admin ∨ owner; `member: [user, company#member]` — кросс-компанейский каскад компании | `apps/sync/authz/` |
-| `work_queue` | всегда | не пишется; `can_admin = owner` | `apps/worktracker/authz/` |
+| `sync_channel` | всегда | `can_view = can_edit`. Обычные гранты участника, администратора или владельца. В личной поддержке только автор с текущим членством в компании или оператор через `support_queue`. Общие гранты там запрещены. | `apps/sync/authz/` |
+| `work_queue` | всегда | `can_admin = owner`. `operator` требует одновременно права чтения очереди и членства в её компании. | `apps/worktracker/authz/` |
 | `mailbox_binding` | всегда | не пишется; `admin from company` | `core/mail/authz/` |
 | `flow`, `tool`, `flow_branch` | всегда | `permission: []` → viewer; группа → `group:{company}/{name}#member` | `apps/flows/authz/` |
 | `flow_ui_share` | — | `user:*` viewer/editor по grant | `apps/flows/authz/` |

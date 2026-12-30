@@ -28,6 +28,7 @@
  *     (например `X-Platform-Namespace` для office BFF).
  */
 
+import { errorFeedback } from '../../utils/support-diagnostic.js';
 import { CoreEvents } from '../contract.js';
 import { isPlainRecord, isStaleOpResult } from '../payload.js';
 import { httpRequest, HttpError } from '../http.js';
@@ -166,6 +167,8 @@ export interface ResourceCollectionOptions<
     listQuery?: (payload: Record<string, unknown>) => Record<string, unknown>;
     mapItem?: (item: TItem) => TItem;
     listFetchAllPages?: boolean;
+    /** Notify dependants only about rows missing from the latest complete unfiltered snapshot. */
+    onListRemoval?: (item: TItem, ctx: EffectCtx, requestId: string) => void;
     listPreserveItemsOnRefresh?: boolean | ((previous: unknown, next: unknown) => boolean);
     latestListOnly?: boolean;
     buildItemUrl?: (id: string | number) => string;
@@ -318,6 +321,9 @@ export function createResourceCollection<
     const listQuery = options.listQuery || (() => ({ limit: 200 }));
     const mapItem: (item: TItem) => TItem = options.mapItem || ((x) => x);
     const listFetchAllPages = options.listFetchAllPages === true;
+    if (options.onListRemoval && !(listFetchAllPages && options.latestListOnly)) {
+        throw new Error(`createResourceCollection(${name}): onListRemoval requires listFetchAllPages and latestListOnly`);
+    }
     const preserve = options.listPreserveItemsOnRefresh;
     const buildItemUrl = options.buildItemUrl || ((id) => `${baseUrl}/${encodeURIComponent(id)}`);
     const reloadAfterMutation = options.reloadAfterMutation !== false;
@@ -684,6 +690,11 @@ export function createResourceCollection<
         });
     }
 
+    function showError(op: 'create' | 'update' | 'remove', err: HttpError | WsTransportError, event: PlatformEvent, ctx: EffectCtx) {
+        const key = toastKeys[`${op}_error`];
+        if (key) ctx.dispatch(CoreEvents.UI_TOAST_SHOW, errorFeedback(key, err), {causation_id: event.id});
+    }
+
     function _isTransportError(err: unknown): err is HttpError | WsTransportError {
         return err instanceof HttpError || err instanceof WsTransportError;
     }
@@ -738,7 +749,18 @@ export function createResourceCollection<
                             }
                             off += pageLimit;
                         }
+                        const state = options.onListRemoval ? ctx.getState() : null;
+                        const before = isPlainRecord(state) ? _readSlice(state) : null;
                         ctx.dispatch(events.LIST_LOADED, { items: mergedItems, total }, { causation_id: event.id, source: _transportSource() });
+                        if (options.onListRemoval && before?.lastListQuery?.requestId === event.id
+                            && mergedItems.length === total && Object.keys({...baseQuery, ...payload}).every(k => k === 'limit' || k === 'offset')
+                            && !payload.offset && !baseQuery.offset) {
+                            const present = new Set(mergedItems.map(item => item[idField]));
+                            if (present.size !== total) return;
+                            for (const row of before.items) {
+                                if (!present.has(row[idField])) options.onListRemoval(row, ctx, event.id);
+                            }
+                        }
                         return;
                     }
                     const singleQuery = queryRecord(listQuery(payload), `createResourceCollection(${name}): listQuery`);
@@ -830,13 +852,7 @@ export function createResourceCollection<
                 } catch (err) {
                     if (!_isTransportError(err)) throw err;
                     ctx.dispatch(events.CREATE_FAILED, { message: err.message }, { causation_id: event.id, source: _transportSource() });
-                    if (toastKeys.create_error) {
-                        ctx.dispatch(
-                            CoreEvents.UI_TOAST_SHOW,
-                            { type: 'error', i18n_key: toastKeys.create_error, i18n_vars: { detail: err.message } },
-                            { causation_id: event.id },
-                        );
-                    }
+                    showError('create', err, event, ctx);
                 }
                 return;
             }
@@ -874,6 +890,7 @@ export function createResourceCollection<
                 } catch (err) {
                     if (!_isTransportError(err)) throw err;
                     ctx.dispatch(events.UPDATE_FAILED, { [idField]: id, message: err.message }, { causation_id: event.id, source: _transportSource() });
+                    showError('update', err, event, ctx);
                 }
                 return;
             }
@@ -903,6 +920,7 @@ export function createResourceCollection<
                 } catch (err) {
                     if (!_isTransportError(err)) throw err;
                     ctx.dispatch(events.REMOVE_FAILED, { [idField]: id, message: err.message }, { causation_id: event.id, source: _transportSource() });
+                    showError('remove', err, event, ctx);
                 }
                 return;
             }

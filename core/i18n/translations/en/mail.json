@@ -1,4 +1,6 @@
 {
+  "register_support": "Send to support queue",
+  "support_hint": "Create or open the question for this thread. Reply in Mail.",
   "title": "Mail",
   "loading": "Loading mail...",
   "empty_mailboxes": "No mailboxes assigned",

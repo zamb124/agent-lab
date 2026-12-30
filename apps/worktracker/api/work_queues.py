@@ -64,6 +64,7 @@ async def update_queue(
             work_queue_id=work_queue_id,
             name=body.name,
             description=body.description,
+            response_policy=body.response_policy,
         ),
         user=require_context().user,
         di=di,

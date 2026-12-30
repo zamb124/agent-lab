@@ -19,18 +19,24 @@
 
 from __future__ import annotations
 
+from oxyde import atomic
+
 from apps.idle.di import Di
 from apps.idle.tasks.task_names import (
+    TASK_CONTRACT_ARCHIVE,
     TASK_INIT_NEW_COMPANY,
     TASK_INIT_SYSTEM_COMPANY,
 )
 from core.clients.service_client import NAMESPACE_HEADER, ServiceClient, ServiceClientError
+from core.identity.company_membership import SYSTEM_ACTOR_USER_ID
 from core.identity.company_resources import enqueue_company_flows, initialize_company_resources
+from core.identity.legal_access import check_workspace
 from core.internal_context_headers import build_internal_context_headers
 from core.logging import get_logger
-from core.models.identity_models import Company
+from core.models.identity_models import Company, LegalRecord, PendingProposal
 from core.tasks import platform_task
 from core.types import JsonObject, require_json_object
+from core.worktracker.service import WorkItemService
 
 logger = get_logger(__name__)
 
@@ -52,38 +58,6 @@ async def initialize_company_stock(
         headers=build_internal_context_headers(company_id=company_id, user_id=owner_user_id),
     )
     return require_json_object(response, "stock /stock/api/v1/internal/company/init response")
-
-
-async def _set_company_initialization_status(
-    *,
-    company_id: str,
-    status: str,
-    error_details: JsonObject | None = None,
-) -> None:
-    """
-    Атомарно обновляет `Company.metadata.initialization_status` (+ `_error`).
-
-    Если компания исчезла к моменту записи — это нормально (удалена владельцем
-    параллельно), просто логируем warning без raise: цель статуса —
-    диагностика, не data correctness.
-    """
-    company = await Company.get(company_id)
-    if company is None:
-        logger.warning(
-            "company_init.status_write_skipped",
-            company_id=company_id,
-            requested_status=status,
-            reason="company_not_found",
-        )
-        return
-    metadata = dict(company.metadata)
-    metadata["initialization_status"] = status
-    if error_details is None:
-        _ = metadata.pop("initialization_error", None)
-    else:
-        metadata["initialization_error"] = error_details
-    company.metadata = metadata
-    _ = await Company.set(company)
 
 
 @platform_task(TASK_INIT_NEW_COMPANY)
@@ -112,7 +86,13 @@ async def initialize_new_company_task(
     """
     service_client = di.service_client
 
-    await _set_company_initialization_status(company_id=company_id, status="in_progress")
+    company = await Company.record_initialization(company_id, "in_progress")
+    if company is None:
+        logger.info("company_init.inactive", company_id=company_id)
+        return {"company_id": company_id, "initialization_status": "skipped"}
+    if company.owner_user_id != owner_user_id:
+        raise ValueError("Company owner changed before initialization")
+    _ = await check_workspace(company, owner_user_id)
 
     try:
         flows_task_id = await initialize_company_resources(
@@ -184,7 +164,7 @@ async def initialize_new_company_task(
             task_id=shop_init_payload.get("task_id"),
         )
     except ServiceClientError as service_error:
-        await _set_company_initialization_status(
+        _ = await Company.record_initialization(
             company_id=company_id,
             status="failed",
             error_details={
@@ -200,7 +180,7 @@ async def initialize_new_company_task(
         )
         raise
 
-    await _set_company_initialization_status(company_id=company_id, status="completed")
+    _ = await Company.record_initialization(company_id=company_id, status="completed")
     logger.info("company_init.completed", company_id=company_id)
     return {
         "company_id": company_id,
@@ -244,3 +224,38 @@ async def initialize_system_company_task(*, di: Di) -> JsonObject:
         "flows_task_id": flows_task_id,
         "initialization_status": "enqueued",
     }
+
+
+async def file_contract(reference: str, work_items: WorkItemService) -> bool:
+    """Create the deterministic ticket before acknowledging delivery in the shared journal."""
+    receipt = await LegalRecord.get(reference)
+    if not receipt or receipt.purpose != "accepted":
+        raise ValueError("Missing workspace receipt")
+    offer = await receipt.original()
+    ticket = await work_items.archive_contract(offer.record_id)
+    async with atomic(using="shared"):
+        _ = await LegalRecord.lock(reference)
+        if await LegalRecord.get("filed:" + reference) is not None:
+            return False
+        _ = await LegalRecord.append(
+            record_id="filed:" + reference, actor_id=SYSTEM_ACTOR_USER_ID,
+            purpose="filed", subject_id=reference, host=receipt.host,
+            data={"receipt_sha256": receipt.digest, "ticket": ticket.work_item_id},
+        )
+        return True
+
+
+@platform_task(TASK_CONTRACT_ARCHIVE)
+async def file_accepted_contracts(
+    schedule_task_id: str | None = None, company_id: str | None = None, *, di: Di,
+) -> dict[str, int]:
+    """Recover from either database being unavailable. One immutable receipt maps to one closed task."""
+    _ = schedule_task_id, company_id
+    filed = 0
+    for reference in await LegalRecord.unfiled_by_recorded_at_and_record_id_asc(100):
+        try:
+            if await file_contract(reference, di.work_items):
+                filed += 1
+        except Exception:
+            logger.exception("idle.contract_archive_failed", receipt_id=reference)
+    return {"filed": filed, "expired": await PendingProposal.purge_expired_by_expires_at_and_proposal_id_asc()}

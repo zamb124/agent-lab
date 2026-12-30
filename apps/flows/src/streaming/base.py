@@ -15,11 +15,11 @@ from a2a.types import (
     Role,
     TaskArtifactUpdateEvent,
     TaskState,
-    TaskStatus,
     TaskStatusUpdateEvent,
 )
 from google.protobuf.struct_pb2 import Struct
 
+from apps.flows.src.a2a.ingress_message import canceled_event
 from apps.flows.src.flow_ui.projection import (
     block_paths,
     project_state,
@@ -67,18 +67,6 @@ def _apply_struct_metadata(target: Struct, metadata: JsonObject) -> None:
     if not metadata:
         return
     target.CopyFrom(struct_from_mapping(metadata))
-
-
-def canceled_status(task_id: str) -> TaskStatus:
-    """CancelTask и воркер могут одновременно зафиксировать одну и ту же отмену."""
-    return make_task_status(
-        TaskState.TASK_STATE_CANCELED,
-        message=Message(
-            message_id=f"status:{task_id}:canceled",
-            role=Role.ROLE_AGENT,
-            parts=[Part(text="Task cancelled")],
-        ),
-    )
 
 
 class BaseEmitter(ABC):
@@ -400,16 +388,7 @@ class BaseEmitter(ABC):
 
     async def emit_cancelled(self) -> None:
         """Публикует событие отмены выполнения."""
-        event = TaskStatusUpdateEvent(
-            task_id=self.state.task_id,
-            context_id=self.state.context_id,
-            status=canceled_status(self.state.task_id),
-        )
-        _apply_struct_metadata(
-            event.metadata,
-            {"platformEventId": f"terminal:{self.state.task_id}:canceled"},
-        )
-        await self._publish(event)
+        await self._publish(canceled_event(self.state.task_id, self.state.context_id))
 
     async def emit_error(
         self,

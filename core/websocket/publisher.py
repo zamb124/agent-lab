@@ -22,6 +22,7 @@ from core.events import (
     publish_event_to_company,
     publish_event_to_users,
 )
+from core.events.contract import DeliveryRequirement
 from core.logging import get_logger
 from core.push.presentation import PushPresentation
 from core.types import JsonObject, parse_json_object
@@ -97,11 +98,12 @@ async def notify_user(user_id: str, notification: Notification, *, company_id: s
 
 async def notify_users(
     user_ids: list[str], notification: Notification, *, company_id: str | None = None, event_id: str | None = None,
+    requirements: tuple[DeliveryRequirement, ...] = (),
 ) -> None:
     """Одна публикация для центра уведомлений и подписанных устройств всех адресатов."""
     await publish_event_to_users(
         user_ids, _event_type_for(notification), _notification_payload(notification),
-        company_id=company_id, event_id=event_id,
+        company_id=company_id, event_id=event_id, requirements=requirements,
     )
     logger.info(
         "websocket.notification.published.user.service.kind",

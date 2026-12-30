@@ -259,6 +259,7 @@ async def _send_message_as_actor(
     )
     try:
         return await di.message_service.send_from_service(
+            active_company_id=company_id,
             user=user, channel_id=payload.channel_id, body=payload.body
         )
     finally:

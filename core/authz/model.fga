@@ -100,8 +100,11 @@ type sync_channel
     define member: [user, company#member]
     define admin: [user]
     define owner: [user]
-    define can_view: member or admin or owner
-    define can_edit: member or admin or owner
+    define requester: [user]
+    define support_queue: [work_queue]
+    define current_requester: requester and member from company
+    define can_view: member or admin or owner or current_requester or operator from support_queue
+    define can_edit: can_view
     define can_admin: admin or owner
 
 type work_queue
@@ -112,6 +115,7 @@ type work_queue
     define can_view: owner or member
     define can_edit: owner or member
     define can_admin: owner
+    define operator: can_view and member from company
 
 type mailbox_binding
   relations

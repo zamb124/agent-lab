@@ -198,7 +198,7 @@ async def test_retry_skips_successful_devices_and_preserves_invalid_key_subscrip
     )
     install_push_channels(PushChannels(web_push=web, apns_push=ios, fcm_push=None))
     try:
-        consumer = PushConsumer(frontend_di.redis_client)
+        consumer = PushConsumer(frontend_di.redis_client, frontend_di.authz_service)
         for _ in range(2):
             with pytest.raises(RuntimeError, match="incomplete for 1 subscriptions"):
                 await consumer.handle_event(event)

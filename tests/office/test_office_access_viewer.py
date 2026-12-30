@@ -7,8 +7,10 @@ from urllib.parse import quote, urlparse, urlunparse
 
 import jwt
 import pytest
+from httpx2 import AsyncClient
 
 from apps.office.config import get_office_settings
+from tests.fixtures.agreements import business_workspace
 from tests.office.access_helpers import (
     create_private_catalog,
     enable_document_link,
@@ -317,3 +319,39 @@ async def test_office_download_still_works_after_link_disabled_regression(
     download_response = await office_client.get(download_url)
     assert download_response.status_code == 200
     assert download_response.content == UPLOAD_CONTENT
+
+
+@pytest.mark.asyncio
+async def test_contract_revocation_stops_links_open_editor_and_download(
+    office_client: AsyncClient, frontend_client: AsyncClient, auth_headers: dict[str, str],
+    auth_headers_system: dict[str, str], unique_id: str,
+) -> None:
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id)
+    headers = {"Authorization": f"Bearer {workspace.token}"}
+    catalog_id = await create_private_catalog(office_client, headers, unique_id)
+    document = await upload_txt_document(
+        office_client, headers, catalog_id=catalog_id, title=f"doc-{unique_id}", content=UPLOAD_CONTENT,
+    )
+    link, _ = await enable_document_link(office_client, headers, document)
+    download = parse_download_url(await public_open(office_client, link))
+    assert (await office_client.get(download)).content == UPLOAD_CONTENT
+
+    text = await upload_json_document(
+        office_client, headers, catalog_id=catalog_id, title=f"text-{unique_id}", content=UPLOAD_CONTENT,
+    )
+    token, _ = await enable_document_link(office_client, headers, text, link_permission="editor")
+    opened = await public_open(office_client, token)
+    stream, save = parse_text_stream_url(opened), parse_text_save_url(opened)
+    assert (await office_client.get(stream)).content == UPLOAD_CONTENT
+    await workspace.hold(True)
+    for restored in (False, True):
+        if restored:
+            await workspace.hold(False)
+        assert (await office_client.get(f"/documents/api/v1/public/open/{token}")).status_code == 404
+        assert (await office_client.get(stream)).status_code == 403
+        assert (await office_client.post(save, content=b"blocked")).status_code == 403
+        assert (await office_client.get(download)).status_code == 403
+    replacement, _ = await enable_document_link(office_client, headers, text)
+    assert replacement != token
+    _ = await public_open(office_client, replacement)
+    assert (await office_client.get(f"/documents/api/v1/public/open/{token}")).status_code == 404

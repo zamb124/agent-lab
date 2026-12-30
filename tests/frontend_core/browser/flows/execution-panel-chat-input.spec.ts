@@ -184,6 +184,15 @@ describe('flows-execution-panel Flow UI host', () => {
         expect(el.tagName.toLowerCase()).to.equal('flows-execution-panel');
     });
 
+    it('opens the run tariff without dragging the floating panel and shares the voice renderer', async () => {
+        const { panel, host } = await mountChat();
+        const chip = qs(panel.renderRoot, '.panel-header platform-price-chip[action=execution]');
+        expect(chip.companyId).to.equal('cmp-chat');
+        expect(host.renderVoicePrice).to.be.a('function');
+        chip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+        expect(panel.hasAttribute('data-dragging')).to.equal(false);
+    });
+
     it('waits for both trace replies before scheduling another poll', async () => {
         const { panel, host } = await mountChat();
         const original = platformWs.request;

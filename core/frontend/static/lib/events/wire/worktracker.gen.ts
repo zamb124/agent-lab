@@ -147,6 +147,26 @@ export interface FlowSessionLink {
 export type JsonValue = unknown;
 
 /**
+ * Только адрес цепочки. Заголовки Message-ID и тема остаются в Почте.
+ */
+export interface MailThreadLink {
+    "link_kind"?: "mail_thread" | undefined;
+    "mailbox_binding_id": string;
+    "thread_key": string;
+    [key: string]: unknown;
+}
+
+/**
+ * MailWorkItemAddress
+ */
+export interface MailWorkItemAddress {
+    "work_item_id": string;
+    "mailbox_binding_id": string;
+    "uid": number;
+    [key: string]: unknown;
+}
+
+/**
  * NetworkleEntityLink
  */
 export interface NetworkleEntityLink {
@@ -208,11 +228,71 @@ export interface QueueAssignment {
 }
 
 /**
+ * Фаза меняется только от принятого сообщения, независимо от назначения.
+ */
+export interface QueueResponse {
+    "activity_at": string;
+    "waiting_since": string | null;
+    "first_answered_at"?: string | null | undefined;
+    "waiting_for_customer"?: boolean | undefined;
+    "resolved_by_reply"?: boolean | undefined;
+    "confirmed_by_requester"?: boolean | undefined;
+    "notified"?: boolean | undefined;
+    "escalated"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * RagDocumentLink
  */
 export interface RagDocumentLink {
     "link_kind"?: "rag_document" | undefined;
     "document_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * RegisterMailPayload
+ */
+export interface RegisterMailPayload {
+    "mailbox_binding_id": string;
+    "uid": number;
+    [key: string]: unknown;
+}
+
+/**
+ * Действие после доставки сообщения. Привязка к последней прочитанной позиции.
+ */
+export interface ReplyDecision {
+    "action": "wait" | "resolve";
+    "after_message_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Только адрес квитанции. Содержание переписки хранится в её источнике.
+ */
+export interface ReplyIntent {
+    "message_id": string;
+    "sender_id": string;
+    "team": boolean;
+    "decision"?: ReplyDecision | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ResponsePolicy
+ */
+export interface ResponsePolicy {
+    "enabled": boolean;
+    "timezone": string;
+    "starts": string;
+    "ends": string;
+    "weekdays": number[];
+    "days_off"?: string[] | undefined;
+    "operator_ids"?: string[] | undefined;
+    "first_minutes": number;
+    "next_minutes": number;
     [key: string]: unknown;
 }
 
@@ -241,6 +321,8 @@ export interface SyncMessageLink {
     "link_kind"?: "sync_message" | undefined;
     "channel_id": string;
     "message_id"?: string | null | undefined;
+    "requester_user_id"?: string | null | undefined;
+    "continues_message_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -325,11 +407,15 @@ export interface WorkItem {
     "due_date"?: string | null | undefined;
     "labels"?: string[] | undefined;
     "assignment"?: UnassignedAssignment | UsersAssignment | QueueAssignment | undefined;
+    "reply_intent"?: ReplyIntent | null | undefined;
+    "response"?: QueueResponse | null | undefined;
+    "response_alert_at"?: string | null | undefined;
+    "queue_only"?: boolean | undefined;
     "blocking"?: boolean | undefined;
     "interaction"?: WorkItemInteractionSpec | null | undefined;
     "hooks"?: WorkItemHook[] | undefined;
     "resolution"?: WorkItemResolution | null | undefined;
-    "links"?: (NetworkleEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
+    "links"?: (NetworkleEntityLink | FlowSessionLink | MailThreadLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
     "variables"?: Record<string, VariableEntry> | undefined;
     "attachments"?: FileRef[] | undefined;
     "interaction_policy"?: WorkItemInteractionPolicy | null | undefined;
@@ -351,6 +437,15 @@ export interface WorkItemAssignPayload {
 export interface WorkItemAssignedEventPayload {
     "work_item": WorkItem;
     "assigned_by_user_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * WorkItemCancelPayload
+ */
+export interface WorkItemCancelPayload {
+    "expected_activity_at"?: string | null | undefined;
+    "work_item_id": string;
     [key: string]: unknown;
 }
 
@@ -405,6 +500,7 @@ export interface WorkItemCommentsList {
  * WorkItemCompletePayload
  */
 export interface WorkItemCompletePayload {
+    "expected_activity_at"?: string | null | undefined;
     "resolution_id"?: string | null | undefined;
     "resolution_text"?: string | undefined;
     "resolution_files"?: FileRef[] | undefined;
@@ -440,7 +536,7 @@ export interface WorkItemCreateRequest {
     "labels"?: string[] | undefined;
     "assignment"?: UnassignedAssignment | UsersAssignment | QueueAssignment | null | undefined;
     "blocking"?: boolean | undefined;
-    "links"?: (NetworkleEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
+    "links"?: (NetworkleEntityLink | FlowSessionLink | MailThreadLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
     "variables"?: Record<string, VariableEntry> | undefined;
     "attachments"?: FileRef[] | undefined;
     [key: string]: unknown;
@@ -535,6 +631,7 @@ export interface WorkItemListRequest {
     "assignee_flow_id"?: string | null | undefined;
     "exclude_terminal"?: boolean | undefined;
     "queue_unclaimed_only"?: boolean | undefined;
+    "response_filter"?: "waiting" | "answered" | "customer" | "overdue" | "closed" | null | undefined;
     "work_queue_ids"?: string[] | null | undefined;
     "limit"?: number | undefined;
     "offset"?: number | undefined;
@@ -601,7 +698,7 @@ export interface WorkItemUpdatePayload {
     "priority"?: WorkItemPriority | null | undefined;
     "due_date"?: string | null | undefined;
     "labels"?: string[] | null | undefined;
-    "links"?: (NetworkleEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | null | undefined;
+    "links"?: (NetworkleEntityLink | FlowSessionLink | MailThreadLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | null | undefined;
     "variables"?: Record<string, VariableEntry> | null | undefined;
     "attachments"?: FileRef[] | null | undefined;
     "work_item_id": string;
@@ -626,7 +723,19 @@ export interface WorkQueue {
     "owner_user_id": string;
     "created_at": string;
     "updated_at": string;
+    "response_policy"?: ResponsePolicy | null | undefined;
     "description"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * WorkQueueAccessChanged
+ */
+export interface WorkQueueAccessChanged {
+    "work_queue_id": string;
+    "work_queue_slug": string;
+    "user_id": string;
+    "removed": boolean;
     [key: string]: unknown;
 }
 
@@ -689,6 +798,7 @@ export interface WorkQueueMembersList {
  * WorkQueueUpdatePayload
  */
 export interface WorkQueueUpdatePayload {
+    "response_policy"?: ResponsePolicy | null | undefined;
     "name"?: string | null | undefined;
     "description"?: string | null | undefined;
     "work_queue_id": string;
@@ -714,7 +824,7 @@ export interface WorktrackerCommandMap {
     "worktracker/boards/list_requested": { payload: BoardsListPayload; result: OffsetPage_Board_ },
     "worktracker/boards/update_requested": { payload: BoardUpdatePayload; result: Board },
     "worktracker/work_items/assign_requested": { payload: WorkItemAssignPayload; result: WorkItem },
-    "worktracker/work_items/cancel_requested": { payload: WorkItemIdPayload; result: WorkItem },
+    "worktracker/work_items/cancel_requested": { payload: WorkItemCancelPayload; result: WorkItem },
     "worktracker/work_items/claim_requested": { payload: WorkItemIdPayload; result: WorkItem },
     "worktracker/work_items/comment_requested": { payload: WorkItemCommentPayload; result: WorkItemComment },
     "worktracker/work_items/comments_list_requested": { payload: WorkItemIdPayload; result: WorkItemCommentsList },
@@ -724,6 +834,8 @@ export interface WorktrackerCommandMap {
     "worktracker/work_items/list_requested": { payload: WorkItemListRequest; result: OffsetPage_WorkItem_ },
     "worktracker/work_items/mine_summary_requested": { payload: WorkItemsMineSummaryPayload; result: WorkItemMineSummary },
     "worktracker/work_items/move_requested": { payload: WorkItemMovePayload; result: WorkItem },
+    "worktracker/work_items/register_mail_requested": { payload: RegisterMailPayload; result: MailWorkItemAddress },
+    "worktracker/work_items/resolve_mail_requested": { payload: WorkItemIdPayload; result: MailWorkItemAddress },
     "worktracker/work_items/update_requested": { payload: WorkItemUpdatePayload; result: WorkItem },
     "worktracker/work_queues/create_requested": { payload: WorkQueueCreateRequest; result: WorkQueue },
     "worktracker/work_queues/list_requested": { payload: WorkQueuesListPayload; result: OffsetPage_WorkQueue_ },
@@ -789,9 +901,16 @@ export interface WorktrackerEventMap {
     "worktracker/work_items/move_failed": PlatformCommandEventPayload,
     "worktracker/work_items/move_requested": PlatformCommandEventPayload,
     "worktracker/work_items/move_succeeded": PlatformCommandEventPayload,
+    "worktracker/work_items/register_mail_failed": PlatformCommandEventPayload,
+    "worktracker/work_items/register_mail_requested": PlatformCommandEventPayload,
+    "worktracker/work_items/register_mail_succeeded": PlatformCommandEventPayload,
+    "worktracker/work_items/resolve_mail_failed": PlatformCommandEventPayload,
+    "worktracker/work_items/resolve_mail_requested": PlatformCommandEventPayload,
+    "worktracker/work_items/resolve_mail_succeeded": PlatformCommandEventPayload,
     "worktracker/work_items/update_failed": PlatformCommandEventPayload,
     "worktracker/work_items/update_requested": PlatformCommandEventPayload,
     "worktracker/work_items/update_succeeded": PlatformCommandEventPayload,
+    "worktracker/work_queue/access_changed": WorkQueueAccessChanged,
     "worktracker/work_queues/create_failed": PlatformCommandEventPayload,
     "worktracker/work_queues/create_requested": PlatformCommandEventPayload,
     "worktracker/work_queues/create_succeeded": PlatformCommandEventPayload,

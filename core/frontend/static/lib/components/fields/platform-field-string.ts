@@ -148,6 +148,7 @@ export class PlatformFieldString extends PlatformElement {
         return html`
             <input
                 type=${t}
+                inputmode=${this.inputMode || nothing}
                 class="field-pill-input"
                 .value=${live(this.value === null || this.value === undefined ? '' : this.value)}
                 placeholder=${this.placeholder}

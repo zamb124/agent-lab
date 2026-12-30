@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
+from hashlib import sha256
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -11,6 +12,7 @@ from oxyde import Index, execute_raw
 from pydantic import ConfigDict
 
 from core.mail.models.contracts import (
+    INBOX_FOLDER,
     MESSAGE_COLUMNS,
     MailAttachment,
     MailRagIndexStatus,
@@ -138,6 +140,31 @@ class StoredMailMessage(PlatformModel):
             folder=mail_required(folder, "folder"),
             uid=uid,
         ).get_or_none()
+
+    def thread_key(self) -> str:
+        # Группировка по теме или номеру UID непригодна для склейки внешних обращений.
+        if not self.message_id or not self.thread_id.startswith("<") or not self.thread_id.endswith(">"):
+            raise ValueError("This message has no stable thread identity")
+        return sha256(self.thread_id.encode()).hexdigest()
+
+    @classmethod
+    async def first_incoming_by_uid_desc(cls, company_id: str, binding_id: str, thread_key: str) -> int | None:
+        rows = await execute_raw(
+            """
+            SELECT uid FROM mail_messages
+             WHERE company_id = $1 AND mailbox_binding_id = $2 AND folder = $3
+               AND message_id IS NOT NULL AND NOT draft
+               AND encode(sha256(convert_to(thread_id, 'UTF8')), 'hex') = $4
+             ORDER BY uid DESC LIMIT 1
+            """,
+            [company_id, binding_id, INBOX_FOLDER, thread_key], using="shared",
+        )
+        if not rows:
+            return None
+        uid = require_json_object(rows[0], "mail.thread")["uid"]
+        if not isinstance(uid, int):
+            raise ValueError("Invalid mail UID")
+        return uid
 
     @classmethod
     async def list_for_folder_by_date_at_and_uid_desc(

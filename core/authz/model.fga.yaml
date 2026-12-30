@@ -2,6 +2,24 @@ name: platform-authz-model
 model_file: ./model.fga
 
 tuples:
+  - user: company:other
+    relation: company
+    object: sync_channel:personal
+  - user: user:eve
+    relation: requester
+    object: sync_channel:personal
+  - user: user:former
+    relation: requester
+    object: sync_channel:personal
+  - user: work_queue:q1
+    relation: support_queue
+    object: sync_channel:personal
+  - user: user:former_agent
+    relation: member
+    object: work_queue:q1
+  - user: user:other_member
+    relation: member
+    object: company:other
   - user: user:anne
     relation: owner
     object: company:acme
@@ -307,6 +325,31 @@ tests:
           can_view: true
           can_edit: true
 
+  - name: private-support-requires-current-membership
+    check:
+      - user: user:eve
+        object: sync_channel:personal
+        assertions:
+          can_view: true
+          can_edit: true
+          can_admin: false
+      - user: user:bob
+        object: sync_channel:personal
+        assertions:
+          can_edit: true
+      - user: user:former_agent
+        object: sync_channel:personal
+        assertions:
+          can_view: false
+      - user: user:former
+        object: sync_channel:personal
+        assertions:
+          can_view: false
+      - user: user:other_member
+        object: sync_channel:personal
+        assertions:
+          can_view: false
+
   - name: sync-work-mail-membership
     check:
       - user: user:bob
@@ -336,6 +379,7 @@ tests:
           can_view:
             - sync_channel:ch1
             - sync_channel:ch-cascade
+            - sync_channel:personal
       - user: user:bob
         type: work_queue
         assertions:
@@ -579,3 +623,4 @@ tests:
           can_view:
             - sync_channel:ch1
             - sync_channel:ch-cascade
+            - sync_channel:personal

@@ -59,7 +59,7 @@ async def test_ensure_example_hitl_queue_survives_parallel_creates(
 
     queue = await svc.get_queue_by_slug(company_id, EXAMPLE_HITL_SLUG)
     assert queue.company_id == company_id
-    members = await svc.list_queue_members(queue.work_queue_id)
+    members = await svc.list_queue_members(queue.company_id, queue.work_queue_id)
     member_ids = {
         member.member.user_id
         for member in members

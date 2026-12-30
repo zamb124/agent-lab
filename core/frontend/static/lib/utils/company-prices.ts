@@ -4,7 +4,6 @@ import type { AuthState } from '../events/reducers/auth.js';
 import type { BillingQuotes, BillingRate, PriceKey, UsdConversion } from '../events/wire/frontend.gen.js';
 import { isCalendarDay } from './instant.js';
 import { formatPlatformDate } from './format-platform-date.js';
-import { formatPlatformNumber } from './format-platform-number.js';
 import { accountCompanyId, profileUserId } from './account-profile.js';
 
 export const COMPANY_PRICES_PATH = '/frontend/api/billing/quotes';
@@ -14,7 +13,16 @@ export const PRICE_REQUEST_TIMEOUT_MS = 8_000;
 export function companyQuotes(auth: AuthState, quotes: BillingQuotes | null | undefined): BillingQuotes | null {
     if (auth.status !== 'authenticated' || !quotes?.company_id || !quotes.user_id
         || quotes.company_id !== accountCompanyId(auth) || quotes.user_id !== profileUserId(auth)) return null;
-    return quotes;
+    if (quotes.currency !== 'RUB' || !Array.isArray(quotes.rates) || !quotes.company_name?.trim()) return null;
+    // A provider charge is only meaningful with the dated conversion from the same response.
+    const usd = quotes.rates.filter(row => row.key === 'usd');
+    if (!usd.length || (usd.length === 1 && usd[0]?.state === 'unavailable' && usd[0].amount === null)
+        || (price(usd, 'usd') !== null && readConversion(quotes.usd_conversion))) return quotes;
+    return {
+        ...quotes, usd_conversion: null,
+        rates: [...quotes.rates.filter(row => row.key !== 'usd'),
+            {key: 'usd', amount: null, state: 'unavailable', example_quantity: null, example_total: null}],
+    };
 }
 
 /** The list preview and the selected draft must use the same company rate, including explicit zeroes. */
@@ -57,29 +65,47 @@ export function providerBadge(
     return rateBadge(status ? undefined : providerRate(snapshot, action, provider, model ?? '*'), locale, translate, status);
 }
 
-export function formatBillingRub(value: string, locale: string): string {
-    const number = new Intl.NumberFormat(locale, {
-        minimumFractionDigits: Number(value) > 0 ? 2 : 0, maximumFractionDigits: 20,
-    });
-    return `${number.format(Number(value))} ₽`;
+function decimal(value: unknown): value is number | `${number}` {
+    return typeof value === 'number' ? Number.isFinite(value)
+        : typeof value === 'string' && /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value));
+}
+
+/** Intl accepts decimal strings. A Number conversion here can silently round a company tariff. */
+export function formatBillingNumber(value: unknown, locale: string, minimumFractionDigits = 0): string {
+    if (!decimal(value)) return '—';
+    return new Intl.NumberFormat(locale, { minimumFractionDigits, maximumFractionDigits: 100 }).format(value);
+}
+
+export function formatBillingRub(value: unknown, locale: string): string {
+    if (!decimal(value)) return '—';
+    return `${formatBillingNumber(value, locale, Number(value) === 0 ? 0 : 2)} ₽`;
 }
 
 /** Show the exact factors captured by Billing. The server alone calculates the resulting charge. */
 export function conversionTerms(conversion: UsdConversion, locale: string) {
     return {
         date: formatPlatformDate(conversion.rate_date, locale),
-        rate: formatBillingRub(String(conversion.rub_per_usd), locale),
-        factor: formatPlatformNumber(Number(conversion.multiplier), locale, { maximumFractionDigits: 20 }),
+        rate: formatBillingRub(conversion.rub_per_usd, locale),
+        factor: formatBillingNumber(conversion.multiplier, locale),
     };
 }
 
 function readConversion(value: unknown): UsdConversion | null {
     if (!isPlainRecord(value) || !isCalendarDay(value.rate_date)) return null;
-    const decimal = (n: unknown): n is string | number => (typeof n === 'number'
-        || (typeof n === 'string' && /^\d+(?:\.\d+)?$/.test(n))) && Number.isFinite(Number(n));
     const {rate_date, rub_per_usd, multiplier} = value;
     if (!decimal(rub_per_usd) || Number(rub_per_usd) <= 0 || !decimal(multiplier) || Number(multiplier) < 0) return null;
     return {rate_date, rub_per_usd, multiplier};
+}
+
+function price(rates: unknown[], key: PriceKey, quantity?: number): string | null {
+    const entries = rates.filter(item => isPlainRecord(item) && item.key === key);
+    const row = entries[0];
+    if (entries.length !== 1 || !isPlainRecord(row) || (row.state !== 'free' && row.state !== 'paid')) return null;
+    if (quantity && row.example_quantity !== quantity) return null;
+    const value = quantity ? row.example_total : row.amount;
+    if (typeof value !== 'string' || !decimal(value) || Number(value) < 0
+        || (row.state === 'free') !== (Number(value) === 0)) return null;
+    return value;
 }
 
 /** Only the scoped model prices cross into the standalone chat. No account data is persisted. */
@@ -89,21 +115,10 @@ export function readModelPrices(body: unknown, companyId: string, userId: string
         || typeof body.company_name !== 'string' || !body.company_name.trim()) {
         throw new Error('Invalid billing scope');
     }
-    const rates: unknown[] = body.rates;
-    function price(key: PriceKey, quantity?: number): string | null {
-        const entries = rates.filter(item => isPlainRecord(item) && item.key === key);
-        const row = entries[0];
-        if (entries.length !== 1 || !isPlainRecord(row) || (row.state !== 'free' && row.state !== 'paid')) return null;
-        if (quantity && row.example_quantity !== quantity) return null;
-        const value = quantity ? row.example_total : row.amount;
-        if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value))
-            || (row.state === 'free') !== (Number(value) === 0)) return null;
-        return value;
-    }
-    const usd = price('usd');
+    const usd = price(body.rates, 'usd');
     const conversion = usd === null ? null : readConversion(body.usd_conversion);
     return {
-        company: body.company_name, input: price('input', 1000), output: price('output', 1000),
+        company: body.company_name, input: price(body.rates, 'input', 1000), output: price(body.rates, 'output', 1000),
         usd: conversion ? usd : null, conversion,
     };
 }

@@ -105,8 +105,12 @@ export function notificationTarget(action: PushAction, auth: Pick<AuthState, 'st
         || data.recipient_id !== auth.user?.user_id
         || typeof data.company_id !== 'string' || !data.company_id.trim()) return null;
     const path = notificationPath(data.url, window.location.origin);
-    if (!path || isMobilePaymentPath(new URL(path, window.location.origin).pathname)) return null;
-    const company = data.company_id === 'system' ? auth.activeCompanyId : data.company_id;
+    if (!path) return null;
+    const {pathname} = new URL(path, window.location.origin);
+    if (isMobilePaymentPath(pathname)) return null;
+    // The Android tap carries the canonical URL and recipient scope, without a service name.
+    const conversation = /^\/sync\/c\/[^/]+\/?$/.test(pathname);
+    const company = data.company_id === 'system' && !conversation ? auth.activeCompanyId : data.company_id;
     return { path, company };
 }
 

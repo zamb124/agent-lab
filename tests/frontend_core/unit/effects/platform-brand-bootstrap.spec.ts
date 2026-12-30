@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { loadPlatformBrandBootstrap } from '@platform/lib/events/effects/platform-brand-bootstrap.js';
 import {
+    brandSupportEmail,
     getPlatformBrandBootstrap,
 } from '@platform/lib/utils/platform-brand.js';
 import { installFetchMock } from '../../helpers/mock-fetch.js';
@@ -53,6 +54,7 @@ describe('loadPlatformBrandBootstrap', () => {
         expect(brand.baseDomain).toBe('linnex.io');
         expect(brand.platformName).toBe('Linnex');
         expect(brand.protocol).toBe('https');
+        expect(brandSupportEmail()).toBe(API_PAYLOAD.support_email);
         expect(getPlatformBrandBootstrap()).toEqual(brand);
         expect(fetchMock?.calls).toHaveLength(1);
         expect(fetchMock?.calls[0]?.url).toBe(BRAND_URL);

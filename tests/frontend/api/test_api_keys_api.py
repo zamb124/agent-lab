@@ -6,11 +6,17 @@ Integration тесты для API управления API ключами.
 """
 
 
+from datetime import timedelta
+from uuid import uuid4
+
 import pytest
 from httpx2 import AsyncClient
 
 from core.models.api_key import ApiKeyRecord
-from core.utils.time import format_instant
+from core.models.router_key import ROUTER_SCOPE, RouterKeyPolicy
+from core.models.router_key_change import RouterKeyChange
+from core.utils.time import format_instant, utcnow
+from tests.fixtures.agreements import business_workspace
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
 
@@ -117,7 +123,7 @@ class TestApiKeysAPI:
         company = Company(
             company_id=company_id,
             name="Test Company",
-            owner_id="owner_user",
+            owner_user_id="owner_user",
             members={"viewer_user": ["viewer"]}
         )
         await Company.set(company)
@@ -318,13 +324,13 @@ class TestApiKeysAPI:
         company1 = Company(
             company_id=company1_id,
             name="Company 1",
-            owner_id="user1",
+            owner_user_id="user1",
             members={"user1": ["owner"]}
         )
         company2 = Company(
             company_id=company2_id,
             name="Company 2",
-            owner_id="user2",
+            owner_user_id="user2",
             members={"user2": ["owner"]}
         )
 
@@ -386,3 +392,37 @@ class TestApiKeysAPI:
         # Список ключей company2 должен быть пустым
         assert len(keys) == 0
 
+
+
+@pytest.mark.asyncio
+async def test_incident_hold_revokes_paused_router_key_and_both_generations(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], auth_headers_system: dict[str, str],
+    system_user_id: str, unique_id: str,
+) -> None:
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id)
+    company_id, owner = workspace.company.company_id, workspace.company.owner_user_id
+    assert owner
+    with workspace.as_owner():
+        key, first = await ApiKeyRecord.issue(
+            company_id=company_id, name="Router", scopes=[ROUTER_SCOPE], created_by=owner,
+            router_policy=RouterKeyPolicy(
+                project_id="test", billing_mode="byok", grants={"example": ["responses"]},
+                expires_at=utcnow() + timedelta(days=1),
+            ),
+            router_issuance_id=uuid4(),
+        )
+        rotated = await ApiKeyRecord.rotate(key.key_id, company_id, owner, mode="hour", revision=key.revision)
+        assert rotated
+        replacement, second = rotated
+        assert second
+        assert await ApiKeyRecord.active_router_key(first) and await ApiKeyRecord.active_router_key(second)
+        paused = await ApiKeyRecord.change_access(key.key_id, company_id, owner, "paused", revision=replacement.revision)
+        assert paused and paused.paused
+    await workspace.hold(True, actor_id=system_user_id)
+    await workspace.hold(False, actor_id=system_user_id)
+    with workspace.as_owner():
+        assert await ApiKeyRecord.active_router_key(first) is None
+        assert await ApiKeyRecord.active_router_key(second) is None
+        assert await ApiKeyRecord.change_access(key.key_id, company_id, owner, "resumed", revision=paused.revision) is None
+        last, = await RouterKeyChange.page_by_revision_desc(company_id, key.key_id, None, limit=1)
+        assert last.action == "revoked" and last.actor_id == system_user_id

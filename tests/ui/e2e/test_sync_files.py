@@ -8,16 +8,10 @@ from playwright.async_api import Page, expect
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_create_topic_channel_and_open,
     sync_e2e_open,
+    sync_image_attachment,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-# Минимальный валидный PNG 1x1 (серый пиксель).
-_MIN_PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
-    b"\x00\x00\x05\x00\x01\r\n-\xdb\x00\x00\x00\x00IEND\xaeB`\x82"
-)
 
 
 @pytest.mark.scenario(
@@ -52,7 +46,7 @@ async def test_user_sends_message_with_image_attachment(
     caption = f"Фото {unique_id}"
 
     png_path = tmp_path / "e2e.png"
-    png_path.write_bytes(_MIN_PNG)
+    sync_image_attachment(png_path)
 
     await sync_e2e_open(sync_ui, ui_page_system)
     await sync_e2e_create_topic_channel_and_open(
@@ -120,9 +114,12 @@ async def test_user_sends_message_with_image_attachment(
     await expect(ui_page_system.locator("sync-message-bubble").get_by_text(caption, exact=True)).to_be_visible(
         timeout=60_000
     )
-    await expect(ui_page_system.locator("sync-message-bubble").locator(".image-wrap img")).to_be_visible(
-        timeout=15_000
-    )
+    sent = ui_page_system.locator("sync-message-bubble").filter(has_text=caption)
+    await expect(sent.locator("sync-message-delivery")).to_have_count(0)
+    image = sent.locator(".image-wrap img")
+    await expect(image).to_be_visible(timeout=15_000)
+    await image.evaluate("img => img.decode()")
+    await expect(image).not_to_have_attribute("data-failed", "")
     await scenario.step(
         "Проверьте изображение в ленте",
         ui_page_system,

@@ -13,11 +13,11 @@ from core.errors.boundary import PlatformConflictError
 _RETURN_SUPPORT = "return_support"
 _PREVIOUS = frozenset({
     # The archived 95edd5f6096e bundle with current FlowConfig defaults.
-    "02abe4138d5a165e6c6e2b2219be6b4bb065e2ca36a53862cff399a99db994ea",
+    "90071efcc68752be66ba1beef5005a20ed248dd121203bc43e47af0cdc50dce8",
     "b3222b9a7a005190140d902b230993fb3c9cf86b7a84f538f44a72ce6178369f",
     "37bb247babdfdf2d323eababcf7c06b2f3d36f7297dba81ab9a428bf4b4989cb",
 })
-_RELEASE = "d0e6e54487225ae2de22ef271e0e4637dd6abf8878d8fc7d5ecd0415e2d422a2"
+_RELEASE = "b41f830a73e78b375d68a1465c769a170bce2e39554762348bb3f826a4cc9b06"
 
 
 def _revision(config: FlowConfig) -> str:

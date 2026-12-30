@@ -1,3 +1,5 @@
+import { syncSupportConfirmOp } from '../../../../apps/sync/ui/events/resources/support.resource.js';
+import { messageLane } from '../../../../apps/sync/ui/_helpers/message-actions.js';
 import { channelMarkReadOp, channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
@@ -13,6 +15,204 @@ describe('Sync conversation and meeting', () => {
         channel_id: channelId, message_id: 'seen', sender: {user_id: 'other'}, contents: [],
         sent_at: '2026-11-28T13:00:00Z',
     }]});
+
+    it('keeps read positions independent across threads, stale pages and delayed acknowledgements', async () => {
+        const channel = 'read-questions';
+        const bus = getPlatformBus();
+        const roots = ['one','two'].map(key => ({
+            channel_id: channel, message_id: key, support_thread_id: key, sender: {user_id: 'customer'},
+            sent_at: '2026-11-28T11:00:00Z', contents: [],
+        }));
+        await seedHistory(channel, {items: roots});
+        const receipt = {thread_id: 'one', channel_id: channel, message_id: 'reply-1',
+            sent_at: '2026-11-28T12:00:00Z', unread: false};
+        bus.dispatch('sync/messages_store/thread_activity', receipt);
+        const first = () => messages()[channel]?.items[0]?.thread_activity;
+        await waitUntil(() => !!first());
+        await seedHistory(channel, {items: [{...roots[0],thread_activity:{...receipt, unread:true}}, roots[1]]});
+        expect(first()).to.deep.equal(receipt);
+        const latest = {...receipt, message_id:'reply-2', unread:true};
+        bus.dispatch('sync/messages_store/thread_activity', latest);
+        bus.dispatch('sync/messages_store/thread_activity', receipt);
+        await waitUntil(() => JSON.stringify(first()) === JSON.stringify(latest));
+        expect(messages()[channel]?.items[1]?.thread_activity).to.be.undefined;
+        bus.dispatch('sync/message/deleted', {channel_id: channel, message_id: 'reply-2'});
+        await waitUntil(() => first() === null);
+    });
+
+    it('keeps the newest question state when events arrive before the root or a stale history snapshot', async () => {
+        const bus = getPlatformBus();
+        const channel = 'early';
+        const question = {channel_id: channel, message_id: 'ticket', support_thread_id: 'ticket',
+            sender: {user_id: 'customer'}, sent_at: '2026-11-28T12:00:00Z', contents: []};
+        const status = {channel_id: channel, message_id: 'ticket', support_thread_id: 'ticket', support_state: 'done', support_updated_at: '2026-11-28T16:00:00Z'};
+        await seedHistory(channel, {items: []});
+        bus.dispatch('sync/message/support_changed', status);
+        bus.dispatch('sync/message/support_changed', {...status, support_state: 'open', support_updated_at: '2026-11-28T15:00:00Z'});
+        bus.dispatch('sync/message/created', question);
+        await waitUntil(() => messages()[channel]?.items[0]?.support_state === 'done');
+        expect(messages()[channel]?.earlySupport).to.have.length(0);
+        await seedHistory(channel, {items: [{...question, support_state: 'open', support_updated_at: '2026-11-28T12:05:00Z'}]});
+        expect(messages()[channel]?.items[0]?.support_state).to.equal('done');
+        expect(messages()[channel]?.items[0]?.support_thread_id).to.equal('ticket');
+    });
+
+    it('closes the right question from the confirmation receipt even before push and ignores an older update', async () => {
+        const channel = 'confirmation';
+        const bus = getPlatformBus();
+        const root = {channel_id:channel, message_id:'question', support_thread_id:'topic',
+            sender:{user_id:'anna'}, sent_at:'2026-03-01T10:00:00Z', contents:[], support_state:'open'};
+        await seedHistory(channel, {items:[root, {...root,message_id:'second',support_thread_id:'other'}]});
+        const result = {channel_id:channel, message_id:'question', support_thread_id:'topic',
+            support_state:'done', support_updated_at:'2026-03-01T12:00:00Z'};
+        bus.dispatch(syncSupportConfirmOp.events.SUCCEEDED, {result});
+        await waitUntil(() => messages()[channel]?.items[0]?.support_state === 'done');
+        bus.dispatch('sync/message/support_changed', {...result, support_state:'open', support_updated_at:'2026-03-01T11:00:00Z'});
+        bus.dispatch('sync/message/support_changed', {...result, message_id:'second', support_thread_id:'other',support_state:'in_progress'});
+        await waitUntil(() => messages()[channel]?.items[1]?.support_state === 'in_progress');
+        expect(messages()[channel]?.items[0]?.support_state).to.equal('done');
+    });
+
+    it('retains the original thread address but never restores a withdrawn root on stale edits or history', async () => {
+        const bus = getPlatformBus();
+        const channel = 'manual';
+        const question = {channel_id: channel, message_id: 'ticket', can_register_question: true, support_thread_id: null,
+            sender: {user_id: 'customer'}, sent_at: '2026-11-28T12:00:00Z', contents: [{type: 'text/plain', data: {body: 'secret'}}]};
+        await seedHistory(channel, {items: [question]});
+        bus.dispatch('sync/message/support_changed', {channel_id: channel, message_id: 'ticket',
+            support_thread_id: 'preserved', support_state: 'open', support_updated_at: '2026-11-28T16:00:00Z'});
+        const root = () => messages()[channel]?.items[0];
+        await waitUntil(() => root()?.support_thread_id === 'preserved');
+        expect(root()?.can_register_question).to.equal(false);
+        const lane = () => messageLane(messages()[channel], 'preserved');
+        expect(lane().map(row => row.message_id)).to.deep.equal(['ticket']);
+        expect(messageLane(messages()[channel], 'another')).to.deep.equal([]);
+        bus.dispatch('sync/message/deleted', {channel_id: channel, message_id: 'ticket', anchor_thread_id: 'preserved'});
+        await waitUntil(() => !!root()?.thread_anchor);
+        bus.dispatch('sync/message/updated', question);
+        await seedHistory(channel, {items: [question]});
+        expect(root()?.thread_anchor).to.equal(true);
+        expect(lane()[0]?.thread_anchor).to.equal(true);
+        expect(root()?.contents).to.deep.equal([]);
+        expect(root()?.support_thread_id).to.equal('preserved');
+        expect(JSON.stringify(root())).not.to.include('secret');
+    });
+
+    it('updates the correct support root and ignores late status and edit events', async () => {
+        const bus = getPlatformBus();
+        const channel = 'support';
+        const question = {channel_id: channel, message_id: 'root', support_thread_id: 'root',
+            sender: {user_id: 'customer'}, sent_at: '2026-11-28T12:00:00Z', contents: []};
+        await seedHistory(channel, {items: [question, {...question, message_id: 'other', support_thread_id: 'other'}]});
+        const emit = (support_state: string, support_updated_at: string) => bus.dispatch(
+            'sync/message/support_changed', {channel_id: channel, message_id: 'root', support_thread_id: 'root', support_state, support_updated_at},
+        );
+        emit('in_progress', '2026-11-28T13:00:00Z');
+        await waitUntil(() => messages()[channel]?.items[0]?.support_state === 'in_progress');
+        emit('done', '2026-11-28T14:00:00Z');
+        emit('open', '2026-11-28T12:00:00Z');
+        bus.dispatch('sync/message/updated', {...question, support_state: 'open', support_updated_at: null,
+            edited_at: '2026-11-28T14:05:00Z'});
+        await waitUntil(() => messages()[channel]?.items[0]?.edited_at === '2026-11-28T14:05:00Z');
+        expect(messages()[channel]?.items[0]?.support_state).to.equal('done');
+        expect(messages()[channel]?.items[1]?.support_state).to.equal(undefined);
+    });
+
+    it('offers help and an empty calendar draft without calling or adding the whole company', async () => {
+        const {root} = await fixture.mount();
+        await waitUntil(() => fixture.requests.includes('sync/channels/mark_read_requested'));
+        fixture.confirm();
+        getPlatformBus().dispatch('sync/channels/list_loaded', {
+            items: [{...fixture.channel, type: 'support', company_id: 'beta', owner_company_name: 'West',
+                owner_company_subdomain: 'west', support_requester_id: 'guest', support_requester_name: 'Sam'}],
+            total: 1, limit: 50, offset: 0,
+        });
+        const header = qs(root, 'sync-chat-header');
+        const controls = shadow(header);
+        await waitUntil(() => controls.textContent?.includes('@west') === true);
+        expect(qs(controls, '.avatar.pastel-initials').textContent?.trim()).to.equal('WE');
+        expect(controls.querySelector('.icon-btn.accent')).to.equal(null);
+        qs(controls, '.overflow-anchor > button').click();
+        await elementUpdated(header);
+        for (const action of ['guide', 'assistant', 'meeting']) {
+            expect(controls.querySelector(`[data-action="${action}"]`)).to.exist;
+        }
+        expect(controls.querySelector('[data-action="members"]')).to.equal(null);
+        const guide = () => qs(controls, 'a[data-action="guide"]');
+        expect(guide().getAttribute('target')).to.equal('_blank');
+        expect(guide().getAttribute('rel')).to.contain('noreferrer');
+        const host = header as HTMLElement & {supportSource: string};
+        for (const [source, path] of [
+            ['', 'sync/support-channel-platform-team-reply'],
+            ['wiki', 'wiki'],
+            ['documents', 'office'],
+            ['wiki/../../secret?from=abc', 'sync/support-channel-platform-team-reply'],
+        ] as const) {
+            host.supportSource = source;
+            await elementUpdated(header);
+            expect(guide().getAttribute('href')).to.equal(`${location.origin}/documentation/en/scenarios/${path}/`);
+        }
+        expect(controls.textContent).to.contain('Sam');
+        expect(fixture.requests.some(type => type.startsWith('sync/calls/'))).to.equal(false);
+    });
+
+    it('only opens a requested thread in its current channel and keeps a newer selection on a late reply', async () => {
+        const {root} = await fixture.mount();
+        await waitUntil(() => fixture.requests.includes('sync/channels/mark_read_requested'));
+        fixture.confirm();
+        const bus = getPlatformBus();
+        const drawer = qs(root, 'sync-thread-drawer');
+        const other = {thread_id: 'external', channel_id: 'elsewhere', root_message_id: 'other'};
+        const current = {thread_id: 'local', channel_id: channelId, root_message_id: 'seen'};
+        bus.dispatch('sync/thread/created', current);
+        await elementUpdated(drawer);
+        expect(drawer.hasAttribute('open')).to.equal(false);
+        const transport = platformWs.request;
+        const submitted: unknown[] = [];
+        platformWs.request = async command => {
+            if (command.type !== 'sync/threads/create_requested') return transport(command);
+            submitted.push(command.payload);
+            return current;
+        };
+        const list = shadow(qs(root, '.body-main sync-message-list'));
+        const bubble = shadow(qs(list, 'sync-message-bubble[data-id="seen"]'));
+        qs(bubble, '.row').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+        const menu = shadow(qs(root, 'sync-message-context-menu'));
+        await waitUntil(() => !!menu.querySelector('platform-menu'));
+        qs(shadow(qs(menu, 'platform-menu')), '[data-menu-item="thread"]').click();
+        await waitUntil(() => drawer.hasAttribute('open'));
+        expect(submitted).to.deep.equal([{body: {root_message_id: 'seen', register_question: false}}]);
+        await waitUntil(() => fixture.requests.includes('sync/messages/list_thread_requested'));
+        bus.dispatch('sync/threads/created', {item: other});
+        await elementUpdated(drawer);
+        expect(qs(shadow(drawer), 'sync-message-list')).to.have.property('threadId', 'local');
+        bus.dispatch('sync/channels/channel_selected', {channelId: 'new'});
+        bus.dispatch('sync/threads/created', {item: current});
+        await waitUntil(() => !drawer.hasAttribute('open'));
+        expect(fixture.requests.filter(name => name === 'sync/messages/list_thread_requested')).to.have.length(1);
+    });
+
+    it('only changes pins in the intended channel and keeps the support identity and audience', async () => {
+        await fixture.mount();
+        await waitUntil(() => fixture.requests.includes('sync/channels/mark_read_requested'));
+        fixture.confirm();
+        const bus = getPlatformBus();
+        const current = () => channelsResource.selectors.slice(bus.getState()).items[0]!;
+        const support = {...fixture.channel, type: 'support', company_id: 'beta', owner_company_name: 'West',
+            owner_company_subdomain: 'west', support_requester_id: 'guest', support_requester_name: 'Sam',
+            notifications_muted: true, pinned_message_ids: []};
+        bus.dispatch('sync/channels/list_loaded', {items: [support], total: 1, limit: 50, offset: 0});
+        bus.dispatch('sync/channel/pins_changed', {channel_id: 'other', pinned_message_ids: ['wrong']});
+        expect(current().pinned_message_ids).to.deep.equal([]);
+        bus.dispatch('sync/channel/pins_changed', {channel_id: channelId, pinned_message_ids: ['first']});
+        expect(current().pinned_message_ids).to.deep.equal(['first']);
+        bus.dispatch('sync/messages_pin/succeeded', {result: {...support, notifications_muted: false,
+            owner_company_name: 'Old name', pinned_message_ids: ['second']}});
+        expect(current().pinned_message_ids).to.deep.equal(['second']);
+        expect(current().owner_company_name).to.equal('West');
+        expect(current().notifications_muted).to.equal(true);
+        expect(current().support_requester_name).to.equal('Sam');
+    });
 
     it('joins an existing call once and the keyboard control restores the same session', async () => {
         const {root} = await fixture.mount();

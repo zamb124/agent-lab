@@ -56,6 +56,10 @@ class AccountDeletionRequest(PlatformModel):
                 raise
 
     @classmethod
+    async def lock(cls, request_id: str) -> Self | None:
+        return await cls.objects.filter(request_id=request_id).for_update().get_or_none()
+
+    @classmethod
     async def pending_by_created_at_and_request_id_asc(cls, *, limit: int, offset: int) -> list[Self]:
         return (
             await cls.objects.order_by("created_at", "request_id").offset(offset).limit(limit).all()

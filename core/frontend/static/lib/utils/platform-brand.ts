@@ -3,6 +3,7 @@
  * Согласовано с core.utils.domain и /frontend/api/platform/brand.
  */
 
+import { isValidEmail } from './validators.js';
 import type { CompanyHostContext } from './company-url.js';
 
 export interface PlatformBrandProductLabels {
@@ -124,6 +125,11 @@ export function getPlatformBrandBootstrap(): PlatformBrandBootstrap | null {
         return cachedPlatformBrand;
     }
     return null;
+}
+
+export function brandSupportEmail(): string {
+    const email = getPlatformBrandBootstrap()?.supportEmail.trim();
+    return email && isValidEmail(email) && !/[?#&]/.test(email) ? email : '';
 }
 
 /**

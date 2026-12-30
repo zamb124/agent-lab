@@ -36,6 +36,7 @@
  *     которые OpController обязан выставить как методы (`ctl.methodName()`).
  */
 
+import { errorFeedback } from '../../utils/support-diagnostic.js';
 import { CoreEvents, assertEventType } from '../contract.js';
 import { isPlainRecord, isStaleOpResult } from '../payload.js';
 import { HttpError } from '../http.js';
@@ -482,8 +483,9 @@ async function _runEffect(event: PlatformEvent, ctx: EffectCtx, opts: _OpCtx): P
         if (!(err instanceof HttpError) && !(err instanceof WsTransportError)) throw err;
         const message: string = err.message;
         const failurePayload = err instanceof HttpError
-            ? { message, status: err.status, body: err.body }
-            : { message, code: err.code };
+            ? { message, status: err.status, body: err.body, ...(err.error_code && {code: err.error_code}),
+                ...(err.error_params && {error_params: err.error_params}) }
+            : { message, code: err.code, ...(err.error_params && {error_params: err.error_params}) };
         ctx.dispatch(
             opts.events.FAILED,
             failurePayload,
@@ -492,7 +494,7 @@ async function _runEffect(event: PlatformEvent, ctx: EffectCtx, opts: _OpCtx): P
         if (!opts.silent && !toastSuppressed(payload, 'suppressErrorToast')) {
             ctx.dispatch(
                 CoreEvents.UI_TOAST_SHOW,
-                { type: 'error', i18n_key: opts.errorToastKey, i18n_vars: { detail: message } },
+                errorFeedback(opts.errorToastKey, err),
                 { causation_id: event.id },
             );
         }

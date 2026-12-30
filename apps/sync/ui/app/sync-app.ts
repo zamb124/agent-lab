@@ -19,10 +19,14 @@ import { CoreEvents } from '@platform/lib/events/index.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 
 import { namespacesResource, namespaceUpdateOp } from '../events/resources/namespaces.resource.js';
+import { workQueueMembersListOp, workQueuesResource } from '@platform/lib/events/resources/work-queues.resource.js';
+import { syncSupportConfirmOp, syncSupportDeskOp, syncSupportPreviewsOp, syncSupportResolveOp, syncSupportSearchOp } from '../events/resources/support.resource.js';
 import { channelsResource, channelMarkReadOp, channelTypingOp, channelUpdateOp, channelAddMemberOp,
          channelMembersListOp, channelNotificationsUpdateOp, channelInvitePreviewOp, channelInviteJoinOp, channelInvitesGetOp, channelInvitesUpdateOp } from '../events/resources/channels.resource.js';
 import {
     messagesResource,
+    locateMessageOp,
+    threadMessagesOp,
     messagesSendOp,
     messagesEditOp,
     messagesDeleteOp,
@@ -45,6 +49,7 @@ import { callDeviceOp, callTokenOp,
          callJoinAcceptOp, callUiResource,
          channelCreateAdhocCallOp } from '../events/resources/calls.resource.js';
 import { callPrefsSlice } from '../events/resources/call-prefs.resource.js';
+import { catalogsListOp, documentsListOp, documentsSearchOp } from '@platform/lib/events/resources/office-documents-browse.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { gitResourceUpsertOp, gitResourceGetOp } from '../events/resources/git-resources.resource.js';
 import { chatUiResource } from '../events/resources/chat-ui.resource.js';
@@ -86,6 +91,8 @@ import { SYNC_CALL_INCOMING, SYNC_CALL_ENDED } from '../events/types.js';
 const SYNC_ROUTES = [
     { key: 'shell',             path: '',                titleKey: 'routes.shell' },
     { key: 'platform_services', path: 'services',        parent: 'shell', titleKey: 'routes.platform_services' },
+    { key: 'support_inbox',     path: 'support/inbox',   parent: 'shell', titleKey: 'support.queue' },
+    { key: 'support',           path: 'support',         parent: 'shell', titleKey: 'support.title' },
     { key: 'channel',           path: 'c/:channelId',    parent: 'shell', titleKey: 'routes.channel' },
     { key: 'calls_scheduled',   path: 'calls/scheduled', titleKey: 'routes.calls_scheduled' },
     { key: 'call_join',         path: 'join/:linkToken', titleKey: 'routes.call_join' },
@@ -290,6 +297,13 @@ export class SyncApp extends PlatformApp {
         namespacesResource,
         namespaceUpdateOp,
         channelsResource,
+        syncSupportResolveOp,
+        syncSupportSearchOp,
+        syncSupportConfirmOp,
+        syncSupportDeskOp,
+        syncSupportPreviewsOp,
+        workQueuesResource,
+        workQueueMembersListOp,
         channelMarkReadOp,
         channelTypingOp,
         channelUpdateOp,
@@ -301,6 +315,8 @@ export class SyncApp extends PlatformApp {
         channelInvitesGetOp,
         channelInvitesUpdateOp,
         messagesResource,
+        locateMessageOp,
+        threadMessagesOp,
         messagesSendOp,
         messagesEditOp,
         messagesDeleteOp,
@@ -332,6 +348,9 @@ export class SyncApp extends PlatformApp {
         callPrefsSlice,
         channelCreateAdhocCallOp,
         platformFileCreateOp,
+        catalogsListOp,
+        documentsListOp,
+        documentsSearchOp,
         gitResourceUpsertOp,
         gitResourceGetOp,
         chatUiResource,
@@ -428,6 +447,10 @@ export class SyncApp extends PlatformApp {
                 return html`<platform-services-page></platform-services-page>`;
             case 'shell':
                 return html`<sync-shell-page></sync-shell-page>`;
+            case 'support_inbox':
+                return html`<sync-support-inbox></sync-support-inbox>`;
+            case 'support':
+                return html`<sync-support-page></sync-support-page>`;
             case 'channel':
                 return html`<sync-channel-page .channelId=${params.channelId}></sync-channel-page>`;
             case 'calls_scheduled':

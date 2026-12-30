@@ -76,6 +76,20 @@ describe('sync initial message load failure', () => {
         expect(requests).not.to.include('sync/channels/mark_read_requested');
     });
 
+    it('leaves a revoked conversation even while its first history request is pending', async () => {
+        const {page} = await channel.mount();
+        const exits: unknown[][] = [];
+        const bus = getPlatformBus();
+        Object.assign(page, {navigate: (...args:unknown[]) => exits.push(args)});
+        bus.dispatch('sync/context/channel_revoked', {channel_id:'other', active:false});
+        expect(exits).to.have.length(0);
+        bus.dispatch('sync/context/channel_revoked', {channel_id:CHANNEL_ID, active:true});
+        await waitUntil(() => exits.length === 1);
+        expect(exits).to.deep.equal([['shell', {}, {replace:true, search:''}]]);
+        await channel.reject();
+        expect(shadow(page).querySelector('sync-message-composer')).to.equal(null);
+    });
+
     it('отказ не выглядит пустым чатом и показывает причину', async () => {
         const { stage, list } = await channel.mount();
         const listRoot = shadow(list);

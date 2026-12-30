@@ -2,6 +2,7 @@
  * office-file-details-panel — сведения выбранного файла или каталога.
  */
 
+import '@platform/lib/components/platform-price-chip.js';
 import { ragIndexIcon } from '@platform/lib/components/file-entry.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
@@ -253,7 +254,9 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                 ${catalog.rag_index_enabled === true ? html`
                     <div class="meta-row">
                         <span class="meta-label">${this.t('details.ragIndex')}</span>
-                        <span class="meta-value">${this.t('catalog_context_menu.rag')}</span>
+                        <span class="meta-value">${this.t('catalog_context_menu.rag')}
+                            <platform-price-chip action="indexing" compact></platform-price-chip>
+                        </span>
                     </div>
                 ` : ''}
             </div>

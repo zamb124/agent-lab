@@ -160,6 +160,7 @@ describe('desktop auth page', function () {
         await waitUntil(() => shadow(root).querySelector('platform-button') !== null, 'login cta', { timeout: 3000 });
         expect(textOf(root, 'p')).to.equal(frontendEn.desktop_auth.login_required);
         expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.login_cta);
+        await shoot(cardOf(root), LOGIN_SHOT);
         const opened: PlatformEvent[] = [];
         const unsubscribe = getPlatformBus().subscribeType(CoreEvents.UI_MODAL_OPEN, (event) => opened.push(event));
         ctaButton(root).click();
@@ -168,7 +169,6 @@ describe('desktop auth page', function () {
         expect(opened.map((event) => event.payload)).to.deep.equal([
             { kind: 'auth.login', props: { returnPath: `/desktop-auth${LINK}` } },
         ]);
-        await shoot(cardOf(root), LOGIN_SHOT);
     });
 
     it('Desktop сразу открывает выбор провайдера с исходным запросом входа', async () => {
@@ -217,6 +217,16 @@ describe('desktop auth page', function () {
                 if (String(input).endsWith('/api/companies/check-slug')) {
                     return Response.json({ slug: 'lab', available: true });
                 }
+                if (String(input).endsWith('/api/companies/offer')) {
+                    expect(JSON.parse(String(init?.body))).to.deep.equal({
+                        draft: { name: 'Lab', slug: 'lab' }, party: { kind: 'personal', authority: 'self', inn: '', registered_name: '' },
+                    });
+                    return Response.json({
+                        offer_id: 'a'.repeat(32), digest: 'c'.repeat(64), expires_at: '2099-01-01T00:00:00Z',
+                        text: 'Exact offer', action: 'Accept and create', adult_label: 'I am 18 or older',
+                        authority_label: '',
+                    });
+                }
                 if (String(input).endsWith('/api/companies')) {
                     requests.push(String(init?.body));
                     await new Promise<void>(resolve => creation.addEventListener('release', () => resolve(), { once: true }));
@@ -246,12 +256,23 @@ describe('desktop auth page', function () {
                 const submit = form.querySelector('platform-button[data-form-submit]')?.shadowRoot?.querySelector('button');
                 if (!name || !(submit instanceof HTMLButtonElement)) throw new Error('company form required');
                 name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Lab' } }));
+                form.querySelector<HTMLButtonElement>('.choices button')?.click();
                 await waitUntil(() => !submit.disabled, 'generated company address checked');
+                submit.click();
+                await waitUntil(() => !!form.querySelector('.agreement'), 'offer required');
+                expect(form.querySelector('.agreement-text')?.textContent).to.equal('Exact offer');
+                expect(submit.disabled).to.equal(true);
+                expect(requests).to.have.length(0);
+                form.querySelector('.agreement platform-field')?.dispatchEvent(new CustomEvent('change', { detail: { value: true } }));
+                await waitUntil(() => !submit.disabled, 'explicit age confirmation');
                 await executeServerCommand('review-screenshot', { path: '/tmp/linnex-signin-create.png' });
                 submit.click();
                 await waitUntil(() => requests.length === 1 && submit.disabled, 'pending creation');
                 submit.click();
-                expect(requests.map(body => JSON.parse(body))).to.deep.equal([{ name: 'Lab', slug: 'lab' }]);
+                expect(requests.map(body => JSON.parse(body))).to.deep.equal([{
+                    draft: { name: 'Lab', slug: 'lab' },
+                    confirmation: { offer_id: 'a'.repeat(32), digest: 'c'.repeat(64), adult: true, accepted: true, authorized: false },
+                }]);
                 creation.dispatchEvent(new Event('release'));
                 await waitUntil(() => bus.getState().auth.activeCompanyId === 'c-1', 'new session loaded');
                 expect(location.hash).to.equal('');

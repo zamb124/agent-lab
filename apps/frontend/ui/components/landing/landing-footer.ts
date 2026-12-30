@@ -3,8 +3,9 @@
  */
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { publicSupportPath } from '@platform/lib/utils/build-service-entry-url.js';
 import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
-import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
+import { brandSupportEmail, getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 import type { ControllerFor, OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -329,16 +330,14 @@ export class LandingFooter extends PlatformElement {
         const t = (key: string, params?: Record<string, string | number>) => this.t(key, params);
         const year = new Date().getFullYear();
         const brand = getPlatformBrandBootstrap();
-        const supportMail = brand === undefined || brand === null || typeof brand.supportEmail !== 'string' ? '' : brand.supportEmail;
+        const supportMail = brandSupportEmail();
         const platformName = brand === undefined || brand === null || typeof brand.platformName !== 'string' ? '' : brand.platformName;
 
         return html`
             <footer class="footer-container">
                 <div class="footer-content">
                     <div class="footer-left">
-                        <a href="mailto:${supportMail}" class="footer-email">
-                            ${supportMail}
-                        </a>
+                        ${supportMail ? html`<a href="mailto:${supportMail}" class="footer-email">${supportMail}</a>` : null}
                         <h2 class="footer-logo">${platformName}</h2>
                         ${legal
                             ? html`
@@ -359,6 +358,7 @@ export class LandingFooter extends PlatformElement {
                     </div>
                     
                     <div class="footer-right">
+                        <a href=${publicSupportPath(this._localeSel.value)} class="footer-link">${t('header.support')}</a>
                         <a href=${docs} class="footer-link">${t('footer.docs')}</a>
                         <a href=${docs + 'mcp/'} class="footer-link">${t('footer.mcp')}</a>
                         <a class="mcp-report" href=${`https://agentbouncer.io/${this._localeSel.value}/scan/linnex-io-mcp`}

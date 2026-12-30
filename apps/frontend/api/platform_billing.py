@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, Path, Query, Response
 
 from apps.frontend.di import Di
 from apps.frontend.models import (
@@ -19,6 +19,8 @@ from apps.frontend.models import (
 )
 from apps.frontend.realtime.platform_billing_operations import (
     COMPANIES_OVERVIEW_MAX_LIMIT,
+    LedgerEntry,
+    LedgerPage,
     PlatformBillingCompanyIdPayload,
     PlatformBillingCompanyPricesPutPayload,
     PlatformBillingCompanyQueryPayload,
@@ -27,7 +29,9 @@ from apps.frontend.realtime.platform_billing_operations import (
     PlatformBillingPricesPutPayload,
     PlatformBillingSettlementRulesPutPayload,
     PlatformBillingUsageReportPayload,
+    PostingResult,
     StatusOk,
+    op_payment_ledger,
     op_platform_billing_balance_grant,
     op_platform_billing_companies_overview,
     op_platform_billing_company_prices,
@@ -42,10 +46,14 @@ from apps.frontend.realtime.platform_billing_operations import (
     op_platform_billing_settlement_rules,
     op_platform_billing_settlement_rules_update,
     op_platform_billing_usage_report,
+    op_reconcile_transfer,
+    op_transfer_confirmation,
 )
 from core.billing.settlement_rules import SettlementRulesDocument
 from core.context import require_context
+from core.models.payment_models import INVOICE_NUMBER
 from core.pagination import OffsetPage
+from core.payments.invoices import BankReceipt
 from core.tracing.facet_query import ADMIN_FACETS_MAX_LIMIT
 from core.types import JsonObject
 from core.utils.time import UTCInput
@@ -63,6 +71,28 @@ async def companies_billing_overview(
     return await op_platform_billing_companies_overview(
         PlatformBillingOverviewPayload(limit=limit, offset=offset), user=require_context().user, di=di
     )
+
+
+@router.post("/transactions")
+async def transactions(query: LedgerPage, di: Di, response: Response) -> OffsetPage[LedgerEntry]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_payment_ledger(query, user=require_context().user, di=di)
+
+
+@router.get("/transactions/{number}/confirmation")
+async def transfer_confirmation(
+    number: Annotated[str, Path(pattern="^" + INVOICE_NUMBER + "$")], di: Di, response: Response,
+) -> JsonObject:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Content-Disposition"] = f'attachment; filename="{number}.json"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return await op_transfer_confirmation(number, user=require_context().user, di=di)
+
+
+@router.post("/transactions/reconcile")
+async def post_bank_receipt(body: BankReceipt, di: Di, response: Response) -> PostingResult:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_reconcile_transfer(body, user=require_context().user, di=di)
 
 
 @router.post("/balance-grant", response_model=PlatformBillingBalanceGrantResponse)

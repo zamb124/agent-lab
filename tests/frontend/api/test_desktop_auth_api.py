@@ -19,6 +19,7 @@ from core.types import (
     require_json_object,
 )
 from core.utils.tokens import get_token_service
+from tests.fixtures.agreements import business_workspace, workspace_request
 from tests.fixtures.auth import set_test_company_member_roles
 
 _APPROVE = "/frontend/api/desktop-auth/approve"
@@ -86,7 +87,7 @@ class TestDesktopAuthApi:
         created = await frontend_client.post(
             "/frontend/api/companies",
             headers=headers,
-            json={"name": "Desktop", "slug": f"desktop-{secrets.token_hex(6)}"},
+            json=await workspace_request(frontend_client, headers, "Desktop", f"desktop-{secrets.token_hex(6)}"),
         )
         assert created.status_code == 200, created.text
         assert "auth_token" in created.cookies
@@ -97,6 +98,25 @@ class TestDesktopAuthApi:
         assert exchanged.status_code == 200, exchanged.text
         assert _body(exchanged)["company_id"] == _str_field(_body(created), "company_id")
         assert _body(exchanged)["user_id"] == user_id
+
+    async def test_old_approval_cannot_issue_device_key_after_access_is_restored(
+        self, frontend_client: AsyncClient, auth_headers: dict[str, str], auth_headers_system: dict[str, str],
+        unique_id: str,
+    ) -> None:
+        workspace = await business_workspace(frontend_client, auth_headers, unique_id)
+        headers = {"Authorization": f"Bearer {workspace.token}"}
+        verifier, challenge = _pkce_pair()
+        body = _approve_body(challenge, device_name=f"old-{unique_id}")
+        code = await _approve(frontend_client, headers, body)
+        await workspace.hold(True)
+        assert (await frontend_client.post(_APPROVE, headers=headers, json=body)).status_code == 403
+        await workspace.hold(False)
+        blocked = await frontend_client.post(_EXCHANGE, json={"handoff_code": code, "code_verifier": verifier})
+        assert blocked.status_code == 403, blocked.text
+        assert _body(blocked)["error_code"] == "workspace_suspended"
+        renewed_code = await _approve(frontend_client, headers, body)
+        exchanged = await frontend_client.post(_EXCHANGE, json={"handoff_code": renewed_code, "code_verifier": verifier})
+        assert exchanged.status_code == 200 and _body(exchanged)["company_id"] == workspace.company.company_id
 
     async def test_approve_then_exchange_issues_device_key_named_by_client(
         self, frontend_client: AsyncClient, auth_headers: dict[str, str], auth_token: str, unique_id: str

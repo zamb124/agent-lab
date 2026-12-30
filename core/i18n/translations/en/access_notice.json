@@ -1,0 +1,10 @@
+{
+  "title": "Work in this workspace is paused",
+  "authority": "Access is temporarily restricted. You can still download your documents or contact support.",
+  "release": "This workspace is temporarily unavailable. Contact support if you need your agreement or have a billing question.",
+  "agreement": "We need to check your access to this workspace. If you already accepted the agreement, contact support.",
+  "archive": "Your documents are still available",
+  "description": "The file contains up to 50 recent agreements and orders from your account, including their receipts. Keep it in a safe place.",
+  "download": "Download documents · JSON",
+  "support": "Contact support"
+}

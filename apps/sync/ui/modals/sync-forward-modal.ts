@@ -6,13 +6,14 @@
  * useOp('sync/messages_forward').run для каждой пары (target, message).
  */
 
-import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations} from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { formStyles } from '@platform/lib/styles/shared/form.styles.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { randomUuid } from '@platform/lib/utils/uuid.js';
+import { channelMatchesSearch, resolveChannelTitle, supportIdentity, supportSide } from '../_helpers/sync-id-resolvers.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import './../components/sync-channel-row.js';
@@ -28,10 +29,17 @@ export class SyncForwardModal extends PlatformModal {
         message: { type: Object },
         _selectedIds: { state: true },
         _query: { state: true },
+        sending: { state: true },
+        failed: { state: true },
     };
     declare message: Record<string, unknown> | null;
     declare _selectedIds: string[];
     declare _query: string;
+    private declare sending: boolean;
+    private declare failed: boolean;
+    private readonly account = this.select(s => s.auth);
+    private readonly attempts = new Map<string, string>();
+    private readonly delivered = new Set<string>();
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
@@ -45,12 +53,10 @@ export class SyncForwardModal extends PlatformModal {
                 flex-direction: column;
                 gap: var(--space-2);
             }
-            .empty {
-                padding: var(--space-3);
-                color: var(--text-tertiary);
-                text-align: center;
-                font-size: var(--text-sm);
-            }
+            .form-item { text-align: start; font: inherit; color: inherit; }
+            .form-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+            .audience { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
+            [role=alert] { color: var(--error); }
             .form-item-content {
                 flex: 1;
                 min-width: 0;
@@ -61,12 +67,14 @@ export class SyncForwardModal extends PlatformModal {
         `,
     ];
     private _channels: ControllerFor<'sync/channels'>;
-    private _forward: OpController;
+    private _forward: ControllerFor<'sync/messages_forward'>;
     private _chatUi: ControllerFor<'sync/chat_ui'>;
 
     constructor() {
         super();
         this.message = null;
+        this.sending = false;
+        this.failed = false;
         this._selectedIds = [];
         this._query = '';
         this._channels = this.useResource('sync/channels');
@@ -80,19 +88,13 @@ export class SyncForwardModal extends PlatformModal {
         return '';
     }
 
-    _filteredChannels() {
+    private destinations() {
         const exclude = this._excludeId();
-        const q = this._query.trim().toLowerCase();
-        return this._channels.items.filter((c: Record<string, unknown>) => {
-            if (c.channel_id === exclude) return false;
-            if (q !== '') {
-                const title = typeof c.name === 'string' ? c.name.toLowerCase() : '';
-                const peer = c.peer;
-                const peerName = isPlainRecord(peer) && typeof peer.display_name === 'string' ? peer.display_name.toLowerCase() : '';
-                if (!title.includes(q) && !peerName.includes(q)) return false;
-            }
-            return true;
-        });
+        const auth = this.account.value;
+        return this._channels.items.filter(channel => channel.channel_id !== exclude && (
+            channel.type !== 'support' || supportSide(supportIdentity(channel),
+                auth.activeCompanyId, auth.user?.user_id) === 'customer'
+        ));
     }
 
     _toggle(channelId: string) {
@@ -104,22 +106,43 @@ export class SyncForwardModal extends PlatformModal {
     }
 
     async _onConfirm() {
-        if (!this.message || this._selectedIds.length === 0) return;
-        const messageIds = Array.isArray(this.message.batch_message_ids)
-            ? this.message.batch_message_ids
-            : (typeof this.message.message_id === 'string' ? [this.message.message_id] : []);
-        const sourceChannelId = this._excludeId();
-        for (const targetChannelId of this._selectedIds) {
-            for (const messageId of messageIds) {
-                this._forward.run({
-                    from_channel_id: sourceChannelId,
-                    message_id: messageId,
-                    to_channel_id: targetChannelId,
-                });
+        if (this.sending || !this.message || !this._selectedIds.length) return;
+        const messages = Array.isArray(this.message.batch_message_ids)
+            ? this.message.batch_message_ids : [this.message.message_id];
+        const from = this._excludeId();
+        const actor = this.account.value.user?.user_id;
+        const company = this.account.value.activeCompanyId;
+        if (!actor || !company || !from || !messages.length) return;
+        this.sending = true;
+        this.failed = false;
+        try {
+            for (const to of this._selectedIds) {
+                for (const message of messages) {
+                    if (!this.isConnected || this.account.value.user?.user_id !== actor
+                        || this.account.value.activeCompanyId !== company || typeof message !== 'string'
+                        || !this.destinations().some(channel => channel.channel_id === to)) {
+                        this.failed = true;
+                        return;
+                    }
+                    const key = JSON.stringify([actor, company, from, message, to]);
+                    if (this.delivered.has(key)) continue;
+                    const local_id = this.attempts.get(key) ?? randomUuid();
+                    this.attempts.set(key, local_id);
+                    const sent = await this._forward.run({
+                        from_channel_id: from, message_id: message, to_channel_id: to, local_id,
+                    });
+                    if (!sent || sent.channel_id !== to || sent.local_id !== local_id) {
+                        this.failed = true;
+                        return;
+                    }
+                    this.delivered.add(key);
+                }
             }
+            this._chatUi.closeForward(null);
+            this.close();
+        } finally {
+            this.sending = false;
         }
-        this._chatUi.closeForward(null);
-        this.close();
     }
 
     override renderHeader() {
@@ -127,7 +150,10 @@ export class SyncForwardModal extends PlatformModal {
     }
 
     override renderBody() {
-        const channels = this._filteredChannels();
+        const eligible = this.destinations();
+        const channels = eligible.filter(c => channelMatchesSearch(c, this._query, this.t('support.title')));
+        const selected = eligible.filter(c => this._selectedIds.includes(c.channel_id));
+        const stale = selected.length !== this._selectedIds.length;
         return html`
             <platform-field
                 type="string"
@@ -142,13 +168,22 @@ export class SyncForwardModal extends PlatformModal {
                     this._query = e.detail.value;
                 }}
             ></platform-field>
+            ${selected.map(c => {
+                const support = supportIdentity(c);
+                return support ? html`<p class="audience"><strong><bdi>${support.title}</bdi></strong>
+                    ${this.t(support.audienceKey)}</p>` : null;
+            })}
+            ${stale ? html`<div role="alert">${this.t('support.unavailable')}
+                <platform-button variant="ghost" @click=${() => { this._selectedIds = []; }}>${this.t('chat_view.cancel')}</platform-button>
+            </div>` : this.failed ? html`<p role="alert">${this.t('chat_view.forward_incomplete', {count: this.delivered.size})}</p>` : null}
             ${channels.length === 0
                 ? html`<platform-empty-state icon="forward" title=${this.t('chat_view.no_other_channels')}></platform-empty-state>`
                 : html`<div class="list">
                     ${channels.map((c: Record<string, unknown>) => {
                         const channelId = typeof c.channel_id === 'string' ? c.channel_id : '';
                         return html`
-                        <div
+                        <button type="button" aria-pressed=${this._selectedIds.includes(channelId) ? 'true' : 'false'}
+                            aria-label=${resolveChannelTitle(c)} ?disabled=${this.sending}
                             class=${this._selectedIds.includes(channelId) ? 'form-item selected' : 'form-item'}
                             @click=${() => this._toggle(channelId)}
                         >
@@ -158,7 +193,7 @@ export class SyncForwardModal extends PlatformModal {
                             <div class="form-item-content">
                                 <sync-channel-row pick-mode .channel=${c}></sync-channel-row>
                             </div>
-                        </div>
+                        </button>
                     `;
                     })}
                 </div>`}
@@ -169,7 +204,8 @@ export class SyncForwardModal extends PlatformModal {
         return html`
             <div class="form-actions">
                 <platform-button variant="secondary" @click=${() => this.close()}>${this.t('chat_view.cancel')}</platform-button>
-                <platform-button variant="primary" @click=${this._onConfirm} ?disabled=${this._selectedIds.length === 0}>
+                <platform-button variant="primary" @click=${this._onConfirm} ?disabled=${this.sending || !this._selectedIds.length
+                    || this._selectedIds.some(id => !this.destinations().some(channel => channel.channel_id === id))}>
                     ${this.t('chat_view.forward')}
                 </platform-button>
             </div>

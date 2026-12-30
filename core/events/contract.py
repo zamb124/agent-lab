@@ -29,11 +29,15 @@ from __future__ import annotations
 import re
 import time
 import uuid
+from datetime import UTC, datetime
 from enum import StrEnum
+from operator import not_
 from typing import Literal, Self
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from core.authz.models import AuthzObject
+from core.authz.types import AuthzRelation
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.types import JsonValue
 
@@ -80,6 +84,18 @@ class PlatformEventMeta(BaseModel):
     )
 
 
+    @property
+    def occurred_at(self) -> datetime:
+        return datetime.fromtimestamp(self.ts / 1000, UTC)
+
+
+class DeliveryRequirement(BaseModel, frozen=True):
+    """Текущее право на объект, обязательное для адресата при каждой попытке доставки."""
+
+    obj: AuthzObject
+    relation: AuthzRelation
+
+
 class EventDelivery(BaseModel):
     """
     UI-адресация события. Ровно одно из полей должно быть задано.
@@ -93,6 +109,7 @@ class EventDelivery(BaseModel):
     user_ids: list[str] | None = None
     company_id: str | None = None
     broadcast: bool = False
+    requirements: tuple[DeliveryRequirement, ...] = Field(default=(), exclude_if=not_)
 
     @model_validator(mode="after")
     def _target_is_explicit(self) -> Self:
@@ -109,6 +126,8 @@ class EventDelivery(BaseModel):
             raise ValueError(
                 "EventDelivery: exactly one of {user_ids, company_id, broadcast} must be set"
             )
+        if self.requirements and self.user_ids is None:
+            raise ValueError("Object permissions require an explicit list of recipients")
         if self.user_ids is not None and not self.user_ids:
             raise ValueError("EventDelivery.user_ids must be non-empty when set")
 

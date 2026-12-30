@@ -48,7 +48,10 @@ export const cookieConsentRecordOp = createAsyncOp({
             method: 'POST',
             url: '/frontend/api/public/cookie-consent',
             body,
-            credentials: 'same-origin',
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            redirect: 'error',
+            signal: AbortSignal.timeout(10000),
         });
     },
 });
@@ -81,93 +84,33 @@ export const cookieConsentSlice = createSlice({
         setAnalyticsDraft: 'analytics_draft_set',
     },
     extraReducer: (state, event, events) => {
-        if (event.type === events.HYDRATED) {
+        if (event.type === events.HYDRATED || event.type === events.DECIDED) {
             const payload = event.payload;
-            if (payload === null) {
-                return { ...state, hydrated: true };
+            if (event.type === events.HYDRATED && isPlainRecord(payload)
+                && typeof payload.pendingWithdrawal === 'string' && payload.pendingWithdrawal) {
+                return { ...state, hydrated: true, cookieConsentId: payload.pendingWithdrawal,
+                    analyticsDraft: false, analyticsAllowed: false, decision: '' };
             }
-            if (!isPlainRecord(payload)) {
-                throw new Error('cookieConsentSlice.hydrate: payload object or null required');
-            }
-            const cookieConsentId = payload.cookieConsentId;
-            const consentTextVersion = payload.consentTextVersion;
-            const decision = payload.decision;
-            const decidedAt = payload.decidedAt;
-            const analyticsAllowed = payload.analyticsAllowed;
-            const analyticsOffered = payload.analyticsOffered;
-            if (typeof cookieConsentId !== 'string') {
-                throw new Error('cookieConsentSlice.hydrate: cookieConsentId string required');
-            }
-            if (typeof consentTextVersion !== 'string') {
-                throw new Error('cookieConsentSlice.hydrate: consentTextVersion string required');
-            }
-            if (typeof decision !== 'string') {
-                throw new Error('cookieConsentSlice.hydrate: decision string required');
-            }
-            if (decision !== '' && !DECISIONS.has(decision)) {
-                throw new Error('cookieConsentSlice.hydrate: unknown decision');
-            }
-            if (typeof analyticsAllowed !== 'boolean') {
-                throw new Error('cookieConsentSlice.hydrate: analyticsAllowed boolean required');
-            }
-            if (typeof analyticsOffered !== 'boolean') {
-                throw new Error('cookieConsentSlice.hydrate: analyticsOffered boolean required');
-            }
-            if (typeof decidedAt !== 'string') {
-                throw new Error('cookieConsentSlice.hydrate: decidedAt string required');
+            if (!isPlainRecord(payload) || typeof payload.cookieConsentId !== 'string' || !payload.cookieConsentId
+                || typeof payload.consentTextVersion !== 'string' || !payload.consentTextVersion
+                || typeof payload.decision !== 'string' || !DECISIONS.has(payload.decision)
+                || typeof payload.analyticsAllowed !== 'boolean' || typeof payload.analyticsOffered !== 'boolean'
+                || typeof payload.decidedAt !== 'string' || !payload.decidedAt
+                || (payload.analyticsAllowed && (!payload.analyticsOffered || payload.decision === 'necessary_only'))) {
+                if (event.type === events.HYDRATED) return { ...state, hydrated: true };
+                throw new Error('cookieConsentSlice: invalid receipt');
             }
             return {
                 ...state,
                 hydrated: true,
-                cookieConsentId,
-                consentTextVersion,
-                decision,
-                analyticsAllowed,
-                analyticsOffered,
-                decidedAt,
-                analyticsDraft: analyticsAllowed,
-            };
-        }
-        if (event.type === events.DECIDED) {
-            const payload = event.payload;
-            if (!isPlainRecord(payload)) {
-                throw new Error('cookieConsentSlice.decide: payload required');
-            }
-            const cookieConsentId = payload.cookieConsentId;
-            const consentTextVersion = payload.consentTextVersion;
-            const decision = payload.decision;
-            const decidedAt = payload.decidedAt;
-            const analyticsAllowed = payload.analyticsAllowed;
-            const analyticsOffered = payload.analyticsOffered;
-            if (typeof cookieConsentId !== 'string' || cookieConsentId === '') {
-                throw new Error('cookieConsentSlice.decide: cookieConsentId required');
-            }
-            if (typeof consentTextVersion !== 'string' || consentTextVersion === '') {
-                throw new Error('cookieConsentSlice.decide: consentTextVersion required');
-            }
-            if (typeof decision !== 'string' || !DECISIONS.has(decision)) {
-                throw new Error('cookieConsentSlice.decide: decision required');
-            }
-            if (typeof analyticsAllowed !== 'boolean') {
-                throw new Error('cookieConsentSlice.decide: analyticsAllowed boolean required');
-            }
-            if (typeof analyticsOffered !== 'boolean') {
-                throw new Error('cookieConsentSlice.decide: analyticsOffered boolean required');
-            }
-            if (typeof decidedAt !== 'string' || decidedAt === '') {
-                throw new Error('cookieConsentSlice.decide: decidedAt required');
-            }
-            return {
-                ...state,
-                hydrated: true,
-                settingsOpen: false,
-                cookieConsentId,
-                consentTextVersion,
-                decision,
-                analyticsAllowed,
-                analyticsOffered,
-                decidedAt,
-                analyticsDraft: analyticsAllowed,
+                settingsOpen: event.type === events.HYDRATED && state.settingsOpen,
+                cookieConsentId: payload.cookieConsentId,
+                consentTextVersion: payload.consentTextVersion,
+                decision: payload.decision,
+                analyticsAllowed: payload.analyticsAllowed,
+                analyticsOffered: payload.analyticsOffered,
+                decidedAt: payload.decidedAt,
+                analyticsDraft: payload.analyticsAllowed,
             };
         }
         if (event.type === events.SETTINGS_OPENED) {

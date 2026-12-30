@@ -3,6 +3,8 @@ import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { prices, signIn } from '../helpers/company-prices.js';
 import { ensureTokensLoaded, shadow, qs, settleAnimations } from '../helpers/dom.js';
 import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import '@platform/lib/components/platform-modal-stack.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { catalogsResource } from '../../../../apps/office/ui/events/resources/catalogs.resource.js';
 import {
@@ -14,7 +16,8 @@ import type { OfficeFileToolbar } from '../../../../apps/office/ui/components/of
 
 const realRequest = platformWs.request;
 
-describe('Office catalog indexing and search prices', () => {
+describe('Office catalog indexing and search prices', function () {
+    this.timeout(15000);
     beforeEach(async () => {
         await bootstrapLocalizedTestBus('documents', {
             factories: [catalogsResource, catalogRagStatusOp, catalogRagEnableOp, catalogRagDisableOp, catalogRagSettingsOp, catalogRagRebuildOp],
@@ -41,7 +44,9 @@ describe('Office catalog indexing and search prices', () => {
         const bar = await fixture<OfficeFileToolbar>(html`
             <office-file-toolbar page-title="Договоры" content-search-available semantic-search-available
                 .searchOptions=${{rerank: false}}></office-file-toolbar>`);
-        const chip = qs(shadow(bar), 'platform-price-chip');
+        const chip = qs(shadow(bar), 'platform-price-chip[action=retrieval]');
+        const indexing = qs(shadow(bar), 'platform-price-chip[action=indexing]');
+        expect(indexing.nextElementSibling).to.equal(qs(shadow(bar), '[icon=upload]'));
         const trigger = qs(shadow(chip), 'button');
         const info = qs(shadow(chip), 'article');
         await waitUntil(() => trigger.dataset.mode === 'free');
@@ -55,6 +60,9 @@ describe('Office catalog indexing and search prices', () => {
             await settleAnimations(layer);
             await settleAnimations(qs(shadow(layer), '[part="surface"]'));
             expect(trigger.getBoundingClientRect().width).to.be.greaterThan(15);
+            expect(indexing.parentElement?.slot).to.equal('actions');
+            expect(indexing.getBoundingClientRect().width).to.be.greaterThan(15);
+            expect(indexing.nextElementSibling!.getBoundingClientRect().right).to.be.at.most(width);
             expect(info.getBoundingClientRect().left).to.be.at.least(0);
             expect(info.getBoundingClientRect().right).to.be.at.most(width);
             await executeServerCommand('review-screenshot', {
@@ -95,8 +103,12 @@ describe('Office catalog indexing and search prices', () => {
                 };
                 throw new Error('Unexpected change to catalog');
             };
-            const modal = await fixture<HTMLElement>(html`
-                <office-catalog-rag-modal open .catalogId=${'cat-1'} .catalogTitle=${'Договоры'}></office-catalog-rag-modal>`);
+            await fixture(html`<platform-modal-stack></platform-modal-stack>`);
+            getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
+                kind: 'office.catalog_rag', props: { catalogId: 'cat-1', catalogTitle: 'Договоры' },
+            });
+            await waitUntil(() => document.querySelector('office-catalog-rag-modal'));
+            const modal = qs(document, 'office-catalog-rag-modal');
             const root = shadow(modal);
             const location = enabled ? '.footer-actions' : '.switch-label';
             await waitUntil(() => !!root.querySelector(`${location} platform-price-chip[action="indexing"]`));

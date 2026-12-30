@@ -168,7 +168,8 @@ def _iter_wire_models(
     )
     if catalog is None:
         raise RuntimeError(f"{service}: *_OPERATIONS каталог не найден в command_router")
-    models: list[Any] = []
+    # HTTP-only protocols can share generated schemas without granting realtime command access.
+    models: list[Any] = list(vars(module).get("HTTP_WIRE_MODELS", ()))
     commands: list[tuple[str, Any, Any]] = []
     for command_type, op in catalog.items():
         payload_model = op.payload_model

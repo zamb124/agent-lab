@@ -181,6 +181,9 @@ class PaymentSyncService:
                 for t in transactions
             ]
             found_operations = await provider.sync_pending_transactions(sync_candidates)
+            candidates = {item.transaction_id for item in sync_candidates}
+            if any(op.transaction_id not in candidates for op in found_operations):
+                raise ValueError("Unexpected order in acquiring response")
             checked += len(transactions)
             found += len(found_operations)
             by_provider_stats[provider_type] = PaymentProviderSyncStats(

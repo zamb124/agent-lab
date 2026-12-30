@@ -10,7 +10,8 @@
 import '@platform/lib/components/platform-price-chip.js';
 import { PROVIDER_SETTINGS_PATH, providerSettingsPath } from '@platform/lib/components/llm/model-choice.js';
 import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
-import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
+import { formatBillingNumber, formatBillingRub } from '@platform/lib/utils/company-prices.js';
+import { formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
 import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/platform-button.js';
@@ -526,7 +527,7 @@ export class FrontendApiKeysPage extends PlatformPage {
     }
 
     private _amount(value: Money) {
-        return formatPlatformCurrencyRub(Number(value), this.platformLocale, { maximumFractionDigits: 12 });
+        return formatBillingRub(value, this.platformLocale);
     }
 
     private _cacheLifetimes() {
@@ -602,7 +603,7 @@ export class FrontendApiKeysPage extends PlatformPage {
     private _calculation({ pricing, charged_rub, billing_mode, state, endpoint }: RouterActivityItem) {
         if (billing_mode === 'byok') return html`<small>${this.t('router_console.paid_direct')}</small>`;
         if (!pricing || charged_rub === null || state !== 'settled') return nothing;
-        const decimal = (value: Money) => formatPlatformNumber(Number(value), this.platformLocale, { maximumFractionDigits: 20 });
+        const decimal = (value: Money) => formatBillingNumber(value, this.platformLocale);
         const labels = {
             input: this.t('router_console.price_input'), output: this.t('router_console.price_output'),
             read: this.t('router_console.price_read'), write: this.t('router_console.price_write'),

@@ -144,6 +144,12 @@ describe('sync message delivery', () => {
         expect(alert!.textContent).to.include('Not delivered: channel unavailable');
         expect(alert!.textContent).to.include('Retry send');
 
+        for (const local of [sendingEl, failedEl]) {
+            const menu = new MouseEvent('contextmenu', {bubbles: true, cancelable: true});
+            qs(shadow(local), '.row').dispatchEvent(menu);
+            expect(menu.defaultPrevented).to.equal(false);
+        }
+        expect(bus.getState().syncMessagesStore).to.have.property('contextMenuTarget', null);
         await shot(stage, SHOT);
     });
 });

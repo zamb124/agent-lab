@@ -3,6 +3,8 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { MemoryRecallResponse } from '@platform/lib/events/wire/networkle.gen.js';
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import './networkle-memory-code.js';
+import { ENTITY_RETRIEVAL_STAGES } from '../_helpers/entity-query.js';
+import '@platform/lib/components/platform-price-chip.js';
 import { memoryCurl, memorySearch, memoryToolCall, type MemorySearch } from '../_helpers/memory-query.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
@@ -51,7 +53,8 @@ export class NetworkleMemoryProbe extends PlatformElement {
         .probe-field { flex: 1 1 14rem; min-width: 0; }
         .probe-title, .probe-item-name { color: var(--text-primary); font-weight: var(--font-semibold); }
         .probe-title, .probe-item, p { font-size: var(--text-sm); overflow-wrap: anywhere; }
-        .probe-title { margin: 0; }
+        .probe-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+        .probe-title platform-price-chip { margin: 0; }
         .probe-item {
             display: grid; gap: var(--space-2); padding: var(--space-3); margin-top: var(--space-2);
             border: 1px solid var(--glass-border-medium); border-radius: var(--radius-lg);
@@ -164,7 +167,11 @@ export class NetworkleMemoryProbe extends PlatformElement {
     override render() {
         if (this.suspended) return nothing;
         return html`<section class="probe">
-            <h3 class="probe-title">${this.t('memory_probe.title')}</h3>
+            <h3 class="probe-title">${this.t('memory_probe.title')}
+                ${typeof this.config.namespace === 'string' && this.config.namespace.trim()
+                    ? html`<platform-price-chip action="retrieval" .retrieval=${ENTITY_RETRIEVAL_STAGES}></platform-price-chip>`
+                    : nothing}
+            </h3>
             <small>${this.t('memory_probe.cost')}</small>
             <div class="probe-row">
                 <platform-field class="probe-field probe-input" type="string" mode="edit"

@@ -135,7 +135,9 @@ async def test_message_list_by_thread(
         ],
     )
 
-    thread_msgs = await SyncMessage.list_alive_by_sent_at_asc(thr_1)
+    thread_msgs = await SyncMessage.list_alive_by_sent_at_and_message_id_asc(thr_1, channel_id=ch_thr)
+    assert await SyncMessage.count_thread_messages(ch_thr, thr_1) == 2
+    assert await SyncMessage.list_alive_by_sent_at_and_message_id_asc(thr_1, channel_id="wrong") == []
     assert [m.message_id for m in thread_msgs] == [msg_root, msg_reply]
 
 

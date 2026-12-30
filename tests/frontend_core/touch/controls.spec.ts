@@ -3,8 +3,10 @@ import { fixture, html, expect, elementUpdated, waitUntil } from '../browser/hel
 import { resetPlatformState, bootstrapTestBus } from '../browser/helpers/reset.js';
 import { ensureTokensLoaded, qs, qsa, settleAnimations, shadow, type TestEl } from '../browser/helpers/dom.js';
 import { CoreEvents, getPlatformBus, platformFileCreateOp } from '@platform/lib/events/index.js';
+import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
 import { accountDeletionOp } from '@platform/lib/events/resources/account-deletion.resource.js';
 import '@platform/lib/components/platform-account-deletion.js';
+import { catalogsResource } from '../../../apps/office/ui/events/resources/catalogs.resource.js';
 import { documentUploadOp } from '../../../apps/office/ui/events/resources/documents.resource.js';
 import documents from '../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
 import form_modal from '../../../core/i18n/translations/ru/form_modal.json' with { type: 'json' };
@@ -53,7 +55,7 @@ describe('Touch controls', () => {
         // The first WebKit page loads the shared token stylesheet before any gesture.
         this.timeout(15_000);
         resetPlatformState();
-        bootstrapTestBus({ factories: [platformFileCreateOp, documentUploadOp, accountDeletionOp] });
+        bootstrapTestBus({ factories: [platformFileCreateOp, documentUploadOp, catalogsResource, accountDeletionOp, ...worktrackerWorkItemFactories] });
         await ensureTokensLoaded();
         document.body.style.margin = '0';
         expect(matchMedia('(pointer: coarse)').matches).to.be.true;

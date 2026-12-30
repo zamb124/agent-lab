@@ -102,6 +102,21 @@ describe('flows agent-memory resource — привязка памяти имен
         fixtureCleanup();
     });
 
+    it('shows retrieval rates for a bank lookup and removes them for a publication or hidden probe', async () => {
+        const probe = await fixture<TestEl>(html`
+            <networkle-memory-probe .config=${{namespace: 'bank'}}></networkle-memory-probe>`);
+        const price = () => probe.shadowRoot!.querySelector('platform-price-chip[action=retrieval]');
+        expect(price()).to.exist;
+        expect(price()).to.have.property('retrieval').that.deep.equals({semantic: true, rerank: true});
+        probe.config = {publication_id: 'published', revision: 1};
+        await probe.updateComplete;
+        expect(price()).to.equal(null);
+        probe.config = {namespace: 'bank'};
+        probe.suspended = true;
+        await probe.updateComplete;
+        expect(price()).to.equal(null);
+    });
+
     it('пользователь пишет имя банка памяти — привязка уходит обычным config.namespace без единого memory-only поля', async function () {
         this.timeout(15_000);
         await ensureTokensLoaded();

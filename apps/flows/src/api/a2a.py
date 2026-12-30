@@ -9,7 +9,7 @@ import json
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing
 from pathlib import Path
-from typing import TypeVar, cast
+from typing import Literal, TypeVar, cast
 
 from a2a.types import (
     CancelTaskRequest,
@@ -43,6 +43,7 @@ from apps.flows.src.runtime.llm_resource_config import branch_allows_chat_model_
 from apps.flows.src.services.embed_target_resolver import EmbedTarget, resolve_embed_target
 from apps.flows.src.services.flow_memory_banks import scan_flow_memory_banks
 from apps.flows.src.services.flow_skill_catalog import flow_skill_catalog
+from apps.flows.src.services.flow_speech_resolve import effective_flow_speech_settings
 from apps.flows.src.services.flows_loader import FlowsLoader
 from core.a2a import (
     A2A_ERROR_CODE_NAMES,
@@ -1035,7 +1036,18 @@ async def _flow_interface_internal(
         )
     settings = document.conversation_settings()
     look = embed_target.look if embed_target is not None else None
+    voice_enabled = settings.allow_voice and share_permission != "viewer" and (look is None or look.voice_enabled)
+    voice_providers: dict[Literal["stt", "tts", "vad"], str] = {}
+    if voice_enabled and not is_embed_session and not is_share_session and embed_target is None:
+        stt, tts, vad = effective_flow_speech_settings(config, branch_id).overrides()
+        if stt.provider:
+            voice_providers["stt"] = stt.provider
+        if tts.provider:
+            voice_providers["tts"] = tts.provider
+        if vad.provider:
+            voice_providers["vad"] = vad.provider
     return FlowInterfaceResponse(
+        voice_providers=voice_providers or None,
         flow_id=flow_id,
         branch_id=branch_id,
         document=document,
@@ -1057,11 +1069,7 @@ async def _flow_interface_internal(
             files=settings.show_files_panel and not is_share_session,
             model_selection=_can_select_chat_model(token_data, embed_target)
             and await branch_allows_chat_model_selection(config, branch_id),
-            voice=(
-                settings.allow_voice
-                and share_permission != "viewer"
-                and (look is None or look.voice_enabled)
-            ),
+            voice=voice_enabled,
         ),
         flow_identity=FlowInterfaceIdentity(
             title=display_name,

@@ -13,7 +13,7 @@ import '@platform/lib/components/platform-modal-stack.js';
 import { HttpError } from '@platform/lib/events/http.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import '@platform/lib/components/platform-file-picker-modal.js';
-import { buildWikiPageFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
+import { buildSyncMessageFileCreateSpecJson, buildWikiPageFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 let folderReads = 0;
@@ -88,16 +88,28 @@ function jsonResponse(body: any, status = 200) {
 function installFetchMock() {
     const previousFetch = window.fetch;
     const transfers: string[] = [];
+    let denied = false;
     let onPart: (() => void) | undefined;
     window.fetch = async (rawUrl, init: any = {}) => {
         const method = (init.method || 'GET').toUpperCase();
         const url = new URL(String(rawUrl), window.location.href);
 
+        if (method === 'GET' && url.pathname === '/documents/api/v1/files/download/doc-image-1') {
+            transfers.push('read');
+            if (denied) return jsonResponse({}, 403);
+            return new Response('png', {headers: {'content-type': 'image/png'}});
+        }
         if (method === 'POST' && url.pathname.endsWith('/files/uploads')) {
             const request = JSON.parse(init.body);
-            expect(request.spec.source_kind).to.equal('wiki_page');
-            expect(request.spec.source_ref.wiki_page_id).to.equal('page-1');
-            expect(request.original_name).to.equal('logo.png');
+            if (transfers.includes('read')) {
+                expect(request.spec.source_kind).to.equal('sync_message');
+                expect(request.spec.source_ref.channel_id).to.equal('ch-1');
+                expect(request.original_name).to.equal('cover.png');
+            } else {
+                expect(request.spec.source_kind).to.equal('wiki_page');
+                expect(request.spec.source_ref.wiki_page_id).to.equal('page-1');
+                expect(request.original_name).to.equal('logo.png');
+            }
             transfers.push('start');
             return jsonResponse({ upload_id: 'sample', chunk_size_bytes: 2 });
         }
@@ -122,6 +134,11 @@ function installFetchMock() {
                     modal: { close: 'Close' },
                     file_picker: {
                         title: 'Choose a file',
+                        copy_notice: 'Copy to {destination}',
+                        preview: 'Preview',
+                        attach_copy: 'Attach a copy',
+                        back: 'Back',
+                        upload_failed: 'Failed',
                         catalogs: 'Folders',
                         no_catalogs: 'No folders yet',
                         search_label: 'Search',
@@ -152,6 +169,7 @@ function installFetchMock() {
     };
     return {
         transfers,
+        denyRead(value: boolean) { denied = value; },
         afterPart(callback: () => void) {
             onPart = callback;
         },
@@ -206,6 +224,53 @@ describe('platform-file-picker-modal', () => {
         expect(spec.source_ref.wiki_page_id).to.equal('page-1');
         expect(spec.source_ref.namespace_id).to.equal('knowledge');
         expect(spec.metadata.purpose).to.equal('wiki_cover');
+    });
+
+    async function selectForCopy(signal: AbortSignal, selected: string[]) {
+        await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        openPicker({
+            copyDestination: 'Test @company',
+            destinationSignal: signal,
+            uploadSpec: buildSyncMessageFileCreateSpecJson({channelId: 'ch-1'}),
+            onSelect: (file: {file_id: string}) => selected.push(file.file_id),
+        });
+        await waitUntil(() => q(document!, 'platform-file-picker-modal[open]'));
+        const root = shadow(qs(document!, 'platform-file-picker-modal'));
+        await waitUntil(() => q(root, 'platform-file-card'));
+        qs(shadow(qs(root, 'platform-file-card')), '.card').click();
+        await waitUntil(() => q(root, '.confirm-copy'));
+        expect(qs(root, '.copy-preview').textContent).to.contain('cover.png');
+        expect(qs(root, '.copy-preview').textContent).to.contain('Test @company');
+        expect(fetchMock.transfers).to.deep.equal([]);
+        expect(selected).to.deep.equal([]);
+        return root;
+    }
+
+    it('выбор документа требует согласия, чтения оригинала и новой записи в канале', async () => {
+        const selected: string[] = [];
+        const root = await selectForCopy(new AbortController().signal, selected);
+        fetchMock.denyRead(true);
+        qs(root, '.confirm-copy').click();
+        await waitUntil(() => q(root, '[role="alert"]'));
+        expect(selected).to.deep.equal([]);
+        expect(fetchMock.transfers).to.deep.equal(['read']);
+        fetchMock.denyRead(false);
+        qs(root, '.confirm-copy').click();
+        qs(root, '.confirm-copy').click();
+        await waitUntil(() => selected.length > 0);
+        expect(selected).to.deep.equal(['uploaded-1']);
+        expect(fetchMock.transfers).to.deep.equal(['read', 'read', 'start', '1=pn', '2=g', 'complete']);
+    });
+
+    it('смена чата отменяет перенос и не отправляет файл другой компании', async () => {
+        const selected: string[] = [];
+        const controller = new AbortController();
+        const root = await selectForCopy(controller.signal, selected);
+        fetchMock.afterPart(() => controller.abort());
+        qs(root, '.confirm-copy').click();
+        await waitUntil(() => fetchMock.transfers.includes('abort'));
+        expect(fetchMock.transfers).to.deep.equal(['read', 'start', '1=pn', 'abort']);
+        expect(selected).to.deep.equal([]);
     });
 
     it('выбор карточки вызывает onSelect и закрывает модалку', async () => {

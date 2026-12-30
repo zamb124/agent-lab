@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from json import dumps
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import Index, atomic, execute_raw
+from oxyde import Index, Q, atomic, execute_raw
 from oxyde.queries.select import Query
 
 from apps.sync.models.lane_preview import ChannelLaneSummary, lane_preview
 from apps.sync.models.message_content import SyncMessageContent
-from apps.sync.models.messages import MessageContentModel, ReactionEntry
+from apps.sync.models.messages import MessageContentModel, MessageRead, ReactionEntry
+from apps.sync.models.threads import SyncThread
+from core.events import PlatformEvent
+from core.lanes import LaneOutcome, LaneRun, LaneScope, lane_id_for, run_in_lanes
 from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 from core.utils.time import parse_instant
+from core.worktracker.models.response import ReplyDecision
 
 
 class SyncMessage(PlatformModel):
@@ -38,12 +43,16 @@ class SyncMessage(PlatformModel):
             Index(["company_id"]),
             Index(["channel_id"]),
             Index(["thread_id"]),
+            Index(["thread_id", "sent_at", "message_id"], where="thread_id IS NOT NULL AND deleted_at IS NULL",
+                  name="ix_sync_messages_thread_position"),
             Index(["sent_at"]),
             Index(["call_id"]),
             Index(["channel_id", "call_id"]),
         ]
 
     message_id: str = DbField(db_pk=True, max_length=64)
+    support_team_reply: bool | None = DbField(default=None)
+    reply_decision: ReplyDecision | None = DbField(default=None, db_type="JSONB")
     local_id: str | None = DbField(default=None, max_length=128)
     company_id: str = DbField(max_length=100)
     channel_id: str = DbField(max_length=64)
@@ -56,6 +65,7 @@ class SyncMessage(PlatformModel):
     edited_at: datetime | None = instant_field(default=None)
     reactions: list[JsonObject] = DbField(default_factory=list, db_type="JSONB")
     deleted_at: datetime | None = instant_field(default=None)
+    thread_anchor: bool = DbField(default=False)
     forwarded_from_channel_id: str | None = DbField(default=None, max_length=64)
     forwarded_from_channel_name: str | None = DbField(default=None, max_length=255)
 
@@ -65,6 +75,33 @@ class SyncMessage(PlatformModel):
         if message_id == "":
             raise ValueError("message_id cannot be empty.")
         return await cls.objects.filter(message_id=message_id).get_or_none()
+
+    @classmethod
+    async def count_unregistered_support_roots(cls) -> int:
+        """История, для которой оператор не запрашивал постановку в очередь."""
+        rows = await execute_raw(
+            """
+            SELECT count(*)::int AS total FROM sync_messages m
+              JOIN sync_channels c ON c.channel_id=m.channel_id AND c.company_id=m.company_id
+             WHERE c.channel_type='support' AND m.thread_id IS NULL AND m.call_id IS NULL AND m.deleted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM sync_threads t WHERE t.root_message_id=m.message_id AND t.is_support_question)
+            """, [], using="sync",
+        )
+        total = require_json_object(rows[0])["total"]
+        if not isinstance(total, int):
+            raise ValueError("Invalid root count")
+        return total
+
+    @classmethod
+    async def root_previews(cls, channels_by_root: dict[str, str]) -> dict[str, str]:
+        if not channels_by_root:
+            return {}
+        rows = await cls.objects.filter(
+            message_id__in=list(channels_by_root), thread_id=None, deleted_at=None,
+        ).all()
+        ids = [row.message_id for row in rows if channels_by_root[row.message_id] == row.channel_id]
+        blocks = await SyncMessageContent.content_models_by_message_id_order_index_and_content_id_asc(ids)
+        return {key: preview for key, contents in blocks.items() if (preview := lane_preview(contents))}
 
     @classmethod
     async def list_root_lane_by_sent_at_and_message_id_desc(
@@ -104,21 +141,65 @@ class SyncMessage(PlatformModel):
             .all()
         )
 
+    async def previous_customer_ids(self) -> set[str]:
+        """Участники на момент ответа. Поздняя доставка события не расширяет аудиторию."""
+        if not self.thread_id or not self.support_team_reply:
+            return set()
+        rows = await execute_raw(
+            """
+            SELECT DISTINCT sender_user_id
+              FROM sync_messages
+             WHERE thread_id=$1 AND channel_id=$2 AND company_id=$3 AND deleted_at IS NULL
+               AND support_team_reply IS FALSE AND (sent_at, message_id)<($4, $5)
+            """, [self.thread_id, self.channel_id, self.company_id, self.sent_at, self.message_id], using="sync",
+        )
+        return {str(require_json_object(row)["sender_user_id"]) for row in rows}
+
     @classmethod
-    async def list_alive_by_sent_at_asc(
+    async def response_trigger(cls, question: SyncThread) -> tuple[str, set[str]]:
+        """Адрес начала ожидания, отправитель и адресаты персонального сигнала."""
+        rows = await execute_raw(
+            """
+            SELECT m.message_id, m.sender_user_id, c.payload->'mentions' AS mentions
+              FROM sync_messages m
+              LEFT JOIN sync_message_contents c ON c.message_id=m.message_id AND c.content_type='text/plain'
+             WHERE m.company_id=$1 AND m.channel_id=$2 AND m.deleted_at IS NULL
+               AND m.sent_at=$3 AND (m.message_id=$4 OR (m.thread_id=$5 AND m.support_team_reply IS FALSE))
+            """, [question.company_id, question.channel_id, question.waiting_since,
+                  question.root_message_id, question.thread_id], using="sync",
+        )
+        target = question.root_message_id
+        excluded: set[str] = {question.created_by_user_id}
+        for row in rows:
+            data = require_json_object(row)
+            target = str(data["message_id"])
+            excluded.add(str(data["sender_user_id"]))
+            mentions = data["mentions"]
+            if isinstance(mentions, list):
+                excluded.update(uid for uid in mentions if isinstance(uid, str))
+        return target, excluded
+
+    @classmethod
+    async def count_thread_messages(cls, channel_id: str, thread_id: str) -> int:
+        return await cls.objects.filter(channel_id=channel_id, thread_id=thread_id, deleted_at=None).count()
+
+    @classmethod
+    async def list_alive_by_sent_at_and_message_id_asc(
         cls,
         thread_id: str,
         *,
+        channel_id: str,
         limit: int = 50,
         offset: int = 0,
     ) -> list[Self]:
         """Живые сообщения треда, deleted_at пустой, ORDER BY sent_at. limit по умолчанию 50, offset по умолчанию 0."""
         return (
             await cls.objects.filter(
+                channel_id=channel_id,
                 thread_id=thread_id,
                 deleted_at=None,
             )
-            .order_by("sent_at")
+            .order_by("sent_at", "message_id")
             .limit(limit)
             .offset(offset)
             .all()
@@ -148,9 +229,7 @@ class SyncMessage(PlatformModel):
         if before_sent_at is not None and after_sent_at is not None:
             raise ValueError("Cannot pass before and after at the same time.")
         query = cls.objects.filter(
-            channel_id=channel_id,
-            thread_id=None,
-            deleted_at=None,
+            Q(deleted_at=None) | Q(thread_anchor=True), channel_id=channel_id, thread_id=None,
         )
         fetch_limit = limit + 1
         if before_sent_at is not None:
@@ -216,6 +295,45 @@ class SyncMessage(PlatformModel):
         return await cls.objects.filter(message_id=root_id).get_or_none()
 
     @classmethod
+    async def first_visible_reply_by_sent_at_and_message_id_desc(cls, thread_id: str) -> Self | None:
+        return await cls.objects.filter(
+            thread_id=thread_id, deleted_at=None,
+        ).order_by("-sent_at", "-message_id").first()
+
+    @classmethod
+    async def submit_support_message(
+        cls, *, company_id: str, channel_id: str, sender_id: str, message_id: str,
+        start_question: bool, persist: Callable[[], Awaitable[MessageRead]],
+        build_event: Callable[[MessageRead], PlatformEvent],
+    ) -> LaneRun[MessageRead]:
+        """В одной транзакции Sync сохраняем сообщение, изменения ветки, квитанцию и событие."""
+        async def submit(_scope: LaneScope) -> LaneOutcome[MessageRead]:
+            message = await persist()
+            if start_question:
+                thread = await SyncThread.create(SyncThread(
+                    thread_id=message_id,
+                    company_id=company_id,
+                    channel_id=channel_id,
+                    root_message_id=message.message_id,
+                    created_by_user_id=sender_id,
+                    created_at=message.sent_at,
+                    waiting_since=message.sent_at,
+                    activity_at=message.sent_at,
+                    response_pending=True,
+                    is_support_question=True,
+                ))
+                message.support_thread_id = thread.thread_id
+            return LaneOutcome(result=message, events=[build_event(message)])
+
+        return await run_in_lanes(
+            [lane_id_for("support", company_id, channel_id)],
+            company_id=company_id, using="sync",
+            idempotency_key=f"support:{message_id}",
+            command_type="sync/support/message",
+            actor_user_id=sender_id, result_type=MessageRead, body=submit,
+        )
+
+    @classmethod
     async def create_with_contents(
         cls,
         *,
@@ -230,6 +348,8 @@ class SyncMessage(PlatformModel):
         status: str,
         sent_at: datetime,
         contents: list[MessageContentModel],
+        team_response: bool | None = None,
+        reply_decision: ReplyDecision | None = None,
         forwarded_from_channel_id: str | None = None,
         forwarded_from_channel_name: str | None = None,
     ) -> SyncMessage:
@@ -242,12 +362,16 @@ class SyncMessage(PlatformModel):
             call_id=call_id,
             sender_user_id=sender_user_id,
             local_id=local_id,
+            support_team_reply=team_response,
+            reply_decision=reply_decision,
             status=status,
             sent_at=sent_at,
             forwarded_from_channel_id=forwarded_from_channel_id,
             forwarded_from_channel_name=forwarded_from_channel_name,
         )
         async with atomic(using="sync"):
+            if team_response is not None and thread_id:
+                await SyncThread.record_response(thread_id, sent_at, team=team_response)
             created = await cls.objects.create(instance=message)
             for block in contents:
                 _ = await SyncMessageContent.objects.create(
@@ -268,6 +392,12 @@ class SyncMessage(PlatformModel):
         edited_at: datetime,
     ) -> None:
         async with atomic(using="sync"):
+            live = await execute_raw(
+                "SELECT message_id FROM sync_messages WHERE message_id=$1 AND deleted_at IS NULL FOR UPDATE",
+                [message_id], using="sync",
+            )
+            if not live:
+                raise ValueError("Message is no longer available")
             _ = await SyncMessageContent.objects.filter(message_id=message_id).delete()
             for block in contents:
                 _ = await SyncMessageContent.objects.create(
@@ -283,10 +413,21 @@ class SyncMessage(PlatformModel):
             )
 
     @classmethod
-    async def soft_delete(cls, message_id: str, deleted_at: datetime) -> None:
-        _ = await cls.objects.filter(message_id=message_id).update(
-            using="sync", deleted_at=deleted_at
-        )
+    async def soft_delete(cls, message_id: str, deleted_at: datetime, *, support: bool = False) -> str | None:
+        """Удалённый вопрос оставляет пустую точку входа в ответы, без контента и превью."""
+        async with atomic(using="sync"):
+            _ = await cls.objects.filter(message_id=message_id).update(using="sync", deleted_at=deleted_at)
+            if not support:
+                return None
+            thread = (await SyncThread.support_questions([message_id])).get(message_id)
+            if thread is None:
+                return None
+            _ = await SyncMessageContent.objects.filter(message_id=message_id).delete()
+            _ = await cls.objects.filter(message_id=message_id).update(
+                using="sync", thread_anchor=True, reactions=[], forwarded_from_channel_id=None,
+                forwarded_from_channel_name=None, parent_message_id=None,
+            )
+            return thread.thread_id
 
     @classmethod
     async def update_reactions(cls, message_id: str, reactions: list[ReactionEntry]) -> None:

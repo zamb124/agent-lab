@@ -14,6 +14,8 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import './fields/platform-field-shell.js';
 import { PlatformModal } from './glass-modal.js';
 import { loginProviderButtons } from '../utils/login-providers.js';
+import { buildFrontendPublicPath, publicSupportPath } from '../utils/build-service-entry-url.js';
+import { isStandaloneOrNativeAppShell } from '../utils/native-app-shell.js';
 import { registerModalKind } from '../utils/modal-registry.js';
 import { CoreAuthEvents } from '../events/effects/auth.effect.js';
 import type { AuthProvidersState, AuthState } from '../events/reducers/auth.js';
@@ -166,24 +168,17 @@ export class AuthModal extends PlatformModal {
         this.startOAuth(provider, { returnPath });
     }
 
-    _openSupport() {
-        this.close();
-        this.navigate('support');
-    }
+    private readonly supportLocale = this.select(state => state.i18n.locale);
 
     override renderHeaderActions(): TemplateResult {
         if (this.embedded) return html``;
         const label = this.t('auth.support_link_aria');
         return html`
-            <button
-                type="button"
-                class="header-btn"
-                title=${label}
-                aria-label=${label}
-                @click=${this._openSupport}
-            >
+            <a class="header-btn" title=${label} aria-label=${label}
+                href=${buildFrontendPublicPath(publicSupportPath(this.supportLocale.value))}
+                target=${isStandaloneOrNativeAppShell() ? '_self' : '_blank'} rel="noopener noreferrer">
                 <platform-icon name="help" size="16"></platform-icon>
-            </button>
+            </a>
         `;
     }
 
@@ -266,6 +261,10 @@ export class AuthModal extends PlatformModal {
         }
         return html`
             <p class="modal-subtitle">${this.t('auth.subtitle')}</p>
+            <p class="modal-subtitle">
+                <a href="/terms" target="_blank" rel="noopener noreferrer">${this.t('agreement.show')}</a>
+                · <a href="/policy" target="_blank" rel="noopener noreferrer">${this.t('agreement.privacy')}</a>
+            </p>
             <div class="providers">
                 ${this._renderProviders()}
             </div>

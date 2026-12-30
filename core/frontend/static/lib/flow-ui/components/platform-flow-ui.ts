@@ -16,7 +16,7 @@
 
 import { platformAbsoluteUrl } from '../../events/effects/embed-request-helpers.js';
 import { recordField } from '../../events/payload.js';
-import { LitElement, html, nothing, type PropertyValues } from 'lit';
+import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { getPlatformBrandBootstrap } from '../../utils/platform-brand.js';
 import { stopStreamTtsPlayback } from '../../voice/stream-tts-registry.js';
 import type { VoiceAgentBridge } from '../../voice/voice-agent-bridge.js';
@@ -35,6 +35,7 @@ import { FlowUIClient, type ClientToolsHandler, type FlowUiSendInput, type TurnV
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { uploadSessionFiles } from '../runtime/session-file-upload.js';
 import { FlowUIStore, type FlowUiBlock, type FlowUiDocument, type FlowUiHostLike, type FlowUiPage, type FlowUiRecord, type FlowUiRenderContext } from '../runtime/flow-ui-store.js';
+import type { FlowUIConversationSettings } from '../../events/wire/flows.gen.js';
 import type { ConversationDrafts } from './flow-ui-conversation.js';
 import { FlowUIHitlTransport, operatorTurnFromAction } from '../runtime/hitl-transport.js';
 import { operatorHandoffFromTasks } from '../runtime/operator-handoff-from-task.js';
@@ -98,6 +99,7 @@ export class PlatformFlowUI extends LitElement {
     declare pageId: string;
     declare sampleState: FlowUiRecord | null;
     declare voiceSessionActive: boolean;
+    declare renderVoicePrice?: (companyId: string, providers: FlowUiRecord | null) => TemplateResult;
     declare modelPicker: boolean;
     declare _status: FlowUiStatus;
     declare modelOptions: ChatModelOption[];
@@ -145,6 +147,7 @@ export class PlatformFlowUI extends LitElement {
         pageId: { type: String, attribute: 'page-id' },
         sampleState: { attribute: false },
         voiceSessionActive: { state: true },
+        renderVoicePrice: { attribute: false },
         modelPicker: { type: Boolean, attribute: 'model-picker' },
         _status: { state: true },
         modelOptions: { state: true },
@@ -397,9 +400,7 @@ export class PlatformFlowUI extends LitElement {
         return resolveFlowUILocale(this.locale);
     }
 
-    get interface(): FlowUiRecord | null {
-        return this.store.interface;
-    }
+    get interface(): FlowUiRecord | null { return this.store.interface; }
 
     get capabilities(): FlowUiRecord {
         if (this.editing) return EDITING_CAPABILITIES;
@@ -421,14 +422,20 @@ export class PlatformFlowUI extends LitElement {
         return operatorHandoffFromTasks(this.store.tasks.tasksById, this.store.tasks.taskOrder);
     }
 
-    private get viewer() {
-        return flowRecord(this.interface?.viewer);
+    private get viewer() { return flowRecord(this.interface?.viewer); }
+
+    private get interactiveMember() {
+        return !this.editing && !this.embedId && this.companyId && this.viewer?.auth_mode === 'platform' && this.viewer.can_interact === true;
+    }
+
+    get voicePrice() {
+        if (!this.renderVoicePrice || !this.interactiveMember || this.effectiveReadonly || this.hitlMode !== null
+            || this.capabilities.voice !== true || !this.voiceSessionReady()) return nothing;
+        return this.renderVoicePrice(this.companyId, flowRecord(this.interface?.voice_providers) ?? null);
     }
 
     get personalWorkspace() {
-        const viewer = this.viewer;
-        if (this.profile !== 'spa' || this.embedId || this.editing || this.readonly || !this.client
-            || !this.companyId || !this.userId || viewer?.auth_mode !== 'platform' || viewer.can_interact !== true) return null;
+        if (!this.interactiveMember || this.profile !== 'spa' || this.readonly || !this.client || !this.userId) return null;
         return { catalog: this.client.createdTasks, companyId: this.companyId, userId: this.userId };
     }
 
@@ -553,13 +560,9 @@ export class PlatformFlowUI extends LitElement {
     }
 
     applyA2AFrame(frame: unknown) {
-        if (!this.client) {
-            return undefined;
-        }
+        if (!this.client) return undefined;
         const record = flowRecord(frame);
-        if (record === undefined) {
-            throw new Error('platform-flow-ui: A2A frame required');
-        }
+        if (record === undefined) throw new Error('platform-flow-ui: A2A frame required');
         return this.client.applyFrame(record);
     }
 
@@ -624,11 +627,9 @@ export class PlatformFlowUI extends LitElement {
         return (namespace) => platformAbsoluteUrl(`/networkle/namespaces/${encodeURIComponent(namespace)}`, this.platformUiOrigin);
     }
 
-    private _topActions(chromeMode: string, locale: string, showStop: boolean) {
-        if (chromeMode === 'none') return nothing;
-        const settings = this.store.conversationSettings();
+    private _topActions(chromeMode: string, locale: string, showStop: boolean, settings: FlowUIConversationSettings) {
         const files = settings.show_files_panel === false || this.capabilities.files === false ? [] : sessionFiles(this.store);
-        const viewer = flowRecord(this.interface?.viewer);
+        const viewer = this.viewer;
         const share = keyed(this.client, html`<flow-ui-share-menu .host=${this} .contextId=${this.contextId} locale=${locale}
             ?can-share=${viewer?.can_share === true} embed-page-url=${this._embedPageUrl()}></flow-ui-share-menu>`);
         const memoryBanks = settings.show_memory === false || settings.show_activity === false ? [] : memoryBanksOfInterface(this.interface);
@@ -684,9 +685,10 @@ export class PlatformFlowUI extends LitElement {
         this.setAttribute('data-fit', fitDocument ? 'document' : 'viewport');
         const inComposer = this.conversationPage && this.store.taskWorking && !this.effectiveReadonly && this.hitlMode === null;
         const showStop = this.store.taskCancellable && !inComposer;
-        const topActions = this._topActions(chromeMode, locale, showStop);
-        const showTopbar = chromeMode === 'full' || topActions !== nothing;
         const settings = this.store.conversationSettings();
+        const showBrand = chromeMode === 'full' && !this.sessionNavigation;
+        const title = showBrand ? this._brandTitle(page)
+            : this.display === 'drawer' && chromeMode === 'minimal' && !this.store.conversationEmpty ? this.assistantName : '';
         const toasts = this.editing || pageFillsViewport(page) ? [] : deriveTurnToasts(this.store, settings, locale, { allowCancel: this.capabilities.cancel === true && !this.effectiveReadonly });
         const offline = this.initialDocument === null && this.store.offline;
         const status = this.initialDocument !== null ? 'status_preview'
@@ -694,15 +696,15 @@ export class PlatformFlowUI extends LitElement {
             : this.effectiveReadonly ? 'status_read_only'
             : this.store.error ? 'status_error' : 'status_live';
         return html`<div class="shell" data-chrome=${chromeMode}>
-            ${showTopbar ? html`<header class="topbar" part=${chromeMode === 'minimal' && !showStop ? 'tools' : nothing}>
-                ${chromeMode === 'full' && !this.sessionNavigation ? html`<div class="brand">
-                    <span class="mark" aria-hidden="true"><img src=${hostIdentityImageSrc(this)} alt=""></span>
-                    <span class="brand-label">${this._brandTitle(page)}</span>
+            ${chromeMode !== 'none' ? html`<header class="topbar" part=${chromeMode === 'minimal' && !showStop ? 'tools' : nothing}>
+                ${title ? html`<div class="brand">
+                    ${showBrand ? html`<span class="mark" aria-hidden="true"><img src=${hostIdentityImageSrc(this)} alt=""></span>` : nothing}
+                    <span class="brand-label" title=${title}>${title}</span>
                 </div>` : nothing}
                 ${chromeMode === 'full' && tabs.length > 1 ? html`<nav aria-label=${flowUIText(locale, 'pages_nav')}>
                     ${tabs.map((item: FlowUiPage) => html`<button type="button" class="page" aria-current=${item.page_id === page.page_id ? 'page' : nothing} @click=${() => this.navigate(item.page_id)}>${resolvedText(item.title, this.store.state) || item.page_id}</button>`)}
                 </nav>` : nothing}
-                ${topActions}
+                ${this._topActions(chromeMode, locale, showStop, settings)}
             </header>` : nothing}
             <main class="viewport">
                 ${renderWaitingBanner(locale, this.client?.clientToolsWaiting ?? null, this.userHandoff, this.store)}

@@ -2,9 +2,8 @@
  * Общие хелперы для UI деталей WorkItem.
  */
 
+import { isOwnQuestion, isTerminalWorkItemState } from '@platform/lib/utils/work-item-state.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-
-export const TERMINAL_STATES = new Set(['done', 'cancelled', 'failed']);
 
 export interface WorkItemAssignment {
     assignee_kind?: string;
@@ -15,6 +14,8 @@ export interface WorkItemAssignment {
 
 export interface WorkItemLike {
     assignment?: WorkItemAssignment;
+    queue_only?: unknown;
+    links?: unknown;
     kind?: string;
     interaction_policy?: { mode?: string; can_complete?: boolean; [key: string]: unknown };
     [key: string]: unknown;
@@ -36,8 +37,16 @@ export function assigneeIsQueue(item: WorkItemLike) {
     return assignment && typeof assignment === 'object' && assignment.assignee_kind === 'queue';
 }
 
-export function queueUnclaimed(item: WorkItemLike) {
-    if (!assigneeIsQueue(item)) {
+export function canChangeWorkItem(item: WorkItemLike, userId: unknown) {
+    return !isTerminalWorkItemState(item.state) && (!item.queue_only || (
+        typeof userId === 'string' && !!userId && !item.reply_intent && !isOwnQuestion(item, userId)
+        && item.assignment?.claimed_by_user_id === userId
+    ));
+}
+
+export function canClaimWorkItem(item: WorkItemLike, userId: unknown) {
+    if (!assigneeIsQueue(item) || isTerminalWorkItemState(item.state) || item.reply_intent
+        || isOwnQuestion(item, userId)) {
         return false;
     }
     const claimed = item.assignment?.claimed_by_user_id;

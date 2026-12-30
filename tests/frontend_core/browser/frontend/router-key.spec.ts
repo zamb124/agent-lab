@@ -7,6 +7,9 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { waitUntil, fixture, fixtureCleanup, html, expect, elementUpdated, aTimeout } from '../helpers/render.js';
+import { prices, signIn } from '../helpers/company-prices.js';
+import billingRu from '../../../../core/i18n/translations/ru/billing.json' with { type: 'json' };
+import billingEn from '../../../../core/i18n/translations/en/billing.json' with { type: 'json' };
 import { shot } from '../helpers/screenshot.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
@@ -753,7 +756,8 @@ describe('Router application grants', function () {
             const bus = getPlatformBus();
             const previous = bus.getState().i18n.translations[locale];
             bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
-                locale, bundle: { ...previous, form_modal: locale === 'ru' ? formRu : formEn, frontend: locale === 'ru' ? ru : en },
+                locale, bundle: { ...previous, form_modal: locale === 'ru' ? formRu : formEn, frontend: locale === 'ru' ? ru : en,
+                    billing: locale === 'ru' ? billingRu : billingEn },
             }, { source: 'system' });
             bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'frontend' }, { source: 'system' });
             document.documentElement.dataset.theme = theme;
@@ -802,9 +806,13 @@ describe('Router application grants', function () {
                     'test/Speech': [{ ...otherTerms, offer_id: '6'.repeat(64), method: 'audio/speech', provider: mode === 'managed' ? 'custom:audio' : 'openai', provider_label: mode === 'managed' ? 'Lab West' : 'OpenAI' }],
                 } }], total: 1,
             });
+            signIn('Support');
+            const rates = prices('Support', '0');
+            rates.rates.push({key: 'input', state: 'paid', amount: '0.002', example_quantity: 1000, example_total: '2'});
             const issuedSecret = 'lnxr_demo_' + 'example'.repeat(5) + '123';
             const requests: unknown[] = [];
             platformWs.request = opts => {
+                if (opts.type === 'frontend/billing/quotes_requested') return Promise.resolve(rates);
                 if (opts.type === 'frontend/router_project_models/list_requested') {
                     return catalog().then(({ items }) => ({ items: [...items, { project_id: 'other', budget: { ...project, project_id: 'other' },
                         [mode]: { 'test/Chat': [{
@@ -834,11 +842,23 @@ describe('Router application grants', function () {
                 await elementUpdated(el);
             }
             await change('name', 'Support');
+            expect(root.querySelector('platform-price-chip')).to.equal(null);
             await change('mode', 'managed');
+            const pricing = () => shadow(qs(root, '.payment platform-price-chip'));
+            const messages = (locale === 'ru' ? billingRu : billingEn).price.state;
+            await waitUntil(() => qs(pricing(), 'button').dataset.mode === 'variable');
+            expect(qs(pricing(), 'button').textContent).to.contain(messages.managed);
+            expect(qs(pricing(), '.payer').textContent).to.contain('Support');
             await waitUntil(() => Boolean(root.querySelector('[data-field=project]')));
             await change('project', 'support');
             await change('limit', '20,50');
             await change('mode', mode);
+            expect(qs(pricing(), 'button').textContent).to.contain(mode === 'byok' ? messages.external : messages.managed);
+            expect(pricing().querySelectorAll('[data-rate=input]')).to.have.length(mode === 'byok' ? 0 : 1);
+            const badge = qs(pricing(), 'button').getBoundingClientRect();
+            expect(badge.top).to.be.greaterThan(0);
+            expect(badge.bottom).to.be.at.most(window.innerHeight);
+            expect(badge.right).to.be.at.most(width);
             expect(qs(root, '[data-field=project]').type).to.equal('enum');
             expect(qs(root, '[data-field=project]').config.values).to.deep.equal(['support', 'other']);
             await change('project', 'support');
@@ -1406,6 +1426,11 @@ describe('Router application grants', function () {
             expect(selected._project).to.equal('support');
             expect(selected._grants).to.deep.equal({ 'test/Chat': ['responses'] });
             expect(selected._mode).to.equal(mode);
+            const price = qs(shadow(selected), '.payment platform-price-chip');
+            expect(price.getAttribute('action')).to.equal('model');
+            expect(price.modelRoute).to.equal(mode);
+            expect(price.closest('button, label')).to.equal(null);
+            expect(selected.scrollWidth).to.be.at.most(width + 1);
             qs(shadow(selected), '.form-footer platform-button[variant=ghost]').click();
             await waitUntil(() => !document.querySelector('frontend-create-api-key-modal'));
             await openSection('ai-router-projects');

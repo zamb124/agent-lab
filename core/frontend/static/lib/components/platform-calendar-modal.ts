@@ -7,10 +7,13 @@ import './platform-calendar.js';
 export class PlatformCalendarModal extends PlatformModal {
     static modalKind = 'platform.calendar';
     static i18nNamespace = 'calendar';
+    static override properties = { ...PlatformModal.properties, composeMeeting: {type: Boolean} };
+    declare composeMeeting: boolean;
     static override styles = [PlatformModal.styles, workspaceModalStyles];
 
     constructor() {
         super();
+        this.composeMeeting = false;
         this.size = 'full';
         this._isFullscreen = true;
     }
@@ -21,7 +24,7 @@ export class PlatformCalendarModal extends PlatformModal {
 
     override renderBody() {
         return this.open || this.closing
-            ? html`<platform-calendar dismissible @dismiss=${() => this.close()}></platform-calendar>`
+            ? html`<platform-calendar dismissible .composeMeeting=${this.composeMeeting} .meetingsOnly=${this.composeMeeting} @dismiss=${() => this.close()}></platform-calendar>`
             : nothing;
     }
 }

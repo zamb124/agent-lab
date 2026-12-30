@@ -47,6 +47,8 @@ export class OfficeFileToolbar extends PlatformElement {
         surfaceActionStyles,
         css`
             .toolbar { margin-bottom: 0; }
+            .upload-tools { display: inline-flex; gap: var(--space-1); align-items: center; }
+            .upload-tools platform-price-chip { margin: 0; }
             :host {
                 display: block;
                 min-height: var(--documents-explorer-toolbar-height);
@@ -162,6 +164,12 @@ export class OfficeFileToolbar extends PlatformElement {
     }
     override render(): TemplateResult {
         const crumbs = Array.isArray(this.breadcrumbs) ? this.breadcrumbs : [];
+        const showIndexing = this.semanticSearchAvailable && !this.actionsDisabled;
+        const upload = html`
+            <platform-button slot=${showIndexing ? nothing : 'actions'} variant="primary" icon="upload" density="compact"
+                ?icon-only=${showIndexing} aria-label=${this.t('list.upload')} ?disabled=${this.actionsDisabled}
+                @click=${this._upload}></platform-button>
+        `;
         return html`
             <page-header class="toolbar" .title=${this.pageTitle}>
                 ${this.showBreadcrumbs && crumbs.length > 1 ? html`
@@ -215,6 +223,12 @@ export class OfficeFileToolbar extends PlatformElement {
                         ` : nothing}
                 </div>
                 </div>
+                ${showIndexing ? html`
+                    <div slot="actions" class="upload-tools">
+                        <platform-price-chip action="indexing" compact></platform-price-chip>
+                        ${upload}
+                    </div>
+                ` : nothing}
                 ${this.searchMode === 'files' ? html`
                     <platform-segmented-control slot="actions" class="view-toggle" density="dense" icon-only
                         aria-label=${this.t('toolbar.viewToggleAria')}
@@ -226,9 +240,7 @@ export class OfficeFileToolbar extends PlatformElement {
                         @change=${(e: CustomEvent<{ value: string }>) => this._setView(e.detail.value)}
                     ></platform-segmented-control>
                 ` : nothing}
-                <platform-button slot="actions" variant="primary" icon="upload" density="compact"
-                    aria-label=${this.t('list.upload')} ?disabled=${this.actionsDisabled}
-                    @click=${this._upload}></platform-button>
+                ${showIndexing ? nothing : upload}
                 <platform-button slot="actions" variant="secondary" icon="plus" density="compact"
                     aria-label=${this.t('list.newEmpty')} ?disabled=${this.actionsDisabled}
                     @click=${this._createEmpty}></platform-button>

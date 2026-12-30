@@ -3,7 +3,8 @@
  * «агент работает» с активностью инструментов, после — ответ или ошибка.
  */
 
-import { conversationTurn, type FlowUiSettings } from './conversation.js';
+import type { FlowUIConversationSettings } from '../../events/wire/flows.gen.js';
+import { conversationTurn } from './conversation.js';
 import { flowUIText } from '../utils/text.js';
 
 export interface TurnToast {
@@ -18,7 +19,7 @@ export interface TurnToast {
 
 export function deriveTurnToasts(
     store: { task: (id: string | null) => Record<string, unknown> | null | undefined; activeTaskId: string | null; resumingTaskId?: string | null },
-    settings: FlowUiSettings,
+    settings: FlowUIConversationSettings,
     locale: string,
     { allowCancel = false }: { allowCancel?: boolean } = {},
 ): readonly TurnToast[] {

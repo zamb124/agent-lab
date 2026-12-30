@@ -15,6 +15,7 @@ from apps.sync.services.git_service import SyncGitService
 from apps.sync.services.message_service import SyncMessageService
 from apps.sync.services.recording_service import SyncCallRecordingService
 from apps.sync.services.support_channel_service import SupportChannelService
+from apps.sync.services.support_registration import SupportRegistration
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from apps.sync.services.thread_service import SyncThreadService
 from core.authz.service import AuthzService
@@ -37,6 +38,7 @@ from core.documents.tree_service import DocumentTreeService
 from core.files.chunked_upload import ChunkedUploadService
 from core.files.hooks import rag_index_hook
 from core.files.service import FilesService
+from core.worktracker.di import work_queue_access
 
 
 @recipe
@@ -124,6 +126,7 @@ def chunked_upload_service(
 class SyncDi(
     PlatformDi,
     recipes=(
+        work_queue_access,
         speech_to_chat_poll,
         audio_transcription,
         call_recording_service,
@@ -143,6 +146,7 @@ class SyncDi(
     git_service: SyncGitService
     message_service: SyncMessageService
     support_channel_service: SupportChannelService
+    support_registration: SupportRegistration
     thread_service: SyncThreadService
 
 

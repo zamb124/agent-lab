@@ -10,7 +10,7 @@ import type { WorkItemLike } from '../_helpers/work-item-detail-shared.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { readWorkItemFromParam } from '@platform/lib/utils/work-item-deeplink.js';
 import {
-    queueUnclaimed,
+    canClaimWorkItem,
     truncateWorkItemId,
     workItemFromEventPayload,
 } from '../_helpers/work-item-detail-shared.js';
@@ -115,6 +115,7 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
     ];
 
     private _workItems: ResourceController;
+    private readonly viewer = this.select(state => state.auth.user?.user_id);
     private _claimOp: OpController;
     private _mql: MediaQueryList | null = null;
 
@@ -247,7 +248,7 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
                     <div class="header-wrap">
                         <platform-button icon="arrow-left" icon-only variant="ghost"
                             aria-label=${this.t('detail_page.back')} @click=${this._back}></platform-button>
-                        ${queueUnclaimed(item) ? html`
+                        ${canClaimWorkItem(item, this.viewer.value) ? html`
                             <platform-button icon="user-plus" variant="primary" aria-label=${this.t('detail_panel.claim')}
                                 @click=${() => this._claimOp.run({ work_item_id: this.workItemId })}></platform-button>
                         ` : isWorkItemState(item.state) ? html`

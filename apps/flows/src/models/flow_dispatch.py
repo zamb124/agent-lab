@@ -9,20 +9,26 @@ from uuid import uuid4
 from a2a.types import Task
 from oxyde import Field as DbField
 from oxyde import Index, atomic
-from pydantic import ConfigDict, Field, PlainSerializer
+from pydantic import ConfigDict, Field, PlainSerializer, field_validator
 
-from apps.flows.src.a2a.ingress_message import resolve_ingress_input_message, submitted_task
+from apps.flows.src.a2a.ingress_message import (
+    canceled_event,
+    resolve_ingress_input_message,
+    submitted_task,
+)
 from apps.flows.src.models.a2a_projection import A2ATaskProjection, fingerprint_proto
 from apps.flows.src.models.client_tool_wave import ClientToolWave
 from core.a2a import is_interrupted_a2a_task_state
 from core.a2a.client_tools import client_tool_results_from_message
 from core.a2a.codec import A2AMessage
+from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
 from core.files.file_ref import FileRef
+from core.identity.legal_access import refresh_execution
 from core.models import StrictBaseModel
 from core.models.context_models import Context
 from core.models.platform_model import PlatformModel, instant_field
 from core.secrets.crypto import decrypt_secret, encrypt_secret
-from core.types import JsonObject
+from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
 
 _DELIVERY_INTERVAL = timedelta(seconds=30)
@@ -51,6 +57,13 @@ class FlowRun(StrictBaseModel):
     schedule_task_id: str | None = None
     flow_config_version: str | None = Field(default=None, min_length=1)
     trial_version: str | None = Field(default=None, min_length=1)
+
+    @field_validator("context", mode="before")
+    @classmethod
+    def saved_context(cls, value: Context | JsonObject) -> Context:
+        if isinstance(value, Context):
+            return value
+        return Context.from_dict(require_json_object(value, "FlowRun.context"))
 
 
 class FlowDispatch(PlatformModel):
@@ -189,7 +202,32 @@ class FlowDispatch(PlatformModel):
                 )
             if await A2ATaskProjection.objects.filter(task_id=row.task_id, is_terminal=True).exists():
                 return None
-            return run
+            allowed = await cls.admit_execution(
+                run.context, task_id=run.task_id, context_id=run.context_id, initiator=run.initiator_user_id,
+            )
+            return run if allowed else None
+
+    @staticmethod
+    async def admit_execution(
+        context: Context, *, task_id: str, context_id: str, initiator: str | None = None,
+    ) -> bool:
+        """Check before a continuation fetches artifacts, publishes an operator reply or starts work."""
+        if context.active_company is None:
+            raise ValueError("Flow dispatch requires a company")
+        company_id = context.active_company.company_id
+        try:
+            _ = await refresh_execution(context, initiator=initiator)
+        except (PlatformAccessDeniedError, PlatformUnavailableError):
+            # Commit the terminal event in the caller's transaction. The outbox delivers it.
+            if not await A2ATaskProjection.objects.filter(
+                company_id=company_id, task_id=task_id, is_terminal=True,
+            ).exists():
+                _ = await A2ATaskProjection.append_event(
+                    company_id=company_id, event_identity=f"terminal:{task_id}:canceled",
+                    event=canceled_event(task_id, context_id),
+                )
+            return False
+        return True
 
     @classmethod
     async def reserve_due_by_deliver_at_asc(cls, *, now: datetime, limit: int = 50) -> list[Self]:

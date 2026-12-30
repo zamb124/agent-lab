@@ -19,6 +19,8 @@ set_settings(_sync_worker_settings)
 set_files_route_segment(resolve_files_route_segment("sync_worker"))
 
 from apps.sync.di import SyncDi
+from apps.sync.services.support_registration import support_lifecycle
+from core.di import recipe
 from apps.worker_manifest.runtime import wire_worker
 from core.tasks.worker_bootstrap import build_worker
 
@@ -30,6 +32,7 @@ worker_app = build_worker(
     settings=_sync_worker_settings,
     di_class=SyncDi,
     database="sync_url",
+    lifecycle=(recipe(support_lifecycle),),
 )
 
 __all__ = ["worker_app"]

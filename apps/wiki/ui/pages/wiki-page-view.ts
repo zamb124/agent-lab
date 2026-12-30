@@ -27,6 +27,7 @@ import { PLATFORM_SERVICES } from '@platform/lib/utils/platform-services-catalog
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { storageGet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
+import { PlatformFilePickerModal } from '@platform/lib/components/platform-file-picker-modal.js';
 import { buildWikiPageFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import { buildPlatformFileDownloadUrl } from '@platform/lib/utils/platform-files-url.js';
 import '@platform/lib/components/platform-spinner.js';
@@ -937,13 +938,9 @@ export class WikiPageView extends PlatformPage {
         metadata: Record<string, unknown>;
         onSelect: (file: WikiFileItem) => void;
     }) {
-        this.openModal('platform.file_picker', {
+        this.openModal(PlatformFilePickerModal, {
             acceptMimePrefix,
-            uploadOpName: 'platform/file_create',
             uploadSpec: this._wikiFileCreateSpec(metadata),
-            catalogsOpName: 'office/catalogs_list',
-            documentsOpName: 'office/documents_list',
-            searchOpName: 'office/documents_search',
             onSelect,
         });
     }

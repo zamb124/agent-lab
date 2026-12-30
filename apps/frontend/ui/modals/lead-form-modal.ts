@@ -122,10 +122,6 @@ export class FrontendLeadFormModal extends PlatformFormModal {
             errors.contact = this.t('cta.toast_contact_required');
         }
 
-        if (this._headcountRange === '') {
-            errors.headcount = this.t('cta.toast_required');
-        }
-
         if (!this._productKeys().some((key) => this._interests[key] === true)) {
             errors.products = this.t('cta.toast_products_required');
         }
@@ -148,7 +144,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
             phone: this._phone.trim() === '' ? null : this._phone.trim(),
             organization_name: this._organizationName.trim() === '' ? null : this._organizationName.trim(),
             job_title: this._jobTitle.trim() === '' ? null : this._jobTitle.trim(),
-            headcount_range: this._headcountRange,
+            headcount_range: this._headcountRange || null,
             interested_products,
             comment: this._comment.trim() === '' ? null : this._comment.trim(),
             ...buildLeadAttributionPayload(),
@@ -297,6 +293,10 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                         }}
                     ></platform-field>
                 </div>
+                <p class="modal-subtitle">
+                    ${this.t('cta.processing_notice')}
+                    <a href="/policy" target="_blank" rel="noopener noreferrer">${this.t('agreement.privacy', null, 'platform')}</a>
+                </p>
             </form>
         `;
     }

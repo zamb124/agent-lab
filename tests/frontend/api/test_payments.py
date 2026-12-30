@@ -17,29 +17,33 @@ from core.clients.payment.tinkoff_provider import (
 )
 from core.clients.payment.tinkoff_token import compute_tinkoff_token
 from core.config import get_settings
-from core.config.models import PaymentProviderConfigEntry, PaymentProvidersConfig, ServerConfig
+from core.config.models import (
+    LegalRelease,
+    PaymentProviderConfigEntry,
+    PaymentProvidersConfig,
+    ServerConfig,
+)
+from core.identity.legal_access import edition
 from core.models.identity_models import Company
+from core.models.identity_models.legal_record import LegalRecord
 from core.models.payment_models import (
     CreatePaymentRequest,
     PaymentProviderType,
     PaymentStatus,
     PaymentSyncCandidate,
     PaymentSyncOperation,
+    ReceiptTerms,
 )
 from core.models.payment_transaction import PaymentTransaction
 from core.payments.service import generate_payment_transaction_id, payment_browser_return_url
 from core.payments.sync_service import PaymentSyncService
+from core.platform_brand.resolver import require_brand_resolver, resolve_brand
 from core.short_links.service import require_platform_public_base_url
+from core.utils.time import utcnow
+from core.utils.tokens import get_token_service
+from tests.fixtures.agreements import workspace_request
 from tests.fixtures.auth import set_test_company_member_roles
-
-
-def _require_configured_provider() -> TinkoffProvider:
-    if not PaymentProviderFactory.get_available_providers():
-        PaymentProviderFactory.initialize(get_settings().payment_providers)
-    provider = PaymentProviderFactory.get_default_provider()
-    if provider is None:
-        pytest.skip("платёжный провайдер Tinkoff не сконфигурирован")
-    return provider
+from tests.fixtures.payments import require_configured_provider
 
 
 async def _seed_billing_company(
@@ -77,7 +81,7 @@ class TestTinkoffWebhookHttp:
         frontend_di,
     ) -> None:
         _ = frontend_di
-        provider = _require_configured_provider()
+        provider = require_configured_provider()
         payload = {
             "TerminalKey": provider.config.terminal_key,
             "OrderId": "unknownco:deadbeef12",
@@ -99,7 +103,7 @@ class TestTinkoffWebhookHttp:
         self, frontend_client: AsyncClient, frontend_di
     ) -> None:
         _ = frontend_di
-        _ = _require_configured_provider()
+        _ = require_configured_provider()
         response = await frontend_client.post(
             "/frontend/api/v1/payments/webhook/tinkoff_main",
             json={
@@ -122,7 +126,7 @@ class TestTinkoffWebhookHttp:
         unique_id: str,
     ) -> None:
         _ = frontend_di
-        provider = _require_configured_provider()
+        provider = require_configured_provider()
         payload = {
             "TerminalKey": provider.config.terminal_key,
             "OrderId": f"tf{unique_id}:{unique_id}",
@@ -455,18 +459,45 @@ class TestTinkoffInitNotificationUrl:
         self,
         frontend_client: AsyncClient,
         frontend_di,
+        unique_id: str,
         auth_headers: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        _ = frontend_di
-        provider = _require_configured_provider()
+        provider = require_configured_provider()
         captured: list[PaymentRequest] = []
+        server = require_brand_resolver().server
+        assert server.env == "test"
+        domain = "linnex.io"
+        request = await workspace_request(frontend_client, auth_headers, "Test checkout", f"pay-{unique_id}"[:46])
+        company = await frontend_client.post("/frontend/api/companies", headers=auth_headers, json=request)
+        assert company.status_code == 200, company.text
+        company_id = company.json()["company_id"]
+        token_service = get_token_service()
+        actor = token_service.validate_token(auth_headers["Authorization"].removeprefix("Bearer "))
+        assert actor is not None
+        token = token_service.create_token(actor.user_id, company_id=company_id, roles=["owner"])
+        headers = {"Authorization": f"Bearer {token}"}
+        endpoint = "/frontend/api/billing/topup"
+        denied = await frontend_client.post(f"{endpoint}/quote", headers=headers, json={"amount": 100.0})
+        assert denied.status_code == 503, denied.text
+        release = LegalRelease(
+            parties=frozenset({"personal"}),
+            terms_sha256=edition(domain, resolve_brand(domain)),
+            approved_at=utcnow() - timedelta(minutes=5), expires_at=utcnow() + timedelta(minutes=10),
+            contracts="2" * 64, security="3" * 64, data_map="4" * 64, payments="5" * 64,
+            card_receipt=ReceiptTerms(name="Аванс", tax="vat122", method="advance", subject="payment"),
+        )
 
         async def fake_create_payment(
             self: TinkoffProvider,
             request: PaymentRequest,
         ) -> PaymentResponse:
             _ = self
+            pending = await PaymentTransaction.by_transaction_id(request.transaction_id)
+            assert pending is not None and pending.status == PaymentStatus.PENDING
+            evidence = await LegalRecord.get(str(pending.metadata["order_id"]))
+            assert evidence is not None and evidence.purpose == "order"
+            assert evidence.verified_data()["transaction_id"] == request.transaction_id
             captured.append(request)
             return PaymentResponse(
                 payment_url="https://pay.tbank.ru/test-init",
@@ -474,13 +505,24 @@ class TestTinkoffInitNotificationUrl:
             )
 
         monkeypatch.setattr(TinkoffProvider, "create_payment", fake_create_payment)
-        response = await frontend_client.post(
-            "/frontend/api/billing/topup",
-            headers=auth_headers,
-            json={"amount": 100.0},
-        )
+        monkeypatch.setitem(server.legal_releases, domain, release)
+        quote_response = await frontend_client.post(f"{endpoint}/quote", headers=headers, json={"amount": 100.0})
+        assert quote_response.status_code == 200, quote_response.text
+        quote = quote_response.json()
+        body = {"amount": 100.0, "confirmed": True, "quote_id": quote["quote_id"], "digest": quote["digest"]}
+        for change in [{"amount": 200.0}, {"confirmed": False}, {"digest": "0" * 64}]:
+            attempt = await frontend_client.post(endpoint, headers=headers, json={**body, **change})
+            assert attempt.status_code == 403, attempt.text
+        assert captured == []
+        response = await frontend_client.post(endpoint, headers=headers, json=body)
         assert response.status_code == 200, response.text
+        replay = await frontend_client.post(endpoint, headers=headers, json=body)
+        assert replay.json() == response.json()
+        documents = await frontend_client.get("/frontend/api/companies/documents", headers=headers)
+        assert documents.status_code == 200
+        assert any(item["original_sha256"] == quote["digest"] for item in documents.json())
         assert len(captured) == 1
+        assert captured[0].receipt == release.card_receipt
         public_base = require_platform_public_base_url()
         assert captured[0].notification_url == (
             f"{public_base}/api/v1/payments/webhook/{provider.registry_name}"
@@ -503,7 +545,7 @@ class TestTinkoffWebhookCredits:
         unique_id: str,
         system_user_id: str,
     ) -> None:
-        provider = _require_configured_provider()
+        provider = require_configured_provider()
         cid = f"co_wh_{unique_id}"
         await _seed_billing_company(
             frontend_di,
@@ -548,6 +590,24 @@ class TestTinkoffWebhookCredits:
             co = await Company.get(cid)
             assert co is not None
             assert co.balance == 110.0
+            for status, cents, expected, balance in (
+                ("PARTIAL_REFUNDED", 2500, PaymentStatus.REVIEW, 110.0),
+                ("PARTIAL_REFUNDED", 2500, PaymentStatus.REVIEW, 110.0),
+                ("CONFIRMED", 10000, PaymentStatus.REVIEW, 110.0),
+                ("REFUNDED", 10000, PaymentStatus.REFUNDED, 10.0),
+                ("REFUNDED", 10000, PaymentStatus.REFUNDED, 10.0),
+                ("CONFIRMED", 10000, PaymentStatus.REFUNDED, 10.0),
+            ):
+                change = {**payload, "Status": status, "Amount": cents}
+                change["Token"] = compute_tinkoff_token(change, provider.config.password)
+                response = await frontend_client.post(
+                    "/frontend/api/v1/payments/webhook/tinkoff_main", json=change,
+                )
+                assert response.status_code == 200, response.text
+                stored = await payment_service.get_transaction(txn_id)
+                assert stored and stored.status == expected
+                co = await Company.get(cid)
+                assert co and co.balance == balance
         finally:
             await _delete_company_payments(cid)
             await Company.delete_by_id(cid)
@@ -562,7 +622,7 @@ class TestPaymentSyncPendingOnly:
         system_user_id: str,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        _ = _require_configured_provider()
+        _ = require_configured_provider()
         cid = f"co_ok_{unique_id}"
         await _seed_billing_company(
             frontend_di,
@@ -617,7 +677,7 @@ class TestPaymentSyncPendingOnly:
         system_user_id: str,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        _ = _require_configured_provider()
+        _ = require_configured_provider()
         monkeypatch.setattr(get_settings().payment_providers, "sync_pending_max_age_hours", 24)
         monkeypatch.setattr(get_settings().payment_providers, "sync_check_order_limit", 50)
         cid = f"co_exp_{unique_id}"
@@ -651,12 +711,19 @@ class TestPaymentSyncPendingOnly:
         _ = await PaymentTransaction.set(stale)
         _ = await PaymentTransaction.set(fresh)
         check_ids: list[str] = []
+        send_other_order = True
 
         async def fake_sync(
             self: TinkoffProvider,
             pending: list[PaymentSyncCandidate],
         ) -> list[PaymentSyncOperation]:
             _ = self
+            if send_other_order:
+                assert [item.transaction_id for item in pending] == [stale_id]
+                return [PaymentSyncOperation(
+                    transaction_id=fresh_id, status=PaymentStatus.SUCCESS,
+                    operation_id=unique_id, amount=100.0,
+                )]
             check_ids.extend(item.transaction_id for item in pending)
             return []
 
@@ -666,6 +733,11 @@ class TestPaymentSyncPendingOnly:
             get_settings().payment_providers,
         )
         try:
+            with pytest.raises(ValueError, match="Unexpected order"):
+                _ = await sync_service.sync_pending_transactions(cid)
+            before_retry = await payment_service.get_transaction(stale_id)
+            assert before_retry and before_retry.status == PaymentStatus.PENDING
+            send_other_order = False
             stats = await sync_service.sync_pending_transactions(cid)
             assert stale_id in check_ids
             assert fresh_id in check_ids

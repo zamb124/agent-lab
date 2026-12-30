@@ -42,6 +42,7 @@ from apps.shop.models.api import (
 from apps.shop.models.badge_icons import BADGE_ICONS, DEFAULT_SHOP_BADGES
 from apps.shop.models.common import DOMAIN_PATTERN, SLUG_PATTERN
 from apps.shop.models.enums import SHOP_ALLERGENS, PromoStacking
+from apps.shop.services.seller import require_seller
 from core.catalog.contracts import CatalogOverlay, CatalogScope, ResolvedProduct
 from core.catalog.models import CatalogProductOverride, CatalogUom
 from core.catalog.service import CatalogService
@@ -230,6 +231,7 @@ class ShopService:
     async def publish_shop(self, company_id: str, shop_id: str) -> Shop:
         """Публикация: витрина появляется в снапшотах и агрегаторе."""
         shop = await self.get_shop(company_id, shop_id)
+        _ = await require_seller(shop)
         if shop.status == ShopStatus.PUBLISHED:
             return shop
         if not shop.name:

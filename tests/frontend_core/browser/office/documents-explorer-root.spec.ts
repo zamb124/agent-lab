@@ -2,13 +2,13 @@
  * Documents explorer: «Все документы» = корень namespace (каталоги, без GET /documents).
  */
 
+import documentsEn from '../../../../core/i18n/translations/en/documents.json' with { type: 'json' };
 import { officeDocument } from '../helpers/records.js';
+import { prices } from '../helpers/company-prices.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { integrationStatusOp } from '../../../../apps/office/ui/events/resources/integration.resource.js';
 import { namespacesResource } from '../../../../apps/office/ui/events/resources/namespaces.resource.js';
 import { catalogsResource } from '../../../../apps/office/ui/events/resources/catalogs.resource.js';
@@ -23,14 +23,12 @@ import {
     documentMoveOp,
 } from '../../../../apps/office/ui/events/resources/documents.resource.js';
 import { catalogRagSearchOp } from '../../../../apps/office/ui/events/resources/catalog-rag-search.resource.js';
-import documentsEn from '../../../../core/i18n/translations/en/documents.json' with { type: 'json' };
-import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '../../../../apps/office/ui/pages/documents-explorer-page.js';
 import '../../../../apps/office/ui/components/office-sidebar.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
-const FACTORIES = [syncSupportResolveOp, 
+const FACTORIES = [
     integrationStatusOp,
     namespacesResource,
     catalogsResource,
@@ -124,6 +122,7 @@ function installOfficeWs() {
             throw new Error('office ws stub: opts.type required');
         }
         calls.push({ type: opts.type, payload: opts.payload });
+        if (opts.type === 'frontend/billing/quotes_requested') return { ...prices('c1', '0'), user_id: 'u1' };
         if (opts.type === 'office/catalogs/list_requested') {
             return { items: CATALOGS };
         }
@@ -170,28 +169,6 @@ function installOfficeWs() {
     };
 }
 
-function seedTranslations() {
-    const bus = getPlatformBus();
-    const prevEn = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        {
-            locale: 'en',
-            bundle: {
-                ...prevEn,
-                platform: platformEn,
-                documents: documentsEn,
-            },
-        },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'documents' },
-        { source: 'system' },
-    );
-}
-
 function seedAuth() {
     getPlatformBus().dispatch(
         CoreEvents.AUTH_USER_LOADED,
@@ -211,24 +188,22 @@ function documentsListCalls(wsMock: any) {
     return wsMock.calls.filter((call: any) => call.type === 'office/documents/list_requested');
 }
 
-describe('office documents explorer root', () => {
+describe('office documents explorer root', function () {
+    this.timeout(15000);
     let fetchMock: any;
     let wsMock: any;
 
     let originalUrl: string;
-    beforeEach(() => {
+    beforeEach(async () => {
         originalUrl = location.href;
         window.localStorage.clear();
-        resetPlatformState();
-        setDefaultI18nNamespace('documents');
         fetchMock = installOfficeFetch();
-        bootstrapTestBus({ factories: FACTORIES, routes: [
+        await bootstrapLocalizedTestBus('documents', { factories: FACTORIES, routes: [
             { key: 'documents_list', path: 'documents' },
             { key: 'document_editor', path: 'documents/edit/:fileId' },
-        ] });
+        ] }, 'en');
         wsMock = installOfficeWs();
         seedAuth();
-        seedTranslations();
     });
 
     afterEach(() => {
@@ -240,7 +215,6 @@ describe('office documents explorer root', () => {
     });
 
     it('leaves room for documents in the root catalog at desktop and phone widths', async function () {
-        this.timeout(15000);
         await ensureTokensLoaded();
         const page = await fixture<TestEl>(html`
             <office-documents-explorer-page style="position:fixed;inset:0;background:var(--island-bg)"></office-documents-explorer-page>
@@ -413,6 +387,16 @@ describe('office documents explorer root', () => {
             const dropFiles = () => qs(shadow(page), '.page-body').dispatchEvent(
                 new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }),
             );
+            const drag = () => qs(shadow(page), '.page-body').dispatchEvent(
+                new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true }),
+            );
+            drag();
+            await elementUpdated(page);
+            expect(shadow(page).querySelector('.drop-overlay .index-cost')).to.equal(null);
+            getPlatformBus().dispatch(catalogsResource.events.LIST_LOADED, {
+                items: CATALOGS.map(item => ({...item, rag_index_enabled: item.catalog_id === 'cat-flows'})),
+            });
+            await waitUntil(() => shadow(page).querySelector('.drop-overlay .index-cost'));
             dropFiles();
             expect(opened).to.have.length(1);
             expect(opened[0]).to.deep.include({
@@ -546,7 +530,6 @@ describe('office documents explorer root', () => {
     });
 
     it('does not submit a bulk action after the visible selection changes during confirmation', async function () {
-        this.timeout(15000);
         const page = await openFlows();
         const root = shadow(page);
         page._documents.setFileSelection({ fileIds: ['second'] });

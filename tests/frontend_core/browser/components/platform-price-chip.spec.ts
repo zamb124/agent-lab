@@ -2,7 +2,8 @@ import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-co
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import type { BillingQuotes, BillingRate } from '@platform/lib/events/wire/frontend.gen.js';
-import { prices, signIn } from '../helpers/company-prices.js';
+import { prices, signIn, voicePrices } from '../helpers/company-prices.js';
+import { PRICE_REFRESH_MS } from '@platform/lib/utils/company-prices.js';
 import { PlatformPriceChip } from '@platform/lib/components/platform-price-chip.js';
 import '@platform/lib/components/platform-switch.js';
 import { retrievalStages } from '@platform/lib/rag/pack_search_request_options.js';
@@ -18,7 +19,8 @@ const realRequest = platformWs.request;
 function button(el: PlatformPriceChip) { return qs(shadow(el), 'button'); }
 function card(el: PlatformPriceChip) { return qs(shadow(el), 'article'); }
 
-describe('Company price chip', () => {
+describe('Company price chip', function () {
+    this.timeout(15000);
     beforeEach(async () => {
         await bootstrapLocalizedTestBus('billing', {});
         await ensureTokensLoaded();
@@ -49,6 +51,31 @@ describe('Company price chip', () => {
         expect(qs(card(el), '.example b').getBoundingClientRect().right).to.be.at.most(860);
     });
 
+    it('separates a free plan name from the actual price of a paid operation', async () => {
+        platformWs.request = async () => ({ ...prices('Альфа', '0.075'), plan: 'free' });
+        const el = await fixture<PlatformPriceChip>(html`<platform-price-chip action="recording"></platform-price-chip>`);
+        await waitUntil(() => button(el).dataset.mode === 'paid');
+        expect(qs(card(el), '.payer').textContent).to.contain('Альфа · тариф «Бесплатный»');
+        expect(qs(card(el), '.primary b').textContent).to.contain('0,075');
+    });
+
+    it('keeps decimal rates and coefficients exact without rounding a paid action to zero', async () => {
+        const data = prices('Альфа', '0');
+        const tiny = '0.000000000000000000000001';
+        data.usd_conversion = {rate_date: '2026-01-19', rub_per_usd: '78.8', multiplier: '1.1234567890123456789'};
+        data.rates.push(
+            {key: 'input', state: 'paid', amount: tiny, example_quantity: null, example_total: null},
+            {key: 'usd', state: 'paid', amount: '88.52839497417283949732', example_quantity: null, example_total: null},
+        );
+        platformWs.request = async () => data;
+        const el = await fixture<PlatformPriceChip>(html`
+            <platform-price-chip action="model" .modelRoute=${'managed'}></platform-price-chip>`);
+        await waitUntil(() => button(el).dataset.mode === 'variable');
+        expect(qs(card(el), '[data-rate=input] b').textContent).to.contain(tiny.replace('.', ','));
+        expect(qs(card(el), '[data-rate=usd] b').textContent).to.contain('88,52839497417283949732');
+        expect(qs(card(el), '[data-conversion]').textContent).to.contain('1,1234567890123456789');
+    });
+
     it('shows the dated CBR conversion only for a managed charge and clears it on a company switch', async () => {
         const first = prices('Альфа', '0');
         first.usd_conversion = {rate_date: '2026-01-19', rub_per_usd: '78.8', multiplier: '1.2'};
@@ -58,6 +85,12 @@ describe('Company price chip', () => {
             <platform-price-chip action="model" .modelRoute=${'managed'}></platform-price-chip>`);
         await waitUntil(() => button(el).dataset.mode === 'variable');
         expect(qs(card(el), '[data-rate="usd"] b').textContent).to.contain('94,56');
+        button(el).click();
+        await waitUntil(() => el.expanded);
+        await settlePopover(qs(shadow(el), 'platform-popover'));
+        const range = document.createRange();
+        range.selectNodeContents(qs(card(el), '[data-rate="usd"] b'));
+        expect(range.getClientRects()).to.have.length(1);
         const terms = qs(card(el), '[data-conversion]').textContent;
         expect(terms).to.contain('Курс ЦБ на 19.01.2026').and.contain('78,80').and.contain('× 1,2');
         for (const route of ['free', 'byok'] as const) {
@@ -73,6 +106,23 @@ describe('Company price chip', () => {
         signIn('Бета');
         await waitUntil(() => button(el).dataset.mode === 'unavailable');
         expect(card(el).textContent).to.contain('Бета').and.not.contain('78,80').and.not.contain('94,56');
+        expect(card(el).querySelector('[data-conversion]')).to.equal(null);
+    });
+
+    it('refuses USD amounts without valid conversion terms while keeping confirmed token prices', async () => {
+        const response = prices('Альфа', '0');
+        response.rates.push(
+            {key: 'input', state: 'paid', amount: '0.002', example_quantity: 1000, example_total: '2'},
+            {key: 'usd', state: 'paid', amount: '94.56', example_quantity: null, example_total: null},
+        );
+        response.usd_conversion = {rate_date: '2026-02-31', rub_per_usd: '78.8', multiplier: '1.2'};
+        platformWs.request = async () => response;
+        const el = await fixture<PlatformPriceChip>(html`
+            <platform-price-chip action="model" .modelRoute=${'managed'}></platform-price-chip>`);
+        await waitUntil(() => button(el).dataset.mode === 'variable');
+        expect(qs(card(el), '[data-rate="input"] b').textContent).to.contain('0,002');
+        expect(qs(card(el), '[data-rate="usd"] b').textContent).to.contain('Цена недоступна');
+        expect(card(el).textContent).not.to.contain('94,56');
         expect(card(el).querySelector('[data-conversion]')).to.equal(null);
     });
 
@@ -318,6 +368,53 @@ describe('Company price chip', () => {
         expect(card(el).querySelector('.line b')?.textContent).to.include('0,015');
     });
 
+    it('refreshes closed chips once per tab after an external rate change and releases the last timer', async () => {
+        const browser: Window = window;
+        const realTimer = browser.setTimeout;
+        const realClear = browser.clearTimeout;
+        const deadlines = new Map<number, () => void>();
+        let requests = 0;
+        platformWs.request = async () => prices('Альфа', ++requests === 1 ? '0' : '0.075');
+        try {
+            browser.setTimeout = (handler, ms, ...args) => {
+                const id = realTimer(handler, ms, ...args);
+                if (typeof handler === 'function' && ms && ms > PRICE_REFRESH_MS - 1000 && ms <= PRICE_REFRESH_MS) {
+                    deadlines.set(id, () => handler());
+                }
+                return id;
+            };
+            browser.clearTimeout = id => {
+                if (id !== undefined) deadlines.delete(id);
+                realClear(id);
+            };
+            const form = await fixture(html`<div>
+                <platform-price-chip action="recording"></platform-price-chip>
+                <platform-price-chip compact action="recording"></platform-price-chip>
+                <platform-price-chip restricted action="recording"></platform-price-chip>
+            </div>`);
+            const [a, b, guest] = form.querySelectorAll<PlatformPriceChip>('platform-price-chip');
+            if (!a || !b || !guest) throw new Error('All chips are required');
+            await waitUntil(() => [a, b].every(el => button(el).dataset.mode === 'free'));
+            expect(requests).to.equal(1);
+            expect(deadlines.size).to.equal(1);
+            a.remove();
+            const deadline = deadlines.entries().next().value;
+            if (!deadline) throw new Error('Lost refresh when first reader disconnected');
+            browser.clearTimeout(deadline[0]);
+            deadline[1]();
+            await waitUntil(() => button(b).dataset.mode === 'paid');
+            expect(b.expanded).to.equal(false);
+            expect(button(guest).dataset.mode).to.equal('restricted');
+            expect(requests).to.equal(2);
+            expect(deadlines.size).to.equal(1);
+            b.remove();
+            expect(deadlines.size).to.equal(0);
+        } finally {
+            browser.setTimeout = realTimer;
+            browser.clearTimeout = realClear;
+        }
+    });
+
     it('discards the previous company request even when its reply is last', async () => {
         const pending: Array<(q: BillingQuotes) => void> = [];
         platformWs.request = () => new Promise(resolve => pending.push(resolve));
@@ -373,6 +470,38 @@ describe('Company price chip', () => {
         expect(button(el).dataset.mode).to.equal('external');
         expect(card(el).textContent).not.to.include('0,012');
         expect(calls).to.equal(1);
+    });
+
+    it('prices a voice session by its effective providers, clearing stale rates on branch or payer changes', async () => {
+        await setViewport({width: 360, height: 640});
+        platformWs.request = async () => voicePrices('Альфа');
+        const el = await fixture<PlatformPriceChip>(html`
+            <platform-price-chip compact action="voice" .companyId=${'Альфа'}></platform-price-chip>`);
+        await waitUntil(() => button(el).dataset.mode === 'free');
+        el.voiceProviders = { stt: 'cloud_ru' };
+        await elementUpdated(el);
+        expect(button(el).dataset.mode).to.equal('paid');
+        expect([...card(el).querySelectorAll('[data-rate]')].map(row => row.getAttribute('data-rate')))
+            .to.deep.equal(['stt', 'tts', 'vad']);
+        expect(qs(card(el), '[data-rate=stt] b').textContent).to.contain('0,012');
+        button(el).click();
+        await waitUntil(() => el.expanded);
+        await settlePopover(qs(shadow(el), 'platform-popover'));
+        expect(card(el).getBoundingClientRect().right).to.be.at.most(360);
+        expect(card(el).scrollWidth).to.be.at.most(card(el).clientWidth + 1);
+        await shot(card(el), '/tmp/flows-voice-360.png');
+        el.voiceProviders = { stt: 'unknown' };
+        await elementUpdated(el);
+        expect(button(el).dataset.mode).to.equal('unavailable');
+        expect(card(el).textContent).not.to.contain('0,012');
+        el.voiceProviders = { stt: 'inference' };
+        await elementUpdated(el);
+        expect(button(el).dataset.mode).to.equal('free');
+        el.companyId = 'Бета';
+        await elementUpdated(el);
+        expect(card(el).querySelector('.payer')).to.equal(null);
+        expect(card(el).querySelector('[data-rate]')).to.equal(null);
+        expect(button(el).dataset.mode).not.to.equal('free');
     });
 
     it('inherits the saved voice payer only for the matching provider and distinguishes editing a key', async () => {

@@ -8,7 +8,10 @@ from fastapi import APIRouter, Query
 
 from apps.worktracker.di import Di
 from apps.worktracker.realtime.operations import (
+    MailWorkItemAddress,
+    RegisterMailPayload,
     WorkItemAssignPayload,
+    WorkItemCancelPayload,
     WorkItemCommentPayload,
     WorkItemCompletePayload,
     WorkItemIdPayload,
@@ -26,6 +29,8 @@ from apps.worktracker.realtime.operations import (
     op_work_items_list,
     op_work_items_mine_summary,
     op_work_items_move,
+    op_work_items_register_mail,
+    op_work_items_resolve_mail,
     op_work_items_update,
 )
 from core.context import require_context
@@ -33,6 +38,7 @@ from core.pagination import OffsetPage
 from core.worktracker.models import WorkItem, WorkItemComment
 from core.worktracker.requests import (
     WorkItemAssignRequest,
+    WorkItemCancelRequest,
     WorkItemCommentRequest,
     WorkItemCommentsList,
     WorkItemCompleteRequest,
@@ -60,6 +66,18 @@ async def mine_work_items_summary(di: Di) -> WorkItemMineSummary:
         WorkItemsMineSummaryPayload(),
         user=require_context().user,
         di=di,
+    )
+
+
+@router.post("/register-mail", response_model=MailWorkItemAddress)
+async def register_mail(di: Di, body: RegisterMailPayload) -> MailWorkItemAddress:
+    return await op_work_items_register_mail(body, user=require_context().user, di=di)
+
+
+@router.get("/{work_item_id}/mail", response_model=MailWorkItemAddress)
+async def resolve_mail(di: Di, work_item_id: str) -> MailWorkItemAddress:
+    return await op_work_items_resolve_mail(
+        WorkItemIdPayload(work_item_id=work_item_id), user=require_context().user, di=di,
     )
 
 
@@ -170,6 +188,7 @@ async def complete_work_item(
             resolution_text=body.resolution_text,
             resolution_files=body.resolution_files,
             terminal_state=body.terminal_state,
+            expected_activity_at=body.expected_activity_at,
         ),
         user=require_context().user,
         di=di,
@@ -177,9 +196,9 @@ async def complete_work_item(
 
 
 @router.post("/{work_item_id}/cancel", response_model=WorkItem)
-async def cancel_work_item(di: Di, work_item_id: str) -> WorkItem:
+async def cancel_work_item(di: Di, work_item_id: str, body: WorkItemCancelRequest | None = None) -> WorkItem:
     return await op_work_items_cancel(
-        WorkItemIdPayload(work_item_id=work_item_id),
+        WorkItemCancelPayload(work_item_id=work_item_id, expected_activity_at=body.expected_activity_at if body else None),
         user=require_context().user,
         di=di,
     )

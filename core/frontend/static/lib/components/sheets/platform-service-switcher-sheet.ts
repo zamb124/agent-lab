@@ -427,6 +427,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                         : ''}
                 </div>
 
+                <div class="links">${actions.support}</div>
                 <section>
                     <h3 class="section-title">${this.t('service_switcher.services_title')}</h3>
                     <platform-services-launcher
@@ -443,7 +444,6 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                         ${actions.calendar}
                         ${actions.mail}
                         ${actions.documentation}
-                        ${actions.support}
                     </div>
                 </section>
 

@@ -654,6 +654,9 @@ export type SyncListChannelsArgs = {
 }
 export type ChannelSummary = {
     "channel_id": string;
+    "company_id": string;
+    "owner_company_name": string | null;
+    "owner_company_subdomain": string | null;
     "type": string;
     "name": string | null;
     "namespace": string | null;

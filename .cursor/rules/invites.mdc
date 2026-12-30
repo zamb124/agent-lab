@@ -27,6 +27,7 @@ alwaysApply: false
 - Preview по `short_code` отдаёт компанию, роль и пригласившего без авторизации и без расхода токена; использованный токен — 410.
 - Accept: уже участник компании получает идемпотентный успех `already_member=true` без расхода токена и с перевыпуском сессии на компанию приглашения.
 - Иначе токен расходуется атомарно `InviteTokenService.burn` до добавления в компанию; повторный расход — 410.
+- Перед вступлением через `/join` показать авторизованному пользователю условия из `POST /frontend/api/invites/offer`. Подтверждение связывает сессию, компанию, роль и хеш кода с неизменяемой копией условий. До проверки подтверждения не расходовать приглашение и не выдавать членство.
 - Добавление — роли в `company.members` и `user.companies` с dual-write OpenFGA fail-closed (`set_company_member_roles`, `core/identity/company_membership.py`), `user.active_company_id` и personal namespace (`ensure_personal_namespace_for_user`) → `namespace.mdc § Инварианты`.
 - После accept short link удаляется, SESSION JWT перевыпускается на компанию приглашения (`rebind_session_to_company`, `core/utils/auth_session_rebind.py`) в cookie; клиент уходит на поддомен из ответа (`subdomain`).
 - Истёкший JWT — 410, поддельный или чужого типа — 403, неизвестный или истёкший код — 404.
@@ -35,7 +36,7 @@ alwaysApply: false
 ## Контракты
 
 - Команда `frontend/invites/generate_requested` (`FRONTEND_OPERATIONS`, `apps/frontend/realtime/command_router.py`), REST `POST /frontend/api/invites/generate`; фабрика `frontend/team_invite` (`inviteGenerateOp`, `apps/frontend/ui/events/resources/team.resource.ts`).
-- Протокольные хендлеры до сессии из `PROTOCOL_HANDLERS` (`scripts/gates/backend/rest_handlers_call_ops.py`): `accept_invite`, `preview_invite` (`apps/frontend/api/invites.py`); HTTP-фабрики из `COMMAND_WS_HTTP_ALLOWLIST` (`scripts/gates/backend/command_rest_mirror.py`): `frontend/invite_preview`, `frontend/invite_accept` (`apps/frontend/ui/events/resources/invites.resource.ts`).
+- Протокольные хендлеры до сессии из `PROTOCOL_HANDLERS` (`scripts/gates/backend/rest_handlers_call_ops.py`): `accept_invite`, `preview_invite` (`apps/frontend/api/invites.py`); HTTP-фабрики из `COMMAND_WS_HTTP_ALLOWLIST` (`scripts/gates/backend/command_rest_mirror.py`): `frontend/invite_preview`, `frontend/invite_offer`, `frontend/invite_accept` (`apps/frontend/ui/events/resources/invites.resource.ts`).
 - Маршрут `/l/{code}` — `apps/frontend/main.py`; страница `/join?c=…` — `apps/frontend/ui/pages/join-page.ts`.
 - Route config (`core/middleware/auth/route_config.py`): `/join`, `/l/*`, `/api/invites/preview`, `/frontend/api/invites/preview` — anonymous; `/api/invites/accept`, `/frontend/api/invites/accept` — auth; все они в `NO_SUBDOMAIN_ALLOWED_PATHS`, `/l/` — в `SPA_FALLBACK_EXCLUDED_PREFIXES`. `CompanyResolver` (`core/middleware/auth/company_resolver.py`) не требует членства в компании субдомена только для `POST` accept.
 

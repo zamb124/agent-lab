@@ -30,6 +30,7 @@ import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-trace-viewer.js';
+import { renderFlowVoicePrice } from '@platform/lib/components/platform-price-chip.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import '@platform/lib/flow-ui/components/flow-ui-run-trace.js';
 import { assertTraceSpanRaw, normalizeTraceRoots } from '@platform/lib/utils/trace-view-model.js';
@@ -806,6 +807,7 @@ export class FlowsExecutionPanel extends PlatformElement {
             'platform-button',
             'platform-switch',
             'platform-help-hint',
+            'platform-price-chip',
             '.resize-handle',
         ].join(',')));
     }
@@ -1058,6 +1060,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                                 <platform-icon name="play" size="14"></platform-icon>
                                 ${this.t('execution_panel.title')}
                             </div>
+                            <platform-price-chip action="execution" compact .companyId=${this._companyId.value}></platform-price-chip>
                             <span class="status-badge" data-status=${panelStatus}>${this.t(statusLabelKey)}</span>
                         </div>
                     </div>
@@ -1208,6 +1211,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                         <platform-flow-ui
                             display="panel"
                             profile="editor_test"
+                            .renderVoicePrice=${renderFlowVoicePrice}
                             flow-id=${this.flowId}
                             branch-id=${this.branchId}
                             company-id=${this._companyId.value}

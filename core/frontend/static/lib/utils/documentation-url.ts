@@ -3,7 +3,16 @@
  * Статика из documentation-dist/ монтируется на /documentation/; у frontend дубль на /frontend/documentation/.
  */
 
-const SCENARIO_SERVICES = new Set(['sync', 'flows', 'networkle', 'rag', 'frontend', 'platform', 'office']);
+const SCENARIO_SERVICES = new Set([
+    'sync', 'flows', 'networkle', 'rag', 'frontend', 'platform', 'office',
+    'worktracker', 'desktop', 'wiki', 'geo', 'shop', 'stock',
+]);
+
+export function documentationService(id: string): string | undefined {
+    if (id === 'documents') return 'office';
+    if (id === 'linnex-agent') return 'desktop';
+    return SCENARIO_SERVICES.has(id) ? id : undefined;
+}
 
 function normalizeDocumentationLocale(locale: unknown): string {
     if (typeof locale !== 'string') {
@@ -36,16 +45,11 @@ export function getDocumentationScenarioServiceKey(): string {
     const segments = window.location.pathname.split('/').filter(Boolean);
     if (segments[0] === 'frontend' && segments.length >= 2) {
         const cand = segments[1] ?? 'frontend';
-        if (SCENARIO_SERVICES.has(cand)) {
-            return cand;
-        }
-        return 'frontend';
+        return documentationService(cand) ?? 'frontend';
     }
     if (segments.length >= 1) {
         const cand = segments[0] ?? 'frontend';
-        if (SCENARIO_SERVICES.has(cand)) {
-            return cand;
-        }
+        return documentationService(cand) ?? 'frontend';
     }
     return 'frontend';
 }

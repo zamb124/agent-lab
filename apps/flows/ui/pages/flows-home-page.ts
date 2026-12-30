@@ -2,6 +2,7 @@
  * FlowsHomePage — рабочая главная страница сервиса flows.
  */
 
+import '../modals/flows-integrations-modal.js';
 import { rowMeta, rowTitle } from '@platform/lib/styles/shared/records.styles.js';
 import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
 import { resolveFlowCoverGradient } from '../_helpers/flow-cover-gradients.js';

@@ -84,7 +84,7 @@ function _parseResponseBody(raw: string, contentType: string): unknown {
 
 /** Тело отказа: JSON по первому символу, как и у успешного ответа; нетекстовое или не-JSON тело даёт `null`. */
 async function _readErrorBody(response: Response): Promise<unknown> {
-    const raw = await response.text();
+    const raw = await response.text().catch(transportFailure);
     const trimmed = raw.trim();
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) return JSON.parse(raw);
     return null;
@@ -197,8 +197,32 @@ export interface HttpRequestSpec {
     headers?: Record<string, string> | undefined;
     signal?: AbortSignal | undefined;
     credentials?: RequestCredentials | undefined;
+    referrerPolicy?: ReferrerPolicy;
+    redirect?: RequestRedirect;
     returnMeta?: boolean;
     captureRaw?: boolean;
+}
+
+// Only normalize transport failures at the browser boundary. Preserve explicit cancellation
+// and protocol errors so callers can distinguish those from a missing response.
+function transportFailure(error: unknown): never {
+    if (!(error instanceof TypeError) && !(error instanceof DOMException && error.name === 'TimeoutError')) throw error;
+    const body = {error_code: 'network_unavailable'};
+    throw new HttpError(_formatError(body, 0), 0, body);
+}
+
+async function checkedFetch(url: string, init: RequestInit): Promise<Response> {
+    const response = await fetch(url, init).catch(transportFailure);
+    if (!response.ok) {
+        const body = await _readErrorBody(response);
+        throw new HttpError(_formatError(body, response.status), response.status, body);
+    }
+    return response;
+}
+
+export async function httpDownloadBlob(url: string, signal?: AbortSignal): Promise<Blob> {
+    const response = await checkedFetch(url, { credentials: 'same-origin', redirect: 'error', signal: signal ?? null });
+    return response.blob().catch(transportFailure);
 }
 
 export async function httpRequest(req: HttpRequestSpec): Promise<unknown> {
@@ -218,6 +242,8 @@ export async function httpRequest(req: HttpRequestSpec): Promise<unknown> {
         method,
         headers,
         credentials: req.credentials || 'include',
+        ...(req.referrerPolicy && {referrerPolicy: req.referrerPolicy}),
+        ...(req.redirect && {redirect: req.redirect}),
         signal: req.signal ?? null,
     };
     if (hasBody) {
@@ -228,12 +254,7 @@ export async function httpRequest(req: HttpRequestSpec): Promise<unknown> {
         }
     }
 
-    const response = await fetch(url, init);
-
-    if (!response.ok) {
-        const body = await _readErrorBody(response);
-        throw new HttpError(_formatError(body, response.status), response.status, body);
-    }
+    const response = await checkedFetch(url, init);
 
     if (response.status === 204 || response.status === 205) {
         if (req.returnMeta === true) {
@@ -244,7 +265,7 @@ export async function httpRequest(req: HttpRequestSpec): Promise<unknown> {
 
     const contentType = response.headers.get('content-type');
     const ct = contentType === null ? '' : contentType;
-    const raw = await response.text();
+    const raw = await response.text().catch(transportFailure);
     const body = _parseResponseBody(raw, ct);
     if (req.returnMeta === true) {
         return _responseEnvelope(response, raw, body);
@@ -267,11 +288,7 @@ export async function httpStream(req: HttpRequestSpec, onEvent: (data: unknown) 
         signal: req.signal ?? null,
         body: req.body !== undefined && req.body !== null ? JSON.stringify(req.body) : null,
     };
-    const response = await fetch(req.url, init);
-    if (!response.ok) {
-        const body = await _readErrorBody(response);
-        throw new HttpError(_formatError(body, response.status), response.status, body);
-    }
+    const response = await checkedFetch(req.url, init);
     if (!response.body) {
         throw new HttpError('httpStream: response.body is null', response.status, null);
     }

@@ -3,12 +3,11 @@
  */
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { CoreEvents } from '@platform/lib/events/index.js';
-import type { PlatformEvent } from '@platform/lib/events/contract.js';
+import { storageGet, storageGetJson, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { cosmicUiStyles } from '@platform/lib/styles/shared/cosmic-marketing.styles.js';
-import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
+import { allowNewGrant, denyAnalytics, storedGrant, consentKey as COOKIE_CONSENT_STORAGE_KEY } from '../../_helpers/analytics-permission.js';
 import { cookieConsentDecisionIsCurrent } from '../../_helpers/cookie-consent-analytics.js';
-import { publicAnalyticsInjected } from '../../_helpers/public-analytics.js';
+import { publicAnalyticsInjected, stopPublicAnalytics } from '../../_helpers/public-analytics.js';
 import { PUBLIC_ROUTE_KEYS } from '../../app/frontend-routes.js';
 import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyValues, TemplateResult} from 'lit';
@@ -29,7 +28,6 @@ function bundleConsent(bundle: Record<string, unknown>): { version: string; anal
     return { version, analyticsConfigured };
 }
 
-const COOKIE_CONSENT_STORAGE_KEY = platformStorageKey('frontend', 'cookie_consent');
 
 
 export class CookieConsentBanner extends PlatformElement {
@@ -106,7 +104,7 @@ export class CookieConsentBanner extends PlatformElement {
             }
             .actions .cosmic-btn {
                 flex: 1 1 150px;
-                min-height: 40px;
+                min-height: 44px;
                 font-size: var(--text-sm);
             }
             .actions .cosmic-btn:disabled {
@@ -156,6 +154,9 @@ export class CookieConsentBanner extends PlatformElement {
                     overflow-y: auto;
                     overscroll-behavior: contain;
                 }
+                .panel:has(.categories, [role=alert]) {
+                    max-height: min(82dvh, 550px);
+                }
                 .title, .body { margin-bottom: 0; }
                 .body {
                     color: var(--marketing-cosmic-text);
@@ -189,14 +190,27 @@ export class CookieConsentBanner extends PlatformElement {
                 .actions .cosmic-btn {
                     flex: 0 0 auto;
                     width: 100%;
-                    min-height: 44px;
-                    padding-inline: var(--space-3);
+                    min-width: 0;
+                    padding-inline: var(--space-2);
+                    white-space: normal;
+                    overflow-wrap: anywhere;
+                    line-height: 1.25;
                 }
                 .actions:has(> button:only-child) {
                     display: flex;
                 }
-                .actions .cosmic-btn--primary:first-child {
+                .actions .cosmic-btn:last-child {
                     grid-column: 1 / -1;
+                }
+            }
+            @media (max-width: 480px) and (max-height: 600px) {
+                .panel {
+                    padding-block: var(--space-2);
+                }
+                /* Preserve the accessible dialog name and both rows of actions at 320 × 568. */
+                .panel:not([data-notice], :has(.categories, [role=alert])) .title {
+                    position: absolute;
+                    clip-path: inset(50%);
                 }
             }
             @media (min-width: 481px) and (max-height: 480px) {
@@ -222,10 +236,10 @@ export class CookieConsentBanner extends PlatformElement {
         this._routeSel = this.select((s) => s.router.routeKey);
         this._modalOpen = this.select((s) => s.modals.stack.length > 0);
         this._consentSel = this.select((s) => s.frontendCookieConsent);
-        this.useEvent(CoreEvents.STORAGE_LOADED, (event) => this._onStorageLoaded(event));
     }
     private _consent: ControllerFor<'frontend/cookie_consent'>;
     private _recordOp: OpController;
+    private saveFailed = '';
     private _siteBundle: OpController;
     private _localeSel: SelectController<any>;
     private _routeSel: SelectController<any>;
@@ -237,31 +251,27 @@ export class CookieConsentBanner extends PlatformElement {
         void this._siteBundle.run(null);
         const consent = this._consentSel.value;
         if (!consent.hydrated) {
-            this.dispatch(CoreEvents.STORAGE_LOAD_REQUESTED, { key: COOKIE_CONSENT_STORAGE_KEY });
+            let snapshot: unknown = null;
+            try {
+                snapshot = storageGetJson(COOKIE_CONSENT_STORAGE_KEY);
+            } catch {
+                // Storage may be disabled or corrupt. Ask again without enabling tracking.
+            }
+            this._consent.hydrate(snapshot);
         }
     }
 
     override updated(changed: PropertyValues<this>): void {
         super.updated && super.updated(changed);
+        if (this._consentSel.value.hydrated && this._routeSel.value === 'cookies') {
+            const url = new URL(window.location.href);
+            if (url.searchParams.get('settings') === '1') {
+                url.searchParams.delete('settings');
+                history.replaceState(history.state, '', url);
+                this._consent.openSettings(null);
+            }
+        }
         this.toggleAttribute('visible', !this._modalOpen.value && this._shouldShow());
-    }
-
-    _onStorageLoaded(event: PlatformEvent) {
-        if (!isPlainRecord(event.payload)) {
-            return;
-        }
-        const payload = event.payload;
-        if (!payload || payload.key !== COOKIE_CONSENT_STORAGE_KEY) {
-            return;
-        }
-        if (this._consentSel.value.hydrated) {
-            return;
-        }
-        if (payload.value === null) {
-            this._consent.hydrate(null);
-            return;
-        }
-        this._consent.hydrate(payload.value);
     }
 
     _bundle(): Record<string, unknown> | null {
@@ -304,20 +314,6 @@ export class CookieConsentBanner extends PlatformElement {
         throw new Error('cookie-consent-banner: i18n.locale must be ru or en');
     }
 
-    _persistSnapshot(consent: Record<string, unknown>) {
-        this.dispatch(CoreEvents.STORAGE_PERSIST_REQUESTED, {
-            key: COOKIE_CONSENT_STORAGE_KEY,
-            value: {
-                cookieConsentId: consent.cookieConsentId,
-                consentTextVersion: consent.consentTextVersion,
-                decision: consent.decision,
-                analyticsAllowed: consent.analyticsAllowed,
-                analyticsOffered: consent.analyticsOffered,
-                decidedAt: consent.decidedAt,
-            },
-        });
-    }
-
     async _submit(decision: string, analyticsAllowed: boolean) {
         const bundle = this._bundle();
         if (!bundle) {
@@ -328,7 +324,17 @@ export class CookieConsentBanner extends PlatformElement {
         if (locale !== 'ru' && locale !== 'en') {
             throw new Error('cookie-consent-banner: locale must be ru or en');
         }
-        const previousId = this._consentSel.value.cookieConsentId;
+        let before: string | null = null;
+        try {
+            before = storageGet(COOKIE_CONSENT_STORAGE_KEY);
+        } catch {
+            if (analyticsAllowed) {
+                this.saveFailed = 'save_failed';
+                this.requestUpdate();
+                return;
+            }
+        }
+        const previousId = storedGrant()?.id ?? this._consentSel.value.cookieConsentId;
         const payload: Record<string, unknown> = {
             decision,
             analytics_allowed: analyticsAllowed,
@@ -338,41 +344,49 @@ export class CookieConsentBanner extends PlatformElement {
         if (previousId !== '') {
             payload.supersedes_cookie_consent_id = previousId;
         }
-        const recorded = await this._recordOp.run(payload);
-        if (!isPlainRecord(recorded)) {
-            throw new Error('cookie-consent-banner: consent journal write failed');
+        this.saveFailed = '';
+        const mustReload = !analyticsAllowed && publicAnalyticsInjected();
+        if (!analyticsAllowed) {
+            try {
+                denyAnalytics(previousId);
+            } finally {
+                stopPublicAnalytics();
+            }
         }
-        const cookieConsentId = recorded.cookie_consent_id;
-        const decidedAt = recorded.created_at;
-        const consentTextVersion = recorded.consent_text_version;
-        const recordedDecision = recorded.decision;
-        const recordedAnalytics = recorded.analytics_allowed;
-        if (typeof cookieConsentId !== 'string' || cookieConsentId === '') {
-            throw new Error('cookie-consent-banner: cookie_consent_id required');
-        }
-        if (typeof decidedAt !== 'string' || decidedAt === '') {
-            throw new Error('cookie-consent-banner: created_at required');
-        }
-        if (typeof consentTextVersion !== 'string' || consentTextVersion === '') {
-            throw new Error('cookie-consent-banner: consent_text_version required');
-        }
-        if (typeof recordedDecision !== 'string' || recordedDecision === '') {
-            throw new Error('cookie-consent-banner: decision required');
-        }
-        if (typeof recordedAnalytics !== 'boolean') {
-            throw new Error('cookie-consent-banner: analytics_allowed boolean required');
+        const recorded = await this._recordOp.run(payload).catch(() => null);
+        if (!this.isConnected) return;
+        if (!isPlainRecord(recorded) || typeof recorded.cookie_consent_id !== 'string' || !recorded.cookie_consent_id
+            || typeof recorded.created_at !== 'string' || !recorded.created_at
+            || recorded.analytics_allowed !== analyticsAllowed || recorded.decision !== decision
+            || recorded.consent_text_version !== version) {
+            this.saveFailed = analyticsAllowed ? 'save_failed' : 'withdrawal_failed';
+            this.requestUpdate();
+            return;
         }
         const snapshot = {
-            cookieConsentId,
-            consentTextVersion,
-            decision: recordedDecision,
-            analyticsAllowed: recordedAnalytics,
+            cookieConsentId: recorded.cookie_consent_id,
+            consentTextVersion: version,
+            decision,
+            analyticsAllowed,
             analyticsOffered: analyticsConfigured,
-            decidedAt,
+            decidedAt: recorded.created_at,
         };
+        try {
+            if (analyticsAllowed && before !== storageGet(COOKIE_CONSENT_STORAGE_KEY)) {
+                window.location.reload();
+                return;
+            }
+            storageSetJson(COOKIE_CONSENT_STORAGE_KEY, snapshot);
+        } catch {
+            if (analyticsAllowed) {
+                this.saveFailed = 'save_failed';
+                this.requestUpdate();
+                return;
+            }
+        }
+        if (analyticsAllowed) allowNewGrant();
         this._consent.decide(snapshot);
-        this._persistSnapshot(snapshot);
-        if (publicAnalyticsInjected() && recordedAnalytics === false) {
+        if (mustReload) {
             window.location.reload();
         }
     }
@@ -444,6 +458,7 @@ export class CookieConsentBanner extends PlatformElement {
                     <a href=${this._legalUrl('/consent/cookies')}>${this.t('banner.link_consent')}</a>
                 </div>
                 ${consent.settingsOpen ? this._renderCategories(analyticsConfigured) : null}
+                ${this.saveFailed ? html`<p class="body" role="alert">${this.t('banner.' + this.saveFailed)}</p>` : null}
                 <div class="actions">
                     ${consent.settingsOpen
                         ? html`
@@ -454,12 +469,12 @@ export class CookieConsentBanner extends PlatformElement {
                           `
                         : analyticsConfigured
                           ? html`
-                                <button class="cosmic-btn cosmic-btn--primary" type="button" ?disabled=${busy}
+                                <button class="cosmic-btn" type="button" ?disabled=${busy}
                                     @click=${this._onAcceptAll}>
                                     ${this.t('banner.accept_all')}
                                 </button>
                                 <button class="cosmic-btn" type="button" ?disabled=${busy}
-                                    @click=${this._onNecessaryOnly}>
+                                    data-necessary @click=${this._onNecessaryOnly}>
                                     ${this.t('banner.necessary_only')}
                                 </button>
                                 <button class="cosmic-btn" type="button" ?disabled=${busy}
@@ -469,7 +484,7 @@ export class CookieConsentBanner extends PlatformElement {
                             `
                           : html`
                                 <button class="cosmic-btn cosmic-btn--primary" type="button" ?disabled=${busy}
-                                    @click=${this._onUnderstood}>
+                                    data-necessary @click=${this._onUnderstood}>
                                     ${this.t('banner.understood')}
                                 </button>
                             `}

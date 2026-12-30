@@ -1,4 +1,7 @@
 import { setPlatformFilesRouteSegment, clearPlatformFilesRouteSegment } from '@platform/lib/utils/platform-files-url.js';
+import type { PlatformElapsedTime } from '@platform/lib/components/platform-elapsed-time.js';
+import type { PlatformPriceChip } from '@platform/lib/components/platform-price-chip.js';
+import { prices, signIn } from '../helpers/company-prices.js';
 import { employeeFeedback, employeeState } from '../../../../apps/sync/ui/_helpers/employee-feedback.js';
 import { verifiedPath } from '../../../../apps/sync/ui/_helpers/direct-call.js';
 import { setViewport } from '@web/test-runner-commands';
@@ -52,6 +55,8 @@ async function overlay() {
     el.callId = 'call';
     el._status = 'active';
     await elementUpdated(el);
+    // The test skips the media handshake that normally starts the clock.
+    qs<PlatformElapsedTime>(shadow(el), 'platform-elapsed-time').startedAt = Date.now();
     return el;
 }
 
@@ -140,13 +145,18 @@ describe('Sync call overlay', () => {
     });
 
     for (const [width, theme] of [[320, 'light'], [390, 'dark'], [1440, 'dark']] as const) {
-        it(`shows the current media route with an accessible live hint at ${width}px`, async () => {
+        it(`shows the current media route with an accessible live hint at ${width}px`, async function () {
+            this.timeout(15000);
+            platformWs.request = async () => prices('Альфа', '0');
+            signIn('Альфа');
             await setViewport({width, height: 720});
             document.documentElement.dataset.theme = theme;
             const bus = getPlatformBus();
             bus.dispatch('sync/call_ui/overlay_opened', {call_id: 'call', channel_id: channelId});
             const el = await overlay();
             const header = qs(shadow(el), '.header');
+            const room = shadow(qs(header, 'platform-price-chip[action=room]'));
+            await waitUntil(() => qs(room, 'button').dataset.mode === 'paid');
             const indicator = shadow(qs(header, 'sync-call-route'));
             const trigger = qs(indicator, 'button');
             const hint = shadow(qs(indicator, 'platform-help-hint'));
@@ -174,7 +184,9 @@ describe('Sync call overlay', () => {
                 await waitUntil(() => bubble.textContent?.includes(text) === true);
                 expect(bubble.matches(':popover-open')).to.be.true;
                 expect(header.scrollWidth).to.equal(header.clientWidth);
+                expect(qs(room, 'button').dataset.mode).to.equal('paid');
                 const bounds = trigger.getBoundingClientRect();
+                expect(qs(room, 'button').getBoundingClientRect().right).to.be.at.most(bounds.left);
                 expect(Math.min(bounds.height, bounds.width)).to.be.at.least(44);
                 if (icon === 'link' || icon === 'server') {
                     expect(trigger.getAttribute('aria-label')).to.include(icon === 'link' ? 'P2P' : 'SFU');
@@ -252,7 +264,8 @@ describe('Sync call overlay', () => {
     });
 
     for (const locale of ['ru', 'en']) {
-        it('explains a denied voice request on the requester tile in ' + locale, async () => {
+        it('explains a denied voice request on the requester tile in ' + locale, async function () {
+            this.timeout(15000);
             if (locale !== 'en') await setup(locale);
             const el = await overlay();
             const tile = {isLocal: false, track: null, micMuted: false, isScreen: false, participantIdentity: 'Lara'};
@@ -286,6 +299,36 @@ describe('Sync call overlay', () => {
             }
         });
     }
+
+    it('shows live participation, prices a pinned note as STT and restricts guests', async () => {
+        await setViewport({width: 320, height: 568});
+        platformWs.request = async () => prices('Альфа', '0');
+        signIn('Альфа');
+        const el = await overlay();
+        const root = shadow(el);
+        const tile = {isLocal: false, track: null, micMuted: false, isScreen: false, participantIdentity: 'Lara'};
+        const listening = async (takingNote: boolean, speaker = 'me') => {
+            const metadata = JSON.stringify({
+                kind: 'flow_employee', phase: 'listening', speaker, call_id: 'call', taking_note: takingNote,
+            });
+            el._tiles = [{...tile, employee: employeeState(metadata, 'call')}];
+            await elementUpdated(el);
+        };
+        const chip = () => qs<PlatformPriceChip>(root, '.employee-actions platform-price-chip');
+        const participation = qs<PlatformPriceChip>(root, '.header platform-price-chip[action=room]');
+        await waitUntil(() => qs(shadow(participation), 'button').dataset.mode === 'paid');
+        await listening(false);
+        expect(chip().action).to.equal('employee');
+        await listening(true);
+        expect(chip().action).to.equal('stt');
+        await waitUntil(() => qs(shadow(chip()), 'button').dataset.mode === 'free');
+        await listening(true, 'another');
+        expect(root.querySelector('.employee-actions platform-price-chip')).to.equal(null);
+        el.participantIdentity = 'guest:01234567:Visitor';
+        await elementUpdated(el);
+        expect(participation.restricted).to.equal(true);
+        expect(shadow(participation).querySelector('.payer')).to.equal(null);
+    });
 
     it('shows guest recording status separately from ongoing speech and updates the administrator', async () => {
         const bus = getPlatformBus();
@@ -469,6 +512,44 @@ describe('Sync call overlay', () => {
         bus.dispatch('sync/messages_store/send_confirmed', {message: own, localId: 'same'});
         bus.dispatch('sync/messages_store/optimistic_failed', {channelId, localId: 'same', message: 'late'});
         expect(messages()).to.deep.equal({});
+    });
+
+    it('preserves the operator draft and requests review when a new message races the decision', async () => {
+        const editor = await fixture<SyncMessageComposer>(html`
+            <sync-message-composer .channelId=${channelId} thread-id="ticket" .operatorAfter=${'first'}></sync-message-composer>`);
+        editor._draft = 'This is resolved';
+        await elementUpdated(editor);
+        const root = shadow(editor);
+        expect(root.querySelector('.decisions .resolve')).to.exist;
+        editor.operatorAfter = 'newer';
+        await elementUpdated(editor);
+        expect(root.querySelector('.decisions')).to.be.null;
+        expect(editor._draft).to.equal('This is resolved');
+        root.querySelector<HTMLElement>('.reviewed')!.click();
+        await elementUpdated(editor);
+        expect(root.querySelector('.decisions .resolve')).to.exist;
+        expect(root.querySelector('.decisions .wait')).to.exist;
+        expect(editor._draft).to.equal('This is resolved');
+    });
+
+    it('includes the source service only on request, preserving the editable draft', async () => {
+        const editor = await fixture<SyncMessageComposer>(html`
+            <sync-message-composer .channelId=${channelId} .supportService=${'Wiki'}></sync-message-composer>
+        `);
+        editor._draft = 'Page access';
+        await elementUpdated(editor);
+        const root = shadow(editor);
+        const include = qs(root, '.include-service');
+        expect(include.textContent).to.contain('Wiki');
+        expect(editor._draft).to.equal('Page access');
+        if (!(include instanceof HTMLElement)) throw new Error('Missing button');
+        include.click();
+        await elementUpdated(editor);
+        expect(editor._draft).to.equal('Service — Wiki\nPage access');
+        expect(root.querySelector('.include-service') === null).to.equal(true);
+        editor._draft = 'Page access';
+        await elementUpdated(editor);
+        expect(qs(root, '.include-service').textContent).to.contain('Wiki');
     });
 
     it('isolates channel, thread and meeting drafts, and purges them on company change', async () => {

@@ -24,7 +24,7 @@
  *     автоматически 'edit').
  *   - `defaultNamespace: string` — обязателен для режима создания.
  *   - `mobileHeaderPanel` — оверлеи на мобилке и режим графа в колонке (страница заметки).
- *   - `markdownFormatting`, `markdownFormatProgress` — индикатор format Markdown (view): баннер под шапкой.
+ *   - `markdownFormatting`, `markdownFormatProgress` — прогресс на месте команды оформления заметки.
  *
  * Эмитит:
  *   - `edit-note`                — клик по карандашу в шапке view.
@@ -201,7 +201,7 @@ export class NetworkleNoteCardView extends PlatformElement {
     declare aiStatusText: string;
     declare aiTask: Record<string, unknown> | null;
     declare markdownFormatting: boolean;
-    declare markdownFormatProgress: Record<string, unknown> | null;
+    declare markdownFormatProgress: { done: number; total: number } | null;
     declare mobileHeaderActionsHost: HTMLElement | null;
     declare _editName: string;
     declare _editDescription: string;
@@ -323,6 +323,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                 padding-inline: 2px;
                 min-width: 0;
             }
+            .note-fields platform-price-chip { margin: 0; align-self: center; }
             .note-fields platform-field {
                 min-width: 0;
                 max-width: 100%;
@@ -442,84 +443,85 @@ export class NetworkleNoteCardView extends PlatformElement {
                 max-height: none;
                 overflow-x: hidden;
                 overflow-y: visible;
-                padding-right: var(--space-1);
+                /* Keep the price trigger's focus ring inside the scrollable region. */
+                padding-block-start: var(--space-2);
+                margin-block-start: calc(-1 * var(--space-2));
+                padding-inline-end: var(--space-2);
                 box-sizing: border-box;
             }
             .note-text-body-wrap {
-                min-height: 48px;
-                display: grid;
-                grid-template-columns: minmax(0, 1fr) auto;
-                align-items: start;
+                display: flow-root;
             }
             .format-tools {
+                float: inline-end;
                 display: grid;
-                justify-items: center;
-                gap: var(--space-1);
-            }
-            .format-tools platform-price-chip { margin: 0; }
-            .note-markdown-format-btn {
-                width: 48px;
-                height: 48px;
-                padding: 0;
-                border: none;
+                align-self: flex-end;
+                margin-inline-start: var(--space-3);
+                margin-block-end: var(--space-2);
+                color: var(--accent);
                 border-radius: var(--radius-full);
-                background: var(--networkle-note-action-bg);
-                color: var(--text-primary);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                cursor: pointer;
-                box-shadow: var(--glass-shadow-subtle);
-                transition: background var(--motion-duration-micro), filter var(--motion-duration-micro);
+                background: linear-gradient(110deg, var(--accent-subtle), color-mix(in srgb, currentColor 5%, transparent));
+                box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent);
             }
-            .note-markdown-format-btn:hover:not(:disabled) {
-                background: var(--glass-tint-medium);
-                filter: brightness(1.02);
+            .format-tools platform-price-chip {
+                grid-area: 1 / 2;
+                display: grid;
+                position: relative;
+                margin: 0;
+                min-inline-size: var(--control-height);
             }
-            .note-markdown-format-btn:disabled {
-                opacity: var(--opacity-disabled);
-                cursor: not-allowed;
+            .format-tools platform-price-chip::before {
+                content: '';
+                position: absolute;
+                inset-inline-start: 0;
+                inset-block: 28%;
+                pointer-events: none;
+                border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
             }
-            .note-markdown-format-btn svg {
-                display: block;
-                flex-shrink: 0;
+            .format-tools .note-markdown-format-btn, .format-status {
+                grid-area: 1 / 1;
+                box-sizing: border-box;
+                min-inline-size: 8.25rem;
+                min-block-size: var(--control-height);
+                padding-inline: var(--space-3);
+                color: inherit;
+                font-weight: var(--font-semibold);
             }
-            .note-markdown-format-banner {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-3);
-                flex-shrink: 0;
-                margin-bottom: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--glass-border-medium);
-                background: var(--glass-tint-medium);
-                color: var(--text-primary);
+            .format-tools .note-markdown-format-btn {
+                border-radius: var(--radius-full);
+                border-start-end-radius: 0;
+                border-end-end-radius: 0;
             }
-            .note-markdown-format-banner-main {
-                flex: 1;
-                min-width: 0;
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-            }
-            .note-markdown-format-banner-head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                font-size: var(--text-sm);
-                font-weight: 500;
-            }
-            .note-markdown-format-banner-pct {
-                flex-shrink: 0;
+            .format-tools .note-markdown-format-btn:focus-visible { outline-offset: -3px; }
+            /* Keep the command's intrinsic size while its progress takes the same grid cell. */
+            .note-markdown-format-btn:disabled { visibility: hidden; }
+            .format-status {
+                display: grid;
+                contain: inline-size;
+                align-content: center;
+                gap: var(--space-1);
                 font-size: var(--text-xs);
-                color: var(--text-secondary);
-                font-weight: 600;
+                font-variant-numeric: tabular-nums;
             }
-            .note-text-scroll.markdown-format-status-active .markdown {
-                opacity: 0.55;
-                transition: opacity var(--motion-duration-micro);
+            .format-caption {
+                display: flex;
+                align-items: center;
+                justify-content: space-evenly;
+                gap: var(--space-1);
+                white-space: nowrap;
+            }
+            .format-status .progress-track {
+                block-size: 3px;
+                background: color-mix(in srgb, currentColor 15%, transparent);
+            }
+            .format-status .progress-track > span { border-radius: inherit; }
+            @container note (max-width: 32rem) {
+                .format-tools .note-markdown-format-btn, .format-status:not(:only-child) {
+                    min-inline-size: var(--control-min-tap-target);
+                    padding-inline: var(--space-1);
+                }
+                .format-tools:has(button) .format-label { display: none; }
+                .format-status:not(:only-child) .progress-track { margin-inline: var(--space-1); }
             }
             .markdown {
                 box-sizing: border-box;
@@ -1648,7 +1650,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         const data = this._hasDraft() ? {
             title: this._editName, text: this._editDescription, date: this._editDate,
             tags: this._editTags, files: this._editAttachmentIds, subtype: this._editSubtype,
-            fileNames: this._editAttachmentIds.map(id => this._editAttachmentsMeta[id]?.name ?? ''),
+            fileNames: this._filesForEditing().map(file => file.name),
             voice: this._editVoiceEntityId, context: this._editContextEntityId,
         } : null;
         this._draftStatus = !writeNoteDraft(this._draftId, data) ? 'failed' : data ? 'saved' : '';
@@ -2737,13 +2739,17 @@ export class NetworkleNoteCardView extends PlatformElement {
         if (removed && this.isConnected && this.note?.entity_id === entityId) this.emit('attachments-changed');
     }
 
+    private _filesForEditing(): NetworkleFile[] {
+        const existing = new Map(networkleFiles(this.card?.attachments).map(file => [file.id, file]));
+        return this._editAttachmentIds.flatMap(id => {
+            const file = this._editAttachmentsMeta[id] ?? existing.get(id);
+            // A draft may reference a document before its attachment metadata arrives.
+            return file ? [file] : networkleFiles([{ document_id: id }]);
+        });
+    }
+
     private _renderNoteFiles() {
-        let files = networkleFiles(this.card?.attachments);
-        if (this.mode === 'edit') {
-            const existing = new Map(files.map(file => [file.id, file]));
-            files = this._editAttachmentIds.map(id => this._editAttachmentsMeta[id] ?? existing.get(id)
-                ?? { id, name: id, url: '', contentType: '' });
-        }
+        const files = this.mode === 'edit' ? this._filesForEditing() : networkleFiles(this.card?.attachments);
         return renderFiles(this, files, 'networkle_note_attachment',
             this._attachmentDelete.busy || this._attachmentUpload.busy || this._savePending(),
             id => void this._removeFile(id));
@@ -3123,35 +3129,44 @@ export class NetworkleNoteCardView extends PlatformElement {
         this._lastMobileToolbarPortHost = host;
     }
 
-    _renderMarkdownFormatStatusBanner() {
-        if (!this.markdownFormatting) {
-            return nothing;
-        }
-        const mfProg = this.markdownFormatProgress;
-        const progress = isPlainRecord(mfProg)
-            && typeof mfProg.done === 'number'
-            && typeof mfProg.total === 'number'
-            && mfProg.total > 0
+    private _renderFormatStatus() {
+        const progress = this.markdownFormatProgress;
+        const label = this.t('note_view.markdown_formatting');
+        const parts = progress && Number.isFinite(progress.done) && Number.isFinite(progress.total) && progress.total > 0
             ? {
-                done: mfProg.done,
-                total: mfProg.total,
-                pct: Math.min(100, Math.round((mfProg.done / mfProg.total) * 100)),
+                label: this.t('note_view.markdown_format_progress', { done: progress.done, total: progress.total }),
+                percent: Math.min(100, Math.max(0, Math.round(progress.done / progress.total * 100))),
             }
             : null;
+        const detail = parts ? `${label} · ${parts.label}` : label;
         return html`
-            <div class="note-markdown-format-banner" role="status" aria-live="polite">
-                <platform-spinner size="sm"></platform-spinner>
-                <div class="note-markdown-format-banner-main">
-                    <div class="note-markdown-format-banner-head">
-                        <span>${
-                            progress !== null
-                                ? this.t('note_view.markdown_format_progress', { done: progress.done, total: progress.total })
-                                : this.t('note_view.markdown_formatting')
-                        }</span>
-                        ${progress !== null ? html`<span class="note-markdown-format-banner-pct">${progress.pct}%</span>` : ''}
-                    </div>
-                    ${renderProgress(this.t('note_view.markdown_formatting'), progress === null ? null : progress.pct)}
-                </div>
+            <div class="format-status" title=${detail}>
+                <span class="format-caption" role="status" aria-label=${detail}>
+                    ${parts ? nothing : html`<platform-icon name="sparkle" size="16"></platform-icon>`}
+                    <span class="format-label">${this.t('note_view.markdown_format_running')}</span>
+                    ${parts ? html`<span>${parts.percent}%</span>` : nothing}
+                </span>
+                ${renderProgress(label, parts ? parts.percent : null)}
+            </div>
+        `;
+    }
+
+    private _renderFormatTools(hasText: boolean) {
+        if (!hasText && !this.markdownFormatting) return nothing;
+        const action = this.t('note_view.markdown_format_action');
+        return html`
+            <div class="format-tools">
+                ${hasText ? html`
+                    <button type="button" class="btn sm ghost note-markdown-format-btn"
+                        title=${action} aria-label=${action}
+                        ?disabled=${this.markdownFormatting}
+                        @click=${() => this.emit('format-markdown-request')}>
+                        <platform-icon name="sparkle" size="18"></platform-icon>
+                        <span class="format-label">${this.t('note_view.markdown_format_short')}</span>
+                    </button>
+                    <platform-price-chip action="formatting" compact></platform-price-chip>
+                ` : nothing}
+                ${this.markdownFormatting ? this._renderFormatStatus() : nothing}
             </div>
         `;
     }
@@ -3192,12 +3207,13 @@ export class NetworkleNoteCardView extends PlatformElement {
         const saved = this.mode === 'view' && !this._writing ? this.note : null;
         const date = saved ? this._noteDay(saved) : this._editDate;
         const tags = saved ? saved.tags : this._editTags;
+        const text = saved ? saved.description : this._editDescription;
         return html`
             <div class="note-fields">
                 <platform-field type="date" mode="edit" required pill-density="dense" pill-embed
                     aria-label=${this.t('note_edit.field_date')}
                     .placeholder=${this.t('note_edit.field_date')}
-                    .value=${date || null}
+                    .value=${date}
                     @change=${this._onEditDateChange}
                 ></platform-field>
                 <platform-field type="array" mode="edit" pill-density="dense" pill-embed
@@ -3210,6 +3226,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                     ${Array.isArray(tags) && tags.length ? nothing
                         : html`<platform-icon name="tag" size="14" slot="prefix"></platform-icon>`}
                 </platform-field>
+                <platform-price-chip compact action=${typeof text === 'string' && text.trim() ? 'indexing' : 'note_import'}></platform-price-chip>
                 ${this._writing?.textActive ? nothing : this._renderWritingStatus()}
             </div>
         `;
@@ -3273,14 +3290,17 @@ export class NetworkleNoteCardView extends PlatformElement {
                                 ${this.t('note_view.retry')}
                             </button>
                         </div>` : nothing}
-                    ${panelGraph ? nothing : this._renderMarkdownFormatStatusBanner()}
                     <div class="note-primary-pane">
                         ${panelGraph
                             ? this._renderNoteGraphInlineSection()
-                            : this._writing?.textActive ? this._renderWritingSurface()
+                            : this._writing?.textActive ? html`
+                                ${this._renderFormatTools(false)}
+                                ${this._renderWritingSurface()}
+                            `
                             : html`
-                                <div class=${`note-text-scroll${this.markdownFormatting ? ' markdown-format-status-active' : ''}`}>
+                                <div class="note-text-scroll">
                                     <div class="note-text-body-wrap">
+                                        ${this._renderFormatTools(description.length > 0)}
                                         ${description.length > 0
                                             ? html`
                                                 <article
@@ -3292,35 +3312,8 @@ export class NetworkleNoteCardView extends PlatformElement {
                                                 >
                                                     ${unsafeHTML(renderMarkdownToHtml(description))}
                                                 </article>
-                                                <div class="format-tools">
-                                                    <button
-                                                        type="button"
-                                                        class="note-markdown-format-btn"
-                                                        title=${this.t('note_view.markdown_format_action')}
-                                                        ?disabled=${this.markdownFormatting}
-                                                        @click=${() => this.emit('format-markdown-request')}
-                                                    >
-                                                        <svg
-                                                            xmlns="http://www.w3.org/2000/svg"
-                                                            width="20"
-                                                            height="20"
-                                                            viewBox="0 0 24 24"
-                                                            fill="none"
-                                                            stroke="currentColor"
-                                                            stroke-width="2"
-                                                            stroke-linecap="round"
-                                                            stroke-linejoin="round"
-                                                            aria-hidden="true"
-                                                        >
-                                                            <path d="M4 6h16" />
-                                                            <path d="M7 12h10" />
-                                                            <path d="M10 18h4" />
-                                                            <path d="M4 18h3" />
-                                                        </svg>
-                                                    </button>
-                                                    <platform-price-chip action="formatting" compact></platform-price-chip>
-                                                </div>
                                             `
+                                            : this.markdownFormatting ? nothing
                                             : html`<button type="button" class="empty-text"
                                                 @click=${(e: MouseEvent) => this._beginWriting(e, false)}
                                             >${this.t('note_view.no_description')}</button>`}

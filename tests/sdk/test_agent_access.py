@@ -54,6 +54,7 @@ from tests.rag.helpers import upload_rag_document_bytes, wait_rag_document_statu
 from tests.sdk.mail_access import verify_mailbox
 from tests.stock.test_stock_api import _done_inbound, _make_product, _make_warehouse
 from tests.sync.api._helpers import seed_namespace_via_repo
+from tests.worktracker.helpers.restricted import restricted_question
 
 
 def test_quote_range_requires_a_unique_verbatim_match() -> None:
@@ -237,7 +238,9 @@ async def test_help_search_pages_in_mcp_and_cli(client, auth_token_system, di) -
         ("задачи", "worktracker_list"),
     ):
         result = await session.call("linnex_help", {"query": term})
-        assert tool in {match["name"] for match in result["matches"]}
+        matches = result["matches"]
+        assert isinstance(matches, list)
+        assert any(isinstance(match, dict) and match.get("name") == tool for match in matches)
     query = " ".join(method.definition.name for method in methods.values())
     page = await session.call("linnex_help", {"query": query})
     cursor = page["nextCursor"]
@@ -834,6 +837,7 @@ async def test_browser_grant(
             "methods": "sync.send_message",
             "target.wiki": "one_page",
         }
+    warehouse = None
     if end_session == "commerce":
         await stock_di.company_init_service.init_company_stock(company_id="system")
         warehouse = await _make_warehouse(stock_client, "MC" + unique_id[:6])
@@ -956,18 +960,23 @@ async def test_browser_grant(
             return body["result"]["structuredContent"]
 
         if end_session == "commerce":
+            assert warehouse is not None
             assert "stock_warehouses" not in catalog.text
             await _commerce(
                 run, stock_client, shop_client, warehouse, form["target.shop"], unique_id
             )
         elif end_session == "evidence":
             await _verified_evidence(
-                run, frontend_client, office_client, networkle_client, rag_client, headers, form["target.networkle"], folder
+                run, frontend_client, office_client, networkle_client, rag_client, headers,
+                form["target.networkle"], form["target.documents"],
             )
         elif end_session == "tasks":
-            await _assigned_tasks(run, worktracker_client, headers, system_user_id, system_user2_id)
+            _, restricted = await restricted_question(
+                di.work_item_service, system_user2_id, unique_id, namespace=wiki_namespace,
+            )
+            await _assigned_tasks(run, worktracker_client, headers, system_user_id, system_user2_id, restricted.work_item_id)
         else:
-            await _document_evidence(run, office_client, rag_client, headers, folder, unique_id)
+            await _document_evidence(run, office_client, rag_client, headers, form["target.documents"], unique_id)
         return
     if end_session == "rag":
         listing = await client.post(resource, headers=auth, json={**rpc, "method": "prompts/list"})
@@ -1394,7 +1403,9 @@ async def _verified_evidence(run, frontend, office, memory, rag, headers, bank, 
         office, headers, catalog_id=folder, title="Payment", content=text.encode(),
         namespace=headers["X-Platform-Namespace"],
     )
-    await wait_rag_document_status(rag, index["rag_namespace_id"], file_id, headers)
+    namespace = index["rag_namespace_id"]
+    assert isinstance(namespace, str) and namespace
+    await wait_rag_document_status(rag, namespace, file_id, headers)
     question = {"mode": "semantic", "query": "Payment"}
     result = (await run("documents_find", question))["items"][0]
     assert not result.get("quote_range")
@@ -1413,7 +1424,7 @@ async def _verified_evidence(run, frontend, office, memory, rag, headers, bank, 
     url = receipt["review_url"]
     review = await frontend.get(url, headers=browser)
     assert review.status_code == 200 and text in review.text and bank in review.text
-    assert "preview_digest" not in review.text and selection["ref"]["checksum"] in review.text
+    assert "preview_digest" not in review.text and hit["ref"]["checksum"] in review.text
     version = re.search(r'name="version" value="([^"]+)"', review.text)
     assert version
     approved = await frontend.post(url, headers=browser, follow_redirects=False, data={
@@ -1433,7 +1444,7 @@ async def _verified_evidence(run, frontend, office, memory, rag, headers, bank, 
     assert any(text in item["content"] for item in retrieved["items"])
 
 
-async def _assigned_tasks(run, worktracker, headers, actor, other):
+async def _assigned_tasks(run, worktracker, headers, actor, other, restricted_id):
     space = headers["X-Platform-Namespace"]
     path = "/worktracker/api/v1/work-items"
 
@@ -1453,7 +1464,7 @@ async def _assigned_tasks(run, worktracker, headers, actor, other):
     assert "private" not in str(visible) and "assignment" not in str(visible)
     details = await run("worktracker_get", {"work_item_id": mine})
     assert details["description"] == "Delivery-private" and "variables" not in details
-    for target in (theirs, outside):
+    for target in (theirs, outside, restricted_id):
         await run("worktracker_get", {"work_item_id": target}, denied=True)
     await run("worktracker_list", {"assignee_user_id": other}, denied=True)
     changed = await worktracker.post(path + "/" + mine + "/assign", headers=headers, json={
@@ -1473,7 +1484,9 @@ async def _document_evidence(run, office, rag, headers, folder, unique_id):
         office, headers, catalog_id=folder, title="Shipment-" + unique_id,
         content=b"Shipment due on March 12.", namespace=headers["X-Platform-Namespace"],
     )
-    await wait_rag_document_status(rag, index["rag_namespace_id"], file_id, headers)
+    namespace = index["rag_namespace_id"]
+    assert isinstance(namespace, str) and namespace
+    await wait_rag_document_status(rag, namespace, file_id, headers)
     contents = await run("documents_list_catalog", target)
     assert [item["file_id"] for item in contents["documents"]] == [file_id]
     lexical = await run("documents_find", {**target, "mode": "lexical", "query": "Shipment"})

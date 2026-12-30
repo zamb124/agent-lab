@@ -1,10 +1,10 @@
 # Contact support
 
-**Purpose:** Collect the error details and complete a support request.
+**Purpose:** Contact support in Sync or prepare an email without signing in.
 
-**Problems solved:** no need to look for a support email or chat — the form is always at hand; the request goes with your account context, so answers come faster.
+**Problems solved:** You can reach support even if you are locked out.
 
-**Result:** the request filled and sent — the answer will arrive in your platform.
+**Result:** You know where to continue the conversation or send an email from your mail app.
 
 ## Step 1. Open the support page
 
@@ -26,8 +26,8 @@ Describe what you expected and what happened. Remove passwords and access keys f
 
 ## Step 4. Fill in the contact form
 
-**Result demonstration.** Enter your reply email, subject and describe the issue — the submit button opens a ready-made letter in your mail app, just press Send.
+**Result demonstration.** Enter your reply address, subject and question. Open a draft in your email app or copy the text into webmail.
 
-**Summary.** The fastest path is the support address at the top of the page; the form makes sure nothing is missed.
+**Summary.** Verify the address and send the email from your mail app. Check your inbox for the reply.
 
 ![Fill in the contact form](support--04-support-form-filled.png)

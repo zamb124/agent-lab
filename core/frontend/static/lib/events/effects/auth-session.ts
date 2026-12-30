@@ -1,4 +1,3 @@
-import { launchNotification } from '../../pwa/push-registration.js';
 import { mobileLauncherTarget, mobileResumeDashboard, mobileSessionRedirect } from '../../utils/auth-redirect.js';
 import { buildCompanySubdomainUrl } from '../../utils/company-url.js';
 import { mobileShell } from '../../utils/mobile-shell.js';
@@ -62,7 +61,7 @@ async function launchCompany(base: string, next: string, onPushFailure: PushFail
         throw new Error('auth/me: invalid launch destination');
     }
     const user = { user_id: data.user_id, company_id: data.company_id ?? undefined };
-    const notification = await launchNotification(user).catch((error: unknown) => {
+    const notification = await import('../../pwa/push-registration.js').then(push => push.launchNotification(user)).catch((error: unknown) => {
         onPushFailure(error);
         return null;
     });

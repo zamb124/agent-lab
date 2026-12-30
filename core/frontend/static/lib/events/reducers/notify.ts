@@ -5,6 +5,7 @@
  *   toasts: Array<{ id, type, message, duration, ts }>
  */
 
+import { supportDiagnostic } from '../../utils/support-diagnostic.js';
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent } from '../contract.js';
 import { isPlainRecord, payloadFields } from '../payload.js';
@@ -15,6 +16,7 @@ export interface NotifyToast {
     message: string;
     i18n_key: string | null;
     i18n_vars: Record<string, unknown> | null;
+    diagnostic?: string | null;
     duration: number;
     ts: number;
 }
@@ -34,7 +36,7 @@ function _nextToastId() {
 }
 
 function sameFeedback(a: NotifyToast, b: NotifyToast): boolean {
-    if (a.type !== b.type || a.message !== b.message || a.i18n_key !== b.i18n_key || a.duration !== b.duration) return false;
+    if (a.diagnostic !== b.diagnostic || a.type !== b.type || a.message !== b.message || a.i18n_key !== b.i18n_key || a.duration !== b.duration) return false;
     const left = a.i18n_vars;
     const right = b.i18n_vars;
     if (left === right) return true;
@@ -46,6 +48,9 @@ function sameFeedback(a: NotifyToast, b: NotifyToast): boolean {
 
 export function notifyReducer(state: NotifyState = initialNotifyState, event: PlatformEvent): NotifyState {
     switch (event.type) {
+        case CoreEvents.AUTH_LOGOUT_REQUESTED:
+        case CoreEvents.AUTH_COMPANY_SWITCHED:
+            return initialNotifyState;
         case CoreEvents.UI_TOAST_SHOW: {
             const p = payloadFields(event);
             const hasMessage = typeof p.message === 'string' && p.message.length > 0;
@@ -62,6 +67,7 @@ export function notifyReducer(state: NotifyState = initialNotifyState, event: Pl
                 message: hasMessage ? (p.message as string) : '',
                 i18n_key: hasI18nKey ? (p.i18n_key as string) : null,
                 i18n_vars: vars == null ? null : vars,
+                diagnostic: p.type === 'error' ? supportDiagnostic(p.diagnostic) : null,
                 duration: typeof p.duration === 'number' ? p.duration : 3000,
                 ts: event.meta.ts,
             };

@@ -2,7 +2,7 @@
   "flow_id": "psychologist_assistant",
   "name": "Ассистент Лары Швед",
   "description": "Эмпатичный ассистент психолога Лары Швед с поиском по базе знаний (rag_search)",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "tags": [
     "psychology",
     "assistant",
@@ -48,6 +48,27 @@
       "to_node": null
     }
   ],
+  "interface": {
+    "start_page_id": "main",
+    "pages": [
+      {
+        "page_id": "main",
+        "title": "Conversation",
+        "blocks": [
+          { "type": "agent_identity", "block_id": "agent-identity" },
+          {
+            "type": "conversation",
+            "block_id": "conversation",
+            "settings": {
+              "greeting": "О чём вам хотелось бы поговорить?",
+              "suggested_prompts": ["Хочу выговориться", "Не знаю, с чего начать"],
+              "show_model": false
+            }
+          }
+        ]
+      }
+    ]
+  },
   "variables": {
     "user_name": "",
     "embed_allowed_origins": [

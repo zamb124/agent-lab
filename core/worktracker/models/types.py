@@ -127,6 +127,7 @@ class WorkItemLinkKind(StrEnum):
     NETWORKLE_ENTITY = "networkle_entity"
     FLOW_SESSION = "flow_session"
     SYNC_MESSAGE = "sync_message"
+    MAIL_THREAD = "mail_thread"
     RAG_DOCUMENT = "rag_document"
     FILE = "file"
     CALENDAR_EVENT = "calendar_event"
@@ -155,10 +156,20 @@ class FlowSessionLink(WorktrackerModel):
     branch_id: str | None = None
 
 
+class MailThreadLink(WorktrackerModel):
+    """Только адрес цепочки. Заголовки Message-ID и тема остаются в Почте."""
+
+    link_kind: Literal[WorkItemLinkKind.MAIL_THREAD] = WorkItemLinkKind.MAIL_THREAD
+    mailbox_binding_id: str = Field(min_length=1, max_length=255)
+    thread_key: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class SyncMessageLink(WorktrackerModel):
     link_kind: Literal[WorkItemLinkKind.SYNC_MESSAGE] = WorkItemLinkKind.SYNC_MESSAGE
     channel_id: str = Field(..., min_length=1)
     message_id: str | None = None
+    requester_user_id: str | None = Field(default=None, min_length=1, max_length=64)
+    continues_message_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class RagDocumentLink(WorktrackerModel):
@@ -195,6 +206,7 @@ class WorkItemToWorkItemLink(WorktrackerModel):
 WorkItemLink = Annotated[
     NetworkleEntityLink
     | FlowSessionLink
+    | MailThreadLink
     | SyncMessageLink
     | RagDocumentLink
     | FileLink

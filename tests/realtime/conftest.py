@@ -11,6 +11,7 @@ import pytest_asyncio
 from apps.frontend.di import FrontendDi
 from apps.realtime.services.bus_service import RealtimeBusService
 from apps.realtime.services.command_dispatcher import CommandDispatcher
+from core.authz.service import AuthzService
 from core.config import get_settings
 from tests.fixtures.auth import Principal, seed_principal
 from tests.fixtures.clients import ServiceClients
@@ -46,11 +47,11 @@ async def command_cleanup() -> AsyncIterator[AsyncExitStack]:
 
 
 @pytest.fixture
-def realtime_event_log(realtime_service: None) -> RealtimeBusService:
+def realtime_event_log(realtime_service: None, authz_service: AuthzService) -> RealtimeBusService:
     """Строки лога пишет pytest в ту же БД, которую читает sweeper процесса granian."""
     _ = realtime_service
     realtime = get_settings().realtime
-    return RealtimeBusService(realtime, CommandDispatcher(realtime))
+    return RealtimeBusService(realtime, CommandDispatcher(realtime), authz_service)
 
 
 @pytest_asyncio.fixture(scope="session")

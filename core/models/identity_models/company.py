@@ -25,6 +25,11 @@ class CompanyDirectoryEntry(BaseModel):
     subdomain: str | None
 
 
+class CompanyOwnerEntry(BaseModel):
+    company_id: str
+    owner_user_id: str | None
+
+
 class Company(PlatformModel):
     """Компания. Глобальная таблица ``companies`` в ``platform_shared``.
 
@@ -133,6 +138,21 @@ class Company(PlatformModel):
     )
 
     @classmethod
+    async def list_after_by_company_id_asc(cls, after: str, *, limit: int) -> list[CompanyOwnerEntry]:
+        """Окно после стабильного ключа для межсервисных сверок."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        rows = await execute_raw(
+            """
+            SELECT company_id, owner_user_id FROM companies
+             WHERE company_id COLLATE "C" > $1
+             ORDER BY company_id COLLATE "C" ASC LIMIT $2
+            """,
+            [after, limit], using="shared",
+        )
+        return [CompanyOwnerEntry.model_validate(row) for row in rows]
+
+    @classmethod
     async def page_named_after_system_by_name_and_company_id_asc(
         cls, *, limit: int, offset: int
     ) -> OffsetPage[Company]:
@@ -206,6 +226,30 @@ class Company(PlatformModel):
         return await cls.objects.create(instance=company)
 
     @classmethod
+    async def record_initialization(
+        cls, company_id: str, status: str, error_details: JsonObject | None = None,
+    ) -> Self | None:
+        """Wait for activation to commit. A task may never replace concurrent account or billing changes."""
+        async with atomic(using="shared"):
+            current = await cls.objects.filter(company_id=company_id).for_update().get_or_none()
+            if current is None or current.status != "active":
+                return None
+            metadata = dict(current.metadata)
+            metadata["initialization_status"] = status
+            if error_details is None:
+                _ = metadata.pop("initialization_error", None)
+            else:
+                metadata["initialization_error"] = error_details
+            current.metadata = metadata
+            _ = await current.save(update_fields=["metadata"])
+            return current
+
+    @classmethod
+    async def finish_provisioning(cls, company_id: str) -> bool:
+        updated = await cls.objects.filter(company_id=company_id, status="provisioning").update(status="active")
+        return updated == 1
+
+    @classmethod
     async def by_subdomain(cls, subdomain: str) -> Self | None:
         if subdomain == "":
             raise ValueError("subdomain is required")
@@ -267,8 +311,8 @@ class Company(PlatformModel):
             return company
 
     @classmethod
-    async def for_billing(cls, company_id: str) -> Self:
-        """Взять блокировку строки внутри общей транзакции списания или пополнения."""
+    async def lock_by_id(cls, company_id: str) -> Self:
+        """Блокировка компании для операций с балансом, выдачи и отзыва ключей внутри shared-транзакции."""
         company = await cls.objects.filter(company_id=company_id).for_update().get_or_none()
         if company is None:
             raise ValueError(f"Company {company_id} not found")
@@ -279,7 +323,7 @@ class Company(PlatformModel):
         if company_id == "":
             raise ValueError("company_id is required")
         async with atomic(using="shared"):
-            company = await cls.for_billing(company_id)
+            company = await cls.lock_by_id(company_id)
             company.balance += amount
             _ = await company.save(update_fields=["balance"])
             return company

@@ -27,7 +27,8 @@ const relationIcons = {
     flow_session: 'workflow', file: 'paperclip', work_item: 'check-square', user: 'user',
 } satisfies Record<ObjectDestination['kind'], string>;
 
-function renderRelations(host: PlatformElement, notes: WorkItemNotes) {
+export function renderWorkItemRelations(host: PlatformElement, notes: Pick<WorkItemNotes,
+    'workItemId' | 'links' | 'files' | 'navigateRelated'>) {
     const targets = workItemDestinations(notes.workItemId, notes.links, notes.files);
     if (!targets.length) return nothing;
     const counts = new Map<string, number>();
@@ -93,7 +94,7 @@ export function renderWorkItemNotes(host: PlatformElement, notes: WorkItemNotes)
                 @files-change=${(event: CustomEvent<{ files: unknown[] }>) => notes.onFiles(event.detail.files)}
             ></platform-file-attachments>
         </section>
-        ${renderRelations(host, notes)}
+        ${renderWorkItemRelations(host, notes)}
     `;
 }
 

@@ -24,6 +24,7 @@ from core.models.payment_models import (
     PaymentStatus,
     PaymentSyncCandidate,
     PaymentSyncOperation,
+    ReceiptTerms,
 )
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 
@@ -56,9 +57,7 @@ TINKOFF_FAILED_STATUSES = frozenset(
 TINKOFF_REFUNDED_STATUSES = frozenset(
     {
         "REFUNDED",
-        "PARTIAL_REFUNDED",
         "REVERSED",
-        "PARTIAL_REVERSED",
     }
 )
 
@@ -109,6 +108,8 @@ def _platform_status(bank_status: str) -> str:
         return PaymentStatus.PENDING.value
     if bank_status in TINKOFF_FAILED_STATUSES:
         return PaymentStatus.FAILED.value
+    if bank_status in {"PARTIAL_REFUNDED", "PARTIAL_REVERSED"}:
+        return PaymentStatus.REVIEW.value
     if bank_status in TINKOFF_REFUNDED_STATUSES:
         return PaymentStatus.REFUNDED.value
     raise ValueError(f"unknown Tinkoff payment status: {bank_status}")
@@ -169,22 +170,33 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
             _ = response.raise_for_status()
             return parse_json_object(response.content, f"Tinkoff {method} response")
 
-    def _receipt(self, *, amount_kopecks: int, customer_email: str) -> JsonObject:
+    def _receipt(
+        self, *, amount_kopecks: int, customer_email: str, terms: ReceiptTerms | None,
+        customer_name: str | None, customer_inn: str | None,
+    ) -> JsonObject:
         email = customer_email.strip()
         if email == "":
             raise ValueError("customer_email is required when Tinkoff receipt_enabled is true")
+        if terms is None:
+            raise ValueError("Missing approved receipt terms")
+        buyer: JsonObject = {}
+        if customer_name or customer_inn:
+            if not customer_name or not customer_inn:
+                raise ValueError("Incomplete business receipt")
+            buyer = {"Customer": customer_name, "CustomerInn": customer_inn}
         return {
+            **buyer,
             "Email": email,
             "Taxation": self.config.taxation,
             "Items": [
                 {
-                    "Name": "Пополнение баланса",
+                    "Name": terms.name,
                     "Price": amount_kopecks,
                     "Quantity": 1,
                     "Amount": amount_kopecks,
-                    "Tax": "none",
-                    "PaymentMethod": "full_prepayment",
-                    "PaymentObject": "service",
+                    "Tax": terms.tax,
+                    "PaymentMethod": terms.method,
+                    "PaymentObject": terms.subject,
                 }
             ],
         }
@@ -224,8 +236,8 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
             if customer_email is None:
                 raise ValueError("customer_email is required when Tinkoff receipt_enabled is true")
             body["Receipt"] = self._receipt(
-                amount_kopecks=amount_kopecks,
-                customer_email=customer_email,
+                amount_kopecks=amount_kopecks, customer_email=customer_email, terms=request.receipt,
+                customer_name=request.customer_name, customer_inn=request.customer_inn,
             )
 
         logger.info(
@@ -268,11 +280,7 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
             )
         expected = compute_tinkoff_token(webhook_data, self.config.password)
         if expected != token_value:
-            logger.error(
-                "payments.tinkoff_webhook_token_mismatch",
-                expected_prefix=expected[:12],
-                received_prefix=token_value[:12],
-            )
+            logger.error("payments.tinkoff_webhook_token_mismatch")
             return WebhookVerificationResult(
                 is_valid=False,
                 error_message="Invalid Tinkoff webhook Token",
@@ -321,6 +329,9 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
         *,
         amount: float,
         customer_email: str | None,
+        receipt: ReceiptTerms | None,
+        customer_name: str | None = None,
+        customer_inn: str | None = None,
     ) -> str:
         clean_payment_id = payment_id.strip()
         if clean_payment_id == "":
@@ -335,7 +346,7 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
                 raise ValueError("customer_email is required when Tinkoff receipt_enabled is true")
             fields["Receipt"] = self._receipt(
                 amount_kopecks=amount_kopecks,
-                customer_email=customer_email,
+                customer_email=customer_email, terms=receipt, customer_name=customer_name, customer_inn=customer_inn,
             )
         data = await self._post_json("Cancel", fields)
         success = _require_bool(data["Success"], "Cancel.Success")

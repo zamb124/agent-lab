@@ -8,8 +8,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
+from apps.sync.channel_read_helpers import channel_read_from_entity
 from apps.sync.events import (
     MessageStatusChangedPayload,
+    channel_requirement,
     event_channel_pins_changed,
     event_message_created,
     event_message_deleted,
@@ -27,6 +29,7 @@ from apps.sync.models.lane_preview import lane_preview_from_content
 from apps.sync.models.message import SyncMessage
 from apps.sync.models.message_content import SyncMessageContent
 from apps.sync.models.messages import (
+    MessageAddress,
     MessageContentModel,
     MessageContentType,
     MessageCreate,
@@ -35,25 +38,27 @@ from apps.sync.models.messages import (
     ReactionEntry,
     TextPlainContent,
 )
+from apps.sync.models.thread_read import SyncThreadRead
 from apps.sync.models.threads import SyncThread
 from apps.sync.realtime.handlers import (
-    channel_read_entity,
     channel_recipient_user_ids,
 )
 from apps.sync.realtime.task_names import (
     DELIVER_CHANNEL_MESSAGE_NOTIFICATION,
-    DELIVER_SYNC_MENTION_NOTIFICATION,
     SYNC_AGGREGATE_CALL_TRANSCRIPT,
     SYNC_TRANSCRIBE_AUDIO_MESSAGE,
     SYNC_TRANSCRIBE_VIDEO_MESSAGE,
 )
 from apps.sync.sender_display import sender_brief_for_message
 from apps.sync.services.channel_scope import load_channel_row, require_channel_scope
+from apps.sync.services.support_history import eligible_support_authors
+from apps.sync.services.support_registration import SupportRegistration
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
 from core.config.models import DatabaseConfig
+from core.context.command import protect_command_reply
 from core.db.advisory_lock import session_advisory_lock
 from core.errors.boundary import PlatformAccessDeniedError
 from core.events import publish_events
@@ -64,13 +69,16 @@ from core.files.models import (
     VideoAttachmentContent,
 )
 from core.identity.flow_employee import is_flow_employee
-from core.models.identity_models import User
+from core.lanes import LaneRun, publish_lane_run
+from core.models.identity_models import SYSTEM_COMPANY_ID, User
 from core.pagination import CursorPage, OffsetPage
 from core.tasks import enqueue
 from core.types import JsonObject, parse_json_object
 from core.utils.ids import request_entity_id
 from core.utils.time import format_instant, parse_instant, utcnow
 from core.websocket import WsCommandError
+from core.worktracker.models import TERMINAL_WORK_ITEM_STATES
+from core.worktracker.models.response import ReplyIntent
 
 
 def _encode_message_cursor(*, sent_at: datetime, message_id: str) -> str:
@@ -117,6 +125,20 @@ async def _listed_message_sender_brief(
     if u is None:
         return await sender_brief_for_message(sender_user_id, resolve_user=False)
     return UserBrief(user_id=sender_user_id, display_name=u.name, avatar_url=u.avatar_url)
+
+
+async def _attach_questions(messages: list[MessageRead], *, reader_id: str | None = None) -> None:
+    questions = await SyncThread.support_questions([item.message_id for item in messages])
+    activity = await SyncThreadRead.latest_by_sent_at_and_message_id_desc(
+        [thread.thread_id for thread in questions.values()], reader_id,
+    ) if reader_id else {}
+    for item in messages:
+        thread = questions.get(item.message_id)
+        if thread is not None and thread.channel_id == item.channel_id:
+            item.support_thread_id = thread.thread_id
+            item.thread_activity = activity.get(thread.thread_id)
+            item.support_state = thread.support_state
+            item.support_updated_at = thread.support_updated_at
 
 
 async def _history_items(rows: list[SyncMessage], reader_id: str) -> list[MessageRead]:
@@ -166,53 +188,42 @@ async def _enqueue_channel_message_notifications(
     body: MessageCreate,
     message: MessageRead,
     actor_user_id: str,
-    channel_access: SyncChannelAccessService,
+    entity: SyncChannel,
+    member_ids: list[str],
 ) -> None:
-    entity = await SyncChannel.get(channel_id)
-    if entity is None:
-        raise ValueError(f"Channel {channel_id} not found.")
     preview = _notification_preview_from_message(message)
     is_direct = entity.channel_type == ChannelType.DIRECT.value
+    mentioned: set[str] = set(message.mentioned_user_ids or [])
     if is_direct:
         title = message.sender.display_name
     else:
         title = entity.name or "Канал"
-    member_ids = await channel_access.list_member_user_ids(channel_id)
-    mentioned: set[str] = set(message.mentioned_user_ids or [])
-    is_root_lane = body.thread_id is None
-
+    users = await User.get_many(member_ids) if member_ids else {}
     for uid in member_ids:
         if uid == actor_user_id:
             continue
-        recipient = await User.get(uid)
-        if recipient is not None and is_flow_employee(recipient):
-            # Wake-up flow-сотрудника (DM/@mention) — consumer group `flows`
-            # шины platform:events по событию sync/message/created; обычный
-            # mention/channel toast сотруднику не шлётся.
+        recipient = users.get(uid)
+        if recipient is None or is_flow_employee(recipient):
             continue
-        if uid in mentioned:
-            _ = await enqueue(
-                DELIVER_SYNC_MENTION_NOTIFICATION,
-                recipient_user_id=uid,
-                channel_id=channel_id,
-                message_id=message.message_id,
-                sender_display_name=message.sender.display_name,
-                notification_title=title,
-                body_preview=preview,
-                background_kind="sync_notify",
-            )
-        elif is_root_lane:
-            _ = await enqueue(
-                DELIVER_CHANNEL_MESSAGE_NOTIFICATION,
-                recipient_user_id=uid,
-                channel_id=channel_id,
-                message_id=message.message_id,
-                sender_display_name=message.sender.display_name,
-                notification_title=title,
-                body_preview=preview,
-                company_id=entity.company_id,
-                background_kind="sync_notify",
-            )
+        mention = uid in mentioned
+        if not mention and body.thread_id is not None:
+            continue
+        # Presence действует на уровне пользователя. Для внутреннего запроса
+        # нужен tenant получателя, включая приглашённых из другой компании.
+        if recipient.active_company_id not in recipient.companies:
+            continue
+        _ = await enqueue(
+            DELIVER_CHANNEL_MESSAGE_NOTIFICATION,
+            recipient_user_id=uid,
+            channel_id=channel_id,
+            message_id=message.message_id,
+            sender_display_name=message.sender.display_name,
+            notification_title=title,
+            body_preview=preview,
+            company_id=recipient.active_company_id,
+            mention=mention,
+            background_kind="sync_notify",
+        )
 
 
 async def _normalize_message_create_mentions(
@@ -397,7 +408,10 @@ async def message_read_from_db(
         m.message_id
     )
     sender = await sender_brief_for_message(m.sender_user_id, resolve_user=resolve_user)
-    return message_read_from_entity(m=m, contents=contents, sender=sender)
+    read = message_read_from_entity(m=m, contents=contents, sender=sender)
+    if not m.thread_id:
+        await _attach_questions([read])
+    return read
 
 
 async def send_message(
@@ -409,8 +423,11 @@ async def send_message(
     resolve_user: bool = False,
     forwarded_from_channel_id: str | None = None,
     forwarded_from_channel_name: str | None = None,
+    message_id: str | None = None,
+    team_response: bool | None = None,
 ) -> MessageRead:
-    message_id = _message_id(company_id, actor_user_id, body) if body.request_id or body.local_id else uuid4().hex
+    if message_id is None:
+        message_id = _message_id(company_id, actor_user_id, body) if body.request_id or body.local_id else uuid4().hex
     sent_at = utcnow()
     row = await SyncMessage.create_with_contents(
         message_id=message_id,
@@ -424,6 +441,8 @@ async def send_message(
         status=MessageStatus.SENT.value,
         sent_at=sent_at,
         contents=body.contents,
+        team_response=team_response,
+        reply_decision=body.reply_decision,
         forwarded_from_channel_id=forwarded_from_channel_id,
         forwarded_from_channel_name=forwarded_from_channel_name,
     )
@@ -480,13 +499,15 @@ async def _validate_reply(
 
 
 async def _existing_submission(
-    company_id: str, actor_id: str, channel_id: str, body: MessageCreate,
+    company_id: str, actor_id: str, channel_id: str, body: MessageCreate, forwarded_from: SyncChannel | None,
 ) -> MessageRead | None:
     previous = await SyncMessage.by_message_id(_message_id(company_id, actor_id, body))
     if previous is None:
         return None
     if (
         previous.company_id != company_id or previous.sender_user_id != actor_id
+        or previous.forwarded_from_channel_id != (forwarded_from.channel_id if forwarded_from else None)
+        or previous.reply_decision != body.reply_decision
         or previous.channel_id != channel_id or previous.thread_id != body.thread_id
         or previous.parent_message_id != body.parent_message_id or previous.deleted_at is not None
         or previous.call_id != body.call_id or (body.request_id is not None and previous.edited_at is not None)
@@ -495,6 +516,10 @@ async def _existing_submission(
     result = await message_read_from_db(previous, resolve_user=True)
     if _submission_contents(result.contents) != _submission_contents(body.contents):
         raise WsCommandError("conflict", "Message content no longer matches the request", error_code="conflict")
+    # Повтор команды возвращает исходную квитанцию. Статус очереди приходит отдельным событием и в истории.
+    if result.support_thread_id:
+        result.support_state = None
+        result.support_updated_at = None
     return result
 
 
@@ -505,6 +530,9 @@ async def send_message_with_side_effects(
     user: User,
     authz: AuthzService,
     channel_access: SyncChannelAccessService,
+    registration: SupportRegistration,
+    active_company_id: str,
+    forwarded_from: SyncChannel | None = None,
 ) -> MessageRead:
     # Авторизация отправки — ensure_actor_may_send_to_channel целиком:
     # FGA-членство для пользователей, joined-строка звонка для гостей,
@@ -528,46 +556,119 @@ async def send_message_with_side_effects(
         actor_user_id=user.user_id,
         channel_access=channel_access,
     )
+    thread = None
+    if body.thread_id is not None:
+        thread = await SyncThread.get(body.thread_id)
+        if thread is None or thread.company_id != company_id or thread.channel_id != channel_id:
+            raise WsCommandError("forbidden", "Invalid thread destination", error_code="forbidden")
     if body.request_id is not None:
         await _validate_reply(company_id, channel_id, normalized_body)
+    managed = channel_row.channel_type == ChannelType.SUPPORT.value
+    if managed:
+        protect_command_reply(channel_requirement(channel_id))
     if body.request_id or body.local_id:
-        existing = await _existing_submission(company_id, user.user_id, channel_id, normalized_body)
+        existing = await _existing_submission(company_id, user.user_id, channel_id, normalized_body, forwarded_from)
         if existing is not None:
             return existing
-    message = await send_message(
-        channel_id,
-        normalized_body,
-        actor_user_id=user.user_id,
-        company_id=company_id,
-        resolve_user=True,
-    )
-    await _enqueue_channel_message_notifications(
-        channel_id=channel_id,
-        body=normalized_body,
-        message=message,
-        actor_user_id=user.user_id,
-        channel_access=channel_access,
-    )
+    if managed and body.parent_message_id:
+        parent = await SyncMessage.by_message_id(body.parent_message_id)
+        if (
+            not parent or parent.channel_id != channel_id or parent.company_id != company_id
+            or (parent.deleted_at and not parent.thread_anchor)
+            or (parent.thread_id != body.thread_id and (not thread or thread.root_message_id != parent.message_id))
+        ):
+            raise WsCommandError("forbidden", "Invalid reply address", error_code="forbidden")
+        if not thread:
+            prior = (await SyncThread.support_questions([parent.message_id])).get(parent.message_id)
+            if prior and prior.support_state not in TERMINAL_WORK_ITEM_STATES:
+                raise WsCommandError("conflict", "Reply inside the open question", error_code="conflict")
+    if thread and thread.is_support_question and thread.support_state in TERMINAL_WORK_ITEM_STATES:
+        raise WsCommandError("conflict", "This question is closed. Continue from the original question.", error_code="conflict")
     recipients = await channel_recipient_user_ids(channel_access, channel_id)
-    channel_entity = await SyncChannel.get(channel_id)
-    if channel_entity is None:
-        raise WsCommandError(
-            "not_found", f"Channel {channel_id} not found.", error_code="not_found"
-        )
-    created_event = event_message_created(
-        message,
-        company_id=company_id,
-        recipient_user_ids=recipients,
-        channel_type=channel_entity.channel_type,
-        local_id=body.local_id if body.local_id else None,
+    message_id = (
+        _message_id(company_id, user.user_id, body)
+        if body.request_id or body.local_id else uuid4().hex
     )
-    events: list[PlatformEvent] = [created_event]
+
+    team_response = None
+    customer = False
+    if managed and not body.call_id and not is_flow_employee(user):
+        # Один человек может состоять в обеих компаниях. Сторону выбирает контекст команды.
+        customer = (
+            active_company_id == company_id and channel_row.support_requester_id in (None, user.user_id)
+            and await channel_access.is_company_member(company_id, user.user_id)
+        )
+        if not customer and (
+            active_company_id != SYSTEM_COMPANY_ID
+            or channel_row.support_requester_id == user.user_id
+            or not await channel_access.is_company_member(SYSTEM_COMPANY_ID, user.user_id)
+        ):
+            raise WsCommandError("forbidden", "Switch to the question's company", error_code="forbidden")
+        if thread and thread.is_support_question:
+            if not customer and thread.created_by_user_id == user.user_id:
+                raise WsCommandError("forbidden", "Cannot answer your own question as operator", error_code="forbidden")
+            team_response = not customer
+
+    if body.reply_decision and (not team_response or not body.local_id):
+        raise WsCommandError("forbidden", "Expected an operator reply with a stable id", error_code="forbidden")
+    if managed and thread and thread.is_support_question and team_response is None:
+        raise WsCommandError("forbidden", "Only participants can reply to questions", error_code="forbidden")
+
+    async def persist() -> MessageRead:
+        return await send_message(
+            channel_id, normalized_body, actor_user_id=user.user_id,
+            company_id=company_id, resolve_user=True, message_id=message_id, team_response=team_response,
+            forwarded_from_channel_id=forwarded_from.channel_id if forwarded_from else None,
+            forwarded_from_channel_name=forwarded_from.name if forwarded_from else None,
+        )
+
+    def build_event(created: MessageRead) -> PlatformEvent:
+        return event_message_created(
+            created, company_id=company_id, recipient_user_ids=recipients,
+            channel_type=channel_row.channel_type, local_id=body.local_id,
+        )
+
+    events: list[PlatformEvent] = []
+    start_question = (
+        customer and body.thread_id is None
+        and (channel_row.support_requester_id is not None or company_id != SYSTEM_COMPANY_ID)
+    )
+    if managed:
+        if (
+            not thread and not start_question and not body.call_id and not is_flow_employee(user)
+            and (channel_row.support_requester_id or company_id != SYSTEM_COMPANY_ID)
+        ):
+            raise WsCommandError("forbidden", "Reply in the assigned question", error_code="forbidden")
+
+        async def submit() -> LaneRun[MessageRead]:
+            return await SyncMessage.submit_support_message(
+                company_id=company_id, channel_id=channel_id, sender_id=user.user_id,
+                message_id=message_id, start_question=start_question, persist=persist, build_event=build_event,
+            )
+
+        if thread and team_response is not None:
+            intent = ReplyIntent(
+                message_id=message_id, sender_id=user.user_id, team=team_response, decision=body.reply_decision,
+            )
+            async with registration.delivering(thread, intent):
+                run = await submit()
+        else:
+            run = await submit()
+        message = run.result
+        await publish_lane_run(run, using="sync")
+    else:
+        message = await persist()
+        events.append(build_event(message))
+        await _enqueue_channel_message_notifications(
+            channel_id=channel_id, body=normalized_body, message=message,
+            actor_user_id=user.user_id, entity=channel_row, member_ids=recipients,
+        )
     audio_idx = _find_first_audio_content_index(normalized_body.contents)
     if audio_idx is not None:
         block = normalized_body.contents[audio_idx]
         if isinstance(block.data, AudioAttachmentContent):
             enqueue_stt = block.data.transcription_status == AudioTranscriptionStatus.IDLE and (
-                block.data.source_speech_to_chat or channel_entity.transcribe_voice_messages
+                block.data.source_speech_to_chat or channel_row.transcribe_voice_messages
             )
             if enqueue_stt:
                 processing_contents = set_audio_transcription_state(
@@ -603,7 +704,8 @@ async def send_message_with_side_effects(
                     actor_user_id=user.user_id,
                     background_kind="sync_transcribe",
                 )
-    await publish_events(events)
+    if events:
+        await publish_events(events)
     return message
 
 
@@ -626,7 +728,9 @@ class SyncMessageService:
         authz: AuthzService,
         channel_access: SyncChannelAccessService,
         database: DatabaseConfig,
+        registration: SupportRegistration,
     ) -> None:
+        self._registration: SupportRegistration = registration
         self._database: DatabaseConfig = database
         self._authz: AuthzService = authz
         self._channel_access: SyncChannelAccessService = channel_access
@@ -635,6 +739,7 @@ class SyncMessageService:
         self,
         *,
         user: User,
+        active_company_id: str,
         channel_id: str,
         body: MessageCreate,
     ) -> MessageRead:
@@ -646,27 +751,29 @@ class SyncMessageService:
                 or data.transcription_text or data.transcription_error
             ):
                 raise WsCommandError("forbidden", "Reserved transcription.", error_code="forbidden")
-        return await self.send_from_service(user=user, channel_id=channel_id, body=body)
+        return await self.send_from_service(user=user, channel_id=channel_id, body=body, active_company_id=active_company_id)
 
     async def send_from_service(
-        self, *, user: User, channel_id: str, body: MessageCreate
+        self, *, user: User, channel_id: str, body: MessageCreate, active_company_id: str,
+        forwarded_from: SyncChannel | None = None,
     ) -> MessageRead:
         if body.request_id and body.local_id:
             raise WsCommandError("conflict", "Ambiguous submission identifier.", error_code="conflict")
+
+        async def submit() -> MessageRead:
+            sent = await send_message_with_side_effects(
+                channel_id=channel_id, body=body, user=user, active_company_id=active_company_id,
+                authz=self._authz, channel_access=self._channel_access, registration=self._registration,
+                forwarded_from=forwarded_from,
+            )
+            sent.local_id = body.local_id
+            return sent
+
         if body.request_id or body.local_id:
             key = _message_id("", user.user_id, body)
             async with session_advisory_lock(self._database.sync_url, "sync:send", key, wait_timeout=10):
-                return await self._send_once(user=user, channel_id=channel_id, body=body)
-        return await self._send_once(user=user, channel_id=channel_id, body=body)
-
-    async def _send_once(self, *, user: User, channel_id: str, body: MessageCreate) -> MessageRead:
-        return await send_message_with_side_effects(
-            channel_id=channel_id,
-            body=body,
-            user=user,
-            authz=self._authz,
-            channel_access=self._channel_access,
-        )
+                return await submit()
+        return await submit()
 
     async def list_messages(
         self,
@@ -676,6 +783,7 @@ class SyncMessageService:
         limit: int,
         before: str | None,
         after: str | None,
+        for_operator: bool = False,
     ) -> CursorPage[MessageRead]:
         _scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
         if before is not None and after is not None:
@@ -713,6 +821,15 @@ class SyncMessageService:
 
         chronological = list(reversed(rows))
         items = await _history_items(chronological, user_id)
+        if _scope.channel.channel_type == ChannelType.SUPPORT.value:
+            await _attach_questions(items, reader_id=user_id)
+            if for_operator:
+                candidates = [m for m in items if not (m.support_thread_id or m.thread_id or m.call_id)]
+                authors = await eligible_support_authors(
+                    self._authz, _scope, user_id, {m.sender.user_id for m in candidates},
+                )
+                for item in candidates:
+                    item.can_register_question = item.sender.user_id in authors
 
         oldest = chronological[0]
         newest = chronological[-1]
@@ -731,6 +848,24 @@ class SyncMessageService:
             next_cursor=next_cursor,
             prev_cursor=prev_cursor,
             has_more=window.has_more_older,
+        )
+
+    async def locate(self, *, user_id: str, channel_id: str, message_id: str) -> MessageAddress:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        message = await SyncMessage.by_message_id(message_id)
+        if (
+            not message or message.channel_id != channel_id or message.company_id != scope.channel.company_id
+            or (message.deleted_at and not message.thread_anchor)
+        ):
+            raise WsCommandError("not_found", "Message unavailable", error_code="not_found")
+        root_id = message_id
+        if message.thread_id:
+            thread = await SyncThread.get(message.thread_id)
+            if not thread or thread.channel_id != channel_id or thread.company_id != message.company_id:
+                raise WsCommandError("not_found", "Thread unavailable", error_code="not_found")
+            root_id = thread.root_message_id
+        return MessageAddress(
+            channel_id=channel_id, message_id=message_id, root_message_id=root_id, thread_id=message.thread_id,
         )
 
     async def list_thread(
@@ -754,22 +889,16 @@ class SyncMessageService:
                 "thread_id does not belong to channel_id",
                 error_code="ws_invalid_payload",
             )
-        rows = await SyncMessage.list_alive_by_sent_at_asc(
-            thread_id=thread_id,
+        rows = await SyncMessage.list_alive_by_sent_at_and_message_id_asc(
+            thread_id=thread_id, channel_id=channel_id,
             limit=limit,
             offset=offset,
         )
-        if not rows:
-            return OffsetPage[MessageRead](
-                items=[],
-                total=0,
-                limit=limit,
-                offset=offset,
-            )
-        items = await _history_items(rows, user_id)
+        total = await SyncMessage.count_thread_messages(channel_id, thread_id)
+        items = await _history_items(rows, user_id) if rows else []
         return OffsetPage[MessageRead](
             items=items,
-            total=len(items),
+            total=total,
             limit=limit,
             offset=offset,
         )
@@ -862,13 +991,16 @@ class SyncMessageService:
                 "forbidden", "Insufficient permission to delete.", error_code="forbidden"
             )
         now = utcnow()
-        await SyncMessage.soft_delete(message_id, now)
+        anchor_id = await SyncMessage.soft_delete(
+            message_id, now, support=scope.channel.channel_type == ChannelType.SUPPORT.value and not m.thread_id,
+        )
         ch = await SyncChannel.get(channel_id)
         recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         events: list[PlatformEvent] = [
             event_message_deleted(
                 channel_id,
                 message_id,
+                anchor_thread_id=anchor_id,
                 company_id=company_id,
                 recipient_user_ids=recipients,
             ),
@@ -885,7 +1017,7 @@ class SyncMessageService:
                 if ch2 is not None:
                     events.append(
                         event_channel_pins_changed(
-                            channel_read_entity(ch2),
+                            channel_id, ch2.pinned_message_ids,
                             company_id=company_id,
                             recipient_user_ids=recipients,
                         ),
@@ -896,19 +1028,17 @@ class SyncMessageService:
     async def forward_message(
         self,
         *,
-        user_id: str,
+        user: User,
+        active_company_id: str,
         from_channel_id: str,
         message_id: str,
         to_channel_id: str,
+        local_id: str | None,
         thread_id: str | None,
     ) -> MessageRead:
-        _source_scope = await require_channel_scope(
-            from_channel_id, user_id=user_id, authz=self._authz
-        )
-        target_scope = await require_channel_scope(
-            to_channel_id, user_id=user_id, authz=self._authz
-        )
-        company_id = target_scope.tenant_company_id
+        source = await require_channel_scope(from_channel_id, user_id=user.user_id, authz=self._authz)
+        if source.channel.support_requester_id:
+            raise WsCommandError("forbidden", "Private support messages cannot be forwarded", error_code="forbidden")
         m = await SyncMessage.by_message_id(message_id)
         if m is None:
             raise WsCommandError("not_found", "Message not found.", error_code="not_found")
@@ -922,42 +1052,10 @@ class SyncMessageService:
             m.message_id
         )
         _require_user_contents(contents)
-        body = MessageCreate(
-            thread_id=thread_id,
-            parent_message_id=None,
-            contents=contents,
+        return await self.send_from_service(
+            channel_id=to_channel_id, user=user, active_company_id=active_company_id, forwarded_from=source.channel,
+            body=MessageCreate(thread_id=thread_id, contents=contents, local_id=local_id),
         )
-        src_ch = await SyncChannel.get(from_channel_id)
-        if src_ch is None:
-            raise WsCommandError("not_found", "Source channel not found.", error_code="not_found")
-        raw_name = src_ch.name
-        fwd_label = (
-            raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() != "" else None
-        )
-        forwarded_message = await send_message(
-            to_channel_id,
-            body,
-            actor_user_id=user_id,
-            company_id=company_id,
-            resolve_user=True,
-            forwarded_from_channel_id=from_channel_id,
-            forwarded_from_channel_name=fwd_label,
-        )
-        recipients = await channel_recipient_user_ids(self._channel_access, to_channel_id)
-        dst_ch = await SyncChannel.get(to_channel_id)
-        if dst_ch is None:
-            raise WsCommandError("not_found", "Target channel not found.", error_code="not_found")
-        await publish_events(
-            [
-                event_message_created(
-                    forwarded_message,
-                    company_id=company_id,
-                    recipient_user_ids=recipients,
-                    channel_type=dst_ch.channel_type,
-                ),
-            ]
-        )
-        return forwarded_message
 
     async def react(
         self,
@@ -1045,16 +1143,15 @@ class SyncMessageService:
             raise WsCommandError(
                 "internal", "Channel disappeared after update.", error_code="internal"
             )
-        cr = channel_read_entity(ch2)
         recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
         await publish_events(
             [
                 event_channel_pins_changed(
-                    cr, company_id=company_id, recipient_user_ids=recipients
+                    channel_id, ch2.pinned_message_ids, company_id=company_id, recipient_user_ids=recipients
                 ),
             ]
         )
-        return cr
+        return await channel_read_from_entity(ch2, viewer_user_id=user_id, channel_access=self._channel_access)
 
     async def transcribe_audio(
         self,

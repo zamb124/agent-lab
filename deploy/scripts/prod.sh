@@ -19,6 +19,7 @@ require_command git || exit 1
 require_command docker || exit 1
 require_command python3 || exit 1
 if [[ $# -eq 0 ]]; then
+  make legal-check
   require_command helm || exit 1
   require_command kubectl || exit 1
 fi

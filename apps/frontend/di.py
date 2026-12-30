@@ -21,7 +21,7 @@ from core.capabilities.platform_operations import PlatformOperations
 from core.capabilities.reviews import ActionReviews
 from core.clients.llm.provider_runtime_status import LLMRuntimeStatusService
 from core.clients.service_client import ServiceClient
-from core.config.models import BillingConfig, RAGConfig, SpeechProvidersConfig
+from core.config.models import BillingConfig, DatabaseConfig, RAGConfig, SpeechProvidersConfig
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.files.company_storage_service import CompanyStorageService
@@ -31,6 +31,8 @@ from core.http.router_egress import RouterEgress
 from core.payments import PaymentService
 from core.provider_balances import ProviderBalanceStore
 from core.short_links.service import ShortLinkService
+from core.worktracker.di import work_queue_access
+from core.worktracker.service import WorkItemService
 
 
 @recipe
@@ -56,7 +58,8 @@ def router_control_http(
     ))
 
 
-class FrontendDi(PlatformDi, recipes=(desktop_release_config, router_control_http)):
+class FrontendDi(PlatformDi, recipes=(work_queue_access, desktop_release_config, router_control_http)):
+    database: DatabaseConfig
     voice: SpeechProvidersConfig
     rag: RAGConfig
     billing: BillingConfig
@@ -75,6 +78,7 @@ class FrontendDi(PlatformDi, recipes=(desktop_release_config, router_control_htt
     payment_service: PaymentService
     public_search_favicon_service: PublicSearchFaviconService
     seo_snapshot_service: SeoSnapshotService
+    work_items: WorkItemService
     service_client: ServiceClient
     short_link_service: ShortLinkService
 

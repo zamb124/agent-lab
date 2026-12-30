@@ -5,16 +5,20 @@ import json
 from datetime import timedelta
 
 import pytest
-from a2a.types import Message, Part, Role, TaskState, TaskStatusUpdateEvent
+from a2a.types import Message, Part, Role, TaskState
+from httpx2 import AsyncClient
 from pydantic import ValidationError
 
+from apps.flows.src.a2a.ingress_message import canceled_event
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
-from apps.flows.src.streaming.base import canceled_status
+from apps.flows.src.state.cancellation import CancellationToken
+from core.clients.redis_client import RedisClient
 from core.context import require_context
 from core.files.file_ref import FileRef
 from core.secrets.crypto import encrypt_secret
 from core.utils.time import utcnow
+from tests.fixtures.agreements import business_workspace
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles]
 
@@ -88,9 +92,7 @@ async def test_cancel_fences_queued_turn_and_internal_continuation(unique_id: st
     await A2ATaskProjection.append_event(
         company_id=company_id,
         event_identity=f"terminal:{run.task_id}:canceled",
-        event=TaskStatusUpdateEvent(
-            task_id=run.task_id, context_id=run.context_id, status=canceled_status(run.task_id),
-        ),
+        event=canceled_event(run.task_id, run.context_id),
     )
     for dispatch in (turn, continuation):
         assert await FlowDispatch.claim(session_id=run.session_id, dispatch_id=dispatch.dispatch_id) is None
@@ -113,6 +115,11 @@ async def test_claim_validates_full_command_before_consuming_it(unique_id: str) 
     assert row is not None
     assert row.command_encrypted and run.context.auth_token not in row.command_encrypted
     broken = json.loads(run.model_dump_json())
+    saved_context = broken["context"]
+    issued_at = saved_context.pop("issued_at")
+    with pytest.raises(ValidationError, match="issued_at"):
+        _ = FlowRun.model_validate_json(json.dumps(broken))
+    saved_context["issued_at"] = issued_at
     broken["files"] = [{}]
     _ = await FlowDispatch.objects.filter(dispatch_id=row.dispatch_id).update(
         returning=False, using="flows", command_encrypted=encrypt_secret(json.dumps(broken)),
@@ -129,3 +136,30 @@ async def test_claim_validates_full_command_before_consuming_it(unique_id: str) 
     assert received.files == run.files and received.files[0].file_id == unique_id
     assert received.context.auth_token == run.context.auth_token
     assert received.context.state is None and received.context.flow_config is None
+
+
+@pytest.mark.parametrize("restore", (False, True))
+async def test_mandate_revocation_fences_pending_and_running_turns(
+    frontend_client_http: AsyncClient, auth_headers: dict[str, str], auth_headers_system: dict[str, str],
+    platform_redis_client: RedisClient, unique_id: str, restore: bool,
+) -> None:
+    workspace = await business_workspace(frontend_client_http, auth_headers, unique_id)
+    with workspace.as_owner():
+        company_id, run, _ = _turn(unique_id)
+        _, _, dispatch = await FlowDispatch.accept_turn(run)
+        assert dispatch
+        running = CancellationToken(f"running-{unique_id}", platform_redis_client, check_interval=0)
+        assert not await running.is_cancelled()
+        await workspace.hold(True)
+        if restore:
+            await workspace.hold(False)
+        assert await running.is_cancelled()
+        assert await FlowDispatch.claim(session_id=run.session_id, dispatch_id=dispatch.dispatch_id) is None
+        task = await A2ATaskProjection.any_task_in_company(company_id=company_id, task_id=run.task_id)
+        assert task and task.status.state == TaskState.TASK_STATE_CANCELED
+        assert not await FlowDispatch.admit_execution(run.context, task_id=run.task_id, context_id=run.context_id)
+        assert await FlowDispatch.claim(session_id=run.session_id, dispatch_id=dispatch.dispatch_id) is None
+    if restore:
+        with workspace.as_owner():
+            fresh = CancellationToken(f"fresh-{unique_id}", platform_redis_client)
+            assert not await fresh.is_cancelled()

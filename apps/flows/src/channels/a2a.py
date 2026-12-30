@@ -31,6 +31,7 @@ from a2a.types import (
 )
 
 from apps.flows.config import get_settings as get_flows_settings
+from apps.flows.src.a2a.ingress_message import canceled_event
 from apps.flows.src.a2a.share_task_redaction import (
     artifact_event_for_share_viewer,
     task_for_share_viewer,
@@ -61,7 +62,7 @@ from apps.flows.src.services.hitl_conversation_service import HitlConversationSe
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import OperatorTaskInterrupt
 from apps.flows.src.streaming import Emitter
-from apps.flows.src.streaming.base import StreamEvent, canceled_status
+from apps.flows.src.streaming.base import StreamEvent
 from apps.flows.src.streaming.subscriber import EventSubscriber
 from apps.idle.tasks.task_names import TASK_SEND_TASK_UPDATE
 from core.a2a import (
@@ -69,7 +70,6 @@ from core.a2a import (
     A2AErrorCode,
     is_terminal_a2a_task_state,
     mapping_from_struct,
-    struct_from_mapping,
 )
 from core.a2a.client_tools import client_tool_results_from_message
 from core.a2a.pending_call import PlatformA2APendingCall
@@ -683,19 +683,9 @@ class A2AChannel(BaseChannel):
                     child.base_url, child.a2a_task_id, headers=headers, external=headers is not None,
                 )
 
-        cancel_event = TaskStatusUpdateEvent(
-            task_id=accessible.id,
-            context_id=accessible.context_id,
-            status=canceled_status(cancel_task_id),
-        )
-        cancel_event.metadata.CopyFrom(
-            struct_from_mapping(
-                {"platformEventId": f"terminal:{accessible.id}:canceled"}
-            )
-        )
         _ = await self._projection_service.publish(
             company_id=company_id,
-            event=cancel_event,
+            event=canceled_event(cancel_task_id, accessible.context_id),
         )
         _ = await enqueue(
             TASK_SEND_TASK_UPDATE,

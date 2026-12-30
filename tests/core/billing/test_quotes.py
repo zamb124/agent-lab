@@ -248,7 +248,10 @@ async def test_modified_settlement_rule_cannot_offer_a_false_price(frontend_di, 
         if rule.resource_name in ("stt:*", "llm:*"):
             rule.enabled = False
     await billing.save_settlement_rules_document_for_company(company.company_id, rules)
-    rates = _rates(await _quotes(billing, company))
+    snapshot = await _quotes(billing, company)
+    rates = _rates(snapshot)
+    assert snapshot.usd_conversion is None
+    assert rates["usd"].state == "unavailable"
     assert rates["recording"].state == "unavailable"
     assert rates["room"].state == "paid"
     assert rates["stt"].state == rates["input"].state == "unavailable"

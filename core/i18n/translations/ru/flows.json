@@ -2030,6 +2030,7 @@
     "conversation_show_browser_previews": "Превью браузера",
     "conversation_show_files_panel": "Панель файлов",
     "conversation_show_memory": "Показывать обращения к памяти",
+    "conversation_show_model": "Показывать название модели",
     "conversation_show_reasoning": "Показывать текст рассуждений",
     "conversation_show_reflection": "Показывать карточки рефлексии",
     "conversation_show_run_trace": "Показывать трассировку",

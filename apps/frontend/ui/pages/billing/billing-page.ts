@@ -16,7 +16,7 @@ import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/s
 import { renderMeter } from '@platform/lib/components/progress.js';
 import { statusTagStyles } from '../../styles/frontend-shared.styles.js';
 import { html, css, nothing } from 'lit';
-import { billingReadOnly } from '../../app/billing-access.js';
+import { billingReadOnly, canTopup, invoiceDownloadUrl, topupOptions } from '../../app/billing-access.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-metric-card.js';
@@ -24,7 +24,7 @@ import { responsiveTableStyles } from '@platform/lib/styles/shared/records.style
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-user-chip.js';
 import { isI18nBundleReady } from '@platform/lib/events/effects/i18n.effect.js';
-import { formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
+import { formatBillingRub } from '@platform/lib/utils/company-prices.js';
 import { FrontendTopupModal } from '../../modals/topup-modal.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -32,11 +32,6 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 const PLAN_KEYS = Object.freeze(['free', 'basic', 'premium', 'enterprise']);
-
-function _planTranslationKey(plan: unknown) {
-    const p = typeof plan === 'string' && plan !== '' ? plan : 'free';
-    return `tariff_plans.${p.toLowerCase()}.name`;
-}
 
 function shownCount(value: unknown): number | string {
     if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -150,6 +145,9 @@ export class FrontendBillingPage extends PlatformPage {
             }
 
             .records-table .num { font-variant-numeric: tabular-nums; }
+            .records-table .invoice-id {word-break:break-all;user-select:all;font-size:var(--text-xs)}
+            .records-table a[download] {display:inline-flex;align-items:center;min-height:44px;
+                color:var(--accent);text-decoration:underline;text-underline-offset:3px}
             @media (min-width: 768px) {
                 .records-table .num { text-align: end; }
             }
@@ -182,19 +180,7 @@ export class FrontendBillingPage extends PlatformPage {
 
 
     private _amountLabel(value: unknown): string {
-        if (value == null) return '—';
-        return `${this._formatCurrency(value)}\u00a0${this.t('frontend_console.currency_rub')}`;
-    }
-
-    _formatCurrency(value: unknown) {
-        if (value === undefined || value === null) {
-            return '—';
-        }
-        const n = Number(value);
-        if (!Number.isFinite(n)) {
-            return String(value);
-        }
-        return formatPlatformNumber(n, this._locale.value, { maximumFractionDigits: Math.abs(n) < 0.01 ? 5 : 2 });
+        return formatBillingRub(value, this._locale.value);
     }
 
     override connectedCallback(): void {
@@ -224,23 +210,15 @@ export class FrontendBillingPage extends PlatformPage {
         if (payment === null) {
             return;
         }
-        if (payment !== 'success' && payment !== 'fail') {
-            throw new Error(`unsupported payment return: ${payment}`);
-        }
-        const transactionId = params.get('transaction_id');
-        if (transactionId === null || transactionId.trim() === '') {
-            throw new Error('payment return requires transaction_id');
-        }
-        if (payment === 'fail') {
-            this.toast('toast_payment_fail', { type: 'error' });
-        } else {
-            this.toast('toast_payment_success', { type: 'success' });
+        // A return URL can be edited. Only the server ledger can report a financial result.
+        if ((payment === 'success' || payment === 'fail') && params.get('transaction_id')?.trim()) {
+            this.toast('toast_payment_return', { type: 'info' });
         }
         this.navigate('billing', {}, { replace: true, search: '' });
     }
 
     _topup() {
-        if (!billingReadOnly) this.openModal(FrontendTopupModal);
+        if (canTopup(this._subscription.lastResult)) this.openModal(FrontendTopupModal, topupOptions(this._subscription.lastResult));
     }
 
     _changePlan(plan: string) {
@@ -256,7 +234,7 @@ export class FrontendBillingPage extends PlatformPage {
         const spent = moneyField(record === null ? undefined : record.current_month_spent);
         const periodStart = record === null ? undefined : record.billing_period_start;
         const pct = _percent(spent, budget);
-        const planName = typeof plan === 'string' && plan !== '' ? this.t(_planTranslationKey(plan)) : '—';
+        const planName = typeof plan === 'string' && plan !== '' ? this.t(`tariff_plans.${plan.toLowerCase()}.name`) : '—';
         return html`
             <div class="grid">
                 <platform-metric-card .label=${this.t('current_plan.title')} .displayValue=${planName}></platform-metric-card>
@@ -273,11 +251,11 @@ export class FrontendBillingPage extends PlatformPage {
                         ? html`
                             ${renderMeter(this.t('budget_usage.spent_this_month'), pct, pct >= 100 ? 'error' : undefined)}
                             <div class="stat-meta">
-                                ${pct}% ${this.t('budget_usage.used')} · ${this.t('current_plan.monthly_limit')}: ${this._formatCurrency(budget)}
+                                ${pct}% ${this.t('budget_usage.used')} · ${this.t('current_plan.monthly_limit')}: ${this._amountLabel(budget)}
                             </div>
                         `
                         : html`<div class="stat-meta">${positiveAmount(budget)
-                            ? this.t('current_plan.monthly_limit') + ' ' + this._formatCurrency(budget)
+                            ? this.t('current_plan.monthly_limit') + ' ' + this._amountLabel(budget)
                             : this.t('current_plan.no_limit')}</div>`
                     }
                 </platform-metric-card>
@@ -286,7 +264,7 @@ export class FrontendBillingPage extends PlatformPage {
             </div>
 
             ${renderSandboxTime(this, record?.sandbox)}
-            ${this._renderPlans(plan)}
+            ${record?.can_change_plan === true ? this._renderPlans(plan) : nothing}
             <section>
                 <h3>${this.t('price.title')}</h3>
                 <div class="stat-meta">${this.t('price.description')}</div>
@@ -346,7 +324,7 @@ export class FrontendBillingPage extends PlatformPage {
                                     <tr>
                                         <td data-label=${this.t('resources.resource')}>${resource === 'sandbox:millisecond' ? this.t('sandbox_time.resource', null, 'platform') : resource}</td>
                                         <td class="num" data-label=${this.t('resources.calls')}>${shownCount(info.calls)}</td>
-                                        <td class="num" data-label=${this.t('resources.cost')}>${this._formatCurrency(info.cost)}</td>
+                                        <td class="num" data-label=${this.t('resources.cost')}>${this._amountLabel(info.cost)}</td>
                                     </tr>
                                 `)}
                             </tbody>
@@ -371,7 +349,7 @@ export class FrontendBillingPage extends PlatformPage {
                                     <tr>
                                         <td data-label=${this.t('users.user')}><platform-user-chip user-id=${user}></platform-user-chip></td>
                                         <td class="num" data-label=${this.t('users.calls')}>${shownCount(info.calls)}</td>
-                                        <td class="num" data-label=${this.t('users.cost')}>${this._formatCurrency(info.cost)}</td>
+                                        <td class="num" data-label=${this.t('users.cost')}>${this._amountLabel(info.cost)}</td>
                                     </tr>
                                 `)}
                             </tbody>
@@ -387,6 +365,7 @@ export class FrontendBillingPage extends PlatformPage {
         if (typeof key !== 'string' || key === '') {
             throw new Error('payment_provider is required');
         }
+        if (key === 'invoice') return this.t('history_table.provider_invoice');
         if (key === 'tinkoff') {
             return this.t('history_table.provider_tinkoff');
         }
@@ -444,9 +423,11 @@ export class FrontendBillingPage extends PlatformPage {
                             return html`
                                 <tr>
                                     <td data-label=${this.t('history_table.date')}>${formatPlatformDateTime(p.created_at, this._locale.value)}</td>
-                                    <td class="num" data-label=${this.t('history_table.amount')}>${this._formatCurrency(p.amount)}</td>
-                                    <td data-label=${this.t('history_table.provider')}>${this._historyProviderLabel(p)}</td>
-                                    <td data-label=${this.t('history_table.comment')}>${note === '' ? '—' : note}</td>
+                                    <td class="num" data-label=${this.t('history_table.amount')}>${this._amountLabel(p.amount)}</td>
+                                    <td data-label=${this.t('history_table.provider')}>${p.payment_provider === 'invoice' && typeof p.transaction_id === 'string'
+                                        ? html`<a download href=${invoiceDownloadUrl(p.transaction_id)}>${this._historyProviderLabel(p)}</a>`
+                                        : this._historyProviderLabel(p)}</td>
+                                    <td data-label=${this.t('history_table.comment')}>${p.payment_provider === 'invoice' ? html`<code class="invoice-id">${p.transaction_id}</code>` : note || '—'}</td>
                                     <td data-label=${this.t('history_table.status')}><span class="status-tag ${status}">${statusLabel}</span></td>
                                 </tr>
                             `;
@@ -468,7 +449,7 @@ export class FrontendBillingPage extends PlatformPage {
                 title=${this.t('frontend_console.page_title')}
                 subtitle=${this.t('frontend_console.summary')}
             >
-                ${billingReadOnly ? nothing : html`<button slot="actions" class="btn btn-primary" @click=${this._topup}>
+                ${!canTopup(subscription) ? nothing : html`<button slot="actions" class="btn btn-primary" @click=${this._topup}>
                     ${this.t('frontend_console.top_up')}
                 </button>`}
             </page-header>

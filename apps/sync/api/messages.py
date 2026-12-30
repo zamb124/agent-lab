@@ -8,9 +8,9 @@ from fastapi import APIRouter, Query
 
 from apps.sync.di import Di
 from apps.sync.models.channels import ChannelRead
-from apps.sync.models.messages import MessageCreate, MessageEdit, MessageRead
+from apps.sync.models.messages import MessageAddress, MessageCreate, MessageEdit, MessageRead
 from apps.sync.realtime.operations import (
-    MessagesDeletePayload,
+    MessageIdPayload,
     MessagesEditPayload,
     MessagesForwardPayload,
     MessagesListPayload,
@@ -28,6 +28,7 @@ from apps.sync.realtime.operations import (
     op_messages_forward,
     op_messages_list,
     op_messages_list_thread,
+    op_messages_locate,
     op_messages_mark_read,
     op_messages_pin,
     op_messages_react,
@@ -61,6 +62,13 @@ async def list_messages(
         ),
         user=user,
         di=di,
+    )
+
+
+@router.get("/{channel_id}/messages/{message_id}/address", response_model=MessageAddress)
+async def locate_message(channel_id: str, message_id: str, di: Di) -> MessageAddress:
+    return await op_messages_locate(
+        MessageIdPayload(channel_id=channel_id, message_id=message_id), user=require_context().user, di=di,
     )
 
 
@@ -114,11 +122,11 @@ async def edit_message(
     )
 
 
-@router.delete("/{channel_id}/messages/{message_id}", response_model=MessagesDeletePayload)
-async def delete_message(di: Di, channel_id: str, message_id: str) -> MessagesDeletePayload:
+@router.delete("/{channel_id}/messages/{message_id}", response_model=MessageIdPayload)
+async def delete_message(di: Di, channel_id: str, message_id: str) -> MessageIdPayload:
     user = require_context().user
     return await op_messages_delete(
-        MessagesDeletePayload(channel_id=channel_id, message_id=message_id),
+        MessageIdPayload(channel_id=channel_id, message_id=message_id),
         user=user,
         di=di,
     )

@@ -308,7 +308,7 @@
 | BottomSheet | `worktracker-task-properties-sheet` | `WorktrackerTaskPropertiesSheet.bottomSheetKind` | [worktracker-task-properties-sheet.ts · 58](../../../apps/worktracker/ui/components/sheets/worktracker-task-properties-sheet.ts#L58) |
 | Modal | `worktracker-board-create-modal` | `WorktrackerBoardCreateModal.modalKind` | [board-create-modal.ts · 88](../../../apps/worktracker/ui/modals/board-create-modal.ts#L88) |
 | Modal | `worktracker-board-settings-modal` | `WorktrackerBoardSettingsModal.modalKind` | [board-settings-modal.ts · 540](../../../apps/worktracker/ui/modals/board-settings-modal.ts#L540) |
-| Modal | `worktracker-work-item-create-modal` | `WorkItemCreateModal.modalKind` | [work-item-create-modal.ts · 112](../../../apps/worktracker/ui/modals/work-item-create-modal.ts#L112) |
+| Modal | `worktracker-work-item-create-modal` | `WorkItemCreateModal.modalKind` | [worktracker-work-item-create-modal.ts · 127](../../../core/frontend/static/lib/components/worktracker-work-item-create-modal.ts#L127) |
 | Page | `worktracker-board-page` | — | [board-page.ts · 600](../../../apps/worktracker/ui/pages/board-page.ts#L600) |
 | Page | `worktracker-inbox-page` | — | [inbox-page.ts · 378](../../../apps/worktracker/ui/pages/inbox-page.ts#L378) |
 | Page | `worktracker-my-tasks-page` | — | [my-tasks-page.ts · 149](../../../apps/worktracker/ui/pages/my-tasks-page.ts#L149) |

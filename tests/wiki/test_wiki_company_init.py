@@ -19,6 +19,7 @@ from core.models.i18n_models import Language
 from core.models.identity_models import Company
 from core.pagination import ListResponse
 from core.utils.tokens import get_token_service
+from tests.fixtures.agreements import workspace_request
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.wiki.conftest import API_PREFIX, NAMESPACE_HEADER, PAGES_URL
 
@@ -36,7 +37,7 @@ async def test_company_creation_seeds_wiki_via_idle(
     name = f"Beacon {unique_id}"
     response = await frontend_client.post(
         "/frontend/api/companies",
-        json={"name": name, "slug": f"beacon-{unique_id}"[:48]},
+        json=await workspace_request(frontend_client, {**auth_headers, "Accept-Language": "en"}, name, f"beacon-{unique_id}"[:48]),
         headers={**auth_headers, "Accept-Language": "en"},
     )
     assert response.status_code == 200, response.text

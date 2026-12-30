@@ -4182,6 +4182,24 @@ export class PlatformMailModal extends PlatformModal {
         return this.t('compose.reply_to', { author });
     }
 
+    private readonly registerMail = this.useOp('worktracker/register_mail');
+
+    private async addToSupport() {
+        const selected = this._selectedActionPayload();
+        const account = this._authSelect.value;
+        if (account.activeCompanyId !== 'system' || this.registerMail.busy || !selected
+            || selected.folder !== 'INBOX' || this._activeBinding()?.kind !== 'role') return;
+        const result = await this.registerMail.run({
+            mailbox_binding_id: selected.mailbox_binding_id, uid: Number(selected.uid),
+        });
+        if (result && this.isConnected && this.open && this._authSelect.value.activeCompanyId === 'system'
+            && this._authSelect.value.user?.user_id === account.user?.user_id
+            && this._mailSelect.value.activeMailboxBindingId === result.mailbox_binding_id
+            && this._mailSelect.value.selectedUid === selected.uid) {
+            this.openLinkedObject({kind: 'work_item', id: result.work_item_id});
+        }
+    }
+
     _renderThread(mail: MailState) {
         const threadMessages = Array.isArray(mail.selectedThreadMessages)
             ? mail.selectedThreadMessages
@@ -4216,6 +4234,12 @@ export class PlatformMailModal extends PlatformModal {
                         >
                             <platform-icon name="arrow-left" size="16"></platform-icon>
                         </platform-button>
+                        ${hasThread && this._authSelect.value.activeCompanyId === 'system'
+                            && this._activeBinding()?.kind === 'role' && this._selectedActionPayload()?.folder === 'INBOX'
+                            ? html`<platform-button variant="ghost" density="compact" class="register-support"
+                                title=${this.t('support_hint')} ?disabled=${this.registerMail.busy} @click=${this.addToSupport}>
+                                ${this.t('register_support')}
+                            </platform-button>` : nothing}
                         ${hasThread && !unreadInThread ? html`
                             <platform-button
                                 variant="ghost"

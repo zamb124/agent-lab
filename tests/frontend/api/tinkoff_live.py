@@ -20,18 +20,19 @@ from core.clients.payment.tinkoff_provider import (
     TINKOFF_REFUNDED_STATUSES,
     TinkoffProvider,
 )
-from core.clients.payment.tinkoff_token import TINKOFF_ORDER_ID_MAX_LEN, compute_tinkoff_token
+from core.clients.payment.tinkoff_token import compute_tinkoff_token
 from core.config import get_settings
 from core.models.identity_models import Company, User
-from core.models.payment_models import CreatePaymentResponse, PaymentSyncStats
+from core.models.payment_models import CreatePaymentResponse, PaymentSyncStats, ReceiptTerms
 from core.payments.sync_service import PaymentSyncService
 from core.short_links.service import require_platform_public_base_url
 from core.types import JsonObject
 from core.utils.tokens import get_token_service
-from tests.fixtures.auth import set_test_company_member_roles
+from tests.fixtures.agreements import allow_test_checkout, checkout_request, workspace_request
 from tests.fixtures.chromium import Browsers
 
 TINKOFF_LIVE_AMOUNT = 100.0
+TEST_RECEIPT = ReceiptTerms(name="Пополнение баланса", method="full_prepayment", subject="service", tax="none")
 DEMO_CARD_SUCCESS = "4300000000000777"
 DEMO_CARD_REJECTED = "5000000000000009"
 DEMO_CARD_RECEIPT = "4000000000000101"
@@ -101,6 +102,7 @@ def make_tinkoff_payment_request(
         raise ValueError("transaction_id is required")
     company_id = transaction_id.split(":", 1)[0]
     return PaymentRequest(
+        receipt=TEST_RECEIPT,
         amount=amount,
         company_id=company_id,
         user_id="tinkoff-live",
@@ -168,11 +170,9 @@ async def create_billing_topup(
 ) -> CreatePaymentResponse:
     if token.strip() == "":
         raise ValueError("token is required")
-    response = await frontend_client.post(
-        "/frontend/api/billing/topup",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"amount": amount},
-    )
+    headers = {"Authorization": f"Bearer {token}"}
+    command = await checkout_request(frontend_client, headers, amount, "card")
+    response = await frontend_client.post("/frontend/api/billing/topup", headers=headers, json=command)
     if response.status_code != 200:
         raise AssertionError(
             f"topup failed: status={response.status_code} body={response.text}"
@@ -387,38 +387,25 @@ def tinkoff_unreachable_provider(tinkoff_live_provider: TinkoffProvider) -> Tink
 
 @pytest_asyncio.fixture
 async def tinkoff_pay_company(
-    frontend_di,
-    unique_id: str,
+    frontend_client: AsyncClient, auth_headers: dict[str, str], tinkoff_live_provider: TinkoffProvider,
+    unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> TinkoffLiveCompany:
-    company_id = f"tf{unique_id}"
-    if len(company_id) + 1 + 8 > TINKOFF_ORDER_ID_MAX_LEN:
-        raise ValueError(f"company_id too long for Tinkoff OrderId: {company_id}")
-    user_id = f"tfu{unique_id}"
-    email = f"tf{unique_id}@linnex.io"
-    company = Company(
-        company_id=company_id,
-        name=f"Tinkoff live {unique_id}",
-        subdomain=company_id,
-        owner_user_id=user_id,
-        members={user_id: ["owner", "admin"]},
-        balance=0.0,
-    )
-    await Company.set(company)
-    user = User(
-        user_id=user_id,
-        name=f"Tinkoff live {unique_id}",
-        emails=[email],
-        companies={company_id: ["owner", "admin"]},
-        active_company_id=company_id,
-    )
-    await User.set(user)
-    await set_test_company_member_roles(
-        frontend_di.authz_service,
-        company_id=company_id,
-        user_id=user_id,
-        roles=["owner", "admin"],
-    )
-    token = get_token_service().create_token(user_id, company_id=company_id)
+    assert "DEMO" in tinkoff_live_provider.config.terminal_key
+    _ = allow_test_checkout(monkeypatch, "linnex.io", personal_card=TEST_RECEIPT)
+    slug = f"tf-{unique_id}"[:46]
+    request = await workspace_request(frontend_client, auth_headers, "Test checkout", slug)
+    response = await frontend_client.post("/frontend/api/companies", headers=auth_headers, json=request)
+    assert response.status_code == 200, response.text
+    company = await Company.by_subdomain(slug)
+    assert company and company.owner_user_id
+    company_id, user_id = company.company_id, company.owner_user_id
+    # Assertions for the bank suite measure only the funds credited by the acquiring provider.
+    company.balance = 0.0
+    _ = await company.save(update_fields=["balance"])
+    user = await User.get(user_id)
+    assert user and user.emails
+    email = user.emails[0]
+    token = get_token_service().create_token(user_id, company_id=company_id, roles=["owner"])
     return TinkoffLiveCompany(
         company_id=company_id,
         user_id=user_id,

@@ -18,6 +18,7 @@ from apps.sync.models.channel_invite import SyncChannelInvite
 from apps.sync.models.channel_member import SyncChannelMember
 from apps.sync.services.channel_scope import load_channel_row, require_channel_scope
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
+from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.events import publish_events
 from core.models import StrictBaseModel
@@ -253,8 +254,19 @@ class ChannelInviteService:
         )
         return ChannelInviteJoinResult(channel_id=channel.channel_id)
 
+    async def _require_grant_admin(self, channel_id: str, user_id: str) -> SyncChannel:
+        scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
+        channel = scope.channel
+        obj = (
+            AuthzObject.company(channel.company_id)
+            if channel.channel_type == "support"
+            else AuthzObject.sync_channel(channel_id)
+        )
+        await self._authz.require_can_admin(obj, user_id=user_id)
+        return channel
+
     async def list_grants(self, *, channel_id: str, user_id: str) -> ChannelCompanyGrantsRead:
-        channel = await self._require_admin_channel(channel_id, user_id)
+        channel = await self._require_grant_admin(channel_id, user_id)
         company_ids = await SyncChannelCompanyGrant.list_company_ids_for_channel_asc(
             channel.channel_id
         )
@@ -271,7 +283,7 @@ class ChannelInviteService:
         body: ChannelCompanyGrantsUpdate,
         user_id: str,
     ) -> ChannelCompanyGrantsRead:
-        channel = await self._require_admin_channel(channel_id, user_id)
+        channel = await self._require_grant_admin(channel_id, user_id)
         _guard_grants_editable(channel)
         desired_ids, _sub = await self._resolve_subdomains(body.subdomains)
         desired = set(desired_ids) - {channel.company_id}

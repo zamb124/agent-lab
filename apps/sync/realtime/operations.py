@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 
 from apps.sync.channel_read_helpers import channel_read_from_entity
 from apps.sync.di import Di
+from apps.sync.events import SupportChangedPayload, channel_requirement
 from apps.sync.models.calls import (
     CallDeviceAction,
     CallLinkCreate,
@@ -75,11 +76,19 @@ from apps.sync.models.git import (
 )
 from apps.sync.models.meetings import CallRecordingRead
 from apps.sync.models.messages import (
+    MessageAddress,
     MessageCreate,
     MessageEdit,
     MessageRead,
 )
-from apps.sync.models.threads import ThreadCreate, ThreadRead, ThreadRow
+from apps.sync.models.thread_read import SupportPreviewsRead
+from apps.sync.models.threads import (
+    QuestionResults,
+    QuestionScope,
+    ThreadCreate,
+    ThreadRead,
+    ThreadRow,
+)
 from apps.sync.services.channel_invite_service import (
     ChannelCompanyGrantsRead,
     ChannelCompanyGrantsUpdate,
@@ -88,12 +97,17 @@ from apps.sync.services.channel_invite_service import (
     ChannelInviteRead,
     ChannelInviteUpdate,
 )
+from core.authz.models import AuthzObject
+from core.context.command import protect_command_reply
 from core.files.file_ref import FileRef
+from core.identity.flow_employee import is_flow_employee
 from core.logging import get_logger
-from core.models.identity_models import User
+from core.models.identity_models import SYSTEM_COMPANY_ID, User
 from core.pagination import CursorPage, ListResponse, OffsetPage
 from core.request_scope import require_company
-from core.websocket import EmptyPayload, raise_forbidden
+from core.websocket import raise_forbidden
+from core.worktracker.events import operator_requirement
+from core.worktracker.models import QueueAssignment
 
 logger = get_logger(__name__)
 
@@ -120,6 +134,7 @@ class ChannelsUpdatePayload(BaseModel):
 
 
 class ChannelReadPosition(BaseModel):
+    thread_id: str | None = Field(default=None, min_length=1, max_length=64)
     through_message_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
@@ -198,6 +213,7 @@ async def op_channels_mark_read(
 ) -> None:
     await di.channel_service.mark_read(
         channel_id=payload.channel_id, user_id=user.user_id, through_message_id=payload.through_message_id,
+        thread_id=payload.thread_id,
     )
     return None
 
@@ -294,9 +310,8 @@ async def op_threads_item(
     user: User,
     di: Di,
 ) -> ThreadRow:
-    _ = user
     _ = require_company()
-    return await di.thread_service.get_thread(payload.thread_id)
+    return await di.thread_service.get_thread(payload.thread_id, user_id=user.user_id)
 
 
 async def op_threads_create(
@@ -305,10 +320,12 @@ async def op_threads_create(
     user: User,
     di: Di,
 ) -> ThreadRead:
-    return await di.thread_service.create_thread(
-        payload.body,
-        actor_user_id=user.user_id,
-    )
+    if payload.body.register_question and require_company().company_id != SYSTEM_COMPANY_ID:
+        raise_forbidden(PermissionError("Support operators only"))
+    thread = await di.thread_service.create_thread(payload.body, actor_user_id=user.user_id)
+    if payload.body.register_question:
+        await di.support_registration.process(thread.thread_id)
+    return thread
 
 
 # ===========================================================================
@@ -334,12 +351,13 @@ class MessagesEditPayload(BaseModel):
     body: MessageEdit
 
 
-class MessagesDeletePayload(BaseModel):
+class MessageIdPayload(BaseModel):
     channel_id: str = Field(min_length=1)
     message_id: str = Field(min_length=1)
 
 
 class MessagesForwardPayload(BaseModel):
+    local_id: str | None = Field(default=None, min_length=1, max_length=128)
     from_channel_id: str = Field(min_length=1)
     message_id: str = Field(min_length=1)
     to_channel_id: str = Field(min_length=1)
@@ -394,6 +412,13 @@ async def op_messages_list(
         limit=payload.limit,
         before=payload.before,
         after=payload.after,
+        for_operator=require_company().company_id == SYSTEM_COMPANY_ID,
+    )
+
+
+async def op_messages_locate(payload: MessageIdPayload, *, user: User, di: Di) -> MessageAddress:
+    return await di.message_service.locate(
+        user_id=user.user_id, channel_id=payload.channel_id, message_id=payload.message_id,
     )
 
 
@@ -426,6 +451,7 @@ async def op_messages_send(
     di: Di,
 ) -> MessageRead:
     return await di.message_service.send(
+        active_company_id=require_company().company_id,
         user=user,
         channel_id=payload.channel_id,
         body=payload.body,
@@ -461,11 +487,11 @@ async def op_messages_edit(
 
 
 async def op_messages_delete(
-    payload: MessagesDeletePayload,
+    payload: MessageIdPayload,
     *,
     user: User,
     di: Di,
-) -> MessagesDeletePayload:
+) -> MessageIdPayload:
     await di.message_service.delete_message(
         user_id=user.user_id,
         channel_id=payload.channel_id,
@@ -481,10 +507,12 @@ async def op_messages_forward(
     di: Di,
 ) -> MessageRead:
     return await di.message_service.forward_message(
-        user_id=user.user_id,
+        active_company_id=require_company().company_id,
+        user=user,
         from_channel_id=payload.from_channel_id,
         message_id=payload.message_id,
         to_channel_id=payload.to_channel_id,
+        local_id=payload.local_id,
         thread_id=payload.thread_id,
     )
 
@@ -990,17 +1018,85 @@ async def op_channel_company_grants_update(
 # ===========================================================================
 
 
+class SupportSearchPayload(BaseModel):
+    scope: QuestionScope
+    text: str = Field(max_length=160)
+    limit: int = Field(default=30, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+
+
+async def op_support_search(payload: SupportSearchPayload, *, user: User, di: Di) -> QuestionResults:
+    return await di.channel_service.search_questions(
+        scope=payload.scope, company_id=require_company().company_id,
+        user_id=user.user_id, text=payload.text.strip(), limit=payload.limit, offset=payload.offset,
+    )
+
+
+class SupportConfirmPayload(BaseModel):
+    thread_id: str = Field(min_length=1, max_length=64)
+    after_message_id: str = Field(min_length=1, max_length=64)
+
+
+async def op_support_confirm(payload: SupportConfirmPayload, *, user: User, di: Di) -> SupportChangedPayload:
+    return await di.support_registration.confirm_solution(
+        thread_id=payload.thread_id, after_message_id=payload.after_message_id,
+        user_id=user.user_id, company_id=require_company().company_id,
+    )
+
+
+class SupportDeskPayload(BaseModel):
+    thread_id: str = Field(min_length=1, max_length=64)
+
+
+class SupportDeskRead(BaseModel):
+    thread_id: str
+    work_item_id: str | None = None
+    claimed_by_user_id: str | None = None
+    confirming: bool = False
+
+
+async def op_support_desk(payload: SupportDeskPayload, *, user: User, di: Di) -> SupportDeskRead:
+    if require_company().company_id != SYSTEM_COMPANY_ID:
+        raise_forbidden(PermissionError("Open the operator desk in System"))
+    item = await di.support_registration.operator_item(payload.thread_id, user.user_id)
+    if not item or not isinstance(item.assignment, QueueAssignment):
+        return SupportDeskRead(thread_id=payload.thread_id)
+    protect_command_reply(operator_requirement(item.assignment.work_queue_id))
+    return SupportDeskRead(
+        thread_id=payload.thread_id, work_item_id=item.work_item_id,
+        claimed_by_user_id=item.assignment.claimed_by_user_id, confirming=item.reply_intent is not None,
+    )
+
+
+class SupportPreviewsPayload(BaseModel):
+    message_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+async def op_support_previews(payload: SupportPreviewsPayload, *, user: User, di: Di) -> SupportPreviewsRead:
+    return await di.channel_service.support_previews(payload.message_ids, user_id=user.user_id)
+
+
+class SupportResolvePayload(BaseModel):
+    private: bool = False
+
+
 async def op_support_resolve(
-    payload: EmptyPayload,
+    payload: SupportResolvePayload,
     *,
     user: User,
     di: Di,
 ) -> ChannelRead:
-    _ = payload
     company_id = require_company().company_id
+    await di.authz_service.require_can_view(AuthzObject.company(company_id), user_id=user.user_id)
+    if is_flow_employee(user):
+        raise_forbidden(PermissionError("Support requires a human account"))
+    queue = await di.support_registration.ensure_queue() if payload.private else None
     channel = await di.support_channel_service.ensure_support_channel(
-        company_id, owner_user_id=user.user_id
+        company_id, created_by_user_id=user.user_id,
+        private_queue_id=queue.work_queue_id if queue else None,
     )
+    await di.authz_service.require_can_view(AuthzObject.sync_channel(channel.channel_id), user_id=user.user_id)
+    protect_command_reply(channel_requirement(channel.channel_id))
     return await channel_read_from_entity(
         channel,
         viewer_user_id=user.user_id,
@@ -1066,7 +1162,7 @@ async def op_sync_company_init(
         )
         topic_channel_id = created.channel_id
     support = await di.support_channel_service.ensure_support_channel(
-        payload.company_id, owner_user_id=user.user_id
+        payload.company_id, created_by_user_id=user.user_id
     )
     return SyncCompanyInitResponse(
         topic_channel_id=topic_channel_id,

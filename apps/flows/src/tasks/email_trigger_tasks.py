@@ -10,6 +10,7 @@ from __future__ import annotations
 from apps.flows.di import Di
 from apps.flows.src.tasks.task_names import TASK_DISPATCH_EMAIL_TRIGGERS
 from apps.flows.src.triggers.handlers.email import dispatch_email_triggers_for_messages
+from core.identity.legal_access import current_workspace
 from core.mail.models import InboundMailMessage, MailboxBinding
 from core.tasks import platform_task
 from core.types import JsonObject
@@ -24,6 +25,7 @@ async def dispatch_email_triggers(
     dedup_ttl_seconds: int,
     di: Di,
 ) -> int:
+    _ = await current_workspace(company_id)
     binding = await MailboxBinding.by_mailbox_binding_id(company_id, mailbox_binding_id)
     if binding is None:
         raise ValueError(f"mailbox_binding_id not found: {mailbox_binding_id}")

@@ -1,7 +1,7 @@
 /**
  * Ресурс инвайтов — приём инвайта по короткой ссылке.
  *
- * API: POST /frontend/api/invites/accept { short_code }
+ * API: POST /frontend/api/invites/accept { short_code, confirmation }
  *      → { company_id, company_name, role, already_member, subdomain }
  *
  * onSuccess: cookie перевыпущен на бэке; полная перезагрузка на dashboard субдомена
@@ -49,6 +49,20 @@ export const previewInviteOp = createAsyncOp({
     },
 });
 
+export const offerInviteOp = createAsyncOp({
+    name: 'frontend/invite_offer',
+    silent: true,
+    restMirror: { method: 'POST', path: '/frontend/api/invites/offer' },
+    request: async ({ payload }) => {
+        const shortCode = shortCodeOf(payload, 'invite_offer');
+        return await httpRequest({
+            method: 'POST',
+            url: '/frontend/api/invites/offer',
+            body: { short_code: shortCode },
+        });
+    },
+});
+
 export const acceptInviteOp = createAsyncOp({
     name: 'frontend/invite_accept',
     successToastKey: 'frontend:join_page.toast_accepted',
@@ -59,7 +73,7 @@ export const acceptInviteOp = createAsyncOp({
         return await httpRequest({
             method: 'POST',
             url: '/frontend/api/invites/accept',
-            body: { short_code: shortCode },
+            body: { short_code: shortCode, confirmation: isPlainRecord(payload) ? payload.confirmation : undefined },
         });
     },
     onSuccess: (_ctx, result) => {
@@ -72,6 +86,7 @@ export const acceptInviteOp = createAsyncOp({
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
         'frontend/invite_preview': typeof previewInviteOp;
+        'frontend/invite_offer': typeof offerInviteOp,
         'frontend/invite_accept': typeof acceptInviteOp;
     }
 }

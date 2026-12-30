@@ -232,8 +232,11 @@ describe('auth modal disabled opacity', function () {
         expect(password.disabled).to.equal(false);
         expect(password.value).to.equal('');
         expect(shadow(root).querySelector('.provider-button--skeleton')).to.equal(null);
-        const help = shadow(root).querySelector('button.header-btn');
-        if (!(help instanceof HTMLButtonElement)) throw new Error('support button required');
+        const help = shadow(root).querySelector('a.header-btn');
+        if (!(help instanceof HTMLAnchorElement)) throw new Error('support link required');
+        expect(help.pathname).to.equal('/support');
+        expect(help.target).to.equal('_blank');
+        expect(help.rel).to.equal('noopener noreferrer');
         expect(help.getAttribute('aria-label')).to.equal('Страница поддержки');
 
         await shoot(root, READY_SHOT);

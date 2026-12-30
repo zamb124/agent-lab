@@ -62,6 +62,7 @@ interface AuthUserRecord {
 }
 
 interface AuthSliceView {
+    activeCompanyId?: string | null;
     status?: string;
     user?: AuthUserRecord | undefined;
 }
@@ -157,9 +158,9 @@ function authUserView(user: Record<string, unknown>): AuthUserRecord {
     return view;
 }
 
-function authSliceView(auth: { status: string; user: Record<string, unknown> | null }): AuthSliceView {
+function authSliceView(auth: { activeCompanyId: string | null; status: string; user: Record<string, unknown> | null }): AuthSliceView {
     if (auth.user === null) return { status: auth.status };
-    return { status: auth.status, user: authUserView(auth.user) };
+    return { status: auth.status, activeCompanyId: auth.activeCompanyId, user: authUserView(auth.user) };
 }
 
 function workCountsView(value: unknown): WorkCountsView | undefined {
@@ -434,6 +435,7 @@ export class PlatformUserInfoModal extends PlatformFormModal {
 
     constructor() {
         super();
+        void import('./agreement-archive.js');
         this.userId = '';
         this._roles = new Set();
         this._rolesDirty = false;
@@ -754,6 +756,7 @@ export class PlatformUserInfoModal extends PlatformFormModal {
                     </select>
                 </div>
             </form>
+            <platform-agreement-archive .actor=${user.user_id} .locale=${this._localeSel.value}></platform-agreement-archive>
             <platform-account-deletion .email=${user.email ?? ''}></platform-account-deletion>
         `;
     }
@@ -1036,7 +1039,7 @@ export class PlatformUserInfoModal extends PlatformFormModal {
             return html`
                 <div class="actions">
                     <platform-button
-                        variant="primary"
+                        variant=${this.isDirty ? 'primary' : 'secondary'}
                         ?disabled=${this.loading}
                         @click=${() => this._performSave()}
                     >

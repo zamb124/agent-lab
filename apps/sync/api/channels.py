@@ -107,6 +107,7 @@ async def mark_channel_read(di: Di, channel_id: str, body: ChannelReadPosition |
     await op_channels_mark_read(
         ChannelsMarkReadPayload(
             channel_id=channel_id, through_message_id=body.through_message_id if body else None,
+            thread_id=body.thread_id if body else None,
         ),
         user=user,
         di=di,

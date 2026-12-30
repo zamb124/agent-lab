@@ -14,12 +14,19 @@ import {
     writeStoredLeadAttribution,
 } from '../../../../apps/frontend/ui/_helpers/lead-attribution.js';
 
+import { beginAnalytics, consentKey } from '../../../../apps/frontend/ui/_helpers/analytics-permission.js';
+
 const STORAGE_KEY = platformStorageKey('frontend', 'lead_attribution');
 
 let storage: ReturnType<typeof installFakeStorage>;
 
 beforeEach(() => {
     storage = installFakeStorage();
+    storage.localStorage.setItem(consentKey, JSON.stringify({
+        analyticsOffered: true, analyticsAllowed: true, decision: 'accept_all',
+        consentTextVersion: 'v1', cookieConsentId: 'consent-1',
+    }));
+    beginAnalytics('v1');
 });
 
 afterEach(() => {
@@ -116,6 +123,13 @@ describe('shouldCaptureAttribution', () => {
 });
 
 describe('captureLeadAttribution + storage', () => {
+    it('не запоминает и не подставляет источник без отдельного согласия', () => {
+        storage.localStorage.removeItem(consentKey);
+        captureLeadAttribution(CAMPAIGN_INPUT);
+        expect(storage.localStorage.getItem(STORAGE_KEY)).toBeNull();
+        expect(buildLeadAttributionPayload()).toEqual({});
+    });
+
     it('первый визит без меток фиксирует referer и landing', () => {
         captureLeadAttribution({ search: '', referer: 'https://ya.ru/', pathname: '/blog/hello' });
         const stored = readStoredLeadAttribution();
@@ -171,6 +185,7 @@ describe('buildLeadAttributionPayload', () => {
         });
         const payload = buildLeadAttributionPayload();
         expect(payload).toEqual({
+            cookie_consent_id: 'consent-1',
             utm_source: 'google',
             utm_medium: 'cpc',
             referer_host: 'google.com',

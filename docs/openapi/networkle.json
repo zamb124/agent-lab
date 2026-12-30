@@ -8571,6 +8571,35 @@
         ],
         "title": "MailSyncNowResult"
       },
+      "MailThreadLink": {
+        "properties": {
+          "link_kind": {
+            "type": "string",
+            "const": "mail_thread",
+            "title": "Link Kind",
+            "default": "mail_thread"
+          },
+          "mailbox_binding_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Mailbox Binding Id"
+          },
+          "thread_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Thread Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mailbox_binding_id",
+          "thread_key"
+        ],
+        "title": "MailThreadLink",
+        "description": "Только адрес цепочки. Заголовки Message-ID и тема остаются в Почте."
+      },
       "MailThreadMessage": {
         "properties": {
           "uid": {
@@ -13081,6 +13110,70 @@
         ],
         "title": "QueueAssignment"
       },
+      "QueueResponse": {
+        "properties": {
+          "activity_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Activity At"
+          },
+          "waiting_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Since"
+          },
+          "first_answered_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Answered At"
+          },
+          "waiting_for_customer": {
+            "type": "boolean",
+            "title": "Waiting For Customer",
+            "default": false
+          },
+          "resolved_by_reply": {
+            "type": "boolean",
+            "title": "Resolved By Reply",
+            "default": false
+          },
+          "notified": {
+            "type": "boolean",
+            "title": "Notified",
+            "default": false
+          },
+          "escalated": {
+            "type": "boolean",
+            "title": "Escalated",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "activity_at",
+          "waiting_since"
+        ],
+        "title": "QueueResponse",
+        "description": "Фаза меняется только от принятого сообщения, независимо от назначения."
+      },
       "RagDocumentLink": {
         "properties": {
           "link_kind": {
@@ -13520,6 +13613,70 @@
         ],
         "title": "RelationshipTypeCreate",
         "description": "Создание типа связи"
+      },
+      "ReplyDecision": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "wait",
+              "resolve"
+            ],
+            "title": "Action"
+          },
+          "after_message_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "After Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "after_message_id"
+        ],
+        "title": "ReplyDecision",
+        "description": "Действие после доставки сообщения. Привязка к последней прочитанной позиции."
+      },
+      "ReplyIntent": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Message Id"
+          },
+          "sender_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Sender Id"
+          },
+          "team": {
+            "type": "boolean",
+            "title": "Team"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message_id",
+          "sender_id",
+          "team"
+        ],
+        "title": "ReplyIntent",
+        "description": "Только адрес квитанции. Содержание переписки хранится в её источнике."
       },
       "ResourceType": {
         "type": "string",
@@ -14142,6 +14299,32 @@
               }
             ],
             "title": "Message Id"
+          },
+          "requester_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester User Id"
+          },
+          "continues_message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continues Message Id"
           }
         },
         "additionalProperties": false,
@@ -14839,6 +15022,43 @@
               }
             }
           },
+          "reply_intent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyIntent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "response_alert_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Alert At"
+          },
+          "queue_only": {
+            "type": "boolean",
+            "title": "Queue Only",
+            "default": false
+          },
           "blocking": {
             "type": "boolean",
             "title": "Blocking",
@@ -14879,6 +15099,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/FlowSessionLink"
+                },
+                {
+                  "$ref": "#/components/schemas/MailThreadLink"
                 },
                 {
                   "$ref": "#/components/schemas/SyncMessageLink"

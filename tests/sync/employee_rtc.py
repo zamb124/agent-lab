@@ -151,6 +151,7 @@ async def wait_phase(
     *,
     timeout: int = 12,
     from_undelivered: bool = False,
+    previous_failure_id: str | None = None,
 ) -> None:
     state = {}
     try:
@@ -163,7 +164,11 @@ async def wait_phase(
                     if state["phase"] == phase:
                         assert state["speaker"] == speaker
                         return
-                    assert state["phase"] != "failed", state
+                    # The accepted retry can arrive ahead of the metadata replacing this exact failure.
+                    if state["phase"] == "failed":
+                        assert previous_failure_id and state["failure_id"] == previous_failure_id, state
+                    else:
+                        previous_failure_id = None
                     # RPC completion can precede the first metadata update on this participant.
                     # Once it changes, returning to undelivered is a new failure.
                     if state["phase"] == "undelivered":

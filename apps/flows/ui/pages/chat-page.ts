@@ -1,6 +1,6 @@
 /** User-facing Flow UI host. Chat is only the default document template. */
 
-import '@platform/lib/components/platform-price-chip.js';
+import { renderFlowVoicePrice } from '@platform/lib/components/platform-price-chip.js';
 import '../modals/flows-browser-preview-modal.js';
 import { selectedPaymentRoute } from '@platform/lib/components/llm/model-registry.js';
 import { forgetMobileChat, mobileChatFor, rememberMobileChat } from '@platform/lib/utils/mobile-chat.js';
@@ -324,7 +324,7 @@ export class ChatPage extends PlatformPage {
     }
 
     private _chatPrice() {
-        return html`<platform-price-chip .action=${this._modelRoute ? 'model' : 'employee'}
+        return html`<platform-price-chip action=${this._modelRoute ? 'model' : 'execution'}
             .modelRoute=${this._modelRoute} ?compact=${this._mobile}></platform-price-chip>`;
     }
 
@@ -378,6 +378,7 @@ export class ChatPage extends PlatformPage {
                     context-id=${this._contextId}
                     company-id=${owner.companyId}
                     user-id=${owner.userId}
+                    .renderVoicePrice=${renderFlowVoicePrice}
                     model-picker
                     base-url="/flows"
                     display="page"

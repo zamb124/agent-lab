@@ -46,6 +46,29 @@
     "create_task": "Create task",
     "empty": "No open tasks assigned to you."
   },
+  "duty": {
+    "title": "On-call schedule and response times",
+    "off": "No schedule",
+    "enable": "Set hours",
+    "disable": "Turn off schedule",
+    "hint": "Without a schedule all operators receive new questions. Enter local shift times. Equal start and end times mean a full day. The clock resumes when the customer writes again.",
+    "operators": "Who receives new questions on shift? Leave everyone unselected to alert all operators. Overdue alerts go to the queue owner.",
+    "starts": "Starts · HH:MM",
+    "ends": "Ends · HH:MM",
+    "timezone": "IANA time zone",
+    "first_minutes": "First reply, min",
+    "next_minutes": "Next reply, min",
+    "days_off": "Days off · YYYY-MM-DD, comma separated",
+    "invalid": "Check shift days, hours and dates. Enter 1 to 1440 minutes.",
+    "day0": "Mon",
+    "day1": "Tue",
+    "day2": "Wed",
+    "day3": "Thu",
+    "day4": "Fri",
+    "day5": "Sat",
+    "day6": "Sun",
+    "save": "Save schedule"
+  },
   "queue_detail_page": {
     "title": "Queue: {{name}}",
     "inbox": "Queue inbox",
@@ -85,6 +108,13 @@
     "cancel": "Cancel"
   },
   "detail_page": {
+    "team_notes": "Team notes",
+    "team_private": "Only the support team can read this. The requester cannot see notes or attachments.",
+    "save_note": "Save note",
+    "note_placeholder": "Write a note for the team…",
+    "comments_failed": "Could not load this discussion.",
+    "comment_failed": "Save not confirmed. Check the discussion before trying again.",
+    "reload_comments": "Refresh discussion",
     "more_properties": "More properties",
     "open_full": "Open full page",
     "section_activity": "Activity",
@@ -204,6 +234,12 @@
     "board_name_required": "Enter a board name"
   },
   "toast": {
+    "register_mail": "Thread linked to support queue",
+    "resolve_mail": "Opening thread in Mail",
+    "register_mail_error": "Check access to the queue and role mailbox, and that the message has a Message-ID.",
+    "resolve_mail_error": "Email is unavailable in the inbox. Check mailbox access or release the task.",
+    "queue_updated": "Schedule saved",
+    "queue_update_failed": "Check time zone, dates and queue members. Changes were not saved.",
     "work_item_created": "Task created",
     "work_item_create_failed": "Failed to create task. {detail}",
     "work_item_updated": "Task updated",

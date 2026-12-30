@@ -259,6 +259,7 @@ export class PlatformField extends PlatformElement {
                     .fieldFeedback=${this.feedback}
                     .placeholder=${ph}
                     .inputType=${this.inputType}
+                    .inputMode=${this.inputMode}
                     .suggestions=${this.suggestions}
                     ?required=${this.required}
                     .pattern=${this.pattern}

@@ -5,7 +5,6 @@
 import { css } from 'lit';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
@@ -67,7 +66,7 @@ describe('sidebar section title tracking', function () {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
-        bootstrapTestBus({ factories: [syncSupportResolveOp] });
+        bootstrapTestBus({ factories: [] });
         seedFrontend();
         await ensureTokensLoaded();
         await setViewport({ width: 480, height: 800 });

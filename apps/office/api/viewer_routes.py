@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 from botocore.exceptions import ClientError
@@ -24,6 +25,7 @@ from core.documents.viewer.models import OfficeViewerSaveTokenClaims, OfficeView
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SignedFileGrant
+from core.identity.legal_access import current_workspace
 from core.logging import get_logger
 from core.middleware.auth.company_resolver import build_service_base_url
 from core.websocket import WsCommandError
@@ -169,6 +171,7 @@ async def viewer_save(
 async def _authorize_viewer_claims(
     claims: OfficeViewerStreamTokenClaims | OfficeViewerSaveTokenClaims,
 ) -> None:
+    _ = await current_workspace(claims.company_id, delegated_at=datetime.fromtimestamp(claims.iat, UTC))
     if claims.public_link_token_hash is not None:
         link = await DocumentLink.by_enabled_token(claims.public_link_token_hash)
         if link is None or link.target_kind != "file" or link.target_id != claims.file_id:

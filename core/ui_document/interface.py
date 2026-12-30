@@ -65,6 +65,8 @@ class FlowInterfaceResponse(StrictBaseModel):
     capabilities: FlowInterfaceCapabilities
     flow_identity: FlowInterfaceIdentity
     memory_banks: list[FlowInterfaceMemoryBank] = []
+    # Branch overrides only. An omitted provider inherits the active company profile.
+    voice_providers: dict[Literal["stt", "tts", "vad"], str] | None = Field(default=None, exclude_if=is_none)
     skill_catalog: FlowSkillCatalog | None = Field(default=None, exclude_if=is_none)
 
 

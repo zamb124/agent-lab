@@ -1,8 +1,18 @@
 """REST-зеркало команд `frontend/companies/*`; `GET /me` даёт core-роутер `core/api/companies.py`."""
 
-from fastapi import APIRouter, Request, Response
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, Response
 
 from apps.frontend.di import Di
+from apps.frontend.realtime.agreement_operations import (
+    DocumentPage,
+    OfferRequest,
+    op_agreement_archive,
+    op_agreement_offer,
+    op_agreement_pdf,
+    op_contract_copy,
+)
 from apps.frontend.realtime.companies_operations import (
     CompanyCreated,
     CompanyCreatePayload,
@@ -18,17 +28,49 @@ from apps.frontend.realtime.companies_operations import (
     op_companies_system_access_revoke,
 )
 from core.context import require_context
+from core.identity.agreements import (
+    Offer,
+)
 from core.models import StrictBaseModel
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.types import JsonObject
 from core.utils.auth_session_rebind import attach_session_auth_cookie
 from core.utils.tokens import get_token_service
 
 router = APIRouter(prefix="/api/companies", tags=["public", "companies"])
 
 
-class CreateCompanyRequest(StrictBaseModel):
-    name: str
-    slug: str
+@router.post("/offer")
+async def present_company_offer(body: OfferRequest, response: Response, di: Di) -> Offer:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_agreement_offer(body, user=require_context().user, di=di)
+
+
+@router.get("/contracts/{ticket_id}")
+async def contract_copy(ticket_id: str, di: Di, response: Response) -> JsonObject:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Content-Disposition"] = 'attachment; filename="agreement.json"'
+    return await op_contract_copy(ticket_id, user=require_context().user, di=di)
+
+
+@router.get("/documents")
+async def my_documents(
+    response: Response, di: Di, limit: Annotated[int, Query(ge=1, le=50)] = 25, offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[JsonObject]:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Content-Disposition"] = 'attachment; filename="linnex-agreements.json"'
+    return await op_agreement_archive(DocumentPage(limit=limit, offset=offset), user=require_context().user, di=di)
+
+
+@router.get("/documents/pdf", response_class=Response)
+async def my_document_pdf(
+    receipt: Annotated[str, Query(pattern=r"^(?:accepted|order):[0-9a-f]{32}$")], di: Di,
+) -> Response:
+    content = await op_agreement_pdf(receipt, user=require_context().user, di=di)
+    return Response(content, media_type="application/pdf", headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f'attachment; filename="Linnex-{receipt.replace(":", "-")}.pdf"',
+    })
 
 
 class SystemAccessRequest(StrictBaseModel):
@@ -42,14 +84,12 @@ async def check_slug(body: CompanySlugCheckPayload, di: Di) -> CompanySlugCheckR
 
 @router.post("", response_model=CompanyCreated)
 async def create_company(
-    request_body: CreateCompanyRequest, request: Request, response: Response, di: Di
+    request_body: CompanyCreatePayload, request: Request, response: Response, di: Di
 ) -> CompanyCreated:
     """Создание компании; SESSION JWT перевыпускается на неё в cookie (граница HTTP)."""
     user = require_context().user
     created = await op_companies_create(
-        CompanyCreatePayload(
-            name=request_body.name, slug=request_body.slug, public_host=request.headers.get("host", "")
-        ),
+        request_body,
         user=user,
         di=di,
     )

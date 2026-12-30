@@ -10,6 +10,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
+import '@platform/lib/components/platform-price-chip.js';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues } from 'lit';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
@@ -17,7 +18,7 @@ import { type RouterKeyPolicy, type RouterMethod, type RouterProjectCatalog } fr
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { instantMilliseconds, utcFromMilliseconds } from '@platform/lib/utils/instant.js';
-import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
+import { formatBillingRub } from '@platform/lib/utils/company-prices.js';
 import { PROVIDER_SETTINGS_PATH } from '@platform/lib/components/llm/model-choice.js';
 import { MAX_ROUTER_MODELS, limitInput, routerLimitWindow, routerOfferSearch, routerOfferTerms, validDailyAmount } from '../_helpers/router-key.js';
 
@@ -49,6 +50,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             @container (min-width: 42rem) {
                 .policy { grid-template-columns: minmax(0, 1fr) 16rem; gap: var(--space-5); }
             }
+            .payment { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+            .payment .form-hint { flex: 1 1 12rem; margin: 0; line-height: 1.45; }
             .key-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
             .key-terms > * { min-width: 0; margin-block: 0; }
             .access { display: grid; gap: var(--space-2); min-width: 0; }
@@ -404,12 +407,10 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         const remaining = this._mode === 'byok' ? project.byok_remaining : project.managed.remaining_rub;
         if (remaining === null) return html`<div class="form-hint" role="status">${this.t('api_key_modal.no_project_limit')}</div>`;
         const total = this._mode === 'byok' ? project.byok_daily_requests : project.managed_daily_limit_rub;
-        const money = (amount: string | number) => formatPlatformCurrencyRub(
-            Number(amount), this.platformLocale, { maximumFractionDigits: 12 },
-        );
+        const money = (amount: string | number | null) => formatBillingRub(amount, this.platformLocale);
         return html`<div class="form-hint" role="status">
             ${this.t('router_limits.' + this._mode + '_left')} · ${this._mode === 'byok' ? remaining
-                : money(remaining)} / ${this._mode === 'byok' ? total : money(Number(total))}
+                : money(remaining)} / ${this._mode === 'byok' ? total : money(total)}
             ${this._mode === 'managed' && Number(project.managed.held_rub) > 0 ? html`
                 · ${this.t('api_keys_page.held')} ${money(project.managed.held_rub)}` : nothing}
             <br>${routerLimitWindow(this, this.platformLocale, project)}
@@ -418,6 +419,10 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
 
     private _routerFields() {
         return html`
+            <div class="payment">
+                <platform-price-chip action="model" .modelRoute=${this._mode}></platform-price-chip>
+                <span class="form-hint">${this.t('api_key_modal.' + this._mode + '_hint')}</span>
+            </div>
             <div class="policy">
                 <div class="picker form-grid">
                     ${this.copyFrom ? html`<strong>${this.t('api_key_modal.project')} · ${this._project}</strong>
@@ -427,7 +432,6 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                 </div>
                 <aside class="review form-grid">
                     <strong>${this.t('api_key_modal.review')}</strong>
-                    <div class="form-hint">${this.t('api_key_modal.' + this._mode + '_hint')}</div>
                     ${this._projectHint()}
                     ${this.copyFrom ? html`
                         <div data-copy-expiry>${this.t('api_key_modal.expires')} ·

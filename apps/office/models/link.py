@@ -9,6 +9,8 @@ from typing import ClassVar, Literal, Self
 from oxyde import Field as DbField
 from oxyde import Index as OxydeIndex
 
+from core.errors.boundary import PlatformAccessDeniedError
+from core.identity.legal_access import current_workspace
 from core.models.platform_model import PlatformModel, instant_field
 from core.utils.time import utcnow
 
@@ -38,13 +40,27 @@ class DocumentLink(PlatformModel):
             OxydeIndex(["token_hash"], unique=True, where="token_hash IS NOT NULL"),
         ]
 
+    async def _current(self) -> Self:
+        if self.enabled:
+            try:
+                _ = await current_workspace(self.company_id, delegated_at=self.updated_at)
+            except PlatformAccessDeniedError:
+                # The settings form must offer a new link rather than re-enable the old token.
+                self.enabled = False
+                self.token_hash = None
+        return self
+
     @classmethod
     async def for_target(cls, target_kind: str, target_id: str) -> Self | None:
-        return await cls.objects.filter(target_kind=target_kind, target_id=target_id).get_or_none()
+        link = await cls.objects.filter(target_kind=target_kind, target_id=target_id).get_or_none()
+        return await link._current() if link else None
 
     @classmethod
     async def by_enabled_token(cls, token_hash: str) -> Self | None:
-        return await cls.objects.filter(token_hash=token_hash, enabled=True).get_or_none()
+        link = await cls.objects.filter(token_hash=token_hash, enabled=True).get_or_none()
+        if link and (await link._current()).enabled:
+            return link
+        return None
 
     @classmethod
     async def ensure(
@@ -84,9 +100,13 @@ class DocumentLink(PlatformModel):
         permission: str,
     ) -> Self:
         """Пишет enabled, token_hash и permission и обновляет updated_at. token_hash None снимает токен."""
+        now = utcnow()
+        if enabled:
+            issued = link.updated_at if link.token_hash == token_hash else now
+            _ = await current_workspace(link.company_id, delegated_at=issued)
         link.enabled = enabled
         link.token_hash = token_hash
         link.permission = permission
-        link.updated_at = utcnow()
+        link.updated_at = now
         _ = await link.save()
         return link

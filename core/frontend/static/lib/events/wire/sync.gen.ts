@@ -574,6 +574,15 @@ export interface ChannelMemberRead {
 }
 
 /**
+ * ChannelPinsChangedPayload
+ */
+export interface ChannelPinsChangedPayload {
+    "channel_id": string;
+    "pinned_message_ids": string[];
+    [key: string]: unknown;
+}
+
+/**
  * Канал или чат (единая сущность).
  */
 export interface ChannelRead {
@@ -662,13 +671,21 @@ export interface ChannelRead {
      */
     "company_id"?: string | undefined;
     /**
+     * Автор личного канала. Общий канал не имеет единственного автора.
+     */
+    "support_requester_id"?: string | null | undefined;
+    /**
+     * Имя автора личной переписки.
+     */
+    "support_requester_name"?: string | null | undefined;
+    /**
      * Имя компании-владельца канала (для бейджа внешних чатов).
      */
     "owner_company_name"?: string | null | undefined;
     /**
-     * Форма членства текущего пользователя: direct — персональный грант, company_cascade — доступ через грант всей его компании.
+     * Поддомен компании из платформенного справочника.
      */
-    "membership_kind"?: "direct" | "company_cascade" | undefined;
+    "owner_company_subdomain"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -736,6 +753,7 @@ export interface ChannelsListPayload {
  * ChannelsMarkReadPayload
  */
 export interface ChannelsMarkReadPayload {
+    "thread_id"?: string | null | undefined;
     "through_message_id"?: string | null | undefined;
     "channel_id": string;
     [key: string]: unknown;
@@ -871,13 +889,6 @@ export interface EmployeeTurnRef {
     "turn_id": string;
     [key: string]: unknown;
 }
-
-/**
- * Команда без аргументов: WS `payload: null|{}` и REST без тела/query.
- */
-export type EmptyPayload = {
-    [key: string]: unknown;
-};
 
 /**
  * Вложение файла — фото/видео (file/image) или документ (file/document).
@@ -1081,6 +1092,17 @@ export interface ListResponse_ChannelMemberRead_ {
 }
 
 /**
+ * MessageAddress
+ */
+export interface MessageAddress {
+    "channel_id": string;
+    "message_id": string;
+    "root_message_id": string;
+    "thread_id": string | null;
+    [key: string]: unknown;
+}
+
+/**
  * Полиморфный блок контента сообщения.
  */
 export interface MessageContentModel {
@@ -1108,6 +1130,7 @@ export type MessageContentType = "text/plain" | "code/block" | "mock/image" | "f
  * Тело запроса для создания сообщения.
  */
 export interface MessageCreate {
+    "reply_decision"?: ReplyDecision | null | undefined;
     /**
      * Stable identifier for a retry of the same text reply.
      */
@@ -1150,6 +1173,25 @@ export interface MessageCreatedEventPayload {
      * Ключ подтверждения отправки. В истории доступен только автору.
      */
     "local_id"?: string | null | undefined;
+    /**
+     * Содержимое удалено, ответы доступны.
+     */
+    "thread_anchor"?: boolean | undefined;
+    /**
+     * Оператор может принять этот вопрос из истории.
+     */
+    "can_register_question"?: boolean | undefined;
+    /**
+     * Ветка вопроса в поддержке.
+     */
+    "support_thread_id"?: string | null | undefined;
+    /**
+     * Сторона реплики при её отправке в ветку поддержки.
+     */
+    "support_team_reply"?: boolean | null | undefined;
+    "thread_activity"?: ThreadActivity | null | undefined;
+    "support_state"?: WorkItemState | null | undefined;
+    "support_updated_at"?: string | null | undefined;
     /**
      * Идентификатор сообщения.
      */
@@ -1209,6 +1251,7 @@ export interface MessageCreatedEventPayload {
  * Payload `sync/message/deleted`.
  */
 export interface MessageDeletedEventPayload {
+    "anchor_thread_id"?: string | null | undefined;
     "message_id": string;
     "channel_id": string;
     [key: string]: unknown;
@@ -1226,6 +1269,15 @@ export interface MessageEdit {
 }
 
 /**
+ * MessageIdPayload
+ */
+export interface MessageIdPayload {
+    "channel_id": string;
+    "message_id": string;
+    [key: string]: unknown;
+}
+
+/**
  * Сообщение, возвращаемое из API.
  */
 export interface MessageRead {
@@ -1233,6 +1285,25 @@ export interface MessageRead {
      * Ключ подтверждения отправки. В истории доступен только автору.
      */
     "local_id"?: string | null | undefined;
+    /**
+     * Содержимое удалено, ответы доступны.
+     */
+    "thread_anchor"?: boolean | undefined;
+    /**
+     * Оператор может принять этот вопрос из истории.
+     */
+    "can_register_question"?: boolean | undefined;
+    /**
+     * Ветка вопроса в поддержке.
+     */
+    "support_thread_id"?: string | null | undefined;
+    /**
+     * Сторона реплики при её отправке в ветку поддержки.
+     */
+    "support_team_reply"?: boolean | null | undefined;
+    "thread_activity"?: ThreadActivity | null | undefined;
+    "support_state"?: WorkItemState | null | undefined;
+    "support_updated_at"?: string | null | undefined;
     /**
      * Идентификатор сообщения.
      */
@@ -1308,6 +1379,25 @@ export interface MessageUpdatedEventPayload {
      */
     "local_id"?: string | null | undefined;
     /**
+     * Содержимое удалено, ответы доступны.
+     */
+    "thread_anchor"?: boolean | undefined;
+    /**
+     * Оператор может принять этот вопрос из истории.
+     */
+    "can_register_question"?: boolean | undefined;
+    /**
+     * Ветка вопроса в поддержке.
+     */
+    "support_thread_id"?: string | null | undefined;
+    /**
+     * Сторона реплики при её отправке в ветку поддержки.
+     */
+    "support_team_reply"?: boolean | null | undefined;
+    "thread_activity"?: ThreadActivity | null | undefined;
+    "support_state"?: WorkItemState | null | undefined;
+    "support_updated_at"?: string | null | undefined;
+    /**
      * Идентификатор сообщения.
      */
     "message_id": string;
@@ -1361,15 +1451,6 @@ export interface MessageUpdatedEventPayload {
 }
 
 /**
- * MessagesDeletePayload
- */
-export interface MessagesDeletePayload {
-    "channel_id": string;
-    "message_id": string;
-    [key: string]: unknown;
-}
-
-/**
  * MessagesEditPayload
  */
 export interface MessagesEditPayload {
@@ -1383,6 +1464,7 @@ export interface MessagesEditPayload {
  * MessagesForwardPayload
  */
 export interface MessagesForwardPayload {
+    "local_id"?: string | null | undefined;
     "from_channel_id": string;
     "message_id": string;
     "to_channel_id": string;
@@ -1735,6 +1817,27 @@ export type PlatformCommandEventPayload = {
 };
 
 /**
+ * QuestionMatch
+ */
+export interface QuestionMatch {
+    "channel_id": string;
+    "root_message_id": string;
+    "created_at": string;
+    "support_state": WorkItemState | null;
+    "preview"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * QuestionResults
+ */
+export interface QuestionResults {
+    "items": QuestionMatch[];
+    "has_more": boolean;
+    [key: string]: unknown;
+}
+
+/**
  * Одна реакция на сообщение (хранится в JSON на строке сообщения).
  */
 export interface ReactionEntry {
@@ -1750,6 +1853,15 @@ export interface ReactionEntry {
      * Время установки.
      */
     "created_at": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Действие после доставки сообщения. Привязка к последней прочитанной позиции.
+ */
+export interface ReplyDecision {
+    "action": "wait" | "resolve";
+    "after_message_id": string;
     [key: string]: unknown;
 }
 
@@ -1797,6 +1909,82 @@ export interface SuggestsSettings {
 }
 
 /**
+ * SupportChangedPayload
+ */
+export interface SupportChangedPayload {
+    "support_thread_id": string;
+    "channel_id": string;
+    "message_id": string;
+    "support_state": WorkItemState;
+    "support_updated_at": string;
+    [key: string]: unknown;
+}
+
+/**
+ * SupportConfirmPayload
+ */
+export interface SupportConfirmPayload {
+    "thread_id": string;
+    "after_message_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * SupportDeskPayload
+ */
+export interface SupportDeskPayload {
+    "thread_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * SupportDeskRead
+ */
+export interface SupportDeskRead {
+    "thread_id": string;
+    "work_item_id"?: string | null | undefined;
+    "claimed_by_user_id"?: string | null | undefined;
+    "confirming"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * SupportPreviewsPayload
+ */
+export interface SupportPreviewsPayload {
+    "message_ids": string[];
+    [key: string]: unknown;
+}
+
+/**
+ * SupportPreviewsRead
+ */
+export interface SupportPreviewsRead {
+    "previews": Record<string, string>;
+    "activity": Record<string, ThreadActivity>;
+    [key: string]: unknown;
+}
+
+/**
+ * SupportResolvePayload
+ */
+export interface SupportResolvePayload {
+    "private"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * SupportSearchPayload
+ */
+export interface SupportSearchPayload {
+    "scope": "desk" | "mine" | "company";
+    "text": string;
+    "limit"?: number | undefined;
+    "offset"?: number | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * SyncCallUserPayload
  */
 export interface SyncCallUserPayload {
@@ -1818,6 +2006,7 @@ export interface SyncChannelMemberAddedPayload {
  * SyncChannelReadUpdatedPayload
  */
 export interface SyncChannelReadUpdatedPayload {
+    "thread_id"?: string | null | undefined;
     "channel_id": string;
     "reader_user_id": string;
     "read_at": string;
@@ -1884,6 +2073,17 @@ export interface TextPlainContent {
 }
 
 /**
+ * ThreadActivity
+ */
+export interface ThreadActivity {
+    "thread_id": string;
+    "message_id": string;
+    "sent_at": string;
+    "unread": boolean;
+    [key: string]: unknown;
+}
+
+/**
  * Создание треда от корневого сообщения.
  */
 export interface ThreadCreate {
@@ -1891,6 +2091,10 @@ export interface ThreadCreate {
      * Корневое сообщение для треда.
      */
     "root_message_id": string;
+    /**
+     * Зарегистрировать существующий корень поддержки.
+     */
+    "register_question"?: boolean | undefined;
     /**
      * Опциональный заголовок треда.
      */
@@ -2045,6 +2249,11 @@ export interface VideoAttachmentContent {
 }
 
 /**
+ * Движковое состояние задачи (стейт-машина ядра).
+ */
+export type WorkItemState = "open" | "in_progress" | "blocked" | "done" | "cancelled" | "failed";
+
+/**
  * Карта команд сервиса: `type` → `{ payload, result }`.
  * Типизированный dispatch/оп-результат по имени команды.
  */
@@ -2083,11 +2292,12 @@ export interface SyncCommandMap {
     "sync/files/upload_completed_requested": { payload: FilesUploadCompletedPayload; result: FileRef },
     "sync/git_resources/get_requested": { payload: GitResourcesGetPayload; result: GitResourceRefRead },
     "sync/git_resources/upsert_requested": { payload: GitResourcesUpsertPayload; result: GitResourceRefRead },
-    "sync/messages/delete_requested": { payload: MessagesDeletePayload; result: MessagesDeletePayload },
+    "sync/messages/delete_requested": { payload: MessageIdPayload; result: MessageIdPayload },
     "sync/messages/edit_requested": { payload: MessagesEditPayload; result: MessageRead },
     "sync/messages/forward_requested": { payload: MessagesForwardPayload; result: MessageRead },
     "sync/messages/list_requested": { payload: MessagesListPayload; result: CursorPage_MessageRead_ },
     "sync/messages/list_thread_requested": { payload: MessagesListThreadPayload; result: OffsetPage_MessageRead_ },
+    "sync/messages/locate_requested": { payload: MessageIdPayload; result: MessageAddress },
     "sync/messages/mark_read_requested": { payload: MessagesMarkReadPayload; result: unknown },
     "sync/messages/pin_requested": { payload: MessagesPinPayload; result: ChannelRead },
     "sync/messages/react_requested": { payload: MessagesReactPayload; result: MessageRead },
@@ -2098,7 +2308,11 @@ export interface SyncCommandMap {
     "sync/namespace/sync_settings_update_requested": { payload: NamespaceSyncSettingsUpdatePayload; result: Namespace },
     "sync/namespaces/list_requested": { payload: NamespacesListPayload; result: OffsetPage_Namespace_ },
     "sync/shared_channels/list_requested": { payload: CompanySharedChannelsListPayload; result: OffsetPage_ChannelRead_ },
-    "sync/support/resolve_requested": { payload: EmptyPayload; result: ChannelRead },
+    "sync/support/confirm_requested": { payload: SupportConfirmPayload; result: SupportChangedPayload },
+    "sync/support/desk_requested": { payload: SupportDeskPayload; result: SupportDeskRead },
+    "sync/support/previews_requested": { payload: SupportPreviewsPayload; result: SupportPreviewsRead },
+    "sync/support/resolve_requested": { payload: SupportResolvePayload; result: ChannelRead },
+    "sync/support/search_requested": { payload: SupportSearchPayload; result: QuestionResults },
     "sync/threads/create_requested": { payload: ThreadsCreatePayload; result: ThreadRead },
     "sync/threads/item_requested": { payload: ThreadsItemPayload; result: ThreadRow },
     "sync/threads/list_requested": { payload: ThreadsListPayload; result: OffsetPage_ThreadRow_ }
@@ -2166,7 +2380,7 @@ export interface SyncEventMap {
     "sync/calls/recordings_list_succeeded": PlatformCommandEventPayload,
     "sync/channel/created": ChannelRead,
     "sync/channel/member_added": SyncChannelMemberAddedPayload,
-    "sync/channel/pins_changed": ChannelRead,
+    "sync/channel/pins_changed": ChannelPinsChangedPayload,
     "sync/channel/read_updated": SyncChannelReadUpdatedPayload,
     "sync/channel/typing": SyncChannelTypingPayload,
     "sync/channel_company_grants/list_failed": PlatformCommandEventPayload,
@@ -2231,6 +2445,7 @@ export interface SyncEventMap {
     "sync/message/deleted": MessageDeletedEventPayload,
     "sync/message/reaction_changed": SyncMessageReactionChangedPayload,
     "sync/message/status_changed": MessageStatusChangedPayload,
+    "sync/message/support_changed": SupportChangedPayload,
     "sync/message/updated": MessageUpdatedEventPayload,
     "sync/messages/delete_failed": PlatformCommandEventPayload,
     "sync/messages/delete_requested": PlatformCommandEventPayload,
@@ -2247,6 +2462,9 @@ export interface SyncEventMap {
     "sync/messages/list_thread_failed": PlatformCommandEventPayload,
     "sync/messages/list_thread_requested": PlatformCommandEventPayload,
     "sync/messages/list_thread_succeeded": PlatformCommandEventPayload,
+    "sync/messages/locate_failed": PlatformCommandEventPayload,
+    "sync/messages/locate_requested": PlatformCommandEventPayload,
+    "sync/messages/locate_succeeded": PlatformCommandEventPayload,
     "sync/messages/mark_read_failed": PlatformCommandEventPayload,
     "sync/messages/mark_read_requested": PlatformCommandEventPayload,
     "sync/messages/mark_read_succeeded": PlatformCommandEventPayload,
@@ -2277,9 +2495,21 @@ export interface SyncEventMap {
     "sync/shared_channels/list_failed": PlatformCommandEventPayload,
     "sync/shared_channels/list_requested": PlatformCommandEventPayload,
     "sync/shared_channels/list_succeeded": PlatformCommandEventPayload,
+    "sync/support/confirm_failed": PlatformCommandEventPayload,
+    "sync/support/confirm_requested": PlatformCommandEventPayload,
+    "sync/support/confirm_succeeded": PlatformCommandEventPayload,
+    "sync/support/desk_failed": PlatformCommandEventPayload,
+    "sync/support/desk_requested": PlatformCommandEventPayload,
+    "sync/support/desk_succeeded": PlatformCommandEventPayload,
+    "sync/support/previews_failed": PlatformCommandEventPayload,
+    "sync/support/previews_requested": PlatformCommandEventPayload,
+    "sync/support/previews_succeeded": PlatformCommandEventPayload,
     "sync/support/resolve_failed": PlatformCommandEventPayload,
     "sync/support/resolve_requested": PlatformCommandEventPayload,
     "sync/support/resolve_succeeded": PlatformCommandEventPayload,
+    "sync/support/search_failed": PlatformCommandEventPayload,
+    "sync/support/search_requested": PlatformCommandEventPayload,
+    "sync/support/search_succeeded": PlatformCommandEventPayload,
     "sync/thread/created": ThreadRead,
     "sync/threads/create_failed": PlatformCommandEventPayload,
     "sync/threads/create_requested": PlatformCommandEventPayload,

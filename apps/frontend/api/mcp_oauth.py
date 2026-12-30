@@ -53,6 +53,7 @@ from core.middleware.auth.company_resolver import mcp_issuer, public_mcp_issuer
 from core.platform_brand import resolve_brand, supported_domains
 from core.request_scope import require_company_viewer
 from core.utils.domain import is_local
+from core.utils.time import utcnow
 from core.utils.tokens import TokenType
 
 router = APIRouter(tags=["MCP OAuth"])
@@ -919,6 +920,7 @@ async def authorize(request: Request, di: Di) -> Response:
         if propose:
             methods.extend(review_definitions())
         auth = Authorization(
+            started_at=utcnow(),
             resource=query["resource"],
             scope=SCOPES if propose else SCOPE,
             issuer=issuer,

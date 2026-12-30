@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from apps.realtime.services.bus_service import RealtimeBusService
 from apps.realtime.services.command_dispatcher import CommandDispatcher
+from core.authz.service import AuthzService
 from core.clients.pravo import PravoClient, pravo_request_headers
 from core.config.models import (
     AuthConfig,
@@ -52,13 +53,13 @@ def test_flows_and_sandbox_routes_use_server_section() -> None:
     assert server.get_service_url("sandbox") == "http://sandbox.test"
 
 
-def test_bus_keeps_command_deadline_from_realtime_section() -> None:
+def test_bus_keeps_command_deadline_from_realtime_section(authz_service: AuthzService) -> None:
     cfg = RealtimeConfig(command_deadline_seconds=12)
-    bus = RealtimeBusService(cfg, CommandDispatcher(cfg))
+    bus = RealtimeBusService(cfg, CommandDispatcher(cfg), authz_service)
     assert bus.command_deadline_seconds == 12
 
 
-def test_bus_rejects_non_positive_deadline() -> None:
+def test_bus_rejects_non_positive_deadline(authz_service: AuthzService) -> None:
     with pytest.raises(ValidationError):
         _ = RealtimeConfig(command_deadline_seconds=0)
     broken = RealtimeConfig.model_construct(command_deadline_seconds=0)
@@ -66,7 +67,7 @@ def test_bus_rejects_non_positive_deadline() -> None:
         ValueError,
         match="realtime.command_deadline_seconds must be greater than 0.",
     ):
-        _ = RealtimeBusService(broken, CommandDispatcher(broken))
+        _ = RealtimeBusService(broken, CommandDispatcher(broken), authz_service)
 
 
 def test_pravo_user_agent_uses_primary_brand() -> None:

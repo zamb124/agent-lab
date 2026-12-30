@@ -81,6 +81,7 @@ class ShopOrder(PlatformModel):
     delivery_fee_minor: int = DbField(default=0, ge=0)
     total_minor: int = DbField(ge=0)
     promos: list[dict[str, object]] = DbField(default_factory=list, db_type="JSONB")
+    seller_snapshot: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     currency: str = DbField(default="RUB", max_length=3)
     source: ShopOrderSource = DbField(default=ShopOrderSource.WEB)
     idempotency_key: str = DbField(default="", max_length=128, db_index=True)
@@ -110,9 +111,9 @@ class ShopOrder(PlatformModel):
         return await cls.objects.filter(public_code=public_code).get_or_none()
 
     @classmethod
-    async def get_by_idempotency_key(cls, shop_id: str, idempotency_key: str) -> Self | None:
+    async def get_by_idempotency_key(cls, shop_id: str, customer_id: str, idempotency_key: str) -> Self | None:
         return await cls.objects.filter(
-            shop_id=shop_id, idempotency_key=idempotency_key
+            shop_id=shop_id, customer_id=customer_id, idempotency_key=idempotency_key
         ).get_or_none()
 
     @classmethod

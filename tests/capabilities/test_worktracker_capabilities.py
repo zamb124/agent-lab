@@ -6,8 +6,11 @@ import pytest
 
 from apps.worktracker.realtime.command_router import WORKTRACKER_CAPABILITIES
 from core.capabilities import CapabilityCallRequest, CapabilityManifest
+from core.clients.service_client import ServiceClientError
+from core.worktracker.models import UserActor
 from tests.flows.fixtures.editor import EditorCode
 from tests.sandbox.publication import SandboxActor
+from tests.worktracker.helpers.restricted import restricted_question
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -105,3 +108,42 @@ async def test_python_code_node_worktracker_create_and_get(
     output = await editor_code.run(code, args={"title": title})
     assert output["work_item_id"]
     assert output["title"] == title
+
+
+async def test_worktracker_signed_access_revoked_during_session(
+    signed_tool_actor: str, system_user2_id: str, unique_id: str, sandbox_client, worktracker_di,
+) -> None:
+    service = worktracker_di.work_item_service
+    queue, item = await restricted_question(service, system_user2_id, unique_id)
+    member = UserActor(user_id=signed_tool_actor)
+    methods = ("worktracker.get", "worktracker.list", "worktracker.list_comments", "worktracker.claim")
+    context = SandboxActor(signed_tool_actor, unique_id, methods, company_id="system").context()
+
+    async def call(name):
+        return await sandbox_client.call(CapabilityCallRequest(
+            context=context, name=name, kwargs={"work_item_id": item.work_item_id},
+        ))
+
+    async def expect_hidden():
+        listed = await call("worktracker.list")
+        assert listed.result["total"] == 0 and listed.result["items"] == []
+        for method in ("worktracker.get", "worktracker.list_comments", "worktracker.claim"):
+            with pytest.raises(ServiceClientError) as denied:
+                await call(method)
+            assert denied.value.status_code == 404, denied.value
+            assert item.title not in str(denied.value.response_text)
+
+    await expect_hidden()
+    await service.add_queue_member(
+        company_id="system", work_queue_id=queue.work_queue_id, member=member, actor_user_id=system_user2_id,
+    )
+    try:
+        assert (await call("worktracker.list")).result["total"] == 1
+        assert (await call("worktracker.get")).result["title"] == item.title
+        assert (await call("worktracker.list_comments")).result["items"] == []
+        assert (await call("worktracker.claim")).result["assignment"]["claimed_by_user_id"] == signed_tool_actor
+    finally:
+        assert await service.remove_queue_member(
+            company_id=queue.company_id, work_queue_id=queue.work_queue_id, member=member, actor_user_id=system_user2_id,
+        )
+    await expect_hidden()

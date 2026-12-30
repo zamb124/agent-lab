@@ -62,7 +62,7 @@ function uploadedFileId(result: unknown): string {
     return fileId;
 }
 import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-placeholder-collection.js';
-import { resolveChannelTitle } from '../_helpers/sync-id-resolvers.js';
+import { resolveChannelTitle, supportIdentity } from '../_helpers/sync-id-resolvers.js';
 
 export class SyncChannelEditModal extends PlatformFormModal {
     static modalKind = 'sync.channel_edit';
@@ -375,6 +375,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 if (item.type !== 'direct' && item.type !== 'support') {
                     void this._loadInviteSettings();
                 }
+                if (item.type === 'support') return;
                 void this._membersOp.run({ channel_id: channelId }).then(members => {
                     if (this.channelId === channelId && members !== null) this._members = memberRows(members);
                 });
@@ -465,8 +466,32 @@ export class SyncChannelEditModal extends PlatformFormModal {
         return this.t('channel_settings.header_edit');
     }
 
+    private _renderMute() {
+        return html`
+                    <div class="toggle-row">
+                        <div class="toggle-label">
+                            <span class="toggle-title">${this.t('channel_settings.mute_label')}</span>
+                        </div>
+                        <platform-switch aria-label=${this.t('channel_settings.mute_label')}
+                            .checked=${this._muted}
+                            @change=${(e: CustomEvent<{ value?: unknown }>) => {
+                                this._muted = !!e.detail.value;
+                                this.isDirty = true;
+                            }}
+                        ></platform-switch>
+                    </div>
+        `;
+    }
+
     override renderBody() {
         const item = this._currentChannel();
+        if (item?.type === 'support') return html`
+            <div class="form-group">
+                <strong>${resolveChannelTitle(item)}</strong>
+                <div class="form-hint">${this.t(supportIdentity(item)?.audienceKey ?? 'support.unavailable')}</div>
+                ${this._renderMute()}
+            </div>
+        `;
         const showAvatar = item !== undefined && item.type !== 'direct';
         const inviteBusy = this.loading || this._inviteGetOp.busy || this._inviteUpdateOp.busy;
         const inviteError = this._inviteGetOp.error ?? this._inviteUpdateOp.error;
@@ -565,18 +590,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
             <div class="form-group">
                 <label class="form-label">${this.t('channel_settings.notifications')}</label>
                 <div class="notifications-toggles">
-                    <div class="toggle-row">
-                        <div class="toggle-label">
-                            <span class="toggle-title">${this.t('channel_settings.mute_label')}</span>
-                        </div>
-                        <platform-switch aria-label=${this.t('channel_settings.mute_label')}
-                            .checked=${this._muted}
-                            @change=${(e: CustomEvent<{ value?: unknown }>) => {
-                                this._muted = !!e.detail.value;
-                                this.isDirty = true;
-                            }}
-                        ></platform-switch>
-                    </div>
+                    ${this._renderMute()}
                     <div class="toggle-row">
                         <div class="toggle-label">
                             <span class="toggle-title">${this.t('channel_settings.transcribe_voice_label')}<platform-price-chip action="stt"></platform-price-chip></span>
@@ -604,7 +618,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 </div>
             </div>
 
-            ${item !== undefined && item.type !== 'direct' && item.type !== 'support' ? html`
+            ${item !== undefined && item.type !== 'direct' ? html`
             <div class="form-group">
                 <label class="form-label">${this.t('channel_settings.invite_section')}</label>
                 <div class="toggle-row">
@@ -712,6 +726,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
             this.toast('sync:channel_settings.err_no_channel', { type: 'error' });
             return;
         }
+        if (item.type === 'support') return this._saveNotifications();
         const trimmed = this._name.trim();
         if (item.type !== 'direct' && trimmed === '') {
             this.toast('sync:channel_settings.err_name_required', { type: 'error' });
@@ -735,6 +750,10 @@ export class SyncChannelEditModal extends PlatformFormModal {
             body,
         });
         if (ch === null) return;
+        await this._saveNotifications();
+    }
+
+    private async _saveNotifications() {
         const n = await this._notificationsOp.run({
             channel_id: this.channelId,
             notifications_muted: this._muted,

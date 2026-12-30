@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from pathlib import Path
 
 import httpx2
 from playwright.async_api import Locator, Page, expect
@@ -14,6 +15,12 @@ from core.di.platform import PlatformDi
 from tests.ui.e2e.ui_e2e_pwa import ui_e2e_dismiss_pwa_install_banner
 from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.harness import AppUI, ui_namespace_name, ui_wait_ws_open
+
+
+def sync_image_attachment(path: Path) -> None:
+    """Реальный ресурс приложения с видимым превью в обеих инструкциях."""
+    logo = Path(__file__).resolve().parents[3] / "core/frontend/static/assets/service_logos/linnex_spinner_logo.png"
+    _ = path.write_bytes(logo.read_bytes())
 
 
 async def sync_e2e_seed_namespace(
@@ -491,41 +498,16 @@ async def sync_e2e_open_message_context_menu(
     скрыты) и проверяет пункт Delete. Чужое сообщение (кросс-компанейский
     партнёр): меню открывается без ``data-own``.
     """
-    _ = await page.wait_for_function(
-        """() => {
-            const bus = window.__PLATFORM_BUS__;
-            if (!bus || typeof bus.getState !== 'function') return false;
-            const user = bus.getState().auth && bus.getState().auth.user;
-            return !!(user && typeof user.user_id === 'string' && user.user_id.length > 0);
-        }""",
-        timeout=15_000,
-    )
+    await expect(bubble).to_be_visible(timeout=15_000)
     if require_own:
-        # После подтверждения отправки временный пузырь заменяется серверным.
-        await expect(bubble.locator(".delivery-pending")).to_have_count(0, timeout=30_000)
-        # data-own появляется после сверки sender с auth — без него Delete/Edit скрыты.
         await expect(bubble).to_have_attribute("data-own", "", timeout=15_000)
+        # Только серверная строка имеет адрес для правки, удаления и обсуждения.
+        await expect(bubble.locator("sync-message-delivery")).to_have_count(0, timeout=30_000)
+    await bubble.click(button="right")
     menu = page.locator("sync-message-context-menu platform-popover[open]")
-    for _attempt in range(3):
-        await bubble.click(button="right")
-        try:
-            await expect(menu).to_be_visible(timeout=5_000)
-            if not require_own:
-                return
-            # Своё сообщение: Delete обязан быть (канал/message резолвятся из target).
-            delete_item = menu.locator(".item").filter(
-                has_text=re.compile(r"Удалить|Delete")
-            ).first
-            await expect(delete_item).to_be_visible(timeout=3_000)
-            return
-        except AssertionError:
-            await page.keyboard.press("Escape")
-            await asyncio.sleep(0.2)
     await expect(menu).to_be_visible(timeout=5_000)
     if require_own:
-        await expect(
-            menu.locator(".item").filter(has_text=re.compile(r"Удалить|Delete")).first
-        ).to_be_visible(timeout=5_000)
+        await expect(menu.locator('[data-menu-item="delete"]')).to_be_visible(timeout=5_000)
 
 
 async def sync_e2e_click_message_context_item(page: Page, *labels: str) -> None:

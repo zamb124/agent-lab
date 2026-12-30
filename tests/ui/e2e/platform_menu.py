@@ -14,6 +14,23 @@ async def open_user_menu(page: Page) -> Locator:
     return menu
 
 
+async def open_profile(page: Page, *, menu: Locator | None = None) -> Locator:
+    if menu is None:
+        menu = await open_user_menu(page)
+    await menu.locator("[data-menu-action='profile']").click()
+    modal = page.locator("platform-user-info-modal")
+    await expect(modal).to_be_visible()
+    return modal
+
+
+async def open_received_agreement(modal: Locator, name: str) -> Locator:
+    archive = modal.locator("platform-agreement-archive")
+    await archive.locator(".archive > summary").click()
+    entry = archive.locator(".entry").filter(has_text=name)
+    await entry.locator(":scope > summary").click()
+    return entry
+
+
 async def open_mobile_user_menu(page: Page) -> Locator:
     profile = page.locator("platform-bottom-nav .nav-tab").filter(
         has=page.locator("platform-icon[name=user]")

@@ -1,3 +1,5 @@
+import type { ReplyDecision } from '@platform/lib/events/wire/sync.gen.js';
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import type { ControllerFor, OpController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
@@ -17,7 +19,8 @@ export function messageLane(channel: SyncChannelMessagesData | null | undefined,
     const cached = !threadId && conversations.get(channel);
     if (cached) return cached;
     const items = [...channel.items, ...Object.values(channel.pendingByLocalId)]
-        .filter(item => (typeof item.thread_id === 'string' ? item.thread_id : '') === threadId);
+        .filter(item => (typeof item.thread_id === 'string' ? item.thread_id : '') === threadId
+            || (!!threadId && item.support_thread_id === threadId));
     if (!items.every(isLaneMessage)) throw new Error('sync: invalid message in conversation');
     // Stable time ordering keeps server ties in message_id order even after out-of-order pushes.
     items.sort((a, b) => a.message_id < b.message_id ? -1 : a.message_id > b.message_id ? 1 : 0);
@@ -47,14 +50,15 @@ function submit(op: OpController, channelId: string, item: Message) {
     for (const key of ['thread_id', 'parent_message_id', 'call_id']) {
         if (typeof item[key] === 'string' && item[key]) body[key] = item[key];
     }
+    if (item.reply_decision) body.reply_decision = item.reply_decision;
     return op.run({channel_id: channelId, body});
 }
 
 export function sendOptimistic(
     store: Store, op: OpController, channelId: string, me: AuthUser | null,
-    contents: readonly Message[], context: {thread_id?: string; parent_message_id?: unknown; call_id?: string},
+    contents: readonly Message[], context: {thread_id?: string; parent_message_id?: unknown; call_id?: string; reply_decision?: ReplyDecision},
 ) {
-    const localId = crypto.randomUUID();
+    const localId = randomUuid();
     const item = {
         ...context, contents, local_id: localId, message_id: localId, channel_id: channelId,
         sender: me ? {user_id: me.user_id, display_name: me.name} : null,

@@ -58,12 +58,13 @@ class AppUI:
             await expect(page).to_have_title(self._spec.title, timeout=timeout_ms)
 
 
-async def dismiss_cookie_banner(page: Page) -> None:
+async def dismiss_cookie_banner(page: Page, *, optional: bool = False) -> None:
     """Public pages mount the dialog once the site bundle has loaded."""
     panel = page.locator("cookie-consent-banner .panel")
-    await expect(panel).to_be_attached(timeout=10_000)
+    if not optional:
+        await expect(panel).to_be_attached(timeout=10_000)
     if await panel.is_visible():
-        await panel.locator(".cosmic-btn--primary").click()
+        await panel.locator("button[data-necessary]").click()
         await expect(panel).to_be_hidden(timeout=10_000)
 
 

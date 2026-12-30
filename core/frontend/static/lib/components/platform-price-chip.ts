@@ -17,6 +17,8 @@ const modelKeys: PriceKey[] = [
 ];
 const groups: Record<string, readonly PriceKey[]> = {
     speech: ['capture', 'stt'],
+    voice: ['stt', 'tts', 'vad'],
+    execution: modelKeys,
     evaluation: modelKeys,
     employee: ['stt', 'tts', ...modelKeys],
     model: modelKeys,
@@ -24,6 +26,7 @@ const groups: Record<string, readonly PriceKey[]> = {
     search: ['tinyfish', 'linkup', 'serper', 'tavily'],
     recording: ['recording', 'room'],
     indexing: ['embedding'],
+    note_import: ['embedding'],
     formatting: ['embedding'],
     reflect: ['embedding', 'rerank'],
 };
@@ -31,6 +34,7 @@ const modelStages: Record<string, readonly string[]> = {
     analysis: ['llm_chat'],
     summary: ['llm_summarize'],
     indexing: ['llm_vision'],
+    note_import: ['llm_vision', 'llm_format_markdown'],
     formatting: ['llm_format_markdown'],
     reflect: ['llm_chat'],
 };
@@ -43,6 +47,12 @@ function priceMode(lines: BillingRate[], variable: boolean): Mode {
     if (lines.some(r => r.state === 'external')) return 'external';
     if (lines.some(r => r.state === 'included')) return 'included';
     return lines.every(r => r.state === 'disabled') ? 'disabled' : 'free';
+}
+
+/** Only the authenticated shell provides this renderer. Embed and share viewers have no tariff access. */
+export function renderFlowVoicePrice(companyId: string, providers: Record<string, unknown> | null) {
+    return html`<platform-price-chip action="voice" compact .companyId=${companyId}
+        .voiceProviders=${providers}></platform-price-chip>`;
 }
 
 /** The trigger is a sibling of the billed control. Never put it in a label or another button. */
@@ -59,6 +69,8 @@ export class PlatformPriceChip extends PlatformElement {
         draft: { type: Boolean },
         external: { type: Boolean },
         provider: { type: String },
+        voiceProviders: { attribute: false },
+        companyId: { attribute: false },
         model: { attribute: false },
         retrieval: { attribute: false },
         textOnly: { type: Boolean, attribute: 'text-only' },
@@ -75,6 +87,8 @@ export class PlatformPriceChip extends PlatformElement {
     declare draft: boolean;
     declare external: boolean;
     declare provider: string;
+    declare voiceProviders: Readonly<Record<string, unknown>> | null | undefined;
+    declare companyId: string | undefined;
     declare model: string;
     declare retrieval: Partial<ReturnType<typeof retrievalStages>> | undefined;
     declare textOnly: boolean;
@@ -84,7 +98,24 @@ export class PlatformPriceChip extends PlatformElement {
     private readonly session = this.select(s => s.auth);
     private readonly locale = this.select(s => s.i18n.locale);
     private readonly quotes = this.useOp('frontend/billing_quotes');
-    private refreshTimer: number | undefined;
+    // All chips read one projection. A form with many closed price labels needs only one deadline.
+    private static readonly readers = new Set<PlatformPriceChip>();
+    private static refreshTimer: number | undefined;
+
+    private static scheduleRefresh(): void {
+        const first = PlatformPriceChip.readers.values().next().value;
+        if (!first || first.quotes.busy || !first.quotes.state.receivedAt || document.hidden) {
+            window.clearTimeout(PlatformPriceChip.refreshTimer);
+            PlatformPriceChip.refreshTimer = undefined;
+            return;
+        }
+        if (PlatformPriceChip.refreshTimer !== undefined) return;
+        const age = Math.max(0, Date.now() - first.quotes.state.receivedAt);
+        PlatformPriceChip.refreshTimer = window.setTimeout(() => {
+            PlatformPriceChip.refreshTimer = undefined;
+            if (!document.hidden) PlatformPriceChip.readers.values().next().value?.refresh(0);
+        }, Math.max(0, PRICE_REFRESH_MS - age));
+    }
 
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host {
@@ -139,6 +170,8 @@ export class PlatformPriceChip extends PlatformElement {
         .primary b { font-size:var(--text-2xl); font-weight:700; color:var(--text-primary); letter-spacing:-.03em; }
         .line, .example { display:flex; gap:var(--space-2); justify-content:space-between; align-items:baseline; }
         .line { padding-block-start:var(--space-2); border-top:1px solid var(--border-subtle); }
+        .line[data-rate] { display:grid; grid-template-columns:minmax(0, 1fr) fit-content(65%); row-gap:var(--space-1); }
+        .line [data-conversion] { grid-column:1 / -1; }
         .line b { text-align:end; }
         [data-alternative] {
             display:grid; gap:var(--space-2); padding:var(--space-3);
@@ -174,11 +207,13 @@ export class PlatformPriceChip extends PlatformElement {
 
     private get participant(): boolean {
         const auth = this.session.value;
-        return !this.restricted && auth.status === 'authenticated' && !!accountCompanyId(auth) && !!profileUserId(auth);
+        const companyId = accountCompanyId(auth);
+        return !this.restricted && auth.status === 'authenticated' && !!companyId && !!profileUserId(auth)
+            && (this.companyId === undefined || companyId === this.companyId);
     }
 
     private get snapshot(): BillingQuotes | null {
-        return this.restricted ? null : companyQuotes(this.session.value, this.quotes.lastResult);
+        return this.participant ? companyQuotes(this.session.value, this.quotes.lastResult) : null;
     }
 
     private refresh(maxAge: number): void {
@@ -190,6 +225,10 @@ export class PlatformPriceChip extends PlatformElement {
     override platformBusReady(): void {
         this.useDomEvent(this.narrow, 'change', () => this.requestUpdate());
         this.useDomEvent(window, 'focus', () => this.refresh(3000));
+        this.useDomEvent(document, 'visibilitychange', () => {
+            if (!document.hidden) this.refresh(3000);
+            PlatformPriceChip.scheduleRefresh();
+        });
         this.refresh(PRICE_REFRESH_MS);
     }
 
@@ -199,14 +238,14 @@ export class PlatformPriceChip extends PlatformElement {
         if (this.participant && !this.quotes.lastRequestId) {
             queueMicrotask(() => { if (this.isConnected && !this.quotes.lastRequestId) this.refresh(0); });
         }
-        window.clearTimeout(this.refreshTimer);
-        if (this.participant && !this.quotes.busy && (this.expanded || this.detailed)) {
-            this.refreshTimer = window.setTimeout(() => this.refresh(PRICE_REFRESH_MS), PRICE_REFRESH_MS);
-        }
+        if (this.isConnected && this.participant) PlatformPriceChip.readers.add(this);
+        else PlatformPriceChip.readers.delete(this);
+        PlatformPriceChip.scheduleRefresh();
     }
 
     override disconnectedCallback(): void {
-        window.clearTimeout(this.refreshTimer);
+        PlatformPriceChip.readers.delete(this);
+        PlatformPriceChip.scheduleRefresh();
         super.disconnectedCallback();
     }
 
@@ -220,11 +259,10 @@ export class PlatformPriceChip extends PlatformElement {
         if (!primary) {
             const conversion = rate.key === 'usd' && rate.amount !== null ? this.snapshot?.usd_conversion : null;
             return html`<div class="line" data-rate=${rate.key}>
-                <span>${label}<small>${unit}</small>
-                    ${conversion ? html`<small data-conversion>${this.t('price.conversion',
-                        conversionTerms(conversion, this.locale.value))}</small>` : nothing}
-                </span>
+                <span>${label}<small>${unit}</small></span>
                 <b>${this.rateValue(rate)}</b>
+                ${conversion ? html`<small data-conversion>${this.t('price.conversion',
+                    conversionTerms(conversion, this.locale.value))}</small>` : nothing}
             </div>`;
         }
         return html`
@@ -241,6 +279,12 @@ export class PlatformPriceChip extends PlatformElement {
 
     private offers(snapshot: BillingQuotes): BillingRate[] {
         const { action, draft, provider, model } = this;
+        if (action === 'voice') {
+            return groups.voice!.flatMap(kind => {
+                const choice = this.voiceProviders?.[kind] ?? '';
+                return typeof choice === 'string' ? speechRate(snapshot, kind, choice) ?? [] : [];
+            });
+        }
         const speech = action === 'stt' || action === 'tts' || action === 'vad';
         const retrievalDraft = draft && provider && (action === 'embedding' || action === 'rerank');
         if (speech || retrievalDraft || action === provider) {
@@ -279,7 +323,7 @@ export class PlatformPriceChip extends PlatformElement {
             ? this.offers(snapshot) : [];
         const lines = keys ? keys.flatMap(k => rows.filter(r => r.key === k)) : rows.filter(r => r.key === this.action);
         const model = keys?.includes('input');
-        const defaultChat = !this.modelRoute && !external && (this.action === 'employee' || (this.detailed && this.action === 'model'))
+        const defaultChat = !this.modelRoute && !external && (this.action === 'employee' || this.action === 'execution' || (this.detailed && this.action === 'model'))
             ? snapshot?.model_routes.llm_chat : undefined;
         const variable = !!model || this.action === 'search';
         const billed = this.action === 'recording' ? lines.filter(line => line.key === 'recording') : lines;
@@ -287,6 +331,7 @@ export class PlatformPriceChip extends PlatformElement {
         if (!this.participant) mode = 'restricted';
         else if (!snapshot) mode = this.quotes.error || this.quotes.lastResult ? 'unavailable' : 'loading';
         else if (compareSearch) mode = 'free';
+        else if (this.action === 'voice' && lines.length !== keys?.length) mode = 'unavailable';
         else if (external) mode = 'external';
         else if (models.some(item => item.route === 'unavailable')
             || (metered && !lines.some(line => modelKeys.includes(line.key)))
@@ -306,7 +351,7 @@ export class PlatformPriceChip extends PlatformElement {
         const topic = compareSearch ? 'text_only' : stages?.semantic === false ? 'lexical'
             : groups.search?.some(key => key === this.action) ? 'search' : this.action;
         const help = labelMode === 'unavailable' || labelMode === 'loading' || labelMode === 'restricted'
-            ? labelMode : mode === 'external' && !models.length ? 'external' : route === 'free' ? 'pool' : topic;
+            ? labelMode : mode === 'external' && !models.length && this.action !== 'voice' ? 'external' : route === 'free' ? 'pool' : topic;
         return html`
             <button type="button" aria-expanded=${String(this.expanded)} aria-controls="price"
                 aria-label=${[title, badge, unit].filter(Boolean).join(' · ')} aria-describedby=${this.expanded ? 'price' : nothing} data-mode=${mode}
@@ -324,7 +369,7 @@ export class PlatformPriceChip extends PlatformElement {
                 <article aria-live="polite">
                     <header><strong>${title}</strong>
                         ${snapshot ? html`<span class="payer"><platform-icon name="building-one" size="14"></platform-icon>
-                            ${snapshot.company_name} · ${this.t(`tariff_plans.${snapshot.plan}.name`)}</span>` : nothing}
+                            ${this.t('price.payer', { company: snapshot.company_name, plan: this.t(`tariff_plans.${snapshot.plan}.name`) })}</span>` : nothing}
                     </header>
                     ${models.map(item => this.renderModelStage(item.task, item.route))}
                     ${defaultChat ? html`<div class="line" data-chat-default=${defaultChat}>
@@ -339,10 +384,10 @@ export class PlatformPriceChip extends PlatformElement {
                             <b>${this.t('price.semantic_search')}</b>
                             ${lines.map(rate => this.renderLine(rate, false))}
                         </section>` : nothing}`
-                        : lines.map((rate, index) => this.renderLine(rate, !variable && index === 0))}
+                        : lines.map((rate, index) => this.renderLine(rate, !variable && this.action !== 'voice' && index === 0))}
                     ${snapshot && this.action === 'sandbox' ? html`<span>${this.t('price.remaining',
                         { count: Math.floor(snapshot.sandbox_remaining_ms / 1000) })}</span>` : nothing}
-                    ${models.length && (models.some(item => item.route === 'byok') || billed.some(row => row.state === 'external'))
+                    ${(models.length || this.action === 'voice') && (models.some(item => item.route === 'byok') || billed.some(row => row.state === 'external'))
                         ? html`<span>${this.t('price.help.external')}</span>` : nothing}
                     ${inherited && snapshot ? html`<span>${this.t('price.help.inherited')}</span>` : nothing}
                     <footer><platform-icon name="info" size="14"></platform-icon><span>${this.t(`price.help.${help}`)}</span></footer>

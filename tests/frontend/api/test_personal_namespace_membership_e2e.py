@@ -13,6 +13,7 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, NamespaceKind, User
 from core.namespace import personal_namespace_name
 from core.utils.tokens import get_token_service
+from tests.fixtures.agreements import join_request, workspace_request
 from tests.frontend.api.invites import invite_code, resolve_invite_jwt
 
 
@@ -63,7 +64,7 @@ async def test_accept_invite_creates_personal_namespace(
     accept = await frontend_client.post(
         "/frontend/api/invites/accept",
         headers=invitee_headers,
-        json={"short_code": short_code},
+        json=await join_request(frontend_client, invitee_headers, short_code),
     )
     assert accept.status_code == 200, accept.text
     assert accept.json()["company_id"] == target_company_id
@@ -123,7 +124,7 @@ async def test_create_company_creates_personal_namespace_for_owner(
     company_slug = f"pns-co-{unique_id}"[:48]
     response = await frontend_client.post(
         "/frontend/api/companies",
-        json={"name": company_name, "slug": company_slug},
+        json=await workspace_request(frontend_client, {"Authorization": f"Bearer {auth_token}"}, company_name, company_slug),
         headers={"Authorization": f"Bearer {auth_token}"},
     )
     assert response.status_code == 200, response.text

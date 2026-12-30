@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from typing import assert_never
@@ -9,14 +10,15 @@ from typing import assert_never
 from fastapi import Request
 
 from apps.frontend.cookie_consent import (
-    COOKIE_CONSENT_TEXT_VERSION,
     COOKIE_CONSENT_USER_AGENT_MAX_LEN,
     CookieConsentDecision,
 )
 from apps.frontend.models import CookieConsentCreateBody, CookieConsentRecord
 from core.config.models import PlatformBrandConfig, PublicSiteConfig
-from core.errors.boundary import PlatformConflictError
+from core.errors.boundary import PlatformConflictError, PlatformUnavailableError
+from core.identity.legal_access import analytics_edition, require_release
 from core.logging.context import get_log_context
+from core.platform_brand.resolver import resolve_brand
 from core.utils.domain import extract_base_domain
 from core.utils.time import utcnow
 from core.websocket import WsCommandError
@@ -96,6 +98,31 @@ def _validate_decision(
 
 
 class CookieConsentService:
+    async def permits_analytics(
+        self, consent_id: str | None, *, host: str, counter_id: str | None = None, version: str | None = None,
+    ) -> bool:
+        if not consent_id:
+            return False
+        brand = resolve_brand(host)
+        marketing = brand.public_site
+        if not analytics_configured(marketing) or (counter_id is not None and counter_id != marketing.yandex_metrika_id):
+            return False
+        try:
+            _ = await require_release(host)
+        except PlatformUnavailableError:
+            return False
+        record = await CookieConsentRecord.get(consent_id)
+        if (
+            record is None or not record.analytics_allowed or record.brand_host != host
+            or (version is not None and record.consent_text_version != version)
+            or record.consent_text_version != await asyncio.to_thread(analytics_edition, brand)
+            or record.decision not in ("custom", "accept_all")
+        ):
+            return False
+        return not await CookieConsentRecord.objects.filter(
+            supersedes_cookie_consent_id=consent_id, brand_host=host,
+        ).exists()
+
     async def record(
         self,
         body: CookieConsentCreateBody,
@@ -103,7 +130,7 @@ class CookieConsentService:
         request: Request,
         brand: PlatformBrandConfig,
     ) -> CookieConsentRecord:
-        if body.consent_text_version != COOKIE_CONSENT_TEXT_VERSION:
+        if body.consent_text_version != await asyncio.to_thread(analytics_edition, brand):
             raise PlatformConflictError(
                 "consent_text_version does not match current cookie consent text",
                 error_code="cookie_consent_text_stale",
@@ -116,6 +143,8 @@ class CookieConsentService:
                 error_code="host_header_required",
             )
         brand_host = host_header.strip()
+        if body.analytics_allowed:
+            _ = await require_release(brand_host)
         analytics_is_configured = analytics_configured(brand.public_site)
         _validate_decision(
             decision=body.decision,

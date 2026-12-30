@@ -31,6 +31,15 @@ describe('Отчёт о проверке Linnex MCP', function () {
             await waitUntil(() => Boolean(bus.getState().i18n.translations[locale]?.landing));
             const page = await fixture<HTMLElement>(html`<about-page></about-page>`);
             const root = shadow(qs(shadow(page), 'landing-footer'));
+            const header = shadow(qs(shadow(page), 'landing-header'));
+            const support = prefix + '/support';
+            for (const link of [qs<HTMLAnchorElement>(header, '.nav-link[href$="/support"]'),
+                qs<HTMLAnchorElement>(header, '.mobile-secondary-link[href$="/support"]'),
+                qs<HTMLAnchorElement>(root, '.footer-link[href$="/support"]')]) {
+                expect(link.pathname).to.equal(support);
+                expect(link.textContent?.trim()).to.equal(locale === 'ru' ? 'Поддержка' : 'Support');
+            }
+            expect(qs<HTMLAnchorElement>(root, '.footer-email').href).to.equal('mailto:support@linnex.io');
             const docs = `/documentation${prefix}/`;
             expect(qs<HTMLAnchorElement>(root, 'a[href$="/mcp/"]').pathname).to.equal(docs + 'mcp/');
             const report = qs<HTMLAnchorElement>(root, '.mcp-report');

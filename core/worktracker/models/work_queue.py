@@ -8,6 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 
 from core.models.platform_model import PlatformModel, instant_field
+from core.worktracker.models.response import ResponsePolicy
 
 
 class WorkQueue(PlatformModel):
@@ -15,6 +16,11 @@ class WorkQueue(PlatformModel):
 
     __database_alias__: ClassVar[str | None] = "worktracker"
     __global_model__: ClassVar[bool] = True
+    CONTRACTS_ID: ClassVar[str] = "wq_system_contracts"
+    CONTRACTS_SLUG: ClassVar[str] = "contracts"
+    SUPPORT_SLUG: ClassVar[str] = "sync-support"
+    SUPPORT_ID: ClassVar[str] = "wq_system_sync_support"
+    RESERVED: ClassVar[dict[str, str]] = {SUPPORT_SLUG: SUPPORT_ID, CONTRACTS_SLUG: CONTRACTS_ID}
 
     work_queue_id: str = DbField(db_pk=True, max_length=64, min_length=1)
     company_id: str = DbField(max_length=100, min_length=1, db_index=True)
@@ -23,6 +29,7 @@ class WorkQueue(PlatformModel):
     owner_user_id: str = DbField(max_length=100, min_length=1)
     created_at: datetime = instant_field()
     updated_at: datetime = instant_field()
+    response_policy: ResponsePolicy | None = DbField(default=None, db_type="JSONB")
     description: str | None = DbField(default=None, db_type="TEXT")
 
     class Meta:

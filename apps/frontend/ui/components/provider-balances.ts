@@ -2,7 +2,7 @@ import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
-import { formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
+import { formatBillingNumber } from '@platform/lib/utils/company-prices.js';
 import type { BalanceAmount, ProviderBalance } from '@platform/lib/events/wire/frontend.gen.js';
 import '@platform/lib/components/platform-button.js';
 
@@ -128,9 +128,7 @@ export class ProviderBalancesPanel extends PlatformElement {
     private _amount(balance: BalanceAmount) {
         const { amount, unit } = balance;
         const credits = unit === 'credits' || unit === 'plan_credits' || unit === 'caps';
-        const numeric = formatPlatformNumber(Number(amount), this.platformLocale, {
-            minimumFractionDigits: credits ? 0 : 2, maximumFractionDigits: 18,
-        });
+        const numeric = formatBillingNumber(amount, this.platformLocale, credits ? 0 : 2);
         return html`${balance.estimated ? html`<span title=${this._label('estimated')}>≈ </span>` : nothing}${numeric} <small>${credits ? this._label(unit) : unit}</small>`;
     }
 

@@ -17,8 +17,11 @@ from typing import TYPE_CHECKING
 from apps.flows.config import get_settings
 from core.capabilities.cancellation import CANCELLATION_POLL_SECONDS, TaskCancellation
 from core.clients.redis_client import RedisClient
+from core.context import require_context
 from core.context.scope import require_active_company_id
 from core.errors import FlowWallClockTimeoutError
+from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
+from core.identity.legal_access import ExecutionWatch
 
 if TYPE_CHECKING:
     from apps.flows.src.state.execution_state import ExecutionState
@@ -59,6 +62,23 @@ class CancellationToken:
         self._cancelled = False
         self._last_check_time = 0.0
         self._check_interval = check_interval
+        self._watch: ExecutionWatch | None = None
+
+    async def _access_revoked(self) -> bool:
+        context = require_context()
+        company = context.active_company
+        if not company or company.company_id != self.marker.company_id:
+            return True
+        if "agreement_id" not in company.metadata:
+            # Admission was checked on claim. System and local fixtures have no agreement.
+            return False
+        try:
+            if self._watch is None:
+                self._watch = await ExecutionWatch.open(company, context.issued_at)
+            await self._watch.check()
+        except (PlatformAccessDeniedError, PlatformUnavailableError):
+            return True
+        return False
 
     async def is_cancelled(self) -> bool:
         if self._cancelled:
@@ -66,7 +86,7 @@ class CancellationToken:
         now = time.monotonic()
         if now - self._last_check_time < self._check_interval:
             return False
-        if await self.marker.is_cancelled():
+        if await self.marker.is_cancelled() or await self._access_revoked():
             self._cancelled = True
         self._last_check_time = now
         return self._cancelled

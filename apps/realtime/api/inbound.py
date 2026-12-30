@@ -7,9 +7,10 @@ from fastapi import APIRouter, Request
 from apps.realtime.di import Di
 from core.context import reset_context, set_context
 from core.events.contract import PlatformEvent
+from core.identity.legal_access import current_workspace
 from core.logging import get_log_context
 from core.models.context_models import Context
-from core.models.identity_models import Company, User
+from core.models.identity_models import User
 from core.realtime.command_owners import is_command_event_type, owner_service_for_event_type
 from core.realtime.models import (
     CentrifugoRpcInbound,
@@ -17,6 +18,7 @@ from core.realtime.models import (
     CentrifugoRpcResult,
 )
 from core.types import JsonObject
+from core.utils.time import epoch_milliseconds, utcnow
 from core.utils.tokens import get_token_service
 from core.websocket import WsCommandError, raise_invalid
 
@@ -65,7 +67,7 @@ async def centrifugo_inbound(
         update={
             "delivery": None,
             "meta": parsed.meta.model_copy(
-                update={"actor_user_id": inbound.user, "source": "ws"}
+                update={"actor_user_id": inbound.user, "source": "ws", "ts": epoch_milliseconds(utcnow())}
             ),
         }
     )
@@ -104,9 +106,7 @@ async def _actor_context(
     user = await User.get(user_id)
     if user is None:
         raise WsCommandError("unauthorized", f"inbound user {user_id} not found", error_code="unauthorized")
-    company = await Company.get(company_id)
-    if company is None:
-        raise WsCommandError("ws_invalid_payload", f"company {company_id} not found", error_code="ws_invalid_payload")
+    company = await current_workspace(company_id, user.user_id)
     auth_token = get_token_service().create_token(user_id, company_id=company_id)
     trace_raw = get_log_context().get("trace_id")
     trace_id = trace_raw if isinstance(trace_raw, str) and trace_raw else None

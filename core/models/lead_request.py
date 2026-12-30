@@ -72,7 +72,7 @@ class LeadRequest(PlatformModel):
             raise ValueError("lead request id and contact name are required")
         if email is None and phone is None:
             raise ValueError("lead request requires email or phone")
-        if headcount_range not in _HEADCOUNT_RANGES:
+        if headcount_range and headcount_range not in _HEADCOUNT_RANGES:
             raise ValueError(f"unknown headcount range {headcount_range}")
         if not interested_products:
             raise ValueError("lead request requires at least one product")

@@ -121,6 +121,8 @@ async def flows_remote_task_finished(
         raise ValueError("Remote task continuation requires active_company")
     company_id = context.active_company.company_id
 
+    if not await FlowDispatch.admit_execution(context, task_id=task_id, context_id=context_id):
+        return {"resumed": False, "reason": "access_revoked"}
     if a2a_state == "deadline_exceeded":
         outcome: JsonObject = {
             "response": "",

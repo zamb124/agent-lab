@@ -12,22 +12,22 @@ The invitation shows the company, your role and who invited you. If you need to 
 
 ![Open the invite link](join-company--01-join-invite-preview.png)
 
-## Step 2. Verify the invitation
+## Step 2. Review and accept the invite
 
-Check that the company is the one you intended to join. Ask the sender if the name looks unfamiliar.
+Check the company, role and account. Open the terms to review them before joining.
 
-![Verify the invitation](join-company--02-starting-screen.png)
+![Review and accept the invite](join-company--02-join-accept-card.png)
 
-## Step 3. Review and accept the invite
+## Step 3. Read the membership terms
 
-Already signed in? The page shows which account you will join under and the accept button. Check the company and role in the card above — then press Join.
+Read the terms. If you are 18 or older and agree, confirm your age and accept the rules to join. You accept them for yourself. The organisation’s contract stays unchanged.
 
-![Review and accept the invite](join-company--03-join-accept-card.png)
+![Read the membership terms](join-company--03-join-agreement.png)
 
 ## Step 4. The company is now in your list
 
 **Result demonstration.** The invite is accepted — the company is added to your list. Switch to it via the company picker or the account menu.
 
-**Summary.** The whole path is: link, sign in, Join. No separate passwords or admin requests needed.
+**Summary.** You enter the team workspace after accepting the rules. No separate passwords or admin requests needed.
 
 ![The company is now in your list](join-company--04-join-accepted.png)

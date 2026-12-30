@@ -2,10 +2,14 @@
  * Одна команда истории для чата и звонка. Страница привязана к id запроса.
  * События, пришедшие за время чтения, применяются поверх снимка.
  */
-import { createAsyncOp, createSlice } from '@platform/lib/events/index.js';
+import type { MessageAddress, MessageRead, OffsetPage_MessageRead_ } from '@platform/lib/events/wire/sync.gen.js';
+import { createAsyncOp, createSlice, opSucceededResult } from '@platform/lib/events/index.js';
 import type { SyncChannelMessagesData, SyncMessagesStoreSlice } from '../sync.types.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
+import { before } from '@platform/lib/utils/instant.js';
+import { syncSupportConfirmOp } from './support.resource.js';
+import { covers } from '../../_helpers/read-position.js';
 import { isPlatformEventType, isPlainRecord } from '@platform/lib/events/payload.js';
 import { historyRequest, messagePagination } from '../../_helpers/message-actions.js';
 
@@ -21,6 +25,7 @@ function createEmptyChannelData(): SyncChannelMessagesData {
     const data: SyncChannelMessagesData = {
         items,
         pendingByLocalId,
+        earlySupport: Object.freeze([]),
         page: null,
         loadedId: null,
         olderError: null,
@@ -90,6 +95,33 @@ function _normalizeMessages(items: unknown): Record<string, unknown>[] {
 
 type HistoryPage = NonNullable<SyncChannelMessagesData['page']>;
 
+function mergeMessage(current: Record<string, unknown> | undefined, patch: Record<string, unknown>) {
+    const merged = {...current, ...patch};
+    const saved = current?.thread_activity;
+    const incoming = patch.thread_activity;
+    if (isPlainRecord(saved) && typeof saved.sent_at === 'string' && typeof saved.message_id === 'string'
+        && (!isPlainRecord(incoming) || typeof incoming.sent_at !== 'string' || typeof incoming.message_id !== 'string'
+            || (covers({at: saved.sent_at, id: saved.message_id}, incoming.sent_at, incoming.message_id)
+                && (saved.message_id !== incoming.message_id || saved.unread === false)))) {
+        merged.thread_activity = saved;
+    }
+    if (typeof current?.support_updated_at === 'string'
+        && (typeof patch.support_updated_at !== 'string' || before(patch.support_updated_at, current.support_updated_at))) {
+        merged.support_state = current.support_state;
+        merged.support_updated_at = current.support_updated_at;
+        if (current.support_thread_id) merged.support_thread_id = current.support_thread_id;
+    }
+    if (patch.thread_anchor || current?.thread_anchor) {
+        Object.assign(merged, {
+            thread_anchor: true, contents: [], reactions: [], forwarded_from: null,
+            mentioned_user_ids: null, parent_message_id: null, edited_at: null,
+            support_thread_id: current?.support_thread_id ?? patch.support_thread_id,
+        });
+    }
+    if (merged.support_thread_id) merged.can_register_question = false;
+    return Object.freeze(merged);
+}
+
 function trackChange(page: HistoryPage, event: PlatformEvent): HistoryPage {
     const data = payloadRecord(event);
     const confirmed = event.type === 'sync/messages_store/send_confirmed';
@@ -101,17 +133,26 @@ function trackChange(page: HistoryPage, event: PlatformEvent): HistoryPage {
     const created = event.type === 'sync/message/created' || confirmed;
     let change: HistoryPage['changes'][string];
     if (event.type === 'sync/message/deleted') {
-        change = null;
+        change = row.anchor_thread_id ? {
+            created: !!prior?.created,
+            patch: mergeMessage(prior?.patch, {thread_anchor: true, support_thread_id: row.anchor_thread_id}),
+        } : null;
     } else {
         let patch: Record<string, unknown>;
         if (event.type === 'sync/message/reaction_changed') patch = {reactions: row.reactions};
+        else if (event.type === 'sync/message/support_changed') {
+            const previous = prior?.patch.support_updated_at;
+            if (typeof row.support_updated_at !== 'string'
+                || (typeof previous === 'string' && !before(previous, row.support_updated_at))) return page;
+            patch = {support_thread_id: row.support_thread_id, support_state: row.support_state, support_updated_at: row.support_updated_at};
+        }
         else if (event.type === 'sync/message/status_changed') patch = {status: row.status};
         else if (event.type === 'sync/message/updated' || created) patch = row;
         else return page;
         // An acknowledgement may follow an edit of the same, already delivered message.
         change = {
             created: created || !!prior?.created,
-            patch: created ? {...patch, ...prior?.patch} : {...prior?.patch, ...patch},
+            patch: created && prior ? mergeMessage(patch, prior.patch) : mergeMessage(prior?.patch, patch),
         };
     }
     return {...page, changes: Object.freeze({...page.changes, [id]: change})};
@@ -134,13 +175,23 @@ function reconcilePending(channel: SyncChannelMessagesData, rows: readonly Recor
 }
 
 function mergePage(channel: SyncChannelMessagesData, page: HistoryPage, items: Record<string, unknown>[]) {
-    const rows = new Map(items.map(item => [item.message_id, item]));
+    const versions = new Map<unknown, Record<string, unknown>>();
+    for (const item of channel.items) {
+        if (item.support_thread_id) {
+            versions.set(item.message_id, {thread_activity: item.thread_activity, thread_anchor: item.thread_anchor, support_thread_id: item.support_thread_id, support_state: item.support_state, support_updated_at: item.support_updated_at});
+        }
+    }
+    for (const patch of channel.earlySupport) versions.set(patch.message_id, patch);
+    const rows = new Map(items.map(item => {
+        const version = versions.get(item.message_id);
+        return [item.message_id, version ? mergeMessage(version, item) : item] as const;
+    }));
     if (page.older) {
         for (const item of channel.items) rows.set(item.message_id, item);
     }
     for (const [id, change] of Object.entries(page.changes)) {
         if (change === null) rows.delete(id);
-        else if (rows.has(id) || change.created) rows.set(id, Object.freeze({...rows.get(id), ...change.patch}));
+        else if (rows.has(id) || change.created) rows.set(id, mergeMessage(rows.get(id), change.patch));
     }
     return Object.freeze([...rows.values()]);
 }
@@ -168,6 +219,24 @@ export const messagesResource = createAsyncOp({
         return true;
     },
     restMirror: { method: 'GET', path: '/sync/api/v1/channels/:channel_id/messages' },
+});
+
+export const locateMessageOp = createAsyncOp<MessageAddress>({
+    name: 'sync/locate_message',
+    transport: 'ws',
+    wsTimeoutMs: 10_000,
+    silent: true,
+    commandType: 'sync/messages/locate_requested',
+    restMirror: { method: 'GET', path: '/sync/api/v1/channels/:channel_id/messages/:message_id/address' },
+});
+
+export const threadMessagesOp = createAsyncOp<OffsetPage_MessageRead_>({
+    name: 'sync/thread_messages',
+    transport: 'ws',
+    wsTimeoutMs: 10_000,
+    silent: true,
+    commandType: 'sync/messages/list_thread_requested',
+    restMirror: { method: 'GET', path: '/sync/api/v1/channels/:channel_id/threads/:thread_id/messages' },
 });
 
 export const messagesSendOp = createAsyncOp({
@@ -210,7 +279,7 @@ export const messagesDeleteOp = createAsyncOp({
     restMirror: { method: 'DELETE', path: '/sync/api/v1/channels/:channel_id/messages/:message_id' },
 });
 
-export const messagesForwardOp = createAsyncOp({
+export const messagesForwardOp = createAsyncOp<MessageRead>({
     name: 'sync/messages_forward',
     transport: 'ws',
     wsTimeoutMs: 10_000,
@@ -298,6 +367,7 @@ export const messagesStoreSlice = createSlice({
         FLASH_REQUESTED: 'flash_requested',
         FLASH_CLEARED: 'flash_cleared',
         DRAFT_SAVED: 'draft_saved',
+        THREAD_ACTIVITY: 'thread_activity',
     },
     actions: {
         setReplyMode: 'reply_mode_set',
@@ -328,15 +398,41 @@ export const messagesStoreSlice = createSlice({
         };
 
         switch (event.type) {
+            case 'sync/messages_store/thread_activity': {
+                const p = payloadRecord(event);
+                if (!p || typeof p.channel_id !== 'string' || typeof p.thread_id !== 'string'
+                    || !s.byChannelId[p.channel_id]) return state;
+                return updateChannel(p.channel_id, cur => ({...cur, items: Object.freeze(cur.items.map(row =>
+                    row.support_thread_id === p.thread_id ? mergeMessage(row, {thread_activity: p}) : row))}));
+            }
+            case 'sync/thread_messages/succeeded': {
+                const p = payloadRecord(event);
+                const destination = p?.request;
+                if (!isPlainRecord(destination)) return state;
+                const result = isPlainRecord(p?.result) ? p.result : null;
+                const channel = destination?.channel_id;
+                const thread = destination?.thread_id;
+                if (typeof channel !== 'string' || typeof thread !== 'string' || !s.byChannelId[channel]
+                    || !Array.isArray(result?.items)) return state;
+                const items = _normalizeMessages(result.items);
+                if (items.some(row => row.channel_id !== channel || row.thread_id !== thread)) {
+                    throw new Error('sync: unexpected thread message');
+                }
+                return updateChannel(channel, cur => {
+                    const merged = new Map(items.map(item => [item.message_id, item]));
+                    for (const row of cur.items) merged.set(row.message_id, row);
+                    return {...cur, items: Object.freeze([...merged.values()]), pendingByLocalId: reconcilePending(cur, items)};
+                });
+            }
             case 'sync/messages_store/draft_saved': {
                 const p = payloadRecord(event);
-                if (!p || typeof p.key !== 'string' || typeof p.text !== 'string' ||
+                if (!p || typeof p.key !== 'string' || typeof p.channelId !== 'string' || typeof p.text !== 'string' ||
                     typeof p.callId !== 'string' || !Array.isArray(p.attachments) || !p.attachments.every(isPlainRecord)) {
                     throw new Error('sync: invalid draft');
                 }
                 const drafts = {...s.drafts};
                 if (p.text || p.attachments.length) {
-                    drafts[p.key] = Object.freeze({text: p.text, callId: p.callId, attachments: Object.freeze([...p.attachments])});
+                    drafts[p.key] = Object.freeze({channelId: p.channelId, text: p.text, callId: p.callId, attachments: Object.freeze([...p.attachments])});
                 } else {
                     if (!drafts[p.key]) return state;
                     delete drafts[p.key];
@@ -347,6 +443,15 @@ export const messagesStoreSlice = createSlice({
                 const drafts = Object.entries(s.drafts).filter(([, draft]) => !draft.callId);
                 if (drafts.length === Object.keys(s.drafts).length) return state;
                 return {...s, drafts: Object.freeze(Object.fromEntries(drafts))};
+            }
+            case 'sync/context/channel_revoked': {
+                const p = payloadRecord(event);
+                if (!p || typeof p.channel_id !== 'string') return s;
+                const byChannelId = {...s.byChannelId};
+                delete byChannelId[p.channel_id];
+                const drafts = Object.fromEntries(Object.entries(s.drafts).filter(([, row]) => row.channelId !== p.channel_id));
+                return {...s, byChannelId, drafts, ...(p.active ? {replyToMessageId: null, editMessageId: null,
+                    contextMenuTarget: null, flashMessageId: null} : {})};
             }
             case 'sync/context/company_cleared': {
                 return {
@@ -395,6 +500,7 @@ export const messagesStoreSlice = createSlice({
                 return updateChannel(channelId, cur => ({
                     ...cur, page: null, loadedId: id,
                     items: mergePage(cur, page, items),
+                    earlySupport: cur.earlySupport.filter(patch => !items.some(row => row.message_id === patch.message_id)),
                     pendingByLocalId: reconcilePending(cur, items),
                     pagination: messagePagination(result),
                 }));
@@ -426,9 +532,11 @@ export const messagesStoreSlice = createSlice({
                             pendingByLocalId: Object.freeze(pending),
                         };
                     }
+                    const version = cur.earlySupport.find(row => row.message_id === m.message_id);
                     return {
                         ...cur,
-                        items: Object.freeze([...cur.items, m]),
+                        items: Object.freeze([...cur.items, version ? mergeMessage(version, m) : m]),
+                        earlySupport: cur.earlySupport.filter(row => row.message_id !== m.message_id),
                         pendingByLocalId: Object.freeze(pending),
                     };
                 });
@@ -441,17 +549,30 @@ export const messagesStoreSlice = createSlice({
                 return updateChannel(m.channel_id, (cur) => {
                     const idx = cur.items.findIndex((x) => x.message_id === m.message_id);
                     if (idx === -1) return cur;
-                    const items = cur.items.map((x, i) => (i === idx ? Object.freeze({ ...x, ...m }) : x));
+                    const items = cur.items.map((x, i) => (i === idx ? mergeMessage(x, m) : x));
                     return { ...cur, items: Object.freeze(items) };
                 });
             }
             case 'sync/message/deleted': {
                 if (!isPlatformEventType(event, 'sync/message/deleted')) return state;
                 const p = event.payload;
-                return updateChannel(p.channel_id, (cur) => ({
-                    ...cur,
-                    items: Object.freeze(cur.items.filter((x) => x.message_id !== p.message_id)),
-                }));
+                return updateChannel(p.channel_id, cur => {
+                    const previous = cur.earlySupport.find(row => row.message_id === p.message_id);
+                    const earlySupport = cur.earlySupport.filter(row => row.message_id !== p.message_id);
+                    if (!p.anchor_thread_id) {
+                        const kept = cur.items.filter(row => row.message_id !== p.message_id).map(row =>
+                            isPlainRecord(row.thread_activity) && row.thread_activity.message_id === p.message_id
+                                ? {...row, thread_activity: null} : row);
+                        return {...cur, items: Object.freeze(kept), earlySupport};
+                    }
+                    const anchor = {...previous, message_id: p.message_id, channel_id: p.channel_id,
+                        support_thread_id: p.anchor_thread_id, thread_anchor: true};
+                    if (!cur.items.some(row => row.message_id === p.message_id)) {
+                        return {...cur, earlySupport: Object.freeze([...earlySupport, anchor].slice(-50))};
+                    }
+                    const items = cur.items.map(row => row.message_id === p.message_id ? mergeMessage(row, anchor) : row);
+                    return {...cur, items: Object.freeze(items), earlySupport};
+                });
             }
             case 'sync/message/reaction_changed': {
                 if (!isPlatformEventType(event, 'sync/message/reaction_changed')) return state;
@@ -460,8 +581,29 @@ export const messagesStoreSlice = createSlice({
                 return updateChannel(p.channel_id, (cur) => {
                     const idx = cur.items.findIndex((x) => x.message_id === p.message_id);
                     if (idx === -1) return cur;
-                    const items = cur.items.map((x, i) => (i === idx ? Object.freeze({ ...x, reactions }) : x));
+                    const items = cur.items.map((x, i) => (i === idx && !x.thread_anchor ? Object.freeze({ ...x, reactions }) : x));
                     return { ...cur, items: Object.freeze(items) };
+                });
+            }
+            case syncSupportConfirmOp.events.SUCCEEDED:
+            case 'sync/message/support_changed': {
+                const p = isPlatformEventType(event, 'sync/message/support_changed')
+                    ? event.payload : opSucceededResult(event, syncSupportConfirmOp);
+                if (!p) return state;
+                return updateChannel(p.channel_id, (cur) => {
+                    // The Worktracker event may beat both the send receipt and the Sync root event.
+                    if (!cur.items.some(item => item.message_id === p.message_id)) {
+                        const previous = cur.earlySupport.find(row => row.message_id === p.message_id);
+                        if (previous?.support_updated_at && !before(previous.support_updated_at, p.support_updated_at)) return cur;
+                        const earlySupport = cur.earlySupport.filter(row => row.message_id !== p.message_id);
+                        return {...cur, earlySupport: Object.freeze([...earlySupport, {...previous, ...p}].slice(-50))};
+                    }
+                    const items = cur.items.map(item => {
+                        if (item.message_id !== p.message_id) return item;
+                        if (typeof item.support_updated_at === 'string' && !before(item.support_updated_at, p.support_updated_at)) return item;
+                        return mergeMessage(item, p);
+                    });
+                    return {...cur, items: Object.freeze(items)};
                 });
             }
             case 'sync/message/status_changed': {
@@ -584,6 +726,8 @@ export const messagesStoreSlice = createSlice({
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
         'sync/messages': typeof messagesResource;
+        'sync/locate_message': typeof locateMessageOp;
+        'sync/thread_messages': typeof threadMessagesOp;
         'sync/messages_send': typeof messagesSendOp;
         'sync/messages_edit': typeof messagesEditOp;
         'sync/messages_delete': typeof messagesDeleteOp;

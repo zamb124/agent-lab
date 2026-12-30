@@ -11,6 +11,10 @@
  *     модалка закрывается, затем переход в компанию или обновление сессии на месте.
  */
 import './fields/platform-field.js';
+import { presentAgreement } from '../events/effects/companies.effect.js';
+import type { Party } from '../events/wire/frontend.gen.js';
+import type { Agreement } from './agreement.js';
+import { agreementStyles } from './agreement.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformFormModal } from './glass-form-modal.js';
@@ -67,18 +71,52 @@ export class CompanyModal extends PlatformFormModal {
     declare slugChecking: boolean;
     declare error: string;
 
+    private kind = '';
+    private authority = '';
+    private inn = '';
+    private registeredName = '';
+    private agreement: Agreement | null = null;
+    private expiryTimer?: ReturnType<typeof setTimeout>;
     private _finishCreate: (() => void) | null = null;
     private _debounceTimer: ReturnType<typeof setTimeout> | null = null;
     private _slugChecksSel: SelectController<CompaniesState['slugChecks']>;
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
+        agreementStyles,
         css`
+            .modal-subtitle {
+                margin: 0 0 var(--space-3); font-size: var(--text-sm); color: var(--text-secondary);
+            }
+            .form-group { margin: 0 0 var(--space-3); }
+            .form-group:last-child { margin-bottom: 0; }
+            .choices { display: grid; gap: var(--space-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .choices .btn {
+                white-space: normal; height: auto; min-height: 44px; padding: var(--space-2);
+                font-size: var(--text-sm); line-height: 1.35; text-wrap: balance; overflow-wrap: anywhere;
+            }
+            @media (max-width: 480px) {
+                .modal-subtitle, .form-group { margin-bottom: var(--space-2); }
+                .agreement-header { margin-bottom: var(--space-2); }
+                .agreement-header button { font-size: var(--text-sm); }
+            }
+            .choices .btn[aria-pressed=true] { font-weight: 600; }
+            .choices .btn:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
+            .form-group > p { margin: 0 0 var(--space-2); font-weight: 600; font-size: var(--text-sm); }
+            .agreement-header > div { flex: 1 1 11rem; min-width: 0; display: grid; gap: var(--space-1); }
+            .agreement-header span, .customer-hint, .slug-preview {
+                font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.45; overflow-wrap: anywhere;
+            }
+            .customer-hint { margin: var(--space-2) 0; }
+            .agreement-header > button { padding: var(--space-2) var(--space-3); }
+            .form-footer > platform-button { min-width: 0; max-width: 100%; }
+            .agreement-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+                justify-content: space-between; margin-bottom: var(--space-4); overflow-wrap: anywhere; }
             .slug-status.checking { color: var(--text-secondary); }
             .slug-status.available { color: var(--success); }
             .slug-status.unavailable { color: var(--error); }
             .slug-hint { font-size: var(--text-xs); color: var(--text-secondary); margin-top: var(--space-1); }
-            .slug-preview { font-size: var(--text-xs); color: var(--accent); margin-top: var(--space-1); }
+            .slug-preview { color: var(--accent); margin-top: var(--space-1); }
 
             .error {
                 margin-top: var(--space-3); padding: var(--space-3);
@@ -143,6 +181,7 @@ export class CompanyModal extends PlatformFormModal {
 
     override disconnectedCallback(): void {
         super.disconnectedCallback();
+        clearTimeout(this.expiryTimer);
         this._finishCreate?.();
         this._finishCreate = null;
         if (this._debounceTimer) {
@@ -153,7 +192,7 @@ export class CompanyModal extends PlatformFormModal {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
-        this.title = this.t('company.create_title') || 'company.create_title';
+        this.title = this.t(this.agreement ? 'agreement.step' : 'company.create_title');
     }
 
     _slugCheck(): { available: boolean } | null {
@@ -194,6 +233,7 @@ export class CompanyModal extends PlatformFormModal {
     }
 
     _scheduleSlugCheck(): void {
+        this.slugChecking = false;
         if (this._debounceTimer) clearTimeout(this._debounceTimer);
         this._debounceTimer = setTimeout(() => {
             if (!this.companySlug || this.companySlug.length < 3) return;
@@ -220,18 +260,93 @@ export class CompanyModal extends PlatformFormModal {
 
     override async handleSubmit(): Promise<void> {
         this.error = '';
-        // PlatformFormModal keeps the controls busy until the effect finishes.
+        const draft = { name: this.companyName.trim(), slug: this.companySlug };
+        const proposal = this.agreement;
+        if (!proposal || proposal.expired) {
+            const party = this.customer;
+            if (!party) return;
+            const { Agreement, isOffer } = await import('./agreement.js');
+            if (!this.isConnected) return;
+            const offer = await presentAgreement({
+                draft, party,
+            }).catch((failure: unknown) => {
+                if (this.isConnected) this.error = failure instanceof Error ? failure.message : this.t('company.error_create');
+                return null;
+            });
+            if (!this.isConnected) return;
+            if (this.error) return;
+            if (isOffer(offer)) {
+                this.agreement = new Agreement(offer);
+                clearTimeout(this.expiryTimer);
+                this.expiryTimer = this.agreement.watchExpiry(() => this.requestUpdate());
+            } else {
+                this.error = this.t('company.error_create');
+            }
+            return;
+        }
+        if (!proposal.ready) return;
         await new Promise<void>(resolve => {
             this._finishCreate = resolve;
-            this.dispatch(COMPANIES_EVENTS.CREATE_REQUESTED, {
-                name: this.companyName,
-                slug: this.companySlug,
-            });
+            this.dispatch(COMPANIES_EVENTS.CREATE_REQUESTED, { draft, confirmation: proposal.confirmation() });
         });
+    }
+
+    private get customer(): Party | null {
+        const { kind, authority, inn } = this;
+        if (kind !== 'personal' && kind !== 'self_employed' && kind !== 'company' && kind !== 'entrepreneur') return null;
+        if (authority !== 'director' && authority !== 'proxy' && authority !== 'self') return null;
+        if (kind === 'company' ? authority === 'self' : authority !== 'self') return null;
+        if (!/^[0-9]*$/.test(inn) || inn.length !== (kind === 'company' ? 10 : kind === 'entrepreneur' ? 12 : 0)) return null;
+        const registered_name = this.registeredName.trim();
+        if (inn && (registered_name.length < 2 || registered_name.length > 180)) return null;
+        return { kind, authority, inn, registered_name };
+    }
+
+    private choices(field: 'kind' | 'authority', options: string[], label: string) {
+        return html`<div class="form-group">
+            <p>${this.t(label)}</p>
+            <div class="choices" role="group" aria-label=${this.t(label)}>
+                ${options.map(option => html`
+                    <button data-option=${option} class="btn ${this[field] === option ? 'btn-primary' : 'btn-secondary'}"
+                        type="button" aria-pressed=${this[field] === option ? 'true' : 'false'}
+                        ?disabled=${this.loading} @click=${() => {
+                            if (this[field] === option) return;
+                            if (field === 'kind') {
+                                this.authority = option === 'company' ? '' : 'self';
+                                this.inn = '';
+                                this.registeredName = '';
+                            }
+                            this[field] = option;
+                            this.isDirty = true;
+                            this.requestUpdate();
+                        }}>${this.t('agreement.' + option)}</button>
+                `)}
+            </div>
+        </div>`;
     }
 
     override renderBody(): TemplateResult {
         const t = (key: string) => this.t(key) || key;
+        if (this.agreement) return html`
+            <div class="agreement-header">
+                <div>
+                    <strong>${this.companyName}</strong>
+                    <span>${t('agreement.' + this.kind)}${this.kind === 'company' ? ' · ' + t('agreement.' + this.authority) : ''}</span>
+                    ${this.registeredName.trim() ? html`<strong>${this.registeredName.trim()}</strong>` : ''}
+                    ${this.inn ? html`<span>${t('agreement.inn')} ${this.inn}</span>` : ''}
+                </div>
+                <button class="btn btn-secondary" type="button" ?disabled=${this.loading}
+                    @click=${() => {
+                        this.agreement = null;
+                        this.error = '';
+                        clearTimeout(this.expiryTimer);
+                        this.requestUpdate();
+                    }}>${t('agreement.back')}</button>
+            </div>
+            <p class="customer-hint">${t('agreement.free')}</p>
+            ${this.agreement.render(t, () => this.requestUpdate(), this.loading, this.platformLocale)}
+            ${this.error ? html`<div role="alert" class="error">${this.error}</div>` : ''}
+        `;
         const slugErr = this._slugError();
         const isAvail = this._isAvailable();
         return html`
@@ -264,16 +379,38 @@ export class CompanyModal extends PlatformFormModal {
                         ? html`<div class="slug-preview">${formatCompanySubdomainLabel(this.companySlug)}</div>`
                         : html`<div class="slug-hint">${t('company.slug_hint')}</div>`}
                 </div>
+                ${this.choices('kind', ['personal', 'company', 'self_employed', 'entrepreneur'], 'agreement.title')}
+                ${this.kind === 'company' ? this.choices('authority', ['director', 'proxy'], 'agreement.role') : ''}
+                ${this.kind === 'company' || this.kind === 'entrepreneur' ? html`
+                    <platform-field type="string" mode="edit" required inputmode="numeric"
+                        .label=${t(this.kind === 'company' ? 'agreement.inn_company' : 'agreement.inn_ip')}
+                        .error=${this.inn && !/^[0-9]+$/.test(this.inn) ? t('agreement.digits') : ''}
+                        .value=${this.inn} ?disabled=${this.loading} maxlength=${this.kind === 'company' ? 10 : 12}
+                        @change=${(e: CustomEvent<{ value: string }>) => {
+                            this.inn = e.detail.value.trim();
+                            this.requestUpdate();
+                        }}></platform-field>
+                    <platform-field type="string" mode="edit" required maxlength="180"
+                        .label=${t(this.kind === 'company' ? 'agreement.legal_name' : 'agreement.ip_name')}
+                        .value=${this.registeredName} ?disabled=${this.loading}
+                        @change=${(e: CustomEvent<{ value: string }>) => {
+                            this.registeredName = e.detail.value;
+                            this.requestUpdate();
+                        }}></platform-field>
+                    <p class="customer-hint">${t('agreement.customer_hint')}</p>` : ''}
                 ${this.error ? html`<div class="error">${this.error}</div>` : ''}
             </form>
         `;
     }
 
     protected override footerSubmit() {
-        return {
-            label: this.t(this.loading ? 'company.creating' : 'company.submit'),
-            disabled: this.slugChecking || !this._isAvailable(),
+        const proposal = this.agreement;
+        if (!proposal) return {
+            label: this.t('agreement.start'),
+            disabled: this.slugChecking || !this._isAvailable() || !this.companyName.trim() || !this.customer,
         };
+        if (proposal.expired) return { label: this.t('agreement.retry'), disabled: false };
+        return { label: proposal.offer.action, disabled: !proposal.ready };
     }
 }
 

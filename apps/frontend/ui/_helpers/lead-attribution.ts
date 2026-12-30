@@ -3,7 +3,7 @@
  * в payload формы заявки.
  *
  * Семантика захвата — «первый вход, но последняя кампания»: запись создаётся
- * при первом публичном визите (даже без utm — фиксируются referer и landing);
+ * только при действующем разрешении на аналитику, включая визиты без UTM;
  * визит с ``utm_source`` перезаписывает запись целиком, обычные возвраты
  * её не трогают. Хранилище — ``platform:frontend:lead_attribution``
  * (platform-storage), чтение синхронно в момент отправки формы.
@@ -11,9 +11,7 @@
 
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { storageGetJson, storageSetJson } from '@platform/lib/utils/platform-storage.js';
-import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
-
-const LEAD_ATTRIBUTION_STORAGE_KEY = platformStorageKey('frontend', 'lead_attribution');
+import { analyticsAllowed, attributionKey, storedGrant } from './analytics-permission.js';
 
 const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'] as const;
 const UTM_VALUE_MAX_LENGTH = 200;
@@ -134,7 +132,7 @@ function _attributionFromStored(raw: unknown): LeadAttribution | null {
  * @returns {LeadAttribution | null}
  */
 export function readStoredLeadAttribution(): LeadAttribution | null {
-    return _attributionFromStored(storageGetJson(LEAD_ATTRIBUTION_STORAGE_KEY));
+    return analyticsAllowed() ? _attributionFromStored(storageGetJson(attributionKey)) : null;
 }
 
 /**
@@ -146,7 +144,7 @@ export function writeStoredLeadAttribution(attribution: LeadAttribution): void {
     if (!isPlainRecord(attribution)) {
         throw new Error('writeStoredLeadAttribution: attribution record required');
     }
-    storageSetJson(LEAD_ATTRIBUTION_STORAGE_KEY, attribution);
+    if (analyticsAllowed()) storageSetJson(attributionKey, attribution);
 }
 
 /**
@@ -161,6 +159,7 @@ export function captureLeadAttribution(params: {
     referer?: unknown;
     pathname?: unknown;
 }): void {
+    if (!analyticsAllowed()) return;
     const incoming = parseAttributionInput(params);
     const stored = readStoredLeadAttribution();
     if (shouldCaptureAttribution({ stored, incoming })) {
@@ -176,8 +175,9 @@ export function captureLeadAttribution(params: {
  */
 export function buildLeadAttributionPayload(): Record<string, string> {
     const stored = readStoredLeadAttribution();
-    if (stored === null) return {};
-    const payload: Record<string, string> = {};
+    const grant = storedGrant();
+    if (stored === null || !grant) return {};
+    const payload: Record<string, string> = { cookie_consent_id: grant.id };
     const keys: readonly (keyof LeadAttribution)[] = [...UTM_KEYS, 'referer_host', 'landing_path'];
     for (const key of keys) {
         const value = stored[key];

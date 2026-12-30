@@ -50,10 +50,23 @@ class TestOrderCreate:
             )
         ).json()
         assert first["public_code"] == second["public_code"]
+        url = f"{PUBLIC_PREFIX}/storefront/{slug}/orders"
+        changed = await shop_public_client.post(url, json={**body, "customer_name": "Другой заказ"})
+        assert changed.status_code == 409, changed.text
         shops = (await shop_client.get(_SHOPS)).json()["items"]
         shop_id = next(s["shop_id"] for s in shops if s["slug"] == slug)
         orders = (await shop_client.get(f"{_SHOPS}/{shop_id}/orders")).json()
         assert orders["total"] == 1
+        await auth_customer(shop_public_client, company_id="system")
+        another = await shop_public_client.post(url, json=body)
+        assert another.status_code == 200, another.text
+        assert another.json()["public_code"] != first["public_code"]
+        different_total = await shop_public_client.post(
+            url, json={**body, "confirmed_total_minor": 1, "idempotency_key": f"other-{unique_id}"},
+        )
+        assert different_total.status_code == 409, different_total.text
+        orders = (await shop_client.get(f"{_SHOPS}/{shop_id}/orders")).json()
+        assert orders["total"] == 2  # One order per authenticated customer.
 
     async def test_order_status_by_public_code(
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str

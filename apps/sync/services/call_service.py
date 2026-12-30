@@ -50,7 +50,7 @@ from apps.sync.realtime.handlers import (
 )
 from apps.sync.realtime.speech_to_chat_workflow import SpeechToChatPoll
 from apps.sync.services.call_sessions import CallSessions, allow_direct, issue_device, require_sfu
-from apps.sync.services.channel_scope import require_channel_scope
+from apps.sync.services.channel_scope import require_channel_scope, require_unmanaged_channel
 from apps.sync.services.livekit_client import livekit_client
 from apps.sync.services.message_service import send_message
 from apps.sync.services.recording_service import SyncCallRecordingService, enqueue_finalization
@@ -179,6 +179,7 @@ class SyncCallService:
     ) -> CallRead:
         async with self._sessions.channel(payload.channel_id):
             scope = await require_channel_scope(payload.channel_id, user_id=user_id, authz=self._authz)
+            require_unmanaged_channel(scope.channel.channel_type)
             try:
                 out, events = await handle_call_invite(
                     scope.channel,

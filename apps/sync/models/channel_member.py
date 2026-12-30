@@ -119,6 +119,13 @@ class SyncChannelMember(PlatformModel):
         return False
 
     @classmethod
+    async def muted_users(cls, channel_id: str, user_ids: list[str]) -> set[str]:
+        rows = await cls.objects.filter(
+            channel_id=channel_id, user_id__in=user_ids, notifications_muted=True,
+        ).all()
+        return {row.user_id for row in rows}
+
+    @classmethod
     async def is_notifications_muted(
         cls,
         channel_id: str,
@@ -151,6 +158,14 @@ class SyncChannelMember(PlatformModel):
             raise ValueError(
                 f"Channel member not found: channel_id={channel_id}, user_id={user_id}."
             )
+
+    @classmethod
+    async def viewer_settings(cls, user_id: str, channel_ids: list[str]) -> dict[str, Self]:
+        """Настройки зрителя на уже авторизованной странице каналов."""
+        if not channel_ids:
+            return {}
+        rows = await cls.objects.filter(user_id=user_id, channel_id__in=channel_ids).all()
+        return {row.channel_id: row for row in rows}
 
     @classmethod
     async def find_membership(

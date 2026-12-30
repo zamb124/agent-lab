@@ -215,6 +215,7 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
                 ?disabled=${ctx.readonly} ?required=${block.required}
                 @input=${(event: Event) => ctx.onFieldChange(block.field, controlValue(event))}
                 @keydown=${onEnter(block, ctx)}>
+            ${ctx.host.voicePrice}
             <button type="button" class="fu-button" data-variant=${active ? 'danger' : 'secondary'}
                 aria-pressed=${active ? 'true' : 'false'}
                 ?disabled=${ctx.readonly || !ctx.host.voiceSessionReady()}

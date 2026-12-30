@@ -12,6 +12,7 @@ from apps.frontend.api import leads as leads_api
 from apps.frontend.seo.pages import PUBLIC_PRODUCT_KEYS, ProductKey
 from core.logging import get_logger
 from core.models.lead_request import LeadRequest
+from core.platform_brand.resolver import resolve_brand
 from tests.fixtures.observability_log_capture import (
     caplog_record_dict,
     find_caplog_records,
@@ -69,7 +70,6 @@ async def test_create_lead_stores_canonical_record(
             "phone": None,
             "organization_name": f"Org {unique_id}",
             "job_title": "CTO",
-            "headcount_range": "1_49",
             "interested_products": ["agents"],
             "comment": "Call me",
         },
@@ -176,11 +176,31 @@ async def test_list_lead_requests_system_cursor_page(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("consent", ["active", "revoked", "reconfigured", "missing"])
 async def test_create_lead_stores_attribution(
-    frontend_client: AsyncClient,
-    unique_id: str,
+    frontend_client: AsyncClient, unique_id: str, monkeypatch: pytest.MonkeyPatch, consent: str,
 ) -> None:
-    """Полный набор атрибуции сохраняется в строке заявки."""
+    """Проверяем разрешение по журналу сайта до сохранения источника."""
+    marketing = resolve_brand("linnex.io").public_site
+    monkeypatch.setattr(marketing, "yandex_metrika_id", "123456")
+    config = await frontend_client.get("/frontend/api/public/site-bundle")
+    assert config.json()["analytics_configured"] is True
+    version = config.json()["cookie_consent_text_version"]
+    consent_id = None
+    if consent != "missing":
+        grant = await frontend_client.post("/frontend/api/public/cookie-consent", json={
+            "decision": "accept_all", "analytics_allowed": True, "consent_text_version": version, "locale": "ru",
+        })
+        assert grant.status_code == 200, grant.text
+        consent_id = grant.json()["cookie_consent_id"]
+    if consent == "revoked":
+        refusal = await frontend_client.post("/frontend/api/public/cookie-consent", json={
+            "decision": "necessary_only", "analytics_allowed": False, "consent_text_version": version,
+            "locale": "ru", "supersedes_cookie_consent_id": consent_id,
+        })
+        assert refusal.status_code == 200
+    if consent == "reconfigured":
+        monkeypatch.setattr(marketing, "yandex_metrika_id", "234567")
     response = await frontend_client.post(
         "/frontend/api/leads",
         json={
@@ -192,6 +212,7 @@ async def test_create_lead_stores_attribution(
             "headcount_range": "1_49",
             "interested_products": ["agents"],
             "comment": None,
+            "cookie_consent_id": consent_id,
             "utm_source": "google",
             "utm_medium": "cpc",
             "utm_campaign": "launch",
@@ -207,6 +228,10 @@ async def test_create_lead_stores_attribution(
     try:
         stored = await LeadRequest.get(lead_request_id)
         assert stored is not None
+        if consent != "active":
+            assert (stored.utm_source, stored.utm_medium, stored.utm_campaign, stored.utm_term,
+                    stored.utm_content, stored.referer_host, stored.landing_path) == (None,) * 7
+            return
         assert stored.utm_source == "google"
         assert stored.utm_medium == "cpc"
         assert stored.utm_campaign == "launch"
@@ -224,8 +249,7 @@ async def test_create_lead_emits_seo_lead_saved(
     unique_id: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Конверсия логируется seo.lead_saved в seo-поток Loki: utm-схема однородна,
-    referer_host несёт GEO-атрибуцию визитов без utm-меток."""
+    """Без согласия метки не попадают в заявку и журналы."""
     response = await frontend_client.post(
         "/frontend/api/leads",
         json={
@@ -251,11 +275,10 @@ async def test_create_lead_emits_seo_lead_saved(
         assert len(records) == 1
         fields = caplog_record_dict(records[0])
         assert fields["lead_request_id"] == lead_request_id
-        assert fields["utm_source"] == "chatgpt"
-        assert fields["utm_medium"] == ""
-        assert fields["utm_campaign"] == ""
-        assert fields["referer_host"] == "chatgpt.com"
-        assert fields["landing_path"] == "/products/agents"
+        assert not {"utm_source", "utm_campaign", "utm_medium", "referer_host", "landing_path"}.intersection(fields)
+        stored = await LeadRequest.get(lead_request_id)
+        assert stored is not None
+        assert stored.utm_source is None and stored.referer_host is None and stored.landing_path is None
     finally:
         _ = await LeadRequest.delete_by_id(lead_request_id)
 

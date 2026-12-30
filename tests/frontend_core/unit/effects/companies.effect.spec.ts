@@ -40,14 +40,14 @@ describe('companiesEffect', () => {
         expect(checked?.payload).toEqual({ slug: 'foo', available: true });
     });
 
-    it('CREATE_REQUESTED требует name+slug', async () => {
-        await expect(createCompaniesEffect({ baseUrl: '/svc' })(ev(COMPANIES_EVENTS.CREATE_REQUESTED, { name: 'x' }), buildCtx(() => ({}), []))).rejects.toThrow(/name and slug/);
+    it('CREATE_REQUESTED требует подтверждение условий', async () => {
+        await expect(createCompaniesEffect({ baseUrl: '/svc' })(ev(COMPANIES_EVENTS.CREATE_REQUESTED, { name: 'x' }), buildCtx(() => ({}), []))).rejects.toThrow(/draft and confirmation/);
     });
 
     it('CREATED содержит redirect_url', async () => {
         fetchMock.respondJson('POST', '/frontend/api/companies', { id: 'c2', redirect_url: '/dash' });
         const dispatched: DispatchedRecord[] = [];
-        await createCompaniesEffect({ baseUrl: '/svc' })(ev(COMPANIES_EVENTS.CREATE_REQUESTED, { name: 'X', slug: 'x' }), buildCtx(() => ({}), dispatched));
+        await createCompaniesEffect({ baseUrl: '/svc' })(ev(COMPANIES_EVENTS.CREATE_REQUESTED, { draft: { name: 'X', slug: 'xxx' }, confirmation: { accepted: true } }), buildCtx(() => ({}), dispatched));
         const created = dispatched.find((d) => d.type === COMPANIES_EVENTS.CREATED);
         expect(prop(created?.payload, 'redirect_url')).toBe('/dash');
     });

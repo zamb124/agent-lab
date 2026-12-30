@@ -6,12 +6,12 @@ from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import Index, atomic
+from oxyde import Index, Q, atomic
 from oxyde.exceptions import UniqueViolationError
 
 from core.models.external_payment_claim import ExternalPaymentClaim
 from core.models.identity_models import Company
-from core.models.payment_models import PaymentProviderType, PaymentStatus
+from core.models.payment_models import ACQUIRING_PROVIDERS, PaymentProviderType, PaymentStatus
 from core.models.payment_notification import PaymentNotification
 from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
@@ -22,7 +22,7 @@ _HISTORY_MAX_LIMIT = 200
 
 
 class PaymentTransaction(PlatformModel):
-    """Пополнение баланса компании. ``transaction_id`` — ``{company_id}:{suffix}``."""
+    """Карты и гранты — ``{company_id}:{suffix}``, счета — ``LX-{quote_id}``."""
 
     __database_alias__: ClassVar[str | None] = "shared"
     __global_model__: ClassVar[bool] = True
@@ -51,6 +51,10 @@ class PaymentTransaction(PlatformModel):
     completed_at: datetime | None = instant_field(default=None)
     metadata: JsonObject = DbField(default_factory=dict)
     balance_applied: bool = DbField(default=False)
+
+    @classmethod
+    async def lock_by_transaction_id(cls, transaction_id: str) -> Self | None:
+        return await cls.objects.filter(transaction_id=transaction_id).for_update().get_or_none()
 
     @classmethod
     async def by_transaction_id(cls, transaction_id: str) -> Self | None:
@@ -89,6 +93,26 @@ class PaymentTransaction(PlatformModel):
         )
 
     @classmethod
+    async def platform_page_by_created_at_and_transaction_id_desc(
+        cls, *, provider: PaymentProviderType | None, status: PaymentStatus | None,
+        reference: str, offset: int, limit: int,
+    ) -> OffsetPage[PaymentTransaction]:
+        query = cls.objects.order_by("-created_at", "-transaction_id")
+        if provider:
+            query = query.filter(payment_provider=provider)
+        if status:
+            query = query.filter(status=status)
+        if reference:
+            query = query.filter(
+                Q(transaction_id=reference) | Q(external_payment_id=reference)
+                | Q(payment_provider=PaymentProviderType.INVOICE, external_payment_id=reference.upper()),
+            )
+        return OffsetPage[PaymentTransaction].model_validate({
+            "items": await query.offset(offset).limit(limit).all(), "total": await query.count(),
+            "limit": limit, "offset": offset,
+        })
+
+    @classmethod
     async def list_pending_by_created_at_asc(
         cls,
         *,
@@ -101,6 +125,7 @@ class PaymentTransaction(PlatformModel):
             raise ValueError("limit must be >= 1")
         query = cls.objects.filter(
             status=PaymentStatus.PENDING,
+            payment_provider__in=list(ACQUIRING_PROVIDERS),
             created_at__lt=created_before,
         )
         if company_id is not None:
@@ -122,6 +147,7 @@ class PaymentTransaction(PlatformModel):
             raise ValueError("limit must be >= 1")
         query = cls.objects.filter(
             status=PaymentStatus.PENDING,
+            payment_provider__in=list(ACQUIRING_PROVIDERS),
             created_at__gte=created_after,
         )
         if company_id is not None:
@@ -129,6 +155,65 @@ class PaymentTransaction(PlatformModel):
                 raise ValueError("company_id is required")
             query = query.filter(company_id=company_id)
         return await query.order_by("-created_at").limit(limit).all()
+
+    @classmethod
+    async def reserve(cls, order: Self) -> Self:
+        return await cls.objects.create(instance=order)
+
+    @classmethod
+    async def bind_checkout(cls, order_id: str, external_id: str, url: str) -> Self:
+        """A callback may already have won the race with Init."""
+        async with atomic(using="shared"):
+            row = await cls.objects.filter(transaction_id=order_id).for_update().get()
+            if not external_id or (row.external_payment_id and row.external_payment_id != external_id):
+                raise ValueError("Payment identifier mismatch")
+            if row.status == PaymentStatus.PENDING:
+                row.external_payment_id = external_id
+                row.payment_url = url
+                _ = await row.save()
+            return row
+
+    @classmethod
+    async def apply_return(cls, payment: Self, *, full: bool, reported_kopecks: int) -> bool:
+        """Only a matched full return cancels the credit. Partial events are not cumulative."""
+        if not payment.external_payment_id or payment.payment_provider != PaymentProviderType.TINKOFF:
+            raise ValueError("Missing bank reference")
+        async with atomic(using="shared"):
+            row = await cls.objects.filter(transaction_id=payment.transaction_id).for_update().get()
+            row.verify_payment(payment)
+            if row.status == PaymentStatus.REFUNDED or (row.status == PaymentStatus.REVIEW and not full):
+                return False
+            row.external_payment_id = payment.external_payment_id
+            row.payment_url = None
+            row.completed_at = utcnow()
+            row.metadata = {**row.metadata, "return_reported_kopecks": reported_kopecks}
+            if full:
+                if row.balance_applied:
+                    _ = await Company.add_balance(row.company_id, -row.amount)
+                row.status = PaymentStatus.REFUNDED
+            else:
+                row.status = PaymentStatus.REVIEW
+            _ = await row.save()
+            return True
+
+    @classmethod
+    async def close_pending(cls, payment: Self) -> bool:
+        async with atomic(using="shared"):
+            row = await cls.objects.filter(transaction_id=payment.transaction_id).for_update().get()
+            if row.status != PaymentStatus.PENDING or row.balance_applied:
+                return False
+            row.verify_payment(payment)
+            row.status = payment.status
+            row.external_payment_id = payment.external_payment_id
+            row.completed_at = payment.completed_at
+            _ = await row.save()
+            return True
+
+    def verify_payment(self, incoming: Self) -> None:
+        if (self.company_id != incoming.company_id or self.amount != incoming.amount
+                or self.payment_provider != incoming.payment_provider
+                or self.external_payment_id and self.external_payment_id != incoming.external_payment_id):
+            raise ValueError("Payment does not match the stored order")
 
     @classmethod
     async def finalize_credit(cls, transaction: Self) -> Company | None:
@@ -139,13 +224,13 @@ class PaymentTransaction(PlatformModel):
         if transaction.balance_applied:
             return None
         async with atomic(using="shared"):
-            stored = (
-                await cls.objects.filter(transaction_id=transaction.transaction_id)
-                .for_update()
-                .get_or_none()
-            )
-            if stored is not None and stored.balance_applied:
-                return None
+            stored = await cls.lock_by_transaction_id(transaction.transaction_id)
+            if stored is not None:
+                if stored.balance_applied or stored.status != PaymentStatus.PENDING:
+                    return None
+                stored.verify_payment(transaction)
+            elif transaction.payment_provider != PaymentProviderType.GRANT:
+                raise ValueError("Missing payment order")
             effective = stored if stored is not None else transaction
             effective.status = PaymentStatus.SUCCESS
             effective.external_payment_id = transaction.external_payment_id

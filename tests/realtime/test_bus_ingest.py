@@ -5,6 +5,11 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
+from apps.realtime.services.notifications import delivery_audience
+from apps.worktracker.di import WorktrackerDi
+from core.events.contract import EventDelivery, PlatformEvent
+from core.worktracker.events import operator_requirement
+from core.worktracker.models import UserActor
 from tests.fixtures.platform_events import platform_events_listener
 from tests.realtime.bus_events import bus_notify_event
 from tests.realtime.centrifugo_ws import (
@@ -162,3 +167,45 @@ async def test_domain_event_is_logged_not_on_ws(
     snapshot = fetched.json()
     assert snapshot["payload"]["entity_id"] == marker
     assert snapshot.get("delivery") is None
+
+
+@pytest.mark.asyncio
+async def test_delivery_rechecks_grant_for_socket_push_and_saved_event(
+    realtime_session_client: AsyncClient, auth_token_system: str, worktracker_di: WorktrackerDi,
+    system_user_id: str, system_user2_id: str, unique_id: str,
+) -> None:
+    service = worktracker_di.work_item_service
+    queue = await service.create_queue(
+        company_id="system", name="Private", slug=f"notify-{unique_id}", creator=UserActor(user_id=system_user2_id),
+    )
+    member = UserActor(user_id=system_user_id)
+    access = operator_requirement(queue.work_queue_id)
+    with pytest.raises(ValueError, match="explicit"):
+        _ = EventDelivery(company_id="system", requirements=(access,))
+    delivery = EventDelivery(user_ids=[system_user_id], requirements=(access,))
+    event = PlatformEvent.model_validate(bus_notify_event(
+        event_id=f"e_before_{unique_id}", user_id=system_user_id, title=unique_id,
+    )).model_copy(update={"delivery": delivery})
+    path = "/realtime/api/v1/internal/events"
+    snapshot = f"/realtime/api/v1/events/{event.event_id}"
+    await service.add_queue_member(
+        company_id="system", work_queue_id=queue.work_queue_id, member=member, actor_user_id=system_user2_id,
+    )
+    async with connect_centrifugo(auth_token_system) as ws:
+        try:
+            assert await delivery_audience(event, worktracker_di.authz_service) == {system_user_id}
+            sent = await realtime_session_client.post(path, json=event.model_dump(mode="json"))
+            assert sent.status_code == 200, sent.text
+            frame = await wait_platform_event(ws, type_=event.type, where={"title": unique_id})
+            assert frame["event_id"] == event.event_id and "delivery" not in frame
+            assert (await realtime_session_client.get(snapshot)).status_code == 200
+        finally:
+            assert await service.remove_queue_member(
+                company_id=queue.company_id, work_queue_id=queue.work_queue_id, member=member, actor_user_id=system_user2_id,
+            )
+        assert (await realtime_session_client.get(snapshot)).status_code == 404
+        assert await delivery_audience(event, worktracker_di.authz_service) == set()
+        stale = event.model_copy(update={"event_id": f"e_after_{unique_id}"})
+        replay = await realtime_session_client.post(path, json=stale.model_dump(mode="json"))
+        assert replay.status_code == 200, replay.text
+        await assert_no_platform_event(ws, type_=event.type, where={"title": unique_id})

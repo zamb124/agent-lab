@@ -143,6 +143,7 @@ export const companiesOverviewLoadOp = createAsyncOp({
 });
 
 export const companyResolveOp = createAsyncOp({
+    latestResultOnly: true,
     name: 'frontend/admin_billing_company_resolve',
     silent: true,
     transport: 'ws',
@@ -155,6 +156,7 @@ export const companyResolveOp = createAsyncOp({
 });
 
 export const pricesGlobalLoadOp = createAsyncOp({
+    latestResultOnly: true,
     name: 'frontend/admin_billing_prices_global_load',
     silent: true,
     transport: 'ws',
@@ -176,10 +178,12 @@ export const pricesGlobalUpdateOp = createAsyncOp({
     restMirror: { method: 'PUT', path: '/frontend/api/platform-billing/prices' },
     onSuccess: (ctx) => {
         ctx.dispatch(pricesGlobalLoadOp.events.REQUESTED, null, { source: 'local' });
+        reloadCompany(ctx, companyPricesLoadOp);
     },
 });
 
 export const companyPricesLoadOp = createAsyncOp({
+    latestResultOnly: true,
     name: 'frontend/admin_billing_company_prices_load',
     silent: true,
     transport: 'ws',
@@ -200,12 +204,12 @@ export const companyPricesUpdateOp = createAsyncOp({
     commandType: 'frontend/platform_billing/company_prices_update_requested',
     restMirror: { method: 'PUT', path: '/frontend/api/platform-billing/prices/company/:company_id' },
     onSuccess: (ctx, _result, event) => {
-        const id = _companyId(event.payload);
-        ctx.dispatch(companyPricesLoadOp.events.REQUESTED, { company_id: id }, { source: 'local' });
+        reloadCompany(ctx, companyPricesLoadOp, _companyId(event.payload));
     },
 });
 
 export const settlementRulesLoadOp = createAsyncOp({
+    latestResultOnly: true,
     name: 'frontend/admin_billing_rules_load',
     silent: true,
     transport: 'ws',
@@ -226,10 +230,18 @@ export const settlementRulesUpdateOp = createAsyncOp({
     commandType: 'frontend/platform_billing/settlement_rules_update_requested',
     restMirror: { method: 'PUT', path: '/frontend/api/platform-billing/settlement-rules/:company_id' },
     onSuccess: (ctx, _result, event) => {
-        const id = _companyId(event.payload);
-        ctx.dispatch(settlementRulesLoadOp.events.REQUESTED, { company_id: id }, { source: 'local' });
+        reloadCompany(ctx, settlementRulesLoadOp, _companyId(event.payload));
     },
 });
+
+// A save for A can finish after the administrator has already switched to B.
+function reloadCompany(ctx: EffectCtx, op: typeof companyPricesLoadOp | typeof settlementRulesLoadOp, savedId?: string) {
+    const state = ctx.getState();
+    if (!isPlainRecord(state)) return;
+    const current = op.selectors.lastRequest(state);
+    if (!current || (savedId && _companyId(current.payload) !== savedId)) return;
+    ctx.dispatch(op.events.REQUESTED, current.payload, { source: 'local' });
+}
 
 export const defaultSettlementRulesLoadOp = createAsyncOp({
     name: 'frontend/admin_billing_rules_default_load',
@@ -246,6 +258,7 @@ export const defaultSettlementRulesLoadOp = createAsyncOp({
 const USAGE_REPORT_LIMIT = 200;
 
 export const usageReportLoadOp = createAsyncOp({
+    latestResultOnly: true,
     name: 'frontend/admin_billing_usage_load',
     silent: true,
     transport: 'ws',
@@ -258,6 +271,7 @@ export const usageReportLoadOp = createAsyncOp({
         limit: USAGE_REPORT_LIMIT,
     },
     extraReducer: (state, event, events) => {
+        if (event.type === events.REQUESTED) return { ...state, items: [], lastResult: null };
         if (event.type === events.SUCCEEDED) {
             const page = _offsetPage(event);
             return {

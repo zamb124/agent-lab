@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import Field
+import math
+from typing import Annotated
+
+from pydantic import Field, StringConstraints
 
 from apps.frontend.di import Di
 from apps.frontend.models import (
@@ -19,22 +22,28 @@ from apps.frontend.models import (
 from core.billing.default_settlement_rules import default_settlement_rules_document
 from core.billing.settlement_rules import SettlementRulesDocument
 from core.errors.boundary import PlatformNotFoundError
+from core.identity.agreements import export_receipt, legal_session
 from core.identity.system_bootstrap import SYSTEM_COMPANY_SUBDOMAIN
 from core.models import StrictBaseModel
 from core.models.billing_models import UsageRecord, UsageType
 from core.models.billing_resource_price import PLATFORM_PRICE_COMPANY_ID
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.models.payment_models import PaymentProviderType, PaymentStatus, invoice_reference
+from core.models.payment_transaction import PaymentTransaction
 from core.pagination import OffsetPage
+from core.payments.invoices import BankReceipt, invoice_for, reconcile_transfer, settlement_for
 from core.request_scope import require_system_admin
 from core.tracing.facet_query import ADMIN_FACETS_MAX_LIMIT, facet_query_fragment
-from core.types import JsonObject, require_json_object
-from core.utils.time import UTCInput
+from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import Instant, UTCInput
 from core.websocket import EmptyPayload, raise_invalid
 
 BILLING_COMPANY_LIST_CAP = 2000
 COMPANIES_OVERVIEW_MAX_LIMIT = 500
 
 PriceCatalog = dict[str, dict[str, float]]
+# Keep raw keys distinct until validation. Trimming here could merge two different rows.
+PriceCatalogInput = dict[Annotated[str, StringConstraints(strip_whitespace=False)], JsonValue]
 
 
 class StatusOk(StrictBaseModel):
@@ -62,11 +71,11 @@ class PlatformBillingCompanyIdPayload(StrictBaseModel):
 class PlatformBillingPricesPutPayload(StrictBaseModel):
     """Прайс `category -> resource -> price`; категория `tool` запрещена (инструменты не тарифицируются)."""
 
-    catalog: JsonObject
+    catalog: PriceCatalogInput
 
 
 class PlatformBillingCompanyPricesPutPayload(PlatformBillingCompanyIdPayload):
-    catalog: JsonObject
+    catalog: PriceCatalogInput
 
 
 class PlatformBillingSettlementRulesPutPayload(PlatformBillingCompanyIdPayload):
@@ -115,6 +124,8 @@ def company_matches_billing_facet_query(company: Company, frag_lower: str) -> bo
 def validate_price_catalog(catalog: JsonObject) -> PriceCatalog:
     out: PriceCatalog = {}
     for category, resources in catalog.items():
+        if not category or category != category.strip():
+            raise_invalid(ValueError("invalid price category"))
         if category == "sandbox":
             raise_invalid(ValueError("Sandbox uses a fixed platform rate"))
         if category == "tool":
@@ -131,7 +142,15 @@ def validate_price_catalog(catalog: JsonObject) -> PriceCatalog:
         for resource_name, price in resource_prices.items():
             if isinstance(price, bool) or not isinstance(price, int | float):
                 raise_invalid(ValueError(f"price for {category}:{resource_name} must be a number"))
-            bucket[resource_name] = float(price)
+            if not resource_name or resource_name != resource_name.strip():
+                raise_invalid(ValueError("invalid price resource name"))
+            try:
+                amount = float(price)
+            except OverflowError as exc:
+                raise_invalid(exc)
+            if not math.isfinite(amount) or amount < 0:
+                raise_invalid(ValueError(f"price for {category}:{resource_name} must be finite and non-negative"))
+            bucket[resource_name] = amount
         out[category] = bucket
     return out
 
@@ -344,7 +363,7 @@ async def op_platform_billing_company_prices(
             di.billing_service.managed_usd_multiplier(tariff_plan) if tariff_plan is not None else None
         ),
         tariff_multipliers=(
-            di.billing_service.get_tariff_multipliers_for_plan(tariff_plan) if tariff_plan is not None else {}
+            di.billing_service.get_tariff_multipliers_for_plan(tariff_plan, effective) if tariff_plan is not None else {}
         ),
         storage_override=override,
     )
@@ -422,3 +441,68 @@ async def op_platform_billing_usage_report(
         row["settlement_source"] = record.metadata.get("settlement_source")
         row["unit_cost"] = record.cost / record.quantity if record.quantity > 0 else None
     return OffsetPage[JsonObject](items=serialized, total=page.total, limit=page.limit, offset=page.offset)
+
+
+class LedgerPage(StrictBaseModel):
+    provider: PaymentProviderType | None = None
+    status: PaymentStatus | None = None
+    reference: str = Field(default="", max_length=512)
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=25, ge=1, le=100)
+
+
+class LedgerEntry(StrictBaseModel):
+    transaction_id: str
+    company_id: str
+    company_name: str
+    amount: float
+    status: PaymentStatus
+    provider: PaymentProviderType
+    operation: str | None
+    created_at: Instant
+    completed_at: Instant | None
+
+
+class PostingResult(StrictBaseModel):
+    applied: bool
+
+
+async def op_payment_ledger(payload: LedgerPage, *, user: User, di: Di) -> OffsetPage[LedgerEntry]:
+    _ = await require_system_admin(di.authz_service)
+    _ = legal_session(user)
+    reference = payload.reference.strip()
+    page = await PaymentTransaction.platform_page_by_created_at_and_transaction_id_desc(
+        provider=payload.provider, status=payload.status, reference=invoice_reference(reference) or reference,
+        offset=payload.offset, limit=payload.limit,
+    )
+    companies = await Company.directory_by_ids(list({item.company_id for item in page.items}))
+    entries: list[LedgerEntry] = []
+    for item in page.items:
+        company = companies.get(item.company_id)
+        entries.append(LedgerEntry(
+            transaction_id=item.transaction_id, company_id=item.company_id,
+            company_name=company.name if company else item.company_id,
+            amount=item.amount, status=item.status, provider=item.payment_provider, operation=item.external_payment_id,
+            created_at=item.created_at, completed_at=item.completed_at,
+        ))
+    return OffsetPage[LedgerEntry](items=entries, total=page.total, limit=page.limit, offset=page.offset)
+
+
+async def op_transfer_confirmation(number: str, *, user: User, di: Di) -> JsonObject:
+    _ = await require_system_admin(di.authz_service)
+    _ = legal_session(user)
+    transaction = await PaymentTransaction.by_transaction_id(number)
+    if not transaction or transaction.payment_provider != PaymentProviderType.INVOICE:
+        raise PlatformNotFoundError("Invoice unavailable")
+    invoice = await invoice_for(transaction)
+    receipt = await settlement_for(transaction, invoice)
+    return {
+        **await export_receipt(invoice.order),
+        "settlement": receipt.body, "settlement_sha256": receipt.digest,
+    }
+
+
+async def op_reconcile_transfer(payload: BankReceipt, *, user: User, di: Di) -> PostingResult:
+    _ = await require_system_admin(di.authz_service)
+    _ = legal_session(user)
+    return PostingResult(applied=await reconcile_transfer(payload, user.user_id))

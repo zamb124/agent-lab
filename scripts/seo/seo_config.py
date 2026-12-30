@@ -63,3 +63,9 @@ def platform_name() -> str:
     if not isinstance(name, str) or not name.strip():
         raise ValueError("conf.json: нет platform_name у primary-бренда")
     return name.strip()
+
+
+def cookie_settings_link(locale: str) -> str:
+    """Static pages route to the same preferences as the landing footer."""
+    labels = {"ru": "Настройки cookie", "en": "Cookie settings"}
+    return f'<a data-cookie-settings href="/cookies?lang={locale}&amp;settings=1">{labels[locale]}</a>'

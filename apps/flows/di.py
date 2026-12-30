@@ -48,7 +48,6 @@ from apps.flows.src.triggers.handlers.webhook import WebhookTriggerHandler
 from apps.flows.src.triggers.registry import TriggerRegistry
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.runtime import LLMRuntime
-from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.capabilities.catalog import PlatformDomains
 from core.capabilities.reviews import ActionReviews
@@ -75,19 +74,13 @@ from core.integrations.oauth_service import OAuthService
 from core.mail.service import MailService
 from core.short_links.service import ShortLinkService
 from core.variables.service import VariablesService
-from core.worktracker.access_service import WorkQueueAccessService
-from core.worktracker.queue_access import WorkQueueAccessPort
+from core.worktracker.di import work_queue_access
 from core.worktracker.service import WorkItemService
 
 
 @recipe
 def node_registry() -> NodeRegistry:
     return create_default_node_registry()
-
-
-@recipe
-def work_queue_access(authz: AuthzService) -> WorkQueueAccessPort:
-    return WorkQueueAccessService(authz)
 
 
 @recipe

@@ -1,7 +1,7 @@
 {
   "title": "Consent to personal data processing for analytics cookies",
   "updated": "Last updated",
-  "updated_at": "December 28, 2026",
+  "updated_at": "December 30, 2026",
   "section_1": {
     "title": "1. Separate consent document",
     "p1": "This document is a separate consent of the data subject to personal data processing related to analytics cookies and similar technologies. It is issued separately from the Terms of Service and the Privacy Policy (Article 9(1) of Federal Law No. 152-FZ of 27 July 2006).",
@@ -19,14 +19,14 @@
   },
   "section_3": {
     "title": "3. Purpose of processing",
-    "p1": "Understanding how visitors use the public {platformName} site: pages viewed, navigation, bounce, and interface usability (including Yandex Metrica Webvisor if Metrica is configured)."
+    "p1": "Understand which pages of {platformName} people visit and how they find us. Session recording is off."
   },
   "section_4": {
     "title": "4. Personal data categories",
     "list": [
       "Browser and cookie identifiers used by Yandex Metrica, including _ym_uid and ClientID.",
       "Page-view, click-event and browser technical data collected by the selected analytics service.",
-      "Session recording (Webvisor) if Yandex Metrica is enabled.",
+      "Referral domain, landing page and campaign tags. If you send an enquiry, these details may be linked to it.",
       "Technical data the controller stores in the consent journal: IP address hash, user-agent, request id, selected categories, consent text version, host."
     ]
   },

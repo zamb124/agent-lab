@@ -39,6 +39,7 @@ export const chatUiResource = createSlice({
         forwardModal: null,
         pinnedNavigateIndex: 0,
         sidebarSectionOpen: EMPTY_SECTIONS,
+        inboxPosition: null,
         sidebarSearchQuery: '',
         sidebarSearchScope: 'all',
     },
@@ -57,6 +58,7 @@ export const chatUiResource = createSlice({
         PINNED_INDEX_SET: 'pinned_index_set',
         SECTION_TOGGLED: 'section_toggled',
         SECTION_HYDRATED: 'section_hydrated',
+        INBOX_POSITION_SAVED: 'inbox_position_saved',
         SIDEBAR_SEARCH_SET: 'sidebar_search_set',
         SIDEBAR_SEARCH_SCOPE_SET: 'sidebar_search_scope_set',
     },
@@ -75,6 +77,7 @@ export const chatUiResource = createSlice({
         setPinnedIndex: 'pinned_index_set',
         toggleSection: 'section_toggled',
         hydrateSections: 'section_hydrated',
+        saveInboxPosition: 'inbox_position_saved',
         setSidebarSearch: 'sidebar_search_set',
         setSidebarSearchScope: 'sidebar_search_scope_set',
     },
@@ -92,6 +95,7 @@ export const chatUiResource = createSlice({
                     reactionErrors: Object.freeze({}),
                     forwardModal: null,
                     pinnedNavigateIndex: 0,
+                    inboxPosition: null,
                     sidebarSearchQuery: '',
                     sidebarSearchScope: 'all',
                 };
@@ -222,6 +226,15 @@ export const chatUiResource = createSlice({
                     if (typeof value === 'boolean') next[key] = value;
                 }
                 return { ...s, sidebarSectionOpen: Object.freeze(next) };
+            }
+            case 'sync/chat_ui/inbox_position_saved': {
+                const p = eventRecord(event.payload);
+                if (p === null) return {...s, inboxPosition: null};
+                const {userId, filter, offset, query, index, message} = p;
+                if (typeof userId !== 'string' || typeof message !== 'string' || typeof filter !== 'string'
+                    || typeof query !== 'string' || typeof offset !== 'number' || typeof index !== 'number'
+                    || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(index) || index < 0) return s;
+                return {...s, inboxPosition: {userId, filter, offset, query, index, message}};
             }
             case 'sync/chat_ui/sidebar_search_set': {
                 const p = eventRecord(event.payload);

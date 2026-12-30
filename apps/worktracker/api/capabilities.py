@@ -3,9 +3,9 @@
 from apps.worktracker.di import Di
 from apps.worktracker.realtime.command_router import WORKTRACKER_CAPABILITIES
 from apps.worktracker.realtime.operations import (
+    WorkItemCancelPayload,
     WorkItemCommentPayload,
     WorkItemCompletePayload,
-    WorkItemIdPayload,
     cancel_work_item,
     complete_work_item,
     op_work_items_comment,
@@ -66,7 +66,7 @@ async def execute_operation(command: DomainOperation, di: Di) -> CapabilityCallR
                     completion = (
                         await complete_work_item(WorkItemCompletePayload.model_validate(args), user=user, di=di)
                         if request.name == "worktracker.complete"
-                        else await cancel_work_item(WorkItemIdPayload.model_validate(args), di=di)
+                        else await cancel_work_item(WorkItemCancelPayload.model_validate(args), user=user, di=di)
                     )
                     return {
                         "work_item_id": completion.work_item.work_item_id,

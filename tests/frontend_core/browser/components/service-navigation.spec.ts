@@ -5,7 +5,6 @@ import { emulateMedia, sendKeys } from '@web/test-runner-commands';
 import { CoreEvents, collectFactories, getPlatformBus } from '@platform/lib/events/index.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import { providersResource } from '@platform/lib/events/resources/rag-providers.resource.js';
-import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { workItemCountsOp } from '@platform/lib/events/resources/work-items.resource.js';
 import { shopOrdersListOp } from '../../../../apps/shop/ui/events/resources/shop.resource.js';
 import '../../../../apps/shop/ui/components/shop-sidebar.js';
@@ -17,7 +16,7 @@ describe('Service navigation', function () {
     this.timeout(15000);
     beforeEach(async () => {
         resetPlatformState();
-        const factories = [syncSupportResolveOp, providersResource, workItemCountsOp, shopOrdersListOp];
+        const factories = [providersResource, workItemCountsOp, shopOrdersListOp];
         for (const factory of factories) registerFactory(factory);
         bootstrapTestBus({ slices: collectFactories(factories).slices });
         await ensureTokensLoaded();

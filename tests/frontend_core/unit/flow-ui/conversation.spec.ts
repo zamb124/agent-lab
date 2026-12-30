@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import type { FlowUIConversationSettings } from '@platform/lib/events/wire/flows.gen.js';
 
 import {
     conversationLog,
@@ -23,7 +24,7 @@ import { deriveTurnToasts } from '@platform/lib/flow-ui/runtime/turn-activity.js
 
 const UI_MEDIA_TYPE = 'application/vnd.platform.ui+json';
 const ACTION_MEDIA_TYPE = 'application/vnd.platform.ui-action+json';
-const DEFAULT_SETTINGS = { show_activity: true, tool_calls: 'compact', errors: 'generic', show_reasoning: false, show_skill_loads: true };
+const DEFAULT_SETTINGS: FlowUIConversationSettings = { show_activity: true, tool_calls: 'compact', errors: 'generic', show_reasoning: false, show_skill_loads: true };
 
 function storedTurns(store: FlowUIStore, locale = 'en') {
     return store.orderedTasks().map(task => conversationTurn(task, DEFAULT_SETTINGS, locale, store.resumingTaskId));

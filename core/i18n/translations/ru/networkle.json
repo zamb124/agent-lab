@@ -781,7 +781,9 @@
     "task_add_placeholder": "Добавить задачу",
     "summary_entity_open": "Открыть сущность",
     "graph_inline_title": "Окружение заметки",
-    "markdown_format_action": "Форматировать текст в Markdown",
+    "markdown_format_short": "Оформить",
+    "markdown_format_running": "Оформляю",
+    "markdown_format_action": "Оформить текст в Markdown",
     "markdown_formatting": "Форматирование в Markdown…",
     "markdown_format_progress": "Часть {{done}} из {{total}}"
   },

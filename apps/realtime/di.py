@@ -10,6 +10,7 @@ from typing import Annotated
 
 from apps.realtime.services.bus_service import RealtimeBusService
 from apps.realtime.services.notifications import PushConsumer
+from core.authz.service import AuthzService
 from core.clients.redis_client import RedisClient
 from core.config.models import RealtimeConfig
 from core.di import http_di, recipe, task_di
@@ -74,11 +75,11 @@ async def command_deadline_sweeper(
 
 
 @recipe
-async def notification_delivery(redis_client: RedisClient) -> AsyncIterator[None]:
+async def notification_delivery(redis_client: RedisClient, authz_service: AuthzService) -> AsyncIterator[None]:
     consumer = PlatformEventGroupConsumer(
         group="realtime",
         consumer_name=f"{socket.gethostname()}-{os.getpid()}",
-        on_event=PushConsumer(redis_client).handle_event,
+        on_event=PushConsumer(redis_client, authz_service).handle_event,
     )
     await consumer.prepare()
     task = run_with_log_context(

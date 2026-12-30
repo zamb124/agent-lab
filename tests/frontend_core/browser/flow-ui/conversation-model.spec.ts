@@ -1,12 +1,71 @@
-import { elementUpdated, expect, fixture, fixtureCleanup, html } from '../helpers/render.js';
+import { renderFlowVoicePrice } from '@platform/lib/components/platform-price-chip.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { signIn, voicePrices } from '../helpers/company-prices.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
+import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
 import { emulateMedia, executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, qs, shadow } from '../helpers/dom.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
+import type { FlowUIConversation } from '@platform/lib/flow-ui/components/flow-ui-conversation.js';
 import { FlowUIClient } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
 
-describe('Модель и контекст в общем чате', () => {
+describe('Модель и контекст в общем чате', function () {
+    this.timeout(15000);
     beforeEach(async () => { await ensureTokensLoaded(); });
-    afterEach(() => fixtureCleanup());
+    const request = platformWs.request;
+    afterEach(() => {
+        fixtureCleanup();
+        platformWs.request = request;
+    });
+
+    it('pairs voice with the active branch and omits the price on shared and embedded surfaces', async () => {
+        await bootstrapLocalizedTestBus('billing', {});
+        signIn('Альфа');
+        platformWs.request = async () => voicePrices('Альфа');
+        const { ui, root, host, store } = await chat();
+        host.flowId = 'chat';
+        host.baseUrl = '/flows';
+        host.voiceBaseUrl = '/voice';
+        host.companyId = 'Альфа';
+        host.renderVoicePrice = renderFlowVoicePrice;
+        const free = { provider: 'linnex_llm', model: 'free' };
+        const own = { provider: 'custom:team', model: 'original' };
+        host.modelOptions = [{ selection: free, label: 'Linnex' }, { selection: own, label: 'Team' }];
+        host.selectLlm(free);
+        const selector = 'platform-price-chip[action=voice]';
+        const voice = () => shadow(qs(ui, selector));
+        const mode = () => qs(voice(), 'button').dataset.mode;
+        const model = () => qs(shadow(qs(ui, 'flow-ui-model-picker')), '.trigger').dataset.route;
+        const show = async (auth: string, stt: string) => {
+            store.setInterface({
+                ...store.interface!, capabilities: { voice: true, model_selection: true }, viewer: { auth_mode: auth, can_interact: true },
+                voice_providers: { stt },
+            });
+            root.requestUpdate();
+            await elementUpdated(root);
+        };
+        await show('platform', 'inference');
+        expect(qs(ui, selector).nextElementSibling).to.equal(qs(ui, '.composer-voice-session'));
+        await waitUntil(() => mode() === 'free');
+        await show('platform', 'cloud_ru');
+        await waitUntil(() => mode() === 'paid');
+        const rates = () => [...voice().querySelectorAll('[data-rate] b')].map(line => line.textContent);
+        const before = rates();
+        expect(before).to.have.lengthOf(3);
+        expect(model()).to.equal('free');
+        host.selectLlm(own);
+        root.requestUpdate();
+        await elementUpdated(root);
+        await waitUntil(() => model() === 'byok');
+        expect(mode()).to.equal('paid');
+        expect(rates()).to.deep.equal(before);
+        host.selectLlm(null);
+        await show('share', 'inference');
+        expect(ui.querySelector(selector)).to.equal(null);
+        host.embedId = 'embed';
+        await show('platform', 'cloud_ru');
+        expect(ui.querySelector(selector)).to.equal(null);
+    });
 
     async function chat(picker = true) {
         const host = new PlatformFlowUI();
@@ -22,7 +81,7 @@ describe('Модель и контекст в общем чате', () => {
             document: { start_page_id: 'main', pages: [{ page_id: 'main', title: 'Чат', blocks: [] }] },
         });
         store.resetContext('chat');
-        const root = await fixture<HTMLElement>(html`
+        const root = await fixture<FlowUIConversation>(html`
             <flow-ui-conversation style="display:flex;width:320px;height:520px;container-type:inline-size"
                 .host=${host}></flow-ui-conversation>
         `);
@@ -232,6 +291,24 @@ describe('Модель и контекст в общем чате', () => {
             taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_CANCELED' },
         } });
         expect(ui.querySelector('[data-kind=context]')).to.equal(null);
+    });
+
+    it('скрывает модель на всём ходе и меняет вид истории без повторной отправки', async () => {
+        const { root, ui, start, chunk, done } = await chat(false);
+        root.settings = { show_model: false };
+        await start();
+        await chunk('reply', 'response', { provider: 'openai', model: 'gpt-mini' });
+        expect(ui.querySelector('.chat-model, #active-model')).to.equal(null);
+        await done();
+        expect(ui.querySelector('.chat-model')).to.equal(null);
+        expect(qs(ui, '.assistant-response').textContent).to.contain('Текст');
+        expect(qs(ui, '.copy-btn')).to.exist;
+        root.settings = { show_model: true };
+        await elementUpdated(root);
+        expect(qs(ui, '.model-name').textContent).to.equal('gpt-mini');
+        root.settings = { show_model: false };
+        await elementUpdated(root);
+        expect(ui.querySelector('.chat-model')).to.equal(null);
     });
 
     it('в Авто следует за фактической моделью, сохраняет её под ответом и возвращает выбор', async () => {

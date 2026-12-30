@@ -150,6 +150,8 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
         # Anonymous 303 to the registered editor URI before a platform session exists.
         "apps/frontend/api/public_site.py::install_mcp",
         "apps/frontend/api/public_site.py::list_public_blog_posts",
+        # Anonymous browser before sign-in. Static articles use the same journal as the SPA.
+        "apps/frontend/api/public_site.py::check_cookie_consent",
         "apps/frontend/api/public_site.py::record_cookie_consent",
     }
 )

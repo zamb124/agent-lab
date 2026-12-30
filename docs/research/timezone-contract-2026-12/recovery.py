@@ -159,6 +159,7 @@ def launch() -> None:
             "PROBE_FGA": fga,
             "REALTIME__CENTRIFUGO_API_URL": f"http://127.0.0.1:{port(centrifugo, 8000)}/api",
             "REALTIME__CENTRIFUGO_API_KEY": secret,
+            "SERVER__ENV": "test",
             "SERVER__PLATFORM_PUBLIC_BASE_URL": "https://calendar.example.test",
         }
         _ = subprocess.run(

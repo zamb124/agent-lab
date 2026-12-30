@@ -20,9 +20,13 @@ export function messageReceipt(
     </span>`;
 }
 
+export function isOutboxMessage(item: Record<string, unknown>): boolean {
+    return item._pending === true || !!item._error;
+}
+
 /** Only the local outbox rows subscribe to network state. */
 export function messageDelivery(item: Record<string, unknown>) {
-    return item._pending === true || item._error
+    return isOutboxMessage(item)
         ? html`<sync-message-delivery .item=${item}></sync-message-delivery>`
         : nothing;
 }

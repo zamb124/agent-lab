@@ -104,7 +104,14 @@ COMMAND_WS_HTTP_ALLOWLIST: frozenset[str] = frozenset(
         "frontend/landing_agents_load",
         "frontend/landing_demo_session",
         "frontend/invite_preview",
+        "frontend/invite_offer",  # Browser session on /join before membership and company WS.
         "frontend/invite_accept",
+        # Financial acceptance uses the original browser session, never the WS service token.
+        "frontend/billing_topup_quote",
+        "frontend/billing_topup",
+        # System statement access and posting require the administrator's original HTTP session.
+        "frontend/admin_billing_transactions",
+        "frontend/admin_billing_reconcile",
         "frontend/account_deletion_submit",
         "frontend/lead_submit",
         "frontend/public_search_run",
@@ -141,7 +148,6 @@ CORE_FACTORY_FILE_SERVICE: dict[str, str] = {
     "search-crawl-report.resource.ts": "search",
     "search-providers.resource.ts": "search",
     "billing-quotes.resource.ts": "frontend",
-    "sync-support.resource.ts": "sync",
     "secrets-variable-versions.resource.ts": "secrets",
     "secrets-variables-resolve.resource.ts": "secrets",
     "secrets-variables.resource.ts": "secrets",

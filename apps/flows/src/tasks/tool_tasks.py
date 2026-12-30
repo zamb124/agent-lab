@@ -15,6 +15,7 @@ from apps.flows.src.tasks.task_names import TASK_EXECUTE_TOOL
 from apps.flows.src.tools.base import ToolArguments
 from apps.flows.src.tools.materialize import ToolMaterializeInput
 from core.context import reset_context, set_context
+from core.identity.legal_access import refresh_execution
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.tasks import platform_task
@@ -44,7 +45,7 @@ async def execute_tool(
     Возвращает:
         Dict с результатом (сериализуется обратно для TaskIQ)
     """
-    token = set_context(Context.from_dict(context_data)) if context_data is not None else None
+    token = set_context(await refresh_execution(Context.from_dict(context_data))) if context_data is not None else None
     try:
         tool = await di.tool_registry.materialize(tool_config)
         tool_id = tool.name

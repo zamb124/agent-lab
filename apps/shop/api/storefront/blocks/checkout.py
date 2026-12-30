@@ -4,7 +4,12 @@
 в shell как есть — без экранирования скобок.
 """
 
-CSS: str = """.seg{display:flex;background:var(--card2);border-radius:99px;padding:4px;margin:14px 0}
+CSS: str = """.seller{border-block:1px solid var(--line);margin:14px 0;overflow-wrap:anywhere;line-height:1.55}
+.seller summary{cursor:pointer;padding:12px 0;font-weight:600}
+.seller p{white-space:pre-line;margin:6px 0 16px}
+.seller small{display:block;color:var(--muted);font-weight:500}
+.seller summary:focus-visible{outline:2px solid var(--afg);outline-offset:-2px;border-radius:8px}
+.seg{display:flex;background:var(--card2);border-radius:99px;padding:4px;margin:14px 0}
 .seg button{flex:1;font:inherit;font-size:14.5px;font-weight:600;padding:11px;border:0;border-radius:99px;background:transparent;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .seg button svg{width:17px;height:17px;fill:currentColor;flex-shrink:0}
 .seg button.on{background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-sm)}
@@ -117,6 +122,14 @@ window.setDtype=t=>{dtype=t;
   addrPoint=null;pickedAddrId='';zoneOk=null;sugItems=[];
   renderSheet();};
 window.setTable=t=>{tableId=t;};
+function sellerTerms(s){
+  if(!s)return '';
+  return `<details class="seller"><summary>Продавец и условия заказа<small>${esc(s.name)}</small></summary>
+  <p>ИНН ${esc(s.inn)} · ${s.inn.length===12?'ОГРНИП':'ОГРН'} ${esc(s.ogrn)}<br>${esc(s.address)}<br>${esc(s.contact)}</p>
+  <b>Оплата и получение</b><p>${esc(s.sale)}</p>
+  <b>Отмена и возврат</b><p>${esc(s.returns)}</p>
+  <b>Как используются ваши данные</b><p>${esc(s.privacy)}</p></details>`;
+}
 function renderSheet(){
   const p=document.getElementById('panel');
   const sub=total();
@@ -138,7 +151,8 @@ function renderSheet(){
   ${dtype==='delivery'?`<div class="achips" id="addrChips"></div><div class="aaddr"><input class="f" id="ca" aria-label="Адрес доставки" placeholder="Адрес доставки" autocomplete="street-address" oninput="onAddrInput()" onkeydown="onAddrKey(event)" role="combobox" aria-expanded="false" aria-controls="caSug"><button class="amapbtn" type="button" onclick="openAddrMap()" title="Выбрать точку на карте" aria-label="Выбрать точку на карте">${ic('pin')}</button></div><div class="sug" id="caSug" role="listbox"></div><div class="dgrid"><input class="f" id="dflat" aria-label="Квартира или офис" placeholder="Кв/офис" autocomplete="off"><input class="f" id="dentrance" aria-label="Подъезд" placeholder="Подъезд" autocomplete="off"><input class="f" id="dfloor" aria-label="Этаж" placeholder="Этаж" autocomplete="off"><input class="f" id="dintercom" aria-label="Домофон" placeholder="Домофон" autocomplete="off"></div><div class="zstat" id="zoneStat"></div>`:''}<input class="f" id="cc" aria-label="Комментарий к заказу" placeholder="Комментарий к заказу">
   ${below?`<div class="minwarn">Минимальный заказ — ${fmt(S.min_order_minor)}</div>`:''}
   ${hb&&!hb.open?`<div class="minwarn">Сейчас закрыто — ${hb.t}</div>`:''}
-  <button class="big" id="payBtn" ${(below||(hb&&!hb.open))?'disabled':''} onclick="submit()">Оформить заказ · ${fmt(sub+fee)}</button>`;
+  ${sellerTerms(S.seller)}
+  <button class="big" id="payBtn" data-total="${sub+fee}" ${(below||(hb&&!hb.open))?'disabled':''} onclick="submit()">Оформить заказ · ${fmt(sub+fee)}</button>`;
   refreshSavings();
   if(dtype==='delivery'){loadAddresses();updatePayBtn();}
 };
@@ -162,7 +176,7 @@ async function refreshSavings(){
     const tot=document.getElementById('cartTotal');
     if(tot)tot.textContent=fmt(d.total_minor);
     const btn=document.getElementById('payBtn');
-    if(btn&&!btn.disabled)btn.textContent='Оформить заказ · '+fmt(d.total_minor);
+    if(btn){btn.dataset.total=String(d.total_minor);btn.textContent='Оформить заказ · '+fmt(d.total_minor);}
   }catch(e){}
 }
 // ——— Адреса покупателя и зона доставки ———
@@ -348,8 +362,13 @@ window.submit=async()=>{
   }
   const addrText=dtype==='delivery'?(document.getElementById('ca')?.value||'').trim():'';
   if(dtype==='delivery'&&!addrText&&!pickedAddrId){toast('Укажите адрес доставки');return;}
+  const shown=document.getElementById('payBtn');
+  const confirmed=Number(shown.dataset.total);
   const customer=await ensureAuth();
   if(!customer)return;
+  if(shown!==document.getElementById('payBtn')||confirmed!==Number(shown.dataset.total)){
+    toast('Заказ изменился. Проверьте сумму и подтвердите ещё раз');return;
+  }
   const val=id=>(document.getElementById(id)?.value||'').trim();
   const body={items:[...cart.values()].map(l=>({product_id:l.pid,qty:l.qty,
     selections:[...l.sel.entries()].map(([option_id,qty])=>({option_id,qty}))})),
@@ -367,6 +386,7 @@ window.submit=async()=>{
     comment:document.getElementById('cc').value,
     use_loyalty_reward:useLoyalty,
     source:EMBED?'embed':'web',
+    seller_digest:S.seller?.digest||null,confirmed_total_minor:confirmed,
     idempotency_key:orderKey||crypto.randomUUID()};
   submitting=true;
   const pb=document.getElementById('payBtn');if(pb)pb.disabled=true;
@@ -378,7 +398,10 @@ window.submit=async()=>{
     let msg='Не удалось оформить заказ';
     try{const e=await r.json();
       const code=e&&(e.error_code||e.detail);
-      if(code==='out_of_delivery_zone')msg='Адрес вне зоны доставки';
+      if(code==='seller_changed')msg='Продавец обновил условия. Обновите страницу перед заказом';
+      else if(code==='order_total_changed'){refreshSavings();msg='Сумма изменилась. Проверьте заказ ещё раз';}
+      else if(code==='order_changed')msg='У этого заказа уже есть другая версия. Проверьте «Мои заказы»';
+      else if(code==='out_of_delivery_zone')msg='Адрес вне зоны доставки';
       else if(code==='address_unverifiable')msg='Адрес не удалось проверить — уточните или выберите точку на карте';
       else if(code==='shop_closed'){const np=e.error_params&&e.error_params.next_open;msg='Сейчас закрыто'+(np?' — откроемся '+np:'');}
       else if(code==='loyalty_reward_unavailable'){useLoyalty=false;LOYALTY=undefined;msg='Награда уже использована';}

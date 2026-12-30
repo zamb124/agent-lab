@@ -185,7 +185,9 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
     tool_activity(block, ctx) {
         const task = ctx.store.task(ctx.store.activeTaskId);
         if (!task) return ctx.editing ? html`<div class="fu-slot-empty">${flowUIText(ctx.locale, 'tool_activity_empty')}</div>` : nothing;
-        const items = taskActivity(task, { show_activity: true, tool_calls: typeof block.display === 'string' ? block.display : undefined, show_skill_loads: true, errors: 'detailed' }, ctx.locale);
+        const items = taskActivity(task, {
+            tool_calls: block.display === 'detailed' ? 'detailed' : 'compact', errors: 'detailed',
+        }, ctx.locale);
         return items.length === 0 ? nothing : activityChips(items, ctx.locale);
     },
 

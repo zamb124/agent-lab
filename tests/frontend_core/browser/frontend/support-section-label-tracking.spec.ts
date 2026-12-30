@@ -112,6 +112,52 @@ describe('support section label tracking', function () {
         document.body.style.background = 'var(--bg-primary)';
     });
 
+    it('keeps the complete draft selectable when email or clipboard access is unavailable', async () => {
+        await fixture<TestEl>(html`<support-page></support-page>`);
+        seedFrontend();
+        await elementUpdated(page());
+        await waitUntil(() => page().shadowRoot?.textContent?.includes('Draft an email') === true);
+        const root = page().shadowRoot!;
+        const copies: unknown[] = [];
+        getPlatformBus().subscribeAny(event => {
+            if (event.type === CoreEvents.UI_CLIPBOARD_COPY_REQUESTED) copies.push(event.payload);
+        });
+        expect(root.querySelector('.manual')).to.equal(null);
+        const long = 'Длинное обращение '.repeat(60).trim();
+        setField(0, 'reply@example.test');
+        setField(1, 'Support & details');
+        setField(2, long);
+        form().requestSubmit();
+        await elementUpdated(page());
+        expect(status().classList.contains('is-error')).to.equal(true);
+        const preview = root.querySelector<HTMLDetailsElement>('.manual')!;
+        preview.querySelector('summary')!.click();
+        const draft = preview.querySelector('pre')!;
+        expect(preview.open).to.equal(true);
+        expect(getComputedStyle(draft).userSelect).to.equal('text');
+        const text = `Support & details\n\nReply-To contact: reply@example.test\n\n${long}`;
+        expect(draft.textContent).to.equal(text);
+        const copy = root.querySelector('.copy-draft')?.shadowRoot?.querySelector('button');
+        if (!(copy instanceof HTMLButtonElement)) throw new Error('copy button missing');
+        expect(copy.getAttribute('aria-label')).to.equal(frontendEn.support_page.copy_draft);
+        expect(copy.disabled).to.equal(false);
+        copy.click();
+        await elementUpdated(page());
+        expect(copies[0]).to.include({text, error_i18n_key:'support_page.copy_failed'});
+        expect(draft.textContent).to.equal(text);
+        setField(0, '');
+        setField(2, '<b>Retry</b>');
+        await elementUpdated(page());
+        expect(status().textContent?.trim()).to.equal('');
+        expect(draft.querySelector('b')).to.equal(null);
+        copy.click();
+        expect(copies[1]).to.include({text:'Support & details\n\n<b>Retry</b>'});
+        setField(2, '');
+        await elementUpdated(page());
+        expect(root.querySelector('.manual')).to.equal(null);
+        expect(copy.disabled).to.equal(true);
+    });
+
     afterEach(() => {
         fixtureCleanup();
     });
@@ -154,7 +200,14 @@ describe('support section label tracking', function () {
 
         setField(1, '   ');
         setField(2, '   ');
-        form().requestSubmit();
+        const chat = page().shadowRoot?.querySelector<HTMLAnchorElement>('a.support-chat');
+        expect(chat?.pathname).to.equal('/sync/support');
+        expect(chat?.rel).to.equal('noopener noreferrer');
+        expect(chat?.target).to.equal('_blank');
+        expect(chat?.getAttribute('aria-label')).to.equal('Sign in to chat with support');
+        const open = page().shadowRoot?.querySelector('.open-draft')?.shadowRoot?.querySelector('button');
+        if (!(open instanceof HTMLButtonElement)) throw new Error('open draft button required');
+        open.click();
         await elementUpdated(page());
         expect(status().textContent?.trim()).to.equal('Please enter a subject.');
         expect(status().classList.contains('is-error')).to.equal(true);
@@ -171,11 +224,11 @@ describe('support section label tracking', function () {
         expect(status().textContent?.trim()).to.equal('Enter a valid email or leave the field empty.');
 
         setField(0, '');
-        setField(2, 'a'.repeat(2000));
+        setField(2, 'Длинное обращение '.repeat(60));
         form().requestSubmit();
         await elementUpdated(page());
-        expect(status().textContent?.trim()).to.equal('The message is too long for a mailto link — shorten the text.');
-        expect(status().classList.contains('is-ok')).to.equal(false);
+        expect(status().textContent?.trim()).to.equal(frontendEn.support_page.err_too_long);
+        expect(status().classList.contains('is-error')).to.equal(true);
 
         setField(1, '');
         setField(2, 'The kitchen printer stopped after lunch.');
@@ -203,8 +256,11 @@ describe('support section label tracking', function () {
         });
         await page().requestUpdate();
         await elementUpdated(page());
-        expect(mailLink().textContent?.trim()).to.equal('');
-        expect(mailLink().getAttribute('href')).to.equal('mailto:');
+        expect(page().shadowRoot?.querySelector('a[href^="mailto:"]')).to.equal(null);
+        expect(page().shadowRoot?.textContent).to.include('No support address is configured.');
+        form().requestSubmit();
+        await elementUpdated(page());
+        expect(status().textContent).to.include('No support address is configured.');
         const emptyPanel = labels()[0]?.closest('section');
         if (!(emptyPanel instanceof HTMLElement)) throw new Error('empty mail panel required');
         await shoot(SHOT_EMPTY_MAIL, emptyPanel);

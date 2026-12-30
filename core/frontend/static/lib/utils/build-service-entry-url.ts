@@ -30,6 +30,10 @@ function isLocalHost(hostname: string): boolean {
     );
 }
 
+export function publicSupportPath(locale: string): string {
+    return locale === 'en' ? '/en/support' : '/support';
+}
+
 export function currentServiceId(): string | undefined {
     return getDefaultI18nNamespace()?.split('_')[0];
 }
@@ -100,4 +104,26 @@ export function buildFrontendPublicPath(path: string): string {
         throw new Error('buildFrontendPublicPath: path must be a non-empty string starting with /');
     }
     return serviceUrl('frontend', path);
+}
+
+/**
+ * Редирект на страницу входа (общий для PlatformApp и обработки 401).
+ */
+export function redirectToLogin() {
+    const currentPath = window.location.pathname;
+    if (currentPath === '/login' || currentPath === '/frontend/login') {
+        return;
+    }
+
+    window.location.href = loginEntryUrl(window.location.href);
+}
+
+export function loginEntryUrl(currentUrl: string) {
+    const login = new URL(buildFrontendPublicPath('/login'), window.location.origin);
+    const target = new URL(currentUrl, window.location.origin);
+    if (target.origin !== window.location.origin || target.pathname.startsWith('//')) {
+        throw new Error('Invalid login destination');
+    }
+    login.searchParams.set('redirect_uri', new URL(target.pathname + target.search + target.hash, login).href);
+    return login.href;
 }

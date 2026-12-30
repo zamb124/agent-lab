@@ -86,7 +86,8 @@ const TERMINAL_LOOKUP_MAX_ATTEMPTS = 30; // ~45s ожидания исхода
 export class WsTransportError extends Error {
     code: string | undefined;
 
-    constructor(message: string, code?: string) {
+    constructor(message: string, code?: string, readonly trace_id: string | null = null,
+        readonly error_params: Readonly<Record<string, string | number | boolean>> | null = null) {
         super(message);
         this.name = 'WsTransportError';
         this.code = code;
@@ -291,7 +292,7 @@ function _matchPending(frame: WsFrame | null | undefined): boolean {
         const code = typeof errorCode === 'string' && errorCode.length > 0 ? errorCode : 'unknown';
         const errorParams = failurePayload === null ? null : scalarErrorParams(failurePayload.error_params);
         const message = formatPlatformError(code, errorParams);
-        entry.reject(new WsTransportError(message, code));
+        entry.reject(new WsTransportError(message, code, frame.meta?.trace_id, errorParams));
         return true;
     }
     return false;

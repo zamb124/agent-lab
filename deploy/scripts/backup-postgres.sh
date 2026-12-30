@@ -12,11 +12,13 @@
 #   - Использует kubectl exec (без проброса портов и пароля в командной строке).
 #   - PGPASSWORD читается из Secret platform-secrets внутри пода.
 
-set -uo pipefail
+set -euo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=_common.sh
 source "$SCRIPT_DIR/_common.sh"
+source "$SCRIPT_DIR/_postgres-dump.sh"
 
 require_command kubectl 2>/dev/null || require_command microk8s || exit 1
 K="$KUBECTL"
@@ -66,7 +68,7 @@ size=$(psql -XAt -U platform_user -d postgres -c 'SELECT sum(pg_database_size(da
 tmp=$(mktemp .dump-XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 pg_dumpall -U platform_user --clean --if-exists | gzip -1 > "$tmp"
-gzip -cd "$tmp" | tail -n 12 | grep -q 'PostgreSQL database cluster dump complete'
+gzip -cd "$tmp" | tail -n 12 | grep -Fxq -- '-- PostgreSQL database cluster dump complete'
 mv "$tmp" "$file"
 du -h "$PWD/$file"
 sha256sum "$file"
@@ -91,14 +93,21 @@ fi
 
 log_do "kubectl exec postgres-0 -- pg_dumpall | gzip > $OUT_PATH"
 
-# Pipe через kubectl exec без TTY — критично, иначе бинарный gzip битый
-if ! $K exec -n "$PLATFORM_NS" postgres-0 -- \
-  bash -lc 'pg_dumpall -U platform_user --clean --if-exists' \
-  | gzip > "$OUT_PATH" || [ ! -s "$OUT_PATH" ]; then
-  log_error "Не удалось получить полный дамп"
-  rm -f "$OUT_PATH"
+if [[ -e "$OUT_PATH" || -L "$OUT_PATH" || "$OUT_PATH" != *.gz ]]; then
+  log_error "Нужен новый файл с расширением .gz"
   exit 1
 fi
+staging=$(mktemp -d "${OUT_PATH}.stage.XXXXXX")
+trap 'rm -f "$staging/backup.gz"; rmdir "$staging"' EXIT
+if ! $K exec -n "$PLATFORM_NS" postgres-0 -- \
+  bash -lc 'pg_dumpall -U platform_user --clean --if-exists' \
+  | gzip > "$staging/backup.gz" || ! check_cluster_dump "$staging/backup.gz"; then
+  log_error "Не удалось получить полный дамп"
+  exit 1
+fi
+digest=$(cluster_dump_digest "$staging/backup.gz")
+ln "$staging/backup.gz" "$OUT_PATH"
+log_info "SHA-256 $digest"
 
 SIZE=$(du -h "$OUT_PATH" | cut -f1)
 log_ok "Локальный дамп готов: $OUT_PATH ($SIZE)"

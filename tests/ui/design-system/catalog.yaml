@@ -5,6 +5,12 @@ components:
   doc_slug: platform-account-deletion
   status: production
   tier: T0
+- component: platform-agreement-archive
+  contracts:
+  - tests/frontend_core/browser/components/platform-agreement-archive.spec.ts
+  doc_slug: platform-agreement-archive
+  status: production
+  tier: T0
 - component: platform-agent-plan
   contracts:
   - tests/ui/design-system/components/platform-agent-plan/contract.spec.ts

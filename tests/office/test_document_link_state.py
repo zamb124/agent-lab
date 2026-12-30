@@ -5,17 +5,19 @@ from __future__ import annotations
 import pytest
 
 from apps.office.models.link import DocumentLink
+from tests.fixtures.auth import Principal
 
 
 @pytest.mark.asyncio
 async def test_update_enabled_token_hash_and_permission_persists_fields(
     office_di,
+    auth_principal: Principal,
     unique_id: str,
 ) -> None:
     _ = office_di
     target_id = f"file-{unique_id}"
     created = await DocumentLink.ensure(
-        company_id=f"co-{unique_id}",
+        company_id=auth_principal.company_id,
         target_kind="file",
         target_id=target_id,
         created_by_user_id="user-1",

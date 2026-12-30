@@ -999,6 +999,8 @@ export interface ShopNutrition {
  * Заказ с витрины: магазин резолвится по slug — анонимный вызов.
  */
 export interface ShopOrderCreatePayload {
+    "seller_digest"?: string | null | undefined;
+    "confirmed_total_minor"?: number | null | undefined;
     "items": ShopOrderItemRequest[];
     "customer_name": string;
     "delivery_type": ShopDeliveryType;

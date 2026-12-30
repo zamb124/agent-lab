@@ -20,6 +20,7 @@ import { deepFindFocusable } from '@platform/lib/components/fields/platform-fiel
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { recordShortcut } from '../_helpers/record-shortcuts.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
+import '@platform/lib/components/platform-price-chip.js';
 import '@platform/lib/components/platform-button.js';
 import { emptyHint, scoreBar } from '../styles/networkle-shared.styles.js';
 import { attachmentStyles, detachFile, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles } from './attachments.js';
@@ -1947,8 +1948,9 @@ export class NetworkleEntityCard extends PlatformElement {
     }
 
     private _renderEntityAttachmentsHeader() {
-        return renderAttachButton(this, this._attachmentUploadOp.busy,
-            files => void this._uploadFiles(files), this._attachmentDeleteOp.busy);
+        return html`<platform-price-chip action="indexing" compact></platform-price-chip>
+            ${renderAttachButton(this, this._attachmentUploadOp.busy,
+                files => void this._uploadFiles(files), this._attachmentDeleteOp.busy)}`;
     }
 
     private _renderEntityFiles() {

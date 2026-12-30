@@ -22,6 +22,15 @@ export function prices(company: string, amount: string): BillingQuotes {
     };
 }
 
+export function voicePrices(company: string): BillingQuotes {
+    const data = prices(company, '0');
+    const free: BillingRate = { key: 'vad', state: 'free', amount: '0', example_quantity: null, example_total: null };
+    data.rates.push(free, { ...free, key: 'tts' });
+    data.speech_sources.tts = 'inference';
+    data.speech_sources.vad = 'inference';
+    return data;
+}
+
 export function signIn(company: string): void {
     getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, { user: { id: 'reader', company_id: company } });
 }

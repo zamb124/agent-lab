@@ -11,6 +11,8 @@ describe('Linked services', () => {
         expect(serviceObjectUrl({ kind: 'flow_session', flowId: 'f', branchId: 'a/b', id: 's' }))
             .toBe('/flows/f/branch/a%2Fb/session/s');
         expect(serviceObjectUrl({ kind: 'sync_channel', id: 'sales' })).toBe('/sync/c/sales');
+        expect(serviceObjectUrl({kind: 'sync_channel', id: 'sales', messageId: 'a/b?#'})).toBe('/sync/c/sales?message=a%2Fb%3F%23');
+        expect(serviceObjectUrl({kind: 'work_queue', id: 'a/b'})).toBe('/worktracker/queues/a%2Fb');
         expect(serviceObjectUrl({ kind: 'stock_location', id: 'west' })).toBe('/stock/locations/west');
         expect(serviceObjectUrl({ kind: 'stock_transfer', id: '1' })).toBe('/stock/transfers/1');
         expect(() => serviceObjectUrl({ kind: 'stock_location', id: '..' })).toThrow(TypeError);
@@ -30,7 +32,8 @@ describe('Linked services', () => {
         ], [{ file_id: 'attached' }])).toEqual([
             { kind: 'work_item', id: 'other' }, { kind: 'file', id: 'other' },
             { kind: 'networkle_entity', id: 'a' }, { kind: 'networkle_entity', id: 'b' },
-            { kind: 'sync_channel', id: 'sales' },
+            { kind: 'sync_channel', id: 'sales', messageId: 'm1' },
+            { kind: 'sync_channel', id: 'sales', messageId: 'm2' },
         ]);
     });
 

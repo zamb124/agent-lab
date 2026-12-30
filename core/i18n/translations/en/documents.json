@@ -338,6 +338,7 @@
         "saving": "Creating…"
     },
     "document_upload_modal": {
+        "index_cost": "Supported files in this folder are automatically added to the search index.",
         "header": "Upload documents",
         "drop_here": "Choose files",
         "drop_or_choose": "or drag them here",

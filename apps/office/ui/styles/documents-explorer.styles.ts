@@ -168,6 +168,12 @@ export const documentsExplorerStyles = css`
         color: var(--text-primary);
         font-weight: 600;
     }
+    .drop-overlay-inner .index-cost {
+        max-width: min(28rem, 85vw);
+        font-weight: var(--font-medium);
+        font-size: var(--text-sm);
+        text-align: center;
+    }
     .bulk-bar {
         display: flex;
         flex-wrap: wrap;

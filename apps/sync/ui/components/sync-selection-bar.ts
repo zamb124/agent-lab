@@ -16,8 +16,10 @@ import '@platform/lib/components/platform-icon.js';
 export class SyncSelectionBar extends PlatformElement {
     static override properties: PropertyDeclarations = {
         channelId: { type: String },
+        privateSupport: { type: Boolean, attribute: false },
     };
     declare channelId: string;
+    declare privateSupport: boolean;
 
     static override styles: CSSResultGroup = css`
         :host { display: none; }
@@ -89,10 +91,10 @@ export class SyncSelectionBar extends PlatformElement {
         return html`
             <div class="row">
                 <div class="count">${this.t('chat_view.selected_count', { count })}</div>
-                <platform-button density="compact" variant="ghost" @click=${this._onForward} ?disabled=${count === 0}>
+                ${this.privateSupport ? null : html`<platform-button density="compact" variant="ghost" @click=${this._onForward} ?disabled=${count === 0}>
                     <platform-icon name="forward" size="14"></platform-icon>
                     ${this.t('chat_view.forward')}
-                </platform-button>
+                </platform-button>`}
                 <platform-button density="compact" variant="ghost-danger" @click=${this._onDelete} ?disabled=${count === 0}>
                     <platform-icon name="trash" size="14"></platform-icon>
                     ${this.t('chat_view.delete')}

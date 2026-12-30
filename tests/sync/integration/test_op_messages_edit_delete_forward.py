@@ -17,7 +17,7 @@ from apps.sync.models.messages import (
 )
 from apps.sync.models.threads import ThreadCreate
 from apps.sync.realtime.operations import (
-    MessagesDeletePayload,
+    MessageIdPayload,
     MessagesEditPayload,
     MessagesForwardPayload,
     MessagesListPayload,
@@ -116,6 +116,7 @@ async def test_op_messages_edit_by_author(
         user=op_user,
         di=sync_di,
     )
+    assert isinstance(edited.contents[0].data, TextPlainContent)
     assert edited.contents[0].data.body == "after"
 
 
@@ -129,7 +130,7 @@ async def test_op_messages_delete_by_owner(
     ch_id, _ = await _setup_two_channels(op_user, sync_di, unique_id)
     msg_id = await send_text_message(op_user, sync_di, ch_id, "to_delete")
     result = await op_messages_delete(
-        MessagesDeletePayload(channel_id=ch_id, message_id=msg_id),
+        MessageIdPayload(channel_id=ch_id, message_id=msg_id),
         user=op_user,
         di=sync_di,
     )
@@ -146,16 +147,17 @@ async def test_op_messages_forward_to_other_channel(
 ) -> None:
     ch_from, ch_to = await _setup_two_channels(op_user, sync_di, unique_id)
     msg_id = await send_text_message(op_user, sync_di, ch_from, f"forwarded {unique_id}")
-    fwd = await op_messages_forward(
-        MessagesForwardPayload(
-            from_channel_id=ch_from,
-            message_id=msg_id,
-            to_channel_id=ch_to,
-            thread_id=None,
-        ),
-        user=op_user,
-        di=sync_di,
+    payload = MessagesForwardPayload(
+        from_channel_id=ch_from, message_id=msg_id, to_channel_id=ch_to, local_id=uuid4().hex,
     )
+    fwd = await op_messages_forward(payload, user=op_user, di=sync_di)
+    replay = await op_messages_forward(payload, user=op_user, di=sync_di)
+    assert fwd.local_id == replay.local_id == payload.local_id
+    assert fwd.message_id == replay.message_id
+    assert await SyncMessage.objects.filter(channel_id=ch_to, local_id=payload.local_id).count() == 1
+    with pytest.raises(WsCommandError, match="no longer matches"):
+        await op_messages_forward(payload.model_copy(update={"to_channel_id": ch_from}), user=op_user, di=sync_di)
+    assert isinstance(fwd.contents[0].data, TextPlainContent)
     assert fwd.contents[0].data.body == f"forwarded {unique_id}"
     assert fwd.forwarded_from is not None
     assert fwd.forwarded_from.channel_id == ch_from
@@ -176,7 +178,11 @@ async def test_op_messages_list_returns_chronological(
         user=op_user,
         di=sync_di,
     )
-    bodies = [m.contents[0].data.body for m in result.items]
+    bodies: list[str] = []
+    for row in result.items:
+        content = row.contents[0].data
+        assert isinstance(content, TextPlainContent)
+        bodies.append(content.body)
     assert bodies == ["m1", "m2"]
 
 

@@ -26,7 +26,7 @@ import '@platform/lib/components/platform-price-chip.js';
 import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import type { ReadPosition } from '../events/sync.types.js';
 import { joinCall } from '../_helpers/call-actions.js';
-import { messageDelivery, messageReceipt } from './sync-message-delivery.js';
+import { isOutboxMessage, messageDelivery, messageReceipt } from './sync-message-delivery.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -94,6 +94,7 @@ export class SyncMessageBubble extends PlatformElement {
     static override properties: PropertyDeclarations = {
         message: { type: Object },
         peerRead: {attribute: false},
+        insideThread: {attribute: false},
         myUserId: { type: String, attribute: 'my-user-id' },
         channelType: { type: String, attribute: 'channel-type' },
         position: { type: String, reflect: true, attribute: 'data-position' },
@@ -102,6 +103,7 @@ export class SyncMessageBubble extends PlatformElement {
     };
     declare message: Record<string, unknown> | null;
     declare myUserId: string;
+    declare insideThread: boolean;
     declare peerRead: ReadPosition | undefined;
     declare channelType: string;
     declare position: string;
@@ -259,6 +261,14 @@ export class SyncMessageBubble extends PlatformElement {
             overflow-wrap: anywhere;
             white-space: normal;
         }
+        .team-reply {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--space-1);
+            color: var(--accent);
+            font-size: var(--text-xs);
+            font-weight: var(--font-semibold);
+        }
         .sender.guest {
             cursor: default;
         }
@@ -388,6 +398,26 @@ export class SyncMessageBubble extends PlatformElement {
         :host([data-own]) .meta {
             color: var(--text-on-accent);
         }
+        .question-state {
+            display: inline-block;
+            margin-inline-start: var(--space-2);
+            color: var(--text-secondary);
+            font-size: var(--text-sm);
+        }
+        .question-replies {
+            display: inline-flex;
+            gap: var(--space-2);
+            align-items: center;
+            align-self: flex-start;
+            color: var(--accent);
+            background: var(--accent-subtle);
+            border: 0;
+            border-radius: var(--radius-lg);
+            padding: var(--space-2) var(--space-3);
+            cursor: pointer;
+            font-size: var(--text-sm);
+        }
+        .question-replies:focus-visible { outline: var(--focus-outline); }
         .bubble-stack {
             display: flex;
             flex-direction: column;
@@ -675,7 +705,7 @@ export class SyncMessageBubble extends PlatformElement {
     }
 
     _onPointerDown(e: PointerEvent) {
-        if (e.pointerType !== 'touch') return;
+        if (e.pointerType !== 'touch' || !this.message || isOutboxMessage(this.message)) return;
         this._clearTextSelection();
         this._longPressTriggered = false;
         this._longPressTimer = window.setTimeout(() => {
@@ -693,6 +723,7 @@ export class SyncMessageBubble extends PlatformElement {
     }
 
     _onContextMenu(e: MouseEvent) {
+        if (!this.message || isOutboxMessage(this.message)) return;
         e.preventDefault();
         this._showContextMenu(e.clientX, e.clientY);
     }
@@ -727,7 +758,7 @@ export class SyncMessageBubble extends PlatformElement {
             return;
         }
         const slice = this._chatUi.value;
-        if (!(slice && slice.selectionMode === true)) return;
+        if (!slice?.selectionMode || !this.message || isOutboxMessage(this.message)) return;
         const messageId = this.message && this.message.message_id;
         if (typeof messageId !== 'string') return;
         this._chatUi.toggleMessageSelection({ messageId });
@@ -1284,7 +1315,7 @@ export class SyncMessageBubble extends PlatformElement {
             `;
         }
         const slice = this._chatUi.value;
-        const selectionMode = slice && slice.selectionMode === true;
+        const selectionMode = slice?.selectionMode && !isOutboxMessage(this.message);
         const messageId = typeof this.message.message_id === 'string' ? this.message.message_id : '';
         const selected = slice && Array.isArray(slice.selectedMessageIds)
             && messageId !== ''
@@ -1306,13 +1337,31 @@ export class SyncMessageBubble extends PlatformElement {
                 <div class="bubble-stack">
                     <div class="bubble">
                         ${showSenderName && senderName ? html`<div class="sender${senderIsGuest ? ' guest' : ''}" @click=${this._onSenderClick}>${senderName}</div>` : ''}
+                        ${!isOwn && this.message.support_team_reply === true ? html`<span class="team-reply">
+                            <platform-icon name="help" size="14"></platform-icon>${this.t('support.team_reply')}
+                        </span>` : nothing}
                         ${this._renderForwarded()}
                         ${this._renderReplyQuote()}
-                        ${this._renderBlocks(relevant, selectionMode)}
-                        <span class="quick-reactions">
+                        ${this.message.thread_anchor ? html`<em>${this.t('support.withdrawn')}</em>`
+                            : this._renderBlocks(relevant, selectionMode)}
+                        ${this.message.thread_anchor ? nothing : html`<span class="quick-reactions">
                             ${EMOJI_QUICK.map((e) => html`<span @click=${(ev: Event) => { ev.stopPropagation(); this._onReaction(e); }}>${e}</span>`)}
-                        </span>
+                        </span>`}
                     </div>
+                    ${!selectionMode && !this.insideThread && this.message.support_thread_id ? html`
+                        <button class="question-replies" type="button" @click=${(event: Event) => {
+                            event.stopPropagation();
+                            this.dispatch('sync/threads/open_requested', {threadId: this.message?.support_thread_id});
+                        }}>
+                            <platform-icon name="message-square" size="15"></platform-icon>
+                            ${this.t('support.replies')}
+                            ${isPlainRecord(this.message.thread_activity) && this.message.thread_activity.unread
+                                ? html`<strong class="new-reply"> · ${this.t('support.new_reply')}</strong>` : nothing}
+                        </button>
+                        <span class="question-state" role="status">${this.t(
+                            typeof this.message.support_state === 'string' ? `support.status_${this.message.support_state}` : 'support.status_sent'
+                        )}</span>
+                    ` : nothing}
                     ${isOwn ? messageDelivery(this.message) : nothing}
                     ${videoError ? html`<div class="reaction-error" role="alert">${videoError}</div>` : nothing}
                     ${this._renderDeleteStatus()}

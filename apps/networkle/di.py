@@ -22,7 +22,6 @@ from apps.networkle.services.note_processing_service import NoteProcessingServic
 from apps.networkle.services.suggest_service import SuggestService
 from apps.networkle.services.task_service import TaskService
 from apps.networkle.services.user_person_service import UserPersonService
-from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.clients.a2a_client import A2AClient
 from core.di import http_di, recipe, task_di
@@ -34,8 +33,7 @@ from core.rag.base_provider import BaseRAGProvider
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
 from core.text_transforms import TextTransformService
-from core.worktracker.access_service import WorkQueueAccessService
-from core.worktracker.queue_access import WorkQueueAccessPort
+from core.worktracker.di import work_queue_access
 
 
 @recipe
@@ -46,11 +44,6 @@ def networkle_rag_provider(billing_service: BillingService) -> BaseRAGProvider:
 @recipe
 def networkle_a2a_client(settings: NetworkleSettings) -> A2AClient:
     return A2AClient(timeout=settings.analysis_a2a_timeout_seconds)
-
-
-@recipe
-def work_queue_access(authz_service: AuthzService) -> WorkQueueAccessPort:
-    return WorkQueueAccessService(authz_service)
 
 
 @recipe

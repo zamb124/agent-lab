@@ -237,7 +237,7 @@ export const conversationStyles = css`
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
     }
-    @media (max-width: 767px) {
+    @container (max-width: 767px) {
         .composer:where([data-inline-actions]) {
             flex-direction: row;
             flex-wrap: wrap;
@@ -253,6 +253,7 @@ export const conversationStyles = css`
             font-size: max(16px, 1em);
             padding-block: var(--flow-ui-space-3);
         }
+        .composer[data-inline-actions] .actions { min-height: var(--flow-ui-tap); }
         .composer[data-inline-actions] .actions .spacer { display: none; }
         .composer[data-inline-actions] :is(.files, .error, .attachment-note, .offline-note) {
             flex: 1 0 100%;

@@ -2,13 +2,45 @@
 Модели для системы платежей и пополнения баланса.
 """
 
+import re
 from enum import Enum
-from typing import ClassVar
+from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
+from core.models.base import StrictBaseModel
 from core.types import JsonObject, JsonValue
 from core.utils.time import Instant
+
+INVOICE_NUMBER = r"LX-[A-F0-9]{32}"
+BANK_OPERATION = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{2,99}$"
+_INVOICE_REFERENCE = re.compile(r"(?<![A-Z0-9])(" + INVOICE_NUMBER + r")(?![A-Z0-9])", re.ASCII | re.IGNORECASE)
+
+
+def invoice_reference(purpose: str) -> str | None:
+    """Return one unambiguous Linnex invoice number from a statement line."""
+    numbers = {match.group(1).upper() for match in _INVOICE_REFERENCE.finditer(purpose)}
+    return numbers.pop() if len(numbers) == 1 else None
+
+
+type InvoiceVAT = Literal["exempt", "0", "5", "7", "10", "22"]
+
+
+class ReceiptTerms(StrictBaseModel):
+    """Approved cash register fields. A zero rate is distinct from exemption."""
+
+    name: str = Field(min_length=1, max_length=128)
+    method: Literal["advance", "full_prepayment"]
+    subject: Literal["payment", "service"]
+    tax: Literal["none", "vat0", "vat5", "vat7", "vat10", "vat22", "vat105", "vat107", "vat110", "vat122"]
+
+    @property
+    def vat(self) -> InvoiceVAT:
+        rates: dict[str, InvoiceVAT] = {
+            "none": "exempt", "vat0": "0", "vat5": "5", "vat7": "7", "vat10": "10", "vat22": "22",
+            "vat105": "5", "vat107": "7", "vat110": "10", "vat122": "22",
+        }
+        return rates[self.tax]
 
 
 class PaymentStatus(str, Enum):
@@ -19,14 +51,19 @@ class PaymentStatus(str, Enum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     REFUNDED = "refunded"
+    REVIEW = "review"
 
 
 class PaymentProviderType(str, Enum):
-    """Источник пополнения. Новые Init — только tinkoff/grant."""
+    """Источник пополнения. Для перевода по реквизитам используем invoice."""
 
     TINKOFF = "tinkoff"
     GRANT = "grant"
+    INVOICE = "invoice"
     YOOMONEY = "yoomoney"
+
+
+ACQUIRING_PROVIDERS = (PaymentProviderType.TINKOFF, PaymentProviderType.YOOMONEY)
 
 
 class TinkoffNotificationPayload(BaseModel):
@@ -109,19 +146,38 @@ class PaymentSyncAllCompaniesStats(BaseModel):
     total_updated: int = 0
 
 
-class CreatePaymentRequest(BaseModel):
-    """Запрос на создание платежа"""
+class CreatePaymentRequest(StrictBaseModel):
+    """Amount entered for a preview. This alone never authorises Init."""
 
-    amount: float = Field(
-        ge=100.0, le=1000000.0, description="Сумма пополнения (мин. 100₽, макс. 1,000,000₽)"
-    )
-    provider: str | None = Field(
-        default=None, description="Платежный провайдер (если None - используется дефолтный)"
-    )
+    method: Literal["card", "invoice"] = "card"
+    amount: float = Field(ge=100.0, le=1000000.0, strict=True, allow_inf_nan=False)
+
+    @field_validator("amount")
+    @classmethod
+    def exact_amount(cls, amount: float) -> float:
+        if round(amount, 2) != amount:
+            raise ValueError("Amount must be an exact number of kopecks")
+        return amount
+
+
+class PaymentQuote(StrictBaseModel):
+    quote_id: str
+    digest: str
+    expires_at: Instant
+    text: str
+    action: str
+
+
+class PaymentConfirmation(CreatePaymentRequest):
+    quote_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirmed: StrictBool
 
 
 class CreatePaymentResponse(BaseModel):
     """Ответ при создании платежа"""
+
+    payment_purpose: str | None = None
 
     transaction_id: str = Field(description="ID транзакции")
     payment_url: str = Field(description="URL для оплаты")

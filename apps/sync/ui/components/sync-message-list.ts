@@ -37,11 +37,13 @@ export class SyncMessageList extends PlatformElement {
     static override properties: PropertyDeclarations = {
         channelId: { type: String },
         threadId: { type: String, attribute: 'thread-id' },
+        threadLoaded: {attribute: false},
         myUserId: { type: String, attribute: 'my-user-id' },
         channelType: { type: String, attribute: 'channel-type' },
     };
     declare channelId: string;
     declare threadId: string;
+    declare threadLoaded?: boolean;
     declare myUserId: string;
     declare channelType: string;
 
@@ -190,6 +192,7 @@ export class SyncMessageList extends PlatformElement {
     }
 
     async _maybeLoadOlder() {
+        if (this.threadId) return;
         const scroll = this._viewport.scroll;
         if (scroll) await loadOlder(this._store, this._history, this.channelId, scroll, () => this.updateComplete);
     }
@@ -212,9 +215,9 @@ export class SyncMessageList extends PlatformElement {
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
         const {activeCall, overlayMinimized} = this._callUi.value;
-        const reading = !this.threadId && (!activeCall || overlayMinimized) && this._channelData()?.loadedId;
+        const reading = (!this.threadId || this.threadLoaded) && (!activeCall || overlayMinimized) && this._channelData()?.loadedId;
         this._viewport.bind(this.renderRoot.querySelector<HTMLElement>('.scroll'), this._laneKey, this._items(),
-            reading ? this.channelId : '', this._channelData()?.loadedId ?? null);
+            reading ? this.channelId : '', this._channelData()?.loadedId ?? null, this.threadId, this.myUserId);
     }
 
     _onJumpToMessage = (e: Event) => {
@@ -227,20 +230,25 @@ export class SyncMessageList extends PlatformElement {
     };
 
     async scrollToMessageId(messageId: string) {
-        if (typeof messageId !== 'string' || messageId === '') return;
-        for (let i = 0; i < 30; i += 1) {
+        if (!messageId) return false;
+        const lane = this._laneKey;
+        const visited = new Set<string>();
+        while (this.isConnected && this._laneKey === lane) {
             await this.updateComplete;
             const el = this.renderRoot.querySelector(`sync-message-bubble[data-id="${CSS.escape(messageId)}"]`);
             if (el) {
                 el.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'center' });
                 this._store.flash({ messageId });
                 window.setTimeout(() => this._store.clearFlash(null), 1800);
-                return;
+                return true;
             }
             const channelData = this._channelData();
-            if (!channelData?.pagination.oldestCursor || channelData.page || channelData.olderError) return;
+            const cursor = channelData?.pagination.oldestCursor;
+            if (this.threadId || !cursor || channelData?.page || visited.has(cursor)) break;
+            visited.add(cursor);
             await this._maybeLoadOlder();
         }
+        return false;
     }
 
     override render(): TemplateResult {
@@ -297,6 +305,7 @@ export class SyncMessageList extends PlatformElement {
                         .message=${this._messageForBubble(entry.message, pinnedSet)}
                         .members=${this._members.items}
                         .peerRead=${peerRead}
+                        .insideThread=${!!this.threadId}
                         my-user-id=${this.myUserId}
                         channel-type=${this.channelType}
                         data-position=${entry.position}

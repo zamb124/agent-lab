@@ -42,6 +42,7 @@ export class MessageViewport {
     });
     private readFrame = 0;
     private channelId = '';
+    private threadId = '';
     private rendered = '';
     private attempted = '';
     private history = '';
@@ -62,7 +63,7 @@ export class MessageViewport {
             const channel = this.channelId;
             const id = this.rendered;
             this.attempted = this.inFlight = id;
-            void this.read.run({channel_id: channel, through_message_id: id}).then(() => {
+            void this.read.run({channel_id: channel, through_message_id: id, ...(this.threadId && {thread_id: this.threadId})}).then(() => {
                 if (channel !== this.channelId || id !== this.inFlight) return;
                 this.inFlight = '';
                 if (this.rendered !== id) this.scheduleRead();
@@ -94,7 +95,7 @@ export class MessageViewport {
         this.following = true;
     }
 
-    bind(element: HTMLElement | null, key: string, rows: readonly LaneMessage[], channelId: string, history: string | null) {
+    bind(element: HTMLElement | null, key: string, rows: readonly LaneMessage[], channelId: string, history: string | null, threadId = '', viewer = '') {
         const opened = element !== this.element || key !== this.key;
         if (opened) {
             this.disconnect();
@@ -107,6 +108,7 @@ export class MessageViewport {
                 element.addEventListener('scroll', this.onScroll, {passive: true});
             }
         }
+        this.threadId = threadId;
         const switched = channelId !== this.channelId;
         if (switched) {
             this.channelId = channelId;
@@ -118,7 +120,7 @@ export class MessageViewport {
         let committed: LaneMessage | undefined;
         for (let i = rows.length - 1; i >= 0; i--) {
             const row = rows[i];
-            if (row && !row._pending && !row._error) {
+            if (row && !row._pending && !row._error && (!threadId || (row.thread_id === threadId && row.sender?.user_id !== viewer))) {
                 committed = row;
                 break;
             }

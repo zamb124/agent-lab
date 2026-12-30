@@ -28,6 +28,7 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -35,7 +36,7 @@ import {
     sidebarNavItemStyles,
     sidebarSectionStyles,
 } from '@platform/lib/styles/shared/sidebar.styles.js';
-import { resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
+import { resolveDisplayName, channelMatchesSearch } from '../_helpers/sync-id-resolvers.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
 import './sync-channel-row.js';
@@ -43,6 +44,7 @@ import './sync-direct-member-row.js';
 import { renderChannelListState } from './_helpers/sync-channel-display.js';
 
 const DEFAULT_NAMESPACE = 'default';
+const RECENT_SUPPORT = 3;
 
 export class SyncChatList extends PlatformElement {
     static i18nNamespace = 'sync';
@@ -50,9 +52,11 @@ export class SyncChatList extends PlatformElement {
     static override properties: PropertyDeclarations = {
         compact: { type: Boolean, reflect: true },
         mode: { type: String, reflect: true },
+        expanded: { state: true },
     };
     declare compact: boolean;
     declare mode: string;
+    private declare expanded: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -187,11 +191,31 @@ export class SyncChatList extends PlatformElement {
                 letter-spacing: var(--tracking-wide);
             }
 
+            .show-support {
+                background: transparent;
+                border: 0;
+                color: var(--accent);
+                display: flex;
+                gap: var(--space-2);
+                align-items: center;
+                justify-content: center;
+                font: inherit;
+                font-size: var(--text-sm);
+                min-height: 44px;
+                border-radius: var(--radius-md);
+                cursor: pointer;
+            }
+            .show-support:hover { background: var(--accent-subtle); }
+            .show-support:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
             .section-content {
                 gap: var(--space-1);
             }
         `,
     ];
+    private readonly activeCompany = this.select(s => s.auth.activeCompanyId);
+    private readonly viewer = this.select(s => s.auth.user?.user_id);
+    private readonly current = this.select(s => s.router.routeKey === 'channel' ? s.router.params.channelId : undefined);
     private _channels: ControllerFor<'sync/channels'>;
     private _members: ResourceController;
     private _chatUi: ControllerFor<'sync/chat_ui'>;
@@ -201,6 +225,7 @@ export class SyncChatList extends PlatformElement {
     constructor() {
         super();
         this.compact = false;
+        this.expanded = false;
         this.mode = 'sidebar';
         this._channels = this.useResource('sync/channels', { autoload: true });
         this._members = this.useResource('sync/company_members', { autoload: true });
@@ -229,23 +254,11 @@ export class SyncChatList extends PlatformElement {
         return true;
     }
 
-    _channelMatchesSearch(channel: Record<string, unknown>, search: string) {
-        if (search === '') return true;
-        if (channel.type === 'direct') {
-            const peerName = isPlainRecord(channel.peer) && typeof channel.peer.display_name === 'string'
-                ? channel.peer.display_name.toLowerCase()
-                : '';
-            return peerName.includes(search);
-        }
-        const title = typeof channel.name === 'string' ? channel.name.toLowerCase() : '';
-        return title.includes(search);
-    }
-
     _unifiedChats() {
         const search = this._searchQuery();
         const scope = this._searchScope();
         const filtered = this._channels.items.filter((c) => (
-            this._channelMatchesSearch(c, search)
+            channelMatchesSearch(c, search, this.t('support.title'))
             && this._channelMatchesScope(c, scope)
         ));
         return filtered.sort((a, b) => {
@@ -376,6 +389,20 @@ export class SyncChatList extends PlatformElement {
 
     renderChats() {
         const chats = this._unifiedChats();
+        const ordinary = chats.filter(c => c.type !== 'support');
+        const support = chats.filter(c => c.type === 'support');
+        const own: typeof chats = [];
+        const incoming: typeof chats = [];
+        for (const chat of support) {
+            const mine = chat.company_id === this.activeCompany.value
+                && (!chat.support_requester_id || chat.support_requester_id === this.viewer.value);
+            (mine ? own : incoming).push(chat);
+        }
+        const recent = incoming.filter((chat, index) => index < RECENT_SUPPORT || chat.channel_id === this.current.value);
+        const collapsible = !this._searchQuery() && recent.length < incoming.length;
+        const rows = (items: typeof chats) => repeat(items, c => c.channel_id, c => html`
+            <sync-channel-row ?compact=${this.compact} .channel=${c}></sync-channel-row>
+        `);
         const members = this._membersWithoutDm();
         const empty = chats.length === 0 && members.length === 0;
         return html`
@@ -395,7 +422,24 @@ export class SyncChatList extends PlatformElement {
                         </div>
                     </div>
                     <div class="section-content">
-                        ${chats.map((c) => html`<sync-channel-row ?compact=${this.compact} .channel=${c}></sync-channel-row>`)}
+                        ${own.length ? html`<div class="section-subheader">${this.t('support.own')}</div>${rows(own)}` : null}
+                        ${this.activeCompany.value === 'system' && !this.compact ? html`
+                            <platform-button class="support-inbox" variant="ghost" icon="message-square"
+                                aria-label=${this.t('support.queue')} @click=${() => this.navigate('support_inbox')}></platform-button>
+                        ` : null}
+                        ${incoming.length ? html`
+                            <div class="section-subheader">${this.t('support.incoming')} · ${incoming.length}</div>
+                            ${rows(collapsible && !this.expanded ? recent : incoming)}
+                            ${collapsible ? html`<button type="button" class="show-support"
+                                aria-expanded=${this.expanded ? 'true' : 'false'}
+                                aria-label=${this.t(this.expanded ? 'support.show_recent' : 'support.show_all_chats', {count: incoming.length})}
+                                @click=${() => { this.expanded = !this.expanded; }}>
+                                <platform-icon name=${this.expanded ? 'chevron-up' : 'chevron-down'} size="16"></platform-icon>
+                                ${this.compact ? null : this.t(this.expanded ? 'support.show_recent' : 'support.show_all_chats', {count: incoming.length})}
+                            </button>` : null}
+                        ` : null}
+                        ${ordinary.length && (incoming.length || own.length) ? html`<div class="section-subheader">${this.t('support.other')}</div>` : null}
+                        ${rows(ordinary)}
                         ${members.length > 0 ? html`
                             <div class="section-subheader">${this.t('sidebar.subheader_start_dm')}</div>
                             ${members.map((m) => html`<sync-direct-member-row ?compact=${this.compact} .member=${m}></sync-direct-member-row>`)}

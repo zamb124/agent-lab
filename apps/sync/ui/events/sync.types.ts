@@ -16,7 +16,7 @@ import type {
     ResourceCollectionSlice,
     ResourceItem,
 } from '@platform/lib/events/factories/resource-collection.js';
-import type { ChannelRead } from '@platform/lib/events/wire/sync.gen.js';
+import type { ChannelRead, SupportChangedPayload } from '@platform/lib/events/wire/sync.gen.js';
 
 export type SyncAction = (payload?: unknown) => void;
 
@@ -37,6 +37,7 @@ export interface SyncChatUiSlice extends Record<string, unknown> {
     forwardModal: unknown;
     pinnedNavigateIndex: number;
     sidebarSectionOpen: Readonly<Record<string, boolean>>;
+    inboxPosition: {userId: string; filter: string; offset: number; query: string; index: number; message: string} | null;
     sidebarSearchQuery: string;
     sidebarSearchScope: string;
 }
@@ -56,6 +57,8 @@ export interface SyncChannelMessagesData extends Record<string, unknown> {
     loadedId: string | null;
     items: readonly Record<string, unknown>[];
     pendingByLocalId: Readonly<Record<string, Record<string, unknown>>>;
+    earlySupport: readonly (Pick<SupportChangedPayload, 'channel_id' | 'message_id' | 'support_thread_id'>
+        & Partial<SupportChangedPayload> & {thread_anchor?: boolean})[];
     olderError: string | null;
     error: string | null;
     pagination: {
@@ -64,6 +67,7 @@ export interface SyncChannelMessagesData extends Record<string, unknown> {
 }
 
 export interface SyncDraft {
+    readonly channelId: string;
     readonly text: string;
     readonly attachments: readonly Record<string, unknown>[];
     readonly callId: string;

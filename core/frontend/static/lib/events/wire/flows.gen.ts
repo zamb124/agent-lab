@@ -4676,6 +4676,7 @@ export interface FlowUIConversationSettings {
     "suggested_prompts"?: string[] | undefined;
     "placeholder"?: string | undefined;
     "show_reasoning"?: boolean | undefined;
+    "show_model"?: boolean | undefined;
     "show_memory"?: boolean | undefined;
     "tool_calls"?: "hidden" | "compact" | "detailed" | undefined;
     "show_activity"?: boolean | undefined;

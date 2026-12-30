@@ -10,12 +10,13 @@ from apps.frontend.models import (
     ChangePlanRequest,
 )
 from apps.frontend.realtime.billing_operations import (
-    BillingTopupPayload,
+    op_billing_invoice,
     op_billing_payment_history,
     op_billing_plan_change,
     op_billing_quotes,
     op_billing_subscription,
     op_billing_topup,
+    op_billing_topup_quote,
     op_billing_usage,
 )
 from core.billing.quotes import BillingQuotes
@@ -23,6 +24,8 @@ from core.context import require_context
 from core.models.payment_models import (
     CreatePaymentRequest,
     CreatePaymentResponse,
+    PaymentConfirmation,
+    PaymentQuote,
     TransactionResponse,
 )
 from core.pagination import ListResponse
@@ -52,14 +55,24 @@ async def change_plan(plan_request: ChangePlanRequest, di: Di) -> BillingPlanCha
     return await op_billing_plan_change(plan_request, user=require_context().user, di=di)
 
 
-@router.post("/topup", response_model=CreatePaymentResponse)
-async def create_topup_payment(payment_request: CreatePaymentRequest, di: Di) -> CreatePaymentResponse:
-    context = require_context()
-    return await op_billing_topup(
-        BillingTopupPayload(amount=payment_request.amount, public_host=context.host),
-        user=context.user,
-        di=di,
-    )
+@router.post("/topup/quote")
+async def quote_topup_payment(body: CreatePaymentRequest, di: Di, response: Response) -> PaymentQuote:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_billing_topup_quote(body, user=require_context().user, di=di)
+
+
+@router.post("/topup")
+async def create_topup_payment(body: PaymentConfirmation, di: Di, response: Response) -> CreatePaymentResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await op_billing_topup(body, user=require_context().user, di=di)
+
+
+@router.get("/invoices/{number}")
+async def get_invoice(number: str, di: Di) -> Response:
+    content = await op_billing_invoice(number, user=require_context().user, di=di)
+    return Response(content, media_type="application/pdf", headers={
+        "Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="{number}.pdf"',
+    })
 
 
 @router.get("/history", response_model=ListResponse[TransactionResponse])

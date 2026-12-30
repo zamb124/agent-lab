@@ -21,6 +21,7 @@ from apps.flows.src.tasks.task_names import (
     TASK_RUN_EVALUATION_MONITOR_CYCLE,
 )
 from core.context import set_context
+from core.identity.legal_access import refresh_execution
 from core.models.context_models import Context
 from core.tasks import enqueue, platform_task
 from core.tasks.message_contract import require_task_message_string_label
@@ -77,7 +78,7 @@ async def execute_evaluation_run(
         raise ValueError("Context is required. Context must be created in middleware.")
     if trace_context:
         _ = set_current_trace_context(trace_context)
-    _ = set_context(Context.from_dict(context_data))
+    _ = set_context(await refresh_execution(Context.from_dict(context_data)))
     evaluation_run_id = require_task_message_string_label(
         taskiq_context.message,
         "evaluation_run_id",
@@ -108,7 +109,7 @@ async def enqueue_pending_evaluation_runs(
         raise ValueError("Context is required. Context must be created in middleware.")
     if limit < 1:
         raise ValueError("limit must be >= 1")
-    _ = set_context(Context.from_dict(context_data))
+    _ = set_context(await refresh_execution(Context.from_dict(context_data)))
     jobs = await di.evaluation_lab_service.list_pending_run_jobs(limit)
     enqueued_run_ids: list[str] = []
     failed_run_ids: list[str] = []
@@ -158,7 +159,7 @@ async def run_evaluation_gate_policy(
         raise ValueError("Context is required. Context must be created in middleware.")
     if trace_context:
         _ = set_current_trace_context(trace_context)
-    _ = set_context(Context.from_dict(context_data))
+    _ = set_context(await refresh_execution(Context.from_dict(context_data)))
     created = await di.evaluation_lab_service.create_gate_policy_run(
         gate_policy_id,
         EvaluationGatePolicyRunRequest.model_validate(request),
@@ -190,7 +191,7 @@ async def run_evaluation_monitor_cycle(
         raise ValueError("Context is required. Context must be created in middleware.")
     if trace_context:
         _ = set_current_trace_context(trace_context)
-    _ = set_context(Context.from_dict(context_data))
+    _ = set_context(await refresh_execution(Context.from_dict(context_data)))
     cycle = await di.evaluation_lab_service.run_monitor_cycle(
         monitor_id,
         EvaluationMonitorCycleRequest.model_validate(request),

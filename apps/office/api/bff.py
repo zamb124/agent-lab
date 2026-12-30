@@ -5,6 +5,7 @@ callback) и REST-зеркала `op_*` редактора.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 from botocore.exceptions import ClientError
@@ -60,6 +61,7 @@ from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SignedFileGrant
 from core.http import get_httpx_client
+from core.identity.legal_access import current_workspace
 from core.logging import get_logger
 from core.middleware.auth.company_resolver import build_service_base_url
 from core.types import JsonObject, parse_json_object, require_json_object
@@ -281,6 +283,7 @@ async def office_download(
     file_id = claims.file_id
     company_id = claims.company_id
     viewer_scope = claims.viewer_scope
+    _ = await current_workspace(company_id, delegated_at=datetime.fromtimestamp(claims.iat, UTC))
     if viewer_scope == "catalog":
         binding_row = await FileRecord.by_file_id(
             file_id,
@@ -396,6 +399,7 @@ async def onlyoffice_callback(
     if status_int == 4:
         await di.onlyoffice_sessions.finish(file_id, key)
     if status_int in (2, 6):
+        _ = await current_workspace(company_id, delegated_at=datetime.fromtimestamp(ctx_cb.iat, UTC))
         url = payload.get("url")
         if not url or not isinstance(url, str):
             raise WsCommandError("ws_invalid_payload", "Callback has no url for save", error_code="ws_invalid_payload")

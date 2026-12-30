@@ -9,6 +9,10 @@ export function workItemScope(state: Readonly<PlatformBusState>): string {
     return JSON.stringify([state.auth.user?.user_id, state.auth.activeCompanyId]);
 }
 
+export function workItemAccessScope(state: Readonly<PlatformBusState>): string {
+    return JSON.stringify([workItemScope(state), workItemsResource.selectors.slice(state).accessVersion]);
+}
+
 // Share transport only. A later open must check access again, including after a failure.
 const pending = new WeakMap<object, Map<string, Promise<unknown>>>();
 
@@ -23,7 +27,7 @@ export class WorkItemLookup {
     busy = false;
 
     constructor(private readonly host: PlatformElement, private readonly requestedId: () => string) {
-        this.scope = host.select(workItemScope);
+        this.scope = host.select(workItemAccessScope);
         this.current = host.select(state => {
             const id = this.requestedId();
             return id ? workItemsResource.selectors.byId(state)[id] : undefined;

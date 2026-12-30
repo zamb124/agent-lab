@@ -4,6 +4,8 @@
  * Мутации — worktracker/work_item_* фабрики.
  */
 
+import './worktracker-activity-thread.js';
+import { isOwnQuestion, isSupportQuestion, isTerminalWorkItemState } from '../utils/work-item-state.js';
 import { isLoadedWorkItem, workItemAssigneeUserId, type LoadedWorkItem } from '../utils/work-item-display.js';
 import { workItemStateStyles } from '../styles/shared/work-item-state.styles.js';
 import { before } from '../utils/instant.js';
@@ -13,7 +15,7 @@ import { WorkItemLookup } from '../base/work-item-lookup.js';
 import { TEAM_EVENTS } from '../events/reducers/team.js';
 import { openWorkItemDetail, navigateToWorkItemPage } from '../utils/work-item-deeplink.js';
 import type { ServiceNavigator } from '../utils/linked-objects.js';
-import { renderAssigneeInitials, renderWorkItemNotes, taskPanelStyles, renderTaskPanelHeader, renderTaskTitle } from './work-item-notes.js';
+import { renderAssigneeInitials, renderWorkItemRelations, renderWorkItemNotes, taskPanelStyles, renderTaskPanelHeader, renderTaskTitle } from './work-item-notes.js';
 import './platform-icon.js';
 import './platform-button.js';
 import './fields/platform-field.js';
@@ -37,7 +39,6 @@ interface FileRefRecord {
 
 const STATES = Object.freeze(['open', 'in_progress', 'blocked', 'done', 'cancelled', 'failed']);
 const PRIORITIES = Object.freeze(['low', 'normal', 'high', 'urgent']);
-const TERMINAL = Object.freeze(new Set(['done', 'cancelled', 'failed']));
 
 function isFileRef(value: unknown): value is FileRefRecord {
     return isPlainRecord(value) && typeof value.file_id === 'string';
@@ -75,6 +76,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
     declare _attachmentsDraft: FileRefRecord[];
     private draftSource: LoadedWorkItem | null = null;
 
+    private readonly viewer = this.select(state => state.auth.user?.user_id);
     private readonly lookup = new WorkItemLookup(this, () => {
         const id = this.workItemId;
         if (this.layout === 'embed') return id;
@@ -279,7 +281,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
         if (!item) {
             throw new Error('platform-work-item-detail: no item');
         }
-        if (item.state && TERMINAL.has(item.state)) {
+        if (item.state && isTerminalWorkItemState(item.state)) {
             return;
         }
         const moveOp = this._moveOp;
@@ -421,7 +423,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
     _renderInspector(item: LoadedWorkItem): TemplateResult {
         const state = typeof item.state === 'string' && STATES.includes(item.state) ? item.state : 'open';
         const priority = typeof item.priority === 'string' && PRIORITIES.includes(item.priority) ? item.priority : 'normal';
-        const terminal = TERMINAL.has(state);
+        const terminal = isTerminalWorkItemState(state);
 
         const moves = this._moveOp === null || typeof item.work_item_id !== 'string'
             ? null
@@ -518,6 +520,14 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 ? html`<div class="loading"><platform-spinner></platform-spinner></div>`
                 : html`<div class="empty" role="status">${this.t('work_item_preview.not_found')}</div>`;
         }
+        if (this.layout === 'embed' && isSupportQuestion(item)) {
+            return html`<div class="body">
+                <h3>${item.title}</h3>
+                ${isOwnQuestion(item, this.viewer.value) ? nothing : html`<worktracker-activity-thread
+                    embedded team-only work-item-id=${item.work_item_id}></worktracker-activity-thread>`}
+                ${renderWorkItemRelations(this, {workItemId:item.work_item_id, links:item.links, files:this._attachmentsDraft})}
+            </div>`;
+        }
         const showClose = this.layout === 'panel';
 
         return html`
@@ -531,6 +541,10 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 <div class="title-block">
                     ${renderTaskTitle(this, this._titleDraft, value => { this._titleDraft = value; }, () => this._saveTitle())}
                 </div>
+                ${/^wi_contract_[a-f0-9]{32}$/.test(item.work_item_id) ? html`
+                    <a class="btn btn-primary" download href=${`/frontend/api/companies/contracts/${item.work_item_id}`}>
+                        ${this.t('agreement.contract_copy')}
+                    </a>` : nothing}
                 ${this.layout === 'panel' ? nothing : this._renderInspector(item)}
                 ${renderWorkItemNotes(this, {
                     workItemId: item.work_item_id,

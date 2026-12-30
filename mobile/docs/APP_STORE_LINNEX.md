@@ -38,7 +38,7 @@
 | **Promotional text** | 170 | При необходимости сообщите об изменениях в текущей версии. |
 | **Description** | 4000 | Из `description.txt` выбранной локали. |
 | **Keywords** | 100 байт | Из `keywords.txt` выбранной локали. |
-| **Support URL** | Да | Рабочая страница поддержки или раздела «Контакты» на вашем домене. |
+| **Support URL** | Да | `https://linnex.io/support` |
 | **Marketing URL** | Нет | Главная продукта, например `https://linnex.io` (подставьте фактический). |
 | **Privacy Policy URL** | Да | URL страницы с политикой конфиденциальности; должен совпадать с тем, что указано в **App Privacy**. |
 
@@ -110,6 +110,6 @@
 
 ---
 
-## Legacy brand (linnex.io)
+## Поддержка Linnex
 
-Если публикуете отдельную витрину для legacy apex **linnex.io**, используйте имя **Linnex** на витрине, `https://linnex.io` в Marketing URL и `support@linnex.io` в контактах. Bundle ID `io.linnex.app` **не менять** после первого релиза.
+Перед публикацией откройте [страницу поддержки](https://linnex.io/support) без входа. Сверьте адрес `info@linnex.io` в карточке с `PlatformBrand.support_email` и ссылкой для письма на странице. При расхождении проверьте настройки бренда и приём письма. Сохраните Bundle ID `io.linnex.app`.

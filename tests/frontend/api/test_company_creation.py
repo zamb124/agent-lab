@@ -16,6 +16,7 @@ from httpx2 import AsyncClient
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.tool_reference import ToolReference
 from core.models.identity_models import Company, User
+from tests.fixtures.agreements import workspace_request
 
 
 @pytest.mark.asyncio
@@ -54,7 +55,7 @@ async def test_company_creation_with_agents_initialization(
 
     response = await frontend_client.post(
         "/frontend/api/companies",
-        json={"name": company_name, "slug": company_slug},
+        json=await workspace_request(frontend_client, {"Authorization": f"Bearer {auth_token}"}, company_name, company_slug),
         headers={"Authorization": f"Bearer {auth_token}"},
     )
 
@@ -102,6 +103,7 @@ async def test_company_creation_with_agents_initialization(
     )
     init_wr = await init_task.wait_result(timeout=120)
     assert not init_wr.is_err, init_wr.error
+    assert isinstance(init_wr.return_value, dict)
     assert init_wr.return_value.get("status") == "completed"
     print(f"✅ Инициализация завершена: {init_wr.return_value}")
 
@@ -115,10 +117,12 @@ async def test_company_creation_with_agents_initialization(
 
     token_service = get_token_service()
     token_data = token_service.validate_token(auth_token)
+    assert token_data is not None
     user_id = token_data.user_id
 
     # Получаем пользователя из БД
     user = await User.get(user_id)
+    assert user is not None
 
     test_context = Context(
         user=user,
@@ -237,6 +241,7 @@ async def test_company_init_endpoint_directly(flows_client: AsyncClient, auth_to
     from core.utils.tokens import get_token_service
 
     token_data = get_token_service().validate_token(auth_token)
+    assert token_data is not None
 
     response = await flows_client.post(
         "/flows/api/v1/company/init",
@@ -290,7 +295,7 @@ async def test_check_slug_availability(
     # Создаем компанию с этим slug
     response = await frontend_client.post(
         "/frontend/api/companies",
-        json={"name": f"Test Company {unique_id}", "slug": available_slug},
+        json=await workspace_request(frontend_client, {"Authorization": f"Bearer {auth_token}"}, f"Test Company {unique_id}", available_slug),
         headers={"Authorization": f"Bearer {auth_token}"},
     )
 
@@ -330,7 +335,7 @@ async def test_company_creation_without_flows_service(
 
     response = await frontend_client.post(
         "/frontend/api/companies",
-        json={"name": company_name, "slug": company_slug},
+        json=await workspace_request(frontend_client, {"Authorization": f"Bearer {auth_token}"}, company_name, company_slug),
         headers={"Authorization": f"Bearer {auth_token}"},
     )
 
@@ -384,7 +389,7 @@ async def test_company_agents_api_with_context(
     # Компания 1
     response1 = await frontend_client.post(
         "/frontend/api/companies",
-        json={"name": company1_name, "slug": company1_slug},
+        json=await workspace_request(frontend_client, {"Authorization": f"Bearer {auth_token}"}, company1_name, company1_slug),
         headers={"Authorization": f"Bearer {auth_token}"},
     )
     assert response1.status_code == 200
@@ -393,7 +398,7 @@ async def test_company_agents_api_with_context(
     # Компания 2
     response2 = await frontend_client.post(
         "/frontend/api/companies",
-        json={"name": company2_name, "slug": company2_slug},
+        json=await workspace_request(frontend_client, {"Authorization": f"Bearer {auth_token}"}, company2_name, company2_slug),
         headers={"Authorization": f"Bearer {auth_token}"},
     )
     assert response2.status_code == 200
@@ -417,10 +422,12 @@ async def test_company_agents_api_with_context(
         )
         init_wr = await init_task.wait_result(timeout=120)
         assert not init_wr.is_err, init_wr.error
+        assert isinstance(init_wr.return_value, dict)
         assert init_wr.return_value.get("status") == "completed", init_wr.return_value
 
     token_service = get_token_service()
     token_data = token_service.validate_token(auth_token)
+    assert token_data is not None
     user_id = token_data.user_id
     token1 = token_service.create_token(user_id, company_id=company1_id)
     token2 = token_service.create_token(user_id, company_id=company2_id)

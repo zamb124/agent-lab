@@ -12,15 +12,18 @@ from __future__ import annotations
 import secrets
 from urllib.parse import urlencode
 
+from oxyde import atomic
 from pydantic import Field
 
 from core.clients.redis_client import RedisClient
 from core.errors.boundary import PlatformAccessDeniedError
+from core.identity.legal_access import current_workspace
 from core.identity.pkce import verify_pkce_s256
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord
-from core.models.identity_models import Company, User
+from core.models.identity_models import User, UserStatus
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -38,6 +41,7 @@ class DesktopAuthHandoff(StrictBaseModel):
     code_challenge: str
     device_name: str
     handoff_state: str
+    approved_at: Instant
 
 
 class DesktopAuthApproved(StrictBaseModel):
@@ -102,6 +106,8 @@ class DesktopAuthService:
         device_name: str,
         callback_port: int,
     ) -> DesktopAuthApproved:
+        approved_at = utcnow()
+        _ = await current_workspace(company_id, user_id, delegated_at=approved_at)
         handoff_code = secrets.token_urlsafe(32)
         await self._handoff_store.store(
             handoff_code,
@@ -110,7 +116,7 @@ class DesktopAuthService:
                 user_id=user_id,
                 code_challenge=code_challenge,
                 device_name=device_name,
-                handoff_state=handoff_state,
+                handoff_state=handoff_state, approved_at=approved_at,
             ),
         )
         # Хост redirect всегда loopback: клиент слушает порт на своей машине (RFC 8252),
@@ -134,18 +140,19 @@ class DesktopAuthService:
             raise PlatformAccessDeniedError("handoff code is invalid or expired")
         if not verify_pkce_s256(code_verifier=code_verifier, code_challenge=handoff.code_challenge):
             raise PlatformAccessDeniedError("PKCE verification failed")
-        company = await Company.get(handoff.company_id)
-        if company is None:
-            raise PlatformAccessDeniedError("company not found")
-        user = await User.get(handoff.user_id)
-        if user is None:
-            raise PlatformAccessDeniedError("user not found")
-        record, secret = await ApiKeyRecord.issue(
-            company_id=company.company_id,
-            name=handoff.device_name,
-            scopes=list(DESKTOP_AUTH_KEY_SCOPES),
-            created_by=user.user_id,
-        )
+        async with atomic(using="shared"):
+            company = await current_workspace(
+                handoff.company_id, handoff.user_id, delegated_at=handoff.approved_at, lock=True,
+            )
+            user = await User.get(handoff.user_id)
+            if user is None or user.status != UserStatus.ACTIVE or company.company_id not in user.companies:
+                raise PlatformAccessDeniedError("Current membership required")
+            record, secret = await ApiKeyRecord.issue(
+                company_id=company.company_id,
+                name=handoff.device_name,
+                scopes=list(DESKTOP_AUTH_KEY_SCOPES),
+                created_by=user.user_id,
+            )
         logger.info(
             "desktop_auth.exchanged",
             company_id=company.company_id,

@@ -9,9 +9,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from apps.sync.events import channel_requirement
 from apps.sync.models.channel import SyncChannel
+from apps.sync.models.channels import ChannelType
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
+from core.context.command import protect_command_reply
 from core.websocket import WsCommandError
 
 
@@ -19,6 +22,13 @@ from core.websocket import WsCommandError
 class ChannelScope:
     channel: SyncChannel
     tenant_company_id: str
+
+
+def require_unmanaged_channel(channel_type: str) -> None:
+    if channel_type == ChannelType.SUPPORT.value:
+        raise WsCommandError(
+            "forbidden", "Support channels are managed by the platform.", error_code="forbidden"
+        )
 
 
 async def require_channel_scope(
@@ -45,6 +55,8 @@ async def require_channel_scope(
         raise WsCommandError(
             "not_found", f"Channel {channel_id} not found.", error_code="not_found"
         )
+    if channel.channel_type == ChannelType.SUPPORT.value:
+        protect_command_reply(channel_requirement(channel_id))
     return ChannelScope(channel=channel, tenant_company_id=channel.company_id)
 
 

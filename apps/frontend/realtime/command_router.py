@@ -16,6 +16,7 @@ from apps.frontend.realtime.account_deletion_operations import (
     op_deletion_requests_close,
     op_deletion_requests_list,
 )
+from apps.frontend.realtime.agreement_operations import OfferRequest, PreviewInviteRequest
 from apps.frontend.realtime.ai_providers_operations import (
     AIProviderNetworkUpdate,
     AIProvidersCapabilityIdPayload,
@@ -46,20 +47,18 @@ from apps.frontend.realtime.authz_explorer_operations import (
     op_authz_explorer_why,
 )
 from apps.frontend.realtime.billing_operations import (
-    BillingTopupPayload,
     op_billing_payment_history,
     op_billing_plan_change,
     op_billing_quotes,
     op_billing_subscription,
-    op_billing_topup,
     op_billing_usage,
 )
 from apps.frontend.realtime.companies_operations import (
+    CompanyCreated,
     CompanyCreatePayload,
     CompanySlugCheckPayload,
     SystemAccessGrantPayload,
     SystemAccessRevokePayload,
-    op_companies_create,
     op_companies_slug_check,
     op_companies_system_access_grant,
     op_companies_system_access_revoke,
@@ -159,6 +158,8 @@ from apps.frontend.realtime.namespace_operations import (
 )
 from apps.frontend.realtime.operations import op_dashboard_stats
 from apps.frontend.realtime.platform_billing_operations import (
+    LedgerEntry,
+    LedgerPage,
     PlatformBillingCompanyIdPayload,
     PlatformBillingCompanyPricesPutPayload,
     PlatformBillingCompanyQueryPayload,
@@ -167,6 +168,7 @@ from apps.frontend.realtime.platform_billing_operations import (
     PlatformBillingPricesPutPayload,
     PlatformBillingSettlementRulesPutPayload,
     PlatformBillingUsageReportPayload,
+    PostingResult,
     op_platform_billing_balance_grant,
     op_platform_billing_companies_overview,
     op_platform_billing_company_prices,
@@ -197,6 +199,7 @@ from apps.frontend.realtime.platform_tracing_operations import (
 )
 from core.authz.explorer import AuthzExplorerRevokeRequest
 from core.billing.router import RouterProjectLimits
+from core.identity.agreements import Offer
 from core.identity.badge_operations import (
     BADGES_BIND_OPERATION,
     BADGES_LIST_OPERATION,
@@ -204,7 +207,22 @@ from core.identity.badge_operations import (
 )
 from core.identity.team_operations import TEAM_MEMBERS_LIST_OPERATION
 from core.llm_context.models import CompanyContextPatch
+from core.models.payment_models import (
+    CreatePaymentRequest,
+    CreatePaymentResponse,
+    PaymentConfirmation,
+    PaymentQuote,
+)
+from core.payments.invoices import BankReceipt
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
+
+# Realtime inbound mints an internal JWT. Only HTTP carries the original interactive session.
+HTTP_WIRE_MODELS = (
+    CompanyCreatePayload, CompanyCreated, OfferRequest, PreviewInviteRequest, Offer,
+    CreatePaymentRequest, PaymentConfirmation, PaymentQuote, CreatePaymentResponse,
+    LedgerEntry, LedgerPage, BankReceipt, PostingResult,
+)
+
 
 FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     "frontend/local_models/list_requested": Operation(payload_model=EmptyPayload, fn=op_local_model_list),
@@ -293,7 +311,6 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     "frontend/companies/slug_check_requested": Operation(
         payload_model=CompanySlugCheckPayload, fn=op_companies_slug_check
     ),
-    "frontend/companies/create_requested": Operation(payload_model=CompanyCreatePayload, fn=op_companies_create),
     "frontend/companies/system_access_grant_requested": Operation(
         payload_model=SystemAccessGrantPayload, fn=op_companies_system_access_grant
     ),
@@ -319,7 +336,6 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     ),
     "frontend/billing/usage_requested": Operation(payload_model=EmptyPayload, fn=op_billing_usage),
     "frontend/billing/plan_change_requested": Operation(payload_model=ChangePlanRequest, fn=op_billing_plan_change),
-    "frontend/billing/topup_requested": Operation(payload_model=BillingTopupPayload, fn=op_billing_topup),
     "frontend/billing/payment_history_requested": Operation(
         payload_model=EmptyPayload, fn=op_billing_payment_history
     ),

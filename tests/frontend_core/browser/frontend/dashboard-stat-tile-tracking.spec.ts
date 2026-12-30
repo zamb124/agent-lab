@@ -14,11 +14,9 @@ import type { PlatformServicesLauncher } from '@platform/lib/components/platform
 import '../../../../apps/frontend/ui/pages/dashboard-page.js';
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
+import billingEn from '../../../../core/i18n/translations/en/billing.json' with { type: 'json' };
 import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
-import {
-    billingSubscriptionLoadOp,
-    billingUsageLoadOp,
-} from '../../../../apps/frontend/ui/events/resources/billing.resource.js';
+import { billingSubscriptionLoadOp } from '../../../../apps/frontend/ui/events/resources/billing.resource.js';
 import { servicesStatusLoadOp } from '../../../../apps/frontend/ui/events/resources/services-status.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
@@ -32,7 +30,7 @@ function seedFrontend() {
     const previous = bus.getState().i18n.translations.en;
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, frontend: frontendEn } },
+        { locale: 'en', bundle: { ...previous, frontend: frontendEn, billing: billingEn } },
         { source: 'system' },
     );
     bus.dispatch(
@@ -59,11 +57,8 @@ describe('dashboard stat tile tracking', function () {
                     balance: 1200,
                     available_balance: 950,
                     router_held: 250,
-                    current_month_spent: 800,
+                    current_month_spent: '0.0000000000000123456789',
                 });
-            }
-            if (opts.type === 'frontend/billing/usage_requested') {
-                return Promise.resolve({});
             }
             return Promise.resolve({});
         };
@@ -84,7 +79,7 @@ describe('dashboard stat tile tracking', function () {
             return Promise.reject(new Error(`unexpected fetch ${url}`));
         };
         bootstrapTestBus({
-            factories: [billingSubscriptionLoadOp, billingUsageLoadOp, servicesStatusLoadOp],
+            factories: [billingSubscriptionLoadOp, servicesStatusLoadOp],
         });
         seedFrontend();
         await ensureTokensLoaded();
@@ -148,6 +143,9 @@ describe('dashboard stat tile tracking', function () {
         const launcher = grid.shadowRoot!.querySelector<PlatformServicesLauncher>('platform-services-launcher')!;
         expect(launcher.healthByServiceId?.sync).to.equal(syncStatus);
         expect(statusRequests).to.equal(1);
+        const spent = stage.querySelector('dashboard-page')!.shadowRoot!.querySelector('dashboard-stat-strip')!
+            .shadowRoot!.querySelectorAll('dashboard-stat-tile')[2];
+        expect(spent?.getAttribute('value')).to.equal('0.0000000000000123456789 ₽');
         return stage;
     }
 

@@ -15,11 +15,14 @@ from apps.sync.models.lane_preview import lane_preview
 from apps.sync.models.meetings import CallRecordingRead
 from apps.sync.models.messages import MessageRead, MessageStatus, ReactionEntry
 from apps.sync.models.threads import ThreadRead
+from core.authz.models import AuthzObject
+from core.authz.types import AuthzRelation
 from core.events import register_platform_event
-from core.events.contract import EventDelivery, PlatformEvent
+from core.events.contract import DeliveryRequirement, EventDelivery, PlatformEvent
 from core.identity.employee_turn import EMPLOYEE_ADDRESSED, EmployeeTurnRef
 from core.types import JsonArray, JsonObject, parse_json_object
-from core.utils.time import InstantText, format_instant
+from core.utils.time import Instant, InstantText, format_instant
+from core.worktracker.models import WorkItemState
 
 EventType = Literal[
     "sync/channel/created",
@@ -29,6 +32,7 @@ EventType = Literal[
     "sync/thread/created",
     "sync/message/created",
     "sync/message/status_changed",
+    "sync/message/support_changed",
     "sync/message/updated",
     "sync/message/deleted",
     "sync/message/reaction_changed",
@@ -47,6 +51,10 @@ EventType = Literal[
 ]
 
 
+def channel_requirement(channel_id: str) -> DeliveryRequirement:
+    return DeliveryRequirement(obj=AuthzObject.sync_channel(channel_id), relation=AuthzRelation.CAN_VIEW)
+
+
 def sync_platform_event(
     *,
     type: EventType,
@@ -61,13 +69,24 @@ def sync_platform_event(
     if recipient_user_ids is None:
         delivery = EventDelivery(company_id=company_id)
     else:
-        delivery = EventDelivery(user_ids=list(recipient_user_ids))
+        delivery = EventDelivery(
+            user_ids=recipient_user_ids,
+            requirements=(channel_requirement(channel_id),) if channel_id is not None else (),
+        )
     return PlatformEvent(
         type=type,
         company_id=company_id,
         payload=body,
         delivery=delivery,
     )
+
+
+class SupportChangedPayload(BaseModel):
+    support_thread_id: str
+    channel_id: str
+    message_id: str
+    support_state: WorkItemState
+    support_updated_at: Instant
 
 
 class MessageStatusChangedPayload(BaseModel):
@@ -93,6 +112,7 @@ class MessageCreatedEventPayload(MessageUpdatedEventPayload):
 class MessageDeletedEventPayload(BaseModel):
     """Payload `sync/message/deleted`."""
 
+    anchor_thread_id: str | None = None
     message_id: str
     channel_id: str
 
@@ -136,6 +156,7 @@ def event_channel_read_updated(
     message_id: str,
     company_id: str,
     recipient_user_ids: list[str],
+    thread_id: str | None = None,
 ) -> PlatformEvent:
     return sync_platform_event(
         type="sync/channel/read_updated",
@@ -143,6 +164,7 @@ def event_channel_read_updated(
         payload={
             "channel_id": channel_id,
             "reader_user_id": reader_user_id,
+            **({"thread_id": thread_id} if thread_id else {}),
             "read_at": format_instant(read_at),
             "message_id": message_id,
         },
@@ -263,13 +285,16 @@ def event_message_deleted(
     channel_id: str,
     message_id: str,
     *,
+    anchor_thread_id: str | None = None,
     company_id: str,
     recipient_user_ids: list[str],
 ) -> PlatformEvent:
     return sync_platform_event(
         type="sync/message/deleted",
         channel_id=channel_id,
-        payload={"message_id": message_id, "channel_id": channel_id},
+        payload=MessageDeletedEventPayload(
+            message_id=message_id, channel_id=channel_id, anchor_thread_id=anchor_thread_id,
+        ).model_dump(mode="json", exclude_none=True),
         company_id=company_id,
         recipient_user_ids=recipient_user_ids,
     )
@@ -299,16 +324,23 @@ def event_message_reaction_changed(
     )
 
 
+class ChannelPinsChangedPayload(BaseModel):
+    channel_id: str
+    pinned_message_ids: list[str]
+
+
 def event_channel_pins_changed(
-    channel: ChannelRead,
+    channel_id: str,
+    pinned_message_ids: list[str],
     *,
     company_id: str,
     recipient_user_ids: list[str],
 ) -> PlatformEvent:
+    payload = ChannelPinsChangedPayload(channel_id=channel_id, pinned_message_ids=pinned_message_ids)
     return sync_platform_event(
         type="sync/channel/pins_changed",
-        channel_id=channel.channel_id,
-        payload=parse_json_object(channel.model_dump_json(), "ChannelRead"),
+        channel_id=channel_id,
+        payload=payload.model_dump(mode="json"),
         company_id=company_id,
         recipient_user_ids=recipient_user_ids,
     )
@@ -494,6 +526,7 @@ class SyncChannelMemberAddedPayload(BaseModel):
 
 
 class SyncChannelReadUpdatedPayload(BaseModel):
+    thread_id: str | None = None
     channel_id: str
     reader_user_id: str
     read_at: InstantText
@@ -534,6 +567,11 @@ register_platform_event(
     description="Сообщение Sync удалено.",
 )
 register_platform_event(
+    "sync/message/support_changed",
+    SupportChangedPayload,
+    description="Публичный статус вопроса без внутренних заметок и назначений.",
+)
+register_platform_event(
     "sync/message/status_changed",
     MessageStatusChangedPayload,
     description="Статус доставки/прочтения сообщения Sync изменён.",
@@ -565,7 +603,7 @@ register_platform_event(
 )
 register_platform_event(
     "sync/channel/pins_changed",
-    ChannelRead,
+    ChannelPinsChangedPayload,
     description="Изменён список закреплённых сообщений канала Sync.",
 )
 register_platform_event(

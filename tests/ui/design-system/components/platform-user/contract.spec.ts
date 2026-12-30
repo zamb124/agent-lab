@@ -3,14 +3,13 @@ import {elementUpdated, expect, fixture, html} from '../../../../frontend_core/b
 import {ensureTokensLoaded, qs, shadow, type TestEl} from '../../../../frontend_core/browser/helpers/dom.js';
 import {bootstrapTestBus, resetPlatformState} from '../../../../frontend_core/browser/helpers/reset.js';
 import {CoreEvents, getPlatformBus} from '@platform/lib/events/index.js';
-import {syncSupportResolveOp} from '@platform/lib/events/resources/sync-support.resource.js';
 import '@platform/lib/components/platform-user.js';
 import '@platform/lib/components/platform-notification-manager.js';
 
 describe('platform-user', () => {
     beforeEach(async () => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [syncSupportResolveOp] });
+        bootstrapTestBus({ factories: [] });
         await ensureTokensLoaded();
     });
 

@@ -14,6 +14,7 @@ TASK_SEND_TASK_UPDATE = declare_task(
     "send_task_update", queue="a2a_push", retry=True, max_retries=3
 )
 
+TASK_CONTRACT_ARCHIVE = declare_task("contract_archive", queue="idle", scheduled=True)
 TASK_INIT_NEW_COMPANY = declare_task(
     "company_init_new_company", queue="idle", retry=True, max_retries=3
 )
@@ -65,6 +66,7 @@ __all__ = [
     "TASK_CALENDAR_SYNC_TICK",
     "TASK_FILE_RETENTION_BACKFILL_TICK",
     "TASK_FILE_RETENTION_PURGE_TICK",
+    "TASK_CONTRACT_ARCHIVE",
     "TASK_INIT_NEW_COMPANY",
     "TASK_INIT_SYSTEM_COMPANY",
     "TASK_NAMESPACE_PERSONAL_BACKFILL",

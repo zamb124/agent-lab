@@ -8,7 +8,6 @@ import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
-import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { FRONTEND_ROUTES } from '../../../../apps/frontend/ui/app/frontend-routes.js';
 import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
@@ -46,7 +45,7 @@ describe('service switcher title tracking', function () {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('platform');
-        bootstrapTestBus({ factories: [syncSupportResolveOp] });
+        bootstrapTestBus({ factories: [] });
         seedPlatform();
         await ensureTokensLoaded();
         await setViewport({ width: 420, height: 860 });
@@ -121,7 +120,9 @@ describe('service switcher title tracking', function () {
         const anchors = [...(sheet.shadowRoot?.querySelectorAll<HTMLAnchorElement>('a.link-btn') ?? [])];
         const expected = ['dashboard', 'team', 'billing', 'api-keys'].map(key =>
             '/' + FRONTEND_ROUTES.find(route => route.key === key)?.path);
-        expect(anchors.map(link => new URL(link.href).pathname)).to.deep.equal(expected);
+        expect(anchors.map(link => new URL(link.href).pathname)).to.deep.equal(['/sync/support', ...expected]);
+        expect(anchors[0]?.getAttribute('data-menu-action')).to.equal('support');
+        expect(anchors[0]?.rel).to.equal('noopener noreferrer');
         const command = getComputedStyle(lastLink);
         for (const anchor of anchors) {
             const style = getComputedStyle(anchor);

@@ -30,7 +30,18 @@ from core.utils.invite_tokens import (
     get_invite_token_service,
 )
 from core.utils.tokens import get_token_service
+from tests.fixtures.agreements import join_request
 from tests.frontend.api.invites import invite_code, resolve_invite_jwt
+
+
+def _invalid_invite_request(short_code: str) -> dict[str, object]:
+    """The short link must be rejected before attempting to resolve the offer."""
+    return {
+        "short_code": short_code,
+        "confirmation": {
+            "offer_id": "1" * 32, "digest": "2" * 64, "adult": True, "accepted": True, "authorized": False,
+        },
+    }
 
 
 async def _insert_invite_short_link_row(jwt_str: str, expires_at: datetime) -> str:
@@ -259,13 +270,15 @@ class TestInvitesAcceptAPI:
         jti = invite_payload["jti"]
 
         _, invitee_headers = await _create_invitee_no_company(frontend_di)
-
-        accept = await frontend_client.post(
-            "/frontend/api/invites/accept",
-            headers=invitee_headers,
-            json={"short_code": short_code},
-        )
+        request = await join_request(frontend_client, invitee_headers, short_code)
+        accept = await frontend_client.post("/frontend/api/invites/accept", headers=invitee_headers, json=request)
         assert accept.status_code == 200, accept.text
+        confirmation = request["confirmation"]
+        assert isinstance(confirmation, dict)
+        url = f"/frontend/api/companies/documents/pdf?receipt=accepted:{confirmation['offer_id']}"
+        printable = await frontend_client.get(url, headers=invitee_headers)
+        assert printable.status_code == 200 and printable.content.startswith(b"%PDF")
+        assert (await frontend_client.get(url, headers=auth_headers)).status_code == 404
         body = accept.json()
         assert body["company_id"] == target_company_id
         assert body["already_member"] is False
@@ -315,10 +328,15 @@ class TestInvitesAcceptAPI:
         _, h1 = await _create_invitee_no_company(frontend_di)
         _, h2 = await _create_invitee_no_company(frontend_di)
 
+        second_request = await join_request(frontend_client, h2, short_code)
+        wrong_user = await frontend_client.post(
+            "/frontend/api/invites/accept", headers=h1, json=second_request,
+        )
+        assert wrong_user.status_code == 403, wrong_user.text
         r1 = await frontend_client.post(
             "/frontend/api/invites/accept",
             headers=h1,
-            json={"short_code": short_code},
+            json=await join_request(frontend_client, h1, short_code),
         )
         assert r1.status_code == 200
         b1 = r1.json()
@@ -329,7 +347,7 @@ class TestInvitesAcceptAPI:
         r2 = await frontend_client.post(
             "/frontend/api/invites/accept",
             headers=h2,
-            json={"short_code": short_code},
+            json=second_request,
         )
         assert r2.status_code == 404
 
@@ -363,7 +381,7 @@ class TestInvitesAcceptAPI:
         accept = await frontend_client.post(
             "/frontend/api/invites/accept",
             headers=auth_headers,
-            json={"short_code": short_code},
+            json=await join_request(frontend_client, auth_headers, short_code),
         )
         assert accept.status_code == 200
         owner_co = await Company.get(owner_data.company_id)
@@ -398,7 +416,7 @@ class TestInvitesAcceptAPI:
         response = await frontend_client.post(
             "/frontend/api/invites/accept",
             headers=invitee_headers,
-            json={"short_code": short_code},
+            json=_invalid_invite_request(short_code),
         )
         assert response.status_code == 410
 
@@ -417,7 +435,7 @@ class TestInvitesAcceptAPI:
         response = await frontend_client.post(
             "/frontend/api/invites/accept",
             headers=invitee_headers,
-            json={"short_code": short_code},
+            json=_invalid_invite_request(short_code),
         )
         assert response.status_code == 403
 
@@ -439,7 +457,7 @@ class TestInvitesAcceptAPI:
         response = await frontend_client.post(
             "/frontend/api/invites/accept",
             headers=invitee_headers,
-            json={"short_code": short_code},
+            json=_invalid_invite_request(short_code),
         )
         assert response.status_code == 404
 
@@ -489,7 +507,7 @@ class TestInvitesAcceptAPI:
         accept = await frontend_client.post(
             "/frontend/api/invites/accept",
             headers=invitee_headers,
-            json={"short_code": short_code},
+            json=await join_request(frontend_client, invitee_headers, short_code),
         )
         assert accept.status_code == 200
         body = accept.json()

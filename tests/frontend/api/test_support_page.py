@@ -5,17 +5,22 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
+from core.platform_brand.resolver import resolve_seo_base_url
+
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/support", "/en/support"])
 async def test_support_page_available_without_auth(
-    frontend_client: AsyncClient,
+    frontend_client: AsyncClient, path: str,
 ) -> None:
     """GET /support отдаёт SPA (контент страницы support — в клиенте, строки из i18n)."""
-    response = await frontend_client.get("/support")
+    response = await frontend_client.get(path)
     assert response.status_code == 200
     text = response.text
     assert "<!DOCTYPE html>" in text
     assert "<frontend-app" in text
+    assert f'<link rel="canonical" href="{resolve_seo_base_url()}{path}"' in text
+    assert "{platformName}" not in text
 
 
 @pytest.mark.asyncio

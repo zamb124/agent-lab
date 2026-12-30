@@ -863,6 +863,7 @@ async def test_employee_speech_rejects_empty_balance_privately_and_recovers(
             assert metadata["failure_id"] and "billing" not in json.dumps(metadata)
             assert not metadata["reply_id"] and not metadata["notes_count"]
             packet = await asyncio.wait_for(received.get(), 5)
+            assert packet.participant is not None
             assert packet.topic == "sync.employee.feedback" and packet.participant.identity == uid
             assert json.loads(packet.data) == {
                 "code": "billing_balance_blocked", "id": metadata["failure_id"], "to": speaker.local_participant.sid,
@@ -873,7 +874,9 @@ async def test_employee_speech_rejects_empty_balance_privately_and_recovers(
             # An explicit new capture must work on this same device and admission.
             await Company.add_balance(company_id, 1001)
             assert await command(speaker, uid, "note") == "ok"
-            await wait_phase(speaker, uid, "listening", sync_user2_id)
+            await wait_phase(
+                speaker, uid, "listening", sync_user2_id, previous_failure_id=metadata["failure_id"],
+            )
             assert json.loads(speaker.remote_participants[uid].metadata)["failure_id"] is None
             await mic.say(speech("who_speaks.wav"))
             assert await command(speaker, uid, "send") == "ok"

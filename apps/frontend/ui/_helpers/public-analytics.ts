@@ -1,4 +1,6 @@
 /** Яндекс.Метрика на публичных страницах. Загрузка только после согласия. */
+import { analyticsAllowed, beginAnalytics, consentKey } from './analytics-permission.js';
+
 declare global {
     interface Window {
         ym?: (counterId: number, command: string, ...args: unknown[]) => void;
@@ -22,11 +24,11 @@ export function buildYandexMetrikaScriptText(counterId: string): string {
         'm[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};',
         'm[i].l=1*new Date();',
         'for (var j = 0; j < document.scripts.length; j++) { if (document.scripts[j].src === r) { return; } }',
-        'k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)',
+        'k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.referrerPolicy="no-referrer",k.src=r,a.parentNode.insertBefore(k,a)',
         `})(window, document, "script", ${JSON.stringify(tagUrl)}, "ym");`,
         `ym(${numericId}, "init", {`,
-        'ssr:true, webvisor:true, clickmap:true,',
-        'referrer:document.referrer, url:location.href, accurateTrackBounce:true, trackLinks:true',
+        'ssr:true, webvisor:false, clickmap:false,',
+        'referrer:"", url:location.origin+location.pathname, accurateTrackBounce:false, trackLinks:false',
         '});',
     ].join('');
 }
@@ -42,6 +44,7 @@ let trackerState: PublicAnalyticsTrackerState | null = null;
 export function injectPublicAnalytics(params: {
     yandexMetrikaId: unknown;
     initialUrl: string;
+    version: string;
 }): void {
     if (trackerState !== null) return;
     const ymId = params.yandexMetrikaId;
@@ -52,10 +55,36 @@ export function injectPublicAnalytics(params: {
         throw new Error('injectPublicAnalytics: initialUrl required');
     }
     const script = buildYandexMetrikaScriptText(ymId);
+    if (!beginAnalytics(params.version)) return;
     const metrika = document.createElement('script');
     metrika.textContent = script;
     document.head.appendChild(metrika);
-    trackerState = { yandexMetrikaId: Number(ymId), lastHitUrl: params.initialUrl };
+    trackerState = { yandexMetrikaId: Number(ymId), lastHitUrl: cleanUrl(params.initialUrl) };
+    if (typeof window !== 'undefined') {
+        window.addEventListener('storage', event => {
+            if (event.key === null || event.key === consentKey) checkForWithdrawal();
+        });
+        window.addEventListener('pageshow', checkForWithdrawal);
+        document.addEventListener('visibilitychange', checkForWithdrawal);
+    }
+}
+
+function cleanUrl(raw: string): string {
+    const url = new URL(raw);
+    return url.origin + url.pathname;
+}
+
+function checkForWithdrawal(): void {
+    if (trackerState && !analyticsAllowed()) {
+        stopPublicAnalytics();
+        window.location.reload();
+    }
+}
+
+export function stopPublicAnalytics(): void {
+    const id = trackerState?.yandexMetrikaId;
+    trackerState = null;
+    if (id && typeof window.ym === 'function') window.ym(id, 'destruct');
 }
 
 /**
@@ -81,7 +110,8 @@ export function trackPublicHit(url: string): void {
     if (typeof url !== 'string' || url === '') {
         throw new Error('trackPublicHit: url required');
     }
-    if (trackerState === null) return;
+    if (trackerState === null || !analyticsAllowed()) return;
+    url = cleanUrl(url);
     if (url === trackerState.lastHitUrl) return;
     trackerState = { ...trackerState, lastHitUrl: url };
     const ym = typeof window !== 'undefined' ? window.ym : undefined;
@@ -101,7 +131,7 @@ export function trackPublicGoal(goal: string): void {
     if (typeof goal !== 'string' || goal === '') {
         throw new Error('trackPublicGoal: goal required');
     }
-    if (trackerState === null) return;
+    if (trackerState === null || !analyticsAllowed()) return;
     const ym = typeof window !== 'undefined' ? window.ym : undefined;
     if (typeof ym !== 'function') {
         throw new Error('trackPublicGoal: window.ym required after injection');

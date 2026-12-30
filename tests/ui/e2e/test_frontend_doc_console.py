@@ -23,7 +23,13 @@ from playwright.async_api import Page, ViewportSize, expect
 
 from tests.fixtures.auth import Principal
 from tests.search.builders import ingest_runet_document
-from tests.ui.e2e.platform_menu import open_user_menu, select_language, select_settings_section
+from tests.ui.e2e.platform_menu import (
+    open_profile,
+    open_received_agreement,
+    open_user_menu,
+    select_language,
+    select_settings_section,
+)
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_form_submit, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -590,19 +596,17 @@ async def test_frontend_company_variables(
     service="frontend",
     tag="general",
     doc_slug="billing-and-limits",
-    title="Подписка, расход и счета",
-    title_en="Subscription, usage and invoices",
+    title="Баланс, стоимость услуг и история пополнений",
+    title_en="Balance, service prices and top-up history",
     description=(
-        "**Для чего:** Сравните баланс с расходами за месяц и найдите выставленные счета.\n\n"
-        "**Какие проблемы решает:** понять, сколько тратится и где скачать счета, не обращаясь в "
-        "поддержку.\n\n"
-        "**Результат:** тариф, счётчики расхода и история видны сразу."
+        "**Для чего:** Проверьте, сколько осталось на счёте и на что ушли деньги за месяц.\n\n"
+        "**Какие проблемы решает:** Помогает отличить стоимость операций от сумм, которые вы внесли на счёт.\n\n"
+        "**Результат:** Вы знаете, где сверить цену услуги, расходы команды и статус пополнения."
     ),
     description_en=(
-        "**Purpose:** Compare the balance with monthly spending and find your invoices.\n\n"
-        "**Problems solved:** understand how much is being spent and download invoices without "
-        "writing to support.\n\n"
-        "**Result:** plan, usage meters and history visible at a glance."
+        "**Purpose:** Check the balance and see how much the team has spent this month.\n\n"
+        "**Problems solved:** Distinguish usage charges from the amounts you added to your balance.\n\n"
+        "**Result:** You can find a service price, check team spending and see the status of a top-up."
     ),
 )
 @pytest.mark.asyncio
@@ -616,42 +620,56 @@ async def test_frontend_billing_and_limits(
     await expect(billing).to_be_visible(timeout=30000)
     await expect(billing.locator("platform-metric-card").first).to_be_visible(timeout=30000)
     await scenario.step(
-        "Откройте «Оплату»: тариф и баланс",
+        "Сверьте тариф и баланс",
         page,
         screenshot_name="billing-overview",
-        label_en="Open «Billing»: plan and balance",
-        details="Вверху карточки с активным тарифом, балансом и лимитами периода. Если расход приближается к лимиту, вы увидите это здесь до того, как работа замедлится.",
-        details_en="At the top, cards show the active plan, balance and period limits. If a usage nears its limit you see it here before it slows the work.",
-        focus=billing.locator("platform-metric-card").first,
+        label_en="Check your plan and balance",
+        details="Вверху видны тариф, остаток на счёте, расход за месяц и расчётный период.",
+        details_en="See the plan, remaining balance, spending this month and billing period at the top.",
+        focus=billing.locator("platform-metric-card").nth(1),
     )
+    prices = billing.locator(".price-grid")
+    await expect(prices.locator("platform-price-chip").first).to_be_visible()
+    await prices.scroll_into_view_if_needed()
     await scenario.step(
-        "Сверьте тариф с балансом",
+        "Уточните стоимость операции",
         page,
-        label_en="Check the current plan",
-        screenshot_name="starting-screen",
-        details="Посмотрите, какой тариф действует у компании и сколько средств осталось на счёте.",
-        details_en="Read the company’s plan name and remaining balance before reviewing the charges.",
-        focus=None,
+        screenshot_name="billing-prices",
+        label_en="Check the price of an operation",
+        details="Найдите нужную услугу. Наведите указатель на её цену или коснитесь метки, чтобы посмотреть условия расчёта.",
+        details_en="Find the service you use. Hover over its price or tap the label to see how the charge is calculated.",
+        focus=prices,
     )
-    usage_section = billing.locator("section").first
-    await usage_section.scroll_into_view_if_needed()
+    usage = billing.locator("section").filter(has=page.locator("platform-metric-card")).first
+    await usage.scroll_into_view_if_needed()
     await scenario.step(
-        "Расход за месяц по статьям",
+        "Посмотрите расход за месяц",
         page,
         screenshot_name="billing-usage",
-        label_en="This month's usage, item by item",
-        details="Ниже раздел расхода детализирует, сколько использовано каждого платного сервиса (агенты, распознавание документов, звонки). Цифры обновляются сами.",
-        details_en="Scrolling down, the usage section details how much of each paid service was used (agents, document recognition, calls). The figures update by themselves.",
-        focus=billing.locator("platform-metric-card").first,
+        label_en="Review monthly usage",
+        details="Сверьте число вызовов и общую стоимость. Ниже видно, какими сервисами пользовалась команда.",
+        details_en="Check total calls and cost. The breakdown below shows the services your team used.",
+        focus=usage.locator("h3"),
     )
+    history = billing.locator("section").last
+    await history.scroll_into_view_if_needed()
+    await expect(history.locator("platform-empty-state, table").first).to_be_visible()
     await scenario.step(
-        "История счетов",
+        "Проверьте историю пополнений",
         page,
         screenshot_name="billing-history",
-        label_en="Invoice history",
-        details="**Демонстрация результата.** Внизу таблица истории перечисляет движения и прошлые счета с датой и суммой: один взгляд отвечает на «когда мы платили».\n\n**Итог.** Полный контроль: тариф, расход и счета на одной странице, без запросов в поддержку.",
-        details_en="**Result demonstration.** At the bottom the history table lists past transactions and invoices with date and amount: one glance answers «when did we pay».\n\n**Summary.** Full control: plan, usage and invoices on one page, no support requests needed.",
-        focus=None,
+        label_en="Check top-up history",
+        details=(
+            "**Демонстрация результата.** В истории можно сверить дату, сумму и статус платежа. "
+            "До первого пополнения список пуст.\n\n"
+            "**Итог.** Пополнения показывают, сколько денег поступило на счёт. Расходы за месяц смотрите в статистике."
+        ),
+        details_en=(
+            "**Result demonstration.** The history shows the date, amount and status of each payment. "
+            "The list stays empty until your first top-up.\n\n"
+            "**Summary.** Top-ups show money added to your account. The usage section shows monthly spending."
+        ),
+        focus=history.locator("h3"),
     )
 
 
@@ -1215,7 +1233,7 @@ async def test_frontend_select_company(
         page,
         screenshot_name="select-company-active",
         label_en="Click a card or create a company",
-        details="**Демонстрация результата.** Активная компания отмечена цветной рамкой — нажатие на другую карточку переключит консоль на неё. Кнопка «Создать компанию» заводит новую организацию: для отдельного бизнеса или клиента.\n\n**Итог.** Переключение занимает секунду; вернуться можно так же — через эту страницу или меню пользователя.",
+        details="**Демонстрация результата.** Активная компания отмечена цветной рамкой — нажатие на другую карточку переключит консоль на неё. Кнопка «Создать пространство» заводит новую организацию: для отдельного бизнеса или клиента.\n\n**Итог.** Переключение занимает секунду; вернуться можно так же — через эту страницу или меню пользователя.",
         details_en="**Result demonstration.** The active company is marked with a colored border — clicking another card switches the console to it. «Create company» registers a new organisation: for a separate business or a client.\n\n**Summary.** Switching takes a second; switch back the same way — via this page or the user menu.",
         focus=None,
     )
@@ -1352,21 +1370,6 @@ async def test_frontend_join_company(
         details_en="The invitation shows the company, your role and who invited you. If you need to sign in, choose your usual method from the options below the card. You will return to the invitation after signing in.",
         focus=anon_join.locator(".provider-button").first,
     )
-    await scenario.step(
-        "Сверьте название компании",
-        anon,
-        label_en="Verify the invitation",
-        screenshot_name="starting-screen",
-        details=(
-            "Убедитесь, что это приглашение от вашей команды. Если название незнакомо, уточните его у "
-            "отправителя."
-        ),
-        details_en=(
-            "Check that the company is the one you intended to join. Ask the sender if the name looks "
-            "unfamiliar."
-        ),
-        focus=None,
-    )
     member = ui_page_company2
     await _prepare_clean_page(member)
     await member.goto(join_url, wait_until="domcontentloaded")
@@ -1380,11 +1383,31 @@ async def test_frontend_join_company(
         member,
         screenshot_name="join-accept-card",
         label_en="Review and accept the invite",
-        details="Уже вошли? Страница показывает, под какой учётной записью вы присоединитесь, и кнопку принятия. Проверьте компанию и роль в карточке выше — и нажмите «Присоединиться».",
-        details_en="Already signed in? The page shows which account you will join under and the accept button. Check the company and role in the card above — then press Join.",
+        details="Сверьте компанию, роль и учётную запись. Нажмите «Посмотреть условия». До подтверждения вы ещё не участник.",
+        details_en="Check the company, role and account. Open the terms to review them before joining.",
         focus=member_join.locator(".btn"),
     )
-    await member_join.locator(".btn").click()
+    accept = member_join.locator("button.btn-primary")
+    await accept.click()
+    consent = member_join.locator(".agreement")
+    await expect(consent).to_be_visible()
+    await expect(accept).to_be_disabled()
+    await consent.locator("summary").click()
+    await expect(consent.locator(".agreement-text")).to_contain_text("Linnex")
+    await consent.locator("summary").click()
+    await consent.locator(".bool-row").click()
+    await expect(accept).to_be_enabled()
+    await expect(accept).to_be_in_viewport(ratio=1)
+    await scenario.step(
+        "Прочитайте правила участия",
+        member,
+        screenshot_name="join-agreement",
+        label_en="Read the membership terms",
+        details="Откройте и прочитайте условия. Если вам уже исполнилось 18 лет и вы согласны, подтвердите возраст и нажмите «Принять правила и войти». Вы принимаете правила от своего имени. Договор организации остаётся без изменений.",
+        details_en="Read the terms. If you are 18 or older and agree, confirm your age and accept the rules to join. You accept them for yourself. The organisation’s contract stays unchanged.",
+        focus=accept,
+    )
+    await accept.click()
     await member.wait_for_url("**/dashboard", wait_until="domcontentloaded", timeout=30_000)
     await expect(member.locator("platform-user button.user-button")).to_be_visible(timeout=30_000)
     await scenario.step(
@@ -1392,8 +1415,8 @@ async def test_frontend_join_company(
         member,
         screenshot_name="join-accepted",
         label_en="The company is now in your list",
-        details="**Демонстрация результата.** Приглашение принято — компания добавлена в ваш список. Переключиться на неё можно через страницу выбора компании или меню аккаунта.\n\n**Итог.** Весь путь — ссылка, вход, «Присоединиться». Отдельных паролей и заявок администратору не нужно.",
-        details_en="**Result demonstration.** The invite is accepted — the company is added to your list. Switch to it via the company picker or the account menu.\n\n**Summary.** The whole path is: link, sign in, Join. No separate passwords or admin requests needed.",
+        details="**Демонстрация результата.** Приглашение принято — компания добавлена в ваш список. Переключиться на неё можно через страницу выбора компании или меню аккаунта.\n\n**Итог.** После принятия правил вы вошли в пространство команды. Отдельных паролей и заявок администратору не нужно.",
+        details_en="**Result demonstration.** The invite is accepted — the company is added to your list. Switch to it via the company picker or the account menu.\n\n**Summary.** You enter the team workspace after accepting the rules. No separate passwords or admin requests needed.",
         focus=None,
     )
 
@@ -1485,17 +1508,14 @@ async def test_frontend_company_settings(
     title="Написать в поддержку",
     title_en="Contact support",
     description=(
-        "**Для чего:** Соберите сведения об ошибке и заполните форму обращения в поддержку.\n\n"
-        "**Какие проблемы решает:** не нужно искать контакты: адрес и форма собраны на одной "
-        "странице, доступной даже без входа.\n\n"
-        "**Результат:** вы знаете, куда писать при вопросах и сбоях — форма откроет письмо в вашей "
-        "почтовой программе."
+        "**Для чего:** Напишите в Sync или подготовьте письмо без входа.\n\n"
+        "**Какие проблемы решает:** Поддержка доступна, даже если вы не можете войти.\n\n"
+        "**Результат:** Вы знаете, где продолжить переписку и как отправить письмо из своей почты."
     ),
     description_en=(
-        "**Purpose:** Collect the error details and complete a support request.\n\n"
-        "**Problems solved:** no need to look for a support email or chat — the form is always at "
-        "hand; the request goes with your account context, so answers come faster.\n\n"
-        "**Result:** the request filled and sent — the answer will arrive in your platform."
+        "**Purpose:** Contact support in Sync or prepare an email without signing in.\n\n"
+        "**Problems solved:** You can reach support even if you are locked out.\n\n"
+        "**Result:** You know where to continue the conversation or send an email from your mail app."
     ),
 )
 @pytest.mark.asyncio
@@ -1510,6 +1530,14 @@ async def test_frontend_support_page(
     support = page.locator("support-page")
     await expect(support).to_be_visible(timeout=30000)
     await expect(support.locator("platform-field").first).to_be_visible(timeout=30000)
+    chat = support.locator("a.support-chat")
+    await expect(chat).to_be_visible()
+    await expect(chat).to_have_attribute("target", "_blank")
+    await expect(chat).to_have_attribute("rel", "noopener noreferrer")
+    await expect(support.locator('platform-button[icon="copy"] button')).to_have_count(2)
+    await expect(support.locator(".open-draft button")).to_be_enabled()
+    await expect(support.locator(".copy-draft button")).to_be_disabled()
+    await expect(support.locator(".manual")).to_have_count(0)
     await dismiss_cookie_banner(page)
     await scenario.step(
         "Откройте страницу поддержки",
@@ -1545,15 +1573,62 @@ async def test_frontend_support_page(
         fields.nth(2),
         "Добрый день! Пригласили нового сотрудника Анну, но письмо ей не пришло. Помогите, пожалуйста.",
     )
+    await expect(support.locator(".copy-draft button")).to_be_enabled()
+    await support.locator(".manual summary").click()
+    preview = support.locator(".manual pre")
+    await expect(preview).to_be_visible()
+    for part in ("anna@example.com", "Не приходит письмо-приглашение", "Помогите, пожалуйста."):
+        await expect(preview).to_contain_text(part)
     await scenario.step(
         "Заполните форму обращения",
         page,
         screenshot_name="support-form-filled",
         label_en="Fill in the contact form",
-        details="**Демонстрация результата.** Укажите почту для ответа, тему и опишите вопрос — кнопка отправки откроет готовое письмо в вашей почтовой программе, останется нажать «Отправить».\n\n**Итог.** Самый быстрый путь — письмо на адрес поддержки вверху страницы; форма нужна, чтобы ничего не забыть.",
-        details_en="**Result demonstration.** Enter your reply email, subject and describe the issue — the submit button opens a ready-made letter in your mail app, just press Send.\n\n**Summary.** The fastest path is the support address at the top of the page; the form makes sure nothing is missed.",
+        details="**Демонстрация результата.** Введите адрес для ответа, тему и вопрос. Откройте черновик в почтовой программе или скопируйте текст в свою почту.\n\n**Итог.** Проверьте адрес и нажмите «Отправить» в почте. Ответ придёт туда же.",
+        details_en="**Result demonstration.** Enter your reply address, subject and question. Open a draft in your email app or copy the text into webmail.\n\n**Summary.** Verify the address and send the email from your mail app. Check your inbox for the reply.",
         focus=None,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_public_support_draft_recovery(frontend_ui: AppUI, ui_page_anonymous: Page) -> None:
+    """Без обработчика mailto и при запрете записи в буфер черновик остаётся у гостя."""
+    page = ui_page_anonymous
+    await _prepare_clean_page(page)
+    # Chromium предоставляет Clipboard API на localhost, даже без тестового TLS.
+    origin = f"http://localhost:{frontend_ui.spec.port}"
+    await page.context.clear_permissions()
+    await page.context.grant_permissions([], origin=origin)
+    _ = await page.goto(f"{origin}/en/support", wait_until="domcontentloaded")
+    assert await page.evaluate("navigator.permissions.query({name:'clipboard-write'}).then(p => p.state)") == "denied"
+    support = page.locator("support-page")
+    fields = support.locator("platform-field")
+    await expect(fields.first).to_be_visible(timeout=30000)
+    await dismiss_cookie_banner(page)
+    await expect(page.locator('link[rel="canonical"]')).to_have_attribute("href", re.compile(r"/en/support$"))
+    await ui_set_platform_field(fields.nth(0), "reply@example.test")
+    await ui_set_platform_field(fields.nth(1), "Вопрос & детали")
+    await ui_set_platform_field(fields.nth(2), "Письмо не пришло")
+    await support.locator(".open-draft button").click()
+    status = support.locator(".marketing-form-status")
+    await expect(status).to_have_text("If your mail app did not open, copy the draft or select the text manually.")
+    copy = support.locator(".copy-draft button")
+    await copy.click()
+    await expect(page.locator("glass-toast").filter(has_text="Could not copy")).to_be_visible()
+    await support.locator(".manual summary").click()
+    preview = support.locator(".manual pre")
+    await expect(preview).to_be_visible()
+    prefix = "Вопрос & детали\n\nReply-To contact: reply@example.test\n\n"
+    assert await preview.text_content() == prefix + "Письмо не пришло"
+    await ui_set_platform_field(fields.nth(2), "Приглашение для Анны")
+    await expect(status).to_be_empty()
+    await page.context.clear_permissions()
+    await page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
+    await copy.click()
+    await expect(page.locator("glass-toast").filter(has_text="Copied")).to_be_visible()
+    assert await page.evaluate("navigator.clipboard.readText()") == prefix + "Приглашение для Анны"
+    await expect(support.locator("a.support-chat")).to_be_visible()
 
 
 @pytest.mark.scenario(
@@ -1561,20 +1636,19 @@ async def test_frontend_support_page(
     tag="general",
     timeout_seconds=240,
     doc_slug="create-company",
-    title="Создать ещё одну компанию",
-    title_en="Create another company",
+    title="Создать пространство для себя или организации",
+    title_en="Create a workspace for yourself or an organisation",
     description=(
-        "**Для чего:** Создайте компанию и проверьте, как переключаться на неё из меню аккаунта.\n\n"
-        "**Какие проблемы решает:** не нужна вторая учётная запись: новая компания создаётся из меню "
-        "аккаунта и сразу доступна в переключателе.\n\n"
-        "**Результат:** у вас появилась новая компания, платформа сама переключилась на неё — можно "
-        "приглашать людей и настраивать."
+        "**Для чего:** Создайте рабочее пространство и сохраните свою копию договора.\n\n"
+        "**Какие проблемы решает:** Для личного пространства ИНН не нужен. Если вы представляете организацию, "
+        "укажите её название, ИНН и основание, по которому вы действуете.\n\n"
+        "**Результат:** В меню появится новое пространство, а в профиле останется принятая редакция договора."
     ),
     description_en=(
-        "**Purpose:** Create a company and switch to it from the account menu.\n\n"
-        "**Problems solved:** creation takes one field — just the name; the new company appears in "
-        "the switcher at once, and you enter it with one click.\n\n"
-        "**Result:** the company is created and available in the company switcher."
+        "**Purpose:** Create a workspace and keep a copy of your agreement.\n\n"
+        "**Problems solved:** Personal use requires no tax ID. For an organisation, enter its tax ID and "
+        "registered name and indicate how you represent it.\n\n"
+        "**Result:** Your workspace appears in the menu. Your profile keeps the exact agreement you accepted."
     ),
 )
 @pytest.mark.asyncio
@@ -1595,37 +1669,66 @@ async def test_frontend_create_company(
         page,
         screenshot_name="company-menu",
         label_en="Open the account menu and the company list",
-        details="Нажмите на своё имя внизу слева, затем на строку с текущей компанией — откроется список ваших компаний и кнопка «Создать компанию».",
-        details_en="Click your name at the bottom left, then the row with the current company — the list of your companies and the Create company button opens.",
+        details="Нажмите на своё имя внизу слева, затем на строку с текущей компанией — откроется список ваших компаний и кнопка «Создать пространство».",
+        details_en="Click your name at the bottom left, then the row with the current company — the list of your companies and the Create workspace button opens.",
         focus=menu.locator(".company-create-item"),
-    )
-    await scenario.step(
-        "Проверьте список компаний",
-        page,
-        label_en="Check for an existing company",
-        screenshot_name="starting-screen",
-        details=(
-            "Убедитесь, что коллеги ещё не добавили компанию. Для входа в существующую компанию попросите "
-            "приглашение."
-        ),
-        details_en="Look for the company in the list. Ask for an invitation if a colleague has already created it.",
-        focus=None,
     )
     await menu.locator(".company-create-item").click()
     modal = page.locator("company-modal")
     await expect(modal).to_be_visible(timeout=30000)
-    company_name = f"Северный Сад {unique_id}"
+    company_name = f"Северный Сад {unique_id[:6]}"
     await modal.locator("platform-field input").first.fill(company_name)
     slug_input = modal.locator("platform-field input").nth(1)
     await expect(slug_input).to_have_value(re.compile("[a-z0-9-]+"), timeout=30000)
+    await expect(ui_form_submit(modal)).to_be_disabled()
+    await modal.locator('[data-option="company"]').click()
+    await expect(modal.locator("platform-field input").nth(2)).to_be_visible()
+    await expect(ui_form_submit(modal)).to_be_disabled()
     await scenario.step(
-        "Введите название новой компании",
+        "Если договор заключает организация",
+        page,
+        screenshot_name="company-authority",
+        label_en="If you represent an organisation",
+        details=(
+            "Проверьте название и адрес пространства. Выберите «Юридическое лицо», укажите, на каком основании "
+            "вы действуете. Введите ИНН из 10 цифр и название организации по ЕГРЮЛ. Нажмите «Дальше» "
+            "и переходите к условиям договора. Если вы действуете от своего имени, пропустите этот шаг."
+        ),
+        details_en=(
+            "Check the workspace address. Select the organisation option, indicate your authority and "
+            "enter its 10-digit tax ID and registered name. Continue to the terms. "
+            "Skip this step if you are acting for yourself."
+        ),
+        focus=modal.locator(".choices").nth(1),
+    )
+    await modal.locator('[data-option="personal"]').click()
+    await expect(modal.locator("platform-field input")).to_have_count(2)
+    await expect(ui_form_submit(modal)).to_be_enabled()
+    await scenario.step(
+        "Если вы создаёте пространство для себя",
         page,
         screenshot_name="create-company-modal",
-        label_en="Type the new company name",
-        details="Напишите название — адрес (поддомен) предложится автоматически и может быть поправлен. Кнопка «Создать» запустит компанию.",
-        details_en="Type the name — the address (subdomain) is suggested automatically and can be edited. The Create button provisions the company.",
-        focus=slug_input,
+        label_en="If you are acting for yourself",
+        details="Напишите название и проверьте предложенный адрес. Выберите, от чьего имени создаёте пространство. Для личного пространства выберите «Физическое лицо». Указывать ИНН не нужно. Нажмите «Дальше».",
+        details_en="Enter a name and check the suggested address. Choose who the agreement is for. In this example you act for yourself. Continue to the terms.",
+        focus=modal.locator('[data-option="personal"]'),
+    )
+    await ui_form_submit(modal).click()
+    agreement = modal.locator(".agreement")
+    await expect(agreement).to_be_visible()
+    await expect(ui_form_submit(modal)).to_be_disabled()
+    await agreement.locator("summary").click()
+    await expect(agreement.locator(".agreement-text")).to_contain_text("Linnex")
+    await agreement.locator(".bool-row").click()
+    await expect(ui_form_submit(modal)).to_be_enabled()
+    await scenario.step(
+        "Проверьте условия и подтвердите возраст",
+        page,
+        screenshot_name="company-terms",
+        label_en="Review the terms and confirm your age",
+        details="Проверьте название пространства и заказчика. Откройте и прочитайте договор. Если вам исполнилось 18 лет, подтвердите возраст. Представителю организации нужно также подтвердить право заключать договор. Если вы согласны, нажмите «Принять условия и создать».",
+        details_en="Check the workspace name and the customer. Read the agreement. Confirm that you are at least 18 and, for an organisation, that you can act on its behalf. If you agree, accept the terms and create the workspace.",
+        focus=ui_form_submit(modal),
     )
     await ui_form_submit(modal).click()
     await expect(modal).not_to_be_visible(timeout=60000)
@@ -1636,13 +1739,37 @@ async def test_frontend_create_company(
         timeout=30000
     )
     await scenario.step(
-        "Компания появилась в переключателе",
+        "Проверьте новое пространство в списке",
         page,
         screenshot_name="company-created",
-        label_en="The company appears in the switcher",
-        details="**Демонстрация результата.** Новая компания создана и уже есть в списке — между компаниями можно переключаться в любой момент.\n\n**Итог.** Одной учётной записи хватает на несколько компаний; для каждой — свои люди, данные и настройки.",
-        details_en="**Result demonstration.** The new company is created and already in the list — you can switch between companies at any time.\n\n**Summary.** One account covers several companies; each has its own people, data and settings.",
+        label_en="Find the new workspace in the list",
+        details="Найдите созданное пространство по названию. Из этого списка можно перейти в другую компанию.",
+        details_en="Find the workspace by name. You can switch companies from this list.",
         focus=None,
+    )
+    profile = await open_profile(page, menu=menu)
+    entry = await open_received_agreement(profile, company_name)
+    download = entry.locator("button.save")
+    await expect(download).to_be_visible()
+    await download.scroll_into_view_if_needed()
+    await scenario.step(
+        "Найдите свою копию договора",
+        page,
+        screenshot_name="company-agreement",
+        label_en="Find your agreement",
+        details=(
+            "**Демонстрация результата.** В профиле откройте «Мои документы и заказы». "
+            "Выберите договор по названию пространства и проверьте дату принятия.\n\n"
+            "**Итог.** Кнопка под текстом сохраняет договор и подтверждение в одном файле. "
+            "Если условия изменятся, у вас останется принятая редакция."
+        ),
+        details_en=(
+            "**Result demonstration.** Open My documents and orders in your profile. "
+            "Find the agreement by workspace name and check when you accepted it.\n\n"
+            "**Summary.** The button below the terms saves the agreement and receipt in one file. "
+            "You keep the version you accepted even if the terms change."
+        ),
+        focus=download,
     )
 
 

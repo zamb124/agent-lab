@@ -28,7 +28,9 @@ from core.ai.providers import (
     validate_platform_provider_for_capability,
 )
 from core.config.router_egress import RouterEgressPolicy
+from core.models.agreement_models import ContractParty
 from core.models.billing_models import DEFAULT_TARIFF_PRICES
+from core.models.payment_models import InvoiceVAT, ReceiptTerms
 from core.rag_indexing_schema import IndexProfileConfig
 from core.types import JsonObject, JsonValue, SpeechProvider, TokenLimit, VadProvider
 from core.utils.time import Instant
@@ -298,11 +300,73 @@ class LoggingConfig(BaseModel):
         return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
 
 
+type LegalDigest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class SellerTerms(BaseModel):
+    """Approved public details and private reference to the merchant's signed documents."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    agreement_sha256: LegalDigest
+    evidence_sha256: LegalDigest
+    name: str = Field(min_length=2, max_length=300)
+    inn: str = Field(pattern=r"^(?:[0-9]{10}|[0-9]{12})$")
+    ogrn: str = Field(pattern=r"^(?:[0-9]{13}|[0-9]{15})$")
+    address: str = Field(min_length=5, max_length=500)
+    contact: str = Field(min_length=5, max_length=300)
+    sale: str = Field(min_length=10, max_length=30000)
+    returns: str = Field(min_length=10, max_length=10000)
+    privacy: str = Field(min_length=10, max_length=20000)
+
+    @model_validator(mode="after")
+    def check_registration(self) -> Self:
+        if len(self.ogrn) != len(self.inn) + 3:
+            raise ValueError("Mismatched seller registration")
+        return self
+
+
+class LegalRelease(BaseModel):
+    """Server-only references to approvals in the operator's controlled archive."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    terms_sha256: LegalDigest
+    approved_at: Instant
+    expires_at: Instant
+    contracts: LegalDigest
+    data_map: LegalDigest
+    security: LegalDigest
+    parties: frozenset[ContractParty] = Field(min_length=1)
+    outstanding_offers: dict[LegalDigest, LegalDigest] = Field(default_factory=dict)
+    payments: LegalDigest | None = None
+    invoice_vat: InvoiceVAT | None = None
+    card_receipt: ReceiptTerms | None = None
+    corporate_cards: LegalDigest | None = None
+    ai_routes: dict[LegalDigest, LegalDigest] = Field(default_factory=dict)
+    shops: dict[str, SellerTerms] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def check_period(self) -> Self:
+        if self.approved_at >= self.expires_at:
+            raise ValueError("Approval requires a positive interval with explicit UTC offsets")
+        if self.payments is None and (self.invoice_vat is not None or self.card_receipt is not None):
+            raise ValueError("Business payment channels require an approved payment scheme")
+        if self.corporate_cards is not None and self.card_receipt is None:
+            raise ValueError("Business cards require approved receipt terms")
+        if self.invoice_vat is not None and self.card_receipt and self.invoice_vat != self.card_receipt.vat:
+            raise ValueError("Inconsistent VAT settings for transfers and cards")
+        if self.terms_sha256 in self.outstanding_offers:
+            raise ValueError("Current edition cannot be listed as a prior offer")
+        return self
+
+
 class ServerConfig(BaseModel):
     """Конфигурация сервера"""
 
     name: str = "core"
     env: str = "production"
+    legal_releases: dict[str, LegalRelease] = Field(default_factory=dict, exclude=True)
     host: str = "0.0.0.0"
     port: int = 8001
     debug: bool = False

@@ -19,7 +19,7 @@ import {
     workQueueMembersListOp,
     workQueueMemberAddOp,
     workQueueMemberRemoveOp,
-} from '../events/resources/queues.resource.js';
+} from '@platform/lib/events/resources/work-queues.resource.js';
 import { WorktrackerUiEvents } from '../events/types.js';
 import {
     replaceWorkItemUrl,
@@ -37,7 +37,7 @@ import '../pages/board-page.js';
 import '../pages/queues-page.js';
 import '../pages/queue-detail-page.js';
 import '../pages/work-item-detail-page.js';
-import '../modals/work-item-create-modal.js';
+import '@platform/lib/components/worktracker-work-item-create-modal.js';
 import '../modals/board-create-modal.js';
 import '../modals/board-settings-modal.js';
 import '../components/sheets/worktracker-task-properties-sheet.js';

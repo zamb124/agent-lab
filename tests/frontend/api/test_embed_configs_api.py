@@ -475,13 +475,14 @@ async def test_embed_config_conversation_crud(frontend_client: AsyncClient, test
         json={
             "name": "Conversation settings widget",
             "flow_id": "test_agent",
-            "conversation": {"show_reasoning": True, "tool_calls": "detailed"},
+            "conversation": {"show_reasoning": True, "show_model": False, "tool_calls": "detailed"},
         },
     )
     assert create_response.status_code == 200
     created = create_response.json()
     embed_id = created["embed_id"]
     assert created["conversation"]["show_reasoning"] is True
+    assert created["conversation"]["show_model"] is False
     assert created["conversation"]["tool_calls"] == "detailed"
     assert created["start_page_id"] is None
 
@@ -502,6 +503,7 @@ async def test_embed_config_conversation_crud(frontend_client: AsyncClient, test
     conversation = patch_conversation.json()["conversation"]
     assert conversation["show_files_panel"] is False
     assert conversation["show_reasoning"] is False
+    assert conversation["show_model"] is True
 
     await frontend_client.delete(
         f"/frontend/api/embed/configs/{embed_id}",

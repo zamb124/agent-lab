@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Literal
 
-COOKIE_CONSENT_TEXT_VERSION = "2026-12-28.1"
 COOKIE_CONSENT_USER_AGENT_MAX_LEN = 512
 
 CookieConsentDecision = Literal["accept_all", "necessary_only", "custom"]

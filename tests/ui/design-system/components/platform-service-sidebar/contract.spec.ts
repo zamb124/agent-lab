@@ -1,4 +1,3 @@
-import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { setViewport } from '@web/test-runner-commands';
 import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
@@ -24,7 +23,7 @@ describe('platform-service-sidebar', () => {
 
     beforeEach(async () => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [syncSupportResolveOp] });
+        bootstrapTestBus({ factories: [] });
         await ensureTokensLoaded();
     });
 

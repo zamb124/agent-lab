@@ -2,10 +2,11 @@
  * Единая upload factory платформы → chunked `/{segment}/api/v1/files/uploads`.
  */
 
-import { HttpError } from '../http.js';
+import { HttpError, httpDownloadBlob } from '../http.js';
 import { isPlainRecord } from '../payload.js';
 import { createAsyncOp } from './async-op.js';
 import { platformNamespaceHeader } from '../../utils/platform-namespace-header.js';
+import { buildPlatformFileDownloadUrl } from '../../utils/platform-files-url.js';
 import { uploadPlatformFile } from '../../utils/platform-file-upload.js';
 
 type UploadProgress = (progress: { loaded: number; total: number }) => void;
@@ -20,6 +21,17 @@ function uploadProgress(value: unknown, opName: string): UploadProgress | undefi
         throw new Error(`${opName}: payload.onProgress must be a function`);
     }
     return value;
+}
+
+async function readOriginal(source: { file_id: string; original_name: string }, signal?: AbortSignal): Promise<File> {
+    const url = buildPlatformFileDownloadUrl(source.file_id, { routeSegment: 'documents' });
+    const blob = await httpDownloadBlob(url, signal);
+    return new File([blob], source.original_name, { type: blob.type });
+}
+
+function isCopySource(value: unknown): value is { file_id: string; original_name: string } {
+    return isPlainRecord(value) && typeof value.file_id === 'string' && /^[a-zA-Z0-9_-]+$/.test(value.file_id)
+        && typeof value.original_name === 'string' && !!value.original_name.trim();
 }
 
 export function createPlatformFileCreateOp(config: { name?: string } = {}) {
@@ -37,9 +49,12 @@ export function createPlatformFileCreateOp(config: { name?: string } = {}) {
             return { ...state, lastRequest: { payload: { spec: event.payload.spec } } };
         },
         request: async ({ payload, ctx }) => {
-            if (!isPlainRecord(payload) || !(payload.file instanceof File)) {
+            if (!isPlainRecord(payload)) throw new Error(`${name}: payload required`);
+            const { file, officeDocument } = payload;
+            if (!(file instanceof File) && !isCopySource(officeDocument)) {
                 throw new Error(`${name}: payload.file (File) required`);
             }
+            if (file !== undefined && officeDocument !== undefined) throw new Error(`${name}: ambiguous source`);
             const spec = payload.spec;
             if (typeof spec !== 'string' || spec.length === 0) {
                 throw new Error(`${name}: payload.spec (JSON FileCreateSpec) required`);
@@ -55,7 +70,10 @@ export function createPlatformFileCreateOp(config: { name?: string } = {}) {
             }
             const headers = namespace === undefined ? undefined : platformNamespaceHeader(ctx, namespace);
             try {
-                return await uploadPlatformFile({ signal, file: payload.file, spec, onProgress, headers });
+                const input = isCopySource(officeDocument) ? await readOriginal(officeDocument, signal) : file;
+                if (!(input instanceof File)) throw new Error(`${name}: invalid input`);
+                signal?.throwIfAborted();
+                return await uploadPlatformFile({ signal, file: input, spec, onProgress, headers });
             } catch (error) {
                 if (error instanceof HttpError) throw error;
                 if (signal?.aborted && error === signal.reason) {

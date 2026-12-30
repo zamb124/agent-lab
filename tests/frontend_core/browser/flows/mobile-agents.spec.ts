@@ -11,7 +11,6 @@ import '../../../../apps/flows/ui/pages/chat-page.js';
 import '../../../../apps/flows/ui/pages/flows-home-page.js';
 import { FlowsApp } from '../../../../apps/flows/ui/app/flows-app.js';
 import { billingQuotesOp } from '@platform/lib/events/resources/billing-quotes.resource.js';
-import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { workItemCountsOp } from '@platform/lib/events/resources/work-items.resource.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
 
@@ -41,7 +40,6 @@ describe('Linnex Agents mobile', function () {
         catalog = items;
         registerFactory(billingQuotesOp);
         registerFactory(workItemCountsOp);
-        registerFactory(syncSupportResolveOp);
         for (const factory of FlowsApp.factories) registerFactory(factory);
         await ensureTokensLoaded();
         document.documentElement.style.cssText = '--platform-safe-top:59px;--platform-safe-bottom:34px';

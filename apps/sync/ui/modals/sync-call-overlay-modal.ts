@@ -13,6 +13,7 @@
  * Сворачивание сохраняет комнату и потоки до завершения звонка.
  */
 
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { messageDelivery, messageReceipt } from '../components/sync-message-delivery.js';
 import { peerPosition } from '../_helpers/read-position.js';
@@ -2269,7 +2270,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         }
         this._callUi.setRecordingStatus({ status: stopping ? 'stopping' : 'starting', error: null });
         if (!stopping) {
-            const request_id = crypto.randomUUID();
+            const request_id = randomUuid();
             const agreed = await this._recordingAllowed(room, request_id).catch(() => false);
             if (room !== this._room) return;
             if (!agreed || !await this._serverReady()) {
@@ -2508,7 +2509,8 @@ export class SyncCallOverlayModal extends PlatformModal {
                     <span>${status}</span>
                 </span>
                 <div class="employee-actions">
-                    ${(ready || send) && canSpeak ? html`<platform-price-chip action="employee" compact></platform-price-chip>` : nothing}
+                    ${(ready || send) && canSpeak ? html`<platform-price-chip
+                        .action=${send && state.takingNote ? 'stt' : 'employee'} compact></platform-price-chip>` : nothing}
                     ${replay ? html`
                         <button type="button" class="ctrl employee-ask motion-enter" ?disabled=${recording}
                             aria-label=${this.t('call_overlay.employee_replay')} title=${this.t('call_overlay.employee_replay')}
@@ -2628,6 +2630,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 <div class="header-left">
                     ${this._status === 'active' ? html`
                         <platform-elapsed-time .startedAt=${this._connectedAt}></platform-elapsed-time>
+                        <platform-price-chip action="room" compact .restricted=${this._guestInCall}></platform-price-chip>
                         ${sliceState ? html`<sync-call-route .route=${sliceState.mediaRoute}></sync-call-route>` : nothing}
                     ` : nothing}
                 </div>

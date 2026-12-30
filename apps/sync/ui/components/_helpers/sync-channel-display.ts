@@ -5,11 +5,19 @@
  * (см. `frontend.mdc` — zero-fallback canon).
  */
 
+import { html } from 'lit';
+import { initialsFromName, syncAvatarHueVar } from '../../_helpers/sync-hue.js';
 import { renderEmptyCollection } from '@platform/lib/components/platform-empty-state.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { getTypingIndicatorLine } from '../../_helpers/sync-typing.js';
 import { findCompanyMember } from '../../_helpers/sync-presence.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+
+export function supportAvatar(company: {id: string; name: string}) {
+    return html`<span class="avatar pastel-initials" aria-hidden="true" style=${syncAvatarHueVar(company.id)}>
+        ${initialsFromName(company.name)}
+    </span>`;
+}
 
 export function renderChannelListState(
     channels: Pick<ResourceController, 'loading' | 'error' | 'load'>,

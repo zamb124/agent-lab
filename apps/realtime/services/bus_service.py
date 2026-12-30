@@ -9,7 +9,8 @@ from oxyde.exceptions import IntegrityError
 
 from apps.realtime.models.platform_event_log import PlatformEventLog
 from apps.realtime.services.command_dispatcher import CommandDispatcher
-from apps.realtime.services.notifications import current_recipients, personal_notification
+from apps.realtime.services.notifications import delivery_audience, personal_notification
+from core.authz.service import AuthzService
 from core.capabilities.models import (
     CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS,
     CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
@@ -45,11 +46,14 @@ def command_timeout_seconds(event_type: str, default: int) -> float:
 
 
 class RealtimeBusService:
-    def __init__(self, realtime: RealtimeConfig, command_dispatcher: CommandDispatcher) -> None:
+    def __init__(
+        self, realtime: RealtimeConfig, command_dispatcher: CommandDispatcher, authz_service: AuthzService,
+    ) -> None:
         if realtime.command_deadline_seconds <= 0:
             raise ValueError("realtime.command_deadline_seconds must be greater than 0.")
         self.command_deadline_seconds: int = realtime.command_deadline_seconds
         self.command_dispatcher: CommandDispatcher = command_dispatcher
+        self._authz: AuthzService = authz_service
         self._retry_after: timedelta = timedelta(seconds=realtime.sweeper_interval_seconds)
 
     async def ingest(self, event: PlatformEvent) -> PlatformEvent:
@@ -148,10 +152,8 @@ class RealtimeBusService:
             frame = require_json_object(
                 event.model_dump(mode="json", exclude={"delivery"}), "PlatformEvent.ws_frame",
             )
-            notice = personal_notification(event)
-            active = None
-            if notice and notice.presentation and notice.presentation.timer_id:
-                active = {user_channel(uid) for uid in await current_recipients(event, notice)}
+            audience = await delivery_audience(event, self._authz)
+            active = None if audience is None else {user_channel(uid) for uid in audience}
             # Индексы исходных каналов стабильны, даже если часть адресатов уже отменила таймер.
             for index in range(cursor - 1, len(channels)):
                 if active is None or channels[index] in active:

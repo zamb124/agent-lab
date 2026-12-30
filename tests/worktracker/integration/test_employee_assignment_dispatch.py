@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.src.models import FlowConfig, FlowEmployeeConfig
+from apps.flows.src.models import Edge, FlowConfig, FlowEmployeeConfig
 from core.identity.flow_employee import (
     deactivate_flow_employee,
     ensure_flow_employee,
@@ -44,7 +44,7 @@ async def _provision_employee(flow_id: str, curator_id: str, di) -> str:
                 "code": "async def run(args, state):\n    return state",
             }
         },
-        edges=[{"from_node": "main", "to_node": None}],
+        edges=[Edge(from_node="main", to_node=None)],
         employee=FlowEmployeeConfig(
             enabled=True, roles=["member"], curator_user_ids=[curator_id]
         ),
@@ -202,7 +202,7 @@ async def test_queue_member_is_user_actor(app, worktracker_service, unique_id):
     assert member.member.actor_kind == ActorKind.USER
     assert isinstance(member.member, UserActor)
     assert member.member.user_id == emp_id
-    members = await worktracker_service.list_queue_members(queue.work_queue_id)
+    members = await worktracker_service.list_queue_members(queue.company_id, queue.work_queue_id)
     assert any(
         isinstance(m.member, UserActor) and m.member.user_id == emp_id for m in members
     )

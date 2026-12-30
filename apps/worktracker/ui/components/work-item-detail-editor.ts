@@ -2,6 +2,7 @@
  * WorkItemDetailEditor — orchestrator for task detail (panel / page / inspector-only).
  */
 
+import { isOwnQuestion, isSupportQuestion, isTerminalWorkItemState, responseVersion } from '@platform/lib/utils/work-item-state.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
@@ -12,11 +13,11 @@ import {
     requireWorkItemMoveRecords,
 } from '@platform/lib/events/resources/work-items.resource.js';
 import {
-    TERMINAL_STATES,
     WORK_ITEM_STATES,
     WORK_ITEM_PRIORITIES,
     assigneeIsQueue,
-    queueUnclaimed,
+    canChangeWorkItem,
+    canClaimWorkItem,
     workItemFromEventPayload,
     workItemAllowsSilentComplete,
 } from '../_helpers/work-item-detail-shared.js';
@@ -24,7 +25,7 @@ import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { worktrackerDetailEditorLayoutStyles } from '../styles/worktracker-detail-editor-layout.styles.js';
 import { worktrackerSurfacesStyles } from '../styles/worktracker-surfaces.styles.js';
 import './worktracker-detail-content.js';
-import './worktracker-activity-thread.js';
+import '@platform/lib/components/worktracker-activity-thread.js';
 import './worktracker-detail-inspector.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -65,12 +66,10 @@ export class WorkItemDetailEditor extends PlatformElement {
     declare active: boolean;
     declare _titleDraft: string;
     declare _descriptionDraft: string;
-    declare _commentDraft: string;
     declare _labelsDraft: unknown[];
     declare _dueDateDraft: string;
     declare _attachmentsDraft: Record<string, unknown>[];
     declare _variablesDraft: Record<string, unknown>;
-    declare _commentFilesDraft: unknown[];
     declare _savingTitle: boolean;
     declare _savingDescription: boolean;
     declare hideInspector: boolean;
@@ -78,11 +77,10 @@ export class WorkItemDetailEditor extends PlatformElement {
     private _workItems: ResourceController;
     private _boards: ResourceController;
     private _queues: ResourceController;
-    private _commentsOp: OpController;
+    private readonly viewer = this.select(state => state.auth.user?.user_id);
     private _claimOp: OpController;
     private _completeOp: OpController;
     private _cancelOp: OpController;
-    private _commentOp: OpController;
     private _moveOp: OpController;
     private _assignOp: OpController;
     private _localeSel: SelectController<unknown>;
@@ -96,12 +94,10 @@ export class WorkItemDetailEditor extends PlatformElement {
         active: { type: Boolean },
         _titleDraft: { state: true },
         _descriptionDraft: { state: true },
-        _commentDraft: { state: true },
         _labelsDraft: { state: true },
         _dueDateDraft: { state: true },
         _attachmentsDraft: { state: true },
         _variablesDraft: { state: true },
-        _commentFilesDraft: { state: true },
         _savingTitle: { state: true },
         _savingDescription: { state: true },
         _readyToFinish: { state: true },
@@ -226,12 +222,10 @@ export class WorkItemDetailEditor extends PlatformElement {
         this.active = true;
         this._titleDraft = '';
         this._descriptionDraft = '';
-        this._commentDraft = '';
         this._labelsDraft = [];
         this._dueDateDraft = '';
         this._attachmentsDraft = [];
         this._variablesDraft = {};
-        this._commentFilesDraft = [];
         this._savingTitle = false;
         this._savingDescription = false;
         this.hideInspector = false;
@@ -239,11 +233,9 @@ export class WorkItemDetailEditor extends PlatformElement {
         this._workItems = this.useResource('worktracker/work_items');
         this._boards = this.useResource('worktracker/boards');
         this._queues = this.useResource('worktracker/work_queues');
-        this._commentsOp = this.useOp('worktracker/work_item_comments_list');
         this._claimOp = this.useOp('worktracker/work_item_claim');
         this._completeOp = this.useOp('worktracker/work_item_complete');
         this._cancelOp = this.useOp('worktracker/work_item_cancel');
-        this._commentOp = this.useOp('worktracker/work_item_comment');
         this._moveOp = this.useOp('worktracker/work_item_move');
         this._assignOp = this.useOp('worktracker/work_item_assign');
         this._localeSel = this.select((state) => state.i18n.locale);
@@ -267,11 +259,6 @@ export class WorkItemDetailEditor extends PlatformElement {
         for (const eventType of WORK_ITEM_EVENTS) {
             this.useEvent(eventType, syncItem);
         }
-        this.useEvent('worktracker/work_item_comment/succeeded', () => {
-            if (this.active && this.workItemId) {
-                this._commentsOp.run({ work_item_id: this.workItemId });
-            }
-        });
         this.useEvent(CoreEvents.AUTH_USER_LOADED, () => {
             if (this.active && this.workItemId) {
                 this._load();
@@ -356,7 +343,6 @@ export class WorkItemDetailEditor extends PlatformElement {
         }
         this._ensureTeamMembers();
         this._workItems.get(this.workItemId);
-        this._commentsOp.run({ work_item_id: this.workItemId });
     }
 
     private _item(): WorkItemRecord | null {
@@ -504,25 +490,14 @@ export class WorkItemDetailEditor extends PlatformElement {
         if (!this.workItemId) {
             return;
         }
-        await this._completeOp.run({ work_item_id: this.workItemId, resolution_text: '' });
+        await this._completeOp.run({ work_item_id: this.workItemId, ...responseVersion(this._item()?.response), resolution_text: '' });
     }
 
     private _cancel() {
         if (!this.workItemId) {
             return;
         }
-        this._cancelOp.run({ work_item_id: this.workItemId });
-    }
-
-    private _submitComment() {
-        const text = this._commentDraft.trim();
-        const files = Array.isArray(this._commentFilesDraft) ? this._commentFilesDraft : [];
-        if ((!text && files.length === 0) || !this.workItemId) {
-            return;
-        }
-        this._commentOp.run({ work_item_id: this.workItemId, text, files });
-        this._commentDraft = '';
-        this._commentFilesDraft = [];
+        this._cancelOp.run({ work_item_id: this.workItemId, ...responseVersion(this._item()?.response) });
     }
 
     private _priorityEnumConfig() {
@@ -633,8 +608,7 @@ export class WorkItemDetailEditor extends PlatformElement {
     }
 
     private _renderInspector(item: WorkItemRecord, showTitle: boolean) {
-        const isTerminal = typeof item.state === 'string' && TERMINAL_STATES.has(item.state);
-        const showClaim = queueUnclaimed(item);
+        const showClaim = canClaimWorkItem(item, this.viewer.value);
         const moveFailure = this._moveFailureMessage(item.work_item_id);
         return html`
             <div class="wt-inspector-sticky" slot=${this.layout === 'panel' ? 'properties' : nothing}>
@@ -653,7 +627,7 @@ export class WorkItemDetailEditor extends PlatformElement {
                     board-label=${this._boardLabel(item)}
                     locale=${this._localeSel.value}
                     .showTitle=${showTitle}
-                    ?show-lifecycle-actions=${!isTerminal}
+                    ?show-lifecycle-actions=${canChangeWorkItem(item, this.viewer.value)}
                     .showComplete=${!this._isHandoff(item)}
                     ?show-claim=${showClaim}
                     @wt-complete=${() => this._complete()}
@@ -747,7 +721,7 @@ export class WorkItemDetailEditor extends PlatformElement {
         if (!policy || policy.mode === 'none') {
             return nothing;
         }
-        const terminal = typeof item.state === 'string' && TERMINAL_STATES.has(item.state);
+        const terminal = typeof item.state === 'string' && isTerminalWorkItemState(item.state);
         const canSend = !terminal && policy.can_send === true;
         const canComplete = !terminal && workItemAllowsSilentComplete(item);
         const hint = !canSend ? this.t('hitl_chat.hint_need_queue_access')
@@ -786,32 +760,12 @@ export class WorkItemDetailEditor extends PlatformElement {
 
     private _renderActivity() {
         const item = this._item();
-        const handoffSubtitle = this._isHandoff(item)
-            ? this.t('hitl_chat.activity_internal_hint')
-            : '';
-        const rawComments = this._commentsOp.state.items;
-        if (rawComments !== undefined && rawComments !== null && !Array.isArray(rawComments)) {
-            throw new Error('worktracker: comments must be an array');
-        }
-        const comments = Array.isArray(rawComments) ? rawComments : [];
-        return html`
-            <worktracker-activity-thread
-                ?embedded=${this.layout === 'page'}
-                work-item-id=${this.workItemId}
-                .comments=${comments}
-                comment-draft=${this._commentDraft}
-                .commentFiles=${this._commentFilesDraft}
-                locale=${this._localeSel.value}
-                subtitle=${handoffSubtitle}
-                @wt-comment-change=${(e: CustomEvent<{ value?: unknown }>) => {
-                    this._commentDraft = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
-                }}
-                @wt-comment-files-change=${(e: CustomEvent<{ files?: unknown }>) => {
-                    this._commentFilesDraft = e.detail && Array.isArray(e.detail.files) ? e.detail.files : [];
-                }}
-                @wt-comment-submit=${() => this._submitComment()}
-            ></worktracker-activity-thread>
-        `;
+        if (!item || isOwnQuestion(item, this.viewer.value)) return nothing;
+        return html`<worktracker-activity-thread
+            ?embedded=${this.layout === 'page'} work-item-id=${this.workItemId}
+            ?team-only=${isSupportQuestion(item)}
+            subtitle=${this._isHandoff(item) ? this.t('hitl_chat.activity_internal_hint') : ''}
+        ></worktracker-activity-thread>`;
     }
 
     override render() {

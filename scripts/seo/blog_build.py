@@ -43,7 +43,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from core.types import JsonObject, require_json_object
 from core.utils.time import CalendarDay, parse_calendar_day, utcnow
-from scripts.seo.seo_config import platform_name, seo_base_url
+from scripts.seo.seo_config import cookie_settings_link, platform_name, seo_base_url
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BLOG_SOURCE_DIR = REPO_ROOT / "blog"
@@ -372,6 +372,7 @@ def _render_shell(post: PostSource, *, locale: str, has_en: bool) -> str:
         "NAV_DOCS": "Documentation" if is_en else "Документация",
         "NAV_PRODUCTS": "Products" if is_en else "Продукты",
         "NAV_BLOG": "Blog" if is_en else "Блог",
+        "COOKIE_SETTINGS": cookie_settings_link(locale),
         "FOOTER_POLICY": "Privacy policy" if is_en else "Политика конфиденциальности",
         "CTA_TITLE": _blog_cta(locale, "title", platform),
         "CTA_TEXT": _blog_cta(locale, "text", platform),

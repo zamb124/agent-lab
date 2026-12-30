@@ -6,6 +6,8 @@
  * принять приглашение через `frontend/invite_accept`.
  */
 import { html, css } from 'lit';
+import { agreementStyles } from '@platform/lib/components/agreement.styles.js';
+import { Agreement, isOffer } from '@platform/lib/components/agreement.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import '@platform/lib/components/platform-icon.js';
@@ -29,21 +31,32 @@ export class JoinPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        agreementStyles,
         pageTitleStyles,
         css`
-            .btn { margin-top: var(--space-4); }
+            .btn {
+                margin-top: var(--space-4); min-height: 44px; height: auto; max-width: 100%;
+                white-space: normal; text-wrap: balance;
+            }
             :host {
                 display: flex; align-items: center; justify-content: center;
-                min-height: 100vh; padding: var(--space-6);
+                box-sizing: border-box; min-height: 100dvh; padding: var(--space-6); overflow-wrap: anywhere;
             }
             .card {
-                max-width: 460px; padding: var(--space-8);
+                width: min(460px, 100%); min-width: 0; box-sizing: border-box; padding: var(--space-8);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-2xl);
                 text-align: center;
             }
-            .card h1 { margin: 0 0 var(--space-6); }
+            .card h1 { margin: 0 0 var(--space-6); text-wrap: balance; }
+            @media (max-width: 480px) {
+                :host { padding: var(--space-2); }
+                .card { padding: var(--space-4); }
+                .card h1 { font-size: var(--text-xl); margin-bottom: var(--space-3); }
+                .card .invite-preview, .card .logged-in { margin-block: var(--space-3); }
+                .card .btn { width: 100%; }
+            }
             .card p { color: var(--text-secondary); }
             .err { color: var(--error); margin-top: var(--space-2); }
             .providers { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-6); }
@@ -80,6 +93,7 @@ export class JoinPage extends PlatformPage {
 
     constructor() {
         super();
+        this._offer = this.useOp('frontend/invite_offer');
         this._invite = this.useOp('frontend/invite_accept');
         this._preview = this.useOp('frontend/invite_preview');
         this._providers = this.select((s) => s.auth.providers);
@@ -99,6 +113,15 @@ export class JoinPage extends PlatformPage {
     }
     private _invite: OpController;
     private _preview: OpController;
+    private _offer: OpController;
+    private agreement: Agreement | null = null;
+    private expiryTimer?: ReturnType<typeof setTimeout>;
+
+    override disconnectedCallback(): void {
+        clearTimeout(this.expiryTimer);
+        this.agreement = null;
+        super.disconnectedCallback();
+    }
     private _providers: SelectController<AuthState['providers']>;
     private _authStatus: SelectController<AuthState['status']>;
     private _authUser: SelectController<AuthState['user']>;
@@ -130,10 +153,19 @@ export class JoinPage extends PlatformPage {
         return `${window.location.pathname}${window.location.search}`;
     }
 
-    _accept() {
+    async _accept() {
         const code = this._shortCode();
         if (!code) return;
-        this._invite.run({ short_code: code });
+        if (!this.agreement || this.agreement.expired) {
+            const result = await this._offer.run({ short_code: code });
+            if (!isOffer(result) || !this.isConnected || code !== this._shortCode()) return;
+            this.agreement = new Agreement(result);
+            clearTimeout(this.expiryTimer);
+            this.expiryTimer = this.agreement.watchExpiry(() => this.requestUpdate());
+            this.requestUpdate();
+            return;
+        }
+        if (this.agreement.ready) await this._invite.run({ short_code: code, confirmation: this.agreement.confirmation() });
     }
 
     _startProvider(provider: string) {
@@ -186,7 +218,7 @@ export class JoinPage extends PlatformPage {
                 </p>
                 <p>
                     <span class="preview-label">${this.t('join_page.preview_role')}</span>
-                    ${role}
+                    ${this.t(`team_roles.${role}`)}
                 </p>
                 <p>
                     <span class="preview-label">${this.t('join_page.preview_inviter')}</span>
@@ -214,8 +246,10 @@ export class JoinPage extends PlatformPage {
     override render(): TemplateResult {
         const authStatus = this._authStatus.value;
         const codeMissing = !this._shortCode();
-        const busy = this._invite.busy;
-        const error = this._invite.error;
+        const busy = this._invite.busy || this._offer.busy;
+        const error = this._invite.error || this._offer.error;
+        const t = (key: string) => this.t(key, null, 'platform');
+        const agreement = this.agreement;
         const done = !!this._invite.lastResult;
 
         if (authStatus === 'unknown' || authStatus === 'validating') {
@@ -266,12 +300,13 @@ export class JoinPage extends PlatformPage {
                 <h1 class="title">${this.t('join_page.title')}</h1>
                 ${this._renderInvitePreview()}
                 ${this._renderLoggedInUser()}
-                <p>${this.t('join_page.text')}</p>
+                ${agreement ? '' : html`<p>${this.t('join_page.text')}</p>`}
+                ${agreement?.render(t, () => this.requestUpdate(), busy, this.platformLocale)}
                 ${errorMessage ? html`<p class="err">${errorMessage}</p>` : ''}
-                <button class="btn btn-primary" ?disabled=${busy || codeMissing} @click=${() => this._accept()}>
+                <button class="btn btn-primary" ?disabled=${busy || codeMissing || (agreement && !agreement.expired && !agreement.ready)} @click=${() => this._accept()}>
                     ${busy
                         ? this.t('join_page.processing')
-                        : this.t('join_page.accept')}
+                        : !agreement ? this.t('agreement.show', null, 'platform') : agreement.expired ? this.t('agreement.retry', null, 'platform') : agreement.offer.action}
                 </button>
             </div>
         `;

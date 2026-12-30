@@ -8,9 +8,7 @@
 
 from __future__ import annotations
 
-from apps.sync.channel_read_helpers import channel_read_entity_minimal
 from apps.sync.models.channel import SyncChannel
-from apps.sync.models.channels import ChannelRead
 from apps.sync.realtime.task_names import (
     SYNC_SPEECH_TO_CHAT_POLL,
 )
@@ -48,7 +46,3 @@ async def maybe_start_speech_to_chat_poll(
         company_id=company_id,
         background_kind="sync_call",
     )
-
-
-def channel_read_entity(entity: SyncChannel) -> ChannelRead:
-    return channel_read_entity_minimal(entity)

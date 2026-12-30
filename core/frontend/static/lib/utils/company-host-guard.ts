@@ -98,6 +98,10 @@ export function buildShellOriginPathUrl(path: string): string {
     return `${ctx.protocol}://${ctx.baseDomain}${ctx.portSuffix}${normalizedPath}`;
 }
 
+export function companySelectionUrl(path: string) {
+    return buildShellOriginPathUrl('/select-company?' + new URLSearchParams({return_path: path}));
+}
+
 /**
  * @param {string | null} hostSubdomain
  * @param {string} activeCompanySubdomain
@@ -173,7 +177,7 @@ export function applyCompanyHostRedirectIfNeeded(
     if (window.location.pathname === '/select-company' || window.location.pathname === '/select-company/') {
         return 'ok';
     }
-    const selectUrl = buildShellOriginPathUrl('/select-company?' + new URLSearchParams({ return_path: rawPath }));
+    const selectUrl = companySelectionUrl(rawPath);
     if (selectUrl !== window.location.href) {
         window.location.replace(selectUrl);
         return 'replaced_select';

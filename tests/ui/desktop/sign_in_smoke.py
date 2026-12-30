@@ -34,15 +34,23 @@ const step = setInterval(() => {
         return;
     }
     const modal = document.querySelector('company-modal')?.shadowRoot;
-    const name = modal?.querySelector('platform-field');
+    const name = modal?.querySelector('platform-field[type=string]');
     if (name && !name.dataset.filled) {
         name.dataset.filled = 'yes';
         name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Lab' } }));
     }
+    const party = modal?.querySelector('.choices button');
+    if (party && party.getAttribute('aria-pressed') !== 'true') party.click();
+    const age = modal?.querySelector('.agreement platform-field');
+    if (age && !age.dataset.filled) {
+        age.dataset.filled = 'yes';
+        age.dispatchEvent(new CustomEvent('change', { detail: { value: true } }));
+    }
     const create = modal?.querySelector('platform-button[data-form-submit]')
         ?.shadowRoot?.querySelector('button:enabled');
-    if (create && !create.dataset.sent) {
-        create.dataset.sent = 'yes';
+    const stage = age ? 'accept' : 'details';
+    if (create && create.dataset.sent !== stage) {
+        create.dataset.sent = stage;
         create.click();
         return;
     }
@@ -153,8 +161,19 @@ async def check_sign_in(folder: Path, binary: Path) -> None:
             body = parse_json_object(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
             if self.path.endswith("/companies/check-slug"):
                 return self.reply({"available": True, "slug": "lab"})
+            if self.path == "/frontend/api/companies/offer":
+                assert body["draft"] == {"name": "Lab", "slug": "lab"}
+                assert body["party"] == {"kind": "personal", "authority": "self", "inn": ""}
+                return self.reply(dict(
+                    offer_id="a" * 32, digest="c" * 64, expires_at="2099-01-01T00:00:00Z",
+                    text="Exact offer", action="Accept and create", adult_label="I am 18 or older",
+                    authority_label="",
+                ))
             if self.path == "/frontend/api/companies":
-                assert body == {"name": "Lab", "slug": "lab"}
+                assert body["draft"] == {"name": "Lab", "slug": "lab"}
+                assert body["confirmation"] == {
+                    "offer_id": "a" * 32, "digest": "c" * 64, "adult": True, "authorized": False, "accepted": True,
+                }
                 return self.reply(dict(company_id="company", name="Lab", redirect_url="/dashboard"))
             if self.path == "/frontend/api/desktop-auth/approve":
                 assert "session=company" in self.headers.get("Cookie", "")

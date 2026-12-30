@@ -6,6 +6,7 @@
  */
 
 import { isPlainRecord } from '../../events/payload.js';
+import type { FlowUIConversationSettings } from '../../events/wire/flows.gen.js';
 import { isSettledTaskState } from '../../a2a/a2a-stream.js';
 import {
     CONVERSATION_SLOT_ID,
@@ -23,16 +24,6 @@ import { taskInterrupt, type FlowUiTaskInterrupt } from './operator-handoff-from
 
 type AnyRecord = Record<string, unknown>;
 export type FlowUiTask = AnyRecord;
-
-export interface FlowUiSettings extends Record<string, unknown> {
-    show_activity?: boolean;
-    show_memory?: boolean;
-    show_reflection?: boolean;
-    tool_calls?: string | undefined;
-    errors?: string | undefined;
-    show_skill_loads?: boolean;
-    show_reasoning?: boolean;
-}
 
 export interface FlowUiStoreLike {
     orderedTasks(): FlowUiTask[];
@@ -224,7 +215,7 @@ function localToolTarget(args: unknown): string {
 }
 
 /** Чипы инструментов и ошибок нод из платформенных data-артефактов задачи. */
-export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale: string, settled = isSettledTaskState(taskStatus(task)?.state)): FlowUiActivityItem[] {
+export function taskActivity(task: FlowUiTask, settings: FlowUIConversationSettings, locale: string, settled = isSettledTaskState(taskStatus(task)?.state)): FlowUiActivityItem[] {
     const showTools = settings.show_activity !== false && settings.tool_calls !== 'hidden';
     const detailed = settings.tool_calls === 'detailed';
     const byId = new Map<string, FlowUiActivityItem>();
@@ -358,7 +349,7 @@ export function taskDialogue(task: FlowUiTask): ConversationTurnDialogueItem[] {
     return items;
 }
 
-export function taskErrorText(task: FlowUiTask, settings: FlowUiSettings, locale: string): string {
+export function taskErrorText(task: FlowUiTask, settings: FlowUIConversationSettings, locale: string): string {
     const status = taskStatus(task);
     if (status?.state !== 'TASK_STATE_FAILED') return '';
     const message = statusMessage(status);
@@ -388,7 +379,7 @@ function interruptWithoutEcho(interrupt: FlowUiTaskInterrupt | null, text: strin
 
 // Each ask_user call ends a response stream. Its id joins the ordered artifacts to the
 // history snapshot, including after reopening a task with several interruptions.
-function exchangeLog(task: FlowUiTask, settings: FlowUiSettings, locale: string) {
+function exchangeLog(task: FlowUiTask, settings: FlowUIConversationSettings, locale: string) {
     const entries: ConversationLogEntry[] = [];
     const artifacts = artifactsOf(task);
     const boundaries = new Map<string, number>();
@@ -423,7 +414,7 @@ export function reasoningActivity(detail: string, locale: string) {
     return detail ? { id: 'reasoning', kind: 'reasoning', status: 'done', label: flowUIText(locale, 'reasoning'), detail } : null;
 }
 
-export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, locale: string, resumingTaskId?: string | null): ConversationTurn {
+export function conversationTurn(task: FlowUiTask, settings: FlowUIConversationSettings, locale: string, resumingTaskId?: string | null): ConversationTurn {
     const status = taskStatus(task);
     const state = typeof status?.state === 'string' ? status.state : 'TASK_STATE_SUBMITTED';
     const resuming = typeof task.id === 'string' && task.id === resumingTaskId;

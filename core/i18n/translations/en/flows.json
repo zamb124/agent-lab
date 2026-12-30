@@ -2031,6 +2031,7 @@
     "conversation_show_browser_previews": "Browser previews",
     "conversation_show_files_panel": "Files panel",
     "conversation_show_memory": "Show memory activity",
+    "conversation_show_model": "Show the model name",
     "conversation_show_reasoning": "Show reasoning text",
     "conversation_show_reflection": "Show reflection cards",
     "conversation_show_run_trace": "Show run trace",

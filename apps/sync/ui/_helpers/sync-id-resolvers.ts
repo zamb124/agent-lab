@@ -24,12 +24,39 @@ export function resolveDisplayName(member: Record<string, unknown> | null | unde
     return '';
 }
 
+/** Поддомен различает одноимённые организации. Для компаний без поддомена показываем их ID. */
+export function supportIdentity(channel: unknown) {
+    if (!isPlainRecord(channel) || channel.type !== 'support') return null;
+    const id = typeof channel.company_id === 'string' ? channel.company_id.trim() : '';
+    const name = typeof channel.owner_company_name === 'string' ? channel.owner_company_name.trim() : '';
+    if (!id || !name) return null;
+    const domain = typeof channel.owner_company_subdomain === 'string' ? channel.owner_company_subdomain.trim() : '';
+    const address = domain ? `@${domain}` : `#${id}`;
+    const requester = typeof channel.support_requester_id === 'string' ? channel.support_requester_id : null;
+    const audienceKey = requester ? 'support.private_audience' : id === 'system' ? 'support.internal' : 'support.audience';
+    const requesterName = requester && typeof channel.support_requester_name === 'string'
+        ? channel.support_requester_name.trim() || requester : requester;
+    const title = [name, address, requesterName].filter(Boolean).join(' · ');
+    return { id, name, address, requester, requesterName, audienceKey, title };
+}
+
+/** Сторона переписки определяется текущим рабочим пространством, даже при двойном членстве. */
+export function supportSide(support: ReturnType<typeof supportIdentity>, company: string | null,
+    user: unknown, author?: unknown) {
+    if (!support || !company || !user) return null;
+    if (support.id === company && (!support.requester || support.requester === user)) return 'customer';
+    if (company === 'system' && support.requester !== user && author !== user) return 'operator';
+    return support.requester && support.requester !== user
+        ? {id: 'system', name: 'System'} : {id: support.id, name: support.name};
+}
+
 /**
  * Заголовок канала: для `direct` — `peer.display_name | peer.user_id`,
  * иначе — `channel.name | channel.channel_id`. Никогда не undefined.
  */
 export function resolveChannelTitle(channel: unknown) {
     if (!isPlainRecord(channel)) return '';
+    if (channel.type === 'support') return supportIdentity(channel)?.title ?? '';
     const peer = channel.peer;
     if (channel.type === 'direct' && isPlainRecord(peer)) {
         if (typeof peer.display_name === 'string' && peer.display_name !== '') {
@@ -42,14 +69,12 @@ export function resolveChannelTitle(channel: unknown) {
     return '';
 }
 
-/**
- * Безопасный non-empty preview: `value` если непустая строка, иначе fallback.
- * `fallback` обязателен; функция гарантирует что вернёт строку.
- */
-export function resolveNonEmptyString(value: unknown, fallback: unknown) {
-    if (typeof value === 'string' && value !== '') return value;
-    if (typeof fallback !== 'string') {
-        throw new Error('resolveNonEmptyString: fallback must be string');
-    }
-    return fallback;
+/** Один поиск по адресату в списке чатов и при пересылке. */
+export function channelMatchesSearch(channel: Record<string, unknown>, search: string, supportLabel: string) {
+    const query = search.trim().toLowerCase();
+    if (!query) return true;
+    const values = channel.type === 'support'
+        ? [resolveChannelTitle(channel), channel.company_id, channel.support_requester_id, supportLabel]
+        : [resolveChannelTitle(channel), channel.name];
+    return values.some(value => typeof value === 'string' && value.toLowerCase().includes(query));
 }

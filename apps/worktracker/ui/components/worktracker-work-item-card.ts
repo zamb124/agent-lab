@@ -5,6 +5,7 @@
  * чтобы не клиппилось overflow/contain у island и списков.
  */
 
+import { responseVersion } from '@platform/lib/utils/work-item-state.js';
 import { menuItem, menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, render } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -14,10 +15,9 @@ import '@platform/lib/components/platform-work-item-badge.js';
 import type { PropertyValues } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
-import { queueUnclaimed as _queueUnclaimed, workItemAllowsSilentComplete } from '../_helpers/work-item-detail-shared.js';
+import { canClaimWorkItem, canChangeWorkItem, workItemAllowsSilentComplete } from '../_helpers/work-item-detail-shared.js';
 import type { WorkItemLike } from '../_helpers/work-item-detail-shared.js';
 
-const TERMINAL_STATES = new Set(['done', 'cancelled', 'failed']);
 const MENU_ESTIMATE_PX = 220;
 
 
@@ -30,6 +30,7 @@ export class WorktrackerWorkItemCard extends PlatformElement {
     declare _menuOpen: boolean;
     private _menuPortal: HTMLDivElement | null;
     private _menuContent: HTMLDivElement | null;
+    private readonly viewer = this.select(state => state.auth.user?.user_id);
     private _claimOp: OpController;
     private _completeOp: OpController;
     private _cancelOp: OpController;
@@ -190,12 +191,12 @@ export class WorktrackerWorkItemCard extends PlatformElement {
         return this.item.work_item_id;
     }
 
-    private _isTerminal(): boolean {
-        return Boolean(this.item && typeof this.item.state === 'string' && TERMINAL_STATES.has(this.item.state));
+    private _canChange(): boolean {
+        return Boolean(this.item && canChangeWorkItem(this.item, this.viewer.value));
     }
 
     private _showClaim() {
-        return Boolean(this.item && _queueUnclaimed(this.item));
+        return Boolean(this.item && canClaimWorkItem(this.item, this.viewer.value));
     }
 
     private _openDetail(event?: Event) {
@@ -317,9 +318,9 @@ export class WorktrackerWorkItemCard extends PlatformElement {
         if (action === 'claim') {
             await this._claimOp.run({ work_item_id: workItemId });
         } else if (action === 'complete') {
-            await this._completeOp.run({ work_item_id: workItemId, resolution_text: '' });
+            await this._completeOp.run({ work_item_id: workItemId, ...responseVersion(this.item?.response), resolution_text: '' });
         } else if (action === 'cancel') {
-            await this._cancelOp.run({ work_item_id: workItemId });
+            await this._cancelOp.run({ work_item_id: workItemId, ...responseVersion(this.item?.response) });
         } else {
             throw new Error(`WorktrackerWorkItemCard: unknown action "${action}"`);
         }
@@ -342,7 +343,7 @@ export class WorktrackerWorkItemCard extends PlatformElement {
                 </button>
             `);
         }
-        if (!this._isTerminal() && workItemAllowsSilentComplete(this.item)) {
+        if (this._canChange() && workItemAllowsSilentComplete(this.item)) {
             items.push(html`
                 <button type="button" class="menu-item" role="menuitem" @click=${() => this._runAction('complete')}>
                     <platform-icon name="check" size="14"></platform-icon>
@@ -350,7 +351,7 @@ export class WorktrackerWorkItemCard extends PlatformElement {
                 </button>
             `);
         }
-        if (!this._isTerminal()) {
+        if (this._canChange()) {
             items.push(html`
                 <button type="button" class="menu-item danger" role="menuitem" @click=${() => this._runAction('cancel')}>
                     <platform-icon name="close" size="14"></platform-icon>

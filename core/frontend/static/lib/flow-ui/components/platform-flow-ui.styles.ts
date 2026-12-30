@@ -40,38 +40,32 @@ export const platformFlowUIStyles = css`
         }
         /* Anchor the absolute response overlay to the content row, above the connection status. */
         .shell[data-chrome="full"] > flow-ui-turn-toasts { grid-row: 2 / 3; }
-        /* Overlay controls leave the viewport in the first grid row. */
-        :host(:is([data-chrome="minimal"], [data-chrome="none"])) {
-            .shell { grid-template-rows: minmax(0, 1fr); }
-            .viewport { grid-row: 1; height: 100%; }
-        }
+        :host([data-chrome="none"]) .shell { grid-template-rows: minmax(0, 1fr); }
+        :host([data-chrome="minimal"]) .shell { grid-template-rows: auto minmax(0, 1fr); }
+        :host([data-chrome="minimal"]) .viewport { grid-row: 2; }
         .topbar {
             min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: var(--flow-ui-space-3);
             padding: 0 var(--flow-ui-space-4); border-bottom: 1px solid var(--flow-ui-border);
             background: color-mix(in srgb, var(--flow-ui-page-background) 86%, transparent);
             position: sticky; top: 0; z-index: 4; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
-        :host(:is([data-chrome="minimal"], [data-chrome="none"])) .topbar {
-            min-height: 0; justify-content: flex-end; border-bottom: 0; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
-            position: absolute; inset: 10px 12px auto auto; padding: 0; pointer-events: none;
-            z-index: 5;
-        }
-        :host(:is([data-chrome="minimal"], [data-chrome="none"])) .top-actions { pointer-events: auto; }
-        :host([data-chrome="minimal"]:is([display="page"], [display="panel"])) .shell:has(> .topbar),
-        :host([data-chrome="minimal"]) .shell:has(flow-ui-files-panel, flow-ui-memory-brains) {
-            grid-template-rows: auto minmax(0, 1fr);
-            & > .topbar {
-                position: relative; inset: auto; box-sizing: border-box; min-height: var(--flow-ui-tools-height, 0px);
-                padding: var(--flow-ui-space-1) var(--flow-ui-space-3);
-                padding-inline-start: var(--flow-ui-tools-inset, var(--flow-ui-space-3));
-            }
-            & > .viewport { grid-row: 2; }
+        :host([data-chrome="minimal"]) .topbar {
+            position: relative; box-sizing: border-box; min-height: var(--flow-ui-tools-height, 0px);
+            padding: var(--flow-ui-space-1) var(--flow-ui-space-3);
+            padding-inline-start: var(--flow-ui-tools-inset, var(--flow-ui-space-3));
+            justify-content: flex-end; border-bottom: 0; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
         }
         :host([display='drawer']) .topbar {
             cursor: grab;
             touch-action: none;
-            pointer-events: auto;
         }
+        :host([display="drawer"][data-chrome="minimal"]) .topbar {
+            border-bottom: 1px solid var(--flow-ui-border);
+            min-height: var(--flow-ui-tap);
+            padding-inline: var(--flow-ui-space-4) var(--flow-ui-space-2);
+            gap: var(--flow-ui-space-2);
+        }
+        :host([data-chrome="minimal"]) .brand { margin-inline-end: auto; }
         .topbar[part="tools"]:not(:has(flow-ui-skills[open])) { display: var(--flow-ui-tools-display, flex); }
         .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; overflow: hidden; font-weight: 650; font-size: 14px; letter-spacing: -.01em; color: var(--flow-ui-heading); }
         .brand-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
@@ -94,7 +88,7 @@ export const platformFlowUIStyles = css`
         nav button[aria-current="page"] { color: var(--flow-ui-text); background: var(--flow-ui-accent-muted); }
         nav button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
         .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-        :host([display="page"][data-chrome="minimal"]) .top-actions {
+        :host(:is([display="page"], [display="drawer"])[data-chrome="minimal"]) .top-actions {
             --tool-shadow: none; --tool-border: transparent; --tool-surface: transparent;
             gap: var(--flow-ui-space-1); flex-wrap: wrap; max-width: 100%; justify-content: center;
         }
@@ -157,22 +151,20 @@ export const platformFlowUIStyles = css`
         @media (max-width: 520px), (pointer: coarse) and (max-height: 520px) {
             :host([display='drawer']) { --flow-ui-font-size-body: 16px; }
             :host([display='drawer'][data-chrome="minimal"]) .shell {
-                grid-template-rows: auto minmax(0, 1fr);
                 box-sizing: border-box;
                 padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
             }
-            :host([display='drawer'][data-chrome="minimal"]) .topbar {
-                position: relative; inset: auto; padding: 6px 10px 0; cursor: auto;
-            }
-            :host([display='drawer'][data-chrome="minimal"]) .viewport { grid-row: 2; }
+            :host([display='drawer'][data-chrome="minimal"]) .topbar { cursor: auto; }
             @container style(--embed-compact: 1) {
                 :host([display='drawer'][data-chrome="minimal"]) .shell {
                     grid-template-rows: minmax(0, 1fr);
+                    & > .topbar {
+                        position: absolute; inset: 0 env(safe-area-inset-right) auto auto;
+                        padding: 0 6px; border-bottom: 0;
+                    }
+                    & > .viewport { grid-row: 1; }
+                    .brand { display: none; }
                 }
-                :host([display='drawer'][data-chrome="minimal"]) .topbar {
-                    position: absolute; inset: 0 env(safe-area-inset-right) auto auto; padding: 0 6px;
-                }
-                :host([display='drawer'][data-chrome="minimal"]) .viewport { grid-row: 1; }
             }
         }
         :host([display="inline"]) {

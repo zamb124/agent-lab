@@ -38,6 +38,8 @@ class TestBillingAPI:
 
         # Проверяем обязательные поля
         assert "plan" in data
+        assert data["can_topup"] is False
+        assert isinstance(data["can_change_plan"], bool)
         assert "balance" in data
         assert isinstance(data["balance"], (int, float))
         assert isinstance(data["router_held"], (int, float)) and data["router_held"] >= 0
@@ -151,11 +153,10 @@ class TestBillingAPI:
     ) -> None:
         """Попытка пополнить на слишком маленькую сумму"""
         response = await frontend_client.post(
-            "/frontend/api/billing/topup",
+            "/frontend/api/billing/topup/quote",
             headers=auth_headers,
             json={
-                "amount": 50.0,  # Минимум 100
-                "payment_method": "card"
+                "amount": 50.0
             }
         )
 
@@ -168,11 +169,10 @@ class TestBillingAPI:
     ) -> None:
         """Попытка пополнить на слишком большую сумму"""
         response = await frontend_client.post(
-            "/frontend/api/billing/topup",
+            "/frontend/api/billing/topup/quote",
             headers=auth_headers,
             json={
-                "amount": 2000000.0,  # Максимум 1000000
-                "payment_method": "card"
+                "amount": 2000000.0
             }
         )
 
@@ -209,11 +209,10 @@ class TestBillingAPI:
         token = token_service.create_token("viewer_user", company_id=company_id)
 
         response = await frontend_client.post(
-            "/frontend/api/billing/topup",
+            "/frontend/api/billing/topup/quote",
             headers={"Authorization": f"Bearer {token}"},
             json={
-                "amount": 1000.0,
-                "payment_method": "card"
+                "amount": 1000.0
             }
         )
 

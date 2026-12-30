@@ -32,6 +32,7 @@ from apps.shop.models.badge_icons import BADGE_ICONS
 from apps.shop.services.feed_service import FeedService
 from apps.shop.services.loyalty_service import LoyaltyService
 from apps.shop.services.modifier_pricing import load_modifier_tree_by_sort_asc, min_price_minor
+from apps.shop.services.seller import require_seller
 from apps.shop.services.shop_service import ShopService, shop_scopes
 from core.catalog.service import CatalogService
 from core.clients.geocoding.base import Geocoder
@@ -157,6 +158,19 @@ class StorefrontService:
         return isinstance(count, int) and count <= limit
 
     async def get_snapshot(self, slug: str) -> JsonObject | None:
+        """Keep legal approvals out of the merchandising cache. Check again on each read."""
+        snapshot = await self._catalog_snapshot(slug)
+        if snapshot is None:
+            return None
+        shop = await Shop.get_by_slug(slug)
+        if not shop or shop.status != ShopStatus.PUBLISHED:
+            return None
+        seller = await require_seller(shop)
+        if seller:
+            snapshot["seller"] = seller
+        return snapshot
+
+    async def _catalog_snapshot(self, slug: str) -> JsonObject | None:
         """Снапшот витрины: Redis → БД → сборка; None если витрины нет."""
         key = f"{_SNAPSHOT_KEY_PREFIX}{slug}"
         cached = await self._redis.get(key)

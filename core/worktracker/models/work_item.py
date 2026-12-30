@@ -3,24 +3,30 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import ClassVar, Self, TypedDict, Unpack
+from typing import ClassVar, Literal, Self, TypedDict, Unpack
 
 from oxyde import Field as DbField
-from oxyde import Index, execute_raw
+from oxyde import Index, atomic, execute_raw
 
+from core.events import PlatformEvent
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import flow_employee_user_id
+from core.lanes import LaneOutcome, LaneRun, LaneScope, lane_id_for, run_in_lanes
 from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonValue, parse_json_object, require_json_object
 from core.variables.models import VariableMap
+from core.worktracker.models.response import QueueResponse, ReplyIntent, ResponseFilter
 from core.worktracker.models.types import (
     TERMINAL_WORK_ITEM_STATES,
     AssigneeKind,
     CalendarEventLink,
     FileLink,
     FlowSessionLink,
+    MailThreadLink,
     NetworkleEntityLink,
     QueueAssignment,
     RagDocumentLink,
@@ -45,6 +51,13 @@ from core.worktracker.models.types import (
 )
 
 
+class WorkItemNotFound(ValueError):
+    """Отсутствующая и скрытая задачи неразличимы для вызывающего."""
+
+    def __init__(self, work_item_id: str) -> None:
+        super().__init__(f"WorkItem {work_item_id!r} not found")
+
+
 class WorkItemFilters(TypedDict, total=False):
     """Одинаковые критерии выборки и подсчёта. Автор уже определён из контекста."""
 
@@ -59,8 +72,11 @@ class WorkItemFilters(TypedDict, total=False):
     assignee_user_id: str | None
     assignee_flow_id: str | None
     exclude_terminal: bool
+    response_filter: ResponseFilter | None
     queue_unclaimed_only: bool
+    claimed_outside: list[str] | None
     work_queue_ids: list[str] | None
+    operator_queue_ids: list[str]
 
 
 class WorkItem(PlatformModel):
@@ -89,6 +105,10 @@ class WorkItem(PlatformModel):
         db_type="JSONB",
         discriminator="assignee_kind",
     )
+    reply_intent: ReplyIntent | None = DbField(default=None, db_type="JSONB")
+    response: QueueResponse | None = DbField(default=None, db_type="JSONB")
+    response_alert_at: datetime | None = instant_field(default=None)
+    queue_only: bool = DbField(default=False)
     blocking: bool = DbField(default=False)
     interaction: WorkItemInteractionSpec | None = DbField(default=None, db_type="JSONB")
     hooks: list[WorkItemHook] = DbField(default_factory=list, db_type="JSONB")
@@ -96,6 +116,7 @@ class WorkItem(PlatformModel):
     links: list[
         NetworkleEntityLink
         | FlowSessionLink
+        | MailThreadLink
         | SyncMessageLink
         | RagDocumentLink
         | FileLink
@@ -113,6 +134,8 @@ class WorkItem(PlatformModel):
         is_table: bool = True
         table_name: str = "work_items"
         indexes: list[Index] = [
+            Index(["updated_at", "work_item_id"], where="reply_intent IS NOT NULL", name="ix_work_items_pending_reply"),
+            Index(["response_alert_at", "work_item_id"], where="response_alert_at IS NOT NULL", name="ix_work_items_response_alarm"),
             Index(["company_id", "state"]),
             Index(["company_id", "board_id"]),
             Index(["company_id", "namespace"]),
@@ -129,13 +152,70 @@ class WorkItem(PlatformModel):
         return None
 
     @classmethod
+    async def list_sources_by_work_item_id_asc(
+        cls, company_id: str, queue_id: str, *, after: str, limit: int, claimed_outside: list[str] | None = None,
+    ) -> list[WorkItem]:
+        """Служебное окно по неизменному ключу. Снятие назначения не сдвигает границу."""
+        sql = work_item_sql(
+            company_id, work_queue_id=queue_id, operator_queue_ids=[queue_id],
+            claimed_outside=claimed_outside, exclude_terminal=claimed_outside is not None,
+        )
+        query = (
+            f"SELECT row_to_json(work_items) AS item FROM work_items WHERE {sql.where()} AND queue_only "
+            f"AND work_item_id > {sql.add(after)} ORDER BY work_item_id LIMIT {sql.add(limit)}"
+        )
+        rows = await execute_raw(query, sql.params, using="worktracker")
+        return [_work_item_from_row(row) for row in rows]
+
+    @classmethod
+    async def list_pending_by_work_item_id_asc(
+        cls, company_id: str, through: datetime, *, kind: Literal["reply", "alarm"], after: str, limit: int,
+    ) -> list[WorkItem]:
+        predicate = (
+            "reply_intent IS NOT NULL AND updated_at <= $2" if kind == "reply" else "response_alert_at <= $2"
+        )
+        rows = await execute_raw(
+            f"""
+            SELECT row_to_json(work_items) AS item FROM work_items
+             WHERE company_id=$1 AND queue_only AND {predicate} AND work_item_id > $3
+             ORDER BY work_item_id LIMIT $4
+            """, [company_id, through, after, limit], using="worktracker",
+        )
+        return [_work_item_from_row(row) for row in rows]
+
+    @classmethod
+    async def reschedule_queue(cls, company_id: str, queue_id: str, at: datetime) -> None:
+        """На смену графика будим и уже уведомлённые открытые вопросы."""
+        _ = await execute_raw(
+            """
+            UPDATE work_items SET response_alert_at = $3
+             WHERE company_id = $1 AND queue_only AND assignment->>'work_queue_id' = $2
+               AND response->>'waiting_since' IS NOT NULL AND state NOT IN (SELECT jsonb_array_elements_text($4::jsonb))
+            """,
+            [company_id, queue_id, at, [state.value for state in TERMINAL_WORK_ITEM_STATES]],
+            using="worktracker",
+        )
+
+    @classmethod
+    @asynccontextmanager
+    async def for_change(cls, company_id: str, work_item_id: str) -> AsyncGenerator[Self]:
+        """Сериализует изменение всей записи, включая assignment, статус и версию."""
+        async with atomic(using="worktracker"):
+            _ = await execute_raw(
+                "SELECT work_item_id FROM work_items WHERE company_id=$1 AND work_item_id=$2 FOR UPDATE",
+                [company_id, work_item_id],
+                using="worktracker",
+            )
+            yield await cls.require_in_company(company_id, work_item_id)
+
+    @classmethod
     async def require_in_company(cls, company_id: str, work_item_id: str) -> Self:
         item = await cls.objects.filter(
             company_id=company_id,
             work_item_id=work_item_id,
         ).get_or_none()
         if item is None:
-            raise ValueError(f"WorkItem {work_item_id!r} not found")
+            raise WorkItemNotFound(work_item_id)
         return item
 
     @classmethod
@@ -149,6 +229,30 @@ class WorkItem(PlatformModel):
             work_item_id=work_item_id,
         ).delete()
         return deleted > 0
+
+    @classmethod
+    async def create_from_source(
+        cls, item: Self, *, event: PlatformEvent, actor_user_id: str
+    ) -> LaneRun[WorkItem]:
+        """Устойчивый ID источника остаётся уникальным и после истечения квитанции."""
+        async def register(_scope: LaneScope) -> LaneOutcome[WorkItem]:
+            existing = await cls.objects.filter(
+                company_id=item.company_id, work_item_id=item.work_item_id
+            ).get_or_none()
+            if existing is not None:
+                return LaneOutcome(result=existing, events=[])
+            return LaneOutcome(result=await cls.create(item), events=[event])
+
+        return await run_in_lanes(
+            [lane_id_for("work_item", item.company_id, item.work_item_id)],
+            company_id=item.company_id,
+            using="worktracker",
+            idempotency_key=f"source:{item.work_item_id}",
+            command_type="worktracker/work_item/create_from_source",
+            actor_user_id=actor_user_id,
+            result_type=WorkItem,
+            body=register,
+        )
 
     @classmethod
     async def create(cls, item: Self) -> Self:
@@ -300,10 +404,18 @@ def work_item_sql(
     assignee_user_id: str | None = None,
     assignee_flow_id: str | None = None,
     exclude_terminal: bool = False,
+    response_filter: ResponseFilter | None = None,
     queue_unclaimed_only: bool = False,
+    claimed_outside: list[str] | None = None,
     work_queue_ids: list[str] | None = None,
+    operator_queue_ids: list[str] | None = None,
 ) -> _WorkItemSql:
     sql = _WorkItemSql(company_id)
+    if operator_queue_ids:
+        allowed = ", ".join(sql.add(qid) for qid in operator_queue_ids)
+        sql.clauses.append(f"(NOT queue_only OR assignment->>'work_queue_id' IN ({allowed}))")
+    else:
+        sql.clauses.append("NOT queue_only")
     if work_item_id is not None:
         sql.clauses.append(f"work_item_id = {sql.add(work_item_id)}")
     if board_id is not None:
@@ -314,9 +426,24 @@ def work_item_sql(
         sql.clauses.append(f"kind = {sql.add(kind.value)}")
     if state is not None:
         sql.clauses.append(f"state = {sql.add(state.value)}")
-    if exclude_terminal:
+    if response_filter:
+        sql.clauses.append("queue_only")
+        if response_filter == "waiting":
+            sql.clauses.append("response->>'waiting_since' IS NOT NULL")
+        elif response_filter == "answered":
+            sql.clauses.append(
+                "response IS NOT NULL AND response->>'waiting_since' IS NULL AND response->>'waiting_for_customer' IS DISTINCT FROM 'true'"
+            )
+        elif response_filter == "customer":
+            sql.clauses.append("response->>'waiting_for_customer' = 'true'")
+        elif response_filter == "overdue":
+            sql.clauses.append("response->>'waiting_since' IS NOT NULL AND due_date <= CURRENT_TIMESTAMP")
+    if exclude_terminal and response_filter == "closed":
+        sql.clauses.append("FALSE")
+    elif exclude_terminal or response_filter:
         placeholders = [sql.add(item.value) for item in TERMINAL_WORK_ITEM_STATES]
-        sql.clauses.append(f"state NOT IN ({', '.join(placeholders)})")
+        operator = "IN" if response_filter == "closed" else "NOT IN"
+        sql.clauses.append(f"state {operator} ({', '.join(placeholders)})")
     if work_queue_id is not None:
         sql.clauses.append(
             f"assignment->>'assignee_kind' = {sql.add(AssigneeKind.QUEUE.value)}"
@@ -332,12 +459,18 @@ def work_item_sql(
         author = UserActor(user_id=creator_user_id)
         sql.clauses.append(f"created_by = {sql.add(author.model_dump_json())}::jsonb")
     if assignee_user_id is not None:
-        sql.clauses.append(
-            f"assignment->>'assignee_kind' = {sql.add(AssigneeKind.USERS.value)}"
-        )
-        sql.clauses.append(
-            f"assignment->'user_ids' @> {sql.add(json.dumps([assignee_user_id]))}::jsonb"
-        )
+        if work_queue_id is not None:
+            sql.clauses.append(f"assignment->>'claimed_by_user_id' = {sql.add(assignee_user_id)}")
+        else:
+            sql.clauses.append(
+                f"assignment->>'assignee_kind' = {sql.add(AssigneeKind.USERS.value)}"
+                + f" AND assignment->'user_ids' @> {sql.add(json.dumps([assignee_user_id]))}::jsonb"
+            )
+    if claimed_outside is not None:
+        sql.clauses.extend(["queue_only", "assignment->>'claimed_by_user_id' IS NOT NULL"])
+        if claimed_outside:
+            roster = ", ".join(sql.add(uid) for uid in claimed_outside)
+            sql.clauses.append(f"assignment->>'claimed_by_user_id' NOT IN ({roster})")
     if queue_unclaimed_only:
         sql.clauses.append(
             f"assignment->>'assignee_kind' = {sql.add(AssigneeKind.QUEUE.value)}"
