@@ -31,8 +31,11 @@ export class LoginPage extends PlatformPage {
     override updated(): void {
         // A restored session may already be loaded when the login page mounts.
         const auth = this.session.value;
-        if (!mobileShell || auth.status !== 'authenticated' || this.leaving) return;
-        const next = mobileSessionRedirect(new URL(location.href), auth.user?.user_id, auth.activeCompanyId);
+        if (auth.status !== 'authenticated' || this.leaving) return;
+        const page = new URL(location.href);
+        const next = mobileShell
+            ? mobileSessionRedirect(page, auth.user?.user_id, auth.activeCompanyId)
+            : loginReturnPath(page);
         if (!next) return;
         this.leaving = true;
         location.replace(next);
@@ -50,8 +53,8 @@ export class LoginPage extends PlatformPage {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        if (mobileShell && this.session.value.status === 'authenticated') return;
         const returnPath = loginReturnPath(new URL(location.href));
+        if ((mobileShell || returnPath) && this.session.value.status === 'authenticated') return;
         if (returnPath !== null) {
             this.openModal('auth.login', { returnPath });
             return;

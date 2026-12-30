@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import sys
 import zlib
 from collections.abc import Callable, MutableMapping
@@ -127,6 +128,18 @@ def truncate_strings(max_length: int) -> LogProcessor:
         return event_dict
 
     return processor
+
+
+_APNS_DEVICE = re.compile(r"(https://api(?:\.sandbox)?\.push\.apple\.com/3/device/)[^\s\"']+")
+
+
+def redact_push_address(_logger: LogProcessorLogger, _method: str, event_dict: LogEvent) -> LogEvent:
+    """HTTP access logs contain the APNs device token in the URL, even for failed requests."""
+    for key in ("event", "message", "url"):
+        value = event_dict.get(key)
+        if isinstance(value, str) and "/3/device/" in value:
+            event_dict[key] = _APNS_DEVICE.sub(lambda match: match[1] + REDACT_PLACEHOLDER, value)
+    return event_dict
 
 
 def redact_keys(drop_keys: list[str]) -> LogProcessor:

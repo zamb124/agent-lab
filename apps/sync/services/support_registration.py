@@ -321,7 +321,7 @@ class SupportRegistration:
             key = f"sync.message:{message.channel_id}:{message.message_id}:{uid}"
             await notify_users([uid], Notification(
                 type=NotificationType.MENTION if uid in mentioned else NotificationType.SYNC_NEW_MESSAGE,
-                service="sync", title="Поддержка",
+                service="sync", title="Поддержка", priority="high",
                 message=(
                     "Вас упомянули в поддержке" if uid in mentioned else
                     "Вам ответили и закрыли вопрос" if resolved else "Новый ответ на ваш вопрос"

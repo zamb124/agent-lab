@@ -629,6 +629,8 @@ async def test_private_question_in_operator_queue(
         await _send_message(chat, question)
         roots = chat.locator(".body-main sync-message-bubble")
         original = roots.filter(has=chat.get_by_text(question, exact=True))
+        # A local pending bubble has a temporary UUID until Sync commits the question.
+        await expect(original.locator(".question-replies")).to_be_visible(timeout=30_000)
         original_id = await original.get_attribute("data-id")
         assert original_id
         await switch.click()

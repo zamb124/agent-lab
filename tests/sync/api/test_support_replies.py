@@ -323,6 +323,7 @@ async def test_active_company_controls_dual_member_and_combined_notification(
         assert sorted(uid for entry in relevant for uid in entry["delivery"]["user_ids"]) == sorted([sync_user_id, sync_user2_id])
         for entry in relevant:
             assert entry["company_id"] == question.company_id
+            assert entry["payload"]["priority"] == "high"
             assert entry["payload"]["action_url"] == f"/sync/c/{channel}?message={result['message_id']}"
             assert entry["payload"]["message"] == "Вам ответили и закрыли вопрос"
     finally:
@@ -401,6 +402,7 @@ async def test_named_operator_receives_one_mention_in_system_instead_of_duty_dup
         "notify/sync/mention_received", owner, 10.0, match=lambda p: p.get("data", {}).get("message_id") == target,
     )
     assert len(notices) == 1 and notices[0]["company_id"] == "system"
+    assert notices[0]["payload"]["priority"] == "high"
     await service.check_response_alarm("system", item.work_item_id, utcnow(), registration.deliver)
     duplicates = await platform_events_listener("notify/sync/sync_new_message_received", owner, 1.0)
     assert not [e for e in duplicates if e["payload"].get("data", {}).get("message_id") == target]

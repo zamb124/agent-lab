@@ -28,6 +28,7 @@ from core.logging.processors import (
     add_service_fields,
     enforce_required_fields,
     redact_keys,
+    redact_push_address,
     remove_internal_keys,
     rename_event_to_message,
     sample_info_logs,
@@ -87,6 +88,7 @@ def _build_processors_chain(
         sample_info_logs(sample_rate_info, sampled_loggers),
         enforce_required_fields,
         truncate_strings(max_string_len),
+        redact_push_address,
         redact_keys(drop_keys),
         rename_event_to_message,
         structlog.processors.StackInfoRenderer(),
@@ -129,6 +131,7 @@ def _build_foreign_pre_chain(
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         add_otel_trace_context,
         add_platform_context,
+        redact_push_address,
         enforce_required_fields,
     ]
 
