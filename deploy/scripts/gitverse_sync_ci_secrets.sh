@@ -2,6 +2,7 @@
 # Без параметров синхронизирует доступ к реестру образов для linnex-mac.
 # --router синхронизирует ключи моделей из локального конфига, в том числе по одному.
 # --sber загружает только комплект входа в Linnex из закрытого conf.local.json.
+# --kubeconfig заменяет только KUBECONFIG_B64 проверенным контекстом production.
 # Авторизация GitVerse через связку ключей macOS. Значения не выводим.
 set +x
 set -euo pipefail
@@ -11,8 +12,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/_common.sh"
 
 case "$#:${1:-}" in
-  0:|1:--router|2:--router|1:--sber) ;;
-  *) log_error "Использование: $0 [--router [provider] | --sber]"; exit 2 ;;
+  0:|1:--router|2:--router|1:--sber|1:--kubeconfig) ;;
+  *) log_error "Использование: $0 [--router [provider] | --sber | --kubeconfig]"; exit 2 ;;
 esac
 
 require_command curl || exit 1
@@ -66,6 +67,33 @@ put_secret() {
 
 log_section "GitVerse CI secrets"
 FAILED=0
+
+if [ "${1:-}" = "--kubeconfig" ]; then
+  require_command kubectl || exit 1
+  python3 - <<'PY' > "$WORK/KUBECONFIG_B64"
+import base64
+import json
+import subprocess
+import sys
+
+def read(*args, config=None):
+    return subprocess.check_output(["kubectl", *args], input=config, stderr=subprocess.DEVNULL)
+
+source = json.loads(read("--context=microk8s", "config", "view", "--minify", "--flatten", "--raw", "-o", "json"))
+if any(len(source[k]) != 1 for k in ("contexts", "clusters", "users")):
+    sys.exit("Ожидался один контекст microk8s")
+if source["clusters"][0]["cluster"]["server"] != "https://77.91.94.127:16443":
+    sys.exit("Проверьте адрес production")
+args = ("get", "namespace", "platform", "-o", "jsonpath={.metadata.uid}")
+uid = read(*args)
+raw = json.dumps(source, separators=(",", ":")).encode()
+if not uid or uid != read("--kubeconfig=/dev/stdin", *args, config=raw):
+    sys.exit("Проверьте целевой кластер")
+sys.stdout.buffer.write(base64.b64encode(raw))
+PY
+  put_secret KUBECONFIG_B64 "$WORK/KUBECONFIG_B64"
+  exit 0
+fi
 
 if [ "${1:-}" = "--sber" ]; then
   require_command uv || exit 1
