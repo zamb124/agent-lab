@@ -44,7 +44,7 @@ alwaysApply: false
 
 ## Запреты
 
-1. `ServiceClient()`, `WikiClient()`, `NetworkleClient()`, `SyncClient()`, `RagClient()`, `GeoClient()`, `SandboxClient()`, `DatasourceClient()`, `DocumentsClient()`, `FilesClient()`, `StockClient()`, `SecretsClient()`, `SchedulerClient()`, `FlowsClient()`, `BrowserClient()`, `platform_facades`, `runtime_deps`, Port/Facade, `get_*_service`/`get_*_facade` и параметр `di` в `apps/flows/tools/**`. Клиент peer-сервиса приходит параметром и сопоставляется по типу из `builtin_tool_clients`.
+1. `ServiceClient()`, `WikiClient()`, `NetworkleClient()`, `SyncClient()`, `RagClient()`, `GeoClient()`, `SandboxClient()`, `DatasourceClient()`, `DocumentsClient()`, `FilesClient()`, `SecretsClient()`, `SchedulerClient()`, `FlowsClient()`, `BrowserClient()`, `platform_facades`, `runtime_deps`, Port/Facade, `get_*_service`/`get_*_facade` и параметр `di` в `apps/flows/tools/**`. Клиент peer-сервиса приходит параметром и сопоставляется по типу из `builtin_tool_clients`.
 2. Глобальный `ToolAuthzGate`, bind/reset hook, вызов `_run_impl` в обход PDP.
 3. Класс-посредник, который только делегирует в сервис flows.
 4. Прямой вызов pipeline-библиотеки (`read_files_to_envelope`, `FileReader.read`, `FileWriter.write`, `DocxTemplater`, `materialize_image_regions`, `core.viz`, `TextTransformService`) в `apps/flows/tools/**`: исполнение — только через capability-пару → `eval.mdc` § Границы исполнения (эталон запрета — `read_files_to_envelope` в `read_file`). `[без гейта]`
