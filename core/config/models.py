@@ -892,6 +892,12 @@ class PaymentProvidersConfig(BaseModel):
     """Конфигурация платежных провайдеров"""
 
     default_provider: str | None = None
+    receipt: ReceiptTerms = Field(
+        default_factory=lambda: ReceiptTerms(
+            name="Пополнение баланса", method="full_prepayment", subject="service", tax="none",
+        ),
+        description="Позиция чека при пополнении. Ставка НДС применяется и к счетам по реквизитам.",
+    )
     sync_enabled: bool = Field(
         default=False, description="Включена ли периодическая сверка транзакций"
     )

@@ -11,8 +11,7 @@ from typing import Literal
 from core.config.models import PlatformBrandConfig
 from core.context import require_context
 from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError
-from core.identity.authority import require_party
-from core.identity.legal_access import edition, require_release
+from core.identity.legal_access import current_release, published_edition
 from core.models import StrictBaseModel
 from core.models.agreement_models import Confirmation, Party
 from core.models.i18n_models import Language
@@ -122,19 +121,19 @@ async def prepare_offer(
     """Bind the rendered proposal to one user and workspace or invitation."""
     session = legal_session(user)
     host = require_context().host
-    release = await require_release(host)
+    domain = resolve_brand_domain(host)
     brand = resolve_brand(host)
-    if party is not None:
-        require_party(release, party.model_dump(mode="json"))
+    digest = await published_edition(host)
+    server = require_brand_resolver().server
+    release = server.legal_releases.get(domain)
     shown = await asyncio.to_thread(_presentation, brand, language, party)
     payload: JsonObject = {
         "presentation": shown, "scope": scope, "session": session, "origin": host,
-        "brand": brand.platform_name, "environment": require_brand_resolver().server.env,
+        "brand": brand.platform_name, "environment": server.env,
         "party": party.model_dump(mode="json") if party else None,
-        "edition": release.terms_sha256 if release else await asyncio.to_thread(edition, resolve_brand_domain(host), brand),
-        "contracts": release.contracts if release else None,
+        "edition": digest,
+        "contracts": release.contracts if release and current_release(release, digest, payments=False) else None,
     }
-    domain = resolve_brand_domain(host)
     record = await PendingProposal.present(
         actor_id=user.user_id, subject_id=subject_id, purpose="offered",
         host=domain, data=payload,
@@ -161,23 +160,24 @@ async def validate_offer(
     data = record.verified_data()
     if data["origin"] != ctx.host or data["scope"] != scope or data["session"] != session:
         raise PlatformAccessDeniedError("Offer context changed")
-    release = await require_release(ctx.host)
-    already_accepted = await LegalRecord.get(f"accepted:{record.record_id}")
-    if release and not already_accepted:
+    server = require_brand_resolver().server
+    if data.get("environment") != server.env:
+        raise PlatformAccessDeniedError("Offer environment changed")
+    if not await LegalRecord.get(f"accepted:{record.record_id}"):
+        digest = await published_edition(ctx.host)
         presented = data.get("edition")
-        contracts = release.contracts if presented == release.terms_sha256 else (
-            release.outstanding_offers.get(presented) if isinstance(presented, str) else None
-        )
-        if not contracts or data.get("contracts") != contracts:
-            raise PlatformConflictError("Terms changed. Request the agreement again.", error_code="offer_changed")
+        if presented != digest:
+            release = server.legal_releases.get(record.host)
+            if (not release or not current_release(release, digest, payments=False)
+                    or not isinstance(presented, str) or not data.get("contracts")
+                    or release.outstanding_offers.get(presented) != data["contracts"]):
+                raise PlatformConflictError("Terms changed. Request the agreement again.", error_code="offer_changed")
     presentation = require_json_object(data["presentation"])
     if presentation["locale"] != ctx.language.value:
         raise PlatformConflictError("Language changed. Request the agreement again.")
     party = None if data["party"] is None else Party.model_validate(data["party"])
     if joining != (party is None) or not confirmation.confirms(party):
         raise PlatformAccessDeniedError("Explicit age, agreement and authority confirmation required")
-    if party is not None:
-        require_party(release, party.model_dump(mode="json"))
     return record
 
 

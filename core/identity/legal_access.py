@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING
 
 from core.config.models import LegalRelease, PlatformBrandConfig
 from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
-from core.identity.authority import check_hold, require_party
+from core.identity.authority import check_hold
 from core.identity.company_membership import SYSTEM_ACTOR_USER_ID
+from core.models.agreement_models import Party
 from core.models.identity_models import (
     SYSTEM_COMPANY_ID,
     Company,
@@ -21,7 +22,7 @@ from core.models.identity_models import (
 )
 from core.models.identity_models.legal_record import document_digest
 from core.platform_brand.resolver import require_brand_resolver, resolve_brand, resolve_brand_domain
-from core.types import JsonObject, parse_json_object, require_json_object
+from core.types import JsonObject, parse_json_object
 from core.utils.time import Instant, utcnow
 
 if TYPE_CHECKING:
@@ -62,15 +63,20 @@ def current_release(release: LegalRelease, digest: str, *, payments: bool) -> bo
     )
 
 
-async def require_release(host: str, *, payments: bool = False) -> LegalRelease | None:
-    """Only non-financial local development and isolated tests may use unapproved copies."""
+async def published_edition(host: str) -> str:
+    """Identify the actual public text independently of the operator's audit archive."""
+    return await asyncio.to_thread(edition, resolve_brand_domain(host), resolve_brand(host))
+
+
+async def require_release(host: str) -> LegalRelease | None:
+    """Restricted data transfers and seller publication have separate operational requirements."""
     server = require_brand_resolver().server
     domain = resolve_brand_domain(host)
     release = server.legal_releases.get(domain)
-    if release is None and not payments and server.env in ("test", "development"):
+    if release is None and server.env in ("test", "development"):
         return None
     if release is not None and current_release(
-        release, await asyncio.to_thread(edition, domain, resolve_brand(host)), payments=payments,
+        release, await published_edition(host), payments=False,
     ):
         return release
     raise PlatformUnavailableError("Release evidence is missing or outdated", error_code="legal_release_required")
@@ -82,6 +88,10 @@ class VerifiedAgreement:
     original: LegalRecord
     access_revision: str | None
 
+    @property
+    def party(self) -> Party:
+        return Party.model_validate(self.original.verified_data()["party"])
+
 
 async def _check_original(
     receipt: LegalRecord, *, lock: bool = False, delegated_at: Instant | None = None,
@@ -90,14 +100,12 @@ async def _check_original(
     server = require_brand_resolver().server
     if server.env not in ("test", "development"):
         terms = original.verified_data()
-        if not terms.get("contracts") or not terms.get("edition"):
+        if terms.get("environment") != server.env or not terms.get("edition"):
             raise PlatformAccessDeniedError("Test agreement", error_code="agreement_required")
     revision = None
     if receipt.purpose == "accepted":
         if lock:
             _ = await Company.lock_by_id(receipt.subject_id)
-        party = require_json_object(original.verified_data()["party"])
-        require_party(server.legal_releases.get(receipt.host), party)
         revision = await check_hold(receipt, delegated_at)
     return VerifiedAgreement(receipt, original, revision)
 
@@ -123,8 +131,8 @@ async def agreement_for(
 
 async def check_workspace(
     company: Company, actor_id: str | None, *, domain: str | None = None, delegated_at: Instant | None = None,
-) -> LegalRelease | None:
-    """Additional predicate only. Does not grant membership or replace OpenFGA."""
+) -> str | None:
+    """Return the contract domain after validation. Membership and OpenFGA are separate checks."""
     if company.company_id == SYSTEM_COMPANY_ID:
         return
     if company.status != "active":
@@ -134,14 +142,13 @@ async def check_workspace(
     receipt = (await agreement_for(company, delegated_at=delegated_at)).receipt
     if domain is not None and domain != receipt.host:
         raise PlatformAccessDeniedError("Wrong contract domain", error_code="agreement_required")
-    release = await require_release(receipt.host)
     if (actor_id is not None and is_platform_user_id(actor_id)
             and actor_id not in (receipt.actor_id, SYSTEM_ACTOR_USER_ID)):
         joined = await LegalRecord.joined_by_recorded_at_desc(actor_id, receipt.subject_id, receipt.host)
         if not joined:
             raise PlatformAccessDeniedError("Personal terms required", error_code="agreement_required")
         _ = await _check_original(joined)
-    return release
+    return receipt.host
 
 
 async def current_workspace(
@@ -172,7 +179,6 @@ class ExecutionWatch:
         return cls(agreement.receipt, issued_at)
 
     async def check(self) -> None:
-        _ = await require_release(self.receipt.host)
         _ = await check_hold(self.receipt, self.issued_at)
 
 
@@ -202,9 +208,11 @@ def route_digest(request: RouterAdmission, network_path: JsonObject | None) -> s
 async def check_model_route(
     company: Company, request: RouterAdmission, network_path: JsonObject | None,
 ) -> None:
+    domain = await check_workspace(company, request.user_id)
     if company.company_id == SYSTEM_COMPANY_ID:
-        release = await require_release(require_brand_resolver().primary_platform_domain)
-    else:
-        release = await check_workspace(company, request.user_id)
+        domain = require_brand_resolver().primary_platform_domain
+    if domain is None:
+        return
+    release = await require_release(domain)
     if release is not None and route_digest(request, network_path) not in release.ai_routes:
         raise PlatformAccessDeniedError("Unapproved model route", error_code="model_route_not_approved")

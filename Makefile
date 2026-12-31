@@ -1,7 +1,7 @@
 .PHONY: help runtime-bootstrap dev dev-up dev-down dev-logs dev-clean dev-seaweedfs-restart dev-bootstrap-postgres openfga-backfill stress lint lint-ts lint-file mcp-branding-seed ui ui-doc sync-example-docs
 .PHONY: check-ui-canon check-i18n check-i18n-keys check-inline-docs check-ui-factories check-command-rest-mirror check-platform-events-canon check-realtime-canon check-core-frontend-canon check-embed-esm check-events-canon check-logging check-voice-resolver check-speakable-parity check-voice-canon check-field-canon check-rag-post-retrieval-rerank check-company-ai check-files-canon check-tool-tags check-taskiq-canon check-dependency-injection-canon check-a2a-fixtures check-a2a-fixtures-remote build-i18n
 .PHONY: clean-i18n-unused base
-.PHONY: render-helm-app-conf require-image-tag prod k8s-deploy k8s-template k8s-lint k8s-status k8s-logs k8s-rollback k8s-helm-clear-pending k8s-helm-adopt-orphans k8s-secrets-sync k8s-uninstall k8s-health k8s-backup k8s-restore k8s-reset-databases k8s-decommission-compose k8s-cluster-reset k8s-openfga-bootstrap k8s-openfga-backfill k8s-gpu-sync k8s-gpu-prune
+.PHONY: render-helm-app-conf require-image-tag prod k8s-deploy k8s-template k8s-lint k8s-status k8s-logs k8s-rollback k8s-helm-clear-pending k8s-helm-adopt-orphans k8s-secrets-sync k8s-uninstall k8s-health k8s-reset-databases k8s-decommission-compose k8s-cluster-reset k8s-openfga-bootstrap k8s-openfga-backfill k8s-gpu-sync k8s-gpu-prune
 
 # ============================================================================
 # Конфигурация
@@ -406,18 +406,9 @@ k8s-cluster-reset:
 k8s-health:
 	@CHECK_PUBLIC="$${CHECK_PUBLIC:-1}" PLATFORM_NS=$(K8S_NAMESPACE) bash deploy/scripts/cluster-health.sh
 
-# Бэкап Postgres: $HOME/backups/platform/dump-<ts>.sql.gz. С S3=s3://... отправляет в Selectel.
-k8s-backup:
-	@PLATFORM_NS=$(K8S_NAMESPACE) bash deploy/scripts/backup-postgres.sh $(if $(S3),--s3 $(S3),)
-
-# Пустые сервисные БД и Redis под 0001_initial. CONFIRM=1 обязателен. Перед этим — make k8s-backup.
+# Сброс необратим. CONFIRM=1 обязателен.
 k8s-reset-databases:
 	@CONFIRM="$${CONFIRM:-0}" PLATFORM_NS=$(K8S_NAMESPACE) bash deploy/scripts/reset-service-databases.sh
-
-# Восстановление: make k8s-restore FILE=$HOME/backups/platform/dump-...sql.gz [YES=1 — без подтверждения]
-k8s-restore:
-	@if [ -z "$(FILE)" ]; then echo "Usage: make k8s-restore FILE=<path/to/dump.sql.gz>"; exit 1; fi
-	@PLATFORM_NS=$(K8S_NAMESPACE) YES="$${YES:-0}" bash deploy/scripts/restore-postgres.sh $(FILE)
 
 # ROUTER_PROVIDER обновляет один ключ из conf.local.json. Остальные значения сохраняет Helm.
 k8s-secrets-sync: render-helm-app-conf
@@ -520,8 +511,6 @@ help:
 	@echo "  make k8s-openfga-bootstrap [APPLY=0] - Bootstrap OpenFGA (default APPLY=1: Secret openfga-ids + helm pin)"
 	@echo "  make k8s-openfga-backfill - SQL/KV roster → OpenFGA tuples в поде (после wipe store / смены ключей)"
 	@echo "  make k8s-health          - Полная проверка кластера (deploy/scripts/cluster-health.sh)"
-	@echo "  make k8s-backup [S3=s3://...] - pg_dumpall в $HOME/backups/platform/ (опционально в Selectel S3)"
-	@echo "  make k8s-restore FILE=<path>  - Восстановление дампа в pod postgres-0"
 	@echo ""
 	@echo "============================================================================"
 	@echo "Документация (Zensical):"

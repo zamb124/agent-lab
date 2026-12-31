@@ -20,5 +20,6 @@ export function topupOptions(subscription: unknown) {
     return {
         invoice: isPlainRecord(subscription) && subscription.can_invoice === true,
         card: isPlainRecord(subscription) && subscription.can_topup === true,
+        needsReceiptEmail: isPlainRecord(subscription) && subscription.needs_receipt_email === true,
     };
 }

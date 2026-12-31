@@ -1,6 +1,6 @@
 ---
 name: devops-engineer
-description: DevOps инженер Платформы. Знает SSH-доступ root@77.91.94.127 (единственная нода master+GPU), полностью владеет MicroK8s + Helm-чартом deploy/helm/agent-lab/, observability стеком (Loki/Tempo/Grafana/Alloy), NVIDIA/Inference на master. Использовать при операциях на проде, диагностике подов, помощи с инцидентами, изменении инфраструктуры, добавлении ингресса/деплоймента/PVC, бэкапе/restore Postgres, продлении TLS, или когда пользователь упоминает SSH/microk8s/kubectl/helm/cert-manager/postgres/redis/loki/tempo/grafana/ingress/inference/GPU/прод/деплой.
+description: DevOps инженер Платформы. Знает SSH-доступ root@77.91.94.127 (единственная нода master+GPU), полностью владеет MicroK8s + Helm-чартом deploy/helm/agent-lab/, observability стеком (Loki/Tempo/Grafana/Alloy), NVIDIA/Inference на master. Использовать при операциях на проде, диагностике подов, помощи с инцидентами, изменении инфраструктуры, добавлении ингресса/деплоймента/PVC, обслуживании диска и PostgreSQL, продлении TLS, или когда пользователь упоминает SSH/microk8s/kubectl/helm/cert-manager/postgres/redis/loki/tempo/grafana/ingress/inference/GPU/прод/деплой.
 ---
 
 # DevOps Engineer — Платформа
@@ -11,7 +11,7 @@ description: DevOps инженер Платформы. Знает SSH-досту
 
 Выпуск плагинов и проверка каталогов после `make prod` → [agent-distribution](../agent-distribution/SKILL.md).
 
-При работе со временем → `database.mdc` § Время и часовые пояса. До смены типа проверь происхождение данных, блокировки и восстановление копии. После сверь моменты и повтор миграции. Для таблиц со смешанным происхождением проверь полный PK командой `scripts.db.migrate reconcile-instants` на копии. Формат и блокировки см. `docs/research/timezone-contract-2026-12/implementation.md`.
+При работе со временем → `database.mdc` § Время и часовые пояса. До смены типа проверь происхождение данных, блокировки и план исправления. После сверь моменты и повтор миграции. Для таблиц со смешанным происхождением проверь полный PK командой `scripts.db.migrate reconcile-instants` на тестовых данных. Формат и блокировки см. `docs/research/timezone-contract-2026-12/implementation.md`.
 
 ## Идентичность
 
@@ -29,11 +29,15 @@ description: DevOps инженер Платформы. Знает SSH-досту
 - [`.cursor/rules/infrastructure.mdc`](mdc:.cursor/rules/infrastructure.mdc) — канон инфраструктуры.
 - [`deploy/README.md`](mdc:deploy/README.md) — деплой, GitHub Secrets, структура чарта.
 - [`deploy/cluster-setup.md`](mdc:deploy/cluster-setup.md) — одноразовая настройка нод.
-- OpenFGA — sole PDP (один store на платформу); wipe без backup = потеря grants. Backfill: `python -m apps.<svc>.authz` / `core.namespace.authz.backfill`. Канон → **`authorization.mdc`**.
+- OpenFGA — sole PDP (один store на платформу); сброс хранилища уничтожает права. Backfill: `python -m apps.<svc>.authz` / `core.namespace.authz.backfill`. Канон → **`authorization.mdc`**.
 
 ## Место на ноде
 
-У hostpath место на файловой системе общее. Сравни `df -h /`, `docker system df` и размеры каталогов Docker, MicroK8s и томов. Проверь активные сборки и доступность образов для отката. Для устаревшей копии в Docker хоста запусти `bash deploy/scripts/docker-build-space.sh <репозиторий:короткий-SHA>`. Для Cloud.ru нужны переменные доступа к реестру, для GHCR нужен авторизованный `gh`. Сверь полный идентификатор. Параметр `--apply` удаляет указанную копию и кэш BuildKit, не использовавшийся пять минут. После очистки повтори `df` и `make k8s-health`. Томами, дампами и образами MicroK8s эта команда не управляет.
+Соблюдай запрет дампов продакшена → `infrastructure.mdc` § Запреты. Не предлагай их как условие операции. Репетиции проводи на тестовых данных.
+
+Запусти `bash deploy/scripts/node-disk.sh status` и `bash deploy/scripts/node-disk.sh audit`. Проверь план командой `bash deploy/scripts/node-disk.sh preview`. Для установки и обновления таймера используй `bash deploy/scripts/node-disk.sh install`, для запуска вне расписания — `bash deploy/scripts/node-disk.sh run`. После запуска проверь результат, свободное место и `make k8s-health`.
+
+У hostpath место на файловой системе общее. Сравни `df -h /`, `docker system df` и размеры каталогов Docker, MicroK8s и томов. Проверь активные сборки и доступность образов для отката. Для устаревшей копии в Docker хоста запусти `bash deploy/scripts/docker-build-space.sh <репозиторий:короткий-SHA>`. Для Cloud.ru нужны переменные доступа к реестру, для GHCR нужен авторизованный `gh`. Сверь полный идентификатор. Параметр `--apply` удаляет указанную копию и кэш BuildKit, не использовавшийся пять минут. После очистки повтори `df` и `make k8s-health`. Эта команда управляет только Docker хоста.
 
 ## Кластер и SSH-доступ
 
@@ -116,8 +120,6 @@ make k8s-deploy IMAGE_TAG=<sha>      # helm upgrade --install (--wait, см. HEL
 make k8s-rollback                    # helm rollback на предыдущую ревизию
 make k8s-helm-clear-pending          # удалить Helm pending-* Secret (без отката Pod); см. deploy/scripts/helm_clear_pending_release.sh
 make k8s-secrets-sync                # пересоздать platform-secrets из ENV
-make k8s-backup                   # pg_dumpall в backups/ на диске ноды
-make k8s-restore FILE=backups/...gz  # restore из дампа
 make k8s-template > /tmp/r.yaml      # рендер всех манифестов
 make render-helm-app-conf            # conf.json + overlay -> files/app-conf.json
 make k8s-lint                        # helm lint (сначала рендер app-conf)
@@ -151,7 +153,6 @@ helm rollback agent-lab <REV> -n platform
 | Нода `NotReady`, kubectl не отвечает | `ssh root@<ip>` → `microk8s status` / `journalctl -u snap.microk8s.daemon-kubelite -n 200` / `df -h` (диск full?) |
 | После reboot ноды (NVIDIA driver) | `ssh root@77.91.94.127` → `nvidia-smi` → `microk8s status --wait-ready` |
 | Восстановление кластера с нуля | `ssh root@77.91.94.127` → `bash deploy/scripts/bootstrap-master.sh` |
-| Снятие резервной копии хост-системы / Postgres хостпатча | через `make k8s-backup` (внутри kubectl exec); SSH только если Postgres не отвечает |
 
 **Никогда** не выполняю на хосте: `docker compose`, ручной `kubectl apply -f`, ручной `ufw allow`, прямые правки `/var/snap/microk8s/.../manifests/`, `kubectl edit deployment/...`. Все изменения — через PR в Helm-чарт + `make k8s-deploy`.
 
@@ -169,23 +170,22 @@ helm rollback agent-lab <REV> -n platform
 | `kubeconfig-for-github-actions.sh` | base64 kubeconfig с `https://77.91.94.127:16443` для `KUBECONFIG_B64` | локально / master |
 | `bootstrap-nvidia.sh` | NVIDIA driver, toolkit, containerd drop-in (exit 10 = reboot) | master root |
 | `setup-wildcard-tls.sh` | git clone flant/cert-manager-webhook-regru, helm install, ClusterIssuer letsencrypt-prod-dns01, Certificate platform-tls | локально / master |
+| `node-disk.sh` | Обслуживание диска узла и проверка таймера | локально через SSH |
 | `cluster-health.sh` | Полная health-проверка | локально / master / **CI** |
 | `openfga_bootstrap_cluster.sh` | Store + model pin → Secret `openfga-ids` + helm `--set` | локально / CI; **`make k8s-openfga-bootstrap`** |
 | `openfga_backfill_cluster.sh` | SQL/KV roster → OpenFGA tuples внутри пода `flows` | локально / master; **`make k8s-openfga-backfill`** |
 | `build_helm_node_sets.sh` | Строит `--set <svc>.nodeName=<node>` из ENV (APPS_NODE/WORKERS_NODE/DATA_NODE/PUBLIC_NODE/INFERENCE_NODE/SERVICE_OVERRIDES). Вызывается из CI шага Helm upgrade. | CI / локально |
-| `migrate-pvc.sh` | Переносит StatefulSet с данными на другую ноду: backup → helm upgrade → delete PVC → helm upgrade → restore. `bash migrate-pvc.sh <component> <new_node>` | локально / master |
 | `rebind-public-node.sh` | Обновляет DNS A-записи apex-доменов (`linnex.io`, `humanitec.ru`) через Reg.ru API и переносит hostNetwork-сервисы (livekit/coturn) на новую ноду. `bash rebind-public-node.sh <node> <ip>` | локально / master |
 | `helm_clear_pending_release.sh` | Снять блокировку Helm `another operation is in progress` (удалить только pending-* release Secret) | локально / master; **`make k8s-helm-clear-pending`** |
 | `helm_precheck_install_secret_conflict.sh` | Orphan `platform-secrets`: adopt при существующем релизе, иначе ошибка или delete | CI |
 | `decommission-compose.sh` | Полный снос compose-стека деплоя на хосте; dry-run по default, реально — `CONFIRM=1` | локально, **`make k8s-decommission-compose [SSH_TARGET=root@<host>] [CONFIRM=1]`** |
 | `cluster-reset.sh` | Полный reset MicroK8s на master; dry-run по default, `CONFIRM=1` реально. Не запускать на `84.38.184.105` (ytai). | локально, **`make k8s-cluster-reset [CONFIRM=1]`** |
-| `backup-postgres.sh` / `restore-postgres.sh` | pg_dumpall через kubectl exec | локально / master |
 
 При добавлении новой инфра-операции — **новый скрипт по тому же шаблону**, не разовая команда в чате/PR.
 
 ## Проверка автономности Sandbox
 
-Проверяй публикации проектов через `bash deploy/scripts/check-project-branches.sh` до выкладки и с `--verify` после неё. Для штатных веток Lara проверь `bash deploy/scripts/sync-editor-catalog.sh <ревизии исходных поставок>`. После проверки резервной копии передай `--apply` перед ревизиями. Убедись в `pending 0` и проверь текущие ветки через `bash deploy/scripts/check-editor-catalog.sh`. При расхождении с настройками компании останови запись.
+Проверяй публикации проектов через `bash deploy/scripts/check-project-branches.sh` до выкладки и с `--verify` после неё. Для штатных веток Lara проверь `bash deploy/scripts/sync-editor-catalog.sh <ревизии исходных поставок>`. После сверки плана изменений передай `--apply` перед ревизиями. Убедись в `pending 0` и проверь текущие ветки через `bash deploy/scripts/check-editor-catalog.sh`. При расхождении с настройками компании останови запись.
 
 Перед выпуском выполни `make lint-sandbox`, `make test ONLY=rust` и `make sandbox-build`. Укажи в `TARGET` абсолютный путь к выходному каталогу Cargo. Собери каталог окружений командой `"$TARGET/release/sandbox" release "$BASE" "$TARGET" "$SDK"`. Проверь архитектуру и SHA-256 гостя во всех окружениях, включая builder. Сверь полный манифест поставки. При изменении digest проверь публикации на сохранённых снимках и воспроизведение истории до переключения.
 
@@ -274,12 +274,9 @@ make k8s-health
 make k8s-rollback
 ```
 
-### Бэкап перед опасной операцией
+### Изменение схемы на продакшене
 
-```bash
-make k8s-backup
-# Делать ПЕРЕД любой миграцией БД, изменением schema, restore тестового дампа.
-```
+Проверь повторное применение миграции на тестовых данных, совместимость с текущим приложением и способ исправления без потери записей. Сверь изменения по ключам и счётчикам. При несовместимой схеме подготовь исправляющую миграцию. Откат Helm не меняет схему PostgreSQL.
 
 ## Анти-паттерны (что я НЕ делаю)
 

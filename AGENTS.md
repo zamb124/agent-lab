@@ -2,6 +2,8 @@
 
 Канон — `.cursor/rules/`: конституция `main.mdc`, взаимодействие `architecture.mdc`, канон самих правил `rules.mdc`, домены — `<домен>.mdc`. Процедуры — `.cursor/skills/`: выравнивание кода под канон — `refactor-engineer`, backend — `backend-engineer`, UI — `frontend-engineer`, развитие worktracker — `worktracker-evolution`, прод и релизы — `devops-engineer`, десктоп Linnex Agent (сборка, релиз, подпись) — `desktop-engineer`, мобильные Linnex и Linnex Agents (iOS, Android, сторы) — `mobile-engineer`, каталоги плагинов и MCP Registry — `agent-distribution`, новый сервис — `new-service`, tools — `design-flow-tools`, UI-документация — `documentator`, маркетинг Linnex в рунете — `marketer`.
 
+При работе с продакшеном и миграциями учитывай запрет дампов → `infrastructure.mdc` § Запреты. Обслуживание диска → `devops-engineer`.
+
 ## Поиск по коду
 
 Порядок: правило → граф → семантика → grep → чтение. Инструменты и формулировка запросов → `.cursor/rules/code_search.mdc`.

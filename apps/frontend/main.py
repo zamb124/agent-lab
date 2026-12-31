@@ -232,6 +232,7 @@ async def frontend_startup(
         resolver = get_geoip_resolver(geoip)
         _ = await asyncio.to_thread(resolver.country_of, "0.0.0.0")
 
+    PaymentProviderFactory.initialize(get_settings().payment_providers)
     if is_testing():
         return
     _ = await ensure_system_admin_membership(
@@ -256,7 +257,6 @@ async def frontend_startup(
     n = await billing_service.ensure_settlement_rules_materialized_for_all_companies()
     logger.info("frontend.settlement", n=n)
 
-    PaymentProviderFactory.initialize(get_settings().payment_providers)
     logger.info("frontend.event")
     schedule_docs_assistant_bootstrap(
         rag_client=rag_client,

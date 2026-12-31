@@ -7,8 +7,9 @@ from pathlib import Path
 import pymupdf
 import pytest
 from httpx2 import AsyncClient
-from playwright.async_api import Locator, Page, Route, expect
+from playwright.async_api import Locator, Page, expect
 
+from apps.frontend.di import FrontendDi
 from core.identity.agreements import Offer, document_copy
 from core.identity.authority import set_workspace_hold
 from core.models.i18n_models import Language
@@ -18,7 +19,8 @@ from core.platform_brand.resolver import resolve_brand
 from core.types import parse_json_array, parse_json_object, require_json_object
 from core.utils.time import format_instant
 from scripts.tools.legal_evidence import verify_export
-from tests.fixtures.agreements import allow_test_checkout, business_workspace, checkout_request
+from tests.fixtures.agreements import business_workspace, checkout_request
+from tests.fixtures.auth import principal_without_email
 from tests.ui.e2e.platform_menu import (
     open_mobile_user_menu,
     open_profile,
@@ -388,28 +390,11 @@ async def test_request_deletion(frontend_ui: AppUI, ui_page_system: Page, unique
     await _screen(page, "deletion-confirmation", deletion)
 
 
-async def _checkout_route(page: Page, frontend_client: AsyncClient, endpoint: str) -> None:
-    """Use a test-only release in ASGI without enabling payments on the shared workers."""
-    async def approved_checkout(route: Route) -> None:
-        request = route.request
-        headers = await request.all_headers()
-        assert request.method == "POST" and request.url.endswith(endpoint)
-        forwarded = await frontend_client.post(request.url, content=request.post_data_buffer, headers={
-            key: value for key, value in headers.items()
-            if key in ("accept-language", "content-type", "cookie", "authorization",
-                       "origin", "referer", "x-csrf-token")
-        })
-        await route.fulfill(status=forwarded.status_code, body=forwarded.content, content_type="application/json")
-
-    _ = await page.route("**" + endpoint, approved_checkout)
-
-
 async def test_system_ledger_invoice_lookup(
     ui_page_system_admin: Page, frontend_client: AsyncClient, auth_headers: dict[str, str],
-    unique_id: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    unique_id: str, tmp_path: Path,
 ) -> None:
     domain = "linnex.io"
-    _ = allow_test_checkout(monkeypatch, domain)
     workspace = await business_workspace(frontend_client, auth_headers, unique_id)
     owner = {"Authorization": f"Bearer {workspace.token}", "Host": f"{workspace.company.subdomain}.{domain}"}
     body = await checkout_request(frontend_client, owner, 10900, "invoice")
@@ -418,11 +403,11 @@ async def test_system_ledger_invoice_lookup(
     invoice = CreatePaymentResponse.model_validate_json(result.text)
     original = await frontend_client.get(invoice.payment_url, headers=owner)
     assert original.status_code == 200
-    await _settle_in_system(ui_page_system_admin, frontend_client, workspace.company, invoice, original.content, tmp_path)
+    await _settle_in_system(ui_page_system_admin, workspace.company, invoice, original.content, tmp_path)
 
 
 async def _settle_in_system(
-    page: Page, frontend_client: AsyncClient, company: Company, invoice: CreatePaymentResponse,
+    page: Page, company: Company, invoice: CreatePaymentResponse,
     pdf: bytes, tmp_path: Path,
 ) -> None:
     assert invoice.payment_purpose is not None
@@ -518,20 +503,10 @@ async def _settle_in_system(
     await _screen(page, "ledger-mismatch", ledger)
     await inputs.nth(2).fill("1234567890")
     await check.click()
-    # The shared HTTP worker has no fiscal release. It must reject a valid transfer.
-    async with page.expect_response("**" + endpoint) as denied:
-        await credit.click()
-    assert (await denied.value).status == 503
-    await expect(form.get_by_role("alert")).to_contain_text("проверку документов")
-    await expect(check).not_to_be_checked()
     unchanged = await Company.get(company.company_id)
     assert unchanged and unchanged.balance == initial_balance
     assert not await LegalRecord.get("settled:" + invoice.transaction_id)
 
-    # Only the test process has an invoice-only approval. Relay the actual browser request
-    # to the same ASGI endpoint with its own cookies, preserving authentication and the DB.
-    await _checkout_route(page, frontend_client, endpoint)
-    await check.click()
     async with page.expect_response("**" + endpoint) as accepted:
         await credit.click()
     applied = await accepted.value
@@ -569,10 +544,9 @@ async def _settle_in_system(
 async def test_invoice_history_and_profile_copy(
     frontend_ui: AppUI, frontend_client: AsyncClient, auth_headers: dict[str, str],
     ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str,
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, language: str,
+    tmp_path: Path, language: str,
 ) -> None:
     domain = frontend_ui.domain
-    _ = allow_test_checkout(monkeypatch, domain)
     workspace = await business_workspace(frontend_client, auth_headers, unique_id, domain=domain)
     slug = workspace.company.subdomain
     assert slug
@@ -600,7 +574,7 @@ async def test_invoice_history_and_profile_copy(
     await page.wait_for_url(url)
     await expect(row).to_contain_text("Ожидает оплаты")
     await expect(row).not_to_contain_text("Зачислено")
-    await expect(billing.locator('button[slot="actions"]')).to_have_count(0)
+    await expect(billing.locator('button[slot="actions"]')).to_have_count(1)
     await expect(page.get_by_text("Оплата прошла", exact=False)).to_have_count(0)
     await expect(page.get_by_text("Статус платежа — в истории пополнений.", exact=False)).to_be_hidden(timeout=12000)
     link = row.locator("a[download]")
@@ -660,20 +634,15 @@ async def test_payment_help_is_private(sync_ui: AppUI, ui_page_system: Page) -> 
 
 
 async def test_issue_from_billing_dialog(
-    ui_page_system_admin: Page, frontend_ui: AppUI, frontend_client: AsyncClient, auth_headers: dict[str, str],
+    ui_page_system_admin: Page, frontend_ui: AppUI, frontend_client: AsyncClient, frontend_di: FrontendDi,
     ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str,
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    tmp_path: Path,
 ) -> None:
     domain = frontend_ui.domain
-    _ = allow_test_checkout(monkeypatch, domain)
-    workspace = await business_workspace(frontend_client, auth_headers, unique_id, domain=domain)
+    account = await principal_without_email(frontend_di, unique_id)
+    workspace = await business_workspace(frontend_client, account.headers, unique_id, domain=domain)
     slug = workspace.company.subdomain
     assert slug
-    owner = {"Authorization": f"Bearer {workspace.token}", "Host": f"{slug}.{domain}"}
-    subscription = await frontend_client.get("/frontend/api/billing/subscription", headers=owner)
-    assert subscription.status_code == 200
-    methods = parse_json_object(subscription.text)
-    assert methods["can_invoice"] is True and methods["can_topup"] is False
     page = await ui_authenticated_page_factory(workspace.token)
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -683,23 +652,9 @@ async def test_issue_from_billing_dialog(
     billing = page.locator("frontend-billing-page")
     await expect(billing).to_be_visible(timeout=20000)
     endpoint = "/frontend/api/billing/topup"
-    await _checkout_route(page, frontend_client, endpoint + "/quote")
-    await _checkout_route(page, frontend_client, endpoint)
-    # The shared worker has no payment approval. Feed the ASGI subscription through the
-    # normal response event, then follow the actual billing button and modal.
-    await page.wait_for_load_state("networkidle")
-    await page.wait_for_function("""() => {
-        const state = window.__PLATFORM_BUS__?.getState();
-        return state?.frontendBillingSubscription?.lastResult && !state.frontendBillingSubscription.busy
-            && state.frontendBillingHistory?.lastResult && !state.frontendBillingUsage.busy;
-    }""")
     topup = billing.get_by_role("button", name="Пополнить баланс")
-    await expect(billing.locator('page-header button[slot]')).to_have_count(0)
-    await page.evaluate("""result => window.__PLATFORM_BUS__.dispatch(
-        'frontend/billing_subscription/succeeded', {result, request: null}, {source: 'ws'}
-    )""", methods)
     action = billing.locator('page-header button[slot]')
-    await expect(action).to_have_count(1)
+    await expect(action).to_have_count(1, timeout=20000)
     await page.evaluate("document.fonts.ready")
     await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     if await action.get_attribute("slot") == "overflow":
@@ -708,10 +663,39 @@ async def test_issue_from_billing_dialog(
     await _screen(page, "invoice-entry", billing)
     await topup.click()
     dialog = page.locator("frontend-topup-modal")
-    field = dialog.locator("platform-field input:visible")
+    field = dialog.get_by_role("spinbutton", name="Сумма")
     submit = ui_form_submit(dialog)
     await expect(field).to_be_visible()
-    await expect(dialog).to_contain_text("Пополнение по счёту")
+    channels = dialog.get_by_role("group", name="Способ оплаты")
+    invoice_method = channels.get_by_role("button", name="По счёту")
+    card_method = channels.get_by_role("button", name="Картой")
+    await expect(invoice_method).to_have_attribute("aria-pressed", "true")
+    await card_method.click()
+    await expect(card_method).to_have_attribute("aria-pressed", "true")
+    email = dialog.locator('input[type="email"]')
+    await expect(email).to_be_visible()
+    await email.fill("not-an-address")
+    await email.blur()
+    await expect(submit).to_be_disabled()
+    await email.fill("receipt@example.org")
+    await email.blur()
+    await expect(submit).to_be_enabled()
+    await _screen(page, "card-email", dialog)
+    await field.fill("500")
+    await field.blur()
+    async with page.expect_response("**" + endpoint + "/quote") as card_preview:
+        await submit.click()
+    card = await card_preview.value
+    assert card.status == 200 and card.request.post_data_json == {
+        "amount": 500, "method": "card", "receipt_email": "receipt@example.org",
+    }
+    await expect(dialog.locator(".review")).to_contain_text("receipt@example.org")
+    await expect(dialog.locator(".review")).to_contain_text(str(parse_json_object(await card.text())["text"]))
+    await _screen(page, "card-preview", dialog)
+    await dialog.get_by_role("button", name="Изменить сумму").click()
+    await invoice_method.click()
+    await expect(email).to_have_count(0)
+    await expect(invoice_method).to_have_attribute("aria-pressed", "true")
     await _screen(page, "invoice-amount", dialog)
     await field.fill("99")
     await field.blur()
@@ -775,7 +759,7 @@ async def test_issue_from_billing_dialog(
     assert first.read_bytes() == second.read_bytes()
     current = await Company.get(workspace.company.company_id)
     assert current and current.balance == workspace.company.balance
-    await _settle_in_system(ui_page_system_admin, frontend_client, workspace.company, invoice, first.read_bytes(), tmp_path)
+    await _settle_in_system(ui_page_system_admin, workspace.company, invoice, first.read_bytes(), tmp_path)
     _ = await page.reload(wait_until="domcontentloaded")
     await expect(row).to_have_count(1, timeout=20000)
     await expect(row).to_contain_text("Зачислено")

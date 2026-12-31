@@ -17,10 +17,10 @@ from core.authz.types import AuthzRelation
 from core.billing.quotes import BillingQuotes, company_quotes
 from core.clients.payment import PaymentProviderFactory
 from core.clients.payment.tinkoff_provider import TinkoffProvider
-from core.context import require_active_company, require_context
+from core.context import require_active_company
 from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
 from core.identity.agreements import legal_session
-from core.identity.legal_access import agreement_for, require_release
+from core.identity.legal_access import agreement_for
 from core.logging import get_logger
 from core.models.billing_models import TariffPlan
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
@@ -38,7 +38,6 @@ from core.payments.checkout import quote_topup
 from core.payments.invoices import invoice_for
 from core.platform_brand.resolver import require_brand_resolver
 from core.request_scope import require_company, require_company_admin, require_system_admin
-from core.types import require_json_object
 from core.websocket import EmptyPayload, raise_forbidden, raise_invalid
 
 logger = get_logger(__name__)
@@ -64,19 +63,13 @@ async def _payment_methods(company: Company, user: User, di: Di) -> tuple[bool, 
     if "agreement_id" not in company.metadata or company.owner_user_id != user.user_id:
         return False, False
     try:
-        release = await require_release(require_context().host, payments=True)
         await di.authz_service.require_company_admin(company_id=company.company_id, user_id=user.user_id)
-    except (PlatformUnavailableError, AuthzDenied):
-        return False, False
-    if not release:
+    except AuthzDenied:
         return False, False
     agreement = await agreement_for(company)
-    party = require_json_object(agreement.original.verified_data()["party"])
-    business = party["kind"] in ("company", "entrepreneur")
     provider = PaymentProviderFactory.get_default_provider()
-    card = bool(release.card_receipt and (not business or release.corporate_cards) and provider and provider.is_enabled()
-                and provider.config.receipt_enabled and user.emails and user.emails[0].strip())
-    return card, business and release.invoice_vat is not None
+    card = bool(provider and provider.is_enabled() and provider.config.receipt_enabled)
+    return card, agreement.party.business
 
 
 async def op_billing_subscription(
@@ -87,7 +80,7 @@ async def op_billing_subscription(
     company, available, held = await di.billing_service.subscription_funds(scope.company_id)
     card, invoice = await _payment_methods(company, user, di)
     return BillingSubscription(
-        can_topup=card, can_invoice=invoice,
+        can_topup=card, can_invoice=invoice, needs_receipt_email=card and not user.email.strip(),
         can_change_plan=_can_change_plan(company, user),
         sandbox=await SandboxMonth.allowance(company.company_id),
         plan=company.tariff_plan.value,
@@ -138,7 +131,6 @@ async def op_billing_plan_change(
 
 async def _checkout_provider(di: Di, method: str) -> TinkoffProvider | None:
     _ = await require_company_admin(di.authz_service)
-    _ = await require_release(require_context().host, payments=True)
     if method == "invoice":
         return None
     provider = PaymentProviderFactory.get_default_provider()
@@ -149,7 +141,7 @@ async def _checkout_provider(di: Di, method: str) -> TinkoffProvider | None:
 
 async def op_billing_topup_quote(payload: CreatePaymentRequest, *, user: User, di: Di) -> PaymentQuote:
     provider = await _checkout_provider(di, payload.method)
-    return await quote_topup(require_active_company(), user, payload.amount, provider)
+    return await quote_topup(require_active_company(), user, payload, provider)
 
 
 async def op_billing_topup(

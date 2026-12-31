@@ -5,16 +5,15 @@
 # Использование:
 #   bash deploy/scripts/migrate-pvc.sh <component> <new_node>
 #
-# component: postgres | redis | loki | tempo | grafana
+# component: loki | tempo | grafana
 # new_node:  имя ноды (kubernetes.io/hostname), например master или gpu-worker
 #
 # ВНИМАНИЕ: скрипт останавливает компонент на время переноса. Другие сервисы,
-# зависящие от postgres/redis, будут недоступны на время миграции (~5–15 мин).
+# зависящие от него, будут недоступны на время миграции (~5–15 мин).
 #
 # Требования:
 #   - kubectl (или microk8s kubectl)
 #   - helm (или microk8s helm3)
-#   - pg_dumpall / pg_restore (для postgres)
 #   - Доступ к кластеру (kubeconfig)
 
 set -euo pipefail
@@ -28,16 +27,16 @@ NEW_NODE="${2:-}"
 
 if [ -z "$COMPONENT" ] || [ -z "$NEW_NODE" ]; then
   echo "Использование: $0 <component> <new_node>"
-  echo "  component: postgres | redis | loki | tempo | grafana"
+  echo "  component: loki | tempo | grafana"
   echo "  new_node:  master | gpu-worker | <любое kubernetes.io/hostname>"
   exit 1
 fi
 
-VALID_COMPONENTS="postgres redis loki tempo grafana"
-if ! echo "$VALID_COMPONENTS" | grep -qw "$COMPONENT"; then
-  log_error "Неизвестный компонент: $COMPONENT. Допустимые: $VALID_COMPONENTS"
-  exit 1
-fi
+# Проверять до любых операций с томами. Рабочие базы переносить так нельзя.
+case "$COMPONENT" in
+  loki|tempo|grafana) ;;
+  *) log_error "Разрешены только loki, tempo и grafana"; exit 2 ;;
+esac
 
 K="$KUBECTL"
 H="$HELM"
@@ -54,8 +53,6 @@ log_section "Перенос $COMPONENT → $NEW_NODE"
 
 # Определяем Helm path для nodeName
 case "$COMPONENT" in
-  postgres) HELM_NODE_PATH="postgres.nodeName" ;;
-  redis)    HELM_NODE_PATH="redis.nodeName" ;;
   loki)     HELM_NODE_PATH="observability.loki.nodeName" ;;
   tempo)    HELM_NODE_PATH="observability.tempo.nodeName" ;;
   grafana)  HELM_NODE_PATH="observability.grafana.nodeName" ;;
@@ -85,17 +82,6 @@ else
   mkdir -p "$BACKUP_PATH"
 
   case "$COMPONENT" in
-    postgres)
-      log_do "pg_dumpall → $BACKUP_PATH/dump.sql"
-      $K exec -n "$PLATFORM_NS" postgres-0 -- \
-        pg_dumpall -U platform_user > "$BACKUP_PATH/dump.sql"
-      ;;
-    redis)
-      log_do "BGSAVE + copy dump.rdb → $BACKUP_PATH/"
-      $K exec -n "$PLATFORM_NS" redis-0 -- redis-cli BGSAVE
-      sleep 3
-      $K cp "${PLATFORM_NS}/redis-0:/data/dump.rdb" "$BACKUP_PATH/dump.rdb"
-      ;;
     loki|tempo|grafana)
       MOUNT_PATH=""
       case "$COMPONENT" in
@@ -144,14 +130,6 @@ log_do "kubectl delete statefulset $COMPONENT"
 $K delete statefulset "$COMPONENT" -n "$PLATFORM_NS" --wait=false 2>/dev/null || true
 
 case "$COMPONENT" in
-  postgres)
-    log_do "kubectl delete pvc data-postgres-0"
-    $K delete pvc "data-postgres-0" -n "$PLATFORM_NS" --wait=false 2>/dev/null || true
-    ;;
-  redis)
-    log_do "kubectl delete pvc data-redis-0"
-    $K delete pvc "data-redis-0" -n "$PLATFORM_NS" --wait=false 2>/dev/null || true
-    ;;
   loki)
     log_do "kubectl delete pvc data-loki-0"
     $K delete pvc "data-loki-0" -n "$PLATFORM_NS" --wait=false 2>/dev/null || true
@@ -180,22 +158,6 @@ log_ok "Pod $COMPONENT поднялся на $NEW_NODE (с пустыми дан
 log_section "6) Restore данных"
 
 case "$COMPONENT" in
-  postgres)
-    log_info "Ожидаем готовности postgres-0..."
-    $K wait pod/postgres-0 -n "$PLATFORM_NS" \
-      --for=condition=ready --timeout=120s
-    log_do "psql restore из $BACKUP_PATH/dump.sql"
-    $K exec -i -n "$PLATFORM_NS" postgres-0 -- \
-      psql -U platform_user postgres < "$BACKUP_PATH/dump.sql"
-    ;;
-  redis)
-    log_info "Ожидаем готовности redis-0..."
-    $K wait pod/redis-0 -n "$PLATFORM_NS" \
-      --for=condition=ready --timeout=60s
-    log_do "Останавливаем redis, копируем dump.rdb, перезапускаем"
-    $K cp "$BACKUP_PATH/dump.rdb" "${PLATFORM_NS}/redis-0:/data/dump.rdb"
-    $K exec -n "$PLATFORM_NS" redis-0 -- redis-cli DEBUG RELOAD
-    ;;
   loki|tempo|grafana)
     MOUNT_PATH=""
     case "$COMPONENT" in

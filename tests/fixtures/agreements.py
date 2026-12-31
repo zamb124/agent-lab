@@ -2,23 +2,17 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import timedelta
 from http.cookies import SimpleCookie
 from typing import Literal
 
-import pytest
 from httpx2 import AsyncClient
 
-from core.config.models import LegalRelease
 from core.context import reset_context, set_context
 from core.identity.authority import set_workspace_hold
-from core.identity.legal_access import edition
 from core.models.context_models import Context
 from core.models.identity_models import Company, LegalRecord, User
-from core.models.payment_models import PaymentQuote, ReceiptTerms
-from core.platform_brand.resolver import require_brand_resolver, resolve_brand
+from core.models.payment_models import PaymentQuote
 from core.types import JsonObject, parse_json_object
-from core.utils.time import utcnow
 
 
 async def acceptance(
@@ -91,22 +85,6 @@ async def business_workspace(
     for header in accepted.headers.get_list("set-cookie"):
         cookies.load(header)
     return BusinessWorkspace(company, cookies["auth_token"].value)
-
-
-def allow_test_checkout(
-    monkeypatch: pytest.MonkeyPatch, domain: str, *, personal_card: ReceiptTerms | None = None,
-) -> LegalRelease:
-    server = require_brand_resolver().server
-    assert server.env == "test"
-    release = LegalRelease(
-        parties=frozenset({"company"}) if personal_card is None else frozenset({"personal"}),
-        terms_sha256=edition(domain, resolve_brand(domain)),
-        approved_at=utcnow() - timedelta(minutes=5), expires_at=utcnow() + timedelta(minutes=10),
-        contracts="2" * 64, security="3" * 64, data_map="4" * 64,
-        payments="5" * 64, invoice_vat="exempt" if personal_card is None else None, card_receipt=personal_card,
-    )
-    monkeypatch.setitem(server.legal_releases, domain, release)
-    return release
 
 
 async def checkout_request(

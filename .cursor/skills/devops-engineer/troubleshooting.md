@@ -80,8 +80,8 @@ kubectl get events -n platform --sort-by='.lastTimestamp' | tail -30
 - init.sql упал → `kubectl logs postgres-0 -n platform`. Часто из-за прав на ConfigMap или дубликата в init.sql.
 
 **Решение:**
-- При нехватке места: cleanup накопленных snap revisions: `ssh root@77.91.94.127 'snap set system refresh.retain=2 && snap refresh'`.
-- При проблемах с init.sql: правка `deploy/helm/agent-lab/files/postgres-init.sql` + `make k8s-deploy`. Если PVC уже инициализирован старой версией — init.sql НЕ перезапустится. Решение: `kubectl exec postgres-0 -- psql ...` для миграции вручную или пересоздание PVC (с потерей данных — нужен backup).
+- При нехватке места проверь `bash deploy/scripts/node-disk.sh status` и `bash deploy/scripts/node-disk.sh preview`. Диск общий для hostpath и контейнеров.
+- Если PVC инициализирован, исправляй схему миграцией. Не пересоздавай рабочий том. Запрет дампов → `infrastructure.mdc` § Запреты.
 
 ## 5. Inference не запускается на GPU
 
@@ -271,7 +271,7 @@ kubectl get sc microk8s-hostpath -o yaml | grep allowVolumeExpansion
 - StorageClass `microk8s-hostpath` не поддерживает онлайн-расширение → `allowVolumeExpansion: false`.
 
 **Решение:**
-- Backup → удалить PVC → пересоздать с большим размером → restore.
+- Проверь свободное место на узле и расширяй файловую систему с сохранением тома.
 
 ## 12. Планировщик не назначает Inference на master
 

@@ -12,7 +12,6 @@ from pydantic import Field, StrictBool
 
 from core.clients.payment.tinkoff_token import rubles_to_kopecks
 from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError
-from core.identity.legal_access import require_release
 from core.models import StrictBaseModel
 from core.models.external_payment_claim import ExternalPaymentClaim
 from core.models.identity_models import LegalRecord
@@ -117,12 +116,10 @@ async def reconcile_transfer(bank: BankReceipt, actor_id: str) -> bool:
         if transaction.balance_applied or transaction.status != PaymentStatus.PENDING:
             raise PlatformConflictError("Invoice already closed", error_code="invoice_closed")
         order = invoice.order
-        release = await require_release(order.host, payments=True)
+        # Match the issued invoice, even if the cash register settings have since changed.
         terms = require_json_object(order.verified_data()["terms"])
-        if (not release or not release.invoice_vat or release.invoice_vat != terms["vat"]
-                or release.payments != terms["payment_approval"]
-                or terms["issuer"] != Issuer.from_host(order.host).model_dump(mode="json")):
-            raise PlatformAccessDeniedError("Invoice payments unavailable", error_code="legal_release_required")
+        if terms["issuer"] != Issuer.from_host(order.host).model_dump(mode="json"):
+            raise PlatformConflictError("Invoice issuer changed", error_code="invoice_mismatch")
         transaction.external_payment_id = operation
         transaction.completed_at = utcnow()
         try:

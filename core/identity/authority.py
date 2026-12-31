@@ -6,18 +6,10 @@ from uuid import uuid4
 
 from oxyde import atomic
 
-from core.config.models import LegalRelease
 from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError
 from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, LegalRecord
-from core.types import JsonObject
 from core.utils.time import Instant, format_instant, parse_instant, utcnow
-
-
-def require_party(release: LegalRelease | None, party: JsonObject) -> None:
-    kind = party.get("kind")
-    if not isinstance(kind, str) or (release is not None and kind not in release.parties):
-        raise PlatformAccessDeniedError("Customer category is not approved", error_code="party_not_approved")
 
 
 async def check_hold(receipt: LegalRecord, delegated_at: Instant | None) -> str | None:

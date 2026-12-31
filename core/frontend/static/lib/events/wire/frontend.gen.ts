@@ -535,6 +535,7 @@ export interface BillingRate {
  */
 export interface BillingSubscription {
     "can_topup": boolean;
+    "needs_receipt_email"?: boolean | undefined;
     "can_invoice"?: boolean | undefined;
     "can_change_plan": boolean;
     "plan": string;
@@ -955,6 +956,7 @@ export interface CreateEmbedConfigRequest {
 export interface CreatePaymentRequest {
     "method"?: "card" | "invoice" | undefined;
     "amount": number;
+    "receipt_email"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2082,6 +2084,7 @@ export interface Party {
 export interface PaymentConfirmation {
     "method"?: "card" | "invoice" | undefined;
     "amount": number;
+    "receipt_email"?: string | null | undefined;
     "quote_id": string;
     "digest": string;
     "confirmed": boolean;

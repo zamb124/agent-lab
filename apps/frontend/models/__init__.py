@@ -374,6 +374,7 @@ class ServiceStatus(BaseModel):
 class BillingSubscription(BaseModel):
     """Информация о подписке"""
     can_topup: bool
+    needs_receipt_email: bool = False
     can_invoice: bool = False
     can_change_plan: bool
     plan: str

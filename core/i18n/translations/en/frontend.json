@@ -1850,6 +1850,9 @@
     "close_match": "Close review"
   },
   "topup_modal": {
+    "receipt_email": "Receipt email",
+    "email_hint": "We’ll use this address only for the receipt for this payment.",
+    "err_email": "Enter a valid email address for your receipt.",
     "header": "Top up balance",
     "label_amount": "Amount",
     "amount_hint": "RUB 100 to 1,000,000",

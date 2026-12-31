@@ -159,7 +159,7 @@ class PaymentService:
             success_url=success_url,
             fail_url=fail_url,
             notification_url=notification_url,
-            customer_email=receipt_email(user),
+            customer_email=receipt_email(user, payment),
             language="ru",
             metadata={},
         )
@@ -167,7 +167,7 @@ class PaymentService:
         if reserved:
             _, terms = await verified_order(transaction)
             payment_request.receipt = ReceiptTerms.model_validate(terms["receipt"])
-            if terms.get("corporate_cards"):
+            if terms.get("inn"):
                 payment_request.customer_name = str(terms["buyer"])
                 payment_request.customer_inn = str(terms["inn"])
             payment_response = await provider.create_payment(payment_request)

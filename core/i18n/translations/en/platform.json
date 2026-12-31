@@ -448,7 +448,6 @@
     "errors": {
         "network_unavailable": "No response received. Check your connection and the operation status.",
         "offer_changed": "This offer has changed. Select Edit details and open the terms again.",
-        "party_not_approved": "Agreements are currently unavailable for this customer type.",
         "payment_authority_required": "This payment method is unavailable.",
         "invoice_mismatch": "Check the invoice number, payer tax ID and amount.",
         "invoice_closed": "Invoice closed. Refresh the list.",

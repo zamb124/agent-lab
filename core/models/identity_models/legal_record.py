@@ -119,9 +119,8 @@ class LegalRecord(PlatformModel):
         if offer.record_id != agreement.original_id():
             raise ValueError("Incorrect contract offer")
         party = Party.model_validate(offer.verified_data()["party"])
-        business = party.kind in ("company", "entrepreneur")
         if (terms.get("inn") != party.inn or terms.get("buyer") != party.registered_name
-                or (terms.get("provider") == "invoice" or bool(terms.get("corporate_cards"))) != business):
+                or (terms.get("provider") == "invoice" and not party.business)):
             raise ValueError("Payer differs from the accepted contract")
 
     def verify_settlement(self, order: Self) -> JsonObject:

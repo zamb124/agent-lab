@@ -18,12 +18,10 @@ from core.clients.payment.tinkoff_provider import (
 from core.clients.payment.tinkoff_token import compute_tinkoff_token
 from core.config import get_settings
 from core.config.models import (
-    LegalRelease,
     PaymentProviderConfigEntry,
     PaymentProvidersConfig,
     ServerConfig,
 )
-from core.identity.legal_access import edition
 from core.models.identity_models import Company
 from core.models.identity_models.legal_record import LegalRecord
 from core.models.payment_models import (
@@ -37,12 +35,11 @@ from core.models.payment_models import (
 from core.models.payment_transaction import PaymentTransaction
 from core.payments.service import generate_payment_transaction_id, payment_browser_return_url
 from core.payments.sync_service import PaymentSyncService
-from core.platform_brand.resolver import require_brand_resolver, resolve_brand
+from core.platform_brand.resolver import require_brand_resolver
 from core.short_links.service import require_platform_public_base_url
-from core.utils.time import utcnow
 from core.utils.tokens import get_token_service
 from tests.fixtures.agreements import workspace_request
-from tests.fixtures.auth import set_test_company_member_roles
+from tests.fixtures.auth import principal_without_email, set_test_company_member_roles
 from tests.fixtures.payments import require_configured_provider
 
 
@@ -455,6 +452,7 @@ class TestPlatformPublicBaseUrl:
 
 @pytest.mark.asyncio
 class TestTinkoffInitNotificationUrl:
+    @pytest.mark.parametrize("needs_email", [True, False])
     async def test_topup_uses_platform_public_base(
         self,
         frontend_client: AsyncClient,
@@ -462,8 +460,11 @@ class TestTinkoffInitNotificationUrl:
         unique_id: str,
         auth_headers: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
+        needs_email: bool,
     ) -> None:
         provider = require_configured_provider()
+        if needs_email:
+            auth_headers = (await principal_without_email(frontend_di, unique_id)).headers
         captured: list[PaymentRequest] = []
         server = require_brand_resolver().server
         assert server.env == "test"
@@ -478,15 +479,9 @@ class TestTinkoffInitNotificationUrl:
         token = token_service.create_token(actor.user_id, company_id=company_id, roles=["owner"])
         headers = {"Authorization": f"Bearer {token}"}
         endpoint = "/frontend/api/billing/topup"
-        denied = await frontend_client.post(f"{endpoint}/quote", headers=headers, json={"amount": 100.0})
-        assert denied.status_code == 503, denied.text
-        release = LegalRelease(
-            parties=frozenset({"personal"}),
-            terms_sha256=edition(domain, resolve_brand(domain)),
-            approved_at=utcnow() - timedelta(minutes=5), expires_at=utcnow() + timedelta(minutes=10),
-            contracts="2" * 64, security="3" * 64, data_map="4" * 64, payments="5" * 64,
-            card_receipt=ReceiptTerms(name="Аванс", tax="vat122", method="advance", subject="payment"),
-        )
+        assert domain not in server.legal_releases
+        terms = ReceiptTerms(name="Аванс", tax="vat122", method="advance", subject="payment")
+        monkeypatch.setattr(get_settings().payment_providers, "receipt", terms)
 
         async def fake_create_payment(
             self: TinkoffProvider,
@@ -505,11 +500,25 @@ class TestTinkoffInitNotificationUrl:
             )
 
         monkeypatch.setattr(TinkoffProvider, "create_payment", fake_create_payment)
-        monkeypatch.setitem(server.legal_releases, domain, release)
-        quote_response = await frontend_client.post(f"{endpoint}/quote", headers=headers, json={"amount": 100.0})
+        options = await frontend_client.get("/frontend/api/billing/subscription", headers=headers)
+        assert options.json()["can_topup"] is True and options.json()["needs_receipt_email"] is needs_email
+        request_body = {"amount": 100.0}
+        address = "receipt@example.org"
+        if needs_email:
+            missing = await frontend_client.post(f"{endpoint}/quote", headers=headers, json=request_body)
+            assert missing.status_code == 409 and missing.json()["error_code"] == "receipt_email_required"
+            invalid = await frontend_client.post(f"{endpoint}/quote", headers=headers,
+                                                 json={**request_body, "receipt_email": "bad"})
+            assert invalid.status_code == 422
+            request_body = {**request_body, "receipt_email": address}
+        quote_response = await frontend_client.post(f"{endpoint}/quote", headers=headers, json=request_body)
         assert quote_response.status_code == 200, quote_response.text
         quote = quote_response.json()
-        body = {"amount": 100.0, "confirmed": True, "quote_id": quote["quote_id"], "digest": quote["digest"]}
+        body = {**request_body, "confirmed": True, "quote_id": quote["quote_id"], "digest": quote["digest"]}
+        if needs_email:
+            changed = await frontend_client.post(endpoint, headers=headers,
+                                                 json={**body, "receipt_email": "other@example.org"})
+            assert changed.status_code == 403
         for change in [{"amount": 200.0}, {"confirmed": False}, {"digest": "0" * 64}]:
             attempt = await frontend_client.post(endpoint, headers=headers, json={**body, **change})
             assert attempt.status_code == 403, attempt.text
@@ -522,7 +531,9 @@ class TestTinkoffInitNotificationUrl:
         assert documents.status_code == 200
         assert any(item["original_sha256"] == quote["digest"] for item in documents.json())
         assert len(captured) == 1
-        assert captured[0].receipt == release.card_receipt
+        assert captured[0].receipt == terms
+        if needs_email:
+            assert captured[0].customer_email == address and address not in documents.text
         public_base = require_platform_public_base_url()
         assert captured[0].notification_url == (
             f"{public_base}/api/v1/payments/webhook/{provider.registry_name}"

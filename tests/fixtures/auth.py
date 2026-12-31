@@ -274,6 +274,15 @@ async def seed_principal(
     )
 
 
+async def principal_without_email(frontend_di: FrontendDi, unique_id: str) -> Principal:
+    principal = await seed_principal(frontend_di, unique_id=unique_id)
+    user = await User.get(principal.user_id)
+    assert user is not None
+    user.emails = []
+    _ = await User.set(user)
+    return principal
+
+
 async def seed_default_memberships(authz: AuthzService) -> None:
     roles = ["owner", "admin"]
     for user_id in ("test_user", "test-user", "system", "seed_owner"):

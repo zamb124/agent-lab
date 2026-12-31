@@ -125,6 +125,13 @@ COMMON_TEST_ENV: dict[str, str] = {
     # независимо от машинного conf.local.json разработчика (ENV выше его в каскаде).
     "IMAGE_GEN__ENABLED": "true",
     "IMAGE_GEN__MODEL": "free",
+    # В браузере проверяем выбор способа и сумму до перехода в банк. У стенда нет доступа к эквайрингу.
+    "PAYMENT_PROVIDERS__DEFAULT_PROVIDER": "tinkoff_main",
+    "PAYMENT_PROVIDERS__PROVIDERS__TINKOFF_MAIN__ENABLED": "true",
+    "PAYMENT_PROVIDERS__PROVIDERS__TINKOFF_MAIN__RECEIPT_ENABLED": "true",
+    "PAYMENT_PROVIDERS__PROVIDERS__TINKOFF_MAIN__TERMINAL_KEY": "TEST_DEMO",
+    "PAYMENT_PROVIDERS__PROVIDERS__TINKOFF_MAIN__PASSWORD": "test-only",
+    "PAYMENT_PROVIDERS__PROVIDERS__TINKOFF_MAIN__API_URL": "https://bank.invalid/v2",
     "SERVER__DOCUMENT_SERVER_DEV_UPSTREAM_URL": TEST_DATABASE_ENV["OFFICE__DOCUMENT_SERVER_PUBLIC_URL"],
     "CALLS__LIVEKIT_PUBLIC_URL": "http://localhost:7890",
     # Реальный GreenMail MTA (docker-compose): IMAPS-cert — self-signed из образа,

@@ -18,6 +18,10 @@ class Party(StrictBaseModel):
     inn: str = Field(max_length=12, pattern=r"^[0-9]*$")
     registered_name: str = Field(default="", max_length=180)
 
+    @property
+    def business(self) -> bool:
+        return self.kind in ("company", "entrepreneur")
+
     @model_validator(mode="after")
     def check_capacity(self) -> Party:
         name = self.registered_name

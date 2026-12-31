@@ -28,7 +28,7 @@ from core.payments.sync_service import PaymentSyncService
 from core.short_links.service import require_platform_public_base_url
 from core.types import JsonObject
 from core.utils.tokens import get_token_service
-from tests.fixtures.agreements import allow_test_checkout, checkout_request, workspace_request
+from tests.fixtures.agreements import checkout_request, workspace_request
 from tests.fixtures.chromium import Browsers
 
 TINKOFF_LIVE_AMOUNT = 100.0
@@ -388,10 +388,9 @@ def tinkoff_unreachable_provider(tinkoff_live_provider: TinkoffProvider) -> Tink
 @pytest_asyncio.fixture
 async def tinkoff_pay_company(
     frontend_client: AsyncClient, auth_headers: dict[str, str], tinkoff_live_provider: TinkoffProvider,
-    unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    unique_id: str,
 ) -> TinkoffLiveCompany:
     assert "DEMO" in tinkoff_live_provider.config.terminal_key
-    _ = allow_test_checkout(monkeypatch, "linnex.io", personal_card=TEST_RECEIPT)
     slug = f"tf-{unique_id}"[:46]
     request = await workspace_request(frontend_client, auth_headers, "Test checkout", slug)
     response = await frontend_client.post("/frontend/api/companies", headers=auth_headers, json=request)

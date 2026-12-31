@@ -27,7 +27,7 @@ type InvoiceVAT = Literal["exempt", "0", "5", "7", "10", "22"]
 
 
 class ReceiptTerms(StrictBaseModel):
-    """Approved cash register fields. A zero rate is distinct from exemption."""
+    """Cash register fields for balance top-ups. A zero rate is distinct from exemption."""
 
     name: str = Field(min_length=1, max_length=128)
     method: Literal["advance", "full_prepayment"]
@@ -151,6 +151,11 @@ class CreatePaymentRequest(StrictBaseModel):
 
     method: Literal["card", "invoice"] = "card"
     amount: float = Field(ge=100.0, le=1000000.0, strict=True, allow_inf_nan=False)
+
+    receipt_email: str | None = Field(
+        default=None, repr=False, max_length=254,
+        pattern=r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$",
+    )
 
     @field_validator("amount")
     @classmethod

@@ -1,4 +1,5 @@
 /** Review one immutable order before redirecting to the bank. */
+import { isValidEmail } from '@platform/lib/utils/validators.js';
 import { renderSupportLink } from '@platform/lib/components/support-link.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { instantMilliseconds, readInstantMilliseconds } from '@platform/lib/utils/instant.js';
@@ -79,16 +80,15 @@ export class FrontendTopupModal extends PlatformFormModal {
                 gap: var(--space-4);
             }
 
-            .presets {
+            .methods, .presets {
                 display: grid;
-                grid-template-columns: repeat(4, minmax(0, 1fr));
+                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: var(--space-2);
             }
+            .methods button { min-width: 0; min-height: 44px; white-space: normal; }
 
-            @media (max-width: 480px) {
-                .presets {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
+            @media (min-width: 481px) {
+                .presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
             }
         `,
     ];
@@ -96,6 +96,8 @@ export class FrontendTopupModal extends PlatformFormModal {
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
         _amount: { state: true },
+        needsReceiptEmail: { type: Boolean },
+        _email: { state: true },
         invoice: { type: Boolean }, card: { type: Boolean },
     }
     declare _amount: number | null;
@@ -103,16 +105,20 @@ export class FrontendTopupModal extends PlatformFormModal {
     private deadline?: ReturnType<typeof setTimeout>;
     private message = '';
 
+    declare needsReceiptEmail: boolean;
+    declare _email: string;
     declare invoice: boolean;
     declare card: boolean;
     private channel: 'card' | 'invoice' | null = null;
     private issued: IssuedInvoice | null = null;
 
+    private get askEmail() { return this.method === 'card' && this.needsReceiptEmail; }
     private get method() { return this.channel ?? (this.invoice ? 'invoice' : 'card'); }
 
     constructor() {
         super();
         this._amount = AMOUNT_MIN;
+        this._email = '';
         this.size = 'sm';
         this._topup = this.useOp('frontend/billing_topup');
         this.preview = this.useOp('frontend/billing_topup_quote');
@@ -147,6 +153,9 @@ export class FrontendTopupModal extends PlatformFormModal {
 
     override validateForm() {
         const errors: Record<string, string> = {};
+        if (this.askEmail && (!isValidEmail(this._email) || this._email.trim().length > 254)) {
+            errors.email = this.t('topup_modal.err_email');
+        }
         const amount =
             typeof this._amount === 'number' && Number.isFinite(this._amount) ? this._amount : null;
         if (amount === null) {
@@ -166,9 +175,11 @@ export class FrontendTopupModal extends PlatformFormModal {
         const amount = this._amount;
         if (amount === null || this.preview.busy || this._topup.busy) return;
         this.message = '';
+        const order = { amount, method: this.method, ...(this.askEmail ? { receipt_email: this._email.trim() } : {}) };
         if (!this.quote || this.expired) {
-            const result = await this.preview.run({ amount, method: this.method });
-            if (!this.isConnected || amount !== this._amount) return;
+            const result = await this.preview.run(order);
+            if (!this.isConnected || amount !== this._amount || order.method !== this.method
+                || order.receipt_email !== (this.askEmail ? this._email.trim() : undefined)) return;
             if (isQuote(result)) {
                 this.quote = result;
                 clearTimeout(this.deadline);
@@ -179,7 +190,7 @@ export class FrontendTopupModal extends PlatformFormModal {
             }
         } else {
             const { quote_id, digest } = this.quote;
-            const result = await this._topup.run({ amount, method: this.method, quote_id, digest, confirmed: true });
+            const result = await this._topup.run({ ...order, quote_id, digest, confirmed: true });
             if (this.method === 'invoice') this.issued = confirmedInvoice(result, quote_id, amount);
             if (this.method === 'card' && result) {
                 this.closeAfterSave();
@@ -223,6 +234,7 @@ export class FrontendTopupModal extends PlatformFormModal {
         </section>`;
         if (this.quote) return html`<section class="review">
             <div>${this.quote.text}</div>
+            ${this.askEmail ? html`<p>${this.t('topup_modal.receipt_email')} · ${this._email.trim()}</p>` : nothing}
             <p class="hint">${this.t(this.expired ? 'topup_modal.expired' : this.method === 'invoice' ? 'topup_modal.before_invoice' : 'topup_modal.before_bank')}</p>
             <button type="button" class="btn btn-ghost" ?disabled=${this._topup.busy || this.preview.busy}
                 @click=${() => { this._setAmount(amountNum); this.requestUpdate(); }}>
@@ -232,10 +244,10 @@ export class FrontendTopupModal extends PlatformFormModal {
         </section>`;
         return html`
             <form @submit=${this._onSubmit} @input=${() => { this.isDirty = true; }}>
-                ${this.invoice && this.card ? html`<div class="presets" role="group" aria-label=${this.t('topup_modal.choose')}>
+                ${this.invoice && this.card ? html`<div class="methods" role="group" aria-label=${this.t('topup_modal.choose')}>
                     ${(['invoice', 'card'] as const).map(method => html`<button type="button" class=${'btn ' + (this.method === method ? 'btn-primary' : 'btn-secondary')}
                         ?disabled=${this.preview.busy} aria-pressed=${this.method === method}
-                        @click=${() => { this.channel = method; this.requestUpdate(); }}>${this.t('topup_modal.by_' + method)}</button>`)}
+                        @click=${() => { this.channel = method; this.message = ''; this.requestUpdate(); }}>${this.t('topup_modal.by_' + method)}</button>`)}
                 </div>` : ''}
                 <platform-field
                     type="number" ?disabled=${this.preview.busy}
@@ -271,6 +283,16 @@ export class FrontendTopupModal extends PlatformFormModal {
                     `)}
                 </div>
                 ${this.renderFieldError('amount')}
+                ${this.askEmail ? html`<platform-field
+                    type="string" mode="edit" input-type="email" ?disabled=${this.preview.busy}
+                    .label=${this.t('topup_modal.receipt_email')}
+                    .hint=${this.t('topup_modal.email_hint')}
+                    .value=${this._email}
+                    .error=${this._email ? this.validateForm().email ?? '' : ''}
+                    @change=${(event: CustomEvent) => {
+                        this._email = typeof event.detail?.value === 'string' ? event.detail.value : '';
+                    }}
+                ></platform-field>` : nothing}
                 ${this.renderFailure()}
             </form>
         `;
@@ -285,7 +307,7 @@ export class FrontendTopupModal extends PlatformFormModal {
     protected override footerSubmit() {
         return {
             label: this.quote && !this.expired ? this.quote.action : this.t('topup_modal.submit'),
-            disabled: Boolean(this.validateForm().amount),
+            disabled: Object.keys(this.validateForm()).length > 0,
             busy: this._topup.busy || this.preview.busy,
         };
     }

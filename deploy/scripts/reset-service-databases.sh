@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Пустые сервисные БД Postgres и сброс Redis. Дальше db-migrate накатывает цепочку с 0001_initial.
 # Старая схема не переносится: базы дропаются и создаются заново.
-# Перед запуском — make k8s-backup. После — деплой нового образа (init db-migrate).
+# Сброс необратим. После него нужен деплой нового образа (init db-migrate).
 #
 #   CONFIRM=1 bash deploy/scripts/reset-service-databases.sh
 #

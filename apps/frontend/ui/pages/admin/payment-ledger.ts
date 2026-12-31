@@ -211,7 +211,7 @@ export class FrontendPaymentLedger extends PlatformElement {
         } catch {
             const code = this.reconcileOp.failureCode;
             this.confirmed = false;
-            this.failure = code && ['invoice_mismatch', 'invoice_claimed', 'invoice_closed', 'legal_release_required'].includes(code)
+            this.failure = code && ['invoice_mismatch', 'invoice_claimed', 'invoice_closed'].includes(code)
                 ? this.t('errors.' + code, null, 'platform') : this.label('uncertain');
         } finally {
             this.posting = false;

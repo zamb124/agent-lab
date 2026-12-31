@@ -91,7 +91,7 @@ def check(profile: Path, archive: Path | None, *, warn_only: bool = False) -> No
         raise SystemExit("Комплект юридических документов не подтверждён.\n" + "\n".join(errors))
     for error in errors:
         print(f"[WARN] {error}", file=sys.stderr)
-    print("[WARN] Выкладка продолжается. Права доступа и разрешения на платежи не меняются.", file=sys.stderr)
+    print("[WARN] Выкладка продолжается. Архив документов не управляет созданием компаний и пополнениями.", file=sys.stderr)
 
 
 def main() -> None:

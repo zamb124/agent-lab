@@ -118,8 +118,7 @@ kubectl delete secret platform-secrets -n platform
 | [`bootstrap-nvidia.sh`](scripts/bootstrap-nvidia.sh) | master под root | NVIDIA driver + toolkit + containerd drop-in (exit 10 = reboot) |
 | [`setup-wildcard-tls.sh`](scripts/setup-wildcard-tls.sh) | локально / master / CI | `cert-manager-webhook-regru` + ClusterIssuer `letsencrypt-prod-dns01` + Certificate `platform-tls` |
 | [`cluster-health.sh`](scripts/cluster-health.sh) | локально / master / CI | Полная проверка: ноды, GPU, поды, PVC, Ingress, Certificate, Postgres, Redis, Loki/Tempo, public health |
-| [`backup-postgres.sh`](scripts/backup-postgres.sh) | локально / master | `pg_dumpall` через `kubectl exec`, опционально `--s3` в Selectel |
-| [`restore-postgres.sh`](scripts/restore-postgres.sh) | локально / master | Restore из дампа в pod `postgres-0` |
+| [`node-disk.sh`](scripts/node-disk.sh) | локально через SSH | План, установка, запуск и проверка обслуживания диска узла |
 | [`render_helm_app_conf.py`](scripts/render_helm_app_conf.py) | локально / CI | `conf.json` + `files/app-conf.k8s-overlay.json` → `files/app-conf.json` для Helm ConfigMap |
 | [`helm_precheck_install_secret_conflict.sh`](scripts/helm_precheck_install_secret_conflict.sh) | CI / `make k8s-deploy` с секретами | Перед первым install: коллизия с `platform-secrets` без Helm → ошибка или удаление при `HELM_DELETE_ORPHAN_PLATFORM_SECRET=1` (в CI — галочка `replace_orphan_platform_secret`) |
 | [`helm_clear_pending_release.sh`](scripts/helm_clear_pending_release.sh) | локально / CI / master при наличии `kubectl` | Удалить Helm Secret с `status=pending-*` (разблокировать **`another operation is in progress`** без **`helm rollback`**) |
@@ -127,7 +126,7 @@ kubectl delete secret platform-secrets -n platform
 | [`cluster-reset.sh`](scripts/cluster-reset.sh) | локально (SSH master) | Полный reset MicroK8s; `CONFIRM=1` — реально. Не запускать на `84.38.184.105` (ytai). |
 | [`gpu_prune_release_images.sh`](scripts/gpu_prune_release_images.sh) | локально (SSH master) | Проверить кэш образов приложения, Router и GPU. `make k8s-gpu-prune` |
 
-Обёртки в Makefile: `make k8s-deploy` / `k8s-health` / `k8s-gpu-prune` / `k8s-backup` / `k8s-restore` / `k8s-rollback` / `k8s-uninstall`.
+Обёртки в Makefile: `make k8s-deploy` / `k8s-health` / `k8s-gpu-prune` / `k8s-rollback` / `k8s-uninstall`.
 
 ## Где взять ID приложения VK ID
 

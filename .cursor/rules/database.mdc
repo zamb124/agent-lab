@@ -69,6 +69,8 @@ alwaysApply: false
 
 ### Миграции
 
+Запрет дампов продакшена → `infrastructure.mdc` § Запреты.
+
 1. У базы — каталог `migrations/<db>/` и цепочка `NNNN_<name>.py` от `0001_initial.py`. Снимает `uv run python -m scripts.db.migrate makemigrations [--service <db>]`: пустой каталог пишет `0001_initial`, непустой — следующий номер по дифу моделей и replay уже лежащих файлов. Таблицы находит `core/db/migrations.py` по `Meta.is_table = True` в `core/` и `apps/`; `models_module` манифеста импортирует `bootstrap_migration_registry` (`core/db/migration_manifest.py`).
 2. Правка схемы: модель → `makemigrations`. Новый файл дописывается в конец цепочки и переносит данные живой базы операциями дифа.
 3. `upgrade` (`make migrate`, init-контейнер `db-migrate` в pod) применяет файлы, которых нет в `oxyde_migrations`. Повтор при полной цепочке ничего не меняет. База со старыми таблицами и без записи `0001_initial` не накатывается: её поднимают пустой.

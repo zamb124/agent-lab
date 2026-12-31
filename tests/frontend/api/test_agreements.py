@@ -6,6 +6,7 @@ import json
 import sys
 from base64 import b64decode
 from datetime import timedelta
+from http.cookies import SimpleCookie
 from pathlib import Path
 
 import pymupdf
@@ -17,6 +18,7 @@ from apps.frontend.di import FrontendDi
 from apps.idle.tasks.company_init_tasks import file_contract
 from core.clients.payment.tinkoff_provider import TinkoffProvider
 from core.clients.payment.tinkoff_token import compute_tinkoff_token
+from core.config import get_settings
 from core.config.models import LegalRelease
 from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
 from core.identity.agreements import Offer
@@ -38,7 +40,6 @@ from scripts.tools.legal_evidence import main as verify_command
 from scripts.tools.legal_evidence import verify_export
 from tests.fixtures.agreements import (
     acceptance,
-    allow_test_checkout,
     business_workspace,
     checkout_request,
     workspace_request,
@@ -214,6 +215,68 @@ async def test_activation_retry_never_accepts_twice(
     assert verified.receipt.digest == receipt.digest
 
 
+@pytest.mark.parametrize(("kind", "role", "inn", "name"), [
+    ("personal", "self", "", ""),
+    ("self_employed", "self", "", ""),
+    ("entrepreneur", "self", "123456789012", "ИП Маяк М. М."),
+    ("company", "director", "1234567890", "ООО Маяк"),
+    ("company", "proxy", "1234567890", "ООО Маяк"),
+])
+async def test_production_self_service_without_operator_approval(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    kind: str, role: str, inn: str, name: str,
+) -> None:
+    """Run the real admission branch against isolated test services. Never call the bank."""
+    domain = "linnex.io"
+    resolver = require_brand_resolver()
+    assert resolver.server.env == "test"
+    monkeypatch.setattr(resolver, "server", resolver.server.model_copy(update={"env": "production", "legal_releases": {}}))
+    _ = require_configured_provider()
+    headers = {**auth_headers, "Host": domain}
+    slug = f"self-{unique_id}"[:46]
+    draft: JsonObject = {"name": "Маяк", "slug": slug}
+    party: JsonObject = {"kind": kind, "authority": role, "inn": inn, "registered_name": name}
+    confirmation = await acceptance(frontend_client, headers, "companies", {"draft": draft, "party": party})
+    confirmation["authorized"] = kind == "company"
+    request = {"draft": draft, "confirmation": confirmation}
+    response = await frontend_client.post(API, headers=headers, json=request)
+    assert response.status_code == 200, response.text
+    company = await Company.by_subdomain(slug)
+    assert company and company.status == "active"
+    assert await check_workspace(company, company.owner_user_id, domain=domain) == domain
+    agreement = await agreement_for(company)
+    original = agreement.original.verified_data()
+    assert original["environment"] == "production" and original["contracts"] is None
+    assert original["edition"] == edition(domain, resolve_brand(domain)) and original["party"] == party
+    assert agreement.original.digest == confirmation["digest"] and agreement.receipt.verified_data()["received_at"]
+    repeated = await frontend_client.post(API, headers=headers, json=request)
+    assert repeated.status_code == 200 and repeated.json()["company_id"] == company.company_id
+    cookies = SimpleCookie()
+    for header in response.headers.get_list("set-cookie"):
+        cookies.load(header)
+    owner = {"Authorization": f"Bearer {cookies['auth_token'].value}", "Host": f"{slug}.{domain}"}
+    options = await frontend_client.get("/frontend/api/billing/subscription", headers=owner)
+    assert options.status_code == 200, options.text
+    assert options.json()["can_topup"] is True and options.json()["can_invoice"] is bool(inn)
+    _ = await checkout_request(frontend_client, owner, 250, "card")
+    invoice = await frontend_client.post(
+        "/frontend/api/billing/topup/quote", headers=owner, json={"amount": 250, "method": "invoice"},
+    )
+    assert invoice.status_code == (200 if inn else 403), invoice.text
+    assert not resolver.server.legal_releases
+
+
+async def test_public_offer_without_archive_cannot_silently_change_edition(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slug = f"stale-{unique_id}"[:46]
+    request = await workspace_request(frontend_client, auth_headers, "Маяк", slug)
+    monkeypatch.setattr("core.identity.legal_access.edition", lambda *_args: "f" * 64)
+    changed = await frontend_client.post(API, headers=auth_headers, json=request)
+    assert changed.status_code == 409 and changed.json()["error_code"] == "offer_changed"
+    assert await Company.by_subdomain(slug) is None
+
+
 async def test_rollover_preserves_only_explicitly_approved_unexpired_offers(
     frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -262,7 +325,8 @@ async def test_contract_ticket_and_invoice_reconciliation(
 ) -> None:
     domain = "linnex.io"
     server = require_brand_resolver().server
-    release = allow_test_checkout(monkeypatch, domain)
+    assert domain not in server.legal_releases
+    bank = require_configured_provider()
     workspace = await business_workspace(frontend_client, auth_headers, unique_id)
     company = workspace.company
     admin = auth_headers_system
@@ -305,7 +369,7 @@ async def test_contract_ticket_and_invoice_reconciliation(
     path = "/frontend/api/billing/topup"
     options = await frontend_client.get("/frontend/api/billing/subscription", headers=owner)
     assert options.status_code == 200, options.text
-    assert options.json()["can_invoice"] and not options.json()["can_topup"]
+    assert options.json()["can_invoice"] and options.json()["can_topup"]
 
     async def create() -> tuple[str, JsonObject]:
         body = await checkout_request(frontend_client, owner, 527.14, "invoice")
@@ -376,14 +440,11 @@ async def test_contract_ticket_and_invoice_reconciliation(
     settle = ledger + "/reconcile"
     proof = f"{ledger}/{number}/confirmation"
     assert (await frontend_client.get(proof, headers=admin)).status_code == 409
-    for changes in ({"payments": "c" * 64}, {"invoice_vat": "22"}):
-        monkeypatch.setitem(server.legal_releases, domain, release.model_copy(update=changes))
-        paused = await frontend_client.post(settle, headers=admin, json=match)
-        assert paused.status_code == 403 and paused.json()["error_code"] == "legal_release_required"
-        assert not await LegalRecord.get("settled:" + number)
-    monkeypatch.setitem(server.legal_releases, domain, release)
+    # An unconfirmed transfer must not create either a posting or a settlement receipt.
+    unconfirmed = await frontend_client.post(settle, headers=admin, json={**match, "confirmed": False})
+    assert unconfirmed.status_code == 409 and not await LegalRecord.get("settled:" + number)
     assert (await frontend_client.post(settle, headers=owner, json=match)).status_code in (403, 404)
-    for invalid in ({"amount": 527.15}, {"payer_inn": "9999999999"}, {"confirmed": False},
+    for invalid in ({"amount": 527.15}, {"payer_inn": "9999999999"},
                     {"reference": other}, {"reference": f"{number} {other}"}, {"reference": number + "A"}):
         assert (await frontend_client.post(settle, headers=admin, json={**match, **invalid})).status_code == 409
     unchanged = await Company.get(company.company_id)
@@ -455,8 +516,7 @@ async def test_contract_ticket_and_invoice_reconciliation(
         assert lookup.json()["items"][0]["transaction_id"] == number
     assert not await LegalRecord.get("settled:" + other)
 
-    # Check that the same company can pay by card only after the receipt path has been enabled.
-    bank = require_configured_provider()
+    # The same contract also enables cards, without registering any external documents.
     init: list[JsonObject] = []
     payment_id = "card" + unique_id[:14]
 
@@ -467,15 +527,8 @@ async def test_contract_ticket_and_invoice_reconciliation(
 
     monkeypatch.setattr(TinkoffProvider, "_post_json", simulate_init)
     card = {"method": "card", "amount": 110.25}
-    denied = await frontend_client.post(path + "/quote", headers=owner, json=card)
-    assert denied.status_code == 403
-    terms = ReceiptTerms(name="Аванс за услуги", method="advance", subject="payment", tax="none")
-    approved = LegalRelease.model_validate({
-        **release.model_dump(), "corporate_cards": "6" * 64, "card_receipt": terms,
-    })
-    monkeypatch.setitem(server.legal_releases, domain, approved)
-    options = await frontend_client.get("/frontend/api/billing/subscription", headers=owner)
-    assert options.json()["can_invoice"] and options.json()["can_topup"]
+    terms = get_settings().payment_providers.receipt
+    assert terms == ReceiptTerms(name="Пополнение баланса", method="full_prepayment", subject="service", tax="none")
     proposal = await frontend_client.post(path + "/quote", headers=owner, json=card)
     assert proposal.status_code == 200, proposal.text
     quote = PaymentQuote.model_validate_json(proposal.text)
@@ -489,7 +542,7 @@ async def test_contract_ticket_and_invoice_reconciliation(
     assert receipt["CustomerInn"] == "1234567890" and receipt["Customer"] == "ООО «Маяк»"
     assert receipt["Items"] == [{
         "Name": terms.name, "Price": 11025, "Quantity": 1, "Amount": 11025,
-        "Tax": "none", "PaymentMethod": "advance", "PaymentObject": "payment",
+        "Tax": terms.tax, "PaymentMethod": terms.method, "PaymentObject": terms.subject,
     }]
     transaction_id = response.json()["transaction_id"]
     notice: JsonObject = {
@@ -511,7 +564,6 @@ async def test_contract_ticket_and_invoice_reconciliation(
     by_operation = await frontend_client.post(ledger, headers=admin, json={"provider": "tinkoff", "reference": payment_id})
     assert by_operation.json()["items"] == [rows[transaction_id]]
     # The bank can deliver a later return more than once, even after the checkout is closed.
-    monkeypatch.delitem(server.legal_releases, domain)
     for status, amount, expected, delta in (
         ("PARTIAL_REFUNDED", 2500, "review", 110.25),
         ("REFUNDED", 11025, "refunded", 0.0),
@@ -530,10 +582,9 @@ async def test_contract_ticket_and_invoice_reconciliation(
 
 async def test_invoice_rollback_and_acquiring_isolation(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
-    unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    unique_id: str,
 ) -> None:
     domain = "linnex.io"
-    _ = allow_test_checkout(monkeypatch, domain)
     workspace = await business_workspace(frontend_client, auth_headers, unique_id)
     company = workspace.company
     assert company.owner_user_id
@@ -575,10 +626,9 @@ async def test_invoice_rollback_and_acquiring_isolation(
 
 async def test_one_statement_entry_cannot_fund_two_invoices_concurrently(
     frontend_client: AsyncClient, auth_headers: dict[str, str], auth_headers_system: dict[str, str],
-    unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    unique_id: str,
 ) -> None:
     domain = "linnex.io"
-    _ = allow_test_checkout(monkeypatch, domain)
     workspace = await business_workspace(frontend_client, auth_headers, unique_id)
     company = workspace.company
     owner = {"Authorization": f"Bearer {workspace.token}", "Host": f"{company.subdomain}.{domain}"}
@@ -619,7 +669,6 @@ async def test_proposal_retention_skips_inflight_and_preserves_receipts(
     frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     domain = "linnex.io"
-    _ = allow_test_checkout(monkeypatch, domain)
     workspace = await business_workspace(frontend_client, auth_headers, unique_id)
     company = workspace.company
     original = (await agreement_for(company)).original

@@ -90,12 +90,17 @@ make k8s-health
 
 При включённом локальном исполнении проверьте в консоли `/ai-router/models` публикацию каждой выбранной модели после прогрева. Ответ `/health` подтверждает только работу процесса. Запросите синтез и распознавание из Flow, проверьте индексацию и поиск в RAG. Сверьте операции в Router. Сетевая политика `inference-router-only` допускает на порт 8014 только Router, на 9090 — Prometheus. Проверьте действие политики на стенде с тем же сетевым плагином.
 
-## 6. Бэкап и восстановление Postgres
+## 6. Обслуживание диска
+
+На машине оператора после развёртывания PostgreSQL выполните команды из корня репозитория.
 
 ```bash
-make k8s-backup                              # → $HOME/backups/platform/dump-<ts>.sql.gz
-make k8s-restore FILE=$HOME/backups/platform/dump-<ts>.sql.gz
+bash deploy/scripts/node-disk.sh preview
+bash deploy/scripts/node-disk.sh install
+bash deploy/scripts/node-disk.sh status
 ```
+
+[Режим работы и проверка](scripts/README.md#обслуживание-диска-узла).
 
 ## 7. Что НЕ нужно делать
 
