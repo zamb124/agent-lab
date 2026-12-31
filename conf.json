@@ -472,9 +472,9 @@
     },
     "caila": {
       "api_key": "YOUR_CAILA_API_KEY",
-      "base_url": "https://caila.io/api/openai/v1",
-      "models_url": "https://caila.io/api/openai/v1/models",
-      "smoke_model": "gpt-4o-mini"
+      "base_url": "https://caila.io/api/adapters/openai/v1",
+      "models_url": "https://caila.io/api/adapters/openai/v1/models",
+      "smoke_model": "just-ai/openai-proxy/gpt-4o-mini"
     },
     "yandex": {
       "api_key": "YOUR_YANDEX_API_KEY",

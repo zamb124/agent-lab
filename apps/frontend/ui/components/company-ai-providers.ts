@@ -1,5 +1,10 @@
 import '@platform/lib/components/layout/page-header.js';
 import { css, html, nothing, type PropertyValues } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import { companyQuotes } from '@platform/lib/utils/company-prices.js';
+import './company-provider-keys.js';
+import type { CompanyConnection } from './company-provider-keys.js';
+import { privateWsPayload } from '@platform/lib/events/factories/async-op.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { providerNetwork, type NetworkEdit, type NetworkFeedback } from './provider-network.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
@@ -13,8 +18,22 @@ import {
     completeFallbacks, fallbackDrafts, isModelIdentifier, matchesFallbackPayer, usesCompanyConnection,
     providerSettingsPath, providerSettingsRoute, PROVIDER_SETTINGS_PATH,
 } from '@platform/lib/components/llm/model-choice.js';
-import '@platform/lib/components/llm/llm-config-editor.js';
+import { taskPaymentBadge } from '@platform/lib/components/llm/llm-config-editor.js';
 import '@platform/lib/components/llm/llm-context-editor.js';
+
+const taskIcons: Record<string, string> = {
+    llm_chat: 'message-square', llm_summarize: 'file-text', llm_format_markdown: 'text-fields',
+    llm_codegen: 'code', llm_vision: 'eye', image_gen: 'image', image_edit: 'file-pen',
+    embedding: 'database', rerank: 'list', voice_stt: 'microphone', voice_tts: 'volume-up', voice_vad: 'activity',
+};
+
+function connectionRows(value: unknown): CompanyConnection[] {
+    if (!Array.isArray(value)) return [];
+    return value.filter((row): row is CompanyConnection => isPlainRecord(row)
+        && typeof row.provider === 'string' && typeof row.label === 'string'
+        && typeof row.ref === 'string' && typeof row.version === 'string'
+        && typeof row.key_masked === 'string' && (row.base_url === null || typeof row.base_url === 'string'));
+}
 
 export class CompanyAiProviders extends PlatformElement {
     static override styles = css`
@@ -28,7 +47,53 @@ export class CompanyAiProviders extends PlatformElement {
             }
             h3 { margin: 0; font-size: var(--text-base); color: var(--text-primary); }
             .section-help { color: var(--text-secondary); font-size: var(--text-sm); margin-block: var(--space-2) var(--space-3); max-width: 80ch; }
-            .two-col { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+            .task-list {
+                border: 1px solid var(--glass-border-medium); border-radius: var(--radius-lg);
+                background: var(--glass-tint-subtle);
+            }
+            .task + .task { border-top: 1px solid var(--glass-border-subtle); }
+            .task summary {
+                list-style: none; display: grid; align-items: center; cursor: pointer; min-width: 0;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, .7fr) auto;
+                padding: var(--space-3) var(--space-4); gap: var(--space-2) var(--space-3);
+                font-size: var(--text-sm); min-height: var(--control-min-tap-target); box-sizing: border-box;
+            }
+            .task summary::-webkit-details-marker { display: none; }
+            .task:first-child summary { border-start-start-radius: var(--radius-lg); border-start-end-radius: var(--radius-lg); }
+            .task:last-child:not([open]) summary { border-end-start-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg); }
+            .task summary:hover, .task[open] summary { background: var(--accent-subtle); }
+            .task summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+            .task .name { display: flex; align-items: center; gap: var(--space-3); font-weight: var(--font-semibold); }
+            .task .name platform-icon { color: var(--text-secondary); flex: none; }
+            .task[open] .name platform-icon { color: var(--accent); }
+            .task .payer .key-name { font-weight: var(--font-semibold); }
+            .task summary:hover { text-decoration: none; }
+            .task summary:hover .name { color: var(--accent); }
+            .task .payer.free { background: color-mix(in srgb, var(--success) 9%, transparent); }
+            .task .choice { color: var(--text-secondary); display: flex; gap: var(--space-1); flex-wrap: wrap; align-items: baseline; }
+            .task .choice strong { color: var(--text-primary); font-weight: var(--font-medium); }
+            .task .payer {
+                justify-self: end; padding: var(--space-1) var(--space-2); border-radius: var(--radius-full);
+                background: var(--glass-tint-medium); color: var(--text-secondary); font-size: var(--text-xs);
+                font-weight: var(--font-medium); max-width: 100%; box-sizing: border-box;
+            }
+            .task .payer.byok { color: var(--accent); background: var(--accent-subtle); }
+            .task .payer.free { color: var(--success); }
+            .task > summary::after { color: var(--text-secondary); }
+            .task[open] > summary::after { color: var(--accent); }
+            .task .capability-card { border: 0; background: transparent; padding: var(--space-3) var(--space-4) var(--space-4); }
+            .task .capability-card .header { display: none; }
+            .connection-choice { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: end; }
+            .connection-choice platform-field { flex: 1 1 15rem; min-width: 0; }
+            .connection-choice platform-button { max-width: 100%; }
+            .task, provider-network, .focused-task .capability-card { scroll-margin-block: var(--space-4); }
+            @container (max-width: 45rem) {
+                .task summary { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1); padding: var(--space-3); }
+                .task .choice, .task .payer { margin-inline-start: calc(1rem + var(--space-3)); }
+                .task .choice, .task .payer { grid-column: 1; justify-self: start; font-size: var(--text-xs); }
+                .task > summary::after { grid-column: 2; grid-row: 1 / 3; }
+                .task .capability-card { padding: var(--space-2); }
+            }
             dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-1); margin: var(--space-2) 0; }
             dt { color: var(--text-secondary); }
             dd { margin: 0; color: var(--text-primary); font-family: var(--font-mono); overflow-wrap: anywhere; }
@@ -69,11 +134,6 @@ export class CompanyAiProviders extends PlatformElement {
                 flex-wrap: wrap;
             }
 
-            .custom-provider-list {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-            }
             .custom-provider-card {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto;
@@ -134,6 +194,8 @@ export class CompanyAiProviders extends PlatformElement {
         _ready: { state: true },
         _network: { state: true },
         _feedback: { state: true },
+        _selected: { state: true },
+        _expanded: { state: true },
     };
     declare _capabilityDrafts: Record<string, Record<string, unknown>>;
     declare private _contextFlow: string;
@@ -144,6 +206,13 @@ export class CompanyAiProviders extends PlatformElement {
     declare _ready: boolean;
     declare _network: ReturnType<typeof providerNetwork>;
     declare _feedback: NetworkFeedback | null;
+    declare private _selected: string | null;
+    declare private _expanded: string | null;
+    private _connections: CompanyConnection[] = [];
+    private _returnTo: { task: string; provider: string; label?: string } | null = null;
+    private readonly _session = this.select(state => state.auth);
+    private readonly _prices = this.useOp('frontend/billing_quotes');
+    private readonly _balanceLoad = this.useOp('frontend/provider_balances_load');
     private readonly _networkPut = this.useOp('frontend/ai_provider_network_put');
     private readonly _aiLoad = this.useOp('frontend/ai_providers_load');
     private readonly _capPut = this.useOp('frontend/ai_provider_capability_put');
@@ -186,6 +255,10 @@ export class CompanyAiProviders extends PlatformElement {
             this._llmContextDraft = null;
             this._lastSeededAiRef = null;
             this._network = null;
+            this._connections = [];
+            this._selected = null;
+            this._expanded = null;
+            this._returnTo = null;
             this._feedback = null;
             if (company) void this._reload();
             return;
@@ -193,9 +266,26 @@ export class CompanyAiProviders extends PlatformElement {
         const ai = this._aiLoad.lastResult;
         if (this._ready && isPlainRecord(ai) && ai !== this._lastSeededAiRef) {
             this._lastSeededAiRef = ai;
-            this._network = providerNetwork(ai.network);
+            const network = providerNetwork(ai.network);
+            const previous = this._network;
+            if (previous && network) {
+                const added = network.providers.find(row => row.provider.startsWith('custom:')
+                    && !previous.providers.some(item => item.provider === row.provider));
+                if (added) this._selected = added.provider;
+            }
+            this._network = network;
+            this._connections = connectionRows(ai.connections);
+            if (this._network && !this._network.system && this._connections.length) {
+                void this._balanceLoad.run();
+            }
+            this._resumeTask();
             this._feedback = null;
         }
+    }
+
+    override disconnectedCallback() {
+        if (this._connections.length && !this._network?.system) this._balanceLoad.close(null);
+        super.disconnectedCallback();
     }
 
     private async _reload() {
@@ -228,10 +318,10 @@ export class CompanyAiProviders extends PlatformElement {
         const saved = this._capabilityDrafts[this._draftKey(cap.capability)];
         if (saved !== undefined) return saved;
         const builtin = this.routerPage ? this._connection.value.builtin : null;
-        if (builtin && builtin !== cap.provider) return { provider: builtin, model: '', api_key: '' };
+        if (builtin && builtin !== cap.provider) return { provider: builtin, model: '', connection_ref: '' };
         return {
             provider: displayText(cap.provider),
-            api_key: '',
+            connection_ref: displayText(cap.connection_ref),
             base_url: displayText(cap.base_url),
             model: displayText(cap.model),
             folder_id: displayText(cap.folder_id),
@@ -257,8 +347,7 @@ export class CompanyAiProviders extends PlatformElement {
 
     private _draftOrigin(cap: Record<string, unknown>, draft: Record<string, unknown>) {
         if (!isModelIdentifier(draft.provider)) return null;
-        const retainedKey = draft.provider === cap.provider && !!cap.key_masked;
-        if (usesCompanyConnection(draft.provider) || retainedKey || displayText(draft.api_key).trim()) return 'company';
+        if (usesCompanyConnection(draft.provider) || draft.connection_ref) return 'company';
         if (cap.kind !== 'voice' && displayText(draft.base_url).trim()) return 'company';
         return 'platform';
     }
@@ -267,6 +356,9 @@ export class CompanyAiProviders extends PlatformElement {
         const draft = this._capabilityDrafts[this._draftKey(capability)];
         if (!draft || !isModelIdentifier(draft.provider)) return false;
         if (capability.startsWith('llm_') && !isModelIdentifier(draft.model)) return false;
+        if (draft.connection_ref && !this._connections.some(row => row.provider === draft.provider && row.ref === draft.connection_ref)) {
+            return false;
+        }
         const entries = fallbackDrafts(draft.fallback_models);
         const company = this._draftOrigin(cap, draft) === 'company';
         return completeFallbacks(entries) && entries.every(entry => entry.provider && matchesFallbackPayer(entry.provider, company));
@@ -279,15 +371,18 @@ export class CompanyAiProviders extends PlatformElement {
             return;
         }
         const body: Record<string, unknown> = { capability, provider: draft.provider };
-        for (const field of ['api_key', 'base_url', 'model', 'dimension', 'mrl_output_dimension', 'folder_id',
-            'extra_request_headers', 'voice', 'language', 'sample_rate']) {
+        body.connection_ref = displayText(draft.connection_ref);
+        for (const field of ['base_url', 'model', 'dimension', 'mrl_output_dimension', 'folder_id',
+            'voice', 'language', 'sample_rate']) {
             const value = draft[field];
             if (value !== undefined && value !== null && value !== '' && value !== false) body[field] = value;
         }
         if (Array.isArray(draft.fallback_models) && draft.fallback_models.length > 0) {
             body.fallback_models = draft.fallback_models;
         }
-        if (await this._capPut.run(body) !== null && draft === this._capabilityDrafts[key]) {
+        const payload = draft.extra_request_headers
+            ? privateWsPayload(body, { extra_request_headers: draft.extra_request_headers }) : body;
+        if (await this._capPut.run(payload) !== null && draft === this._capabilityDrafts[key]) {
             this._discardDraft(key);
         }
     }
@@ -435,9 +530,9 @@ export class CompanyAiProviders extends PlatformElement {
         const providerCatalog = arrayField(catalog[capabilityName], `settings: catalog.${capabilityName}`);
         const platformModel = this._platformModelForCapability(cap, draft);
         const sameProvider = draft.provider === cap.provider;
-        const keyMasked = sameProvider ? displayText(cap.key_masked) : '';
+        const provider = providerCatalog.find(item => isPlainRecord(item) && item.value === draft.provider);
         return html`
-            <div class="capability-card">
+            <div class="capability-card" tabindex="-1">
                 <div class="header">
                     <h4>${this.t(`settings_page.ai_providers.cap_${cap.capability}`)}</h4>
                 </div>
@@ -448,12 +543,14 @@ export class CompanyAiProviders extends PlatformElement {
                     .providerCatalog=${providerCatalog}
                     .platformModel=${platformModel}
                     .costOrigin=${this._draftOrigin(cap, draft)}
-                    .keyMasked=${keyMasked.length > 0 ? keyMasked : null}
                     .clearable=${sameProvider && cap.configured}
                     .providerFixed=${this.routerPage && this._connection.value.builtin !== null}
                     @change=${(e: CustomEvent) => this._onCapabilityChange(capabilityName, e)}
                     @clear-override=${() => this._clearCapability(capabilityName)}
-                ></platform-llm-config-editor>
+                >
+                    ${isPlainRecord(provider) && provider.byok_allowed !== false && provider.kind === 'platform'
+                        ? this._connectionChoice(capabilityName, draft) : nothing}
+                </platform-llm-config-editor>
                 <div class="actions">
                     <platform-button ?disabled=${this._capPut.busy || !this._canSaveCapability(capabilityName, cap)} @click=${() => this._saveCapability(capabilityName, cap)}>
                         ${this.t('settings_page.ai_providers.save_capability')}
@@ -548,7 +645,7 @@ export class CompanyAiProviders extends PlatformElement {
         const updated = await this._networkPut.run({ provider: row.provider, expected: row.override, mode });
         // The editor can move between list and detail while the request is in flight.
         if (this._network !== network || !this.isConnected) return;
-        if (!updated || updated.provider !== row.provider || updated.override !== mode) {
+        if (this._networkPut.error || !updated || updated.provider !== row.provider || updated.override !== mode) {
             this._feedback = { row, mode, phase: 'error' };
             return;
         }
@@ -556,12 +653,166 @@ export class CompanyAiProviders extends PlatformElement {
         this._feedback = { row: updated, mode, phase: 'saved' };
     }
 
-    private _routes(provider: string | null) {
-        if (!this._network) return nothing;
-        return html`<provider-network .network=${this._network} .provider=${provider} .feedback=${this._feedback}
+    private _assign(task: string, draft: Record<string, unknown>, ref: string) {
+        if (ref === draft.connection_ref) return;
+        this._capabilityDrafts = {
+            ...this._capabilityDrafts,
+            [this._draftKey(task)]: {
+                ...draft, connection_ref: ref, base_url: null, folder_id: null, extra_request_headers: null,
+            },
+        };
+    }
+
+    private _connectionChoice(task: string, draft: Record<string, unknown>) {
+        const provider = displayText(draft.provider);
+        const connections = this._connections.filter(row => row.provider === provider && !(task.startsWith('voice_') && row.base_url));
+        const active = displayText(draft.connection_ref);
+        return html`<div slot="connection" class="connection-choice">
+            <platform-field type="enum" mode="edit" .label=${this.t('settings_page.ai_providers.payment')}
+                .value=${active || 'platform'} .config=${{
+                    allowBlank: false,
+                    values: [
+                        { value: 'platform', label: this.t('settings_page.ai_providers.platform_access') },
+                        ...connections.map(row => ({ value: row.ref, label: row.label + ' · ' + row.key_masked })),
+                    ],
+                }} @change=${(event: CustomEvent<{value: string}>) => {
+                    const ref = event.detail.value;
+                    if (ref === 'platform' || connections.some(row => row.ref === ref)) {
+                        this._assign(task, draft, ref === 'platform' ? '' : ref);
+                    }
+                }}></platform-field>
+            <platform-button variant="secondary" data-connect
+                @click=${() => this._connect(task, provider)}>
+                ${this.t(connections.length ? 'settings_page.ai_providers.manage_keys' : 'settings_page.ai_providers.connect_key')}
+            </platform-button>
+        </div>`;
+    }
+
+    private async _connect(task: string, provider: string) {
+        this._returnTo = { task, provider };
+        this._selected = provider;
+        this.requestUpdate();
+        await this.updateComplete;
+        this.renderRoot.querySelector('provider-network')?.scrollIntoView({ block: 'nearest' });
+    }
+
+    private async _showTask(task: string) {
+        this._returnTo = null;
+        if (this.routerPage && this._connection.value.task && this._connection.value.task !== task) {
+            this.navigate('ai-router-providers', {}, { search: new URL(providerSettingsPath(task), window.location.origin).search });
+            return;
+        }
+        this._expanded = task;
+        this.requestUpdate();
+        await this.updateComplete;
+        const editor = this.renderRoot.querySelector('.task[open] summary, .focused-task .capability-card');
+        if (editor instanceof HTMLElement) {
+            editor.focus({ preventScroll: true });
+            editor.scrollIntoView({ block: 'start' });
+        }
+    }
+
+    private _resumeTask() {
+        const target = this._returnTo;
+        if (!target?.label) return;
+        const row = this._connections.find(key => key.provider === target.provider && key.label === target.label);
+        const draft = this._capabilityDrafts[this._draftKey(target.task)];
+        if (row && !(target.task.startsWith('voice_') && row.base_url) && (!draft || draft.provider === row.provider)) {
+            const data = this._aiLoad.lastResult;
+            const cap = data && Array.isArray(data.capabilities) && data.capabilities.find(
+                item => isPlainRecord(item) && item.capability === target.task);
+            if (!isPlainRecord(cap)) return;
+            this._assign(target.task, draft ?? this._capabilityDraft(cap), row.ref);
+            void this._showTask(target.task);
+        }
+    }
+
+    private _directory(provider: string | null, capabilities: unknown[], customs: unknown[], supported: string[]) {
+        const network = this._network;
+        if (!network?.providers.length) return nothing;
+        const current = network.providers.find(row => row.provider === (provider ?? this._selected))
+            ?? (provider ? undefined : network.providers.find(row => this._connections.some(entry => entry.provider === row.provider))
+                ?? network.providers[0]);
+        if (!current) return nothing;
+        const id = current.provider;
+        const custom = customs.find(row => isPlainRecord(row) && 'custom:' + row.id === id);
+        const tasks = new Map<string, string[]>();
+        for (const cap of capabilities) {
+            if (isPlainRecord(cap) && typeof cap.connection_ref === 'string' && cap.provider === id) {
+                const list = tasks.get(cap.connection_ref) ?? [];
+                list.push(displayText(cap.capability));
+                tasks.set(cap.connection_ref, list);
+            }
+        }
+        const keys = this._connections.filter(entry => entry.provider === id);
+        const connected = new Set(this._connections.map(entry => entry.provider));
+        for (const row of customs) if (isPlainRecord(row)) connected.add('custom:' + row.id);
+        return html`<provider-network .network=${network} .provider=${provider} .selected=${id}
+            .connectedProviders=${connected} .feedback=${this._feedback}
+            @provider-select=${(event: CustomEvent<{provider: string}>) => {
+                if (id !== event.detail.provider) this._returnTo = null;
+                this._selected = event.detail.provider;
+            }}
             @network-reload=${() => this._reload()}
             @network-change=${(event: CustomEvent<NetworkEdit>) => this._changeNetwork(event.detail)}>
+            ${provider ? nothing : this._addProvider(supported, 'actions')}
+            ${custom ? this._providerCard(custom, supported)
+                : id.startsWith('custom:') ? nothing : keyed([this._loadedCompany, id].join('/'), html`
+                    <company-provider-keys .provider=${id} .company=${this._loadedCompany}
+                        .speechOnly=${this._returnTo?.task.startsWith('voice_') ?? false}
+                        .connections=${keys} .tasks=${tasks} .balances=${!network.system && !this._balanceLoad.busy ? this._balanceLoad.lastResult?.items ?? [] : []}
+                        @show-task=${(event: CustomEvent<{task: string}>) => this._showTask(event.detail.task)}
+                        @key-saved=${(event: CustomEvent<{provider: string; label: string}>) => {
+                            if (this._returnTo?.provider === event.detail.provider) {
+                                this._returnTo.label = event.detail.label;
+                                this._resumeTask();
+                            }
+                        }}></company-provider-keys>`)}
         </provider-network>`;
+    }
+
+    private _addProvider(supported: string[], slot = '') {
+        const label = this.t('settings_page.ai_providers.add_custom_provider');
+        return html`<platform-button slot=${slot} icon="plus" variant="secondary" aria-label=${label}
+            @click=${() => this._openCustomProviderModal(supported)}>${label}</platform-button>`;
+    }
+
+    private _taskRow(cap: Record<string, unknown>, catalog: Record<string, unknown>) {
+        const task = displayText(cap.capability);
+        const provider = displayText(cap.provider || cap.platform_default_provider);
+        const options = arrayField(catalog[task], 'settings: catalog.' + task);
+        const option = options.find(item => isPlainRecord(item) && item.value === provider);
+        const title = isPlainRecord(option) ? displayText(option.label) : provider;
+        const modelId = displayText(cap.model || (!cap.configured && cap.platform_default_model));
+        const choice = isPlainRecord(option) && Array.isArray(option.models)
+            ? option.models.find(item => isPlainRecord(item) && item.value === modelId) : null;
+        const model = isPlainRecord(choice) ? displayText(choice.label) || modelId : modelId;
+        const ownKey = cap.cost_origin === 'company';
+        const connection = this._connections.find(entry => entry.ref === cap.connection_ref);
+        const badge = taskPaymentBadge(task, provider, modelId, ownKey, this.platformLocale,
+            companyQuotes(this._session.value, this._prices.lastResult), key => this.t(key, null, 'billing'));
+        const expanded = task === this._expanded;
+        const byPlatform = this.t('settings_page.ai_providers.platform_default');
+        return html`<details class="task" data-task=${task} .open=${expanded}>
+            <summary @click=${(event: Event) => {
+                event.preventDefault();
+                this._expanded = expanded ? null : task;
+                this._returnTo = null;
+            }}>
+                <span class="name">
+                    <platform-icon name=${taskIcons[task] ?? 'layers'} size="16"></platform-icon>
+                    ${this.t('settings_page.ai_providers.cap_' + task)}
+                </span>
+                <span class="choice">
+                    <strong>${title || byPlatform}</strong>${model ? html`<span>· ${model}</span>` : nothing}
+                </span>
+                <span class=${ownKey ? 'payer byok' : badge?.tone === 'success' ? 'payer free' : 'payer'}>
+                    ${badge?.label ?? byPlatform}
+                    ${connection ? html`<span class="key-name"> · ${connection.label}</span>` : nothing}
+                </span>
+            </summary>
+            ${expanded ? this._renderCapabilityCard(cap, catalog) : nothing}
+        </details>`;
     }
 
     private _content() {
@@ -604,53 +855,34 @@ export class CompanyAiProviders extends PlatformElement {
                     <h3>${this.t('router_console.connection')}</h3>
                     ${provider ? this._settingsLinkButton() : nothing}
                 </div>
-                ${provider ? this._routes('custom:' + selected) : nothing}
-                ${provider ? this._providerCard(provider, customCapabilities)
+                ${provider ? this._directory('custom:' + selected, capabilities, customProviders, customCapabilities)
                     : html`<p role="status">${this.t('router_console.connection_missing')}</p>`}
             </section>`;
         }
-        const addLabel = this.t('settings_page.ai_providers.add_custom_provider');
-        const addProvider = html`<platform-button icon="plus" variant="primary" aria-label=${addLabel}
-            @click=${() => this._openCustomProviderModal(customCapabilities)}>
-            ${addLabel}
-        </platform-button>`;
         if (task !== null) {
             const cap = capabilities.find(row => isPlainRecord(row) && row.capability === task);
             return html`<section class="focused-task">
                 ${cap ? html`<div class="header">
                     ${builtin ? html`<a href=${providerSettingsPath(task)}>${this.t('router_console.change_provider')}</a>`
-                        : customCapabilities.includes(task) ? addProvider : nothing}
+                        : customCapabilities.includes(task) ? this._addProvider(customCapabilities) : nothing}
                     ${this._settingsLinkButton()}
                 </div>` : nothing}
-                ${cap && builtin ? this._routes(builtin) : nothing}
+                ${cap && (builtin || this._returnTo?.task === task)
+                    ? this._directory(builtin ?? this._returnTo?.provider ?? null, capabilities, customProviders, customCapabilities)
+                    : nothing}
                 ${isPlainRecord(cap) ? this._renderCapabilityCard(cap, catalog)
                     : html`<p role="status">${this.t('router_console.task_missing')}</p>`}
             </section>`;
         }
         return html`
-            ${this._routes(null)}
-            <section>
-                <div class="header">
-                    <h3>${this.t('settings_page.ai_providers.section_custom_providers')}</h3>
-                    ${addProvider}
-                </div>
-                <div class="section-help">${this.t('settings_page.ai_providers.section_custom_providers_help')}</div>
-                ${customProviders.length === 0
-                    ? html`<platform-empty-state icon="llm_node" title=${this.t('settings_page.ai_providers.no_custom_providers')}></platform-empty-state>`
-                    : html`
-                          <div class="custom-provider-list">
-                              ${customProviders.map(provider => this._providerCard(provider, customCapabilities))}
-                          </div>
-                      `}
-            </section>
-
+            ${this._directory(null, capabilities, customProviders, customCapabilities)}
             <section>
                 <h3>${this.t('settings_page.ai_providers.section_capabilities')}</h3>
                 <div class="section-help">${this.t('settings_page.ai_providers.section_capabilities_help')}</div>
-                <div class="two-col">
-                    ${capabilities.map((cap) => {
+                <div class="task-list">
+                    ${capabilities.map(cap => {
                         if (!isPlainRecord(cap)) throw new Error('settings: capability must be an object');
-                        return this._renderCapabilityCard(cap, catalog);
+                        return this._taskRow(cap, catalog);
                     })}
                 </div>
             </section>

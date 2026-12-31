@@ -94,7 +94,7 @@ LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     "zai": "https://api.z.ai/api/paas/v4",
     "sambanova": "https://api.sambanova.ai/v1",
     "deepinfra": "https://api.deepinfra.com/v1/openai",
-    "caila": "https://caila.io/api/openai/v1",
+    "caila": "https://caila.io/api/adapters/openai/v1",
     "aitunnel": "https://api.aitunnel.ru/v1",
     "cloud_ru": "https://foundation-models.api.cloud.ru/v1",
 }
@@ -130,7 +130,7 @@ LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
     "zai": "https://api.z.ai/api/paas/v4/models",
     "sambanova": "https://api.sambanova.ai/v1/models",
     "deepinfra": "https://api.deepinfra.com/v1/openai/models",
-    "caila": "https://caila.io/api/openai/v1/models",
+    "caila": f"{LLM_PROVIDER_DEFAULT_BASE_URLS['caila']}/models",
     "aitunnel": "https://api.aitunnel.ru/public/aitunnel/models",
     "cloud_ru": "https://foundation-models.api.cloud.ru/v1/models",
 }
@@ -148,7 +148,7 @@ LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
     "zai": "glm-5.3",
     "sambanova": "gpt-oss-120b",
     "deepinfra": "deepseek-ai/DeepSeek-V3",
-    "caila": "gpt-4o-mini",
+    "caila": "just-ai/openai-proxy/gpt-4o-mini",
     "aitunnel": "gpt-4o-mini",
     "cloud_ru": "ai-sage/GigaChat3-10B-A1.8B",
 }

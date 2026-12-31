@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
+from operator import is_none
 from typing import Literal
 
 import httpx2
@@ -60,6 +61,7 @@ class ProviderBalance(StrictBaseModel):
     provider: str
     label: str
     capability: str | None = None
+    connection_ref: str | None = Field(default=None, exclude_if=is_none)
     group: ProviderBalanceGroup
     status: ProviderBalanceStatus
     checked_at: Instant | None
@@ -117,6 +119,7 @@ class BalanceAccount:
     label: str
     source: Source
     capability: str | None = None
+    connection_ref: str | None = None
 
 
 def _company_key(company: Company, group: ProviderBalanceGroup) -> str | None:
@@ -226,6 +229,7 @@ class ProviderBalanceStore:
             source = account.source
             row = ProviderBalance(
                 provider=account.provider, label=account.label, group=group, capability=account.capability,
+                connection_ref=account.connection_ref,
                 status=source if isinstance(source, str) else "pending", balance=None, measured_at=None, checked_at=None,
             )
             if isinstance(source, str):

@@ -168,4 +168,6 @@ make k8s-secrets-sync ROUTER_PROVIDER=requesty
 
 Первая команда обновляет `LLM__REQUESTY__API_KEY` в `zambas/agent-lab`. Авторизация GitVerse берётся из связки ключей macOS. Вторая команда обновляет только `llm-requesty-api-key` через Helm с сохранением остальных значений. После обновления перезапустите по очереди потребителей ключа и дождитесь готовности каждого через `kubectl rollout status`. Для Requesty это `idle-worker`, `flows-worker`, `flows` и `frontend`. Проверьте синхронизацию каталога и выбор модели в Flows.
 
-Допустимые имена провайдеров — `cloud_ru`, `aitunnel` и `requesty`. Первые два используются в `flows-worker`, `flows` и `frontend`. Флаг `--router` без имени отправляет в GitVerse оба основных ключа и Requesty при наличии. Запуск скрипта без параметров синхронизирует доступ к реестру образов.
+Для Caila укажите ключ в `llm.caila.api_key` и замените `requesty` на `caila` в нужной команде. Секрет GitVerse называется `LLM__CAILA__API_KEY`, ключ в Kubernetes — `llm-caila-api-key`. Адаптер Caila использует полные имена моделей из своего каталога, например `just-ai/openai-proxy/gpt-4o-mini`.
+
+Провайдеры `cloud_ru`, `aitunnel`, `caila` и `requesty` используются в `flows-worker`, `flows` и `frontend`. Для всех, кроме `cloud_ru`, ключ также нужен в `idle-worker`. Флаг `--router` без имени отправляет в GitVerse ключи Cloud.ru и AITUNNEL, а также Requesty и Caila при наличии. Запуск скрипта без параметров синхронизирует доступ к реестру образов.

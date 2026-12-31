@@ -134,8 +134,30 @@ async def test_workflow_payer_and_receipt(
     access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
 
     async def save_builtin() -> None:
-        response = await frontend_client.put("/frontend/api/settings/ai-providers/llm_chat", headers=principal.headers, json={
-            "provider": target.provider, "model": target.provider_model, "api_key": "client-key", "base_url": target.endpoint,
+        url = "/frontend/api/settings/ai-providers"
+        company = await Company.get(principal.company_id)
+        assert company
+        profile = CompanyAIProviders.from_metadata(company.metadata)
+        binding = profile.llm_chat
+        ref = binding.connection_ref if binding else None
+        change: JsonObject = {
+            "provider": target.provider, "company_id": principal.company_id, "action": "save",
+            "label": "Office", "api_key": "client-key",
+        }
+        if ref:
+            change.update(ref=ref, expected=profile.connections[ref].version)
+        else:
+            change["base_url"] = target.endpoint
+        response = await frontend_client.put(f"{url}/connections", headers=principal.headers, json=change)
+        assert response.status_code == 200 and "client-key" not in response.text
+        if ref:
+            return  # Rotating the shared key must invalidate the old turn without rebinding the task.
+        company = await Company.get(principal.company_id)
+        assert company
+        connections = CompanyAIProviders.from_metadata(company.metadata).connections
+        ref, = (key for key, row in connections.items() if row.label == "Office")
+        response = await frontend_client.put(f"{url}/llm_chat", headers=principal.headers, json={
+            "provider": target.provider, "model": target.provider_model, "connection_ref": ref,
         })
         assert response.status_code == 200
 

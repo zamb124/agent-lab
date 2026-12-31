@@ -140,8 +140,6 @@ jq -n \
   --arg llmSambanovaApiKeys "${LLM__SAMBANOVA__API_KEYS:-}" \
   --arg llmDeepinfraApiKey "${LLM__DEEPINFRA__API_KEY:-}" \
   --arg llmDeepinfraApiKeys "${LLM__DEEPINFRA__API_KEYS:-}" \
-  --arg llmCailaApiKey "${LLM__CAILA__API_KEY:-}" \
-  --arg llmCailaApiKeys "${LLM__CAILA__API_KEYS:-}" \
   --arg llmYandexApiKey "${LLM__YANDEX__API_KEY:-}" \
   --arg llmYandexApiKeys "${LLM__YANDEX__API_KEYS:-}" \
   --arg llmYandexFolderId "${LLM__YANDEX__FOLDER_ID:-}" \
@@ -245,8 +243,8 @@ jq -n \
     llmSambanovaApiKeys: $llmSambanovaApiKeys,
     llmDeepinfraApiKey: $llmDeepinfraApiKey,
     llmDeepinfraApiKeys: $llmDeepinfraApiKeys,
-    llmCailaApiKey: $llmCailaApiKey,
-    llmCailaApiKeys: $llmCailaApiKeys,
+    llmCailaApiKey: ($ENV.LLM__CAILA__API_KEY // ""),
+    llmCailaApiKeys: ($ENV.LLM__CAILA__API_KEYS // ""),
     llmAitunnelApiKey: ($ENV.LLM__AITUNNEL__API_KEY // ""),
     llmAitunnelApiKeys: ($ENV.LLM__AITUNNEL__API_KEYS // ""),
     llmRequestyApiKey: ($ENV.LLM__REQUESTY__API_KEY // ""),

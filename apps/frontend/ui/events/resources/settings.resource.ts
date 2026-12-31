@@ -78,10 +78,22 @@ function _reloadAiProviders(ctx: EffectCtx) {
 export const aiProvidersLoadOp = createAsyncOp({
     name: 'frontend/ai_providers_load',
     silent: true,
+    latestResultOnly: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,
     commandType: 'frontend/ai_providers/snapshot_requested',
     restMirror: { method: 'GET', path: '/frontend/api/settings/ai-providers' },
+});
+
+export const aiConnectionChangeOp = createAsyncOp({
+    name: 'frontend/ai_connection_change',
+    successToastKey: 'frontend:settings_page.toast_saved',
+    errorToastKey: 'frontend:settings_page.ai_providers.connection_failed',
+    transport: 'ws',
+    wsTimeoutMs: WS_TIMEOUT_MS,
+    commandType: 'frontend/ai_providers/connection_change_requested',
+    restMirror: { method: 'PUT', path: '/frontend/api/settings/ai-providers/connections' },
+    onSuccess: _reloadAiProviders,
 });
 
 export const aiProviderNetworkPutOp = createAsyncOp({
@@ -176,6 +188,7 @@ declare module '@platform/lib/events/factory-registry.js' {
         'frontend/settings_load': typeof settingsLoadOp;
         'frontend/settings_update': typeof settingsUpdateOp;
         'frontend/ai_providers_load': typeof aiProvidersLoadOp;
+        'frontend/ai_connection_change': typeof aiConnectionChangeOp;
         'frontend/ai_provider_network_put': typeof aiProviderNetworkPutOp;
         'frontend/ai_provider_capability_put': typeof aiProviderCapabilityPutOp;
         'frontend/ai_provider_capability_delete': typeof aiProviderCapabilityDeleteOp;

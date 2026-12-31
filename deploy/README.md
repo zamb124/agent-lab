@@ -180,7 +180,7 @@ kubectl delete secret platform-secrets -n platform
 | `LLM__OPENROUTER__API_KEY` / `LLM__BOTHUB__API_KEY` / `LLM__REQUESTY__API_KEY` | (опционально) LLM провайдеры zero-price catalog |
 | `LLM__GROQ__API_KEY` / `LLM__CEREBRAS__API_KEY` / `LLM__GOOGLE__API_KEY` / `LLM__NVIDIA__API_KEY` / `LLM__MISTRAL__API_KEY` / `LLM__ZAI__API_KEY` / `LLM__SAMBANOVA__API_KEY` | (опционально) LLM провайдеры |
 | `LLM__HUGGINGFACE__API_KEY` / `LLM__DEEPINFRA__API_KEY` / `LLM__YANDEX__API_KEY` | (опционально) LLM провайдеры |
-| `LLM__CLOUD_RU__API_KEY` / `LLM__AITUNNEL__API_KEY` | Ключи Foundation Models и AITUNNEL. Для ротации поддерживается JSON-массив в `API_KEYS`. [Синхронизация с GitVerse](github-actions-secrets-checklist.md#router-gitverse) |
+| `LLM__CLOUD_RU__API_KEY` / `LLM__AITUNNEL__API_KEY` / `LLM__CAILA__API_KEY` | Ключи Foundation Models, AITUNNEL и Caila. Для ротации поддерживается JSON-массив в `API_KEYS`. [Синхронизация с GitVerse](github-actions-secrets-checklist.md#router-gitverse) |
 | `ROUTER_CONTROL_TOKEN` | Допуск между Router и Frontend |
 | `ROUTER_INFERENCE_TOKEN` | Отдельный токен между Router и Inference |
 | `STT_CLOUD_RU_API_KEY` / `TTS_CLOUD_RU_API_KEY` | Платформенная речь Cloud.ru при допуске на Frontend |

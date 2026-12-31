@@ -20,7 +20,7 @@ Settings apply across the company. Check its name before making changes if you w
 
 ## Step 3. Review AI providers
 
-The AI providers tab shows which smart features are on: chat, search, speech recognition. Platform defaults work out of the box — change them only for your own keys and models.
+Choose a provider and save your company key. In Task models, choose which tasks should use it. Billing stays unchanged until you assign the key.
 
 ![Review AI providers](company-settings--03-settings-ai-providers.png)
 

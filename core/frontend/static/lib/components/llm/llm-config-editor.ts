@@ -4,13 +4,12 @@
  * Настройки компании по capability. Провайдеры и модели поступают из каталога компании.
  *
  * API свойств:
- *   .config           = { provider, api_key, base_url, folder_id, extra_request_headers, model, ... }
+ *   .config           = { provider, connection_ref, folder_id, extra_request_headers, model, ... }
  *                       — текущее значение, эмитится через 'change' { config }.
  *   .capability       = строка.
  *   .providerCatalog  = [{ value, label, kind, custom_id?, models?, tooltip_key? }].
  *   .platformModel    = string | null   — платформенная модель только для чтения.
  *   .costOrigin       = 'platform' | 'company' | null.
- *   .keyMasked        = string | null   — текущий замаскированный ключ ('**** abcd').
  *   .clearable        = boolean         — показывать кнопку «Сбросить override».
  *   .readOnly         = boolean.
  *
@@ -33,6 +32,20 @@ import {
     catalogOption, completeFallbacks, fallbackDrafts, LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER,
     matchesFallbackPayer, modelEnumConfig, stepRoute, usesCompanyConnection, type FallbackDraft,
 } from './model-choice.js';
+
+function taskPriceAction(capability: string) {
+    return capability.startsWith('voice_') ? capability.slice(6)
+        : capability === 'embedding' || capability === 'rerank' ? capability : 'model';
+}
+
+export function taskPaymentBadge(
+    task: string, provider: string, model: string | undefined, ownKey: boolean, locale: string,
+    snapshot: ReturnType<typeof companyQuotes>, translate: (key: string) => string,
+) {
+    const action = taskPriceAction(task);
+    if (action === 'model' || ownKey || usesCompanyConnection(provider)) return modelOptionBadge(provider, locale, ownKey);
+    return providerBadge(snapshot, action, provider, locale, translate, model);
+}
 
 interface ProviderModelOption {
     value?: unknown;
@@ -79,7 +92,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         providerFixed: { type: Boolean },
         platformModel: { type: String },
         costOrigin: { type: String },
-        keyMasked: { type: String },
         clearable: { type: Boolean },
         readOnly: { type: Boolean },
     };
@@ -89,7 +101,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     declare providerFixed: boolean;
     declare platformModel: string | null;
     declare costOrigin: string | null;
-    declare keyMasked: string | null;
     declare clearable: boolean;
     declare readOnly: boolean;
 
@@ -174,7 +185,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         this.providerFixed = false;
         this.platformModel = '';
         this.costOrigin = null;
-        this.keyMasked = null;
         this.clearable = false;
         this.readOnly = false;
     }
@@ -218,7 +228,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         if (this.readOnly || this.providerFixed || value === currentProvider
             || !this._providerEnumConfig().values.some(item => item.value === value && !item.disabledReason)) return;
         // Provider-specific settings and credentials must never follow a new destination.
-        patch.api_key = null;
+        patch.connection_ref = '';
         patch.base_url = null;
         patch.folder_id = null;
         patch.extra_request_headers = null;
@@ -230,20 +240,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         patch.dimension = null;
         patch.mrl_output_dimension = null;
         this._emitChange(patch);
-    }
-
-    _onApiKeyChange(e: CustomEvent<FieldChangeDetail>): void {
-        if (!e.detail || typeof e.detail.value !== 'string') {
-            throw new Error('platform-llm-config-editor: api_key change expects detail.value string');
-        }
-        this._emitChange({ api_key: blankToNull(e.detail.value) });
-    }
-
-    _onBaseUrlChange(e: CustomEvent<FieldChangeDetail>): void {
-        if (!e.detail || typeof e.detail.value !== 'string') {
-            throw new Error('platform-llm-config-editor: base_url change expects detail.value string');
-        }
-        this._emitChange({ base_url: blankToNull(e.detail.value) });
     }
 
     _onModelChange(e: CustomEvent<FieldChangeDetail>): void {
@@ -293,19 +289,10 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     private readonly session = this.select(s => s.auth);
     private readonly prices = this.useOp('frontend/billing_quotes');
 
-    private get priceAction() {
-        return this.capability.startsWith('voice_') ? this.capability.slice(6)
-            : this.capability === 'embedding' || this.capability === 'rerank' ? this.capability : 'model';
-    }
-
     private _payment(provider: string, model?: string) {
         const ownKey = provider === this.config?.provider && this.costOrigin === 'company';
-        const action = this.priceAction;
-        if (action === 'model' || ownKey || usesCompanyConnection(provider)) {
-            return modelOptionBadge(provider, this.platformLocale, ownKey);
-        }
-        const snapshot = companyQuotes(this.session.value, this.prices.lastResult);
-        return providerBadge(snapshot, action, provider, this.platformLocale, key => this.t(key, null, 'billing'), model);
+        return taskPaymentBadge(this.capability, provider, model, ownKey, this.platformLocale,
+            companyQuotes(this.session.value, this.prices.lastResult), key => this.t(key, null, 'billing'));
     }
 
     _providerEnumConfig() {
@@ -434,11 +421,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
 
     override render(): TemplateResult {
         const provider = typeof this.config?.provider === 'string' ? this.config.provider : '';
-        const isCustom = usesCompanyConnection(provider);
-        const isLinnexLlm = this._isLinnexLlmProvider(provider);
         const selectedProvider = this._selectedProviderCatalogItem();
-        const byokAllowed = selectedProvider ? selectedProvider.byok_allowed !== false : true;
-        const showByok = byokAllowed && !isCustom && !isLinnexLlm;
         const showFallbackPolicy = this._supportsFallbackPolicy();
         const modelValue = typeof this.config?.model === 'string' ? this.config.model : '';
         const disabledGroup = flowUIText(this.platformLocale, 'model_locked_group');
@@ -457,7 +440,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
             : (embeddingModelOption && Number.isFinite(embeddingModelOption.mrl_output_dimension)
                 ? embeddingModelOption.mrl_output_dimension
                 : null);
-        const priceAction = this.priceAction;
+        const priceAction = taskPriceAction(this.capability);
         return html`
             <div class="row" @change=${(event: Event) => event.stopPropagation()}>
                 <div class="header">
@@ -484,6 +467,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                     .config=${this._providerEnumConfig()}
                     @change=${this._onProviderChange}
                 ></platform-field>`}
+                <slot name="connection"></slot>
                 ${this.platformModel
                     ? html`
                           <platform-field
@@ -527,32 +511,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                               @change=${this._onMrlOutputDimensionChange}
                           ></platform-field>
                           <small class="help">${this.t('settings_page.ai_providers.embedding_dimension_help')}</small>
-                      `
-                    : ''}
-                ${showByok
-                    ? html`
-                          <platform-field
-                              type="string"
-                              input-type="password"
-                              mode="edit"
-                              label=${this.t('settings_page.ai_providers.api_key_label')}
-                              .value=${textOrEmpty(this.config?.api_key)}
-                              .placeholder=${textOrEmpty(this.keyMasked)}
-                              ?disabled=${this.readOnly}
-                              @change=${this._onApiKeyChange}
-                          ></platform-field>
-                          <small class="help">${this.t(this.keyMasked
-                              ? 'settings_page.ai_providers.api_key_help'
-                              : 'settings_page.ai_providers.api_key_new_help')}</small>
-                          ${this.capability.startsWith('voice_') ? nothing : html`<platform-field
-                              type="string"
-                              input-type="url"
-                              mode="edit"
-                              label=${this.t('settings_page.ai_providers.base_url_label')}
-                              .value=${textOrEmpty(this.config?.base_url)}
-                              ?disabled=${this.readOnly}
-                              @change=${this._onBaseUrlChange}
-                          ></platform-field>`}
                       `
                     : ''}
                 ${showFallbackPolicy

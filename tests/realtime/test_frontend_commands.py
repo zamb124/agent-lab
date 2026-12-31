@@ -531,6 +531,11 @@ async def _setup_capability_remove(ctx: LiveCtx) -> JsonObject:
     return {"capability": "voice_tts"}
 
 
+async def _setup_provider_connection(ctx: LiveCtx) -> JsonObject:
+    return {"company_id": ctx.principal.company_id, "action": "save", "provider": "openrouter",
+            "api_key": "test-key", "label": ctx.token()}
+
+
 async def _setup_llm_context_remove(ctx: LiveCtx) -> JsonObject:
     response = await ctx.frontend.put(f"{_API}/settings/ai-providers/llm-context", headers=ctx.headers, json={"mode": "window"})
     _ = expect_json(response, ok=(200,), label="llm_context_put")
@@ -1067,6 +1072,10 @@ _CASES: dict[str, OpCase] = {
         _setup_llm_context_remove,
         False,
         principal="throwaway",
+    ),
+    "frontend/ai_providers/connection_change_requested": OpCase(
+        RestMirror("PUT", f"{_API}/settings/ai-providers/connections", "body"),
+        _setup_provider_connection, False, principal="throwaway",
     ),
     "frontend/ai_providers/network_update_requested": OpCase(
         RestMirror("PUT", f"{_API}/settings/ai-providers/network", "body"),

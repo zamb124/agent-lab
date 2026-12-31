@@ -80,8 +80,8 @@ async def test_custom_provider_task_fields(frontend_ui: AppUI, ui_page_system: P
     await expect(settings.locator(".info-grid")).to_be_visible(timeout=30000)
     await dismiss_cookie_banner(page, optional=True)
     await select_settings_section(settings, "AI-провайдеры")
-    await expect(settings.locator(".capability-card").first).to_be_visible(timeout=30000)
-    await settings.get_by_text(re.compile("Добавить провайдера|Add provider", re.I)).first.click()
+    await expect(settings.locator(".task summary").first).to_be_visible(timeout=30000)
+    await settings.get_by_text(re.compile("Подключить свой сервер|Connect custom server", re.I)).first.click()
     modal = page.locator("frontend-ai-custom-provider-modal")
     await expect(modal).to_be_visible(timeout=15000)
     switches = modal.locator(".caps-grid platform-switch button")
@@ -101,6 +101,42 @@ async def test_custom_provider_task_fields(frontend_ui: AppUI, ui_page_system: P
     await expect(models.last.locator("input:visible")).to_have_value("chat-local")
     await expect(modal.locator("details summary")).to_be_visible()
     assert await modal.locator(".form-grid").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(120)
+async def test_company_provider_key_lifecycle(frontend_ui: AppUI, ui_page_system: Page, unique_id: str) -> None:
+    page = ui_page_system
+    await frontend_ui.open(page)
+    _ = await page.goto(f"{frontend_ui.origin}/ai-router/providers", wait_until="domcontentloaded")
+    await dismiss_cookie_banner(page, optional=True)
+    providers = page.locator("company-ai-providers[router-page]")
+    await providers.locator('provider-network [data-provider="openai"]').click(timeout=30_000)
+    panel = providers.locator("company-provider-keys")
+    add = panel.locator("platform-button[icon=plus]")
+    if await add.count():
+        await add.click()
+    label = f"work-{unique_id}"
+    await panel.locator(".form platform-field:first-child input:visible").fill(label)
+    password = panel.locator("input[type=password]:visible")
+    await password.fill("only-a-test-key-1234")
+    await panel.locator("[data-save-key]").click()
+    account = panel.locator(".account").filter(has_text=label)
+    await expect(account).to_contain_text("1234")
+    await expect(password).to_have_count(0)
+    await expect(panel).not_to_contain_text("only-a-test-key")
+    _ = await page.reload(wait_until="domcontentloaded")
+    await providers.locator('provider-network [data-provider="openai"]').click(timeout=30_000)
+    await expect(account).to_contain_text("1234")
+    await account.locator(".actions platform-button").first.click()
+    await password.fill("only-a-test-key-5678")
+    await panel.locator("[data-save-key]").click()
+    await expect(account).to_contain_text("5678")
+    await expect(account).not_to_contain_text("1234")
+    await account.locator("[data-remove-key]").click()
+    await page.locator("platform-confirm-modal button.btn-danger").click()
+    await expect(account).to_have_count(0)
 
 
 async def _key_form(page: Page) -> tuple[Locator, Locator]:
@@ -456,10 +492,10 @@ async def test_router_workspace(frontend_ui: AppUI, ui_page_system: Page) -> Non
         await expect(modal).to_have_count(0)
     await modes.locator("a[href='/ai-router/providers']").click()
     providers = page.locator("company-ai-providers[router-page]")
-    await expect(providers.locator(".capability-card").first).to_be_visible(timeout=30_000)
+    await expect(providers.locator(".task summary").first).to_be_visible(timeout=30_000)
     await expect(page).to_have_url(re.compile(r"/ai-router/providers$"))
     _ = await page.reload()
-    await expect(providers.locator(".capability-card").first).to_be_visible(timeout=30_000)
+    await expect(providers.locator(".task summary").first).to_be_visible(timeout=30_000)
     await providers.locator('a[href="/ai-router"]').click()
     await expect(screen).to_be_visible(timeout=30_000)
     _ = await page.go_back()

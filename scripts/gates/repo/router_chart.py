@@ -160,6 +160,11 @@ def check(chart: Path, accelerator: str | None) -> None:
     require({key for key in holders if key.startswith(("stt-", "tts-"))} == speech_keys, "Неверный набор ключей речи")
     for key in speech_keys | {"rag-embedding-api-key"}:
         require(holders.get(key) == {"frontend"}, f"Ключ {key} доступен вне допуска Router")
+    for key in ("llm-caila-api-key", "llm-caila-api-keys"):
+        require(
+            holders.get(key) == {"frontend", "flows", "flows-worker", "idle-worker"},
+            f"Неверный список получателей {key}",
+        )
     owners: set[str] = {"router", "inference"} if local else set()
     require(holders.get("router-inference-token", set()) == owners, "Нарушена граница исполнения")
     require(manifests["Service", "router"]["type"] == "ClusterIP", "Router должен быть внутренним")

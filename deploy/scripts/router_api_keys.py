@@ -20,6 +20,7 @@ class RouterSecret(NamedTuple):
 
 SECRETS = (
     RouterSecret("LLM__AITUNNEL__API_KEY", "llmAitunnelApiKey"),
+    RouterSecret("LLM__CAILA__API_KEY", "llmCailaApiKey", required_in_batch=False),
     RouterSecret("LLM__CLOUD_RU__API_KEY", "llmCloudRuApiKey"),
     RouterSecret("LLM__REQUESTY__API_KEY", "llmRequestyApiKey", required_in_batch=False),
 )

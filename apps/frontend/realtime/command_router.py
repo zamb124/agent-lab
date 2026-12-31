@@ -19,6 +19,7 @@ from apps.frontend.realtime.account_deletion_operations import (
 )
 from apps.frontend.realtime.agreement_operations import OfferRequest, PreviewInviteRequest
 from apps.frontend.realtime.ai_providers_operations import (
+    AIConnectionChange,
     AIProviderNetworkUpdate,
     AIProvidersCapabilityIdPayload,
     AIProvidersCapabilityPayload,
@@ -27,6 +28,7 @@ from apps.frontend.realtime.ai_providers_operations import (
     CustomProviderUpdatePayload,
     op_ai_providers_capability_remove,
     op_ai_providers_capability_update,
+    op_ai_providers_connection_change,
     op_ai_providers_custom_create,
     op_ai_providers_custom_remove,
     op_ai_providers_custom_update,
@@ -427,6 +429,9 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     ),
     "frontend/ai_providers/llm_context_remove_requested": Operation(
         payload_model=EmptyPayload, fn=op_ai_providers_llm_context_remove
+    ),
+    "frontend/ai_providers/connection_change_requested": Operation(
+        payload_model=AIConnectionChange, fn=op_ai_providers_connection_change
     ),
     "frontend/ai_providers/network_update_requested": Operation(
         payload_model=AIProviderNetworkUpdate, fn=op_ai_providers_network_update

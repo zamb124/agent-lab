@@ -193,3 +193,43 @@ def test_company_resolved_llm_carries_only_connection_reference() -> None:
     assert "connection_id" in CompanyResolvedLLM.model_fields
     assert "api_key" not in CompanyResolvedLLM.model_fields
     assert "api_keys" not in CompanyResolvedLLM.model_fields
+
+
+def test_connections_round_trip_without_combining_independent_keys() -> None:
+    raw = {
+        "llm_chat": {"provider": "openai", "api_key_encrypted": "chat-sealed", "model": "one"},
+        "llm_codegen": {"provider": "openai", "api_key_encrypted": "code-sealed", "model": "two",
+                        "base_url": "https://private.example/v1"},
+    }
+    first = CompanyAIProviders.model_validate(raw)
+    assert first.llm_chat and first.llm_codegen
+    assert first.llm_chat.connection_ref != first.llm_codegen.connection_ref
+    assert len({key.label for key in first.connections.values()}) == 2
+    assert first.connections == CompanyAIProviders.model_validate(raw).connections
+    metadata = first.to_metadata_dict()
+    for task in raw:
+        section = metadata[task]
+        assert isinstance(section, dict) and "connection_ref" in section and "api_key_encrypted" not in section
+    reloaded = CompanyAIProviders.model_validate(metadata)
+    assert reloaded == first
+    assert reloaded.llm_chat and reloaded.llm_chat.api_key_encrypted == "chat-sealed"
+    assert reloaded.llm_codegen and reloaded.llm_codegen.api_key_encrypted == "code-sealed"
+    assert reloaded.llm_chat.connection_id(AICapability.LLM_CHAT) == first.llm_chat.connection_id(AICapability.LLM_CHAT)
+    with pytest.raises(ValidationError, match="address mismatch"):
+        _ = CompanyAIProviders.model_validate({
+            **metadata, "llm_chat": {"provider": "openai", "connection_ref": reloaded.llm_codegen.connection_ref},
+        })
+
+
+def test_speech_edit_retains_the_shared_company_key() -> None:
+    profile = CompanyAIProviders.model_validate({
+        "connections": {"shared": {"label": "Office", "provider": "cloud_ru", "api_key_encrypted": "sealed"}},
+        "voice_stt": {"provider": "cloud_ru", "connection_ref": "shared"},
+        "llm_chat": {"provider": "cloud_ru", "connection_ref": "shared"},
+    })
+    updated = profile.with_speech_profile(
+        "stt", CompanyVoiceOverride(provider="cloud_ru", api_key_encrypted="sealed", language="ru"),
+    )
+    assert updated.connections == profile.connections
+    assert set(updated.connection_tasks("shared")) == {"llm_chat", "voice_stt"}
+    assert updated.voice_stt and updated.voice_stt.language == "ru"

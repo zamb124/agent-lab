@@ -343,6 +343,74 @@ class TestSettingsAPI:
         assert response.status_code == 400
         assert "missing-profile" in _detail(response)
 
+    async def test_company_provider_keys_shared_rotated_and_unassigned(
+        self, frontend_client: AsyncClient, auth_headers: dict[str, str], auth_principal: Principal, unique_id: str,
+    ) -> None:
+        url = "/frontend/api/settings/ai-providers"
+        keys = f"{url}/connections"
+        label = f"work-{unique_id}"
+        create = {"company_id": auth_principal.company_id, "action": "save", "provider": "openrouter",
+                  "label": label, "api_key": "test-initial-7788"}
+
+        async def change(body: JsonObject, status: int = 400) -> None:
+            result = await frontend_client.put(keys, headers=auth_headers, json=body)
+            assert result.status_code == status
+            assert "test-initial" not in result.text and "test-rotated" not in result.text
+
+        async def snapshot() -> tuple[JsonObject, list[JsonObject]]:
+            result = await frontend_client.get(url, headers=auth_headers)
+            assert result.status_code == 200
+            assert "test-initial" not in result.text and "test-rotated" not in result.text
+            doc = parse_json_object(result.content)
+            row = next(item for item in _rows(doc["connections"]) if item["label"] == label)
+            return row, [cap for cap in _rows(doc["capabilities"]) if cap["connection_ref"] == row["ref"]]
+
+        await change({**create, "company_id": "wrong-company"})
+        await change({**create, "provider": "inference"})
+        await change({**create, "base_url": "https://user@other.example/v1"})
+        await change({**create, "base_url": "https://other.example/v1?key=invalid"})
+        await change({**create, "api_key": " "})
+        await change({**create}, 200)
+        await change({**create, "label": label.upper()})
+        saved, assigned = await snapshot()
+        assert saved["key_masked"] and not assigned
+        edit: JsonObject = {**create, "ref": saved["ref"], "expected": saved["version"], "api_key": "test-rotated-9999"}
+        tasks = ["llm_chat", "llm_codegen"]
+        binding: JsonObject = {"provider": "openrouter", "model": "test/chat", "connection_ref": saved["ref"]}
+        try:
+            for patch in ({"provider": "openai"}, {"base_url": "https://other.example"}, {"api_key": "another"},
+                          {"connection_ref": "absent"}):
+                result = await frontend_client.put(f"{url}/llm_chat", headers=auth_headers, json={**binding, **patch})
+                assert result.status_code == 400
+            for task in tasks:
+                result = await frontend_client.put(f"{url}/{task}", headers=auth_headers, json=binding)
+                assert result.status_code == 200, result.text
+            await change({**edit, "action": "remove"})
+            await change({**edit, "base_url": "https://new.example/v1"})
+            await change(edit, 200)
+            await change(edit)
+            updated, assigned = await snapshot()
+            assert updated["version"] != saved["version"]
+            assert updated["key_masked"] != saved["key_masked"]
+            assert sorted(cap["capability"] for cap in assigned if isinstance(cap["capability"], str)) == tasks
+            assert all(cap["cost_origin"] == "company" and cap["key_masked"] == updated["key_masked"] for cap in assigned)
+            result = await frontend_client.put(
+                f"{url}/llm_chat", headers=auth_headers, json={**binding, "connection_ref": ""},
+            )
+            assert result.status_code == 200
+            assert [cap["capability"] for cap in (await snapshot())[1]] == ["llm_codegen"]
+        finally:
+            for task in tasks:
+                _ = await frontend_client.delete(f"{url}/{task}", headers=auth_headers)
+            current, _ = await snapshot()
+            await change({**edit, "action": "remove", "expected": current["version"]}, 200)
+            await change(edit)
+
+        await change({**create, "base_url": "https://team.example/v1/"}, 200)
+        custom, _ = await snapshot()
+        assert custom["base_url"] == "https://team.example/v1"
+        await change({**edit, "ref": custom["ref"], "expected": custom["version"], "action": "remove"}, 200)
+
     async def test_ai_provider_edits_preserve_payer_only_for_same_connection(
         self, frontend_client: AsyncClient, auth_headers: dict[str, str],
     ) -> None:

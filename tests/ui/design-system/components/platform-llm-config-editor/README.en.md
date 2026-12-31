@@ -19,7 +19,8 @@ The component provides the shared platform interface for llm config editor. The 
 
 ## Public contract
 
-- Public reactive properties: `config`, `mode`, `capability`, `providerCatalog`, `platformModel`, `costOrigin`, `keyMasked`, `clearable`, `readOnly`.
+- Public reactive properties: `config`, `capability`, `providerCatalog`, `platformModel`, `costOrigin`, `providerFixed`, `clearable`, `readOnly`.
+- The `connection` slot lets the company settings page supply a saved key selector.
 - DOM events emitted by the implementation: `change`, `clear-override`.
 - Significant rendered elements: `platform-llm-config-editor`, `platform-field`, `platform-icon`.
 

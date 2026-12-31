@@ -492,18 +492,6 @@
       name: {{ .Values.platformSecretName }}
       key: llm-deepinfra-api-keys
       optional: true
-- name: LLM__CAILA__API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: llm-caila-api-key
-      optional: true
-- name: LLM__CAILA__API_KEYS
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: llm-caila-api-keys
-      optional: true
 - name: LLM__YANDEX__API_KEY
   valueFrom:
     secretKeyRef:
@@ -840,10 +828,11 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- $root := index . 0 -}}
 {{- $service := index . 1 -}}
 {{- $providers := list -}}
-{{- if eq $service "idle-worker" -}}
-{{- $providers = list "requesty" "aitunnel" -}}
-{{- else if has $service (list "frontend" "flows" "flows-worker") -}}
-{{- $providers = list "requesty" "aitunnel" "cloud_ru" -}}
+{{- if has $service (list "frontend" "flows" "flows-worker" "idle-worker") -}}
+{{- $providers = list "requesty" "aitunnel" "caila" -}}
+{{- if ne $service "idle-worker" -}}
+{{- $providers = append $providers "cloud_ru" -}}
+{{- end -}}
 {{- end -}}
 {{- if has $service (list "frontend" "idle-worker") }}
 {{- with $root.Values.router.httpConnectCatalogs }}

@@ -19,7 +19,8 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `config`, `mode`, `capability`, `providerCatalog`, `platformModel`, `costOrigin`, `keyMasked`, `clearable`, `readOnly`.
+- Публичные реактивные свойства: `config`, `capability`, `providerCatalog`, `platformModel`, `costOrigin`, `providerFixed`, `clearable`, `readOnly`.
+- Слот `connection` позволяет настройкам компании добавить выбор сохранённого ключа.
 - DOM-события из реализации: `change`, `clear-override`.
 - Значимые элементы шаблона: `platform-llm-config-editor`, `platform-field`, `platform-icon`.
 

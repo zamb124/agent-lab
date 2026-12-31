@@ -1475,15 +1475,15 @@ async def test_frontend_company_settings(
         focus=None,
     )
     await select_settings_section(settings, "AI-провайдеры")
-    await expect(settings.locator(".capability-card").first).to_be_visible(timeout=30000)
+    await expect(settings.locator("provider-network")).to_be_visible(timeout=30000)
     await scenario.step(
         "Посмотрите AI-провайдеров",
         page,
         screenshot_name="settings-ai-providers",
         label_en="Review AI providers",
-        details="Вкладка «AI-провайдеры» показывает, какие умные функции включены: чат, поиск, распознавание речи. По умолчанию работают настройки платформы — менять их нужно только для своих ключей и моделей.",
-        details_en="The AI providers tab shows which smart features are on: chat, search, speech recognition. Platform defaults work out of the box — change them only for your own keys and models.",
-        focus=settings.locator(".capability-card").first,
+        details="Выберите провайдера и сохраните ключ компании. В разделе «Модели по задачам» укажите, какие задачи будут использовать ключ. До этого сохраняются прежние настройки оплаты.",
+        details_en="Choose a provider and save your company key. In Task models, choose which tasks should use it. Billing stays unchanged until you assign the key.",
+        focus=settings.locator("provider-network"),
     )
     await select_settings_section(settings, "Интеграции")
     await expect(settings.locator(".integration-card").first).to_be_visible(timeout=30000)
