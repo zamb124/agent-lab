@@ -537,10 +537,8 @@ async def test_support_channel_system_agent_replies(
     await sync_e2e_dismiss_pwa_install_banner(system_agent_page)
     await ui_wait_ws_open(system_agent_page)
     address = f"@{ui_e2e_subdomain_company2()}"
-    row = system_agent_page.locator("sync-sidebar sync-channel-row").filter(
-        has=system_agent_page.locator(".support-address").filter(
-            has_text=re.compile(rf"^{re.escape(address)}\s*·\s*(Общий чат|Company chat)\s*$")
-        ),
+    row = system_agent_page.locator("sync-sidebar #support-chats").get_by_role(
+        "link", name=re.compile(rf"{re.escape(address)}\s*·\s*(Общий чат|Company chat)(?:\s*·|$)"),
     )
     folder = system_agent_page.locator("sync-sidebar .support-toggle")
     await expect(folder).to_have_attribute("aria-expanded", "false", timeout=30_000)
@@ -548,7 +546,7 @@ async def test_support_channel_system_agent_replies(
     await folder.press("Enter")
     await expect(folder).to_have_attribute("aria-expanded", "true")
     await expect(row).to_have_count(1, timeout=30_000)
-    await row.locator(".row-body").click()
+    await row.click()
     await expect(system_agent_page.locator(".choose-question")).to_be_visible(timeout=45_000)
     await expect(folder).to_have_attribute("aria-expanded", "true")
     await folder.press("Space")

@@ -28,7 +28,6 @@ concurrency:
 
 jobs:
   helm:
-    if: ${{ github.server_url == 'https://gitverse.ru' && github.repository == 'zambas/agent-lab' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
     runs-on: linnex-mac
     timeout-minutes: 175
     steps:
@@ -37,7 +36,12 @@ jobs:
           REQUESTED: ${{ github.event.inputs.commit }}
         run: |
           set -eu
-          test "$REQUESTED" = "$GITHUB_SHA"
+          # GitVerse resolves the server context on the runner, after job scheduling.
+          test "$GITHUB_SERVER_URL" = https://gitverse.ru || { echo "unexpected server"; exit 1; }
+          test "$GITHUB_REPOSITORY" = zambas/agent-lab || { echo "unexpected repository"; exit 1; }
+          test "$GITHUB_REF" = refs/heads/main || { echo "unexpected branch"; exit 1; }
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch || { echo "unexpected event"; exit 1; }
+          test "$REQUESTED" = "$GITHUB_SHA" || { echo "unexpected commit"; exit 1; }
           docker run --rm --platform linux/arm64 \
             -v "$HOST_SSH:/root/.ssh:ro" -v "$PWD:/src" -w /src alpine:3.22 \
             sh -ec 'apk add --no-cache git openssh-client ca-certificates >/dev/null

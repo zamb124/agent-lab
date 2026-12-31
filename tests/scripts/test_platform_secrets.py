@@ -37,7 +37,12 @@ def test_workflow_explicit_allowlist_matches_chart_and_provider_catalog() -> Non
     text = Path(".github/workflows/deploy.yml").read_text()
     assert "workflow_dispatch:" in text and "\n  push:" not in text
     assert "runs-on: linnex-mac" in text
-    assert "github.ref == 'refs/heads/main'" in text
+    before_checkout = text.split("docker run", 1)[0]
+    assert "    if:" not in before_checkout
+    for key, value in (("SERVER_URL", "https://gitverse.ru"), ("REPOSITORY", "zambas/agent-lab"),
+                       ("REF", "refs/heads/main"), ("EVENT_NAME", "workflow_dispatch")):
+        assert f'test "$GITHUB_{key}" = {value} ||' in before_checkout
+    assert 'test "$REQUESTED" = "$GITHUB_SHA" ||' in before_checkout
     assert "toJSON(secrets)" not in text and "SERVER_SSH_KEY" not in text
     assert "DEPLOY_VALUE_" not in text.split("Merge runtime secrets")[0]
 

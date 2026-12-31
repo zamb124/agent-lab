@@ -58,7 +58,7 @@ export class PlatformFilterBar extends PlatformElement {
             .options ::slotted(*) { min-width: 0; max-width: 100%; }
             .options ::slotted(platform-searchable-combobox) { flex: 0 1 220px; }
             ::slotted(platform-field[slot="search"]),
-            :host(:not([grid])) .fields ::slotted(:is(platform-field, platform-searchable-combobox)) {
+            :host(:not([grid])) .fields ::slotted(:is(platform-field, platform-searchable-combobox, platform-date-picker)) {
                 ${toolbarFieldRadii}
             }
             .toggle.btn { display: none; }
