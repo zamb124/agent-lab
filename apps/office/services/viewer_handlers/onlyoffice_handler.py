@@ -55,6 +55,7 @@ class OnlyOfficeViewerHandler:
         )
         base = ctx.callback_public_base_url.rstrip("/")
         dl = encode_download_token(
+            viewer=ctx.viewer,
             file_id=ctx.file_record.file_id,
             company_id=ctx.company_id,
             viewer_scope=ctx.viewer_scope,

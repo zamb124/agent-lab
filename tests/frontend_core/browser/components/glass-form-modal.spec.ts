@@ -7,6 +7,7 @@ import { html as litHtml } from 'lit';
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
+import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { ensureInputVisibleInVisualViewport } from '@platform/lib/utils/ensure-input-visible-in-visual-viewport.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-modal-stack.js';
@@ -155,6 +156,11 @@ describe('PlatformFormModal', () => {
     });
 
     it('close() при isDirty: platform-confirm, подтверждение снимает модалку со стека', async () => {
+        const first = platformConfirm('Discard previous draft?');
+        const dialog = qs(document, 'platform-confirm-modal');
+        await elementUpdated(dialog);
+        qs(shadow(dialog), '.btn-secondary').click();
+        await first;
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.form_test', props: {} });
         await elementUpdated(stack);
@@ -169,6 +175,8 @@ describe('PlatformFormModal', () => {
         expect(confirmEl, 'platform-confirm mounted').to.exist;
         expect(confirmEl.open).to.be.true;
         await elementUpdated(confirmEl);
+        expect(confirmEl).to.equal(dialog);
+        expect(Number(getComputedStyle(confirmEl).zIndex)).to.be.greaterThan(Number(getComputedStyle(modal).zIndex));
         const confirmBtn = qs(shadow(confirmEl), '.btn-danger');
         expect(confirmBtn, 'discard button').to.exist;
         (confirmBtn as TestEl).click();

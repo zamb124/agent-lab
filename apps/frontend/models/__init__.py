@@ -505,6 +505,7 @@ class PlatformBillingCompanyOverviewItem(BaseModel):
     company_id: str
     name: str
     subdomain: str | None = None
+    system_access: Literal["unavailable", "available", "member"]
     status: str
     tariff_plan: str
     balance: float

@@ -155,7 +155,6 @@ import {
 } from '@platform/lib/events/resources/search-crawl-report.resource.js';
 import {
     companiesOverviewLoadOp,
-    companyResolveOp,
     pricesGlobalLoadOp,
     pricesGlobalUpdateOp,
     companyPricesLoadOp,
@@ -366,7 +365,6 @@ export class FrontendApp extends PlatformApp {
         crawlUrlAddOp,
         crawlUrlRecrawlOp,
         companiesOverviewLoadOp,
-        companyResolveOp,
         pricesGlobalLoadOp,
         pricesGlobalUpdateOp,
         companyPricesLoadOp,

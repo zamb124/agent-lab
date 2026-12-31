@@ -117,6 +117,27 @@ describe('filesEffect: LOAD_REQUESTED', () => {
 });
 
 describe('filesEffect: OPEN_REQUESTED', () => {
+    it.each([
+        [FILES_EVENTS.ACCESS_REVOKED, {accessScope: 'sync_channel:first'}, 1],
+        [CoreEvents.AUTH_COMPANY_SWITCHED, null, 0],
+        [CoreEvents.AUTH_LOGGED_OUT, null, 0],
+    ] as const)('discards late configuration after %s without an error toast', async (type, payload, expected) => {
+        const dispatched: DispatchedRecord[] = [];
+        const ctx = buildCtx(() => ({}), dispatched);
+        const effect = createFilesEffect();
+        const pending = ['first', 'second'].map(id => {
+            fetchMock.respondJson('GET', `/documents/api/v1/files/${id}/editor-config`, {handler: 'image'});
+            return effect(ev(FILES_EVENTS.OPEN_REQUESTED, {file: {file_id: id}, accessScope: `sync_channel:${id}`}), ctx);
+        });
+        await effect(ev(type, payload), ctx);
+        await Promise.all(pending);
+        expect(dispatched).toHaveLength(expected);
+        if (expected) {
+            expect(dispatched[0]?.type).toBe(CoreEvents.UI_MODAL_OPEN);
+            expect(prop(dispatched[0]?.payload, 'props')).toMatchObject({fileId: 'second', accessScope: 'sync_channel:second'});
+        }
+    });
+
     it('требует file_id', async () => {
         await expect(createFilesEffect()(ev(FILES_EVENTS.OPEN_REQUESTED, {}), buildCtx(() => ({}), []))).rejects.toThrow(/file_id/);
     });

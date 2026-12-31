@@ -93,6 +93,7 @@ const PAGE_SIZE = 50;
 
 export const companiesOverviewLoadOp = createAsyncOp({
     name: 'frontend/admin_billing_companies',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
@@ -108,6 +109,9 @@ export const companiesOverviewLoadOp = createAsyncOp({
         reset: 'reset',
     },
     extraReducer: (state, event, events) => {
+        if (event.type === events.REQUESTED && isPlainRecord(event.payload) && event.payload.offset === 0) {
+            return { ...state, items: [], offset: 0, hasMore: false, terminal: null };
+        }
         if (event.type === events.SUCCEEDED) {
             const page = _offsetPage(event);
             _assertCompanyOverviewItemsShape(page.items);
@@ -139,19 +143,6 @@ export const companiesOverviewLoadOp = createAsyncOp({
     onFailure: (ctx, err) => {
         if (_terminalOf(err)) return;
         _toastError(ctx, 'frontend:platform_billing_page.companies_load_failed');
-    },
-});
-
-export const companyResolveOp = createAsyncOp({
-    latestResultOnly: true,
-    name: 'frontend/admin_billing_company_resolve',
-    silent: true,
-    transport: 'ws',
-    wsTimeoutMs: WS_TIMEOUT_MS,
-    commandType: 'frontend/platform_billing/company_resolve_requested',
-    restMirror: { method: 'GET', path: '/frontend/api/platform-billing/company-resolve' },
-    onFailure: (ctx) => {
-        _toastError(ctx, 'frontend:platform_billing_page.billing_company_resolve_failed');
     },
 });
 
@@ -297,9 +288,17 @@ export const billingAdminFacets = createFacets({
         resource_names: 'resource-names',
     },
     debounceMs: 200,
-    minQueryLength: 2,
+    minQueryLength: 0,
     pageSize: 20,
 });
+
+function reloadOverview(ctx: EffectCtx) {
+    const state = ctx.getState();
+    if (!isPlainRecord(state)) return;
+    const payload = companiesOverviewLoadOp.selectors.lastRequest(state)?.payload;
+    const company_id = isPlainRecord(payload) ? payload.company_id : undefined;
+    ctx.dispatch(companiesOverviewLoadOp.events.REQUESTED, { company_id, limit: PAGE_SIZE, offset: 0 }, { source: 'local' });
+}
 
 export const balanceGrantOp = createAsyncOp({
     name: 'frontend/admin_billing_balance_grant',
@@ -310,7 +309,7 @@ export const balanceGrantOp = createAsyncOp({
     commandType: 'frontend/platform_billing/balance_grant_requested',
     restMirror: { method: 'POST', path: '/frontend/api/platform-billing/balance-grant' },
     onSuccess: (ctx) => {
-        ctx.dispatch(companiesOverviewLoadOp.events.REQUESTED, { limit: PAGE_SIZE, offset: 0 }, { source: 'local' });
+        reloadOverview(ctx);
     },
 });
 
@@ -323,7 +322,7 @@ export const systemAccessEnterOp = createAsyncOp({
     commandType: 'frontend/companies/system_access_grant_requested',
     restMirror: { method: 'POST', path: '/frontend/api/companies/:company_id/system-access' },
     onSuccess: (ctx) => {
-        ctx.dispatch(companiesOverviewLoadOp.events.REQUESTED, { limit: PAGE_SIZE, offset: 0 }, { source: 'local' });
+        reloadOverview(ctx);
     },
 });
 
@@ -336,14 +335,13 @@ export const systemAccessLeaveOp = createAsyncOp({
     commandType: 'frontend/companies/system_access_revoke_requested',
     restMirror: { method: 'DELETE', path: '/frontend/api/companies/:company_id/system-access' },
     onSuccess: (ctx) => {
-        ctx.dispatch(companiesOverviewLoadOp.events.REQUESTED, { limit: PAGE_SIZE, offset: 0 }, { source: 'local' });
+        reloadOverview(ctx);
     },
 });
 
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
         'frontend/admin_billing_companies': typeof companiesOverviewLoadOp;
-        'frontend/admin_billing_company_resolve': typeof companyResolveOp;
         'frontend/admin_billing_prices_global_load': typeof pricesGlobalLoadOp;
         'frontend/admin_billing_prices_global_update': typeof pricesGlobalUpdateOp;
         'frontend/admin_billing_company_prices_load': typeof companyPricesLoadOp;

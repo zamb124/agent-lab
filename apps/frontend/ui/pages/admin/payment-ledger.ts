@@ -1,6 +1,7 @@
 import '@platform/lib/components/fields/platform-field.js';
 import { css, html, nothing } from 'lit';
-import type { CSSResultGroup } from 'lit';
+import type { CSSResultGroup, PropertyValues } from 'lit';
+import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
@@ -24,6 +25,8 @@ const pageSize = 25;
 
 export class FrontendPaymentLedger extends PlatformElement {
     static i18nNamespace = 'frontend';
+    static override properties = { companyId: { type: String } };
+    declare companyId: string;
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host { display:block; min-width:0; container-type:inline-size; color:var(--text-primary) }
         .heading, .actions, .filters, .pages, .row {display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap}
@@ -34,7 +37,7 @@ export class FrontendPaymentLedger extends PlatformElement {
         platform-field {min-width:0}
         button:focus-visible,a:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
         article {padding:var(--space-4) 0;border-top:1px solid var(--border-default)}
-        .row {display:grid;grid-template-columns:minmax(0,1fr) minmax(17rem,1.6fr) minmax(0,1fr) minmax(0,1.3fr)}
+        .row {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1.36fr) minmax(0,.8fr) minmax(0,1fr)}
         .cell {display:grid;align-content:center;gap:.3rem;min-width:0;overflow-wrap:anywhere}
         small, time, code {font-size:var(--text-xs); color:var(--text-secondary)}
         code {word-break:break-all;user-select:all; font-family:var(--font-mono)}
@@ -47,14 +50,18 @@ export class FrontendPaymentLedger extends PlatformElement {
         .failed:before {background:var(--error)}
         a {color:var(--accent);font-weight:550;text-decoration:underline;text-underline-offset:3px}
         .actions {justify-content:flex-end; gap:.6rem; font-size:var(--text-sm)}
+        .match .actions {justify-content:flex-start}
+        .match, .match .actions {scroll-margin-block:var(--space-4) 6rem}
         .match {display:grid;gap:var(--space-4);padding:var(--space-4);margin-top:var(--space-3);
             border-radius:14px; background:color-mix(in srgb,var(--accent) 6%,transparent)}
         .fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-3)}
         .feedback {margin:var(--space-4) 0}
         [role=alert] {color:var(--error)}
-        @container (max-width: 860px) {
+        @container (max-width: 980px) {
             .row {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
             .actions {justify-content:flex-start}
+        }
+        @container (max-width: 860px) {
             .fields,.filters {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
         }
         @container (max-width: 520px) {
@@ -63,9 +70,9 @@ export class FrontendPaymentLedger extends PlatformElement {
             .actions {justify-content:space-between}
             .actions a {display:inline-flex;align-items:center;min-height:44px}
             .actions .btn {min-height:44px}
-            .match {padding:var(--space-3);scroll-margin-block:var(--space-4) 6rem}
-            .match .actions {display:grid;grid-template-columns:1fr;scroll-margin-block-end:6rem}
             article:has(.match) {padding-bottom:6rem}
+            .match {padding:var(--space-3)}
+            .match .actions {display:grid;grid-template-columns:1fr}
             .match .actions button[type=submit] {grid-row:1}
             .filters {gap:var(--space-2)}
         }
@@ -93,7 +100,25 @@ export class FrontendPaymentLedger extends PlatformElement {
 
     override connectedCallback() {
         super.connectedCallback();
-        void this.reload(0);
+        if (this.hasUpdated) void this.reload(0);
+    }
+
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
+        if (!this.hasUpdated || changed.has('companyId')) {
+            this.done = '';
+            this.total = 0;
+            this.rows = [];
+            void this.reload(0);
+        }
+    }
+
+    async canLeave() {
+        if (this.posting) return false;
+        if (!this.editing) return true;
+        return await platformConfirm(this.label('discard_match'), {
+            confirmText: this.label('close_match'), cancelText: this.label('keep_match'),
+        }) === true;
     }
 
     override disconnectedCallback() {
@@ -112,11 +137,14 @@ export class FrontendPaymentLedger extends PlatformElement {
         this.failure = '';
         this.requestUpdate();
         try {
-            const response = await this.searchOp.run({ ...this.filters, offset, limit: pageSize });
+            const response = await this.searchOp.run({ ...this.filters, company_id: this.companyId || undefined, offset, limit: pageSize });
             if (!isPlainRecord(response) || !Array.isArray(response.items) || !response.items.every(entry)
                 || typeof response.total !== 'number') throw new Error('Invalid ledger');
             if (version !== this.version) return;
             this.offset = offset;
+            if (this.companyId && response.items.some(row => row.company_id !== this.companyId)) {
+                throw new Error('Ledger company mismatch');
+            }
             this.rows = response.items;
             this.total = response.total;
         } catch {
@@ -132,9 +160,9 @@ export class FrontendPaymentLedger extends PlatformElement {
         }
     }
 
-    private filter(event: SubmitEvent) {
+    private async filter(event: SubmitEvent) {
         event.preventDefault();
-        if (this.posting || !(event.target instanceof HTMLFormElement)) return;
+        if (!(event.target instanceof HTMLFormElement) || !(await this.canLeave())) return;
         this.filters = {
             reference: this.reference.trim(),
             provider: providers.find(p => p === this.provider),
@@ -166,7 +194,7 @@ export class FrontendPaymentLedger extends PlatformElement {
     private async settle(event: SubmitEvent, entry: LedgerEntry) {
         event.preventDefault();
         if (this.posting || this.editing !== entry.transaction_id || !(event.target instanceof HTMLFormElement)) return;
-        if (!this.canPost(entry) || !this.amountInput) return;
+        if (!this.canPost(entry) || !this.amountInput || (this.companyId && this.companyId !== entry.company_id)) return;
         this.posting = true;
         this.failure = '';
         this.requestUpdate();
@@ -245,6 +273,7 @@ export class FrontendPaymentLedger extends PlatformElement {
             <div class="row">
                 <div class="cell">
                     <strong>${entry.company_name}</strong>
+                    <code>ID · ${entry.company_id}</code>
                     <time datetime=${entry.created_at}>${formatPlatformDateTime(entry.created_at, this.platformLocale)}</time>
                     <small>${this.label(entry.provider)}</small>
                 </div>
@@ -271,17 +300,17 @@ export class FrontendPaymentLedger extends PlatformElement {
 
     private selector(title: string, value: string, options: readonly string[], all: string, change: (key:string)=>void) {
         return html`<platform-field type="enum" mode="edit" .label=${this.label(title)} .value=${value || all}
-            .config=${{values: [all,...options].map(key => ({value:key, label:this.label(key)}))}}
-            ?disabled=${this.loading || this.posting} @change=${(e:CustomEvent<{value:string}>) => {
+            .config=${{allowBlank: false, values: [all,...options].map(key => ({value:key, label:this.label(key)}))}}
+            ?disabled=${this.loading || this.posting || !!this.editing} @change=${(e:CustomEvent<{value:string}>) => {
                 change(e.detail.value === all ? '' : e.detail.value);
                 this.requestUpdate();
             }}></platform-field>`;
     }
 
     override render() {
-        const busy = this.posting || this.loading;
+        const busy = this.posting || this.loading || !!this.editing;
         return html`<div class="heading">
-                <h2>${this.label('title')}</h2>
+                <h2>${this.label(this.companyId ? 'selected_title' : 'title')}</h2>
                 <small>${this.label('total')} · ${this.total}</small>
             </div>
             <form class="filters" @submit=${this.filter}>

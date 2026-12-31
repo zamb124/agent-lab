@@ -51,6 +51,7 @@ from apps.office.services.onlyoffice_jwt import (
     decode_callback_authorization,
     decode_download_token,
 )
+from apps.office.services.viewer_access import require_attachment_access
 from apps.office.services.viewer_handlers._urls import office_content_disposition
 from core.clients.onlyoffice import OnlyOfficeJwtError
 from core.clients.service_client import ServiceClientError
@@ -298,6 +299,8 @@ async def office_download(
         raise WsCommandError("not_found", "File not found", error_code="not_found")
     if meta.company_id != company_id:
         raise WsCommandError("forbidden", "Access denied", error_code="forbidden")
+    if viewer_scope == "file":
+        await require_attachment_access(meta, claims.viewer, di.authz_service)
     try:
         handle = await FileGate().open_record(
             meta,
@@ -436,6 +439,8 @@ async def onlyoffice_callback(
         if meta.company_id != company_id:
             raise WsCommandError("forbidden", "File does not belong to the company", error_code="forbidden")
 
+        if viewer_scope == "file":
+            await require_attachment_access(meta, None, di.authz_service)
         if not await di.onlyoffice_sessions.current(file_id, key, meta.checksum):
             raise WsCommandError("conflict", "Document was replaced during editing", error_code="conflict")
         async with get_httpx_client(timeout=120.0) as client:

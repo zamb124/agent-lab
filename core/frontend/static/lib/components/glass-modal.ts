@@ -809,8 +809,9 @@ export class GlassModal extends PlatformElement {
         super.willUpdate(changedProperties);
         if ((changedProperties.has('open') || changedProperties.has('closing')) && (this.open || this.closing)) {
             this._clearPortalCloseHooks();
-            const z = this.style.getPropertyValue('--platform-modal-layer-z').trim();
-            if (!z) {
+            // Reused dialogs must open above any forms mounted since their previous use.
+            // Keep the current layer throughout the exit animation.
+            if (this.open && !this.closing) {
                 this.style.setProperty(
                     '--platform-modal-layer-z',
                     String(nextModalLayerZIndex()),

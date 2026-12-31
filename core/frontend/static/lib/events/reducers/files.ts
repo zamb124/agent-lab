@@ -8,7 +8,7 @@
 
 import { buildPlatformFileDownloadUrl } from '../../utils/platform-files-url.js';
 
-import type { PlatformEvent } from '../contract.js';
+import { CoreEvents, type PlatformEvent } from '../contract.js';
 import { isPlainRecord, payloadFields } from '../payload.js';
 
 export interface PlatformFileRecord extends Record<string, unknown> {
@@ -40,10 +40,20 @@ export const FILES_EVENTS = Object.freeze({
     LOAD_FAILED:      'files/file/load_failed',
     OPEN_REQUESTED:   'files/file/open_requested',
     OPEN_FAILED:      'files/file/open_failed',
+    ACCESS_REVOKED:   'files/file/access_revoked',
     EDITOR_SYNC_REQUESTED: 'files/editor/sync_requested',
     EDITOR_SYNC_COMPLETED: 'files/editor/sync_completed',
     EDITOR_SYNC_FAILED:    'files/editor/sync_failed',
 });
+
+/** The same decision removes visible previews and cancels in-flight editor configuration. */
+export function revokedFileScopes(event: PlatformEvent): ((scope: unknown) => boolean) | null {
+    if (event.type === CoreEvents.AUTH_COMPANY_SWITCHED || event.type === CoreEvents.AUTH_LOGGED_OUT) return () => true;
+    if (event.type !== FILES_EVENTS.ACCESS_REVOKED) return null;
+    const scope = payloadFields(event).accessScope;
+    if (typeof scope !== 'string' || !scope) throw new Error('files: accessScope required for revocation');
+    return value => value === scope;
+}
 
 export const initialFilesState: FilesState = Object.freeze({
     byId: {},

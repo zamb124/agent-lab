@@ -423,6 +423,45 @@ async def test_platform_billing_facets_billing_companies(frontend_client_system)
 
 
 @pytest.mark.asyncio
+async def test_company_directory_and_overview_scope(
+    frontend_client_system, frontend_client_with_auth, unique_id: str, system_user_id: str,
+) -> None:
+    base = "/frontend/api/platform-billing"
+    directory = f"{base}/facets/billing-companies"
+    overview = f"{base}/companies-billing-overview"
+    first, second = [
+        Company(
+            company_id=f"scope_{suffix}_{unique_id}", subdomain=f"shop-{suffix}-{unique_id}",
+            name=f"Кофейня Лиса {unique_id}", owner_user_id=system_user_id, members={system_user_id: ["owner"]},
+        ) for suffix in ("a", "b")
+    ]
+    try:
+        for company in (first, second):
+            await Company.set(company)
+        denied = await frontend_client_with_auth.get(directory, params={"q": first.company_id})
+        assert denied.status_code == 403
+        for term in (first.name.upper(), first.company_id.upper(), first.subdomain, f"scope_a_{unique_id[:-1]}"):
+            response = await frontend_client_system.get(directory, params={"q": term, "limit": 1})
+            assert response.status_code == 200, response.text
+            assert response.json()["items"] == [
+                {"value": first.company_id, "label": f"{first.name} ({first.subdomain})"},
+            ]
+        for query in ("%", f"missing-{unique_id}"):
+            response = await frontend_client_system.get(directory, params={"q": query})
+            assert all(row["value"] != first.company_id for row in response.json()["items"])
+        for offset in (0, 1):
+            response = await frontend_client_system.get(overview, params={"company_id": second.company_id, "offset": offset})
+            assert response.status_code == 200
+            assert response.json()["total"] == 1
+            if not offset:
+                assert response.json()["items"][0]["system_access"] == "unavailable"
+            assert [row["company_id"] for row in response.json()["items"]] == ([] if offset else [second.company_id])
+    finally:
+        for company in (first, second):
+            await Company.delete_by_id(company.company_id)
+
+
+@pytest.mark.asyncio
 async def test_platform_billing_default_settlement_rules_template(frontend_client_system):
     response = await frontend_client_system.get("/frontend/api/platform-billing/default-settlement-rules")
     assert response.status_code == 200

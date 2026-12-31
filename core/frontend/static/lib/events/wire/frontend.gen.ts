@@ -1667,6 +1667,7 @@ export interface LedgerEntry {
  * LedgerPage
  */
 export interface LedgerPage {
+    "company_id"?: string | null | undefined;
     "provider"?: PaymentProviderType | null | undefined;
     "status"?: PaymentStatus | null | undefined;
     "reference"?: string | undefined;
@@ -2154,6 +2155,7 @@ export interface PlatformBillingCompanyOverviewItem {
     "company_id": string;
     "name": string;
     "subdomain"?: string | null | undefined;
+    "system_access": "unavailable" | "available" | "member";
     "status": string;
     "tariff_plan": string;
     "balance": number;
@@ -2217,6 +2219,7 @@ export interface PlatformBillingFacetPayload {
  * PlatformBillingOverviewPayload
  */
 export interface PlatformBillingOverviewPayload {
+    "company_id"?: string | null | undefined;
     "limit"?: number | undefined;
     "offset"?: number | undefined;
     [key: string]: unknown;

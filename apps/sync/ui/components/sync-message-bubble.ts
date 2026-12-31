@@ -39,6 +39,7 @@ import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-audio-message-player.js';
 import { parseMentionsToSegments } from '../_helpers/sync-mention-text.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
+import { syncFileScope } from '../_helpers/sync-file-access.js';
 import './sync-message-file.js';
 import './sync-message-video.js';
 import {
@@ -907,7 +908,7 @@ export class SyncMessageBubble extends PlatformElement {
                 @click=${(event: MouseEvent) => {
                     if (typeof data.file_id !== 'string' || !data.file_id || event.metaKey || event.ctrlKey) return;
                     event.preventDefault();
-                    this.openFile({...data, url}, {source: 'sync_message_image'});
+                    this.openFile({...data, url}, {source: 'sync_message_image', accessScope: syncFileScope(this.message?.channel_id)});
                 }}>
                 <img src=${preview} srcset=${highDensity} alt=${alt} loading="lazy" decoding="async"
                     @load=${(event: Event) => {
@@ -1100,7 +1101,7 @@ export class SyncMessageBubble extends PlatformElement {
             case 'custom_tool_response': return this._renderToolResponse(content);
             default:
                 if (content.type.startsWith('file/')) {
-                    return html`<sync-message-file .file=${contentRecord(content)}></sync-message-file>`;
+                    return html`<sync-message-file .channelId=${this.message?.channel_id} .file=${contentRecord(content)}></sync-message-file>`;
                 }
                 return html`<div class="body">${this.t('bubble.default_message')}</div>`;
         }

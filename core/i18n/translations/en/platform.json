@@ -1250,6 +1250,8 @@
         "empty_value": "Not set",
         "enum_blank_fallback": "—",
         "enum_list_aria": "Options",
+        "enum_loading": "Searching…",
+        "enum_failed": "Couldn’t load the list. Try searching again.",
         "enum_no_matches": "No matches",
         "enum_search_placeholder": "Search in list…",
         "external_refs_account_key": "Account",

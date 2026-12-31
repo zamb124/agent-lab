@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints
 
@@ -28,6 +28,7 @@ from core.models import StrictBaseModel
 from core.models.billing_models import UsageRecord, UsageType
 from core.models.billing_resource_price import PLATFORM_PRICE_COMPANY_ID
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.models.identity_models.company import CompanyDirectoryEntry
 from core.models.payment_models import PaymentProviderType, PaymentStatus, invoice_reference
 from core.models.payment_transaction import PaymentTransaction
 from core.pagination import OffsetPage
@@ -51,6 +52,7 @@ class StatusOk(StrictBaseModel):
 
 
 class PlatformBillingOverviewPayload(StrictBaseModel):
+    company_id: str | None = Field(default=None, min_length=1)
     limit: int = Field(default=50, ge=1, le=COMPANIES_OVERVIEW_MAX_LIMIT)
     offset: int = Field(default=0, ge=0)
 
@@ -101,7 +103,7 @@ def _billing_overview_subdomain(company: Company) -> str | None:
     return company.subdomain
 
 
-def _billing_company_facet_label(company: Company) -> str:
+def _billing_company_facet_label(company: CompanyDirectoryEntry) -> str:
     if company.subdomain:
         return f"{company.name} ({company.subdomain})"
     return f"{company.name} ({company.company_id})"
@@ -196,12 +198,21 @@ async def resolve_company_for_billing_admin(raw: str) -> Company:
     raise PlatformNotFoundError(f"Company not found by id or slug: {q!r}", error_code='not_found')
 
 
+def _system_access(company: Company, user: User) -> Literal["unavailable", "available", "member"]:
+    roles = company.members.get(user.user_id, [])
+    if company.company_id == SYSTEM_COMPANY_ID or user.user_id == company.owner_user_id or "owner" in roles:
+        return "unavailable"
+    if user.user_id in company.members and company.company_id in user.companies:
+        return "member"
+    return "available"
+
+
 async def op_platform_billing_companies_overview(
     payload: PlatformBillingOverviewPayload, *, user: User, di: Di
 ) -> OffsetPage[PlatformBillingCompanyOverviewItem]:
-    _ = user
     _ = await require_system_admin(di.authz_service)
     page = await Company.page_named_after_system_by_name_and_company_id_asc(
+        company_id=payload.company_id,
         limit=payload.limit,
         offset=payload.offset,
     )
@@ -211,6 +222,7 @@ async def op_platform_billing_companies_overview(
                 company_id=company.company_id,
                 name=company.name,
                 subdomain=_billing_overview_subdomain(company),
+                system_access=_system_access(company, user),
                 status=company.status,
                 tariff_plan=company.tariff_plan.value,
                 balance=company.balance,
@@ -257,24 +269,11 @@ async def op_platform_billing_facet_companies(
 ) -> PlatformTracingFacetItemsResponse:
     _ = user
     _ = await require_system_admin(di.authz_service)
-    frag = (payload.q or "").strip().lower()
-    companies = await Company.list(limit=BILLING_COMPANY_LIST_CAP)
-    matched = [company for company in companies if company_matches_billing_facet_query(company, frag)]
-
-    def sort_key(company: Company) -> tuple[int, str]:
-        name_key = (company.name or "").lower()
-        if not frag:
-            return (0, name_key)
-        sub = (company.subdomain or "").lower()
-        if frag == company.company_id.lower() or (sub and frag == sub):
-            return (0, name_key)
-        return (1, name_key)
-
-    matched.sort(key=sort_key)
+    matched = await Company.search_directory_by_relevance_asc(payload.q or "", limit=payload.limit)
     return PlatformTracingFacetItemsResponse(
         items=[
             PlatformTracingFacetItem(value=company.company_id, label=_billing_company_facet_label(company))
-            for company in matched[: payload.limit]
+            for company in matched
         ],
     )
 
@@ -444,6 +443,7 @@ async def op_platform_billing_usage_report(
 
 
 class LedgerPage(StrictBaseModel):
+    company_id: str | None = Field(default=None, min_length=1)
     provider: PaymentProviderType | None = None
     status: PaymentStatus | None = None
     reference: str = Field(default="", max_length=512)
@@ -472,6 +472,7 @@ async def op_payment_ledger(payload: LedgerPage, *, user: User, di: Di) -> Offse
     _ = legal_session(user)
     reference = payload.reference.strip()
     page = await PaymentTransaction.platform_page_by_created_at_and_transaction_id_desc(
+        company_id=payload.company_id,
         provider=payload.provider, status=payload.status, reference=invoice_reference(reference) or reference,
         offset=payload.offset, limit=payload.limit,
     )

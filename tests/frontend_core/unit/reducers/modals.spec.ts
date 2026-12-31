@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { modalsReducer, initialModalsState } from '@platform/lib/events/reducers/modals.js';
+import { FILES_EVENTS } from '@platform/lib/events/reducers/files.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import type { PlatformEvent } from '../../../../core/frontend/static/lib/events/contract.js';
 
@@ -94,4 +95,22 @@ describe('modalsReducer', () => {
         expect(next.stack.map((m) => m.kind)).toEqual(['platform.calendar']);
         expect(next.stack[0]?.id).toBe('cal1');
     });
+});
+
+it('removes only revoked previews immediately, including minimized files', () => {
+    let state = initialModalsState;
+    for (const [kind, accessScope] of [
+        ['platform.file_viewer', 'sync_channel:private'], ['platform.file_viewer', 'sync_channel:other'],
+        ['platform.file_viewer', 'sync_channel:private'], ['other', 'sync_channel:private'],
+    ]) {
+        state = modalsReducer(state, ev(CoreEvents.UI_MODAL_OPEN, {kind, props: {accessScope, minimized: true}}));
+    }
+    const revoke = ev(FILES_EVENTS.ACCESS_REVOKED, {accessScope: 'sync_channel:private'});
+    const next = modalsReducer(state, revoke);
+    expect(next.stack).toEqual([state.stack[1], state.stack[3]]);
+    expect(modalsReducer(next, revoke)).toBe(next);
+    for (const type of [CoreEvents.AUTH_COMPANY_SWITCHED, CoreEvents.AUTH_LOGGED_OUT]) {
+        expect(modalsReducer(next, ev(type, {})).stack).toEqual([state.stack[3]]);
+    }
+    expect(() => modalsReducer(next, ev(FILES_EVENTS.ACCESS_REVOKED, {}))).toThrow(/accessScope/);
 });

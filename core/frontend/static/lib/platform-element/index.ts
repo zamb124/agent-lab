@@ -395,7 +395,7 @@ export class PlatformElement extends LitElement {
         }
     }
 
-    openFile(fileOrId: string | Record<string, unknown>, options?: { source?: string }): void {
+    openFile(fileOrId: string | Record<string, unknown>, options?: { source?: string; accessScope?: string }): void {
         let file;
         if (typeof fileOrId === 'string') {
             if (fileOrId.length === 0) {
@@ -416,6 +416,7 @@ export class PlatformElement extends LitElement {
         if (requestDocumentPanel(this, file.file_id, name)) return;
         this.dispatch(FILES_EVENTS.OPEN_REQUESTED, {
             file,
+            accessScope: opts.accessScope,
             source: typeof opts.source === 'string' && opts.source.length > 0 ? opts.source : null,
         });
     }

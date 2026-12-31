@@ -30,6 +30,7 @@ function enumText(value: string | null | undefined): string {
  * `config.allowBlank: false` выключает этот пункт для обязательного выбора.
  * `values[].badge` adds a read-only { label, tone, hint } beside the option. It is not part of the stored value.
  * `config.disabledGroup` отделяет недоступные варианты от listbox.
+ * `config.remote` сообщает запрос через enum-search. Меняет значение только явный выбор.
  * В таком каталоге только явный выбор меняет значение, уход к действию сохраняет черновик.
  * Действия в `config.disabledActions` — локальные шаблоны рядом с вариантом.
  */
@@ -145,6 +146,18 @@ export class PlatformFieldEnum extends PlatformElement {
                 list-style: none;
             }
 
+            .enum-option[data-remote] {
+                min-height: var(--control-min-tap-target);
+                box-sizing: border-box;
+            }
+            .enum-option[data-remote] .enum-option-label {
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+            .enum-option[data-remote] .enum-option-copy small {
+                color: var(--text-tertiary);
+                font-family: var(--font-mono);
+            }
             .enum-option {
                 margin: 0;
                 padding: var(--space-2) var(--space-3);
@@ -324,6 +337,7 @@ export class PlatformFieldEnum extends PlatformElement {
     }
 
     get _filteredDisplayOptions(): EnumOption[] {
+        if (this.config.remote && (this.config.loading || this.config.failed)) return [];
         const opts = this._displayOptions;
         return this._deferOptionFilter ? opts : filterOptions(
             opts, this._filterQuery, option => [option.label, option.value, option.disabledReason, option.badge?.label],
@@ -350,8 +364,11 @@ export class PlatformFieldEnum extends PlatformElement {
         const group = this.config.disabledGroup;
         const actions = this.config.disabledActions;
         const locked = typeof group === 'string' ? list.filter(item => item.disabledReason) : [];
+        const message = this.config.remote && this.config.loading ? this.t('platform_field.enum_loading')
+            : this.config.remote && this.config.failed ? this.t('platform_field.enum_failed')
+            : this.t('platform_field.enum_no_matches');
         const listBody = list.length === 0
-            ? html`<li class="enum-empty" role="option" aria-disabled="true">${this.t('platform_field.enum_no_matches') ?? 'platform_field.enum_no_matches'}</li>`
+            ? html`<li class="enum-empty" role="option" aria-disabled="true"><span role="status">${message}</span></li>`
             : list.map((opt, index) => {
                   if (locked.length && opt.disabledReason) return nothing;
                   const selected = enumText(this.value) === opt.value;
@@ -363,11 +380,17 @@ export class PlatformFieldEnum extends PlatformElement {
                       aria-disabled=${opt.disabledReason ? 'true' : nothing}
                       role="option"
                       aria-selected=${selected ? 'true' : 'false'}
+                      ?data-remote=${this.config.remote}
                       data-enum-value=${opt.value}
                       @mousedown=${this._onOptionMouseDown}
                       @click=${() => this._pickOption(opt)}
                   >
-                      ${opt.disabledReason ? this._lockedLabel(opt) : html`<span class="enum-option-label" title=${opt.label}>${opt.label}</span>`}
+                      ${opt.disabledReason ? this._lockedLabel(opt) : this.config.remote && this.config.valueLabel && opt.value
+                          ? html`<span class="enum-option-copy">
+                              <span class="enum-option-label">${opt.label}</span>
+                              <small>${this.config.valueLabel} · ${opt.value}</small>
+                          </span>`
+                          : html`<span class="enum-option-label" title=${opt.label}>${opt.label}</span>`}
                       ${opt.badge ? html`<span class="enum-option-badge" data-tone=${opt.badge.tone}
                           title=${opt.badge.hint}>${opt.badge.label}</span>` : nothing}
                       ${selected && !opt.disabledReason ? html`<platform-icon class="enum-option-check" name="check" size="14"></platform-icon>` : nothing}
@@ -422,7 +445,8 @@ export class PlatformFieldEnum extends PlatformElement {
         this._skipBlurSync = true;
         this._listOpen = false;
         this._deferOptionFilter = false;
-        this._filterQuery = opt.label;
+        // A remote selection can be declined while its owner confirms a scope change.
+        this._filterQuery = this.config.remote ? this._displayTextSyncedToValue() : opt.label;
         const nextDetail = typeof opt.value === 'string' ? opt.value : String(opt.value);
         this.dispatchEvent(new CustomEvent('change', {
             detail: { value: nextDetail },
@@ -435,6 +459,11 @@ export class PlatformFieldEnum extends PlatformElement {
     _openList(selectText = false): void {
         if (this.disabled) return;
         this._ensureAnchor();
+        if (!this._listOpen && this.config.remote) {
+            this._skipBlurSync = false;
+            this._filterQuery = '';
+            this._search('');
+        }
         this._cursor = -1;
         this._listOpen = true;
         this._deferOptionFilter = true;
@@ -458,8 +487,13 @@ export class PlatformFieldEnum extends PlatformElement {
         }
     }
 
-    _onFocus(): void {
+    _onFocus(event: FocusEvent): void {
         if (this.disabled) return;
+        if (this.config.remote) {
+            // Restoring focus after a dialog must not clear the committed label or restart a search.
+            if (event.target instanceof HTMLInputElement) event.target.select();
+            return;
+        }
         this._openList(true);
     }
 
@@ -491,7 +525,7 @@ export class PlatformFieldEnum extends PlatformElement {
             this._deferOptionFilter = false;
             this._listOpen = false;
             const q = normalizedQuery(this._filterQuery);
-            if (q.length > 0 && !this.config.disabledGroup) {
+            if (q.length > 0 && !this.config.disabledGroup && !this.config.remote) {
                 const exact = this._displayOptions.filter(
                     (o) =>
                         normalizedQuery(o.label) === q
@@ -516,6 +550,12 @@ export class PlatformFieldEnum extends PlatformElement {
         }, 160);
     }
 
+    private _search(query: string) {
+        this.dispatchEvent(new CustomEvent('enum-search', {
+            detail: { query }, bubbles: true, composed: true,
+        }));
+    }
+
     _onFilterInput(e: InputEvent): void {
         const t = e.target;
         if (!(t instanceof HTMLInputElement)) return;
@@ -525,6 +565,7 @@ export class PlatformFieldEnum extends PlatformElement {
         this._skipBlurSync = false;
         this._filterQuery = t.value;
         this._listOpen = true;
+        if (this.config.remote) this._search(t.value);
     }
 
     _onFilterKeydown(e: KeyboardEvent): void {
@@ -534,6 +575,12 @@ export class PlatformFieldEnum extends PlatformElement {
             e.preventDefault();
             e.stopPropagation();
             this._onPopoverDismiss();
+            return;
+        }
+        if (e.key === 'Enter' && !this._listOpen && this.config.remote) {
+            e.preventDefault();
+            e.stopPropagation();
+            this._openList(true);
             return;
         }
         if (e.key === 'Enter' && this._listOpen) {
@@ -590,6 +637,7 @@ export class PlatformFieldEnum extends PlatformElement {
                     ?disabled=${this.disabled}
                     @input=${this._onFilterInput}
                     @focus=${this._onFocus}
+                    @click=${() => { if (this.config.remote && !this._listOpen) this._openList(true); }}
                     @blur=${this._onBlur}
                     @keydown=${this._onFilterKeydown}
                 />

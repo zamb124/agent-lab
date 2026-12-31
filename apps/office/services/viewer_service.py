@@ -28,6 +28,7 @@ from core.documents.viewer.models import (
 from core.documents.viewer.resolver import resolve_viewer_handler_id
 from core.errors.boundary import PlatformUnavailableError
 from core.files.models import FileRecord
+from core.files.object_store.principals import SessionPrincipal
 from core.models.i18n_models import Language
 from core.platform_brand.resolver import resolve_infrastructure_service_url
 
@@ -127,6 +128,7 @@ class DocumentViewerService:
         user_id: str,
         user_name: str,
         editor_lang: str,
+        viewer: SessionPrincipal | None = None,
         link_permission: OfficeViewerLinkPermission = "editor",
         public_link_token_hash: str | None = None,
     ) -> ViewerOpenContext:
@@ -153,6 +155,7 @@ class DocumentViewerService:
                 integ.document_server_public_url,
                 public_origin,
             ),
+            viewer=viewer,
             link_permission=link_permission,
             public_link_token_hash=public_link_token_hash,
         )
@@ -257,6 +260,7 @@ class DocumentViewerService:
         editor_lang: str,
         file_category: str,
         onlyoffice_document_type: str | None,
+        viewer: SessionPrincipal | None = None,
         namespace: str | None = None,
     ) -> DocumentOpenConfigResponse:
         integration_ok, detail = integration_configured()
@@ -276,13 +280,19 @@ class DocumentViewerService:
             title=file_record.original_name,
             file_category=file_category,
             onlyoffice_document_type=onlyoffice_document_type,
-            namespace=namespace,
+            namespace=namespace if viewer is None else None,
+            link_permission="viewer" if viewer is not None else "editor",
+            viewer=viewer,
             company_id=company_id,
             user_id=user_id,
             user_name=user_name,
             editor_lang=editor_lang,
         )
-        return await self._handler(handler_id).build_open_config(ctx)
+        config = await self._handler(handler_id).build_open_config(ctx)
+        if viewer is None:
+            return config
+        capabilities = config.capabilities.model_copy(update={"edit": False, "sync_on_close": False, "server_mutations": False})
+        return config.model_copy(update={"capabilities": capabilities})
 
     def capabilities_for_file(
         self,

@@ -13,6 +13,7 @@ from core.clients.onlyoffice import (
     sign_onlyoffice_jwt_hs256,
     verify_onlyoffice_jwt_hs256,
 )
+from core.files.object_store.principals import SessionPrincipal
 from core.types import JsonObject, require_json_object
 
 
@@ -29,6 +30,7 @@ def encode_download_token(
     secret: str,
     ttl_seconds: int,
     checksum: str | None = None,
+    viewer: SessionPrincipal | None = None,
 ) -> str:
     now = int(time.time())
     payload = require_json_object(
@@ -37,6 +39,7 @@ def encode_download_token(
             checksum=checksum,
             viewer_scope=viewer_scope,
             file_id=file_id,
+            viewer=viewer,
             company_id=company_id,
             iat=now,
             exp=now + ttl_seconds,

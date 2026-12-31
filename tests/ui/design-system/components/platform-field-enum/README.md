@@ -21,6 +21,7 @@
 
 - Публичные реактивные свойства: `value`, `mode`, `disabled`, `config`, `placeholder`, `fieldFeedback`.
 - По умолчанию список добавляет пункт сброса. Задайте `config.allowBlank: false`, если выбор обязателен или каталог уже содержит вариант для сброса.
+- При `config.remote: true` поле отправляет `enum-search` с `detail.query` при открытии и вводе. Передайте найденные варианты в `config.values` вместе с текущим выбором. `config.loading` и `config.failed` показывают состояние поиска, `config.valueLabel` подписывает ID под названием. Только выбор из списка меняет значение. Escape и потеря фокуса сохраняют прежний выбор.
 - Внутренние состояния рендера: `_filterQuery`, `_listOpen`.
 - DOM-события из реализации: `change`.
 - Значимые элементы шаблона: `select`, `platform-icon`, `input`, `button`, `platform-popover`.

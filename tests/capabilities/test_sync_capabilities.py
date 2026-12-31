@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import httpx2
 import pytest
+from platform_sdk.actions import AgentClient
+from platform_sdk.context_store import PlatformContext
+from platform_sdk.errors import PlatformCliError
+from platform_sdk.http import PlatformClient
 
 from core.capabilities import (
     CapabilityCallRequest,
@@ -120,9 +125,11 @@ async def test_python_code_node_sync_create_send_and_list(
     assert any(text in str(preview) for preview in previews)
 
 
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
 async def test_sync_signed_session_loses_private_thread_after_removal(
     system_user2_id: str, unique_id: str, sandbox_client, worktracker_di, sync_client, auth_headers_company2,
-    service_clients, auth_token_system_user2: str,
+    service_clients, auth_token_system_user2: str, app,
 ) -> None:
     service = worktracker_di.work_item_service
     queue = await service.ensure_support_queue()
@@ -146,7 +153,11 @@ async def test_sync_signed_session_loses_private_thread_after_removal(
     assert principal.user_id == system_user2_id
     feed = f"/sync/api/v1/channels/{channel}/messages"
 
-    async def expect_hidden(commands: CommandSession) -> None:
+    async def expect_hidden(commands: CommandSession, api: AgentClient) -> None:
+        with pytest.raises(PlatformCliError) as failure:
+            await api.sync.list_messages(channel_id=channel)
+        assert failure.value.error_code == "action_unavailable"
+        assert text not in str(failure.value) and root["message_id"] not in str(failure.value)
         for verb, payload in (
             ("list", {"channel_id": channel}),
             ("locate", {"channel_id": channel, "message_id": root["message_id"]}),
@@ -161,18 +172,26 @@ async def test_sync_signed_session_loses_private_thread_after_removal(
         assert denied.value.status_code in (403, 404), denied.value
         assert text not in str(denied.value.response_text) and root["message_id"] not in str(denied.value.response_text)
 
-    async with CommandSession.shared(principal, service_clients) as commands:
-        await expect_hidden(commands)
+    origin = "http://localhost"
+    async with (
+        CommandSession.shared(principal, service_clients) as commands,
+        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url=origin) as http,
+    ):
+        context = PlatformContext("operator", origin, auth_token_system_user2, "system")
+        api = AgentClient(PlatformClient(context, http=http, timeout=30))
+        await expect_hidden(commands, api)
         await service.add_queue_member(
             company_id="system", work_queue_id=queue.work_queue_id, member=member, actor_user_id=queue.owner_user_id,
         )
         try:
             frame = await commands.send(canonical_type="sync/messages/list_requested", payload={"channel_id": channel})
             assert frame["type"] == "sync/messages/list_succeeded" and text in str(frame["payload"])
+            messages = await api.sync.list_messages(channel_id=channel)
+            assert any(row["message_id"] == root["message_id"] and text in row["text_preview"] for row in messages["items"])
             visible = await sandbox_client.call(request)
             assert any(row["message_id"] == root["message_id"] for row in visible.result["items"])
         finally:
             assert await service.remove_queue_member(
                 company_id=queue.company_id, work_queue_id=queue.work_queue_id, member=member, actor_user_id=queue.owner_user_id,
             )
-        await expect_hidden(commands)
+        await expect_hidden(commands, api)

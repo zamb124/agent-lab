@@ -196,7 +196,14 @@ def test_native_slots_and_load_are_isolated() -> None:
         for index, case in enumerate(device_cases(platform))
     ]
     slots = [env for _, env in cases]
-    assert len(slots) == len({(case.platform, case.name) for case, _ in cases}) == 16
+    names = {"resume", "files", "company", "retry", "notification", "support", "calendar", "delivery", "timer-replay"}
+    expected = {(platform, name) for platform in ("ios", "android") for name in names}
+    assert {(case.platform, case.name) for case, _ in cases} == expected
+    assert len(slots) == len(expected)
+    for case, env in cases:
+        if case.name == "support":
+            assert case.pytest_paths == ("tests/ui/e2e/native_support.py",)
+            assert env["LINNEX_SIM_PUSH"] == {"ios": "apns", "android": "fcm"}[case.platform]
     for key in ("UI_E2E_WORKER", "LINNEX_SIM_PORT", "LINNEX_ANDROID_PORT"):
         assert len({env[key] for env in slots}) == len(cases)
     stress = stress_environment("hard", "reports")

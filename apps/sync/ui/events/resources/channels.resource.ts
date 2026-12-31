@@ -10,6 +10,8 @@
  * 'sync/channel/pins_changed' — обрабатываются в extraReducer.
  */
 
+import { FILES_EVENTS } from '@platform/lib/events/reducers/files.js';
+import { syncFileScope } from '../../_helpers/sync-file-access.js';
 import { covers, viewerPosition } from '../../_helpers/read-position.js';
 import { createAsyncOp, createResourceCollection, reloadLastList } from '@platform/lib/events/index.js';
 import type { EffectCtx } from '@platform/lib/events/contract.js';
@@ -62,6 +64,7 @@ function _normalizeChannel(channel: ChannelRead): ChannelRead {
 function revokeChannel(id: string, ctx: EffectCtx, cause: string): void {
     const state = eventRecord(ctx.getState());
     if (!state) return;
+    ctx.dispatch(FILES_EVENTS.ACCESS_REVOKED, {accessScope: syncFileScope(id)}, {source: 'local', causation_id: cause});
     ctx.dispatch('sync/context/channel_revoked', {
         channel_id: id, active: channelsResource.selectors.slice(state).selectedChannelId === id,
     }, {source: 'local', causation_id: cause});

@@ -5,7 +5,7 @@
 import { httpRequest } from '../http.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { CoreEvents } from '../contract.js';
-import { FILES_EVENTS } from '../reducers/files.js';
+import { FILES_EVENTS, revokedFileScopes } from '../reducers/files.js';
 import { isPlainRecord, payloadFields, stringField } from '../payload.js';
 import { uploadPlatformFile } from '../../utils/platform-file-upload.js';
 import { resolvePlatformFilesApiBase } from '../../utils/platform-files-url.js';
@@ -41,7 +41,15 @@ function _errorMessage(err: unknown): string {
 }
 
 export function createFilesEffect(): (event: PlatformEvent, ctx: EffectCtx) => Promise<void> {
+    const previews = new Map<AbortController, string | null>();
     return async function filesEffect(event: PlatformEvent, ctx: EffectCtx): Promise<void> {
+        const revoked = revokedFileScopes(event);
+        if (revoked) {
+            for (const [request, scope] of previews) {
+                if (revoked(scope)) request.abort();
+            }
+            return;
+        }
         switch (event.type) {
             case FILES_EVENTS.UPLOAD_REQUESTED: {
                 const p = payloadFields(event);
@@ -74,17 +82,24 @@ export function createFilesEffect(): (event: PlatformEvent, ctx: EffectCtx) => P
                 const fileId = _fileIdFromPayload(event.payload);
                 if (!fileId) throw new Error('files.effect: file_id required for open');
                 const file = _fileObjectFromPayload(event.payload, fileId);
+                const scope = payloadFields(event).accessScope;
+                const accessScope = typeof scope === 'string' ? scope : null;
+                const request = new AbortController();
+                previews.set(request, accessScope);
                 try {
                     const config = await httpRequest({
                         method: 'GET',
                         url: `/documents/api/v1/files/${encodeURIComponent(fileId)}/editor-config`,
+                        signal: request.signal,
                     });
+                    if (request.signal.aborted) return;
                     ctx.dispatch(
                         CoreEvents.UI_MODAL_OPEN,
-                        { kind: 'platform.file_viewer', props: { fileId, file, config } },
+                        { kind: 'platform.file_viewer', props: { fileId, file, config, accessScope } },
                         { correlation_id: event.meta.correlation_id || event.id, causation_id: event.id, source: 'http' },
                     );
                 } catch (err) {
+                    if (request.signal.aborted) return;
                     const message = _errorMessage(err);
                     ctx.dispatch(
                         FILES_EVENTS.OPEN_FAILED,
@@ -101,6 +116,8 @@ export function createFilesEffect(): (event: PlatformEvent, ctx: EffectCtx) => P
                         },
                         { correlation_id: event.meta.correlation_id || event.id, causation_id: event.id, source: 'http' },
                     );
+                } finally {
+                    previews.delete(request);
                 }
                 return;
             }

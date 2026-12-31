@@ -9,6 +9,7 @@
  */
 
 import { CoreEvents } from '../contract.js';
+import { revokedFileScopes } from './files.js';
 import type { PlatformEvent } from '../contract.js';
 import { recordField, payloadFields } from '../payload.js';
 
@@ -110,6 +111,11 @@ interface ModalOpenPayload {
 }
 
 export function modalsReducer(state: ModalsState = initialModalsState, event: PlatformEvent): ModalsState {
+    const revoked = revokedFileScopes(event);
+    if (revoked) {
+        const stack = state.stack.filter(item => item.kind !== 'platform.file_viewer' || !revoked(item.props.accessScope));
+        return stack.length === state.stack.length ? state : { ...state, stack };
+    }
     switch (event.type) {
         case CoreEvents.UI_MODAL_OPEN: {
             const p = payloadFields(event);

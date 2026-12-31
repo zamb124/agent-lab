@@ -4,7 +4,7 @@ import '../../../../apps/frontend/ui/pages/admin/billing-admin-page.js';
 import type { FrontendBillingAdminPage } from '../../../../apps/frontend/ui/pages/admin/billing-admin-page.js';
 import {
     billingAdminFacets, companiesOverviewLoadOp, companyPricesLoadOp, companyPricesUpdateOp,
-    companyResolveOp, defaultSettlementRulesLoadOp, pricesGlobalLoadOp, pricesGlobalUpdateOp,
+    defaultSettlementRulesLoadOp, pricesGlobalLoadOp, pricesGlobalUpdateOp,
     settlementRulesLoadOp, settlementRulesUpdateOp, systemAccessLeaveOp, usageReportLoadOp,
 } from '../../../../apps/frontend/ui/events/resources/billing-admin.resource.js';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
@@ -28,7 +28,7 @@ describe('Company scope of the system billing editor', function () {
     beforeEach(async () => {
         await bootstrapLocalizedTestBus('frontend', { factories: [
             billingAdminFacets, companiesOverviewLoadOp, companyPricesLoadOp, companyPricesUpdateOp,
-            companyResolveOp, defaultSettlementRulesLoadOp, pricesGlobalLoadOp, pricesGlobalUpdateOp,
+            defaultSettlementRulesLoadOp, pricesGlobalLoadOp, pricesGlobalUpdateOp,
             settlementRulesLoadOp, settlementRulesUpdateOp, systemAccessLeaveOp, usageReportLoadOp,
         ] });
         await ensureTokensLoaded();

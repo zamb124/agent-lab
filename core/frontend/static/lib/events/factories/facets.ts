@@ -28,7 +28,7 @@ import {
     requireField,
 } from './_internal.js';
 import type { EffectCtx, PlatformEvent } from '../contract.js';
-import { isPlainRecord } from '../payload.js';
+import { isPlainRecord, isStaleOpResult } from '../payload.js';
 import { registerFactory } from '../factory-registry.js';
 import type { PlatformFactory } from '../factory-registry.js';
 import type { SliceDef } from '../reducers/index.js';
@@ -38,6 +38,8 @@ export interface FacetsSlice {
     items: Readonly<Record<string, readonly unknown[]>>;
     loading: Readonly<Record<string, boolean>>;
     lastQuery: Readonly<Record<string, string>>;
+    lastRequestId: Readonly<Record<string, string | null>>;
+    failed: Readonly<Record<string, boolean>>;
     [key: string]: unknown;
 }
 
@@ -78,6 +80,9 @@ function isFacetsSlice(value: unknown): value is FacetsSlice {
     if (!isPlainRecord(value) || !isPlainRecord(value.items) || !isPlainRecord(value.loading) || !isPlainRecord(value.lastQuery)) {
         return false;
     }
+    if (!isPlainRecord(value.lastRequestId) || !isPlainRecord(value.failed)) return false;
+    if (!Object.values(value.lastRequestId).every(id => id === null || typeof id === 'string')) return false;
+    if (!Object.values(value.failed).every(failed => typeof failed === 'boolean')) return false;
     if (!Object.values(value.items).every((items) => Array.isArray(items))) return false;
     if (!Object.values(value.loading).every((loading) => typeof loading === 'boolean')) return false;
     return Object.values(value.lastQuery).every((query) => typeof query === 'string');
@@ -115,16 +120,20 @@ export function createFacets(options: FacetsOptions): FacetsFactory {
 
     const initialItems: Record<string, readonly unknown[]> = {};
     const initialLoading: Record<string, boolean> = {};
+    const initialRequestId: Record<string, string | null> = {};
     const initialQuery: Record<string, string> = {};
     for (const facetKey of Object.keys(facets)) {
         initialItems[facetKey] = freeze([]);
         initialLoading[facetKey] = false;
+        initialRequestId[facetKey] = null;
         initialQuery[facetKey] = '';
     }
     const initialSlice: FacetsSlice = freeze({
         items: freeze(initialItems),
         loading: freeze(initialLoading),
         lastQuery: freeze(initialQuery),
+        lastRequestId: freeze(initialRequestId),
+        failed: freeze(initialLoading),
     });
 
     function _requireFacetKey(event: PlatformEvent, eventKey: string): string {
@@ -142,6 +151,12 @@ export function createFacets(options: FacetsOptions): FacetsFactory {
         return facet;
     }
 
+    function staleResponse(state: FacetsSlice, event: PlatformEvent, facet: string): boolean {
+        const requestId = state.lastRequestId[facet];
+        if (requestId === undefined) throw new Error(`createFacets(${name}): missing request state for ${facet}`);
+        return isStaleOpResult(event, requestId);
+    }
+
     function reducer(state: FacetsSlice = initialSlice, event: PlatformEvent): FacetsSlice {
         switch (event.type) {
             case events.LOAD_REQUESTED: {
@@ -154,11 +169,14 @@ export function createFacets(options: FacetsOptions): FacetsFactory {
                 return freeze({
                     ...state,
                     loading: freeze({ ...state.loading, [facet]: true }),
+                    lastRequestId: freeze({ ...state.lastRequestId, [facet]: event.id }),
+                    failed: freeze({ ...state.failed, [facet]: false }),
                     lastQuery: freeze({ ...state.lastQuery, [facet]: q }),
                 });
             }
             case events.LOADED: {
                 const facet = _requireFacetKey(event, 'LOADED');
+                if (staleResponse(state, event, facet)) return state;
                 const loaded = event.payload;
                 if (!isPlainRecord(loaded) || !Array.isArray(loaded.items)) {
                     throw new Error(`createFacets(${name}): LOADED payload.items must be array`);
@@ -171,8 +189,10 @@ export function createFacets(options: FacetsOptions): FacetsFactory {
             }
             case events.FAILED: {
                 const facet = _requireFacetKey(event, 'FAILED');
+                if (staleResponse(state, event, facet)) return state;
                 return freeze({
                     ...state,
+                    failed: freeze({ ...state.failed, [facet]: true }),
                     items: freeze({ ...state.items, [facet]: freeze([]) }),
                     loading: freeze({ ...state.loading, [facet]: false }),
                 });

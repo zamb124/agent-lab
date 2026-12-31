@@ -5,7 +5,10 @@ from __future__ import annotations
 from typing import ClassVar
 
 from apps.office.services.viewer_context import ViewerOpenContext
-from apps.office.services.viewer_handlers._urls import download_url_for_context, viewer_stream_url
+from apps.office.services.viewer_handlers._urls import (
+    download_url_for_context,
+    stream_url_for_context,
+)
 from core.documents.viewer.models import (
     DocumentOpenCapabilities,
     DocumentOpenConfigResponse,
@@ -33,17 +36,7 @@ class ImageViewerHandler:
     async def build_open_config(self, ctx: ViewerOpenContext) -> DocumentOpenConfigResponse:
         content_type = ctx.file_record.content_type or "application/octet-stream"
         normalized = content_type.split(";", 1)[0].strip()
-        stream_url = viewer_stream_url(
-            base_url=ctx.browser_public_base_url,
-            handler="image",
-            viewer_scope=ctx.viewer_scope,
-            file_id=ctx.file_record.file_id,
-            company_id=ctx.company_id,
-            content_type=normalized,
-            secret=ctx.jwt_secret,
-            ttl_seconds=ctx.download_token_ttl_seconds,
-            public_link_token_hash=ctx.public_link_token_hash,
-        )
+        stream_url = stream_url_for_context(ctx, normalized)
         caps = self.capabilities(file_record=ctx.file_record, integration_configured=True)
         return DocumentOpenConfigResponse(
             handler="image",

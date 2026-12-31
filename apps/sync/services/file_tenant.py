@@ -11,16 +11,7 @@ from apps.sync.services.channel_scope import require_channel_scope
 from core.authz.service import AuthzService
 from core.context import require_context
 from core.files.chunked_upload import FileTenantResolver
-from core.files.create_spec import FileSourceKind, FileSourceRef
-
-_SYNC_SOURCE_KINDS = frozenset(
-    {
-        FileSourceKind.SYNC_MESSAGE,
-        FileSourceKind.SYNC_CALL_RECORDING,
-        FileSourceKind.SYNC_SPEECH_SEGMENT,
-        FileSourceKind.SYNC_CHANNEL_ASSET,
-    }
-)
+from core.files.create_spec import SYNC_SOURCE_KINDS, FileSourceKind, FileSourceRef
 
 
 def sync_file_tenant_resolver(authz: AuthzService) -> FileTenantResolver:
@@ -31,7 +22,7 @@ def sync_file_tenant_resolver(authz: AuthzService) -> FileTenantResolver:
     """
 
     async def resolve(kind: FileSourceKind, ref: FileSourceRef) -> str | None:
-        if kind not in _SYNC_SOURCE_KINDS:
+        if kind not in SYNC_SOURCE_KINDS:
             return None
         channel_id = ref.channel_id
         if channel_id is None or channel_id == "":

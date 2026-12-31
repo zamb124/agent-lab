@@ -2923,7 +2923,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                             } else if (content.type === 'code/block' && typeof data.code === 'string') {
                                 parts.push(html`<code class="chat-text">${data.code}</code>`);
                             } else if (content.type.startsWith('file/') && typeof data.file_id === 'string' && data.file_id) {
-                                parts.push(html`<sync-message-file .file=${data}></sync-message-file>`);
+                                parts.push(html`<sync-message-file .channelId=${this.channelId} .file=${data}></sync-message-file>`);
                             }
                         }
                         if (!parts.length) return nothing;

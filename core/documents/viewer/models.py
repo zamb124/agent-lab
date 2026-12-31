@@ -6,6 +6,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.files.object_store.principals import SessionPrincipal
 from core.types import JsonObject
 
 DocumentViewerHandlerId = Literal[
@@ -166,6 +167,7 @@ class OfficeViewerStreamTokenClaims(BaseModel):
     handler: DocumentViewerHandlerId
     viewer_scope: OfficeViewerScope
     file_id: str
+    viewer: SessionPrincipal | None = None
     company_id: str
     content_type: str
     edit_mode: bool = False

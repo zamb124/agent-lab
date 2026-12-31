@@ -1,4 +1,5 @@
 import { html, css, nothing } from 'lit';
+import { syncFileScope } from '../_helpers/sync-file-access.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
@@ -8,7 +9,8 @@ import '@platform/lib/components/platform-icon.js';
 /** Shared file actions in the channel and the compact conversation inside a call. */
 export class SyncMessageFile extends PlatformElement {
     static i18nNamespace = 'sync';
-    static override properties = { file: {attribute: false} };
+    static override properties = { file: {attribute: false}, channelId: {attribute: false} };
+    declare channelId: string;
     declare file: Record<string, unknown> | null;
 
     static override styles = css`
@@ -65,7 +67,7 @@ export class SyncMessageFile extends PlatformElement {
         const download = this.t('bubble.download_title');
         return html`
             <button type="button" title=${name}
-                @click=${() => this.openFile({...file, url}, {source: 'sync_message_file'})}>
+                @click=${() => this.openFile({...file, url}, {source: 'sync_message_file', accessScope: syncFileScope(this.channelId)})}>
                 <platform-icon file-icon name=${resolveFileIconKey(name, type)} size="26"></platform-icon>
                 <span class="meta">
                     <span class="name">${name}</span>

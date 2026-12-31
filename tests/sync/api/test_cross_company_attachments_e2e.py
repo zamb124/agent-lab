@@ -7,12 +7,15 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from apps.sync.models.channel_invite import SyncChannelInvite
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import default_retention_for_source
 from core.utils.tokens import get_token_service
+from core.worktracker.models import UserActor
 from tests.core.files.golden.bytes import png_with_text
 from tests.files.chunked_upload_helpers import chunked_upload_file
 from tests.sync.api._helpers import create_topic_channel_via_http, make_company_user
@@ -234,3 +237,78 @@ async def test_private_question_file_follows_the_personal_channel_only(
             denied = await sync_client.get(path, headers=headers)
             assert denied.status_code in {403, 404}
             assert content not in denied.content
+
+
+@pytest.mark.asyncio
+async def test_personal_attachment_keeps_channel_visibility_at_upload(sync_client, sync_auth_headers_user2):
+    author = sync_auth_headers_user2
+    private = await sync_client.post("/sync/api/v1/support/resolve", headers=author, json={"private": True})
+    spec = json.loads(_sync_message_spec_json(private.raise_for_status().json()["channel_id"]))
+    for extra in (
+        {"placement": {"catalog_path": ["Shared"]}},
+        {"post_create": {"is_public": True}},
+        {"post_create": {"rag_index_namespace": "company"}},
+    ):
+        result = await sync_client.post("/sync/api/v1/files/uploads", headers=author, json={
+            "spec": {**spec, **extra}, "original_name": "question.pdf", "content_type": "application/pdf", "file_size": 1024,
+        })
+        assert result.status_code == 422, result.text
+        assert "upload_id" not in result.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("extension", "mime", "handler"), [
+    ("png", "image/png", "image"), ("json", "application/json", "text"), ("pdf", "application/pdf", "onlyoffice"),
+])
+async def test_office_preview_follows_personal_channel_membership(
+    sync_client, office_client, sync_auth_headers_user2, sync_auth_headers, auth_headers_system_user2, system_user2_id,
+    worktracker_di, extension: str, mime: str, handler: str,
+):
+    author = sync_auth_headers_user2
+    private = await sync_client.post("/sync/api/v1/support/resolve", headers=author, json={"private": True})
+    channel = private.raise_for_status().json()["channel_id"]
+    content = {"png": png_with_text("Question"), "json": b'{"question": true}', "pdf": b"%PDF-1.4 personal attachment"}[extension]
+    uploaded = await chunked_upload_file(
+        sync_client, author, content=content, original_name=f"question.{extension}", content_type=mime,
+        spec_json=_sync_message_spec_json(channel), files_api_prefix="/sync/api/v1/files",
+    )
+    document = uploaded.raise_for_status().json()
+    await _send_file_message(sync_client, author, channel, document)
+    path = f"/documents/api/v1/files/{document['file_id']}"
+    config = f"{path}/editor-config"
+    operator = auth_headers_system_user2
+    for headers in (sync_auth_headers, operator):
+        hidden = await office_client.get(config, headers=headers)
+        assert hidden.status_code == 403
+        assert document["file_id"] not in hidden.text
+    own = (await office_client.get(config, headers=author)).raise_for_status().json()
+    assert own["handler"] == handler and not own["capabilities"]["edit"]
+    assert (await office_client.post(f"{path}/sync", headers=author, json={})).status_code == 403
+
+    service = worktracker_di.work_item_service
+    queue = await service.ensure_support_queue()
+    actor = UserActor(user_id=system_user2_id)
+    await service.add_queue_member(
+        company_id="system", work_queue_id=queue.work_queue_id, member=actor, actor_user_id=queue.owner_user_id,
+    )
+    try:
+        shown = (await office_client.get(config, headers=operator)).raise_for_status().json()
+        assert shown["handler"] == handler
+        assert all(not shown["capabilities"][key] for key in ("edit", "server_mutations", "sync_on_close"))
+        urls = [shown["download_url"]]
+        if handler != "onlyoffice":
+            urls.append(shown[handler]["stream_url"])
+        if handler == "text":
+            assert not shown["text"]["edit_mode"] and not shown["text"].get("save_url")
+        for url in urls:
+            response = await office_client.get(url)
+            assert response.status_code == 200 and response.content == content
+    finally:
+        assert await service.remove_queue_member(
+            company_id="system", work_queue_id=queue.work_queue_id, member=actor, actor_user_id=queue.owner_user_id,
+        )
+    assert (await office_client.get(config, headers=operator)).status_code == 403
+    for url in urls:
+        denied = await office_client.get(url)
+        assert denied.status_code == 403 and content not in denied.content
+    assert (await office_client.get(own["download_url"])).content == content

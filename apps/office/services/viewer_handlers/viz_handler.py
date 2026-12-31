@@ -7,7 +7,10 @@ from typing import ClassVar
 from botocore.exceptions import ClientError
 
 from apps.office.services.viewer_context import ViewerOpenContext
-from apps.office.services.viewer_handlers._urls import download_url_for_context, viewer_stream_url
+from apps.office.services.viewer_handlers._urls import (
+    download_url_for_context,
+    stream_url_for_context,
+)
 from core.documents.viewer.models import (
     DocumentOpenCapabilities,
     DocumentOpenConfigResponse,
@@ -61,17 +64,7 @@ class VizViewerHandler:
     async def build_open_config(self, ctx: ViewerOpenContext) -> DocumentOpenConfigResponse:
         content_type = ctx.file_record.content_type or VIZ_CONTENT_TYPE
         normalized = content_type.split(";", 1)[0].strip()
-        stream_url = viewer_stream_url(
-            base_url=ctx.browser_public_base_url,
-            handler="viz",
-            viewer_scope=ctx.viewer_scope,
-            file_id=ctx.file_record.file_id,
-            company_id=ctx.company_id,
-            content_type=normalized,
-            secret=ctx.jwt_secret,
-            ttl_seconds=ctx.download_token_ttl_seconds,
-            public_link_token_hash=ctx.public_link_token_hash,
-        )
+        stream_url = stream_url_for_context(ctx, normalized)
         document = await self._load_document(ctx.file_record)
         kind_raw = document.get("kind")
         engine_raw = document.get("engine")

@@ -70,6 +70,22 @@ describe('createFacets: reducer', () => {
         expect(next.lastQuery.company).toBe('foo');
     });
 
+    it('ignores a late result or error even for the same query after reopening the picker', () => {
+        const f = createFacets(opts());
+        const initial = testEvent(f.events.LOAD_REQUESTED, { facet: 'company', q: 'a' });
+        const firstRequest = f.reducer(f.slice.initial, initial);
+        const pending = f.reducer(firstRequest, { ...initial, id: 'latest' });
+        for (const type of [f.events.LOADED, f.events.FAILED]) {
+            const response = testEvent(type, { facet: 'company', items: [{ value: 'stale' }] });
+            const late = { ...response, meta: { ...response.meta, causation_id: initial.id } };
+            expect(f.reducer(pending, late)).toBe(pending);
+            const current = f.reducer(pending, { ...response, meta: { ...response.meta, causation_id: 'latest' } });
+            expect(current.loading.company).toBe(false);
+            expect(current.failed.company).toBe(type === f.events.FAILED);
+            expect(f.reducer(current, late)).toBe(current);
+        }
+    });
+
     it('LOAD_REQUESTED unknown facet → throw', () => {
         const f = createFacets(opts());
         expect(() => f.reducer(f.slice.initial, testEvent(f.events.LOAD_REQUESTED, { facet: 'mystery' }))).toThrow(/unknown facet/);

@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, Response
 from apps.office.config import get_office_settings
 from apps.office.di import Di
 from apps.office.models.link import DocumentLink
+from apps.office.services.viewer_access import require_attachment_access
 from apps.office.services.viewer_frame import render_viewer_frame_html
 from apps.office.services.viewer_handlers._urls import (
     office_content_disposition,
@@ -46,12 +47,7 @@ async def viewer_stream(
         claims = decode_viewer_stream_token(token, integ.jwt_secret)
     except OnlyOfficeJwtError as exc:
         raise WsCommandError("unauthorized", "Invalid viewer token", error_code="unauthorized") from exc
-    await _authorize_viewer_claims(claims)
-    meta = await di.files_service.get_optional(claims.file_id)
-    if meta is None:
-        raise WsCommandError("not_found", "File not found", error_code="not_found")
-    if meta.company_id != claims.company_id:
-        raise WsCommandError("forbidden", "Access denied", error_code="forbidden")
+    meta = await _viewer_file(di, claims)
     handle = await FileGate().open_record(
         meta,
         SignedFileGrant(file_id=claims.file_id, company_id=claims.company_id),
@@ -92,10 +88,7 @@ async def viewer_frame(
         claims = decode_viewer_stream_token(token, integ.jwt_secret)
     except OnlyOfficeJwtError as exc:
         raise WsCommandError("unauthorized", "Invalid viewer token", error_code="unauthorized") from exc
-    await _authorize_viewer_claims(claims)
-    meta = await di.files_service.get_optional(claims.file_id)
-    if meta is None:
-        raise WsCommandError("not_found", "File not found", error_code="not_found")
+    meta = await _viewer_file(di, claims)
     base = build_service_base_url(request)
     stream_url = viewer_stream_url(
         base_url=base,
@@ -106,6 +99,7 @@ async def viewer_frame(
         content_type=claims.content_type,
         secret=integ.jwt_secret,
         ttl_seconds=integ.download_token_ttl_seconds,
+        viewer=claims.viewer,
         edit_mode=claims.edit_mode,
         public_link_token_hash=claims.public_link_token_hash,
     )
@@ -142,7 +136,7 @@ async def viewer_save(
         claims = decode_viewer_save_token(token, integ.jwt_secret)
     except OnlyOfficeJwtError as exc:
         raise WsCommandError("unauthorized", "Invalid viewer save token", error_code="unauthorized") from exc
-    await _authorize_viewer_claims(claims)
+    meta = await _viewer_file(di, claims)
     body = await request.body()
     if len(body) == 0:
         raise WsCommandError("ws_invalid_payload", "Empty save body", error_code="ws_invalid_payload")
@@ -152,11 +146,6 @@ async def viewer_save(
             f"Text size exceeds the limit {TEXT_MAX_EDIT_BYTES} bytes",
             error_code="ws_invalid_payload",
         )
-    meta = await di.files_service.get_optional(claims.file_id)
-    if meta is None:
-        raise WsCommandError("not_found", "File not found", error_code="not_found")
-    if meta.company_id != claims.company_id:
-        raise WsCommandError("forbidden", "Access denied", error_code="forbidden")
     content_type = meta.content_type or "text/plain"
     normalized_content_type = content_type.split(";", 1)[0].strip()
     _ = await di.files_service.replace_content(
@@ -166,6 +155,19 @@ async def viewer_save(
         expected_checksum=meta.checksum,
     )
     return Response(status_code=204)
+
+
+async def _viewer_file(di: Di, claims: OfficeViewerStreamTokenClaims | OfficeViewerSaveTokenClaims) -> FileRecord:
+    await _authorize_viewer_claims(claims)
+    meta = await di.files_service.get_optional(claims.file_id)
+    if meta is None:
+        raise WsCommandError("not_found", "File not found", error_code="not_found")
+    if meta.company_id != claims.company_id:
+        raise WsCommandError("forbidden", "Access denied", error_code="forbidden")
+    if claims.viewer_scope == "file":
+        viewer = claims.viewer if isinstance(claims, OfficeViewerStreamTokenClaims) else None
+        await require_attachment_access(meta, viewer, di.authz_service)
+    return meta
 
 
 async def _authorize_viewer_claims(

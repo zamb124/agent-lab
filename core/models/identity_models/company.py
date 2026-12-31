@@ -153,14 +153,39 @@ class Company(PlatformModel):
         return [CompanyOwnerEntry.model_validate(row) for row in rows]
 
     @classmethod
+    async def search_directory_by_relevance_asc(cls, query: str, *, limit: int) -> list[CompanyDirectoryEntry]:
+        """Search public directory columns only. Treat %, _ and other input as literal text."""
+        rows = await execute_raw(
+            """
+            SELECT company_id, name, subdomain FROM companies
+             WHERE $1 = '' OR strpos(lower(company_id), lower($1)) > 0
+                OR strpos(lower(subdomain), lower($1)) > 0 OR strpos(lower(name), lower($1)) > 0
+             ORDER BY CASE
+                WHEN lower(company_id) = lower($1) OR lower(subdomain) = lower($1) THEN 0
+                WHEN lower(name) = lower($1) THEN 1
+                WHEN starts_with(lower(name), lower($1)) OR starts_with(lower(subdomain), lower($1)) THEN 2
+                ELSE 3 END, lower(name), company_id
+             LIMIT $2
+            """,
+            [query.strip(), limit], using="shared",
+        )
+        return [CompanyDirectoryEntry.model_validate(row) for row in rows]
+
+    @classmethod
     async def page_named_after_system_by_name_and_company_id_asc(
-        cls, *, limit: int, offset: int
+        cls, *, limit: int, offset: int, company_id: str | None = None,
     ) -> OffsetPage[Company]:
         """Окно компаний: при offset 0 первой идёт system, дальше ORDER BY name ASC, company_id ASC. limit < 1, offset < 0 и отсутствие system — ValueError."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
         if offset < 0:
             raise ValueError("offset must be >= 0")
+        if company_id is not None:
+            company = await cls.get(company_id)
+            return OffsetPage[Company](
+                items=[company] if company is not None and offset == 0 else [],
+                total=int(company is not None), limit=limit, offset=offset,
+            )
         system = await cls.get(SYSTEM_COMPANY_ID)
         if system is None:
             raise ValueError("system company is required")

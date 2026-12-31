@@ -7,6 +7,7 @@ from typing import Literal
 
 from core.documents.viewer.models import DocumentViewerHandlerId, OfficeViewerScope
 from core.files.models import FileRecord
+from core.files.object_store.principals import SessionPrincipal
 
 OfficeViewerLinkPermission = Literal["viewer", "editor"]
 
@@ -30,5 +31,6 @@ class ViewerOpenContext:
     download_token_ttl_seconds: int
     browser_public_base_url: str
     browser_document_server_url: str
+    viewer: SessionPrincipal | None = None
     link_permission: OfficeViewerLinkPermission = "editor"
     public_link_token_hash: str | None = None

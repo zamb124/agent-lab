@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from core.authz.models import AuthzObject
 from core.authz.types import AuthzObjectType
 from core.documents.names import split_catalog_path, validate_relative_dir
-from core.files.create_spec import RUNTIME_FLOW_ID, FileSourceKind, FileSourceRef
+from core.files.create_spec import RUNTIME_FLOW_ID, SYNC_SOURCE_KINDS, FileSourceKind, FileSourceRef
 from core.utils.slug import slugify
 
 
@@ -126,12 +126,7 @@ def source_anchor(
     if source_kind is FileSourceKind.MAIL_MESSAGE:
         binding_id = _require(source_ref.mailbox_binding_id, "mailbox_binding_id required")
         return SourceAnchor(1, AuthzObject.mailbox_binding(binding_id), False)
-    if source_kind in {
-        FileSourceKind.SYNC_MESSAGE,
-        FileSourceKind.SYNC_CHANNEL_ASSET,
-        FileSourceKind.SYNC_CALL_RECORDING,
-        FileSourceKind.SYNC_SPEECH_SEGMENT,
-    }:
+    if source_kind in SYNC_SOURCE_KINDS:
         channel_id = _require(source_ref.channel_id, "channel_id required")
         return SourceAnchor(1, AuthzObject.sync_channel(channel_id), False)
     if source_kind is FileSourceKind.NETWORKLE_ENTITY:

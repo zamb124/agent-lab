@@ -95,9 +95,11 @@ class PaymentTransaction(PlatformModel):
     @classmethod
     async def platform_page_by_created_at_and_transaction_id_desc(
         cls, *, provider: PaymentProviderType | None, status: PaymentStatus | None,
-        reference: str, offset: int, limit: int,
+        reference: str, offset: int, limit: int, company_id: str | None = None,
     ) -> OffsetPage[PaymentTransaction]:
         query = cls.objects.order_by("-created_at", "-transaction_id")
+        if company_id is not None:
+            query = query.filter(company_id=company_id)
         if provider:
             query = query.filter(payment_provider=provider)
         if status:

@@ -428,6 +428,11 @@ async def _settle_in_system(
     assert invoice.payment_purpose is not None
     await _view(page, 1440)
     _ = await page.goto(SYSTEM_FRONTEND + "/platform-billing", wait_until="domcontentloaded")
+    picker = page.get_by_role("combobox", name="Компания", exact=True)
+    await picker.click()
+    await picker.fill(company.company_id)
+    await page.get_by_role("option").filter(has_text=company.company_id).click()
+    await expect(page.locator(".scope-note")).to_contain_text(company.company_id)
     await page.get_by_role("tab", name="Пополнения").click()
     ledger = page.locator("frontend-payment-ledger")
     await expect(ledger).to_be_visible()
@@ -438,7 +443,9 @@ async def _settle_in_system(
         await ledger.get_by_role("button", name="Найти").click()
     found = await response.value
     assert found.status == 200
-    assert require_json_object(found.request.post_data_json)["reference"] == invoice.payment_purpose
+    payload = require_json_object(found.request.post_data_json)
+    assert payload["reference"] == invoice.payment_purpose
+    assert payload["company_id"] == company.company_id
     row = ledger.locator("article")
     await expect(row).to_have_count(1)
     await expect(row).to_contain_text(invoice.transaction_id)
@@ -454,11 +461,22 @@ async def _settle_in_system(
     assert destination.read_bytes() == pdf
     assert destination.read_bytes().startswith(b"%PDF")
     await row.get_by_role("button", name="Сверить перевод").click()
+    await page.get_by_role("button", name="Все компании", exact=True).click()
+    discard = page.locator("platform-confirm-modal")
+    await expect(discard).to_be_visible()
+    await discard.get_by_role("button", name="Продолжить сверку", exact=True).click()
+    await expect(discard).not_to_be_visible()
+    await expect(page.locator(".scope-note")).to_contain_text(company.company_id)
+    await expect(row.locator(".match")).to_be_visible()
     await expect(row.get_by_role("button", name=re.compile("Зачислить"))).to_be_disabled()
     for width in (1440, 390, 320):
         await _view(page, width)
         if width == 1440:
-            assert await row.locator("code").evaluate("el => el.clientHeight < 2 * parseFloat(getComputedStyle(el).fontSize)")
+            assert await page.locator(".scope-note code").evaluate("el => el.getClientRects().length === 1")
+            for identifier in (company.company_id, invoice.transaction_id):
+                code = row.locator("code").filter(has_text=identifier)
+                await expect(code).to_be_visible()
+                assert await code.evaluate("el => el.clientHeight < 2 * parseFloat(getComputedStyle(el).fontSize)")
         else:
             await row.locator(".match").evaluate("el => el.scrollIntoView({block:'center'})")
             await expect(row.get_by_role("button", name=re.compile("Зачислить"))).to_be_in_viewport()

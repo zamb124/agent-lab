@@ -131,13 +131,12 @@ def _channel_id_from_url(page: Page) -> str:
 
 
 @pytest_asyncio.fixture
-async def system_agent_page(
-    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
+async def system_operator(
     frontend_di: FrontendDi,
     worktracker_di: WorktrackerDi,
     unique_id: str,
-) -> AsyncIterator[Page]:
-    """Страница участника команды платформы (system) — принимает support-обращения.
+) -> AsyncIterator[UserActor]:
+    """Участник команды платформы (system) с доступом к очереди поддержки.
 
     User-строка создаётся по-настоящему: roster-членство без User отравляет
     ensure_system_user_bindings последующих прогонов (см. test_support_channel_e2e).
@@ -155,8 +154,6 @@ async def system_agent_page(
     await set_test_company_member_roles(
         frontend_di.authz_service, company_id="system", user_id=user_id, roles=["member"]
     )
-    token = get_token_service().create_token(user_id, company_id="system", roles=["member"])
-    page = await ui_authenticated_page_factory(token)
     service = worktracker_di.work_item_service
     queue = await service.ensure_support_queue()
     operator = UserActor(user_id=user_id)
@@ -164,7 +161,7 @@ async def system_agent_page(
         company_id="system", work_queue_id=queue.work_queue_id, member=operator, actor_user_id=queue.owner_user_id
     )
     try:
-        yield page
+        yield operator
     finally:
         await service.remove_queue_member(
             company_id=queue.company_id, work_queue_id=queue.work_queue_id, member=operator, actor_user_id=queue.owner_user_id,
@@ -179,6 +176,18 @@ async def system_agent_page(
                 cid: roles for cid, roles in db_user.companies.items() if cid != "system"
             }
             _ = await User.set(db_user)
+
+
+@pytest.fixture
+def system_operator_token(system_operator: UserActor) -> str:
+    return get_token_service().create_token(system_operator.user_id, company_id="system", roles=["member"])
+
+
+@pytest_asyncio.fixture
+async def system_agent_page(
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], system_operator_token: str,
+) -> Page:
+    return await ui_authenticated_page_factory(system_operator_token)
 
 
 # ---------------------------------------------------------------------------
@@ -596,6 +605,55 @@ async def test_support_channel_system_agent_replies(
         focus=None,
     )
     await support_page.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(150)
+async def test_removing_operator_closes_both_live_private_views(
+    sync_ui: AppUI, system_operator: UserActor, system_operator_token: str, system_agent_page: Page,
+    ui_authenticated_page_factory: Callable[..., Awaitable[Page]], worktracker_di: WorktrackerDi,
+    ui_page_company2_member: Page, unique_id: str, tmp_path: Path,
+) -> None:
+    customer = ui_page_company2_member
+    _ = await customer.goto(f"{SYNC_UI_COMPANY2.origin}/sync/support?private=1", wait_until="domcontentloaded")
+    await expect(customer.locator(".support-audience")).to_contain_text("только автор", timeout=30_000)
+    question = f"Вопрос до отзыва доступа {unique_id}"
+    png_path = tmp_path / "question.png"
+    _ = png_path.write_bytes(_visible_png())
+    composer = customer.locator(".body-main sync-message-composer")
+    await composer.locator("input#photopick").set_input_files(str(png_path))
+    await expect(composer.locator(".att").filter(has_text=png_path.name)).to_be_visible(timeout=30_000)
+    await _send_message(customer, question)
+    original = customer.locator(".body-main sync-message-bubble").filter(has=customer.get_by_text(question, exact=True))
+    await expect(original.locator(".question-replies")).to_be_visible(timeout=30_000)
+    private = _channel_id_from_url(customer)
+    address = f"{sync_ui.company_origin('system')}/sync/c/{private}"
+    phone = await ui_authenticated_page_factory(system_operator_token, mobile=True)
+    assert phone.context is not system_agent_page.context
+    viewers = system_agent_page, phone
+    for page in viewers:
+        _ = await page.goto(address, wait_until="domcontentloaded")
+        await sync_ui.expect_shell(page)
+        await _expect_message(page, question)
+        await ui_wait_ws_open(page)
+        await sync_e2e_dismiss_pwa_install_banner(page)
+        attachment = page.locator("sync-message-bubble").filter(has=page.get_by_text(question, exact=True)).locator(".image-wrap")
+        await attachment.click()
+        await expect(page.locator("platform-file-viewer-modal")).to_be_visible(timeout=15_000)
+    service = worktracker_di.work_item_service
+    queue = await service.ensure_support_queue()
+    assert await service.remove_queue_member(
+        company_id=queue.company_id, work_queue_id=queue.work_queue_id,
+        member=system_operator, actor_user_id=queue.owner_user_id,
+    )
+    for page in viewers:
+        await expect(page.locator("platform-file-viewer-modal")).to_have_count(0, timeout=30_000)
+        await expect(page.get_by_text(question, exact=True)).to_have_count(0, timeout=30_000)
+        await expect(page).not_to_have_url(re.compile(re.escape(private)), timeout=20_000)
+        _ = await page.goto(address, wait_until="domcontentloaded")
+        await expect(page.locator("sync-message-list").get_by_role("alert")).to_be_visible(timeout=30_000)
+        await expect(page.get_by_text(question, exact=True)).to_have_count(0)
+    await _expect_message(customer, question)
 
 
 @pytest.mark.asyncio

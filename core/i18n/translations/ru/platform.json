@@ -1250,6 +1250,8 @@
         "empty_value": "Не задано",
         "enum_blank_fallback": "—",
         "enum_list_aria": "Варианты",
+        "enum_loading": "Ищем…",
+        "enum_failed": "Не удалось загрузить список. Повторите поиск.",
         "enum_no_matches": "Ничего не найдено",
         "enum_search_placeholder": "Поиск в списке…",
         "external_refs_account_key": "Аккаунт",

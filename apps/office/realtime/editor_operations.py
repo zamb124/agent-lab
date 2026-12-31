@@ -34,9 +34,12 @@ from apps.office.realtime.operations import (
 )
 from apps.office.services.document_type import supports_onlyoffice_viewer
 from apps.office.services.file_binding_metadata import resolve_binding_metadata
+from apps.office.services.viewer_access import require_attachment_access
 from core.context import require_context
 from core.documents.catalog import DocumentCatalog
+from core.files.create_spec import SYNC_SOURCE_KINDS
 from core.files.models import FileRecord
+from core.files.object_store.principals import SessionPrincipal
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.identity_models import User
@@ -62,12 +65,15 @@ def _content_type_base(file_record: FileRecord) -> str:
     return (file_record.content_type or "application/octet-stream").split(";")[0].strip()
 
 
-async def _load_company_file(
-    di: Di, file_id: str, company_id: str
-) -> FileRecord:
+async def _load_file(di: Di, file_id: str) -> FileRecord:
     meta = await di.files_service.get_optional(file_id)
     if meta is None:
         raise WsCommandError("not_found", "File not found", error_code='not_found')
+    return meta
+
+
+async def _load_company_file(di: Di, file_id: str, company_id: str) -> FileRecord:
+    meta = await _load_file(di, file_id)
     if meta.company_id != company_id:
         raise WsCommandError("forbidden", "File does not belong to the company", error_code='forbidden')
     return meta
@@ -131,26 +137,31 @@ async def op_editor_file_config(
     """Конфиг редактора для файла Files API вне каталога Documents (chat/flow вложения)."""
     scope = require_company()
     context = require_context()
-    meta = await _load_company_file(di, payload.file_id, scope.company_id)
+    meta = await _load_file(di, payload.file_id)
+    viewer: SessionPrincipal | None = None
+    namespace: str | None = None
+    if meta.source_kind in SYNC_SOURCE_KINDS:
+        viewer = SessionPrincipal(user_id=user.user_id, company_id=scope.company_id)
+        await require_attachment_access(meta, viewer, di.authz_service)
+    elif meta.company_id != scope.company_id:
+        raise WsCommandError("forbidden", "File does not belong to the company", error_code="forbidden")
+    elif meta.catalog_id is not None:
+        catalog = await DocumentCatalog.get(meta.catalog_id)
+        if catalog is not None and catalog.namespace.strip():
+            namespace = catalog.namespace
+    if not meta.company_id:
+        raise WsCommandError("forbidden", "Access denied", error_code="forbidden")
+    if namespace is None and context.active_namespace.strip() and viewer is None:
+        namespace = context.active_namespace.strip()
     file_category, onlyoffice_document_type = resolve_binding_metadata(
         meta.original_name, _content_type_base(meta)
     )
-    binding = await FileRecord.by_file_id(
-        payload.file_id,
-        scope.company_id,
-    )
-    namespace: str | None = None
-    if binding is not None and binding.catalog_id is not None:
-        catalog = await DocumentCatalog.get(binding.catalog_id)
-        if catalog is not None and catalog.namespace.strip():
-            namespace = catalog.namespace
-    if namespace is None and context.active_namespace.strip():
-        namespace = context.active_namespace.strip()
     try:
         return await di.viewer_service.open_config_for_file(
             public_origin=payload.public_origin,
             file_record=meta,
-            company_id=scope.company_id,
+            company_id=meta.company_id,
+            viewer=viewer,
             user_id=user.user_id,
             user_name=_user_display_name(user),
             editor_lang=di.viewer_service.default_editor_lang(context.language),
@@ -196,6 +207,8 @@ async def op_editor_file_sync(
     scope = require_company()
     async with document_mutation_lock(di, payload.file_id):
         meta = await _load_company_file(di, payload.file_id, scope.company_id)
+        if meta.source_kind in SYNC_SOURCE_KINDS:
+            raise WsCommandError("forbidden", "Attachments are read-only", error_code="forbidden")
         if supports_onlyoffice_viewer(meta.original_name, _content_type_base(meta)):
             await _sync_open_editor(
                 di,

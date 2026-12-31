@@ -4,12 +4,12 @@
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
-import './payment-ledger.js';
+import { FrontendPaymentLedger } from './payment-ledger.js';
 import { formatBillingNumber } from '@platform/lib/utils/company-prices.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/fields/platform-field.js';
+import { PlatformField } from '@platform/lib/components/fields/platform-field.js';
 import { InstantFields } from '@platform/lib/components/fields/platform-field-date.js';
 import '@platform/lib/components/fields/platform-field-shell.js';
 import '@platform/lib/components/platform-help-hint.js';
@@ -19,6 +19,8 @@ import { FrontendSystemAccessModal } from '../../modals/system-access-modal.js';
 import { FrontendBalanceGrantModal } from '../../modals/balance-grant-modal.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
+
+interface BillingChoice { value: string; label: string }
 
 interface PriceRow {
     category: string;
@@ -181,11 +183,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
     private readonly times = new InstantFields(this);
     static override properties: PropertyDeclarations = {
         _tab: { state: true },
-        _companyId: { state: true },
-        _companyName: { state: true },
-        _companySubdomain: { state: true },
-        _companyQuery: { state: true },
-        _facetOpen: { state: true },
+        _company: { state: true },
         _pricesDraft: { state: true },
         _companyPricesDraft: { state: true },
         _rulesDraft: { state: true },
@@ -194,11 +192,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
         _usageFilters: { state: true },
     }
     declare _tab: string;
-    declare _companyId: string;
-    declare _companyName: string;
-    declare _companySubdomain: string;
-    declare _companyQuery: string;
-    declare _facetOpen: boolean;
+    declare _company: BillingChoice | null;
     declare _pricesDraft: PriceRow[] | null;
     declare _companyPricesDraft: PriceRow[] | null;
     declare _rulesDraft: string | null;
@@ -210,7 +204,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
         PlatformPage.styles,
         responsiveTableStyles,
         css`
-            :host { display: block; }
+            :host { display: block; container: billing / inline-size; }
 
             .tabs {
                 display: flex;
@@ -234,7 +228,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     grid-template-columns: repeat(2, minmax(0, 1fr));
                     gap: var(--space-1);
                 }
-                .tab { min-height: 44px; padding: var(--space-2) var(--space-1); }
+                .tab { padding: var(--space-2) var(--space-1); }
             }
             .tab[aria-selected="true"] {
                 color: var(--text-primary);
@@ -242,108 +236,55 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 font-weight: var(--font-semibold);
             }
 
-            .company-panel,
             section {
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-md);
                 padding: var(--space-4);
                 margin-bottom: var(--space-4);
+                min-width: 0;
             }
             .company-panel {
                 display: grid;
-                grid-template-columns: minmax(320px, 1fr) minmax(240px, 0.8fr);
+                grid-template-columns: auto minmax(0, 3fr) minmax(20rem, 2fr) auto;
+                align-items: center;
                 gap: var(--space-4);
-                align-items: end;
             }
-            .company-search { position: relative; min-width: 0; }
-            .company-search platform-field { width: 100%; }
-            .field-search-btn {
+            .company-panel platform-field, .filters platform-field { min-width: 0; }
+            .scope-label {
                 display: inline-flex;
                 align-items: center;
-                justify-content: center;
-                width: 32px;
-                height: 32px;
-                min-width: 32px;
-                min-height: 32px;
-                padding: 0;
-                border: 1px solid var(--accent);
-                border-radius: var(--radius-full);
-                background: var(--accent);
-                color: var(--text-on-accent);
-                cursor: pointer;
-                box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 24%, transparent);
-                transition:
-                    transform var(--motion-duration-micro) var(--motion-ease-standard),
-                    box-shadow var(--motion-duration-micro) var(--motion-ease-standard),
-                    background var(--motion-duration-micro) var(--motion-ease-standard);
-            }
-            .field-search-btn:hover {
-                transform: translateY(-1px);
-                box-shadow: 0 10px 22px color-mix(in srgb, var(--accent) 32%, transparent);
-            }
-            .field-search-btn:focus-visible {
-                outline: var(--focus-outline);
-            }
-            .field-search-btn:disabled {
-                opacity: 0.55;
-                cursor: not-allowed;
-                transform: none;
-                box-shadow: none;
-            }
-            .company-meta {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: var(--space-2);
+                color: var(--text-primary);
+                font-size: var(--text-sm);
+                font-weight: var(--font-semibold);
             }
-            .meta-item {
+            .scope-label platform-icon { color: var(--accent); }
+            .scope-note {
                 min-width: 0;
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
-                background: var(--glass-solid-medium);
-            }
-            .meta-label {
-                display: block;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                margin-bottom: var(--space-1);
-            }
-            .meta-value {
-                display: block;
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
                 overflow-wrap: anywhere;
-            }
-            .suggest {
-                position: absolute;
-                top: calc(100% + 4px);
-                left: 0;
-                right: 0;
-                background: var(--bg-primary);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-md);
-                box-shadow: var(--glass-shadow-strong);
-                max-height: 260px;
-                overflow-y: auto;
-                z-index: 20;
-            }
-            .suggest-item {
-                padding: var(--space-2) var(--space-3);
                 font-size: var(--text-sm);
-                color: var(--text-primary);
-                cursor: pointer;
+                line-height: 1.4;
+                color: var(--text-secondary);
             }
-            .suggest-item:hover { background: var(--glass-solid-medium); }
+            .scope-note:last-child { grid-column: 3 / -1; }
+            .scope-note code { font-size: var(--text-xs); user-select: all; }
+            @container billing (max-width: 54rem) {
+                .company-panel { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); }
+                .company-panel :is(.scope-label, platform-field, .scope-note:last-child) { grid-column: 1 / -1; }
+            }
+            @container billing (max-width: 26rem) {
+                .company-panel { grid-template-columns: minmax(0, 1fr); }
+            }
+            .tab { min-height: var(--control-min-tap-target); }
+            .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
             .section-head {
                 display: flex;
+                flex-wrap: wrap;
                 justify-content: space-between;
                 gap: var(--space-3);
-                align-items: flex-start;
+                align-items: center;
                 margin-bottom: var(--space-3);
             }
             .section-title {
@@ -360,11 +301,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
             }
             .section-subtitle { max-width: 760px; }
             .stack { display: flex; flex-direction: column; gap: var(--space-4); }
-            .split {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: var(--space-4);
-            }
             .actions {
                 display: flex;
                 gap: var(--space-2);
@@ -374,8 +310,33 @@ export class FrontendBillingAdminPage extends PlatformPage {
             }
 
             .records-table { table-layout: auto; font-size: var(--text-sm); }
-            @media (min-width: 761px) {
-                .records-table-scroll:not(.compact-table) table { min-width: 720px; }
+            .company-identity {
+                display: grid;
+                gap: var(--space-1);
+                min-width: 0;
+                font-size: var(--text-xs);
+                color: var(--text-secondary);
+            }
+            .company-identity strong { color: var(--text-primary); font-size: var(--text-sm); }
+            .company-identity code { color: var(--text-tertiary); user-select: all; }
+            .record-controls .actions { margin-top: 0; }
+            .record-controls button { white-space: nowrap; }
+            @container billing (min-width: 48rem) {
+                .records-table :is(th, td) { padding-inline: var(--space-2); }
+                .records-table :is(th, td):first-child { padding-inline-start: var(--space-3); }
+                .records-table :is(th, td):last-child { padding-inline-end: var(--space-3); }
+                .records-table th { letter-spacing: normal; overflow-wrap: normal; }
+                .balances td:first-child { min-width: 10rem; }
+                .balances td:nth-child(2), .rates td:first-child { white-space: nowrap; }
+                .balances :is(th, td):nth-child(n+3):nth-child(-n+5),
+                .rates :is(th, td):nth-child(n+3):not(:last-child) {
+                    text-align: end;
+                    font-variant-numeric: tabular-nums;
+                    white-space: nowrap;
+                }
+                .balances :is(th, td):last-child { padding-inline-start: var(--space-4); }
+                .rates td:nth-child(2) { min-width: 7rem; }
+                .rates :is(th, td):last-child { text-align: center; }
             }
             td.mono {
                 font-family: var(--font-mono);
@@ -413,7 +374,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
 
             .filters {
                 display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
+                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: var(--space-3);
                 margin-bottom: var(--space-3);
             }
@@ -608,8 +569,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
             }
 
             @media (max-width: 900px) {
-                .company-panel,
-                .split,
                 .filters,
                 .summary-row,
                 .rule-grid,
@@ -618,7 +577,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 .present-row {
                     grid-template-columns: 1fr;
                 }
-                .company-meta { grid-template-columns: 1fr; }
             }
         `,
     ];
@@ -626,11 +584,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
     constructor() {
         super();
         this._tab = 'companies';
-        this._companyId = '';
-        this._companyName = '';
-        this._companySubdomain = '';
-        this._companyQuery = '';
-        this._facetOpen = false;
+        this._company = null;
         this._pricesDraft = null;
         this._companyPricesDraft = null;
         this._rulesDraft = null;
@@ -640,7 +594,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
         this._pendingRuleScrollId = null;
 
         this._companies = this.useOp('frontend/admin_billing_companies');
-        this._companyResolve = this.useOp('frontend/admin_billing_company_resolve');
         this._pricesGlobal = this.useOp('frontend/admin_billing_prices_global_load');
         this._pricesGlobalSave = this.useOp('frontend/admin_billing_prices_global_update');
         this._companyPrices = this.useOp('frontend/admin_billing_company_prices_load');
@@ -656,7 +609,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
     private _pendingRuleScrollId: string | null;
     private _companies: OpController;
-    private _companyResolve: OpController;
     private _pricesGlobal: OpController;
     private _pricesGlobalSave: OpController;
     private _companyPrices: OpController;
@@ -674,97 +626,79 @@ export class FrontendBillingAdminPage extends PlatformPage {
         this._loadTab(this._tab);
     }
 
-    private _loadTab(tab: string): void {
+    get _companyId() { return this._company?.value ?? ''; }
+
+    private get _saving() {
+        return this._companyPricesSave.busy || this._rulesSave.busy || this._pricesGlobalSave.busy;
+    }
+
+    private _overview(offset = 0) {
+        return this._companies.run({
+            company_id: this._companyId || undefined, limit: COMPANIES_PAGE_SIZE, offset,
+        });
+    }
+
+    private async _loadTab(tab: string) {
         if (this._loadedTabs.has(tab)) return;
         this._loadedTabs.add(tab);
-        if (tab === 'companies') this._companies.run({ limit: COMPANIES_PAGE_SIZE, offset: 0 });
-        if (tab === 'prices_rules') this._pricesGlobal.run(null);
-        if (tab === 'usage') this._usage.run(this._usagePayload(0, this._usage.state.limit as number));
+        if (tab === 'companies') await this._overview();
+        if (tab === 'usage') await this._usage.run(this._usagePayload(0, this._usage.state.limit as number));
+        if (tab === 'prices_rules') {
+            if ((!this._pricesGlobal.lastResult || this._pricesGlobal.error) && !this._pricesGlobal.busy) void this._pricesGlobal.run(null);
+            if (this._companyId) {
+                const company_id = this._companyId;
+                await Promise.all([this._companyPrices.run({ company_id }), this._rules.run({ company_id })]);
+            }
+        }
     }
 
-    _selectTab(tab: string) {
+    private async _canLeaveLedger() {
+        const ledger = this.renderRoot.querySelector('frontend-payment-ledger');
+        return !(ledger instanceof FrontendPaymentLedger) || ledger.canLeave();
+    }
+
+    async _selectTab(tab: string) {
+        if (this._tab === tab || !(await this._canLeaveLedger())) return;
         this._tab = tab;
-        this._loadTab(tab);
+        void this._loadTab(tab);
     }
 
-    _companyLabelFromParts(companyId: string, name: string, subdomain: string) {
-        const visibleName = typeof name === 'string' && name.length > 0 ? name : companyId;
-        const visibleSlug = typeof subdomain === 'string' && (subdomain as string).length > 0 ? subdomain : companyId;
-        return `${visibleName} (${visibleSlug})`;
+    private _facetOptions(facet: string): BillingChoice[] {
+        return objectList(this._facets.items(facet), 'billing-admin: facets').map(({value, label}) => {
+            if (typeof value !== 'string' || !value) throw new Error('billing-admin: facet value required');
+            return { value, label: typeof label === 'string' && label ? label : value };
+        });
     }
 
-    _companyPartsFromFacet(item: Record<string, unknown>) {
-        const value = item.value;
-        if (typeof value !== 'string' || value.length === 0) {
-            throw new Error('billing-admin: company facet value required');
-        }
-        const label = typeof item.label === 'string' && item.label.length > 0 ? item.label : value;
-        if (label.endsWith(')') && label.includes('(')) {
-            const openIdx = label.lastIndexOf('(');
-            const name = label.slice(0, openIdx).trim();
-            const subdomain = label.slice(openIdx + 1, -1).trim();
-            return {
-                companyId: value,
-                name: name.length > 0 ? name : value,
-                subdomain: subdomain.length > 0 ? subdomain : value,
-                label,
-            };
-        }
-        return {
-            companyId: value,
-            name: label,
-            subdomain: value,
-            label: this._companyLabelFromParts(value, label, value),
-        };
+    private _hasCompanyDraft() {
+        if (!this._companyId) return false;
+        const prices = this._currentPrices;
+        const rules = this._companyResult(this._rules);
+        return (prices && this._companyPricesDraft !== null
+            && JSON.stringify(this._companyPricesDraft) !== JSON.stringify(this._flattenPrices(prices.storage_override)))
+            || (rules && this._rulesDraft !== null && this._rulesDraft !== JSON.stringify(rules.document, null, 2));
     }
 
-    async _loadCompanyContext(companyId: string) {
+    async _selectCompanyFromFacet(item: BillingChoice | null) {
+        if ((item?.value ?? '') === this._companyId || this._saving) return;
+        const previous = this._company;
+        if (!(await this._canLeaveLedger())) return;
+        if (previous && this._hasCompanyDraft() && !(await platformConfirm(
+            this.t('platform_billing_page.discard_company_draft', { company: previous.label }),
+            {
+                confirmText: this.t('platform_billing_page.discard_changes'),
+                cancelText: this.t('platform_billing_page.keep_editing'),
+            },
+        ))) return;
+        if (previous !== this._company || this._saving || !this.isConnected) return;
+        this._company = item;
         this._companyPricesDraft = null;
         this._rulesDraft = null;
         this._rulesDraftError = '';
         this._matchModeDraft = {};
-        this._usageFilters = { ...this._usageFilters, company_id: companyId };
-        if (this._tab === 'usage') this._applySelectedCompanyToUsage();
-        await Promise.all([
-            this._companyPrices.run({ company_id: companyId }),
-            this._rules.run({ company_id: companyId }),
-        ]);
-    }
-
-    async _resolveCompany() {
-        const q = this._companyQuery.trim();
-        if (!q) return;
-        const result = await this._companyResolve.run({ q });
-        if (this._companyQuery.trim() !== q || !isPlainRecord(result) || typeof result.company_id !== 'string' || result.company_id.length === 0) return;
-        if (typeof result.name !== 'string' || typeof result.subdomain !== 'string') {
-            throw new Error('billing-admin: company resolve name and subdomain required');
-        }
-        this._companyId = result.company_id;
-        this._companyName = result.name;
-        this._companySubdomain = result.subdomain;
-        this._companyQuery = this._companyLabelFromParts(result.company_id, result.name, result.subdomain);
-        await this._loadCompanyContext(result.company_id);
-    }
-
-    _onCompanyInput(value: string) {
-        this._companyQuery = value;
-        if (value && value.length >= 2) {
-            this._facetOpen = true;
-            this._facets.search('companies', value);
-        } else {
-            this._facetOpen = false;
-        }
-    }
-
-    async _selectCompanyFromFacet(item: Record<string, unknown>) {
-        if (typeof item.value !== 'string' || item.value.length === 0) return;
-        const parts = this._companyPartsFromFacet(item);
-        this._companyId = parts.companyId;
-        this._companyName = parts.name;
-        this._companySubdomain = parts.subdomain;
-        this._companyQuery = parts.label;
-        this._facetOpen = false;
-        await this._loadCompanyContext(parts.companyId);
+        this._pendingRuleScrollId = null;
+        this._loadedTabs.clear();
+        await this._loadTab(this._tab);
     }
 
     _renderForbiddenOrUnavailable() {
@@ -793,77 +727,86 @@ export class FrontendBillingAdminPage extends PlatformPage {
         `;
     }
 
+    private _facetField(facet: string, labelKey: string, allKey: string, selected: BillingChoice | null,
+        onSelect: (item: BillingChoice | null) => void) {
+        const companies = facet === 'companies';
+        const options = this._facetOptions(facet);
+        if (selected && !options.some(o => o.value === selected.value)) options.unshift(selected);
+        const all = this.t(allKey);
+        const values = [{ value: '', label: all }, ...options];
+        return html`<platform-field type="enum" mode="edit" data-facet=${facet}
+            .label=${companies ? '' : this.t(labelKey)} .ariaLabel=${this.t(labelKey)}
+            .value=${selected?.value ?? ''}
+            .placeholder=${companies ? this.t('platform_billing_page.billing_company_search_placeholder') : all}
+            .config=${{
+                values, remote: true, loading: this._facets.loading(facet), failed: this._facets.state.failed[facet],
+                valueLabel: companies ? this.t('platform_billing_page.col_company_id') : '',
+            }}
+            ?disabled=${companies && this._saving}
+            @enum-search=${(e: CustomEvent<{query: string}>) => this._facets.search(facet, e.detail.query.trim())}
+            @change=${(e: CustomEvent<{value: string}>) => {
+                const id = e.detail.value;
+                const option = options.find(o => o.value === id);
+                // Keep the committed selection visible until the user confirms a draft discard.
+                if (companies && e.currentTarget instanceof PlatformField) {
+                    e.currentTarget.value = this._companyId;
+                }
+                if (!id || option) onSelect(option ?? null);
+            }}></platform-field>`;
+    }
+
     _renderCompanyScope() {
-        const items = objectList(this._facets.items('companies'), 'billing-admin: company facets');
+        const selected = this._company;
         return html`
-            <div class="company-panel">
-                <div class="company-search">
-                    <platform-field
-                        type="string"
-                        input-type="search"
-                        mode="edit"
-                        pill-density="compact"
-                        .label=${this.t('platform_billing_page.billing_scope_banner_title')}
-                        .placeholder=${this.t('platform_billing_page.billing_company_search_placeholder')}
-                        .value=${this._companyQuery}
-                        ?disabled=${this._companyResolve.busy}
-                        @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
-                                throw new Error('billing company scope: company query expects detail.value string');
-                            }
-                            this._onCompanyInput(e.detail.value);
-                        }}
-                        @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') this._resolveCompany(); }}
-                        @platform-field-managed-focus-out=${() => setTimeout(() => { this._facetOpen = false; }, 180)}
-                    >
-                        <button
-                            slot="suffix"
-                            type="button"
-                            class="field-search-btn"
-                            ?disabled=${this._companyResolve.busy}
-                            title=${this.t('platform_billing_page.billing_company_apply')}
-                            aria-label=${this.t('platform_billing_page.billing_company_apply')}
-                            @click=${() => this._resolveCompany()}
-                        >
-                            <platform-icon name="refresh" size="15"></platform-icon>
-                        </button>
-                    ></platform-field>
-                    ${this._facetOpen ? html`
-                        <div class="suggest">
-                            ${items.length === 0
-                                ? html`<div class="suggest-item">${this.t('platform_billing_page.empty')}</div>`
-                                : items.map((it) => html`
-                                    <div
-                                        class="suggest-item"
-                                        @mousedown=${(e: Event) => { e.preventDefault(); this._selectCompanyFromFacet(it); }}
-                                    >
-                                        ${typeof it.label === 'string' && it.label.length > 0 ? it.label : it.value}
-                                    </div>
-                                `)}
-                        </div>
-                    ` : null}
+            <section class="company-panel">
+                <span class="scope-label">
+                    <platform-icon name="building" size="18"></platform-icon>
+                    ${this.t('platform_billing_page.billing_scope_banner_title')}
+                </span>
+                ${this._facetField('companies', 'platform_billing_page.billing_scope_banner_title',
+                    'platform_billing_page.scope_all', selected, item => { void this._selectCompanyFromFacet(item); })}
+                <div class="scope-note" role="status">
+                    ${selected ? html`ID · <code>${selected.value}</code>` : this.t('platform_billing_page.scope_hint')}
                 </div>
-                <div class="company-meta">
-                    <div class="meta-item">
-                        <span class="meta-label">${this.t('platform_billing_page.billing_scope_active_label')}</span>
-                        <span class="meta-value">${this._companyId ? this._companyId : this.t('platform_billing_page.billing_scope_none_short')}</span>
-                    </div>
-                    <div class="meta-item">
-                        <span class="meta-label">${this.t('platform_billing_page.billing_scope_display_label')}</span>
-                        <span class="meta-value">${this._companyId ? this._companyLabelFromParts(this._companyId, this._companyName, this._companySubdomain) : this.t('platform_billing_page.billing_scope_none_hint')}</span>
-                    </div>
-                </div>
-            </div>
+                ${selected ? html`<button class="btn btn-secondary" ?disabled=${this._saving}
+                    @click=${() => this._selectCompanyFromFacet(null)}>
+                    <platform-icon name="close" size="16"></platform-icon>
+                    ${this.t('platform_billing_page.scope_all')}
+                </button>` : null}
+            </section>
         `;
+    }
+
+    private _reloadSection(tab: string) {
+        return html`<section role="alert">
+            <div class="section-title">${this.t('platform_billing_page.unavailable')}</div>
+            <button class="btn btn-secondary" @click=${() => {
+                this._loadedTabs.delete(tab);
+                void this._loadTab(tab);
+            }}><platform-icon name="refresh" size="16"></platform-icon>${this.t('platform_billing_page.reload')}</button>
+        </section>`;
+    }
+
+    private async _leaveCompany(id: string, company: string) {
+        if (this._systemAccessLeave.busy) return;
+        const confirmed = await platformConfirm(
+            this.t('platform_billing_page.confirm_leave', { company, id }),
+            { confirmText: this.t('platform_billing_page.system_access_leave') },
+        );
+        if (confirmed && this.isConnected && !this._systemAccessLeave.busy) {
+            await this._systemAccessLeave.run({ company_id: id });
+        }
     }
 
     _renderCompaniesTab() {
         const records = objectList(this._companies.state.items, 'billing-admin: companies');
         const hasMore = !!(this._companies.state && this._companies.state.hasMore);
         const offset = this._companies.state.offset;
+        if (typeof offset !== 'number') throw new Error('billing-admin: offset required');
         const busy = this._companies.busy;
         const forbidden = this._renderForbiddenOrUnavailable();
         if (forbidden) return forbidden;
+        if (this._companies.error) return this._reloadSection('companies');
         if (busy && records.length === 0) {
             return html`<platform-empty-state loading></platform-empty-state>`;
         }
@@ -874,16 +817,18 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         <div class="section-title">${this.t('platform_billing_page.companies_overview_heading')}</div>
                         <div class="section-subtitle">${this.t('platform_billing_page.companies_overview_hint')}</div>
                     </div>
+                    <button class="btn btn-secondary" ?disabled=${busy} @click=${() => this._overview()}>
+                        <platform-icon name="refresh" size="16"></platform-icon>
+                        ${this.t('platform_billing_page.reload')}
+                    </button>
                 </div>
                 ${records.length === 0
                     ? html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.empty')}></platform-empty-state>`
                     : html`
                         <div class="records-table-scroll">
-                            <table class="records-table">
+                            <table class="records-table balances">
                                 <thead><tr>
-                                    <th>${this.t('platform_billing_page.col_company_id')}</th>
-                                    <th>${this.t('platform_billing_page.col_name')}</th>
-                                    <th>${this.t('platform_billing_page.col_subdomain')}</th>
+                                    <th>${this.t('platform_billing_page.billing_scope_banner_title')}</th>
                                     <th>${this.t('platform_billing_page.col_tariff')}</th>
                                     <th>${this.t('platform_billing_page.col_balance')}</th>
                                     <th>${this.t('platform_billing_page.col_monthly_budget')}</th>
@@ -898,27 +843,38 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                         }
                                         return html`
                                         <tr>
-                                            <td class="mono" data-label=${this.t('platform_billing_page.col_company_id')}>${companyId}</td>
-                                            <td data-label=${this.t('platform_billing_page.col_name')}>${displayText(r.name)}</td>
-                                            <td data-label=${this.t('platform_billing_page.col_subdomain')}>${displayText(r.subdomain)}</td>
+                                            <td data-label=${this.t('platform_billing_page.billing_scope_banner_title')}>
+                                                <div class="company-identity">
+                                                    <strong>${displayText(r.name)}</strong>
+                                                    ${r.subdomain ? html`<span>${displayText(r.subdomain)}</span>` : null}
+                                                    <code>ID · ${companyId}</code>
+                                                </div>
+                                            </td>
                                             <td data-label=${this.t('platform_billing_page.col_tariff')}>${this._planName(r.tariff_plan)}</td>
                                             <td data-label=${this.t('platform_billing_page.col_balance')}>${this._formatNumber(r.balance)}</td>
                                             <td data-label=${this.t('platform_billing_page.col_monthly_budget')}>${this._formatNumber(r.monthly_budget)}</td>
                                             <td data-label=${this.t('platform_billing_page.col_spent_month')}>${this._formatNumber(r.current_month_spent)}</td>
                                             <td class="record-controls">
                                                 <div class="actions">
-                                                    <button class="btn btn-secondary" @click=${() => this.openModal(FrontendBalanceGrantModal, { company_id: companyId })}>
+                                                    <button class="btn btn-secondary" @click=${() => this.openModal(FrontendBalanceGrantModal, { company_id: companyId, company_name: displayText(r.name) })}>
                                                         <platform-icon name="chart" size="16"></platform-icon>
                                                         ${this.t('platform_billing_page.balance_grant_button')}
                                                     </button>
-                                                    <button class="btn btn-secondary" @click=${() => this.openModal(FrontendSystemAccessModal, { company_id: companyId })}>
-                                                        <platform-icon name="login" size="16"></platform-icon>
-                                                        ${this.t('platform_billing_page.system_access_enter')}
-                                                    </button>
-                                                    <button class="btn danger" @click=${() => this._systemAccessLeave.run({ company_id: companyId })}>
-                                                        <platform-icon name="logout" size="16"></platform-icon>
-                                                        ${this.t('platform_billing_page.system_access_leave')}
-                                                    </button>
+                                                    ${r.system_access === 'available' || r.system_access === 'member' ? html`
+                                                        <button class="btn btn-secondary" ?disabled=${this._systemAccessLeave.busy}
+                                                            @click=${() => this.openModal(FrontendSystemAccessModal, {
+                                                                company_id: companyId, company_name: displayText(r.name),
+                                                            })}>
+                                                            <platform-icon name="login" size="16"></platform-icon>
+                                                            ${this.t(r.system_access === 'member'
+                                                                ? 'platform_billing_page.add_role' : 'platform_billing_page.system_access_enter')}
+                                                        </button>` : null}
+                                                    ${r.system_access === 'member' ? html`
+                                                        <button class="btn btn-secondary" ?disabled=${this._systemAccessLeave.busy}
+                                                            @click=${() => this._leaveCompany(companyId, displayText(r.name))}>
+                                                            <platform-icon name="logout" size="16"></platform-icon>
+                                                            ${this.t('platform_billing_page.system_access_leave')}
+                                                        </button>` : null}
                                                 </div>
                                             </td>
                                         </tr>
@@ -928,18 +884,12 @@ export class FrontendBillingAdminPage extends PlatformPage {
                             </table>
                         </div>
                     `}
-                <div class="actions">
-                    <button class="btn btn-secondary" ?disabled=${busy} @click=${() => this._companies.run({ limit: COMPANIES_PAGE_SIZE, offset: 0 })}>
-                        <platform-icon name="refresh" size="16"></platform-icon>
-                        ${this.t('platform_billing_page.reload')}
-                    </button>
-                    ${hasMore ? html`
+                ${hasMore ? html`<div class="actions">
                         <button class="btn primary" ?disabled=${busy}
-                            @click=${() => this._companies.run({ limit: COMPANIES_PAGE_SIZE, offset })}>
+                            @click=${() => this._overview(offset)}>
                             ${this.t('platform_billing_page.companies_load_more')}
                         </button>
-                    ` : null}
-                </div>
+                </div>` : null}
             </section>
         `;
     }
@@ -1037,7 +987,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
         }
         return html`
             <div class="records-table-scroll">
-                <table class="records-table">
+                <table class="records-table rates">
                     <thead><tr>
                         <th>${this.t('platform_billing_page.price_col_category')}</th>
                         <th>${this.t('platform_billing_page.price_col_resource')}</th>
@@ -1195,27 +1145,24 @@ export class FrontendBillingAdminPage extends PlatformPage {
         }
     }
 
-    _saveGlobalPrices() {
-        const rows = this._pricesDraft;
-        if (rows === null) throw new Error('billing-admin: prices draft required');
+    private async _savePrices() {
+        const company = this._company;
+        const rows = company ? this._companyPricesDraft : this._pricesDraft;
+        if (this._saving || !rows || (company && !this._currentPrices)) return;
+        let catalog;
         try {
-            this._pricesGlobalSave.run({ catalog: this._buildCatalog(rows) });
-        } catch (_err) {
+            catalog = this._buildCatalog(rows);
+        } catch {
             this.toast('platform_billing_page.price_invalid_row', { type: 'error' });
+            return;
         }
-    }
-
-    _saveCompanyPrices() {
-        const rows = this._companyPricesDraft;
-        if (rows === null) throw new Error('billing-admin: company prices draft required');
-        try {
-            this._companyPricesSave.run({
-                company_id: this._companyId,
-                catalog: this._buildCatalog(rows),
-            });
-        } catch (_err) {
-            this.toast('platform_billing_page.price_invalid_row', { type: 'error' });
-        }
+        const message = company
+            ? this.t('platform_billing_page.confirm_prices', { company: company.label, id: company.value })
+            : this.t('platform_billing_page.confirm_global_prices');
+        if (!(await platformConfirm(message, { confirmText: this.t('platform_billing_page.save_rates') }))
+            || this._saving || company !== this._company || !this.isConnected) return;
+        if (company) await this._companyPricesSave.run({ company_id: company.value, catalog });
+        else await this._pricesGlobalSave.run({ catalog });
     }
 
     _renderEffectivePricesSection() {
@@ -1266,54 +1213,34 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
 
     _renderPriceOverridesSection() {
-        const globalRows = this._pricesDraft;
-        const companyRows = this._companyPricesDraft;
-        return html`
-            <div class="split">
-                <section>
-                    <div class="section-head">
-                        <div>
-                            <div class="section-title">${this.t('platform_billing_page.price_global_override_title')}</div>
-                            <div class="section-subtitle">${this.t('platform_billing_page.hint_prices_global_scope')}</div>
-                        </div>
-                    </div>
-                    ${globalRows === null ? this._pendingPriceSection(this._pricesGlobal)
-                        : this._renderPricesEditor(globalRows, (rows: PriceRow[]) => { this._pricesDraft = rows; })}
-                    <div class="actions">
-                        <button class="btn primary" ?disabled=${globalRows === null || this._pricesGlobal.busy || this._pricesGlobalSave.busy} @click=${() => this._saveGlobalPrices()}>
-                            <platform-icon name="save" size="16"></platform-icon>
-                            ${this.t('platform_billing_page.save_override')}
-                        </button>
-                        <button class="btn btn-secondary" ?disabled=${this._pricesGlobal.busy}
-                            @click=${() => { this._pricesDraft = null; this._pricesGlobal.run(null); }}>
-                            <platform-icon name="refresh" size="16"></platform-icon>
-                            ${this.t('platform_billing_page.reload')}
-                        </button>
-                    </div>
-                </section>
-
-                <section>
-                    <div class="section-head">
-                        <div>
-                            <div class="section-title">${this.t('platform_billing_page.subsection_company_prices_title')}</div>
-                            <div class="section-subtitle">${this.t('platform_billing_page.hint_company_prices_scope')}</div>
-                        </div>
-                    </div>
-                    ${this._companyId && (!this._currentPrices || companyRows === null)
-                        ? this._pendingPriceSection(this._companyPrices)
-                        : this._companyId && companyRows ? html`
-                            ${this._renderPricesEditor(companyRows, (rows: PriceRow[]) => { this._companyPricesDraft = rows; })}
-                            <div class="actions">
-                                <button class="btn primary" ?disabled=${this._companyPricesSave.busy} @click=${() => this._saveCompanyPrices()}>
-                                    <platform-icon name="save" size="16"></platform-icon>
-                                    ${this.t('platform_billing_page.save_company_override')}
-                                </button>
-                            </div>
-                        `
-                        : html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.billing_company_required')}></platform-empty-state>`}
-                </section>
+        const company = this._company;
+        const rows = company ? this._companyPricesDraft : this._pricesDraft;
+        const source = company ? this._companyPrices : this._pricesGlobal;
+        if (source.busy || source.error || !rows || (company && !this._currentPrices)) {
+            return this._pendingPriceSection(source);
+        }
+        return html`<section class="rate-editor">
+            <div class="section-head">
+                <div>
+                    <div class="section-title">${company
+                        ? this.t('platform_billing_page.subsection_company_prices_title', { company: company.label })
+                        : this.t('platform_billing_page.price_global_override_title')}</div>
+                    <div class="section-subtitle">${company
+                        ? this.t('platform_billing_page.hint_company_prices_scope')
+                        : this.t('platform_billing_page.hint_prices_global_scope')}</div>
+                </div>
             </div>
-        `;
+            ${this._renderPricesEditor(rows, (next: PriceRow[]) => {
+                if (company) this._companyPricesDraft = next;
+                else this._pricesDraft = next;
+            })}
+            <div class="actions">
+                <button class="btn primary" ?disabled=${this._saving} @click=${this._savePrices}>
+                    <platform-icon name="save" size="16"></platform-icon>
+                    ${company ? this.t('platform_billing_page.save_company_override') : this.t('platform_billing_page.save_override')}
+                </button>
+            </div>
+        </section>`;
     }
 
     _rulesDocFromDraft() {
@@ -2093,7 +2020,12 @@ export class FrontendBillingAdminPage extends PlatformPage {
             return;
         }
         this._rulesDraftError = '';
-        await this._rulesSave.run({ company_id: this._companyId, document });
+        const company = this._company;
+        if (!company || this._saving || !this._companyResult(this._rules)) return;
+        if (await platformConfirm(this.t('platform_billing_page.confirm_rules', { company: company.label, id: company.value }))
+            && company === this._company && !this._saving && this.isConnected) {
+            await this._rulesSave.run({ company_id: company.value, document });
+        }
     }
 
     async _loadRulesDefault() {
@@ -2149,7 +2081,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     ></platform-json-editor>
                 </details>
                 <div class="actions">
-                    <button class="btn primary" ?disabled=${this._rulesSave.busy} @click=${() => this._saveRules()}>
+                    <button class="btn primary" ?disabled=${this._saving} @click=${() => this._saveRules()}>
                         <platform-icon name="save" size="16"></platform-icon>
                         ${this.t('platform_billing_page.save_rules')}
                     </button>
@@ -2163,6 +2095,9 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
 
     _renderPricesRulesTab() {
+        if (this._company ? this._companyPrices.error || this._rules.error : this._pricesGlobal.error) {
+            return this._reloadSection('prices_rules');
+        }
         return html`
             <div class="stack">
                 ${this._renderEffectivePricesSection()}
@@ -2172,22 +2107,10 @@ export class FrontendBillingAdminPage extends PlatformPage {
         `;
     }
 
-    _onUsageFilter(field: string, facet: string | null, value: string) {
-        this._usageFilters = { ...this._usageFilters, [field]: value };
-        if (facet && value.length >= 2) this._facets.search(facet, value);
-    }
-
-    _renderUsageFacetField(field: string, facet: string, labelKey: string) {
-        const value = displayText(this._usageFilters[field]);
-        const items = value.length >= 2 ? objectList(this._facets.items(facet), 'billing-admin: usage facets') : [];
-        return html`
-            <platform-field type="string" mode="edit"
-                .label=${this.t(labelKey)}
-                .value=${value}
-                .suggestions=${items}
-                @change=${(e: CustomEvent<{ value: string }>) => this._onUsageFilter(field, facet, e.detail.value)}
-            ></platform-field>
-        `;
+    private _usageChoice(field: string, facet: string, labelKey: string, allKey: string) {
+        const value = this._usageFilters[field];
+        return this._facetField(facet, labelKey, allKey, value ? { value, label: value } : null,
+            option => { this._usageFilters = { ...this._usageFilters, [field]: option?.value ?? '' }; });
     }
 
     _renderUsageTimeField(field: string, labelKey: string) {
@@ -2203,7 +2126,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                             throw new Error('billing usage: time filter expects detail.value string');
                         }
-                        this._onUsageFilter(field, null, e.detail.value ?? '');
+                        this._usageFilters = { ...this._usageFilters, [field]: e.detail.value ?? '' };
                     }}
                 ></platform-field>
             </div>
@@ -2224,17 +2147,12 @@ export class FrontendBillingAdminPage extends PlatformPage {
 
     _usagePayload(offset: number, limit: number) {
         const payload: Record<string, unknown> = { limit, offset };
-        for (const key of ['company_id', 'usage_type', 'resource_name', 'from_time', 'to_time']) {
+        if (this._companyId) payload.company_id = this._companyId;
+        for (const key of ['usage_type', 'resource_name', 'from_time', 'to_time']) {
             const value = this._usageFilters[key];
             if (typeof value === 'string' && value !== '') payload[key] = value;
         }
         return payload;
-    }
-
-    _applySelectedCompanyToUsage() {
-        if (!this._companyId) return;
-        this._usageFilters = { ...this._usageFilters, company_id: this._companyId };
-        this._usage.run(this._usagePayload(0, this._usage.state.limit as number));
     }
 
     _clearUsageFilters() {
@@ -2284,9 +2202,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     </div>
                 </div>
                 <div class="filters">
-                    ${this._renderUsageFacetField('company_id', 'companies', 'platform_billing_page.filter_company')}
-                    ${this._renderUsageFacetField('usage_type', 'usage_types', 'platform_billing_page.filter_usage_type')}
-                    ${this._renderUsageFacetField('resource_name', 'resource_names', 'platform_billing_page.filter_resource')}
+                    ${this._usageChoice('usage_type', 'usage_types', 'platform_billing_page.filter_usage_type', 'platform_billing_page.all_types')}
+                    ${this._usageChoice('resource_name', 'resource_names', 'platform_billing_page.filter_resource', 'platform_billing_page.all_resources')}
                     ${this._renderUsageTimeField('from_time', 'platform_billing_page.filter_from')}
                     ${this._renderUsageTimeField('to_time', 'platform_billing_page.filter_to')}
                 </div>
@@ -2296,12 +2213,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         <platform-icon name="search" size="16"></platform-icon>
                         ${this.t('platform_billing_page.apply')}
                     </button>
-                    ${this._companyId ? html`
-                        <button class="btn btn-secondary" ?disabled=${this._usage.busy || this.times.invalid} @click=${() => this._applySelectedCompanyToUsage()}>
-                            <platform-icon name="building" size="16"></platform-icon>
-                            ${this.t('platform_billing_page.usage_filter_selected_company')}
-                        </button>
-                    ` : null}
                     <button class="btn btn-secondary" ?disabled=${this._usage.busy} @click=${() => this._clearUsageFilters()}>
                         <platform-icon name="close" size="16"></platform-icon>
                         ${this.t('platform_billing_page.usage_clear_filters')}
@@ -2310,11 +2221,12 @@ export class FrontendBillingAdminPage extends PlatformPage {
             </section>
 
             <section>
-                ${this._renderUsageSummary(summary)}
-                ${this._usage.busy
+                ${this._usage.error ? this._reloadSection('usage')
+                    : !this._usage.busy && items.length ? this._renderUsageSummary(summary) : null}
+                ${this._usage.error ? null : this._usage.busy
                     ? html`<platform-empty-state loading></platform-empty-state>`
                     : (items.length === 0
-                        ? html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.empty')}></platform-empty-state>`
+                        ? html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.usage_empty')}></platform-empty-state>`
                         : html`
                             <div class="records-table-scroll">
                                 <table class="records-table">
@@ -2381,7 +2293,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
         let content;
         if (this._tab === 'companies') content = this._renderCompaniesTab();
         else if (this._tab === 'prices_rules') content = this._renderPricesRulesTab();
-        else if (this._tab === 'transactions') content = html`<frontend-payment-ledger></frontend-payment-ledger>`;
+        else if (this._tab === 'transactions') content = html`<frontend-payment-ledger .companyId=${this._companyId}></frontend-payment-ledger>`;
         else if (this._tab === 'usage') content = this._renderUsageTab();
 
         return html`
@@ -2390,7 +2302,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 subtitle=${this.t('platform_billing_page.subtitle')}
             ></page-header>
                 ${this._renderTabs()}
-                ${this._tab !== 'companies' && this._tab !== 'transactions' ? this._renderCompanyScope() : null}
+                ${this._renderCompanyScope()}
                 ${content}
         `;
     }

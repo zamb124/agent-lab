@@ -1,6 +1,8 @@
 /**
  * Модалка начисления гранта на баланс выбранной компании (только из админки при компании system).
  */
+import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
+import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
 import { html } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -14,17 +16,19 @@ export class FrontendBalanceGrantModal extends PlatformFormModal {
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
         company_id: { type: String },
+        company_name: { type: String },
         _amount: { state: true },
         _note: { state: true },
     }
     declare company_id: string;
+    declare company_name: string;
     declare _amount: string;
     declare _note: string;
-;
 
     constructor() {
         super();
         this.company_id = '';
+        this.company_name = '';
         this._amount = '';
         this._note = '';
         this.size = 'sm';
@@ -45,7 +49,7 @@ export class FrontendBalanceGrantModal extends PlatformFormModal {
         }
         const raw = typeof this._amount === 'string' ? this._amount.trim().replace(',', '.') : '';
         const n = Number(raw);
-        if (raw === '' || Number.isNaN(n) || n < 0.01 || n > 10_000_000) {
+        if (!/^\d+(?:\.\d{1,2})?$/.test(raw) || n < 0.01 || n > 10_000_000) {
             errors.amount = this.t('platform_billing_page.balance_grant_amount_invalid');
         }
         return errors;
@@ -55,30 +59,42 @@ export class FrontendBalanceGrantModal extends PlatformFormModal {
         const raw = typeof this._amount === 'string' ? this._amount.trim().replace(',', '.') : '';
         const amount = Number(raw);
         const note = typeof this._note === 'string' ? this._note.trim() : '';
-        this._grant.run({
+        const message = this.t('platform_billing_page.confirm_grant', {
+            company: this.company_name, id: this.company_id, amount: formatPlatformCurrencyRub(amount, this.platformLocale,
+                { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        });
+        const confirmed = await platformConfirm(message, {
+            confirmText: this.t('platform_billing_page.balance_grant_submit'),
+            cancelText: this.t('platform_billing_page.review_grant'),
+        });
+        if (!confirmed || !this.isConnected) return;
+        const result = await this._grant.run({
             company_id: this.company_id,
             amount,
             note,
         });
-        this.closeAfterSave();
+        if (result && !this._grant.error) this.closeAfterSave();
     }
 
     override renderBody() {
         return html`
-            <p>${this.t('platform_billing_page.balance_grant_modal_subtitle', { company_id: this.company_id })}</p>
+            <p>${this.t('platform_billing_page.balance_grant_modal_subtitle', { company: this.company_name, id: this.company_id })}</p>
             <platform-field
                 type="string"
                 mode="edit"
                 .label=${this.t('platform_billing_page.balance_grant_label_amount')}
                 .value=${this._amount}
+                .error=${this.formErrors.amount}
+                ?disabled=${this.loading}
                 @change=${(e: CustomEvent) => {
                     const v = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
                     this._amount = v;
+                    this.formErrors = {};
                     this.isDirty = true;
                 }}
             ></platform-field>
             <platform-field
-                type="text"
+                type="text" maxlength="2000" ?disabled=${this.loading}
                 mode="edit"
                 .label=${this.t('platform_billing_page.balance_grant_label_note')}
                 .value=${this._note}

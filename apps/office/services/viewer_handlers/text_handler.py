@@ -7,8 +7,8 @@ from typing import ClassVar
 from apps.office.services.viewer_context import ViewerOpenContext
 from apps.office.services.viewer_handlers._urls import (
     download_url_for_context,
+    stream_url_for_context,
     viewer_save_url,
-    viewer_stream_url,
 )
 from core.documents.viewer.models import (
     DocumentOpenCapabilities,
@@ -46,18 +46,7 @@ class TextViewerHandler:
         )
         caps = self.capabilities(file_record=ctx.file_record, integration_configured=True)
         can_edit = caps.edit and ctx.link_permission == "editor"
-        stream_url = viewer_stream_url(
-            base_url=ctx.browser_public_base_url,
-            handler="text",
-            viewer_scope=ctx.viewer_scope,
-            file_id=ctx.file_record.file_id,
-            company_id=ctx.company_id,
-            content_type=normalized,
-            secret=ctx.jwt_secret,
-            ttl_seconds=ctx.download_token_ttl_seconds,
-            edit_mode=can_edit,
-            public_link_token_hash=ctx.public_link_token_hash,
-        )
+        stream_url = stream_url_for_context(ctx, normalized, edit_mode=can_edit)
         save_url = ""
         if can_edit:
             save_url = viewer_save_url(

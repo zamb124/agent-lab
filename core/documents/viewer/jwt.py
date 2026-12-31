@@ -15,6 +15,7 @@ from core.documents.viewer.models import (
     OfficeViewerScope,
     OfficeViewerStreamTokenClaims,
 )
+from core.files.object_store.principals import SessionPrincipal
 from core.types import require_json_object
 
 
@@ -29,6 +30,7 @@ def encode_viewer_stream_token(
     ttl_seconds: int,
     edit_mode: bool = False,
     public_link_token_hash: str | None = None,
+    viewer: SessionPrincipal | None = None,
 ) -> str:
     now = int(time.time())
     payload = require_json_object(
@@ -37,6 +39,7 @@ def encode_viewer_stream_token(
             handler=handler,
             viewer_scope=viewer_scope,
             file_id=file_id,
+            viewer=viewer,
             company_id=company_id,
             content_type=content_type,
             edit_mode=edit_mode,

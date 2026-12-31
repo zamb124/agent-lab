@@ -36,6 +36,16 @@ class FileSourceKind(StrEnum):
     STOCK_ENTITY = "stock_entity"
 
 
+SYNC_SOURCE_KINDS = frozenset(
+    {
+        FileSourceKind.SYNC_MESSAGE,
+        FileSourceKind.SYNC_CALL_RECORDING,
+        FileSourceKind.SYNC_SPEECH_SEGMENT,
+        FileSourceKind.SYNC_CHANNEL_ASSET,
+    }
+)
+
+
 # Sentinel flow_id для файлов, которые пишет сам runtime-процесс
 # (FileWriter process defaults), а не конкретный flow.
 RUNTIME_FLOW_ID = "runtime"
@@ -118,18 +128,20 @@ class FileCreateSpec(StrictBaseModel):
         if kind == FileSourceKind.BROWSER_ARTIFACT:
             if not ref.browser_session_id:
                 raise ValueError("source_ref.browser_session_id required for browser_artifact")
-        if kind == FileSourceKind.SYNC_MESSAGE:
-            if not ref.channel_id:
-                raise ValueError("source_ref.channel_id required for sync_message")
-        if kind == FileSourceKind.SYNC_CHANNEL_ASSET:
-            if not ref.channel_id:
-                raise ValueError("source_ref.channel_id required for sync_channel_asset")
-        if kind == FileSourceKind.SYNC_CALL_RECORDING:
-            if not ref.call_id:
-                raise ValueError("source_ref.call_id required for sync_call_recording")
-        if kind == FileSourceKind.SYNC_SPEECH_SEGMENT:
-            if not ref.call_id:
-                raise ValueError("source_ref.call_id required for sync_speech_segment")
+        if kind in SYNC_SOURCE_KINDS:
+            if not ref.channel_id or not ref.channel_id.strip():
+                raise ValueError(f"source_ref.channel_id required for {kind}")
+            if kind in {FileSourceKind.SYNC_CALL_RECORDING, FileSourceKind.SYNC_SPEECH_SEGMENT} and (
+                not ref.call_id or not ref.call_id.strip()
+            ):
+                raise ValueError(f"source_ref.call_id required for {kind}")
+            # Only the channel can grant access. Publishing or indexing a copy is a separate operation.
+            if self.placement is not None or (
+                self.post_create is not None and self.post_create != FilePostCreate()
+            ):
+                raise ValueError("Sync files inherit placement and access from their channel")
+        elif ref.channel_id is not None:
+            raise ValueError("source_ref.channel_id is reserved for Sync files")
         if kind == FileSourceKind.WORK_ITEM:
             if not ref.work_item_id:
                 raise ValueError("source_ref.work_item_id required for work_item")

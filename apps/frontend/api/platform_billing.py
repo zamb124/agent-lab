@@ -65,11 +65,13 @@ router = APIRouter(prefix="/api/platform-billing", tags=["platform-billing"])
 @router.get("/companies-billing-overview", response_model=OffsetPage[PlatformBillingCompanyOverviewItem])
 async def companies_billing_overview(
     di: Di,
+    company_id: Annotated[str | None, Query(min_length=1)] = None,
     limit: Annotated[int, Query(ge=1, le=COMPANIES_OVERVIEW_MAX_LIMIT)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OffsetPage[PlatformBillingCompanyOverviewItem]:
     return await op_platform_billing_companies_overview(
-        PlatformBillingOverviewPayload(limit=limit, offset=offset), user=require_context().user, di=di
+        PlatformBillingOverviewPayload(company_id=company_id, limit=limit, offset=offset),
+        user=require_context().user, di=di,
     )
 
 

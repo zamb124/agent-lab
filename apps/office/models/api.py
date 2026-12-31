@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.documents.viewer.models import DocumentOpenConfigResponse
 from core.files.file_ref import FileRef
+from core.files.object_store.principals import SessionPrincipal
 from core.files.selection import FileSelection, QuoteRange
 from core.pagination import ListResponse
 from core.rag.models import RAGNamespaceSearchRequest, RAGSearchOptions
@@ -206,6 +207,7 @@ class OnlyOfficeDownloadTokenClaims(BaseModel):
     checksum: str | None = None
     viewer_scope: Literal["catalog", "file"]
     file_id: str
+    viewer: SessionPrincipal | None = None
     company_id: str
     iat: int
     exp: int

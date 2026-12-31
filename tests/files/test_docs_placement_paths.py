@@ -129,6 +129,40 @@ def test_source_catalog_path(kind: FileSourceKind, source_ref: FileSourceRef, ex
     assert source_catalog_path(kind, source_ref) == expected
 
 
+@pytest.mark.parametrize("kind", [FileSourceKind.SYNC_CALL_RECORDING, FileSourceKind.SYNC_SPEECH_SEGMENT])
+def test_recording_requires_both_channel_and_call(kind: FileSourceKind) -> None:
+    with pytest.raises(ValueError, match="call_id required"):
+        _ = FileCreateSpec.model_validate({
+            "source_kind": kind, "source_ref": {"channel_id": "chat"}, "retention": {"kind": "platform_default"},
+        })
+
+
+def test_channel_cannot_be_used_as_parent_for_an_unrelated_source() -> None:
+    with pytest.raises(ValueError, match="reserved for Sync"):
+        _ = FileCreateSpec.model_validate({
+            "source_kind": "platform_auxiliary", "source_ref": {"channel_id": "chat"},
+            "retention": {"kind": "platform_default"},
+        })
+
+
+@pytest.mark.parametrize("kind", ["sync_message", "sync_channel_asset", "sync_call_recording", "sync_speech_segment"])
+@pytest.mark.parametrize("extra", [
+    {"placement": {"catalog_path": ["Company"]}},
+    {"post_create": {"is_public": True}},
+    {"post_create": {"rag_index_namespace": "knowledge"}},
+    {"post_create": {"rag_metadata": {"visibility": "public"}}},
+])
+def test_sync_file_has_one_access_boundary(kind: str, extra: dict[str, object]) -> None:
+    ref = {"channel_id": "channel"}
+    if kind in {"sync_call_recording", "sync_speech_segment"}:
+        ref["call_id"] = "call"
+    source = {"source_kind": kind, "source_ref": ref, "retention": {"kind": "platform_default"}}
+    private = FileCreateSpec.model_validate({**source, "post_create": {"is_public": False}})
+    assert private.source_ref.channel_id == ref["channel_id"]
+    with pytest.raises(ValueError, match="inherit placement and access"):
+        _ = FileCreateSpec.model_validate({**source, **extra})
+
+
 def test_code_agent_source_requires_explicit_branch() -> None:
     with pytest.raises(ValueError, match="branch_id required"):
         source_catalog_path(FileSourceKind.CODE_AGENT_SOURCE, FileSourceRef(flow_id="my_flow", node_id="n1"))
@@ -138,6 +172,10 @@ def test_code_agent_source_requires_explicit_branch() -> None:
     ("networkle_entity", "entity_id"),
     ("stock_entity", "entity_id"),
     ("office_document", "placement"),
+    ("sync_message", "channel_id"),
+    ("sync_channel_asset", "channel_id"),
+    ("sync_call_recording", "channel_id"),
+    ("sync_speech_segment", "channel_id"),
 ])
 def test_file_placement_is_checked_after_deserialization(kind: str, field: str) -> None:
     with pytest.raises(ValueError, match=field):
