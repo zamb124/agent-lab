@@ -23,6 +23,7 @@ from core.tasks.registry import TaskSpec, get_task_spec, queue_broker, register_
 from core.types import JsonValue
 
 logger = get_logger(__name__)
+TASK_RESULT_TTL_SECONDS = 3600
 
 
 class RecoveringStreamBroker(RedisStreamBroker):
@@ -101,7 +102,7 @@ def create_broker(
 
     result_backend: RedisAsyncResultBackend[JsonValue] = RedisAsyncResultBackend(
         redis_url=broker_url,
-        result_ex_time=3600,
+        result_ex_time=TASK_RESULT_TTL_SECONDS,
     )
 
     # Порядок middleware (TaskIQ receiver):

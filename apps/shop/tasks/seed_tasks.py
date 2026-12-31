@@ -34,7 +34,7 @@ async def shop_seed_demo_company(
     (``pick_company_billing_user``): файлы и записи принадлежат tenant'у.
     """
     if not di.settings.demo_seed_enabled:
-        return JsonObject({"seeded": 0, "reason": "disabled"})
+        return {"company_id": company_id, "status": "disabled", "seeded": 0, "reason": "disabled"}
     company = await Company.get(company_id)
     if company is None:
         raise ValueError(f"shop_seed_demo_company: company {company_id} not found")
@@ -55,6 +55,6 @@ async def shop_seed_demo_company(
             company=company,
             owner_user_id=owner_user_id or billing_user.user_id,
         )
-        return JsonObject(stats)
+        return {**stats, "company_id": company_id, "status": "completed"}
     finally:
         clear_context()

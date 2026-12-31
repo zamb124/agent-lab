@@ -25,10 +25,10 @@ async def enqueue_company_flows(
     return task_id
 
 
-async def initialize_company_resources(
-    client: ServiceClient, *, company_id: str, company_name: str, subdomain: str, owner_user_id: str,
-) -> str:
-    """Сначала создать недостающие шаблоны памяти, затем поставить Flows в очередь."""
+async def initialize_company_memory(
+    client: ServiceClient, *, company_id: str, owner_user_id: str,
+) -> None:
+    """Prepare memory templates before the Flows registry is installed."""
     response = await client.post(
         "networkle",
         "/networkle/api/v1/internal/company/init",
@@ -38,6 +38,12 @@ async def initialize_company_resources(
     payload = require_json_object(response, "networkle /networkle/api/v1/internal/company/init response")
     result = require_json_object(payload.get("result"), "networkle company/init result")
     logger.info("company_init.networkle_init_done", company_id=company_id, result=result)
+
+
+async def initialize_company_resources(
+    client: ServiceClient, *, company_id: str, company_name: str, subdomain: str, owner_user_id: str,
+) -> str:
+    await initialize_company_memory(client, company_id=company_id, owner_user_id=owner_user_id)
     return await enqueue_company_flows(
         client, company_id=company_id, company_name=company_name, subdomain=subdomain,
         owner_user_id=owner_user_id,

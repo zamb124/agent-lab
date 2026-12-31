@@ -14,7 +14,7 @@
 """
 
 from core.tasks.broker import resolve_broker_for_task
-from core.tasks.kicker import enqueue, enqueue_dynamic
+from core.tasks.kicker import ChildTaskFailed, enqueue, enqueue_dynamic, wait_task_result
 from core.tasks.log_labels import build_log_labels
 from core.tasks.registry import (
     TaskPriority,
@@ -30,6 +30,8 @@ from core.tasks.registry import (
 from core.tasks.session_lock import SessionLockTimeoutError
 
 __all__ = [
+    "ChildTaskFailed",
+    "wait_task_result",
     "TaskPriority",
     "TaskSpec",
     "all_task_specs",

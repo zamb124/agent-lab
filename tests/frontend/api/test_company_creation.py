@@ -8,15 +8,39 @@
 """
 
 import asyncio
-import time
 
 import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.tool_reference import ToolReference
-from core.models.identity_models import Company, User
+from apps.idle.tasks.task_names import TASK_INIT_NEW_COMPANY
+from apps.shop.models.loyalty_program import ShopLoyaltyProgram
+from apps.shop.models.shop import Shop
+from apps.shop.seed import DEMO_TEMPLATES
+from core.models.identity_models import Company, LegalRecord, User
+from core.tasks import wait_task_result
 from tests.fixtures.agreements import workspace_request
+
+
+async def _wait_for_activation_task(company_id: str) -> None:
+    # Observe the real activation. A separate enqueue would mask a broken onboarding path.
+    receipt = await LegalRecord.get(f"activated:{company_id}")
+    assert receipt is not None
+    task_id = receipt.verified_data()["task"]
+    assert isinstance(task_id, str)
+    result = await wait_task_result(TASK_INIT_NEW_COMPANY, task_id, timeout=180)
+    assert result == {"company_id": company_id, "initialization_status": "completed"}
+    company = await Company.get(company_id)
+    assert company is not None
+    assert company.metadata["initialization_status"] == "completed"
+    assert "initialization_error" not in company.metadata
+    assert "initialization_progress" not in company.metadata
+    for template in DEMO_TEMPLATES:
+        shop = await Shop.get_by_id(f"demo:{template.key}:{company_id}")
+        assert shop is not None
+        if template.loyalty:
+            assert await ShopLoyaltyProgram.get_by_shop(shop.shop_id) is not None
 
 
 @pytest.mark.asyncio
@@ -30,21 +54,7 @@ async def test_company_creation_with_agents_initialization(
     unique_id: str,
     taskiq_worker,  # Запускаем worker
 ):
-    """
-    Полный интеграционный тест создания компании с инициализацией агентов.
-
-    Шаги:
-    1. Создаем компанию через frontend API
-       (POST /frontend/api/companies синхронно делает межсервисные HTTP-вызовы:
-        flows /company/init и sync /channels/ с namespace — всё в рантайме REST,
-        поэтому endpoint сам по себе занимает десятки секунд при холодном
-        старте сервисов.)
-    2. Проверяем что компания создалась
-    3. Запускаем инициализацию через TaskIQ напрямую и ждём wait_result(120)
-    4. Проверяем что public агенты появились в БД для новой компании
-
-    Timeout 300s: сумма cold-start frontend + sync + flows + init_company_resources.
-    """
+    """Company activation must finish without a second manual Flows enqueue."""
     from core.context import clear_context, set_context
     from core.models.context_models import Context
     from core.models.identity_models import Company
@@ -90,26 +100,7 @@ async def test_company_creation_with_agents_initialization(
 
     print(f"✅ Subdomain mapping: {company_slug} → {company_id}")
 
-    from apps.flows.src.tasks.task_names import TASK_INIT_COMPANY_RESOURCES
-    from core.tasks import enqueue
-
-    # Шаг 4: инициализация через единый enqueue (ожидание по wait_result).
-    init_task = await enqueue(
-        TASK_INIT_COMPANY_RESOURCES,
-        company_id=company_id,
-        company_name=company_name,
-        subdomain=company_slug,
-        background_kind="company_init",
-    )
-    init_wr = await init_task.wait_result(timeout=120)
-    assert not init_wr.is_err, init_wr.error
-    assert isinstance(init_wr.return_value, dict)
-    assert init_wr.return_value.get("status") == "completed"
-    print(f"✅ Инициализация завершена: {init_wr.return_value}")
-
-    # Шаг 5: при необходимости дождаться консистентности репозитория (короткий поллинг)
-    max_wait = 30
-    wait_interval = 1
+    await _wait_for_activation_task(company_id)
 
     # Устанавливаем контекст новой компании для проверки
     # Получаем user_id из auth_token
@@ -134,22 +125,6 @@ async def test_company_creation_with_agents_initialization(
 
     try:
 
-        # Ждем пока агенты появятся в БД
-        agents_loaded = False
-        for attempt in range(max_wait):
-            agents = await FlowConfig.list_current_by_created_at_desc(limit=1000)
-
-            if len(agents) > 0:
-                agents_loaded = True
-                print(f"✅ Агенты загружены после {attempt + 1} секунд: {len(agents)} шт")
-                break
-
-            await asyncio.sleep(wait_interval)
-
-        assert agents_loaded, (
-            f"Агенты не загрузились за {max_wait} секунд. TaskIQ worker выполняет задачу"
-        )
-
         # Проверка что загружены ТОЛЬКО public агенты
         agents = await FlowConfig.list_current_by_created_at_desc(limit=1000)
         agent_ids = [agent.flow_id for agent in agents]
@@ -157,7 +132,7 @@ async def test_company_creation_with_agents_initialization(
         print(f"📋 Загруженные агенты: {agent_ids}")
 
         # Должен быть хотя бы один агент
-        assert len(agents) > 0, "Должен быть хотя бы один public агент"
+        assert "lara" in agent_ids
 
         # Проверка на примере конкретных агентов из registry
         # Ожидаем что example_react должен быть (public)
@@ -317,19 +292,13 @@ async def test_check_slug_availability(
 
 
 @pytest.mark.asyncio
-async def test_company_creation_without_flows_service(
+async def test_company_creation_returns_activation_receipt(
     frontend_client: AsyncClient,
     auth_token: str,
     di,
     unique_id: str,
 ):
-    """
-    Тест что создание компании не падает если agents сервис недоступен.
-
-    Компания должна создаться, а инициализация агентов просто залогироваться как ошибка.
-    Этот тест проверяет устойчивость к отказам - если agents недоступен,
-    компания все равно создается, просто без предустановленных агентов.
-    """
+    """Activation returns a durable receipt even while workers are still running."""
     company_name = f"Test Company Without Agents {unique_id}"
     company_slug = f"test-no-agents-{unique_id}"
 
@@ -350,7 +319,9 @@ async def test_company_creation_without_flows_service(
     assert company is not None
     assert company.company_id == company_id
 
-    print(f"✅ Компания создана: {company_id}")
+    receipt = await LegalRecord.get(f"activated:{company_id}")
+    assert receipt and receipt.verified_data()["task"]
+    assert company.metadata["initialization_status"] in {"pending", "in_progress", "completed"}
 
 
 @pytest.mark.asyncio
@@ -366,11 +337,6 @@ async def test_company_agents_api_with_context(
 ):
     """
     Тест что agents API корректно возвращает агенты с контекстом компании.
-
-    Timeout 420s: создаём ДВЕ компании (каждая делает синхронные межсервисные
-    HTTP к flows/sync) + два `enqueue(TASK_INIT_COMPANY_RESOURCES).wait_result(120)`
-    последовательно + 30s polling /flows/api/v1/flows/. На холодном старте
-    общее время может достигать ~5–6 минут.
 
     Проверяет:
     1. Создание компании и инициализацию агентов
@@ -406,24 +372,7 @@ async def test_company_agents_api_with_context(
 
     print(f"✅ Созданы компании: {company1_id}, {company2_id}")
 
-    from apps.flows.src.tasks.task_names import TASK_INIT_COMPANY_RESOURCES
-    from core.tasks import enqueue
-
-    for cid, cname, cslug in (
-        (company1_id, company1_name, company1_slug),
-        (company2_id, company2_name, company2_slug),
-    ):
-        init_task = await enqueue(
-            TASK_INIT_COMPANY_RESOURCES,
-            company_id=cid,
-            company_name=cname,
-            subdomain=cslug,
-            background_kind="company_init",
-        )
-        init_wr = await init_task.wait_result(timeout=120)
-        assert not init_wr.is_err, init_wr.error
-        assert isinstance(init_wr.return_value, dict)
-        assert init_wr.return_value.get("status") == "completed", init_wr.return_value
+    await asyncio.gather(_wait_for_activation_task(company1_id), _wait_for_activation_task(company2_id))
 
     token_service = get_token_service()
     token_data = token_service.validate_token(auth_token)
@@ -431,35 +380,6 @@ async def test_company_agents_api_with_context(
     user_id = token_data.user_id
     token1 = token_service.create_token(user_id, company_id=company1_id)
     token2 = token_service.create_token(user_id, company_id=company2_id)
-
-    deadline = time.monotonic() + 30.0
-    flows_ready = False
-    while time.monotonic() < deadline:
-        r1 = await flows_client.get(
-            "/flows/api/v1/flows/",
-            headers={
-                "Authorization": f"Bearer {token1}",
-                "X-Company-Id": company1_id,
-            },
-        )
-        r2 = await flows_client.get(
-            "/flows/api/v1/flows/",
-            headers={
-                "Authorization": f"Bearer {token2}",
-                "X-Company-Id": company2_id,
-            },
-        )
-        if r1.status_code == 200 and r2.status_code == 200:
-            j1 = r1.json()["items"]
-            j2 = r2.json()["items"]
-            if len(j1) > 0 and len(j2) > 0:
-                flows_ready = True
-                break
-        await asyncio.sleep(0.1)
-
-    assert flows_ready, (
-        "Агенты не появились в API за 30 с после завершения init_company_resources (TaskIQ)"
-    )
 
     # Проверка 1: Компания 1 видит своих агентов
     response1 = await flows_client.get(
@@ -491,6 +411,7 @@ async def test_company_agents_api_with_context(
     print(f"📋 Агенты компании 2: {agent_ids2}")
 
     # Public агенты должны быть одинаковыми
+    assert "lara" in agent_ids1 and "lara" in agent_ids2
     assert agent_ids1 == agent_ids2, (
         f"Public агенты должны быть одинаковыми для всех компаний. "
         f"Компания 1: {agent_ids1}, Компания 2: {agent_ids2}"

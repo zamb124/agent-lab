@@ -15,6 +15,7 @@ import hashlib
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
 from apps.shop.config import ShopSettings
@@ -125,7 +126,7 @@ class ShopSeedService:
         """Сеет все ``DEMO_TEMPLATES`` компании; возвращает статистику по шаблонам."""
         results: dict[str, str] = {}
         for tpl in DEMO_TEMPLATES:
-            results[tpl.key] = await self._seed_template(company, tpl, owner_user_id)
+            results[tpl.key] = await self.seed_template(company, tpl, owner_user_id)
         logger.info(
             "shop.seed.company_done",
             company_id=company.company_id,
@@ -133,7 +134,7 @@ class ShopSeedService:
         )
         return {"templates": results}
 
-    async def _seed_template(
+    async def seed_template(
         self, company: Company, tpl: DemoShopSpec, owner_user_id: str
     ) -> str:
         shop_id = f"demo:{tpl.key}:{company.company_id}"
@@ -179,14 +180,22 @@ class ShopSeedService:
             created_at=now,
             updated_at=now,
         )
+        # The deterministic shop ID is also the completion marker on redelivery.
+        # Publish only after all Shop rows have been committed.
         try:
-            _ = await Shop.create(shop)
+            async with atomic(using="shop"):
+                _ = await Shop.create(shop)
+                await self._populate(company, shop, tpl, h16)
         except UniqueViolationError:
-            return "exists"
-        await publish_shop_event(
-            SHOP_SHOP_CREATED, shop_id, slug, ShopStatus.DRAFT, cid
-        )
+            concurrent = await Shop.get_by_id_with_deleted(shop_id)
+            if concurrent is None:
+                raise
+            return "exists" if concurrent.deleted_at is None else "deleted"
+        await publish_shop_event(SHOP_SHOP_CREATED, shop_id, slug, ShopStatus.DRAFT, cid)
+        return "created"
 
+    async def _populate(self, company: Company, shop: Shop, tpl: DemoShopSpec, h16: str) -> None:
+        shop_id = shop.shop_id
         cat_ids = await self._seed_categories(shop_id, tpl.key, h16, tpl.categories)
         group_ids, option_ids = await self._seed_modifiers(shop_id, h16, tpl)
         prod_ids = await self._seed_products(company, shop_id, h16, tpl, cat_ids)
@@ -198,8 +207,7 @@ class ShopSeedService:
         await self._seed_orders(
             shop_id, h16, tpl, prod_ids, group_ids, option_ids, table_ids
         )
-        await self._seed_loyalty(tpl.key, h16, shop_id, tpl)
-        return "created"
+        await self.seed_demo_loyalty(shop, tpl)
 
     async def _pick_slug(self, tpl: DemoShopSpec, company: Company) -> str:
         cid = company.company_id
@@ -682,10 +690,11 @@ class ShopSeedService:
             )
         )
 
-    async def _seed_loyalty(
-        self, tpl_key: str, h16: str, shop_id: str, tpl: DemoShopSpec
-    ) -> None:
+    async def seed_demo_loyalty(self, shop: Shop, tpl: DemoShopSpec) -> None:
         """Программа лояльности витрины — одна строка на ``shop_id``."""
+        shop_id = shop.shop_id
+        if shop_id != f"demo:{tpl.key}:{shop.company_id}" or shop.demo_template != tpl.key:
+            raise ValueError("Unexpected demo template")
         spec = tpl.loyalty
         if spec is None:
             return
@@ -694,7 +703,7 @@ class ShopSeedService:
         now = utcnow()
         _ = await ShopLoyaltyProgram.create(
             ShopLoyaltyProgram(
-                shop_loyalty_program_id=_child_id(tpl_key, h16, "lp", "main"),
+                shop_loyalty_program_id=_child_id(tpl.key, _sha(shop.company_id, 16), "lp", "main"),
                 shop_id=shop_id,
                 orders_goal=spec.orders_goal,
                 reward_kind=spec.reward_kind,

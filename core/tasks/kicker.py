@@ -28,7 +28,22 @@ from core.tasks.log_labels import (
     merge_extra_labels,
 )
 from core.tasks.registry import TaskPriority, TaskSpec, get_task_spec
-from core.types import JsonObject, JsonValue
+from core.types import JsonObject, JsonValue, require_json_object
+
+
+async def wait_task_result(task: TaskSpec, task_id: str, *, timeout: float) -> JsonObject:
+    """Resume waiting for a peer's task by its receipt. Never submit it a second time."""
+    if not task_id.strip() or timeout <= 0:
+        raise ValueError("A task ID and positive timeout are required")
+    handle = AsyncTaskiqTask(task_id, resolve_broker_for_task(task).result_backend)
+    result = await handle.wait_result(timeout=timeout, check_interval=0.5)
+    if result.is_err:
+        raise ChildTaskFailed(f"{task.name} failed: {task_id}") from result.error
+    return require_json_object(result.return_value, task.name)
+
+
+class ChildTaskFailed(RuntimeError):
+    """The worker reported a terminal failure, distinct from a missing receipt."""
 
 
 async def _enqueue(
@@ -121,6 +136,8 @@ async def enqueue_dynamic(
 
 
 __all__ = [
+    "ChildTaskFailed",
+    "wait_task_result",
     "enqueue",
     "enqueue_dynamic",
 ]

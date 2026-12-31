@@ -276,6 +276,7 @@ class Company(PlatformModel):
     @classmethod
     async def record_initialization(
         cls, company_id: str, status: str, error_details: JsonObject | None = None,
+        *, progress: JsonObject | None = None,
     ) -> Self | None:
         """Wait for activation to commit. A task may never replace concurrent account or billing changes."""
         async with atomic(using="shared"):
@@ -284,6 +285,10 @@ class Company(PlatformModel):
                 return None
             metadata = dict(current.metadata)
             metadata["initialization_status"] = status
+            if status == "completed":
+                _ = metadata.pop("initialization_progress", None)
+            elif progress is not None:
+                metadata["initialization_progress"] = dict(progress)
             if error_details is None:
                 _ = metadata.pop("initialization_error", None)
             else:

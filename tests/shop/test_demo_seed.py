@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
+from pydantic import ValidationError
 
 from apps.shop.di import ShopDi
 from apps.shop.models.banner import ShopBanner
@@ -226,6 +228,22 @@ def _str_list(value: JsonValue) -> list[str]:
 
 
 class TestDemoSeedService:
+    async def test_invalid_loyalty_rolls_back_shop_and_allows_retry(self, seed_company_ctx: SeedCtx) -> None:
+        service, company, user = seed_company_ctx
+        tpl = DEMO_TEMPLATES[0]
+        assert tpl.loyalty is not None
+        broken = replace(tpl, loyalty=replace(tpl.loyalty, orders_goal=0))
+        shop_id = _demo_shop_id(tpl.key, company.company_id)
+        with pytest.raises(ValidationError, match="orders_goal"):
+            await service.seed_template(company, broken, user.user_id)
+        assert await Shop.get_by_id_with_deleted(shop_id) is None
+        assert await ShopProduct.list_by_shop_by_sort_asc(shop_id) == []
+        assert await ShopLoyaltyProgram.get_by_shop(shop_id) is None
+        assert await service.seed_template(company, tpl, user.user_id) == "created"
+        assert await service.seed_template(company, tpl, user.user_id) == "exists"
+        assert len(await ShopProduct.list_by_shop_by_sort_asc(shop_id)) == len(tpl.products)
+        assert await ShopLoyaltyProgram.get_by_shop(shop_id) is not None
+
     async def test_seed_creates_all_templates(self, seed_company_ctx: SeedCtx) -> None:
         service, company, user = seed_company_ctx
         stats = await service.seed_company(
