@@ -181,6 +181,7 @@ mod tests {
             for profile in [
                 None,
                 Some("openai_compatible"),
+                Some("caila"),
                 Some("openrouter"),
                 Some("requesty"),
                 Some("gemini"),
@@ -200,7 +201,7 @@ mod tests {
                         }
                         _ => {
                             kind == "authorization"
-                                && (matches!(profile, None | Some("openai_compatible"))
+                                && (matches!(profile, None | Some("openai_compatible" | "caila"))
                                     || profile == Some("requesty") && path == "chat/completions"
                                     || profile == Some("openrouter")
                                         && matches!(

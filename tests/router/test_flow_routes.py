@@ -25,6 +25,7 @@ from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.client import LLMClient
 from core.clients.redis_client import RedisClient
 from core.config.models import (
+    CailaProviderConfig,
     GoogleLLMProviderConfig,
     ImageGenConfig,
     LLMConfig,
@@ -68,9 +69,13 @@ def test_workflow_lookup_requires_the_authorized_payer() -> None:
     assert resolve_connection(managed, CompanyAIProviders(), llm, connection=platform)
     assert resolve_connection(byok, CompanyAIProviders(), llm, connection=platform) is None
     with pytest.raises(ValueError, match="Ambiguous Router workflow grant"):
-        RouterDeployment(service_token=deployment.service_token, network="test", routes=[byok, byok])
+        _ = RouterDeployment(service_token=deployment.service_token, network="test", routes=[byok, byok])
     with pytest.raises(ValueError, match="Invalid built-in BYOK task"):
-        RouterTarget.model_validate({**images.model_dump(), "byok_task": "llm_chat"})
+        _ = RouterTarget.model_validate({**images.model_dump(), "byok_task": "llm_chat"})
+    with pytest.raises(ValueError, match="built-in Caila"):
+        _ = RouterTarget.model_validate({
+            **managed.model_dump(), "provider": "custom:lab", "maximum_usd": None, "custom_adapter": "caila",
+        })
 
 
 def test_company_connections_disambiguate_identical_provider_model_and_key() -> None:
@@ -106,9 +111,12 @@ def test_company_connections_disambiguate_identical_provider_model_and_key() -> 
     ProxyScope(kind="note_markdown", namespace="docs", resource_id="notes"),
     ProxyScope(kind="file_vision", namespace="docs", resource_id="read_file"),
 ])
-@pytest.mark.parametrize("mode", ["managed", "builtin", "custom"])
+@pytest.mark.parametrize(("mode", "provider"), [
+    ("managed", "openrouter"), ("builtin", "openrouter"), ("builtin", "caila"), ("custom", "custom:lab"),
+])
 async def test_workflow_payer_and_receipt(
-    scope: ProxyScope | None, mode: str, frontend_client: httpx2.AsyncClient, frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
+    scope: ProxyScope | None, mode: str, provider: str, frontend_client: httpx2.AsyncClient,
+    frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
     application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
     platform_redis_client: RedisClient, unique_id: str,
 ) -> None:
@@ -126,12 +134,16 @@ async def test_workflow_payer_and_receipt(
         company_id=principal.company_id, project_id="office", user_id=principal.user_id,
         flow_id="office" if scope is None else None, proxy_scope=scope,
         model_id="upstream", methods=["chat/completions"], revision="first",
-        provider="custom:lab" if mode == "custom" else "openrouter", provider_model="upstream",
+        provider=provider, provider_model="upstream",
         byok_task=AICapability.LLM_CHAT if builtin else None,
         endpoint=origin + "/v1", egress="direct", maximum_usd=Decimal("0.01") if managed else None,
     )
     access = application_access(target, frontend_di, control)
-    access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
+    if provider == "caila":
+        assert target.adapter == "caila"
+        access.llm.caila = CailaProviderConfig(base_url=target.endpoint)
+    else:
+        access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
 
     async def save_builtin() -> None:
         url = "/frontend/api/settings/ai-providers"

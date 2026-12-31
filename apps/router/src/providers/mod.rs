@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 pub enum Adapter {
     #[default]
     OpenaiCompatible,
+    Caila,
     Openrouter,
     Requesty,
     Anthropic,
@@ -122,7 +123,11 @@ impl Operation {
         data: &mut Value,
     ) -> Option<(HeaderMap, String)> {
         let (name, secret) = match (self, adapter, credential) {
-            (Self::Compatible(_), Adapter::OpenaiCompatible, Credential::Authorization(value))
+            (
+                Self::Compatible(_),
+                Adapter::OpenaiCompatible | Adapter::Caila,
+                Credential::Authorization(value),
+            )
             | (
                 Self::Compatible(RequestShape::Chat),
                 Adapter::Requesty,

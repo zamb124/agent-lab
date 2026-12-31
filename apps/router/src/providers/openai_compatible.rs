@@ -196,7 +196,7 @@ impl RequestShape {
             },
             _ => Stream::Chat {
                 finished: false,
-                progress_usage: matches!(adapter, Adapter::Requesty),
+                adapter,
                 id: None,
             },
         }

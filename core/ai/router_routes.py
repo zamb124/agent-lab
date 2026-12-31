@@ -47,13 +47,16 @@ from core.types import JsonObject
 from core.utils.http_origin import trusted_router_url
 from core.utils.time import Instant, utcnow
 
-type RouterAdapter = Literal["openai_compatible", "openrouter", "requesty", "anthropic", "gemini"]
+type RouterAdapter = Literal["openai_compatible", "openrouter", "requesty", "anthropic", "gemini", "caila"]
+
+_COMPATIBLE_METHODS: set[RouterMethod] = {
+    "chat/completions", "responses", "embeddings", "images/generations", "images/edits",
+    "rerank", "audio/transcriptions", "audio/speech",
+}
 
 _METHODS: dict[RouterAdapter, set[RouterMethod]] = {
-    "openai_compatible": {
-        "chat/completions", "responses", "embeddings", "images/generations", "images/edits",
-        "rerank", "audio/transcriptions", "audio/speech",
-    },
+    "openai_compatible": _COMPATIBLE_METHODS,
+    "caila": _COMPATIBLE_METHODS,
     "openrouter": {"chat/completions", "responses", "embeddings", "rerank", "images/generations", "images/edits"},
     "requesty": {"chat/completions"},
     "anthropic": {"messages"},
@@ -153,13 +156,15 @@ class RouterTarget(RouteOwner):
             return "openrouter"
         if self.provider == "requesty":
             return "requesty"
+        if self.provider == "caila":
+            return "caila"
         return self.custom_adapter or "openai_compatible"
 
     @model_validator(mode="after")
     def validate_route(self) -> Self:
         if self.binding is not None and (
             self.internal_scope is not None or self.methods != ["chat/completions"]
-            or self.adapter != "openai_compatible" or self.byok_task not in (None, AICapability.LLM_CHAT)
+            or self.adapter not in ("openai_compatible", "caila") or self.byok_task not in (None, AICapability.LLM_CHAT)
         ):
             raise ValueError("Model publications require the public OpenAI-compatible chat profile")
         if not trusted_router_url(self.endpoint) or self.endpoint != self.endpoint.strip().rstrip("/"):
@@ -176,6 +181,8 @@ class RouterTarget(RouteOwner):
                         for method in self.methods
                     )):
                 raise ValueError("Invalid built-in BYOK task")
+        if self.custom_adapter == "caila":
+            raise ValueError("The Caila adapter requires a built-in Caila grant")
         if self.cost_origin != "company" and self.custom_adapter is not None:
             raise ValueError("Only BYOK accepts a custom adapter")
         if len(set(self.methods)) != len(self.methods) or not set(self.methods) <= _METHODS[self.adapter]:
@@ -365,7 +372,7 @@ class RouterConnection:
                 return {"kind": "anthropic", "value": value}
             case "gemini":
                 return {"kind": "google", "value": value}
-            case "openrouter" | "requesty" | "openai_compatible":
+            case "openrouter" | "requesty" | "openai_compatible" | "caila":
                 return {"kind": "authorization", "value": f"Bearer {value}"}
 
 

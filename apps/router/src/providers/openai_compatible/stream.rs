@@ -1,5 +1,5 @@
 use crate::{
-    providers::observe_id,
+    providers::{Adapter, observe_id},
     sse::{Event, Frame},
     usage::Usage,
 };
@@ -9,13 +9,30 @@ use serde_json::{Value, json};
 pub enum Stream {
     Chat {
         finished: bool,
-        progress_usage: bool,
+        adapter: Adapter,
         id: Option<String>,
     },
     Responses {
         last: Option<u64>,
         id: Option<String>,
     },
+}
+
+// Caila assigns a separate UUID to the final usage report on the same SSE
+// connection. Keep the completion id downstream. Usage::parse validates totals.
+fn normalize_caila_receipt(frame: &mut Value, chat_id: &str) -> Option<()> {
+    let report_id = frame["id"].as_str()?;
+    if report_id.len() != 36
+        || !frame["choices"].as_array()?.is_empty()
+        || !frame["error"].is_null()
+        || !frame["usage"]["completion_tokens"].is_u64()
+        || !frame["usage"]["total_tokens"].is_u64()
+    {
+        return None;
+    }
+    uuid::Uuid::try_parse(report_id).ok()?;
+    frame["id"] = json!(chat_id);
+    Some(())
 }
 
 impl Stream {
@@ -37,10 +54,15 @@ impl Stream {
             Self::Chat {
                 finished,
                 id,
-                progress_usage,
+                adapter,
             } => {
-                if let Some(current) = frame.get("id") {
-                    observe_id(id, current)?;
+                if let Some(current) = frame.get("id")
+                    && observe_id(id, current).is_none()
+                {
+                    if !matches!(adapter, Adapter::Caila) || !*finished || usage.is_some() {
+                        return None;
+                    }
+                    normalize_caila_receipt(&mut frame, id.as_deref()?)?;
                 }
                 if !matches!(event.name.as_deref(), None | Some("message" | "")) {
                     return None;
@@ -67,7 +89,7 @@ impl Stream {
                     }
                     if *finished {
                         *usage = Some(counts);
-                    } else if *progress_usage && !choices.is_empty() {
+                    } else if matches!(adapter, Adapter::Requesty) && !choices.is_empty() {
                         // Requesty can include running totals in each delta. They are
                         // not receipts and must never be forwarded or added to the final bill.
                         frame.as_object_mut()?.remove("usage");
@@ -133,8 +155,154 @@ pub fn valid_finish(reason: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::RequestShape;
     use super::*;
-    use crate::providers::Adapter;
+
+    fn chat_frame(data: Value) -> Event {
+        Event {
+            name: None,
+            data: data.to_string(),
+        }
+    }
+
+    fn finished_chat(adapter: Adapter) -> Stream {
+        let mut stream = RequestShape::Chat.stream(adapter);
+        let last = chat_frame(json!({
+            "id": "turn-1",
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]
+        }));
+        assert!(matches!(
+            stream.accept(last, "model", &mut None),
+            Some(Frame::Delta(_))
+        ));
+        stream
+    }
+
+    #[test]
+    fn only_caila_accepts_a_separate_final_receipt_uuid() {
+        let report = json!({
+            "id": "d85b1407-351d-4694-9392-03acc5870eb1",
+            "choices": [],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 1, "total_tokens": 12}
+        });
+        let mut usage = None;
+        for adapter in [
+            Adapter::OpenaiCompatible,
+            Adapter::Requesty,
+            Adapter::Openrouter,
+        ] {
+            assert!(
+                finished_chat(adapter)
+                    .accept(chat_frame(report.clone()), "model", &mut usage)
+                    .is_none()
+            );
+        }
+        let mut stream = RequestShape::Chat.stream(Adapter::Caila);
+        let token = json!({"id":"turn-1","choices":[{"index":0,"delta":{"content":"ok"}}]});
+        assert!(
+            stream
+                .accept(chat_frame(token.clone()), "model", &mut usage)
+                .is_some()
+        );
+        assert!(
+            stream
+                .accept(chat_frame(report.clone()), "model", &mut usage)
+                .is_none()
+        );
+        let mut changed = token;
+        changed["id"] = report["id"].clone();
+        assert!(
+            stream
+                .accept(chat_frame(changed), "model", &mut usage)
+                .is_none()
+        );
+        for invalid in [
+            json!({"choices":[{"index":0,"delta":{}}]}),
+            json!({"error":{"message":"failed"}}),
+            json!({"usage":{"prompt_tokens":11,"completion_tokens":1}}),
+            json!({"usage":{"prompt_tokens":11,"total_tokens":11}}),
+            json!({"usage":{"prompt_tokens":11,"completion_tokens":1,"total_tokens":13}}),
+        ] {
+            let mut frame = report.clone();
+            frame
+                .as_object_mut()
+                .unwrap()
+                .extend(invalid.as_object().unwrap().clone());
+            assert!(
+                finished_chat(Adapter::Caila)
+                    .accept(chat_frame(frame), "model", &mut usage)
+                    .is_none()
+            );
+            assert!(usage.is_none());
+        }
+        let mut stream = finished_chat(Adapter::Caila);
+        let Some(Frame::Delta(data)) =
+            stream.accept(chat_frame(report.clone()), "alias", &mut usage)
+        else {
+            panic!("expected Caila usage");
+        };
+        let frame: Value = serde_json::from_slice(data.strip_prefix(b"data: ").unwrap()).unwrap();
+        assert_eq!(frame["id"], "turn-1");
+        assert_eq!(frame["model"], "alias");
+        assert_eq!(frame["usage"], report["usage"]);
+        assert!(
+            stream
+                .accept(chat_frame(report), "alias", &mut usage)
+                .is_none()
+        );
+        assert_eq!(usage.unwrap().total_tokens, Some(12));
+    }
+
+    #[test]
+    fn usage_only_frame_belongs_to_one_finished_chat() {
+        let receipt = json!({
+            "id":"turn-1","choices":[],
+            "usage":{"prompt_tokens":11,"completion_tokens":1,"total_tokens":12}
+        });
+        for adapter in [
+            Adapter::OpenaiCompatible,
+            Adapter::Requesty,
+            Adapter::Openrouter,
+            Adapter::Caila,
+        ] {
+            let mut usage = None;
+            let mut early = RequestShape::Chat.stream(adapter);
+            assert!(
+                early
+                    .accept(chat_frame(receipt.clone()), "model", &mut usage)
+                    .is_none()
+            );
+            for invalid in [
+                json!({"id":"turn-2"}),
+                json!({"id":4}),
+                json!({"choices":[{"index":0,"delta":{}}]}),
+                json!({"usage":{"prompt_tokens":11,"completion_tokens":1,"total_tokens":13}}),
+            ] {
+                let mut frame = receipt.clone();
+                frame
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(invalid.as_object().unwrap().clone());
+                assert!(
+                    finished_chat(adapter)
+                        .accept(chat_frame(frame), "model", &mut usage)
+                        .is_none()
+                );
+                assert!(usage.is_none());
+            }
+            let mut stream = finished_chat(adapter);
+            assert!(matches!(
+                stream.accept(chat_frame(receipt.clone()), "model", &mut usage),
+                Some(Frame::Delta(_))
+            ));
+            assert!(
+                stream
+                    .accept(chat_frame(receipt.clone()), "model", &mut usage)
+                    .is_none()
+            );
+            assert_eq!(usage.unwrap().total_tokens, Some(12));
+        }
+    }
 
     #[test]
     fn responses_stream_separates_routing_hints_from_generated_data() {
@@ -178,7 +346,6 @@ mod tests {
 
     #[test]
     fn requesty_progress_is_not_a_receipt() {
-        use super::super::RequestShape;
         let event = |n: u64, finish: Option<&str>| Event {
             name: None,
             data: json!({"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":finish}],
