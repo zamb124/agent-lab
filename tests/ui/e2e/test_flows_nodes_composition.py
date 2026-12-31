@@ -124,26 +124,26 @@ async def test_flows_compose_orchestrator(
 
     await flows_open_node_editor(page, "orchestrator")
     await flows_llm_add_tool_from_library(page, returns_id)
-    tool_chip = (
-        page.locator("flows-llm-node-editor .chip")
+    tool_row = (
+        page.locator("flows-llm-node-editor flows-tool-list [data-tool-id]")
         .filter(has_text=re.compile(re.escape(GREEN_GARDEN_RETURNS_AGENT), re.I))
         .first
     )
-    await expect(tool_chip).to_be_visible(timeout=5_000)
+    await expect(tool_row).to_be_visible(timeout=5_000)
     await scenario.step(
         "Подключите под-агента в списке tools",
         page,
         screenshot_name="orchestrator-tool-attached",
         label_en="Attach the sub-agent in the tools list",
         details=(
-            "Добавьте из библиотеки агента возвратов. В списке tools появится чип с его "
+            "Добавьте из библиотеки агента возвратов. В списке tools появится строка с его "
             "именем — оркестратор сможет делегировать ему соответствующие вопросы."
         ),
         details_en=(
-            "Add the returns agent from the library. A chip with its name appears in the "
+            "Add the returns agent from the library. A row with its name appears in the "
             "tools list — the orchestrator can delegate matching questions to it."
         ),
-        focus=tool_chip,
+        focus=tool_row,
     )
 
     await flows_publish_editor(page)
@@ -383,12 +383,12 @@ async def test_flows_agent_handoff(
     await skills_tab.click()
     await flows_click_llm_output_mode(page, "tools")
     await flows_llm_add_tool_from_library(page, child_id)
-    tool_chip = (
-        page.locator("flows-llm-node-editor .chip")
+    tool_row = (
+        page.locator("flows-llm-node-editor flows-tool-list [data-tool-id]")
         .filter(has_text=re.compile(re.escape(GREEN_GARDEN_RETURNS_AGENT), re.I))
         .first
     )
-    await expect(tool_chip).to_be_visible(timeout=5_000)
+    await expect(tool_row).to_be_visible(timeout=5_000)
     await scenario.step(
         "Добавьте агента возвратов как инструмент",
         page,
@@ -396,37 +396,37 @@ async def test_flows_agent_handoff(
         label_en="Add the returns agent as a tool",
         details=(
             "Откройте главного агента и добавьте из библиотеки под-агента возвратов. "
-            "На одном таком чипе режим **Call** вызывает под-агента один раз и возвращает "
+            "В этой строке режим **Call** вызывает под-агента один раз и возвращает "
             "результат текущему агенту; активным остаётся главный агент."
         ),
         details_en=(
             "Open the main agent and add the returns sub-agent from the library. "
-            "On this chip, **Call** invokes the sub-agent once and returns its result to "
+            "In this row, **Call** invokes the sub-agent once and returns its result to "
             "the current agent; the main agent remains active."
         ),
-        focus=tool_chip,
+        focus=tool_row,
     )
 
     await flows_set_llm_call_type(page, "handoff")
-    await expect(tool_chip).to_be_visible(timeout=15_000)
+    await expect(tool_row).to_be_visible(timeout=15_000)
     await scenario.step(
         "Включите режим передачи управления",
         page,
         screenshot_name="handoff-mode-enabled",
         label_en="Enable handoff mode",
         details=(
-            "Нажмите **Call** на чипе — он переключится в **Handoff**. Затем в инструкции "
+            "Нажмите **Call** в строке агента — он переключится в **Handoff**. Затем в инструкции "
             "опишите, когда передавать управление. После handoff следующие сообщения "
             "пользователя направляются под-агенту. Текущий текст и явно заданные переменные "
             "передаются автоматически; историю нужно подключать отдельно через срез сообщений."
         ),
         details_en=(
-            "Click **Call** on the chip to switch it to **Handoff**, then describe when to "
+            "Click **Call** in the agent row to switch it to **Handoff**, then describe when to "
             "transfer control. Following user turns are routed to the sub-agent. The current "
             "text and explicit variables are passed automatically; message history must be "
             "mapped separately when it is needed."
         ),
-        focus=tool_chip,
+        focus=tool_row,
     )
 
     await flows_publish_editor(page)

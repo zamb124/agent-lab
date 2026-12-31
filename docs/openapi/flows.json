@@ -5387,6 +5387,116 @@
         ],
         "title": "CodeAgentSourceFile"
       },
+      "CodeContract": {
+        "properties": {
+          "reads": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reads"
+          },
+          "optional_reads": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Optional Reads"
+          },
+          "writes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Writes"
+          },
+          "variable_writes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Variable Writes"
+          },
+          "return_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Return Keys"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reads",
+          "writes",
+          "return_keys"
+        ],
+        "title": "CodeContract",
+        "description": "Статически выведенный контракт кода.\n\n- ``reads`` — обязательные чтения `state` (subscript, attribute, helper с literal key).\n- ``optional_reads`` — опциональные чтения через `state.get(\"key\")`.\n- ``writes`` — поля `state`, которые код присваивает.\n- ``variable_writes`` — ключи локального dict `variables`, присваиваемые перед\n  ``return {\"variables\": variables}`` (prompt-переменные LLM).\n- ``return_keys`` — ключи словаря/объекта, возвращаемого кодом."
+      },
+      "CodeContractAnalyzeRequest": {
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "python",
+              "javascript",
+              "typescript",
+              "go",
+              "csharp"
+            ],
+            "title": "Language"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 1048576,
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "language",
+          "code"
+        ],
+        "title": "CodeContractAnalyzeRequest",
+        "description": "Запрос статического анализа кода в sandbox."
+      },
+      "CodeContractAnalyzeResponse": {
+        "properties": {
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "contract": {
+            "$ref": "#/components/schemas/CodeContract"
+          },
+          "entrypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entrypoints"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "language",
+          "contract",
+          "entrypoints"
+        ],
+        "title": "CodeContractAnalyzeResponse",
+        "description": "Ответ статического анализа кода sandbox."
+      },
       "CodeDocumentationResponse": {
         "properties": {
           "markdown": {

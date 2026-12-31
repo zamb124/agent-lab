@@ -34,6 +34,7 @@ describe('platform-filter-bar', () => {
         const toggle = bar.shadowRoot!.querySelector('button')!;
         const search = bar.querySelector<HTMLInputElement>('[slot="search"]')!;
         const filter = bar.querySelector<HTMLInputElement>('input:not([slot])')!;
+        expect(parseFloat(getComputedStyle(toggle).borderRadius)).to.be.at.least(toggle.offsetHeight / 2);
         expect(toggle.innerText.trim()).to.equal('1');
         expect(toggle.getAttribute('aria-label')).to.include('1');
         expect(toggle.offsetWidth).to.be.lessThan(80);

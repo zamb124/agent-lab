@@ -159,13 +159,14 @@ async def test_network_admin_scope(
         snapshot = await frontend_client.get(settings, headers=headers)
         assert snapshot.status_code == 200
         network = require_json_object(parse_json_object(snapshot.content)["network"])
-        assert network["system"] is system and isinstance(network["proxy_configured"], bool)
+        assert network["system"] is system
         rows = network["providers"]
         assert isinstance(rows, list)
         names: set[str] = set()
         for row in rows:
             entry = require_json_object(row)
-            assert set(entry) == {"provider", "label", "inherited", "override", "active", "choices"}
+            assert set(entry) == {"provider", "label", "inherited", "override", "active", "choices", "proxy_configured"}
+            assert isinstance(entry["proxy_configured"], bool)
             name = entry["provider"]
             assert isinstance(name, str) and name not in names
             names.add(name)

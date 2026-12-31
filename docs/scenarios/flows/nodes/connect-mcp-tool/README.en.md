@@ -20,7 +20,7 @@ In the editor drop MCP onto the canvas and pick a tool in the library dialog. A 
 
 ## Step 3. Review the MCP node settings
 
-After choosing the tool, review the properties panel that opens automatically. It shows which server tool is wired into the graph.
+Open the MCP node and review its properties. It shows which server tool is wired into the graph.
 
 ![Review the MCP node settings](connect-mcp-tool--03-mcp-node-settings-open.png)
 

@@ -303,20 +303,20 @@ async def test_flows_agent_plan_via_tools(
     )
 
     await flows_llm_add_named_tool_from_library(page, "agent_plan_write")
-    write_chip = (
-        page.locator("flows-llm-node-editor .chip")
+    write_row = (
+        page.locator("flows-llm-node-editor flows-tool-list [data-tool-id]")
         .filter(has_text=re.compile(r"agent_plan_write", re.I))
         .first
     )
-    await expect(write_chip).to_be_visible(timeout=30_000)
+    await expect(write_row).to_be_visible(timeout=30_000)
     await flows_llm_add_named_tool_from_library(page, "agent_plan_get")
-    get_chip = (
-        page.locator("flows-llm-node-editor .chip")
+    get_row = (
+        page.locator("flows-llm-node-editor flows-tool-list [data-tool-id]")
         .filter(has_text=re.compile(r"agent_plan_get", re.I))
         .first
     )
-    await expect(get_chip).to_be_visible(timeout=30_000)
-    await expect(write_chip).to_be_visible(timeout=15_000)
+    await expect(get_row).to_be_visible(timeout=30_000)
+    await expect(write_row).to_be_visible(timeout=15_000)
     await scenario.step(
         "Добавьте инструменты плана из библиотеки",
         page,
@@ -325,14 +325,14 @@ async def test_flows_agent_plan_via_tools(
         details=(
             "Нажмите «Из библиотеки» и добавьте agent_plan_write и agent_plan_get. "
             "Первый записывает весь checklist шагов, второй читает текущий план. "
-            "Оба появятся чипами на ноде."
+            "Оба появятся в списке инструментов узла."
         ),
         details_en=(
             "Click From library and add agent_plan_write and agent_plan_get. "
             "The first writes the full step checklist; the second reads the current "
-            "plan. Both appear as chips on the node."
+            "plan. Both appear in the tool list for the node."
         ),
-        focus=write_chip,
+        focus=write_row,
     )
 
     await flows_publish_editor(page)

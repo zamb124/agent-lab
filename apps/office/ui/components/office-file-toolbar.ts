@@ -194,7 +194,7 @@ export class OfficeFileToolbar extends PlatformElement {
                 <slot name="catalog"></slot>
                 <div class="search-wrap">
                     <platform-field
-                        class="search-field"
+                        class="search-field" toolbar
                         type="string"
                         input-type="search"
                         pill-density="dense"

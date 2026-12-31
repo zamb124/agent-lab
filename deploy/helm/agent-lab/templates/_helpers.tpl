@@ -541,6 +541,10 @@
     secretKeyRef:
       name: {{ .Values.platformSecretName }}
       key: proxy-proxies
+{{- with .Values.router.httpConnectProviders }}
+- name: PROXY__ROUTER__HTTP_CONNECT_PROVIDERS
+  value: {{ . | toJson | quote }}
+{{- end }}
 - name: SEARCH__TINYFISH__API_KEY
   valueFrom:
     secretKeyRef:

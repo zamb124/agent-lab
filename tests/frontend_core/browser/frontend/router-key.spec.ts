@@ -222,7 +222,7 @@ describe('Router application grants', function () {
         const writes: unknown[] = [];
         platformWs.request = (opts) => {
             if (opts.type === 'frontend/ai_providers/snapshot_requested') return Promise.resolve({
-                network: { system: false, proxy_configured: false, providers: [] },
+                network: { system: false, providers: [] },
                 catalog: {}, capabilities: [], custom_capabilities: [], custom_providers: [],
                 llm_context: {
                     configured: true, config: { lock_summary_model: true, summary: { model: 'company' } },
@@ -285,11 +285,11 @@ describe('Router application grants', function () {
         document.documentElement.dataset.theme = 'light';
         await setViewport({ width: 1440, height: 900 });
         const provider = 'cloud_ru';
-        const policy = { provider, label: 'Cloud.ru', inherited: 'proxy', choices: ['proxy', 'blocked'] };
+        const policy = { proxy_configured: true, provider, label: 'Cloud.ru', inherited: 'proxy', choices: ['proxy', 'blocked'] };
         const calls: unknown[] = [];
         platformWs.request = opts => {
             if (opts.type === 'frontend/ai_providers/snapshot_requested') return Promise.resolve({
-                network: { system: false, proxy_configured: true, providers: [
+                network: { system: false, providers: [
                     { ...policy, override: 'direct', active: 'blocked' },
                     { ...policy, provider: 'aitunnel', label: 'AITUNNEL', active: 'proxy', override: null },
                 ] }, catalog: {}, capabilities: [], custom_capabilities: [], custom_providers: [],
@@ -338,7 +338,7 @@ describe('Router application grants', function () {
             document.documentElement.dataset.theme = theme;
             const providers = ['AITUNNEL', 'BotHub', 'Caila', 'Cerebras', 'Cloud.ru', 'DeepInfra', 'OpenAI', 'OpenRouter']
                 .map(label => ({ label, provider: label.toLowerCase(), active: 'direct', override: null,
-                    inherited: 'direct', choices: ['direct', 'proxy', 'blocked'] }));
+                    proxy_configured: true, inherited: 'direct', choices: ['direct', 'proxy', 'blocked'] }));
             const catalog = [
                 { value: 'openai', label: 'OpenAI', kind: 'platform', models: ['gpt-4.1-mini'], byok_allowed: true },
                 { value: 'linnex_llm', label: 'Linnex', kind: 'virtual', byok_allowed: false,
@@ -353,7 +353,7 @@ describe('Router application grants', function () {
             const stop = bus.subscribeType(aiConnectionChangeOp.events.REQUESTED, event => { events.push(event.payload); });
             platformWs.request = opts => {
                 if (opts.type === 'frontend/ai_providers/snapshot_requested') return Promise.resolve({
-                    network: { system: false, proxy_configured: true, providers },
+                    network: { system: false, providers },
                     catalog: Object.fromEntries(tasks.map(task => [task, catalog])),
                     capabilities: tasks.map((capability, i) => ({
                         capability, provider: i ? null : 'openai', model: i ? null : 'gpt-4.1-mini',
@@ -439,8 +439,8 @@ describe('Router application grants', function () {
             await setViewport({ width, height: 844 });
             const system = mode === 'managed';
             const routes = ['direct', 'direct_then_proxy', 'proxy_then_direct', 'proxy', 'blocked'];
-            const row = { provider: 'aitunnel', label: 'AITUNNEL', inherited: 'direct', override: null, active: 'direct', choices: routes };
-            const locked = { provider: 'custom:team', label: 'Team', inherited: 'proxy', override: null, active: 'proxy', choices: ['proxy', 'blocked'] };
+            const row = { proxy_configured: width !== 360, provider: 'aitunnel', label: 'AITUNNEL', inherited: 'direct', override: null, active: 'direct', choices: routes };
+            const locked = { proxy_configured: width !== 360, provider: 'custom:team', label: 'Team', inherited: 'proxy', override: null, active: 'proxy', choices: ['proxy', 'blocked'] };
             const providers = [
                 row,
                 ...['BotHub', 'Caila', 'Cloud.ru', 'Yandex'].map(label => ({
@@ -459,7 +459,7 @@ describe('Router application grants', function () {
             const changes: unknown[] = [];
             platformWs.request = opts => {
                 if (opts.type === 'frontend/ai_providers/snapshot_requested') return Promise.resolve({
-                    network: { system, proxy_configured: width !== 360, providers }, catalog: {}, capabilities: [], custom_capabilities: [],
+                    network: { system, providers }, catalog: {}, capabilities: [], custom_capabilities: [],
                     custom_providers: [{ id: 'team', label: 'Team', key_masked: '***', base_url: 'https://models.example.org/v1',
                         capabilities: ['llm_chat'], model_by_capability: { llm_chat: 'internal' } }],
                 });
@@ -661,9 +661,9 @@ describe('Router application grants', function () {
                 calls.push(opts.type);
                 if (calls.length === 1) return Promise.reject(new WsTransportError('Offline'));
                 return Promise.resolve({
-                    network: { system: true, proxy_configured: true, providers: ['custom:support', 'openai', 'openrouter'].map((provider, i) => ({
+                    network: { system: true, providers: ['custom:support', 'openai', 'openrouter'].map((provider, i) => ({
                         provider, label: ['Support', 'OpenAI', 'OpenRouter'][i], active: 'direct', override: null,
-                        inherited: 'direct', choices: ['direct', 'blocked'],
+                        proxy_configured: true, inherited: 'direct', choices: ['direct', 'blocked'],
                     })) },
                     connections: ['openai', 'openrouter'].map(provider => ({
                         ref: provider + '-key', provider, version: 'v1', label: 'Main', base_url: null, key_masked: '***42',
@@ -1423,11 +1423,13 @@ describe('Router application grants', function () {
             expect(page.scrollWidth).to.be.at.most(width + 1);
             const shell = qs(shadow(qs(shadow(searchModels), 'platform-field-shell')), '.field-pill');
             const fieldHeight = shell.getBoundingClientRect().height;
-            const fieldRadius = getComputedStyle(shell).borderRadius;
+            const shellStyle = getComputedStyle(shell);
+            expect(shellStyle.borderRadius).to.equal(shellStyle.getPropertyValue('--radius-full').trim());
+            const buttonRadius = shellStyle.getPropertyValue('--control-radius').trim();
             function checkControl(selector: string) {
                 const button = qs(shadow(qs(shadow(page), selector)), 'button');
                 expect(button.getBoundingClientRect().height, selector).to.equal(fieldHeight);
-                expect(getComputedStyle(button).borderRadius, selector).to.equal(fieldRadius);
+                expect(getComputedStyle(button).borderRadius, selector).to.equal(buttonRadius);
             }
             checkControl('.catalog [data-method]');
             const context = qs(shadow(page), '[data-field=model-context]');

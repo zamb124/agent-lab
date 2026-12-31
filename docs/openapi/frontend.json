@@ -571,6 +571,94 @@
   },
   "components": {
     "schemas": {
+      "AIConnectionChange": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "save",
+              "remove"
+            ],
+            "title": "Action"
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Provider"
+          },
+          "company_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Company Id"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "provider",
+          "company_id"
+        ],
+        "title": "AIConnectionChange"
+      },
       "AIProviderErrorClass": {
         "type": "string",
         "enum": [
@@ -596,6 +684,10 @@
           "label": {
             "type": "string",
             "title": "Label"
+          },
+          "proxy_configured": {
+            "type": "boolean",
+            "title": "Proxy Configured"
           },
           "inherited": {
             "$ref": "#/components/schemas/ProviderEgress"
@@ -626,6 +718,7 @@
         "required": [
           "provider",
           "label",
+          "proxy_configured",
           "inherited",
           "override",
           "active",
@@ -694,6 +787,18 @@
               }
             ],
             "title": "Provider"
+          },
+          "connection_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Ref",
+            "description": "Company connection ID, empty string for platform billing"
           },
           "api_key": {
             "anyOf": [
@@ -14714,6 +14819,17 @@
               }
             ],
             "title": "Capability"
+          },
+          "connection_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Ref"
           },
           "group": {
             "$ref": "#/components/schemas/ProviderBalanceGroup"

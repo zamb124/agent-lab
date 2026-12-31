@@ -3347,7 +3347,7 @@ async def flows_set_llm_call_type(page: Page, call_type: Literal["call", "handof
         "flows-property-panel flows-llm-node-editor"
     ).first
     await expect(editor).to_be_visible(timeout=30_000)
-    mode_button = editor.locator(".chip .chip-call-type").first
+    mode_button = editor.locator("flows-tool-list [data-call-type]").first
     await expect(mode_button).to_be_visible(timeout=30_000)
     current = await mode_button.get_attribute("data-call-type")
     if current != call_type:

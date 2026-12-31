@@ -8,13 +8,13 @@
 
 ## Step 1. Add the returns agent as a tool
 
-Open the main agent and add the returns sub-agent from the library. On this chip, **Call** invokes the sub-agent once and returns its result to the current agent; the main agent remains active.
+Open the main agent and add the returns sub-agent from the library. In this row, **Call** invokes the sub-agent once and returns its result to the current agent; the main agent remains active.
 
 ![Add the returns agent as a tool](agent-handoff--01-handoff-tool-added.png)
 
 ## Step 2. Enable handoff mode
 
-Click **Call** on the chip to switch it to **Handoff**, then describe when to transfer control. Following user turns are routed to the sub-agent. The current text and explicit variables are passed automatically; message history must be mapped separately when it is needed.
+Click **Call** in the agent row to switch it to **Handoff**, then describe when to transfer control. Following user turns are routed to the sub-agent. The current text and explicit variables are passed automatically; message history must be mapped separately when it is needed.
 
 ![Enable handoff mode](agent-handoff--02-handoff-mode-enabled.png)
 

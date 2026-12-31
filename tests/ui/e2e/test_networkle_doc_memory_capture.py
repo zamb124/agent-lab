@@ -62,6 +62,9 @@ async def test_networkle_memory_first_note(
     await expect(notes_page).to_be_visible(timeout=60_000)
     create_btn = notes_page.locator(".cta-btn").first
     await expect(create_btn).to_be_visible(timeout=15_000)
+    await expect(page.locator("networkle-daily-notes-page .cards-scroll")).to_have_attribute(
+        "aria-busy", "false", timeout=30_000,
+    )
     await scenario.step(
         "Откройте банк компании",
         page,

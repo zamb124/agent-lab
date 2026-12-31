@@ -138,6 +138,7 @@ async def test_stock_by_location_report(
         page,
         focus=group_row,
         screenshot_name="location-group-found",
+        wait_for_toasts=True,
         label_en="Find the required location group",
         details=(
             "Найдите строку группы с нужным адресом. Субсумма сразу показывает "

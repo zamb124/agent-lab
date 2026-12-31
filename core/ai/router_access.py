@@ -159,7 +159,7 @@ class RouterApplicationAccess:
         self, scope: RouteScope, routing: RouterEgressPolicy, *,
         models: Sequence[str] | None = None, methods: Sequence[str] | None = None,
     ) -> Iterator[RouterTarget]:
-        available: dict[bool, bool] = {}
+        available: dict[str, bool] = {}
         for target in self.deployment.for_scope(scope, models):
             if target.binding is not None and not target.binding.covers(target.revision):
                 continue
@@ -169,10 +169,9 @@ class RouterApplicationAccess:
             if policy == "blocked":
                 continue
             if policy in ("proxy", "proxy_then_direct"):
-                secure = target.endpoint.startswith("https:")
-                if secure not in available:
-                    available[secure] = has_permitted_proxy(self.proxy, routing, secure_destination=secure)
-                if not available[secure]:
+                if target.endpoint not in available:
+                    available[target.endpoint] = has_permitted_proxy(self.proxy, routing, target.endpoint)
+                if not available[target.endpoint]:
                     continue
             yield target
 

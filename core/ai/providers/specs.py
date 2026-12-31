@@ -112,6 +112,9 @@ BALANCE_ENDPOINTS = {
     "yandex": "https://billing.api.cloud.yandex.net/billing/v1/billingAccounts",
 }
 
+# Providers with public catalogs and an account read using the same bearer token.
+KEY_CHECK_ACCOUNTS = frozenset({"aitunnel", "bothub", PROVIDER_OPENROUTER, "deepinfra"})
+
 BOTHUB_PRICING_URL = "https://bothub.chat/api/v2/pricing/models"
 HUGGINGFACE_HUB_MODELS_URL = "https://huggingface.co/api/models"
 
@@ -224,6 +227,7 @@ __all__ = [
     "LINNEX_LLMS_DISPLAY_LABEL",
     "LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER",
     "LLM_PROVIDER_DEFAULT_BASE_URLS",
+    "KEY_CHECK_ACCOUNTS",
     "BOTHUB_PRICING_URL",
     "HUGGINGFACE_HUB_MODELS_URL",
     "LLM_PROVIDER_DEFAULT_MODELS_URLS",

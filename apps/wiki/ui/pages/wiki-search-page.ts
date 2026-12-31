@@ -229,7 +229,7 @@ export class WikiSearchPage extends PlatformPage {
         if (this._query.trim() === '') {
             return html`<platform-empty-state icon="search" hint=${this.t('search.hint')}></platform-empty-state>`;
         }
-        if (this._search.busy && this._items.length === 0) {
+        if ((this._timer !== null || this._search.busy) && this._items.length === 0) {
             return html`<platform-empty-state loading></platform-empty-state>`;
         }
         if (this._items.length === 0) {

@@ -166,6 +166,7 @@ async def test_moves_journal(
         page,
         focus=row.first,
         screenshot_name="product-move-found",
+        wait_for_toasts=True,
         label_en="Find the product move",
         details=(
             "Найдите товар в таблице движений. Строка показывает количество, "
@@ -500,6 +501,7 @@ async def test_inventory_count(
         page,
         focus=wh_combo,
         screenshot_name="inventory-warehouse-selected",
+        wait_for_toasts=True,
         label_en="Check the selected warehouse",
         details=(
             "Выберите склад в верхнем поле. Список пересчёта обновится и покажет "
@@ -944,6 +946,7 @@ async def test_settings_catalogs(
         page,
         focus=None,
         screenshot_name="resource-type-create",
+        wait_for_toasts=True,
         label_en="Describe the equipment kind",
         details=(
             "В «Настройки → Ресурсы» нижняя секция — «Типы ресурсов». "

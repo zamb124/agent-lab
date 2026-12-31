@@ -10,6 +10,7 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import type { FieldFeedback } from '../../platform-element/field-feedback.js';
+import { toolbarFieldRadii } from '../../styles/shared/field-pill.styles.js';
 import '../platform-help-hint.js';
 import './platform-field-shell.js';
 
@@ -118,9 +119,7 @@ export class PlatformField extends PlatformElement {
             }
 
             :host([toolbar]) {
-                --field-pill-radius: var(--radius-full);
-                --field-pill-compact-radius: var(--radius-full);
-                --field-pill-dense-radius: var(--radius-full);
+                ${toolbarFieldRadii}
                 --field-pill-bg: var(--glass-solid-subtle);
                 --field-pill-border: var(--border-subtle);
                 --field-pill-inset: inset 0 0 transparent;

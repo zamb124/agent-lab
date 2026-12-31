@@ -4,6 +4,10 @@
 domain: linnex.io
 publicBaseHost: linnex.io
 
+router:
+  # Только зарегистрированные HTTPS-адреса встроенных провайдеров с обязательным прокси.
+  httpConnectProviders: [cerebras, deepinfra, google, groq, huggingface, mistral, nvidia, openai, openrouter, requesty, sambanova, zai]
+
 image:
   pullSecrets:
     - linnex-cr-pull

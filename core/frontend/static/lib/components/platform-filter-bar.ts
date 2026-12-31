@@ -1,6 +1,7 @@
 import { css, html, nothing } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { MOBILE_MAX_WIDTH_PX } from '../utils/viewport-breakpoints.js';
+import { toolbarFieldRadii } from '../styles/shared/field-pill.styles.js';
 import './platform-icon.js';
 
 /** Поиск остаётся в строке. Дополнительные поля сохраняют состояние в одном слоте. */
@@ -56,6 +57,10 @@ export class PlatformFilterBar extends PlatformElement {
             }
             .options ::slotted(*) { min-width: 0; max-width: 100%; }
             .options ::slotted(platform-searchable-combobox) { flex: 0 1 220px; }
+            ::slotted(platform-field[slot="search"]),
+            :host(:not([grid])) .fields ::slotted(:is(platform-field, platform-searchable-combobox)) {
+                ${toolbarFieldRadii}
+            }
             .toggle.btn { display: none; }
             @container filter-bar (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 :host([grid]) .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -68,9 +73,14 @@ export class PlatformFilterBar extends PlatformElement {
                 }
                 slot[data-filled] + .toggle {
                     min-height: var(--control-height-compact);
-                    min-width: var(--control-height);
+                    min-width: var(--control-height-compact);
                     padding-inline: var(--space-2);
-                    border-radius: var(--control-radius-compact);
+                    border-radius: var(--radius-full);
+                }
+                slot[data-regular-field] + .toggle {
+                    align-self: flex-end;
+                    min-height: var(--control-height);
+                    min-width: var(--control-height);
                 }
                 slot[data-filled] + .toggle .caption,
                 slot[data-filled] + .toggle .chevron { display: none; }
@@ -107,7 +117,9 @@ export class PlatformFilterBar extends PlatformElement {
     private onSearchSlotChange(event: Event): void {
         const slot = event.currentTarget;
         if (slot instanceof HTMLSlotElement) {
-            slot.toggleAttribute('data-filled', slot.assignedElements({ flatten: true }).length > 0);
+            const [search] = slot.assignedElements({ flatten: true });
+            slot.toggleAttribute('data-filled', Boolean(search));
+            slot.toggleAttribute('data-regular-field', Boolean(search?.matches('platform-field:not([pill-density])')));
         }
     }
 

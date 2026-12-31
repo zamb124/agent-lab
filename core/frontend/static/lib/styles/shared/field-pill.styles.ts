@@ -4,6 +4,12 @@
  */
 import { css } from 'lit';
 
+export const toolbarFieldRadii = css`
+    --field-pill-radius: var(--radius-full);
+    --field-pill-compact-radius: var(--radius-full);
+    --field-pill-dense-radius: var(--radius-full);
+`;
+
 export const fieldPillStyles = css`
     .field-pill {
         display: flex;

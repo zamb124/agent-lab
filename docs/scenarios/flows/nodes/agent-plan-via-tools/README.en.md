@@ -20,7 +20,7 @@ In Studio open Skills and tools and choose Tools. Here you add library tools wit
 
 ## Step 3. Add plan tools from the library
 
-Click From library and add agent_plan_write and agent_plan_get. The first writes the full step checklist; the second reads the current plan. Both appear as chips on the node.
+Click From library and add agent_plan_write and agent_plan_get. The first writes the full step checklist; the second reads the current plan. Both appear in the tool list for the node.
 
 ![Add plan tools from the library](agent-plan-via-tools--03-agent-plan-tools-attached.png)
 

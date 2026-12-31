@@ -6,7 +6,13 @@ title_en: Tree
 import: "@platform/lib/components/platform-tree.js"
 variants:
   - id: default
-    props: {}
+    props:
+      nodes:
+        - { id: documents, label: Документы, icon: folder, count: 2 }
+        - { id: contracts, label: Договоры, parent_id: documents, icon: folder }
+        - { id: reports, label: Отчёты, parent_id: documents, icon: folder }
+      expandAll: true
+      selectedId: contracts
     scenarios: [render]
 playwright:
   min_steps: 2

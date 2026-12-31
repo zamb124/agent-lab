@@ -9,9 +9,6 @@ variants:
     props:
       current-label: "Договор поставки"
       trail:
-      - label: "Документы"
-        routeKey: "documents"
-        params: {}
       - label: "Договоры"
         routeKey: "documents.folder"
         params: {}

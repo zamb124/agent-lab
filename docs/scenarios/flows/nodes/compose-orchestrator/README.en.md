@@ -20,7 +20,7 @@ In the prompt field, state which requests the orchestrator should delegate. An e
 
 ## Step 3. Attach the sub-agent in the tools list
 
-Add the returns agent from the library. A chip with its name appears in the tools list — the orchestrator can delegate matching questions to it.
+Add the returns agent from the library. A row with its name appears in the tools list — the orchestrator can delegate matching questions to it.
 
 ![Attach the sub-agent in the tools list](compose-orchestrator--03-orchestrator-tool-attached.png)
 

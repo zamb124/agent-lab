@@ -491,6 +491,8 @@ async def test_wiki_search_pages(
 
     await search_input.fill(marker)
     await expect(search_input).to_have_value(marker)
+    hit = page.locator(f'wiki-search-page [data-wiki-hit="{page_id}"]')
+    await expect(hit).to_be_visible(timeout=30_000)
     await scenario.step(
         "Введите фрагмент текста",
         page,
@@ -506,8 +508,6 @@ async def test_wiki_search_pages(
         ),
         focus=search_input,
     )
-    hit = page.locator(f'wiki-search-page [data-wiki-hit="{page_id}"]')
-    await expect(hit).to_be_visible(timeout=30_000)
     await scenario.step(
         "Страница найдена по тексту",
         page,

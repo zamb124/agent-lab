@@ -139,6 +139,7 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Link copied",
         screenshot_name="link-copied",
+        wait_for_toasts=True,
         details="Ссылка в буфере обмена — вставляйте в мессенджер или письмо. Получатель откроет документ в браузере, ничего устанавливать не нужно.",
         details_en="The link is in the clipboard — paste it into a messenger or email. The recipient opens the document in a browser, nothing to install.",
         focus=access_modal.get_by_role(

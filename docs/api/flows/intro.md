@@ -1634,7 +1634,7 @@ http://demo.lvh.me:8002/embed-configs
 
 Нажмите `Создать виджет`. Если виджет уже создан, кнопка `Редактировать` открывает те же настройки, только с заполненными значениями.
 
-![Выбор агента и параметры виджета](../../scenarios/frontend/embed-widget--03-embed-widget-form.png)
+![Параметры виджета](../../scenarios/frontend/embed-widget--03-embed-widget-form.png)
 
 Заполняйте поля сверху вниз.
 

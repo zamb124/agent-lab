@@ -114,6 +114,7 @@ async def test_sources_hub_and_region_crud(
         "Редактор региона: имя, тип, bbox, экстракты",
         page,
         screenshot_name="region-editor",
+        wait_for_toasts=True,
         label_en="Region editor: name, kind, bbox, extracts",
         details=(
             "В карточке регионов нажмите добавление. В редакторе задаются имя, "
@@ -177,6 +178,7 @@ async def test_sources_hub_and_region_crud(
         "Регион отредактирован и удалён — список актуален",
         page,
         screenshot_name="region-list-updated",
+        wait_for_toasts=True,
         label_en="Region edited and removed — list is up to date",
         details=(
             "**Демонстрация результата.** Измените название региона, сохраните "

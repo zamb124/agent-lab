@@ -106,7 +106,7 @@ function seedDemoState(bus: PlatformBusLike): void {
     bus.dispatch(CoreEvents.ROUTER_ROUTES_REGISTERED, {
         routes: [
             { key: 'home', path: '/' },
-            { key: 'documents', path: '/documents' },
+            { key: 'documents', titleKey: 'routes.product-documents', path: '/documents' },
             { key: 'documents.folder', path: '/documents/:folderId', parent: 'documents' },
         ],
     }, { source: 'system' });

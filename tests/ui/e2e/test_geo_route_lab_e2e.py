@@ -35,6 +35,15 @@ async def _open_route_lab(page: Page) -> None:
     await expect(page.locator("geo-app")).to_be_visible(timeout=30_000)
     await expect(page.locator("geo-route-lab-page")).to_be_visible(timeout=30_000)
     await expect(page.locator("canvas.maplibregl-canvas")).to_be_visible(timeout=30_000)
+    # Canvas появляется до отрисовки подложки карты.
+    await page.locator("platform-map").first.evaluate(
+        """el => new Promise((resolve, reject) => {
+            const map = el.getMap();
+            if (map.loaded()) return resolve();
+            const timer = setTimeout(() => reject(new Error("Map load timeout")), 30000);
+            map.once("idle", () => { clearTimeout(timer); resolve(); });
+        })"""
+    )
     await ui_wait_ws_open(page)
 
 

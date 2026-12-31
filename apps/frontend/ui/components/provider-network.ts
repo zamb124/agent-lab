@@ -17,14 +17,15 @@ function isMode(value: unknown): value is ProviderEgress {
 
 function isRow(row: unknown): row is AIProviderNetwork {
     return isPlainRecord(row) && typeof row.provider === 'string' && typeof row.label === 'string'
+        && typeof row.proxy_configured === 'boolean'
         && isMode(row.active) && (row.override === null || isMode(row.override)) && isMode(row.inherited)
         && Array.isArray(row.choices) && row.choices.every(isMode);
 }
 
 export function providerNetwork(value: unknown) {
-    if (!isPlainRecord(value) || typeof value.system !== 'boolean' || typeof value.proxy_configured !== 'boolean'
+    if (!isPlainRecord(value) || typeof value.system !== 'boolean'
         || !Array.isArray(value.providers) || !value.providers.every(isRow)) return null;
-    return { system: value.system, proxyConfigured: value.proxy_configured, providers: value.providers };
+    return { system: value.system, providers: value.providers };
 }
 
 export interface NetworkEdit {
@@ -306,7 +307,7 @@ export class ProviderNetwork extends PlatformElement {
                         ${row.inherited === 'blocked' ? this.t(this.network.system ? 'provider_network.disabled_system' : 'provider_network.disabled') :
                             blocked && row.override !== 'blocked' ? this.t('provider_network.conflict') :
                                 this.t('provider_network.restricted')}</p>` : nothing}
-                    ${!this.network.proxyConfigured && !blocked && row.active !== 'direct' ? html`
+                    ${!row.proxy_configured && !blocked && row.active !== 'direct' ? html`
                         <p class="notice" role="alert">${row.active === 'direct_then_proxy' ? this.t('provider_network.no_backup')
                             : this.t('provider_network.no_proxy')}</p>` : nothing}
                     <div class="toolbar">

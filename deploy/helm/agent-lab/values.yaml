@@ -935,8 +935,8 @@ workers:
 router:
   nodeName: auto
   repository: linnex.cr.cloud.ru/agent-lab-router
-  # Временный CONNECT для чтения каталогов по HTTPS. Для отключения задать [].
-  httpConnectCatalogs: [cerebras, deepinfra, groq, huggingface, mistral, requesty, sambanova, zai]
+  httpConnectCatalogs: []
+  httpConnectProviders: []
 
 inference:
   enabled: true

@@ -5,6 +5,7 @@ from base64 import b64encode
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi import FastAPI, Response
 from pydantic import SecretStr
 
@@ -155,7 +156,8 @@ def test_deployment_covers_every_builtin_and_protects_catalog_origins() -> None:
     assert set(policy.flexible_providers) == russian
     assert {name for name, mode in policy.providers.items() if mode == "direct"} == russian
     for name in policy.providers.keys() - russian:
-        assert policy.providers[name] in {"blocked", "proxy"}
+        assert policy.providers[name] == "proxy"
+        assert policy.choices(name) == ("proxy", "blocked")
     policy.providers["custom:approved"] = "direct"
     for name, mode in policy.providers.items():
         if name.startswith("custom:"):
@@ -165,6 +167,40 @@ def test_deployment_covers_every_builtin_and_protects_catalog_origins() -> None:
             assert policy.egress_for("custom:approved", url) == "blocked"
     assert policy.egress_for("custom:approved", "https://huggingface.co/api/models") == "blocked"
     assert policy.egress_for("custom:undeclared", "https://new.test") == "blocked"
+
+
+async def test_production_connect_only_for_approved_builtin_https_origins(control: RouterControl) -> None:
+    root = get_project_root()
+    config = load_json_config(root / "conf.json", silent=True)
+    proxy = require_json_object(config["proxy"])
+    prod = require_json_object(yaml.safe_load((root / "deploy/helm/agent-lab/values-prod.yaml").read_text()))
+    router = require_json_object(prod["router"])
+    policy = RouterEgressPolicy.model_validate({
+        **require_json_object(proxy["router"]), "http_connect_providers": router["httpConnectProviders"],
+    })
+    allowed = {name for name, mode in policy.providers.items() if mode == "proxy"}
+    assert len(allowed) == 12 and set(policy.http_connect_providers) == allowed
+    pool = ["http://user:password@proxy.test:3128"]
+    config_proxy = ProxyConfig(enabled=True, proxies=pool, router=policy)
+    control.egress.policy = policy
+    assert not policy.allow_http_connect and not policy.permits_http_connect()
+    for provider, base in LLM_PROVIDER_DEFAULT_BASE_URLS.items():
+        endpoint = base + "/chat/completions"
+        catalog = LLM_PROVIDER_DEFAULT_MODELS_URLS[provider]
+        if provider not in allowed:
+            assert not control.egress.candidates(endpoint, pool)
+            continue
+        assert available_route(config_proxy, provider, catalog, catalog=True) == "proxy"
+        assert available_route(config_proxy, provider, endpoint) == "proxy"
+        path, grant = await control.egress.plan(endpoint, "proxy", pool)
+        assert path.proxy and not path.alternate_direct and grant["connect_only"] is True
+        assert not policy.scoped({provider: "blocked"}).permits_http_connect(endpoint=endpoint)
+        assert not control.egress.candidates(endpoint.replace("https:", "http:"), pool)
+    for url in ("https://custom.test", "https://api.openai.com.invalid/v1", "https://api.openai.com:8443/v1"):
+        assert not control.egress.candidates(url, pool)
+    for invalid in (["groq", "groq"], ["yandex"], ["custom:lab"], ["missing"]):
+        with pytest.raises(ValueError, match="HTTP CONNECT providers"):
+            _ = RouterEgressPolicy(providers=policy.providers, http_connect_providers=invalid)
 
 
 def test_http_connect_exception_is_limited_to_selected_proxy_catalogs() -> None:

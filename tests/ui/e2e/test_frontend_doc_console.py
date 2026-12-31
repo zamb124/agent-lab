@@ -748,6 +748,9 @@ async def test_frontend_api_keys_create(
     banner = keys_page.locator(".secret-banner")
     await expect(banner).to_be_visible(timeout=30000)
     await expect(banner.locator("code")).to_be_visible(timeout=30000)
+    # Скрываем одноразовый секрет только на снимке, сохраняя размер блока.
+    if not scenario.disabled():
+        await banner.locator("code").evaluate("(el) => el.style.setProperty('-webkit-text-security', 'disc')")
     await scenario.step(
         "Скопируйте секрет: он показывается один раз",
         page,

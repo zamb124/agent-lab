@@ -31,6 +31,7 @@ export type AIProviderErrorClass = "rate_limited" | "payment_required" | "auth_r
 export interface AIProviderNetwork {
     "provider": string;
     "label": string;
+    "proxy_configured": boolean;
     "inherited": ProviderEgress;
     "override": ProviderEgress | null;
     "active": ProviderEgress;

@@ -55,7 +55,7 @@ class RouterEgress:
     ) -> dict[str, JsonObject]:
         routes = approved_proxies(
             approved, secure_destination=urlsplit(endpoint).scheme == "https",
-            allow_http_connect=self.policy.permits_http_connect(catalog_provider),
+            allow_http_connect=self.policy.permits_http_connect(catalog_provider, endpoint=endpoint),
         )
         result: dict[str, JsonObject] = {}
         for route_id, route in routes.items():

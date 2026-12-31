@@ -1063,10 +1063,16 @@ async def test_cross_company_attachments_and_reactions(
         details="Выберите изображение, проверьте имя файла и добавьте подпись.",
         details_en="Select the image, check the file name and add a caption.",
     )
+    async def _wait_for_mockup(page: Page) -> None:
+        image = page.locator("sync-message-bubble").filter(has_text=caption).locator(".image-wrap img").first
+        await expect(image).to_be_visible(timeout=30_000)
+        await image.evaluate("img => img.decode()")
+
     await _submit_message(composer)
     await expect(
         ui_page_system.locator("sync-message-bubble").get_by_text(caption, exact=True)
     ).to_be_visible(timeout=60_000)
+    await _wait_for_mockup(ui_page_system)
     await scenario.step(
         "Проверьте отправленный файл",
         ui_page_system,
@@ -1079,9 +1085,7 @@ async def test_cross_company_attachments_and_reactions(
 
     # ── B: видит превью изображения в ленте ──
     await _open_shared_channel_company2(ui_page_company2, channel_name)
-    await expect(
-        ui_page_company2.locator("sync-message-bubble").locator(".image-wrap img").first
-    ).to_be_visible(timeout=30_000)
+    await _wait_for_mockup(ui_page_company2)
     await scenario.step(
         "Партнёр видит вложение в общем канале",
         ui_page_company2,

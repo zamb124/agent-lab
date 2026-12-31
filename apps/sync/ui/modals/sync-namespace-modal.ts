@@ -38,12 +38,10 @@ export class SyncNamespaceModal extends PlatformFormModal {
         name: { type: String },
         _transcribe: { state: true },
         _speechToChat: { state: true },
-        _hydrated: { state: true },
     };
     declare name: string;
     declare _transcribe: unknown;
     declare _speechToChat: unknown;
-    declare _hydrated: unknown;
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
@@ -87,14 +85,13 @@ export class SyncNamespaceModal extends PlatformFormModal {
         this.name = '';
         this._transcribe = false;
         this._speechToChat = false;
-        this._hydrated = false;
         this._namespaces = this.useResource('sync/namespaces', { autoload: true });
         this._update = this.useOp('sync/namespace_update');
     }
 
     override updated(changed: PropertyValues<this>): void {
         super.updated?.(changed);
-        if (this._hydrated) return;
+        if (this.isDirty || this._namespaces.loading) return;
         const item = this._namespaces.byId[this.name];
         if (!item) return;
         const settings = item.sync_settings;
@@ -102,7 +99,6 @@ export class SyncNamespaceModal extends PlatformFormModal {
             this._transcribe = settings.transcribe_voice_messages === true;
             this._speechToChat = settings.speech_to_chat_enabled === true;
         }
-        this._hydrated = true;
     }
 
     _onTranscribeToggle(event: Event) {
@@ -137,8 +133,7 @@ export class SyncNamespaceModal extends PlatformFormModal {
         if (typeof this.name !== 'string' || this.name === '') {
             return html`<platform-empty-state icon="layers" title=${this.t('namespace_settings.no_namespace')}></platform-empty-state>`;
         }
-        const item = this._namespaces.byId[this.name];
-        if (!item && this._namespaces.loading) {
+        if (!this.isDirty && this._namespaces.loading) {
             return html`<platform-empty-state loading></platform-empty-state>`;
         }
         return html`

@@ -101,6 +101,7 @@ class AIProviderNetworkUpdate(StrictBaseModel):
 class AIProviderNetwork(StrictBaseModel):
     provider: str
     label: str
+    proxy_configured: bool
     inherited: ProviderEgress
     override: ProviderEgress | None
     active: ProviderEgress
@@ -626,10 +627,13 @@ async def _network_rows(di: Di, company: Company, aip: CompanyAIProviders) -> li
     effective = inherited.scoped(configured)
     names = {key: provider_display_name(key) for key in LLM_PROVIDER_DEFAULT_BASE_URLS}
     names.update({f"{CUSTOM_PROVIDER_REF_PREFIX}{p.id}": p.label for p in aip.custom_providers})
+    endpoints = dict(LLM_PROVIDER_DEFAULT_BASE_URLS)
+    endpoints.update({f"{CUSTOM_PROVIDER_REF_PREFIX}{p.id}": str(p.base_url) for p in aip.custom_providers})
     return [
         AIProviderNetwork(
             provider=key, label=names[key], inherited=inherited.mode_for(key), override=configured.get(key),
             active=effective.mode_for(key), choices=list(inherited.choices(key)),
+            proxy_configured=bool(access and has_permitted_proxy(access.proxy, inherited, endpoints[key])),
         )
         for key in sorted(names, key=lambda item: names[item].casefold())
     ]
@@ -711,13 +715,9 @@ async def op_ai_providers_snapshot(
     aip = _load_aip(company)
     brand = resolve_brand_or_primary(payload.public_host)
     linnex_llms_models = await di.platform_free_models_cache.read_linnex_llms_model_options()
-    access = di.router_http.access
     return {
         "network": {
             "system": company.company_id == SYSTEM_COMPANY_ID,
-            "proxy_configured": bool(access and has_permitted_proxy(
-                access.proxy, access.control.egress.policy, secure_destination=True,
-            )),
             "providers": [require_json_object(row.model_dump(mode="json")) for row in await _network_rows(di, company, aip)],
         },
         "connections": [
