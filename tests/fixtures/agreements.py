@@ -64,7 +64,7 @@ class BusinessWorkspace:
 
 
 async def business_workspace(
-    client: AsyncClient, applicant: dict[str, str], unique_id: str, *, domain: str = "linnex.io",
+    client: AsyncClient, applicant: dict[str, str], unique_id: str, *, domain: str = "linnex.io", personal: bool = False,
 ) -> BusinessWorkspace:
     applicant = {**applicant, "Host": domain}
     slug = f"firm-{unique_id}"[:46]
@@ -73,10 +73,12 @@ async def business_workspace(
     request: JsonObject = {"draft": draft, "party": {
         "kind": "company", "authority": "director", "inn": "1234567890", "registered_name": "ООО «Маяк»",
     }}
-    confirmation = await acceptance(client, applicant, "companies", request)
-    accepted = await client.post(path, headers=applicant, json={
-        "draft": draft, "confirmation": {**confirmation, "authorized": True},
-    })
+    if personal:
+        body = await workspace_request(client, applicant, "Маяк", slug)
+    else:
+        confirmation = await acceptance(client, applicant, "companies", request)
+        body = {"draft": draft, "confirmation": {**confirmation, "authorized": True}}
+    accepted = await client.post(path, headers=applicant, json=body)
     assert accepted.status_code == 200, accepted.text
     company = await Company.by_subdomain(slug)
     assert company is not None and company.owner_user_id

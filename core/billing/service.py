@@ -998,8 +998,9 @@ class BillingService:
 
         _ = await UsageRecord.set(usage_record)
         if effective_cost != 0:
-            company.balance -= effective_cost
-            company.current_month_spent += effective_cost
+            charge = Decimal(str(effective_cost))
+            company.balance = float(Decimal(str(company.balance)) - charge)
+            company.current_month_spent = float(Decimal(str(company.current_month_spent)) + charge)
             _ = await company.save(update_fields=["balance", "current_month_spent"])
 
         logger.info(
@@ -1272,11 +1273,9 @@ class BillingService:
     async def reset_monthly_billing(self, company_id: str):
         """Сбрасывает месячный биллинг компании (вызывается в начале месяца)"""
 
-        company = await Company.get(company_id)
-        if not company:
-            raise ValueError(f"Company {company_id} not found")
-        company.current_month_spent = 0.0
-        company.billing_period_start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-
-        _ = await Company.set(company)
+        async with atomic(using="shared"):
+            company = await Company.lock_by_id(company_id)
+            company.current_month_spent = 0.0
+            company.billing_period_start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            _ = await company.save(update_fields=["current_month_spent", "billing_period_start"])
         logger.info("billing.monthly_reset", company_id=company_id)

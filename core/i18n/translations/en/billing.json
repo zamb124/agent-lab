@@ -48,6 +48,11 @@
     },
     "payment_history": {
         "title": "Payment History",
+        "refresh": "Refresh",
+        "older": "Older",
+        "newer": "Newer",
+        "error": "Could not update payment history. Try again.",
+        "loading": "Loading history…",
         "empty_title": "Payment history is empty",
         "empty_description": "Payments will appear here after balance replenishment"
     },

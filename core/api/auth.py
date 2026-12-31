@@ -18,6 +18,7 @@ from pydantic import Field as PydanticField
 from core.api.companies import current_company_membership
 from core.app_state import get_request_token_data
 from core.config import get_settings
+from core.config.base import PLATFORM_DEFAULT_APEX
 from core.di.platform import Di, PlatformDi
 from core.identity.login_policy import foreign_login_allowed
 from core.logging import get_logger
@@ -237,7 +238,15 @@ def _login_providers(request: Request, di: PlatformDi) -> list[AuthProvider]:
         peer_host=peer_host if isinstance(peer_host, str) else None,
         forwarded_for=request.headers.getlist("x-forwarded-for"),
     )
-    return di.auth_service.get_available_providers(allow_foreign=allow_foreign)
+    providers = di.auth_service.get_available_providers(allow_foreign=allow_foreign)
+    if AuthProvider.SBER in providers:
+        try:
+            supported = get_host_with_port(request.headers.get("host", "")) == PLATFORM_DEFAULT_APEX
+        except ValueError:
+            supported = False
+        if not supported:
+            providers.remove(AuthProvider.SBER)
+    return providers
 
 
 def _require_login_provider(request: Request, di: PlatformDi, provider: AuthProvider) -> None:
@@ -257,7 +266,9 @@ async def get_auth_providers(request: Request, response: Response, di: Di):
         "providers": [
             {
                 "name": provider.value,
-                "display_name": "VK ID" if provider == AuthProvider.VK else provider.value.title(),
+                "display_name": {AuthProvider.VK: "VK ID", AuthProvider.SBER: "Сбер ID"}.get(
+                    provider, provider.value.title()
+                ),
                 "auth_url": f"{request.url.path.removesuffix('/providers')}/login/{provider.value}",
             }
             for provider in providers
@@ -299,6 +310,8 @@ async def start_auth(
         )
 
     _require_login_provider(request, di, provider)
+    if provider == AuthProvider.SBER and redirect_uri is not None:
+        raise HTTPException(status_code=400, detail="Sber ID uses a fixed redirect URI")
     response.headers["Cache-Control"] = "no-store"
     mobile = None
     if mobile_app is not None or challenge is not None:

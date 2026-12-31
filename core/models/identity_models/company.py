@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime
-from typing import ClassVar, Self
+from decimal import Decimal
+from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
 from oxyde import Index, atomic, execute_raw
+from oxyde.queries.base import SupportsExecute
 from pydantic import BaseModel, Field
 
 from core.models.billing_models import TariffPlan
@@ -136,6 +138,21 @@ class Company(PlatformModel):
         description="Время последнего обновления",
         json_schema_extra={"readonly": True},
     )
+
+    @override
+    async def save(
+        self,
+        *,
+        client: SupportsExecute | None = None,
+        using: str | None = None,
+        update_fields: Iterable[str] | None = None,
+    ) -> Self:
+        """A profile snapshot must never overwrite concurrent ledger or usage updates."""
+        if update_fields is None:
+            update_fields = type(self).model_fields.keys() - {
+                "company_id", "balance", "current_month_spent", "billing_period_start",
+            }
+        return await super().save(client=client, using=using, update_fields=update_fields)
 
     @classmethod
     async def list_after_by_company_id_asc(cls, after: str, *, limit: int) -> list[CompanyOwnerEntry]:
@@ -349,7 +366,7 @@ class Company(PlatformModel):
             raise ValueError("company_id is required")
         async with atomic(using="shared"):
             company = await cls.lock_by_id(company_id)
-            company.balance += amount
+            company.balance = float(Decimal(str(company.balance)) + Decimal(str(amount)))
             _ = await company.save(update_fields=["balance"])
             return company
 

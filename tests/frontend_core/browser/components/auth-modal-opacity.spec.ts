@@ -12,6 +12,7 @@ import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
 import authRu from '../../../../core/i18n/translations/ru/auth.json' with { type: 'json' };
+import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
 import '@platform/lib/components/platform-modal-stack.js';
 import '@platform/lib/components/auth-modal.js';
 
@@ -25,7 +26,7 @@ function seedAuthCopy(): void {
     const previous = bus.getState().i18n.translations.ru;
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'ru', bundle: { ...previous, auth: authRu } },
+        { locale: 'ru', bundle: { ...previous, auth: authRu, platform: platformRu } },
         { source: 'system' },
     );
     bus.dispatch(
@@ -92,6 +93,8 @@ function errorText(root: HTMLElement): string {
 }
 
 async function shoot(root: HTMLElement, path: string): Promise<void> {
+    expect(shadow(root).querySelector('a[href="/terms"]')?.textContent?.trim()).to.equal(platformRu.agreement.show);
+    expect(shadow(root).querySelector('a[href="/policy"]')?.textContent?.trim()).to.equal(platformRu.agreement.privacy);
     const box = panel(root).getBoundingClientRect();
     if (box.width < 280 || box.height < 200 || box.top < 0 || box.bottom > window.innerHeight) {
         throw new Error(`auth clip ${path} ${box.x},${box.y} ${box.width}x${box.height}`);
@@ -138,31 +141,36 @@ describe('auth modal disabled opacity', function () {
         fixtureCleanup();
     });
 
-    it('при российском списке показывает только Яндекс и VK ID и запускает VK', async () => {
-        const bus = getPlatformBus();
-        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'google' }] });
-        bus.dispatch(CoreAuthEvents.DEMO_STATUS_LOADED, { enabled: false });
-        const starts: Array<{ provider: string; return_path: string }> = [];
-        bus.subscribeType(CoreAuthEvents.OAUTH_START_REQUESTED, (event) => starts.push(readStart(event.payload)));
-        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
-        bus.dispatch(CoreEvents.UI_MODAL_OPEN, {
-            kind: 'auth.login',
-            props: { skipEnterMotion: true, returnPath: '/dashboard' },
+    for (const [provider, label] of [['vk', 'Продолжить с VK ID'], ['sber', 'Войти по Сбер ID']] as const) {
+        it(`обновляет российский список и запускает ${provider} с обратным путём`, async () => {
+            const bus = getPlatformBus();
+            bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'google' }] });
+            bus.dispatch(CoreAuthEvents.DEMO_STATUS_LOADED, { enabled: false });
+            const starts: Array<{ provider: string; return_path: string }> = [];
+            bus.subscribeType(CoreAuthEvents.OAUTH_START_REQUESTED, (event) => starts.push(readStart(event.payload)));
+            const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+            bus.dispatch(CoreEvents.UI_MODAL_OPEN, {
+                kind: 'auth.login',
+                props: { skipEnterMotion: true, returnPath: '/dashboard' },
+            });
+            await elementUpdated(stack);
+            seedAuthCopy();
+            const root = modal();
+            expect(bus.getState().auth.providers.loading).to.equal(true);
+            expect(providerButtons(root)).to.have.length(0);
+            bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'yandex' }, { name: 'vk' }, { name: 'sber' }] });
+            await waitUntil(() => providerButtons(root).length === 3);
+            await elementUpdated(root);
+            expect(providerButtons(root).map((button) => button.textContent?.trim()))
+                .to.deep.equal(['Продолжить с Яндексом', 'Продолжить с VK ID', 'Войти по Сбер ID']);
+            const sber = buttonByText(root, 'Войти по Сбер ID');
+            expect(getComputedStyle(sber).backgroundColor).to.equal('rgb(33, 160, 56)');
+            expect(getComputedStyle(sber).color).to.equal('rgb(255, 255, 255)');
+            if (provider === 'sber') await shoot(root, '/tmp/auth-modal-ru-providers.png');
+            buttonByText(root, label).click();
+            expect(starts).to.deep.equal([{ provider, return_path: '/dashboard' }]);
         });
-        await elementUpdated(stack);
-        seedAuthCopy();
-        const root = modal();
-        expect(bus.getState().auth.providers.loading).to.equal(true);
-        expect(providerButtons(root)).to.have.length(0);
-        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'yandex' }, { name: 'vk' }] });
-        await waitUntil(() => providerButtons(root).length === 2);
-        await elementUpdated(root);
-        expect(providerButtons(root).map((button) => button.textContent?.trim()))
-            .to.deep.equal(['Продолжить с Яндексом', 'Продолжить с VK ID']);
-        await shoot(root, '/tmp/auth-modal-ru-providers.png');
-        buttonByText(root, 'Продолжить с VK ID').click();
-        expect(starts).to.deep.equal([{ provider: 'vk', return_path: '/dashboard' }]);
-    });
+    }
 
     it('кнопки входа в процессе берут общую непрозрачность', async () => {
         const starts: Array<{ provider: string; return_path: string }> = [];

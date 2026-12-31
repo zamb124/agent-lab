@@ -80,7 +80,7 @@ class PaymentTransaction(PlatformModel):
             raise ValueError(f"limit must be between 1 and {_HISTORY_MAX_LIMIT}")
         if offset < 0:
             raise ValueError("offset must be >= 0")
-        query = cls.objects.filter(company_id=company_id).order_by("-created_at")
+        query = cls.objects.filter(company_id=company_id).order_by("-created_at", "-transaction_id")
         if payment_provider is not None:
             query = query.filter(payment_provider=payment_provider)
         total = await query.count()
@@ -131,7 +131,9 @@ class PaymentTransaction(PlatformModel):
             if company_id is not None:
                 query = query.filter(company_id=company_id)
             if pending:
-                query = query.filter(status=PaymentStatus.PENDING)
+                query = query.filter(
+                    Q(status=PaymentStatus.PENDING) | Q(status=PaymentStatus.FAILED, next_check_at__isnull=False),
+                )
             else:
                 query = query.filter(status__in=[PaymentStatus.SUCCESS, PaymentStatus.REVIEW], external_payment_id__isnull=False)
             fresh = await query.filter(next_check_at__isnull=True).order_by("created_at", "transaction_id").limit(limit).all()
@@ -159,7 +161,7 @@ class PaymentTransaction(PlatformModel):
             return True
 
     @classmethod
-    async def reschedule_bank_check(cls, order_id: str, lease: datetime, due: datetime) -> None:
+    async def reschedule_bank_check(cls, order_id: str, lease: datetime, due: datetime | None) -> None:
         _ = await cls.objects.filter(transaction_id=order_id, next_check_at=lease).update(next_check_at=due)
 
     @classmethod
@@ -210,6 +212,7 @@ class PaymentTransaction(PlatformModel):
                 return False
             row.verify_payment(payment)
             row.status = payment.status
+            row.next_check_at = None
             row.external_payment_id = payment.external_payment_id
             row.completed_at = payment.completed_at
             _ = await row.save()
@@ -222,7 +225,7 @@ class PaymentTransaction(PlatformModel):
             raise ValueError("Payment does not match the stored order")
 
     @classmethod
-    async def finalize_credit(cls, transaction: Self) -> Company | None:
+    async def finalize_credit(cls, transaction: Self, *, bank_reconciled: bool = False) -> Company | None:
         """Ставит success, claim внешней операции и зачисление в одной транзакции shared.
 
         Повтор после ``balance_applied`` возвращает None. Строки ещё нет (грант) — вставка.
@@ -232,9 +235,18 @@ class PaymentTransaction(PlatformModel):
         async with atomic(using="shared"):
             stored = await cls.lock_by_transaction_id(transaction.transaction_id)
             if stored is not None:
-                if stored.balance_applied or stored.status != PaymentStatus.PENDING:
+                if stored.balance_applied or stored.status not in (PaymentStatus.PENDING, PaymentStatus.FAILED):
                     return None
                 stored.verify_payment(transaction)
+                if stored.status == PaymentStatus.FAILED:
+                    # Contradictory callbacks cannot post money. Only a matching
+                    # CheckOrder capture can resolve a previous rejection.
+                    if stored.payment_provider != PaymentProviderType.TINKOFF:
+                        return None
+                    if not bank_reconciled:
+                        stored.next_check_at = utcnow()
+                        _ = await stored.save(update_fields=["next_check_at"])
+                        return None
             elif transaction.payment_provider != PaymentProviderType.GRANT:
                 raise ValueError("Missing payment order")
             effective = stored if stored is not None else transaction

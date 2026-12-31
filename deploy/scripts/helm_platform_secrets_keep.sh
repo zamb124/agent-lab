@@ -6,6 +6,11 @@
 
 set -euo pipefail
 
+if [ "${AUTH_SBER_FROM_LOCAL:-}" = "1" ]; then
+  cd "$(dirname "$0")/../.."
+  exec uv run python -m deploy.scripts.sber_credentials --helm
+fi
+
 if [ -n "${POSTGRES_PASSWORD:-}" ]; then
   bash "$(dirname "$0")/helm_platform_secrets_json.sh"
   exit 0
@@ -61,6 +66,10 @@ fields = {
     "hfToken": "hf-token",
     "authYandexClientId": "auth-yandex-client-id",
     "authVkClientId": "auth-vk-client-id",
+    "authSberClientId": "auth-sber-client-id",
+    "authSberClientSecret": "auth-sber-client-secret",
+    "authSberP12Base64": "auth-sber-p12-base64",
+    "authSberP12Password": "auth-sber-p12-password",
     "authYandexClientSecret": "auth-yandex-client-secret",
     "authGoogleClientId": "auth-google-client-id",
     "authGoogleClientSecret": "auth-google-client-secret",
@@ -163,6 +172,17 @@ if vk_id := os.getenv("AUTH_VK_CLIENT_ID"):
     if not vk_id.isascii() or not vk_id.isdecimal():
         sys.exit("AUTH_VK_CLIENT_ID должен содержать только цифры из поля ID приложения VK ID")
     payload["authVkClientId"] = vk_id
+# При смене приложения не смешиваем старый сертификат и новые ключи.
+sber = {
+    "authSberClientId": os.getenv("AUTH_SBER_CLIENT_ID"),
+    "authSberClientSecret": os.getenv("AUTH_SBER_CLIENT_SECRET"),
+    "authSberP12Base64": os.getenv("AUTH_SBER_P12_BASE64"),
+    "authSberP12Password": os.getenv("AUTH_SBER_P12_PASSWORD"),
+}
+if any(sber.values()):
+    if not all(sber.values()):
+        sys.exit("Передайте весь комплект AUTH_SBER_*")
+    payload.update(sber)
 if payload["proxyEnabled"] == "":
     payload["proxyEnabled"] = "false"
 if payload["proxyProxies"] == "":

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT, TEST_RAG_PORT
+from tests.fixtures.test_database_env import TEST_FLOWS_PORT, TEST_NETWORKLE_PORT, TEST_RAG_PORT
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +24,7 @@ class ServiceUiSpec:
 SERVICE_UI_REGISTRY: dict[str, ServiceUiSpec] = {
     "flows": ServiceUiSpec(
         key="flows",
-        port=9001,
+        port=TEST_FLOWS_PORT,
         spa_path="/flows/example_react",
         shell_selector="flows-app",
         title=None,

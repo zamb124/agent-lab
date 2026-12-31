@@ -13,7 +13,7 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import './fields/platform-field-shell.js';
 import { PlatformModal } from './glass-modal.js';
-import { loginProviderButtons } from '../utils/login-providers.js';
+import { loginProviderButtons, loginProviderStyles } from '../utils/login-providers.js';
 import { buildFrontendPublicPath, publicSupportPath } from '../utils/build-service-entry-url.js';
 import { isStandaloneOrNativeAppShell } from '../utils/native-app-shell.js';
 import { registerModalKind } from '../utils/modal-registry.js';
@@ -64,6 +64,7 @@ export class AuthModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        loginProviderStyles,
         css`
             .modal-subtitle { text-align: center; opacity: 0.7; margin-bottom: var(--space-6); }
             .providers { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -262,8 +263,8 @@ export class AuthModal extends PlatformModal {
         return html`
             <p class="modal-subtitle">${this.t('auth.subtitle')}</p>
             <p class="modal-subtitle">
-                <a href="/terms" target="_blank" rel="noopener noreferrer">${this.t('agreement.show')}</a>
-                · <a href="/policy" target="_blank" rel="noopener noreferrer">${this.t('agreement.privacy')}</a>
+                <a href="/terms" target="_blank" rel="noopener noreferrer">${this.t('agreement.show', null, 'platform')}</a>
+                · <a href="/policy" target="_blank" rel="noopener noreferrer">${this.t('agreement.privacy', null, 'platform')}</a>
             </p>
             <div class="providers">
                 ${this._renderProviders()}

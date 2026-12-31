@@ -1,9 +1,12 @@
 """REST-зеркало команд `frontend/billing/*`."""
 
-from fastapi import APIRouter, Response
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response
 
 from apps.frontend.di import Di
 from apps.frontend.models import (
+    BillingHistoryRequest,
     BillingPlanChangeResponse,
     BillingSubscription,
     BillingUsage,
@@ -28,7 +31,7 @@ from core.models.payment_models import (
     PaymentQuote,
     TransactionResponse,
 )
-from core.pagination import ListResponse
+from core.pagination import OffsetPage
 from core.websocket import EmptyPayload
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
@@ -75,6 +78,10 @@ async def get_invoice(number: str, di: Di) -> Response:
     })
 
 
-@router.get("/history", response_model=ListResponse[TransactionResponse])
-async def get_payment_history(di: Di) -> ListResponse[TransactionResponse]:
-    return await op_billing_payment_history(EmptyPayload(), user=require_context().user, di=di)
+@router.get("/history", response_model=OffsetPage[TransactionResponse])
+async def get_payment_history(
+    di: Di, offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> OffsetPage[TransactionResponse]:
+    return await op_billing_payment_history(
+        BillingHistoryRequest(offset=offset), user=require_context().user, di=di,
+    )

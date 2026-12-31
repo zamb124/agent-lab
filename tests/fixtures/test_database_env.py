@@ -30,11 +30,12 @@ def _service_port(name: str, default: int) -> int:
 TEST_ROUTER_CONTROL_TOKEN = "test-only-router-control-service-token"
 TEST_ROUTER_INFERENCE_TOKEN = "test-only-router-inference-replica-token"
 TEST_ROUTER_PROVIDER_PORT = _service_port("ROUTER_PROVIDER", 19031)
+TEST_FLOWS_PORT = _service_port("FLOWS", 9001)
 TEST_RAG_PORT = _service_port("RAG", 9002)
 TEST_NETWORKLE_PORT = _service_port("NETWORKLE", 9003)
 TEST_SANDBOX_PORT = _service_port("SANDBOX", 9029)
-if len({TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT, TEST_ROUTER_PROVIDER_PORT}) != 4:
-    raise ValueError("TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT and TEST_ROUTER_PROVIDER_PORT must differ")
+if len({TEST_FLOWS_PORT, TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT, TEST_ROUTER_PROVIDER_PORT}) != 5:
+    raise ValueError("TEST_FLOWS_PORT, TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT and TEST_ROUTER_PROVIDER_PORT must differ")
 
 
 # Match the IPv4-only port published by docker-compose-test.yaml for every service.
@@ -73,7 +74,7 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "HF_HUB_OFFLINE": "1",
     "TRANSFORMERS_OFFLINE": "1",
     "SERVER__DEFAULT_TENANT_ID": "test_tenant",
-    "SERVER__FLOWS_SERVICE_URL": "http://localhost:9001",
+    "SERVER__FLOWS_SERVICE_URL": f"http://localhost:{TEST_FLOWS_PORT}",
     "SERVER__RAG_SERVICE_URL": f"http://localhost:{TEST_RAG_PORT}",
     "SERVER__NETWORKLE_SERVICE_URL": f"http://localhost:{TEST_NETWORKLE_PORT}",
     "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",

@@ -1,10 +1,10 @@
 # Choose which company to work in
 
-**Purpose:** Find the company you were invited to and open its workspace.
+**Purpose:** Open the company you were invited to.
 
-**Problems solved:** you signed in but see someone else's data — the wrong company is active; switch it in one click here.
+**Problems solved:** If you work with several companies, check which one is active before editing a project.
 
-**Result:** the right company selected — the console shows its projects, team and settings.
+**Result:** The dashboard shows the selected company’s projects, team and settings.
 
 ## Step 1. Open the company picker
 
@@ -26,8 +26,8 @@ If the company is missing, check which account you signed in with.
 
 ## Step 4. Click a card or create a company
 
-**Result demonstration.** The active company is marked with a colored border — clicking another card switches the console to it. «Create company» registers a new organisation: for a separate business or a client.
+**Result demonstration.** A border marks the active company. Select another card to switch. To give a project a separate balance, choose Create company.
 
-**Summary.** Switching takes a second; switch back the same way — via this page or the user menu.
+**Summary.** Switch back from this page or the user menu.
 
 ![Click a card or create a company](select-company--04-select-company-active.png)

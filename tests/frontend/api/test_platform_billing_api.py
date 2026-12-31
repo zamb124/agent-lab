@@ -5,6 +5,9 @@ API platform-billing: доступ system, цены, отчёт usage.
 
 from __future__ import annotations
 
+import asyncio
+from uuid import uuid4
+
 import pytest
 
 from core.models.billing_models import TariffPlan
@@ -476,7 +479,7 @@ async def test_platform_billing_default_settlement_rules_template(frontend_clien
 async def test_platform_billing_balance_grant_forbidden_non_system(frontend_client_with_auth):
     response = await frontend_client_with_auth.post(
         "/frontend/api/platform-billing/balance-grant",
-        json={"company_id": "system", "amount": 1.0},
+        json={"operation_id": str(uuid4()), "company_id": "system", "amount": 1.0},
     )
     assert response.status_code == 403
 
@@ -488,7 +491,7 @@ async def test_platform_billing_balance_grant_unknown_company_404(
     cid = f"no_co_{unique_id}"
     response = await frontend_client_system.post(
         "/frontend/api/platform-billing/balance-grant",
-        json={"company_id": cid, "amount": 1.0},
+        json={"operation_id": str(uuid4()), "company_id": cid, "amount": 1.0},
     )
     assert response.status_code == 404
 
@@ -510,12 +513,15 @@ async def test_platform_billing_balance_grant_creates_grant_transaction(
     )
     await Company.set(company)
     try:
-        r = await frontend_client_system.post(
-            "/frontend/api/platform-billing/balance-grant",
-            json={"company_id": cid, "amount": 2.5, "note": f"n-{unique_id}"},
-        )
-        assert r.status_code == 200
-        data = r.json()
+        path = "/frontend/api/platform-billing/balance-grant"
+        body = {"operation_id": str(uuid4()), "company_id": cid, "amount": 2.5, "note": f"n-{unique_id}"}
+        replies = await asyncio.gather(*(frontend_client_system.post(path, json=body) for _ in range(6)))
+        assert all(r.status_code == 200 for r in replies), [r.text for r in replies]
+        data = replies[0].json()
+        assert all(r.json() == data for r in replies)
+        for change in ({"amount": 3.5}, {"note": "different"}):
+            conflict = await frontend_client_system.post(path, json={**body, **change})
+            assert conflict.status_code == 409 and conflict.json()["error_code"] == "idempotency_key_reused"
         assert data["amount"] == 2.5
         assert data["company_id"] == cid
         assert data["balance"] == 12.5
@@ -530,4 +536,5 @@ async def test_platform_billing_balance_grant_creates_grant_transaction(
         assert by_id[0].payment_provider == PaymentProviderType.GRANT
         assert by_id[0].metadata["note"] == f"n-{unique_id}"
     finally:
+        await PaymentTransaction.delete_for_company(cid)
         await Company.delete_by_id(cid)

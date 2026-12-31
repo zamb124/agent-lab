@@ -7,6 +7,7 @@ import re
 import uuid
 
 import httpx2
+from oxyde import atomic
 
 from core.clients.payment.base_provider import (
     PaymentRequest,
@@ -198,6 +199,7 @@ class PaymentService:
         company_id: str,
         amount: float,
         grantor_user_id: str,
+        operation_id: uuid.UUID,
         note: str | None = None,
     ) -> BalanceGrantResult:
         """
@@ -207,7 +209,7 @@ class PaymentService:
         if amount < 0.01:
             raise ValueError("amount must be at least 0.01")
         now = utcnow()
-        transaction_id = generate_payment_transaction_id(company_id)
+        transaction_id = f"{company_id}:grant-{operation_id.hex}"
         meta: JsonObject = {
             "granted_by_user_id": grantor_user_id,
         }
@@ -226,10 +228,19 @@ class PaymentService:
             completed_at=now,
             metadata=meta,
         )
-        _ = await self.finalize_successful_payment(transaction)
-        company = await Company.get(company_id)
-        if not company:
-            raise ValueError(f"Company {company_id} not found after grant")
+        # A retry may arrive while the first grant is committing. Serialize before
+        # looking for the operation so both calls observe the same result.
+        async with atomic(using="shared"):
+            company = await Company.lock_by_id(company_id)
+            existing = await PaymentTransaction.by_transaction_id(transaction_id)
+            if existing is None:
+                credited = await PaymentTransaction.finalize_credit(transaction)
+                if credited is None:
+                    raise RuntimeError("Grant was not posted")
+                company = credited
+            elif (existing.payment_provider != PaymentProviderType.GRANT or not existing.balance_applied
+                  or existing.user_id != grantor_user_id or existing.amount != amount or existing.metadata != meta):
+                raise PlatformConflictError("Grant operation mismatch", error_code="idempotency_key_reused")
         logger.info(
             "payments.balance_grant_applied",
             company_id=company_id,
@@ -332,6 +343,9 @@ class PaymentService:
             _ = await PaymentNotification.set(notification)
             return
 
+        if transaction.status == PaymentStatus.FAILED and status == PaymentStatus.SUCCESS.value:
+            logger.warning("payments.contradictory_confirmation", transaction_id=transaction_id)
+            _ = await PaymentTransaction.finalize_credit(transaction)
         if transaction.status != PaymentStatus.PENDING:
             logger.warning(
                 "payments.transaction_already_processed",
@@ -441,18 +455,20 @@ class PaymentService:
             return await self._apply_return(transaction, operation.status, operation.amount)
         if operation.amount != transaction.amount:
             raise ValueError("Bank operation does not match the order")
-        if transaction.status != PaymentStatus.PENDING:
+        if transaction.status not in (PaymentStatus.PENDING, PaymentStatus.FAILED):
             return False
         transaction.completed_at = utcnow()
         if operation.status == PaymentStatus.SUCCESS:
             transaction.status = PaymentStatus.SUCCESS
-            return await self.finalize_successful_payment(transaction)
+            return await self.finalize_successful_payment(transaction, bank_reconciled=True)
         if operation.status == PaymentStatus.FAILED:
             transaction.status = operation.status
             return await PaymentTransaction.close_pending(transaction)
         raise ValueError(f"unexpected payment sync status: {operation.status.value}")
 
-    async def finalize_successful_payment(self, transaction: PaymentTransaction) -> bool:
+    async def finalize_successful_payment(
+        self, transaction: PaymentTransaction, *, bank_reconciled: bool = False,
+    ) -> bool:
         """
         Атомарно фиксирует успешную транзакцию и зачисляет средства.
 
@@ -460,7 +476,7 @@ class PaymentService:
         одной DB-транзакции. Повторные webhook/sync вызовы возвращают False после
         проверки balance_applied под row lock.
         """
-        company = await PaymentTransaction.finalize_credit(transaction)
+        company = await PaymentTransaction.finalize_credit(transaction, bank_reconciled=bank_reconciled)
         if company is None:
             logger.warning(
                 "payments.balance_already_applied",

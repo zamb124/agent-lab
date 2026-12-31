@@ -271,7 +271,7 @@ export class PlatformUser extends PlatformElement {
 
                     ${actions.calendar}
                     ${actions.mail}
-                    ${actions.support}
+                    ${this.block ? null : actions.support}
                     ${actions.documentation}
                     ${actions.language}
 

@@ -107,6 +107,11 @@
     
     /* ========== АКЦЕНТНЫЕ ЦВЕТА ========== */
     
+    /* Кнопка входа по Сбер ID. https://developers.sber.ru/docs/ru/sberid/guidebook */
+    --auth-sber-bg: #21A038;
+    --auth-sber-hover: #1E9032;
+    --auth-sber-text: #fff;
+
     /* Командные пиктограммы в меню профиля и переключателе сервисов. */
     --icon-tile-ink: #fff;
     --icon-tile-indigo: #6853E4;

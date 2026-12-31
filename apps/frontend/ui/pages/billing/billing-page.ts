@@ -4,7 +4,7 @@
  * Источники (apps/frontend/api/billing.py):
  *   - subscription: BillingSubscription (plan, balance, available_balance, router_held, monthly_budget, current_month_spent, billing_period_start)
  *   - usage:        BillingUsage (total_cost, total_calls, by_resource, by_user)
- *   - history:      list of TransactionResponse (created_at, amount, status, payment_provider, metadata)
+ *   - history:      OffsetPage of TransactionResponse (created_at, amount, status, payment_provider, metadata)
  *
  * Действия:
  *   - кнопка «Top up» открывает FrontendTopupModal
@@ -145,6 +145,21 @@ export class FrontendBillingPage extends PlatformPage {
                 margin: 0 0 var(--space-3) 0;
             }
 
+            .history { margin-block-start:var(--page-section-gap); }
+            .history-bar, .history-controls {
+                display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;
+            }
+            .history-bar { justify-content:space-between;margin-block-end:var(--space-3); }
+            .history-bar h3 { margin:0; }
+            .history-controls { margin-inline-start:auto; }
+            .history-bar .btn { min-height:48px;min-width:48px; }
+            .history-refresh { order:1; }
+            @media (max-width:640px) {
+                .history-bar { display:grid;grid-template-columns: minmax(0, 1fr) auto; }
+                .history-refresh { grid-column:2;grid-row:1; }
+                .history-controls { grid-column:1 / -1;margin-inline-start:0; }
+                .history-controls .btn { flex:1;padding-inline:var(--space-1); }
+            }
             .records-table .num { font-variant-numeric: tabular-nums; }
             .records-table .invoice-id {word-break:break-all;user-select:all;font-size:var(--text-xs)}
             .records-table .receipt-message {max-width:28ch;color:var(--text-secondary);font-size:var(--text-sm)}
@@ -216,6 +231,7 @@ export class FrontendBillingPage extends PlatformPage {
             return;
         }
         if (this._refreshTimer !== undefined || this._history.busy || this._refreshCount >= 4) return;
+        if (this._historyOffset !== 0) return;
         const recent = historyItems(this._history.lastResult).filter(row =>
             row.payment_provider === 'tinkoff' && typeof row.created_at === 'string'
             && Date.now() - instantMilliseconds(row.created_at) < 30 * 60_000
@@ -225,8 +241,8 @@ export class FrontendBillingPage extends PlatformPage {
         this._refreshTimer = window.setTimeout(() => {
             this._refreshTimer = undefined;
             this._refreshCount++;
-            this._history.run();
-            if (pending && !this._subscription.busy) this._subscription.run();
+            if (this._history.busy || this._historyOffset !== 0) return;
+            void this._loadHistory(0, true);
         }, 4_000 * 2 ** this._refreshCount);
     }
 
@@ -301,6 +317,11 @@ export class FrontendBillingPage extends PlatformPage {
 
             ${renderSandboxTime(this, record?.sandbox)}
             ${record?.can_change_plan === true ? this._renderPlans(plan) : nothing}
+        `;
+    }
+
+    private _renderPrices() {
+        return html`
             <section>
                 <h3>${this.t('price.title')}</h3>
                 <div class="stat-meta">${this.t('price.description')}</div>
@@ -434,33 +455,73 @@ export class FrontendBillingPage extends PlatformPage {
             return html`<span class="receipt-message" role="status">${row.receipt_status === 'error'
                 ? this.t('history_table.receipt_error') : this.t('history_table.receipt_waiting')}</span>`;
         }
-        return html`<div class="receipt-links">${links.map((link, index) => {
+        return html`<div class="receipt-links">${links.map(link => {
             if (typeof link.url !== 'string' || !link.url.startsWith('https://')) return nothing;
+            const sameKind = links.filter(other => other.refund === link.refund);
             const label = link.refund ? this.t('history_table.refund_receipt') : this.t('history_table.open_receipt');
             return html`<a class="receipt-link" href=${link.url} target="_blank" rel="noopener noreferrer"
                 title=${this.t('history_table.print_hint')}>
-                ${label}${links.length > 1 ? ` · ${index + 1}` : nothing}
+                ${label}${sameKind.length > 1 ? ` · ${sameKind.indexOf(link) + 1}` : nothing}
                 <platform-icon name="external-link" size="16" aria-hidden="true"></platform-icon>
             </a>`;
         })}</div>`;
     }
 
+    private get _historyOffset(): number {
+        const page = this._history.lastResult;
+        return isPlainRecord(page) && typeof page.offset === 'number' ? page.offset : 0;
+    }
+
+    private async _loadHistory(offset: number, automatic = false): Promise<void> {
+        if (this._history.busy) return;
+        if (!automatic) this._refreshCount = 0;
+        // The balance read must start after the history read. Otherwise it can
+        // finish with the pre-refund amount while the row already shows Refunded.
+        const result = await this._history.run({ offset });
+        if (this.isConnected && result) await this._subscription.run();
+    }
+
     _renderHistory(history: Record<string, unknown>[]) {
-        if (history.length === 0) {
-            return html`
-                <section>
+        const page = this._history.lastResult;
+        const offset = this._historyOffset;
+        const limit = isPlainRecord(page) && typeof page.limit === 'number' ? page.limit : 0;
+        const total = isPlainRecord(page) && typeof page.total === 'number' ? page.total : 0;
+        const busy = this._history.busy;
+        return html`
+            <section class="history" aria-busy=${busy ? 'true' : 'false'}>
+                <div class="history-bar">
                     <h3>${this.t('payment_history.title')}</h3>
-                    <platform-empty-state
+                        <button class="btn btn-ghost history-refresh" ?disabled=${busy || this._subscription.busy}
+                            aria-label=${this.t('payment_history.refresh')} title=${this.t('payment_history.refresh')}
+                            @click=${() => this._loadHistory(offset)}>
+                            <platform-icon name="refresh" size="18" aria-hidden="true"></platform-icon>
+                        </button>
+                    ${limit && (offset > 0 || total > limit) ? html`
+                        <div class="history-controls">
+                            <button class="btn btn-ghost" ?disabled=${busy || !offset}
+                                @click=${() => this._loadHistory(Math.max(0, offset - limit))}>
+                                ${this.t('payment_history.newer')}
+                            </button>
+                            <button class="btn btn-ghost" ?disabled=${busy || offset + limit >= total}
+                                @click=${() => this._loadHistory(offset + limit)}>
+                                ${this.t('payment_history.older')}
+                            </button>
+                        </div>` : nothing}
+                </div>
+                ${this._history.error ? html`<p role="alert">${this.t('payment_history.error')}</p>` : nothing}
+                ${history.length ? this._historyTable(history) : this._history.error ? nothing
+                    : busy ? html`<p role="status">${this.t('payment_history.loading')}</p>`
+                    : html`<platform-empty-state
                         icon="list-check"
                         title=${this.t('payment_history.empty_title')}
                         hint=${this.t('payment_history.empty_description')}
-                    ></platform-empty-state>
-                </section>
-            `;
-        }
+                    ></platform-empty-state>`}
+            </section>
+        `;
+    }
+
+    private _historyTable(history: Record<string, unknown>[]) {
         return html`
-            <section>
-                <h3>${this.t('payment_history.title')}</h3>
                 <div class="records-table-scroll"><table class="records-table">
                     <thead><tr>
                         <th>${this.t('history_table.date')}</th>
@@ -491,7 +552,6 @@ export class FrontendBillingPage extends PlatformPage {
                         })}
                     </tbody>
                 </table></div>
-            </section>
         `;
     }
 
@@ -514,8 +574,9 @@ export class FrontendBillingPage extends PlatformPage {
                 ? html`<platform-empty-state loading></platform-empty-state>`
                 : html`
                     ${this._renderSubscription(subscription)}
-                    ${this._renderUsage(usage)}
                     ${this._renderHistory(history)}
+                    ${this._renderPrices()}
+                    ${this._renderUsage(usage)}
                 `
             }
         `;

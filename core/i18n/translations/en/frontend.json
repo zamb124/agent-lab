@@ -690,9 +690,9 @@
   },
   "select_company": {
     "retry": "Try again",
-    "title": "Choose a workspace",
-    "empty_text": "Create a workspace for yourself or your team",
-    "create_action": "Create workspace"
+    "title": "Choose a company",
+    "empty_text": "Create a company for yourself or your team",
+    "create_action": "Create company"
   },
   "namespaces_page": {
     "title": "Namespaces",

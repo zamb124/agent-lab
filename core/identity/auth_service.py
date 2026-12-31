@@ -20,6 +20,7 @@ from core.identity.providers import (
     AppleProvider,
     GithubProvider,
     GoogleProvider,
+    SberProvider,
     VkProvider,
     YandexProvider,
 )
@@ -95,6 +96,7 @@ class AuthService:
         provider_classes: dict[AuthProvider, Callable[[AuthProviderConfig], BaseAuthProvider]] = {
             AuthProvider.YANDEX: YandexProvider,
             AuthProvider.VK: VkProvider,
+            AuthProvider.SBER: SberProvider,
             AuthProvider.GOOGLE: GoogleProvider,
             AuthProvider.GITHUB: GithubProvider,
             AuthProvider.APPLE: AppleProvider,
@@ -103,6 +105,8 @@ class AuthService:
         for provider_name, provider_class in provider_classes.items():
             provider_config = settings.auth.providers.get(provider_name.value)
 
+            if provider_name == AuthProvider.SBER and not (provider_config and provider_config.client_id):
+                continue
             if provider_config and provider_config.enabled:
                 provider = provider_class(provider_config)
                 if provider.validate_config():
@@ -120,7 +124,11 @@ class AuthService:
 
     def get_available_providers(self, *, allow_foreign: bool) -> list[AuthProvider]:
         """Возвращает список доступных провайдеров"""
-        return [provider for provider in self._providers if provider in DOMESTIC_PROVIDERS or allow_foreign]
+        return [
+            name for name, provider in self._providers.items()
+            if (name in DOMESTIC_PROVIDERS or allow_foreign)
+            and (not isinstance(provider, SberProvider) or provider.available())
+        ]
 
     @property
     def storage_configured(self) -> bool:
@@ -156,9 +164,10 @@ class AuthService:
 
         state = secrets.token_urlsafe(32)
 
-        code_verifier = secrets.token_urlsafe(48) if isinstance(provider, VkProvider) else None
+        code_verifier = secrets.token_urlsafe(48) if isinstance(provider, (VkProvider, SberProvider)) else None
+        nonce = secrets.token_urlsafe(32) if isinstance(provider, SberProvider) else None
         await self._save_auth_state(
-            state, provider_name, redirect_uri, original_host, return_path, mobile, code_verifier
+            state, provider_name, redirect_uri, original_host, return_path, mobile, code_verifier, nonce
         )
 
         apple_client_id: str | None = None
@@ -171,6 +180,8 @@ class AuthService:
                 redirect_uri,
                 client_id=apple_client_id,
             )
+        elif isinstance(provider, SberProvider):
+            auth_url = provider.get_authorization_url(state, redirect_uri, code_verifier=code_verifier, nonce=nonce)
         elif isinstance(provider, VkProvider):
             auth_url = provider.get_authorization_url(state, redirect_uri, code_verifier=code_verifier)
         else:
@@ -211,8 +222,16 @@ class AuthService:
         ):
             apple_client_id = resolve_auth_apple_client_id(str(auth_state.original_host).strip())
 
+        sber_subject: str | None = None
+        sber_token: str | None = None
         try:
-            if isinstance(provider, AppleProvider):
+            if isinstance(provider, SberProvider):
+                grant = await provider.exchange_code_for_token(
+                    auth_request.code, redirect_uri, nonce=auth_state.nonce, code_verifier=auth_state.code_verifier,
+                )
+                access_token, sber_subject = grant
+                refresh_token = None
+            elif isinstance(provider, AppleProvider):
                 access_token, refresh_token = await provider.exchange_code_for_token(
                     auth_request.code,
                     redirect_uri,
@@ -232,7 +251,7 @@ class AuthService:
                     redirect_uri,
                 )
         except ValueError as e:
-            if isinstance(provider, VkProvider):
+            if isinstance(provider, (VkProvider, SberProvider)):
                 return AuthResult(success=False, error_message="Provider rejected login")
             error_msg = str(e)
             lowered = error_msg.lower()
@@ -246,12 +265,16 @@ class AuthService:
                 auth_request.oauth_first_login_user_json,
                 client_id=apple_client_id,
             )
-        elif isinstance(provider, VkProvider):
+        elif isinstance(provider, (VkProvider, SberProvider)):
             try:
-                user_info = await provider.get_user_info(access_token)
+                if isinstance(provider, SberProvider):
+                    user_info = await provider.get_user_info(access_token, subject=sber_subject)
+                    sber_token = access_token
+                else:
+                    user_info = await provider.get_user_info(access_token)
             except ValueError:
                 return AuthResult(success=False, error_message="Invalid provider profile")
-            # Токен VK ID нужен только для чтения профиля и может превышать лимит auth_sessions.
+            # Для сессии Linnex не нужны токены VK ID и Сбер ID.
             access_token = refresh_token = None
         else:
             user_info = await provider.get_user_info(
@@ -277,6 +300,8 @@ class AuthService:
             email=user.email,
         )
 
+        if isinstance(provider, SberProvider) and sber_token and get_settings().server.env == "production":
+            await provider.confirm_login(sber_token)
         logger.info("auth.oauth.completed", email=user_info.email)
 
         return AuthResult(success=True, user=user, session=session, token=jwt_token)
@@ -373,6 +398,7 @@ class AuthService:
         return_path: str | None = None,
         mobile: MobileLogin | None = None,
         code_verifier: str | None = None,
+        nonce: str | None = None,
     ) -> None:
         """Сохраняет временное состояние авторизации"""
         auth_state = AuthState(
@@ -382,6 +408,7 @@ class AuthService:
             return_path=return_path,
             mobile=mobile,
             code_verifier=code_verifier,
+            nonce=nonce,
             created_at=utcnow(),
         )
         key = f"auth_state:{state}"
@@ -443,7 +470,7 @@ class AuthService:
             logger.info("auth.user.updated", email=user_info.email, user_id=user_id)
             return user
         else:
-            if not user_info.email and provider != AuthProvider.VK:
+            if not user_info.email and provider not in (AuthProvider.VK, AuthProvider.SBER):
                 raise ValueError(
                     f"Provider {provider.value} did not return email; cannot register a new user"
                 )

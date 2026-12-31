@@ -94,6 +94,8 @@ function providerItems(value: unknown): { name: string; display_name: string; au
 
 export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: PlatformEvent, ctx: EffectCtx) => Promise<void> {
     const base = baseUrl === undefined ? '' : baseUrl;
+    // Только шлюз frontend получает клиентский сертификат Сбер ID.
+    const loginGateway = '/frontend';
 
     async function switchCompany(companyId: string, target: string | null, ctx: EffectCtx, event: PlatformEvent) {
         const meta = { causation_id: event.id, source: 'http' as const };
@@ -213,9 +215,9 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 const provider = stringField(fields.provider);
                 const returnPath = stringField(fields.return_path);
                 if (provider === null) throw new Error('auth.effect: provider required');
-                const path = returnPath !== null
-                    ? `${base}/api/auth/login/${encodeURIComponent(provider)}?return_path=${encodeURIComponent(returnPath)}`
-                    : `${base}/api/auth/login/${encodeURIComponent(provider)}`;
+                const loginBase = provider === 'sber' ? loginGateway : base;
+                const route = `${loginBase}/api/auth/login/${encodeURIComponent(provider)}`;
+                const path = returnPath === null ? route : `${route}?return_path=${encodeURIComponent(returnPath)}`;
                 try {
                     const login = mobileShell ? await prepareMobileLogin() : null;
                     const url = login ? path + (returnPath === null ? '?' : '&')
@@ -227,7 +229,7 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                             ctx.dispatch(CoreAuthEvents.OAUTH_CANCELLED, null, { causation_id: event.id, source: 'system' });
                             return;
                         }
-                        const endpoint = new URL(base + '/api/auth/login/mobile/complete', location.origin);
+                        const endpoint = new URL(loginBase + '/api/auth/login/mobile/complete', location.origin);
                         if (endpoint.origin !== location.origin) throw new Error('Invalid login origin');
                         const result = await httpRequest({ method: 'POST', url: endpoint.href, body: proof });
                         const target = new URL(requireAuthUrl(result, 'redirect_url'));
@@ -247,7 +249,7 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
 
             case CoreAuthEvents.PROVIDERS_LOAD_REQUESTED: {
                 try {
-                    const items = providerItems(await httpRequest({ method: 'GET', url: `${base}/api/auth/providers` }));
+                    const items = providerItems(await httpRequest({ method: 'GET', url: `${loginGateway}/api/auth/providers` }));
                     ctx.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items }, { causation_id: event.id, source: 'http' });
                 } catch (err) {
                     ctx.dispatch(CoreAuthEvents.PROVIDERS_LOAD_FAILED, { message: errorMessage(err) }, { causation_id: event.id, source: 'http' });

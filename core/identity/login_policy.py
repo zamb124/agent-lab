@@ -9,7 +9,7 @@ from core.models.identity_models import AuthProvider
 
 logger = get_logger(__name__)
 
-DOMESTIC_PROVIDERS = frozenset({AuthProvider.YANDEX, AuthProvider.VK})
+DOMESTIC_PROVIDERS = frozenset({AuthProvider.YANDEX, AuthProvider.VK, AuthProvider.SBER})
 
 
 def _address(value: str) -> IPv4Address | IPv6Address:

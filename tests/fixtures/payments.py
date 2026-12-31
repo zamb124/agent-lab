@@ -1,9 +1,13 @@
-"""Shared test provider setup. Checkout tests replace the external call."""
+"""Test acquiring terminal and signed callback fixtures."""
 
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI, Request
+from fastapi import Response as HttpResponse
+from fastapi.responses import JSONResponse
 from httpx2 import AsyncClient, Response
 
 from core.clients.payment.factory import PaymentProviderFactory
@@ -14,7 +18,7 @@ from core.models.identity_models import Company
 from core.models.payment_models import PaymentProviderType
 from core.models.payment_transaction import PaymentTransaction
 from core.payments.service import generate_payment_transaction_id
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_object
 from core.utils.time import utcnow
 
 
@@ -73,3 +77,30 @@ async def pending_card(
             metadata={"provider": bank.registry_name},
         )
     )
+
+
+class AcquiringTerminal:
+    """Loopback bank verifies the actual provider client's signed wire requests."""
+
+    def __init__(self, provider: TinkoffProvider) -> None:
+        self.provider = provider
+        self.calls: list[str] = []
+        self.errors: list[Exception] = []
+        self.reply: Callable[[TinkoffProvider, str, JsonObject], Awaitable[JsonObject]] | None = None
+        self.app = FastAPI()
+        self.app.add_api_route("/{method}", self.receive, methods=["POST"])
+
+    async def receive(self, method: str, request: Request) -> HttpResponse:
+        self.calls.append(method)
+        try:
+            payload = parse_json_object(await request.body())
+            config = self.provider.config
+            assert payload["TerminalKey"] == config.terminal_key
+            assert payload["Token"] == compute_tinkoff_token(payload, config.password)
+            assert self.reply is not None, f"Unexpected request to {method}"
+            return JSONResponse(await self.reply(self.provider, method, payload))
+        except TimeoutError:
+            return HttpResponse(status_code=504)
+        except Exception as exc:
+            self.errors.append(exc)
+            return HttpResponse(status_code=500)

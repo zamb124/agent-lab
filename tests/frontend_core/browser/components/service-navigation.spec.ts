@@ -1,3 +1,4 @@
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 import { elementUpdated, expect, fixture, html } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, qsa, settleAnimations, shadow, type TestEl } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
@@ -7,6 +8,7 @@ import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import { providersResource } from '@platform/lib/events/resources/rag-providers.resource.js';
 import { workItemCountsOp } from '@platform/lib/events/resources/work-items.resource.js';
 import { shopOrdersListOp } from '../../../../apps/shop/ui/events/resources/shop.resource.js';
+import '@platform/lib/components/platform-user.js';
 import '../../../../apps/shop/ui/components/shop-sidebar.js';
 import '../../../../apps/geo/ui/components/geo-sidebar.js';
 import '../../../../apps/rag/ui/components/rag-sidebar.js';
@@ -20,6 +22,28 @@ describe('Service navigation', function () {
         for (const factory of factories) registerFactory(factory);
         bootstrapTestBus({ slices: collectFactories(factories).slices });
         await ensureTokensLoaded();
+    });
+
+    it('offers one support link across sidebar and compact profile layouts', async () => {
+        const restore = mockApiFetch(async () => Response.json({ items: [] }), '/api/companies/me');
+        try {
+            getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, {
+                user: { user_id: 'me', company_id: 'system', raw: { user_id: 'me', name: 'User' } },
+            });
+            for (const block of [true, false]) {
+                const el = await fixture<TestEl>(html`<platform-user style="width:264px" ?block=${block}></platform-user>`);
+                const root = shadow(el);
+                qs(root, '.user-button').click();
+                await elementUpdated(el);
+                const entry = qs<HTMLAnchorElement>(root, block ? 'a.support-entry' : '.user-menu a[data-menu-action="support"]');
+                expect(new URL(entry.href).pathname).to.equal('/sync/support');
+                expect(qsa(root, 'a[href*="/sync/support"]')).to.have.length(1);
+                expect(qsa(root, '.user-menu [data-menu-action="documentation"]')).to.have.length(1);
+                el.remove();
+            }
+        } finally {
+            restore();
+        }
     });
 
     it('blocks shop-dependent items for both pointer and keyboard until a shop is selected', async () => {

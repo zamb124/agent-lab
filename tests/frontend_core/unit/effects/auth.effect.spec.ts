@@ -154,9 +154,23 @@ describe('authEffect: AUTH_COMPANY_SWITCH_REQUESTED', () => {
     });
 });
 
+describe('authEffect: OAUTH_START_REQUESTED', () => {
+    it('из Flows отправляет вход через Сбер ID в frontend и сохраняет обратный путь', async () => {
+        fetchMock.respondJson('GET', '/frontend/api/auth/login/sber?return_path=%2Fflows', { auth_url: '' });
+        const dispatched: DispatchedRecord[] = [];
+        await createAuthEffect({ baseUrl: '/flows' })(
+            ev(CoreAuthEvents.OAUTH_START_REQUESTED, { provider: 'sber', return_path: '/flows' }),
+            buildCtx(() => ({}), dispatched),
+        );
+        const failed = dispatched.find((d) => d.type === CoreAuthEvents.OAUTH_FAILED);
+        expect(fetchMock.calls.map(({ url }) => url)).toEqual(['/frontend/api/auth/login/sber?return_path=%2Fflows']);
+        expect(prop(failed?.payload, 'message')).toMatch(/auth_url/);
+    });
+});
+
 describe('authEffect: PROVIDERS_LOAD_REQUESTED', () => {
     it('успех → PROVIDERS_LOADED с items', async () => {
-        fetchMock.respondJson('GET', '/svc/api/auth/providers', {
+        fetchMock.respondJson('GET', '/frontend/api/auth/providers', {
             providers: [{ name: 'google', display_name: 'Google', auth_url: '/api/v1/auth/login/google' }],
         });
         const dispatched: DispatchedRecord[] = [];
@@ -175,7 +189,7 @@ describe('authEffect: PROVIDERS_LOAD_REQUESTED', () => {
     });
 
     it('пустой список → PROVIDERS_LOAD_FAILED', async () => {
-        fetchMock.respondJson('GET', '/svc/api/auth/providers', { providers: [] });
+        fetchMock.respondJson('GET', '/frontend/api/auth/providers', { providers: [] });
         const dispatched: DispatchedRecord[] = [];
         await createAuthEffect({ baseUrl: '/svc' })(ev(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED), buildCtx(() => ({}), dispatched));
         const failed = dispatched.find((d) => d.type === CoreAuthEvents.PROVIDERS_LOAD_FAILED);
@@ -183,7 +197,7 @@ describe('authEffect: PROVIDERS_LOAD_REQUESTED', () => {
     });
 
     it('provider без name → PROVIDERS_LOAD_FAILED', async () => {
-        fetchMock.respondJson('GET', '/svc/api/auth/providers', { providers: [{ id: 'google' }] });
+        fetchMock.respondJson('GET', '/frontend/api/auth/providers', { providers: [{ id: 'google' }] });
         const dispatched: DispatchedRecord[] = [];
         await createAuthEffect({ baseUrl: '/svc' })(ev(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED), buildCtx(() => ({}), dispatched));
         const failed = dispatched.find((d) => d.type === CoreAuthEvents.PROVIDERS_LOAD_FAILED);

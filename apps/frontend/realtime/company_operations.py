@@ -192,20 +192,22 @@ async def op_company_settings_update(
     _ = user
     _ = await require_company_admin(di.authz_service)
     company = require_active_company()
-    updated = False
-    if payload.name is not None:
-        company.name = payload.name
-        updated = True
-    if payload.monthly_budget is not None:
-        if payload.monthly_budget < 0:
-            raise_invalid(ValueError("monthly_budget cannot be negative"))
-        company.monthly_budget = payload.monthly_budget
-        updated = True
-    if payload.metadata is not None:
-        company.metadata.update(payload.metadata)
-        updated = True
-    if updated:
-        _ = await Company.set(company)
+    if payload.monthly_budget is not None and payload.monthly_budget < 0:
+        raise_invalid(ValueError("monthly_budget cannot be negative"))
+    if payload.name is not None or payload.monthly_budget is not None or payload.metadata is not None:
+        async with atomic(using="shared"):
+            company = await Company.lock_by_id(company.company_id)
+            fields: list[str] = []
+            if payload.name is not None:
+                company.name = payload.name
+                fields.append("name")
+            if payload.monthly_budget is not None:
+                company.monthly_budget = payload.monthly_budget
+                fields.append("monthly_budget")
+            if payload.metadata is not None:
+                company.metadata.update(payload.metadata)
+                fields.append("metadata")
+            _ = await company.save(update_fields=fields)
         logger.info("company.settings.updated", company_id=company.company_id)
     return CompanySettingsUpdateResponse(
         message="Настройки обновлены",

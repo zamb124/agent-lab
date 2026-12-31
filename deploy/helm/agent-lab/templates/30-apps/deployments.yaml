@@ -39,6 +39,16 @@ spec:
         app.kubernetes.io/component: application
       annotations:
         {{- include "agentlab.confChecksum" $ | nindent 8 }}
+        {{- if eq $name "frontend" }}
+        {{- $sber := pick $.Values.platformSecrets "authSberClientId" "authSberClientSecret" "authSberP12Base64" "authSberP12Password" }}
+        {{- $configured := compact (values $sber) }}
+        {{- if and $configured (ne (len $configured) 4) }}
+        {{- fail "Sber ID requires client ID, secret, PKCS#12 and password together" }}
+        {{- end }}
+        {{- if $configured }}
+        checksum/auth-sber: {{ $sber | toJson | sha256sum | quote }}
+        {{- end }}
+        {{- end }}
         {{- if eq (first $app.command) "granian" }}
         prometheus.io/scrape: "true"
         prometheus.io/port: "9090"
@@ -57,6 +67,10 @@ spec:
             {{- include "agentlab.routerModelEnv" (list $ $name) | nindent 12 }}
             {{- if eq $name "frontend" }}
             {{- range $variable, $secret := dict
+                  "AUTH__PROVIDERS__SBER__CLIENT_ID" "auth-sber-client-id"
+                  "AUTH__PROVIDERS__SBER__CLIENT_SECRET" "auth-sber-client-secret"
+                  "AUTH__PROVIDERS__SBER__SBER_P12_BASE64" "auth-sber-p12-base64"
+                  "AUTH__PROVIDERS__SBER__SBER_P12_PASSWORD" "auth-sber-p12-password"
                   "VOICE__STT__CLOUD_RU__API_KEY" "stt-cloud-ru-api-key"
                   "VOICE__TTS__CLOUD_RU__API_KEY" "tts-cloud-ru-api-key"
                   "RAG__PROVIDERS__PGVECTOR__EMBEDDING_API_KEY" "rag-embedding-api-key" }}

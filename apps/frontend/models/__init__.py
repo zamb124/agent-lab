@@ -404,6 +404,10 @@ class BillingUsage(BaseModel):
     by_user: dict[str, BillingUsageUserBucket]
 
 
+class BillingHistoryRequest(StrictBaseModel):
+    offset: int = Field(default=0, ge=0, le=2_147_483_647)
+
+
 class ChangePlanRequest(BaseModel):
     """Запрос на смену тарифа"""
     plan: str = Field(description="Новый тарифный план")
@@ -517,10 +521,12 @@ class PlatformBillingCompanyOverviewItem(BaseModel):
 class PlatformBillingBalanceGrantRequest(BaseModel):
     """Начисление гранта на баланс (только компания system)."""
 
+    operation_id: UUID4
     company_id: str = Field(min_length=1, description="ID компании-получателя")
     amount: float = Field(
         ge=0.01,
         le=10_000_000.0,
+        multiple_of=0.01,
         description="Сумма в RUB",
     )
     note: str | None = Field(

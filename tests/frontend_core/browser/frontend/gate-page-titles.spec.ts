@@ -20,7 +20,7 @@ import '../../../../apps/frontend/ui/pages/join-page.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/gate-page-titles.png';
-const TITLE = 'Choose a workspace';
+const TITLE = 'Choose a company';
 
 function seedFrontend() {
     const bus = getPlatformBus();
@@ -70,9 +70,9 @@ describe('gate page titles', function () {
         const labels = () => Array.from(root.querySelectorAll('.providers button'),
             (node) => node.textContent?.trim());
         seedFrontend();
-        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'yandex' }, { name: 'vk' }] });
-        await waitUntil(() => labels().length === 2);
-        expect(labels()).to.deep.equal(['Continue with Yandex', 'Continue with VK ID']);
+        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'yandex' }, { name: 'vk' }, { name: 'sber' }] });
+        await waitUntil(() => labels().length === 3);
+        expect(labels()).to.deep.equal(['Continue with Yandex', 'Continue with VK ID', 'Sign in with Sber ID']);
         bus.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
         await waitUntil(() => labels().length === 0);
         bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'vk' }] });

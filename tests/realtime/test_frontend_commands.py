@@ -437,7 +437,7 @@ async def _setup_plan_change(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_balance_grant(ctx: LiveCtx) -> JsonObject:
     company = await _seed_target_company(ctx)
-    return {"company_id": company.company_id, "amount": 1.0, "note": "identity"}
+    return {"operation_id": str(uuid.uuid4()), "company_id": company.company_id, "amount": 1.0, "note": "identity"}
 
 
 async def _setup_company_resolve(ctx: LiveCtx) -> JsonObject:
@@ -929,7 +929,7 @@ _CASES: dict[str, OpCase] = {
         principal="throwaway",
     ),
     "frontend/billing/payment_history_requested": OpCase(
-        RestMirror("GET", f"{_API}/billing/history", "none"), empty_payload, True, principal="throwaway"
+        RestMirror("GET", f"{_API}/billing/history", "query"), empty_payload, True, principal="throwaway"
     ),
     "frontend/platform_billing/companies_overview_requested": OpCase(
         RestMirror("GET", f"{_API}/platform-billing/companies-billing-overview", "query"),

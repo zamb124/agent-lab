@@ -243,7 +243,8 @@ async def op_platform_billing_balance_grant(
     _ = await require_system_admin(di.authz_service)
     company = await _require_company(payload.company_id)
     granted = await di.payment_service.apply_balance_grant(
-        company_id=company.company_id, amount=payload.amount, grantor_user_id=user.user_id, note=payload.note
+        operation_id=payload.operation_id, company_id=company.company_id, amount=payload.amount,
+        grantor_user_id=user.user_id, note=payload.note,
     )
     return PlatformBillingBalanceGrantResponse(
         transaction_id=granted.transaction_id,

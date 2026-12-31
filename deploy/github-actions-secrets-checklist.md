@@ -113,6 +113,8 @@ Reg.ru API принимает запросы **только с whitelist IP**. �
 | `HF_TOKEN` |
 | `AUTH_YANDEX_CLIENT_ID` / `AUTH_YANDEX_CLIENT_SECRET` |
 | `AUTH_VK_CLIENT_ID` | Числовой ID приложения VK ID для входа пользователя с PKCE. |
+| `AUTH_SBER_CLIENT_ID` / `AUTH_SBER_CLIENT_SECRET` | Вход в Linnex через Сбер ID. Пара от одного приложения вместе с сертификатом. |
+| `AUTH_SBER_P12_BASE64` / `AUTH_SBER_P12_PASSWORD` | Зашифрованный PKCS#12 в Base64 без переводов строк и пароль контейнера. В GitVerse загружать через `bash deploy/scripts/gitverse_sync_ci_secrets.sh --sber`. |
 | `AUTH_GOOGLE_CLIENT_ID` / `AUTH_GOOGLE_CLIENT_SECRET` |
 | `AUTH_GITHUB_CLIENT_ID` / `AUTH_GITHUB_CLIENT_SECRET` |
 | `AUTH_AMOCRM_CLIENT_ID` / `AUTH_AMOCRM_CLIENT_SECRET` |

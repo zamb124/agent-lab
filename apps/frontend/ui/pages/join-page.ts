@@ -17,7 +17,7 @@ import '@platform/lib/components/platform-user-chip.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import { loginProviderButtons } from '@platform/lib/utils/login-providers.js';
+import { loginProviderButtons, loginProviderStyles } from '@platform/lib/utils/login-providers.js';
 import type { AuthState } from '@platform/lib/events/reducers/auth.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -32,6 +32,7 @@ export class JoinPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         agreementStyles,
+        loginProviderStyles,
         pageTitleStyles,
         css`
             .btn {

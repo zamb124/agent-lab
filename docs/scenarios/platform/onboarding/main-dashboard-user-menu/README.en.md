@@ -18,11 +18,11 @@ The user menu is open: profile, company switching, language, color theme and sig
 
 ![Open the user menu. It contains apps, profile, company, calendar, documentation, language, theme, and sign out.](main-dashboard-user-menu--02-open-the-user-menu-it-contains-apps-profile-company-calendar.png)
 
-## Step 3. Open the list and choose Create workspace
+## Step 3. Open the list and choose Create company
 
-The checkmark shows the current workspace. Use the button at the bottom to create another for yourself or your team.
+The checkmark shows the current company. Use the button at the bottom to create another for yourself or your team.
 
-![Open the list and choose Create workspace](main-dashboard-user-menu--03-the-company-row-opens-the-company-list-the-checkmark-shows.png)
+![Open the list and choose Create company](main-dashboard-user-menu--03-the-company-row-opens-the-company-list-the-checkmark-shows.png)
 
 ## Step 4. Apps opens the service launcher. It is a quick way to go to Flows, NetWorkle, Documents, Sync, or Wiki.
 
@@ -42,10 +42,10 @@ The menu bottom: help, language switch, light/dark theme and sign-out. The inter
 
 ![The lower menu items: Documentation opens help, Language changes the locale, Theme switches appearance, and Logout signs out.](main-dashboard-user-menu--06-the-lower-menu-items-documentation-opens-help-language-changes.png)
 
-## Step 7. Calendar opens the fullscreen calendar. The modal stays inside the viewport and is ready to use.
+## Step 7. Open Calendar to see today’s meetings.
 
 **Result demonstration.** The calendar expands full-screen — meetings and events visible without scrolling. The window fits the screen neatly, nothing is cut off.
 
 **Summary.** Use the profile menu to open meetings and return to the dashboard.
 
-![Calendar opens the fullscreen calendar. The modal stays inside the viewport and is ready to use.](main-dashboard-user-menu--07-calendar-opens-the-fullscreen-calendar-the-modal-stays-inside.png)
+![Open Calendar to see today’s meetings.](main-dashboard-user-menu--07-calendar-opens-the-fullscreen-calendar-the-modal-stays-inside.png)

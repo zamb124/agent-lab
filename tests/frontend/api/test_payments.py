@@ -8,7 +8,6 @@ import pytest
 from httpx2 import AsyncClient
 from pydantic import ValidationError
 
-from core.clients.payment.base_provider import PaymentRequest, PaymentResponse
 from core.clients.payment.factory import PaymentProviderFactory
 from core.clients.payment.tinkoff_provider import (
     TinkoffProvider,
@@ -28,7 +27,6 @@ from core.models.payment_models import (
     CreatePaymentRequest,
     PaymentProviderType,
     PaymentStatus,
-    PaymentSyncCandidate,
     PaymentSyncOperation,
     ReceiptTerms,
 )
@@ -37,11 +35,11 @@ from core.payments.service import generate_payment_transaction_id, payment_brows
 from core.payments.sync_service import PaymentSyncService
 from core.platform_brand.resolver import require_brand_resolver
 from core.short_links.service import require_platform_public_base_url
-from core.types import JsonValue
+from core.types import JsonObject, JsonValue
 from core.utils.tokens import get_token_service
 from tests.fixtures.agreements import workspace_request
 from tests.fixtures.auth import principal_without_email, set_test_company_member_roles
-from tests.fixtures.payments import require_configured_provider
+from tests.fixtures.payments import AcquiringTerminal, require_configured_provider
 
 
 async def _seed_billing_company(
@@ -477,11 +475,12 @@ class TestTinkoffInitNotificationUrl:
         auth_headers: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
         needs_email: bool,
+        bank_http: AcquiringTerminal,
     ) -> None:
         provider = require_configured_provider()
         if needs_email:
             auth_headers = (await principal_without_email(frontend_di, unique_id)).headers
-        captured: list[PaymentRequest] = []
+        captured: list[JsonObject] = []
         server = require_brand_resolver().server
         assert server.env == "test"
         domain = "linnex.io"
@@ -499,23 +498,20 @@ class TestTinkoffInitNotificationUrl:
         terms = ReceiptTerms(name="Аванс", tax="vat122", method="advance", subject="payment")
         monkeypatch.setattr(get_settings().payment_providers, "receipt", terms)
 
-        async def fake_create_payment(
-            self: TinkoffProvider,
-            request: PaymentRequest,
-        ) -> PaymentResponse:
-            _ = self
-            pending = await PaymentTransaction.by_transaction_id(request.transaction_id)
+        async def init(bank: TinkoffProvider, method: str, fields: JsonObject) -> JsonObject:
+            assert method == "Init" and fields["PayType"] == "O" and fields["Amount"] == 10000
+            pending = await PaymentTransaction.by_transaction_id(str(fields["OrderId"]))
             assert pending is not None and pending.status == PaymentStatus.PENDING
             evidence = await LegalRecord.get(str(pending.metadata["order_id"]))
             assert evidence is not None and evidence.purpose == "order"
-            assert evidence.verified_data()["transaction_id"] == request.transaction_id
-            captured.append(request)
-            return PaymentResponse(
-                payment_url="https://pay.tbank.ru/test-init",
-                external_payment_id="init-test-1",
-            )
+            assert evidence.verified_data()["transaction_id"] == fields["OrderId"]
+            captured.append(fields)
+            return {
+                "Success": True, "PaymentURL": "https://pay.tbank.ru/test-init",
+                "PaymentId": "init-test-1", "TerminalKey": bank.config.terminal_key,
+            }
 
-        monkeypatch.setattr(TinkoffProvider, "create_payment", fake_create_payment)
+        bank_http.reply = init
         options = await frontend_client.get("/frontend/api/billing/subscription", headers=headers)
         assert options.json()["can_topup"] is True and options.json()["needs_receipt_email"] is needs_email
         request_body = {"amount": 100.0}
@@ -547,11 +543,16 @@ class TestTinkoffInitNotificationUrl:
         assert documents.status_code == 200
         assert any(item["original_sha256"] == quote["digest"] for item in documents.json())
         assert len(captured) == 1
-        assert captured[0].receipt == terms
+        receipt = captured[0]["Receipt"]
+        assert isinstance(receipt, dict)
+        assert receipt["Items"] == [{
+            "Name": terms.name, "Price": 10000, "Quantity": 1, "Amount": 10000,
+            "Tax": terms.tax, "PaymentMethod": terms.method, "PaymentObject": terms.subject,
+        }]
         if needs_email:
-            assert captured[0].customer_email == address and address not in documents.text
+            assert receipt["Email"] == address and address not in documents.text
         public_base = require_platform_public_base_url()
-        assert captured[0].notification_url == (
+        assert captured[0]["NotificationURL"] == (
             f"{public_base}/api/v1/payments/webhook/{provider.registry_name}"
         )
         payload = response.json()
@@ -647,7 +648,7 @@ class TestPaymentSyncReconciliation:
         frontend_di,
         unique_id: str,
         system_user_id: str,
-        monkeypatch: pytest.MonkeyPatch,
+        bank_http: AcquiringTerminal,
     ) -> None:
         _ = require_configured_provider()
         cid = f"co_ok_{unique_id}"
@@ -673,17 +674,6 @@ class TestPaymentSyncReconciliation:
                 balance_applied=True,
             )
             _ = await PaymentTransaction.set(txn)
-        check_calls: list[list[str]] = []
-
-        async def fake_sync(
-            self: TinkoffProvider,
-            pending: list[PaymentSyncCandidate],
-        ) -> list[PaymentSyncOperation]:
-            _ = self
-            check_calls.append([item.transaction_id for item in pending])
-            return []
-
-        monkeypatch.setattr(TinkoffProvider, "sync_pending_transactions", fake_sync)
         sync_service = PaymentSyncService(
             payment_service,
             get_settings().payment_providers,
@@ -692,7 +682,7 @@ class TestPaymentSyncReconciliation:
             stats = await sync_service.sync_pending_transactions(cid)
             assert stats.total_pending == 0
             assert stats.checked == 0
-            assert check_calls == []
+            assert bank_http.calls == []
         finally:
             await _delete_company_payments(cid)
             await Company.delete_by_id(cid)
@@ -703,6 +693,7 @@ class TestPaymentSyncReconciliation:
         unique_id: str,
         system_user_id: str,
         monkeypatch: pytest.MonkeyPatch,
+        bank_http: AcquiringTerminal,
     ) -> None:
         _ = require_configured_provider()
         monkeypatch.setattr(get_settings().payment_providers, "sync_pending_max_age_hours", 24)
@@ -739,21 +730,18 @@ class TestPaymentSyncReconciliation:
         _ = await PaymentTransaction.set(fresh)
         check_ids: list[str] = []
 
-        async def fake_sync(
-            self: TinkoffProvider,
-            pending: list[PaymentSyncCandidate],
-        ) -> list[PaymentSyncOperation]:
-            assert len(pending) == 1
-            key = pending[0].transaction_id
+        async def lookup(bank: TinkoffProvider, method: str, fields: JsonObject) -> JsonObject:
+            assert method == "CheckOrder"
+            key = str(fields["OrderId"])
             check_ids.append(key)
-            if key == stale_id:
-                return [PaymentSyncOperation(
-                    transaction_id=fresh_id, status=PaymentStatus.SUCCESS,
-                    operation_id=unique_id, amount=100.0,
-                )]
-            return []
+            return {
+                "TerminalKey": bank.config.terminal_key, "Success": True, "ErrorCode": "0",
+                "OrderId": fresh_id, "Payments": [
+                    {"PaymentId": unique_id, "Status": "CONFIRMED", "Amount": 10000},
+                ] if key == stale_id else [],
+            }
 
-        monkeypatch.setattr(TinkoffProvider, "sync_pending_transactions", fake_sync)
+        bank_http.reply = lookup
         sync_service = PaymentSyncService(payment_service, get_settings().payment_providers)
         try:
             stats = await sync_service.sync_pending_transactions(cid)

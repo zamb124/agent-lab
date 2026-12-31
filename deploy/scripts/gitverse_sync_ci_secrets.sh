@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Без параметров синхронизирует доступ к реестру образов для linnex-mac.
 # --router синхронизирует ключи моделей из локального конфига, в том числе по одному.
+# --sber загружает только комплект входа в Linnex из закрытого conf.local.json.
 # Авторизация GitVerse через связку ключей macOS. Значения не выводим.
 set +x
 set -euo pipefail
@@ -10,8 +11,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/_common.sh"
 
 case "$#:${1:-}" in
-  0:|1:--router|2:--router) ;;
-  *) log_error "Использование: $0 [--router [provider]]"; exit 2 ;;
+  0:|1:--router|2:--router|1:--sber) ;;
+  *) log_error "Использование: $0 [--router [provider] | --sber]"; exit 2 ;;
 esac
 
 require_command curl || exit 1
@@ -65,6 +66,17 @@ put_secret() {
 
 log_section "GitVerse CI secrets"
 FAILED=0
+
+if [ "${1:-}" = "--sber" ]; then
+  require_command uv || exit 1
+  cd "$SCRIPT_DIR/../.."
+  uv run python -m deploy.scripts.sber_credentials --gitverse-dir "$WORK"
+  for file in "$WORK"/AUTH_SBER_*; do
+    put_secret "$(basename "$file")" "$file" || FAILED=1
+  done
+  print_summary
+  exit "$FAILED"
+fi
 
 if [ "${1:-}" = "--router" ]; then
   python3 "$SCRIPT_DIR/router_api_keys.py" --gitverse-dir "$WORK" "${2-all}"

@@ -74,6 +74,7 @@ from scripts.testing.stack_lock import acquire_stack
 from tests.fixtures.crawl_indexes import crawl_taxonomy_files
 from tests.fixtures.test_database_env import (
     TEST_DATABASE_ENV,
+    TEST_FLOWS_PORT,
     TEST_NETWORKLE_PORT,
     TEST_RAG_PORT,
     TEST_ROUTER_CONTROL_TOKEN,
@@ -285,7 +286,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
     GranianService(
         name="flows",
         app_path="apps.flows.main:app",
-        port=9001,
+        port=TEST_FLOWS_PORT,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
         env={"LLM_PROXY_USE_MOCK_AUTO": "1"},
     ),

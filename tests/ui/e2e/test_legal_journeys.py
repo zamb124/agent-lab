@@ -77,10 +77,12 @@ async def _open_draft(page: Page, app: AppUI, width: int) -> Locator:
     if width <= 480:
         menu = await open_mobile_user_menu(page)
         await menu.locator(".company-picker-toggle").click()
+        await expect(menu.locator(".company-picker-item--create")).to_contain_text("Создать компанию")
         await menu.locator(".company-picker-item--create").click()
     else:
         menu = await open_user_menu(page)
         await menu.locator("[data-menu-action='company-selector']").click()
+        await expect(menu.locator(".company-create-item")).to_contain_text("Создать компанию")
         await menu.locator(".company-create-item").click()
     modal = page.locator("company-modal")
     await expect(modal).to_be_visible()
@@ -307,7 +309,7 @@ async def test_workspace_customer_to_receipt(
         """)
         blocked = await page.goto(f"{workspace_url}/dashboard", wait_until="domcontentloaded")
         assert blocked and blocked.status == 403 and "no-store" in blocked.headers["cache-control"]
-        await expect(page.get_by_role("heading", level=1)).to_have_text("Работа в пространстве приостановлена")
+        await expect(page.get_by_role("heading", level=1)).to_have_text("Доступ к компании приостановлен")
         download = page.get_by_role("link", name="Скачать документы")
         support = page.get_by_role("link", name="Написать в поддержку")
         for size, theme in ((1440, "dark"), (320, "light")):
@@ -541,52 +543,132 @@ async def _settle_in_system(
     assert posted and posted.balance == pytest.approx(initial_balance + invoice.amount)
 
 
+async def _verify_printable_link(page: Page, link: Locator, url: str, receipt_number: str) -> None:
+    await expect(link).to_have_count(1, timeout=20000)
+    await expect(link).to_have_attribute("href", url)
+    await expect(link).to_have_attribute("target", "_blank")
+    await expect(link).to_have_attribute("rel", "noopener noreferrer")
+    # Only the external register is simulated. Never send test identifiers outside this browser.
+    await page.context.route(url, lambda route: route.fulfill(
+        status=200, content_type="text/html; charset=utf-8",
+        body=f"<html><body><h1>{receipt_number}</h1><p>100.00 RUB</p></body></html>",
+    ))
+    await link.focus()
+    async with page.expect_popup() as popup:
+        await link.press("Enter")
+    copy = await popup.value
+    try:
+        await expect(copy).to_have_url(url)
+        await expect(copy.locator("body")).to_contain_text(receipt_number)
+        assert await copy.evaluate("window.opener === null && document.referrer === ''")
+        with pymupdf.open(stream=await copy.pdf(), filetype="pdf") as printed:
+            assert len(printed) == 1
+            text = printed[0].get_text()
+            assert receipt_number in text and "100.00 RUB" in text
+    finally:
+        await copy.close()
+
+
+@pytest.mark.parametrize(("personal", "language", "theme"), [(True, "ru", "light"), (False, "en", "dark")])
 async def test_card_receipt_in_history(
     frontend_ui: AppUI, frontend_client: AsyncClient, auth_headers: dict[str, str],
     ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str,
+    personal: bool, language: str, theme: str,
 ) -> None:
-    workspace = await business_workspace(frontend_client, auth_headers, unique_id, domain=frontend_ui.domain)
+    workspace = await business_workspace(
+        frontend_client, auth_headers, unique_id, domain=frontend_ui.domain, personal=personal,
+    )
     slug = workspace.company.subdomain
     assert slug
     card = await pending_card(workspace.company)
     assert (await signed_event(frontend_client, card, "CONFIRMED")).text == "OK"
     page = await ui_authenticated_page_factory(workspace.token)
-    await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true')")
+    await page.add_init_script(f"""
+        localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');
+        localStorage.setItem('platform:core:locale', '{language}');
+        localStorage.setItem('platform:core:theme', '{theme}');
+    """)
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     await _view(page, 390)
     await page.goto(frontend_ui.company_origin(slug) + "/billing", wait_until="domcontentloaded")
     billing = page.locator("frontend-billing-page")
-    row = billing.locator("tbody tr").filter(has_text="Т-Банк")
-    await expect(row).to_contain_text("Чек пока не появился", timeout=20000)
-    await expect(row).to_contain_text("Зачислено")
+    ru = language == "ru"
+    row = billing.locator(".history tbody tr").filter(has_text="Т-Банк" if ru else "T-Bank")
+    refresh = billing.get_by_role("button", name="Обновить" if ru else "Refresh", exact=True)
+    await expect(row).to_contain_text("Чек пока не появился" if ru else "Receipt pending", timeout=20000)
+    await expect(page.locator("html")).to_have_attribute("data-theme", theme)
+    await expect(row).to_contain_text("Зачислено" if ru else "Credited")
+    displayed_balance = billing.locator(".grid > platform-metric-card").nth(1)
+    await expect(displayed_balance).to_contain_text(re.compile(r"150[,.]00"))
     await expect(row.get_by_role("link")).to_have_count(0)
     await row.scroll_into_view_if_needed()
-    await _screen(page, "card-receipt-pending", row)
+    await _screen(page, f"card-receipt-pending-{language}", row)
+    if not ru:
+        failed = await signed_event(frontend_client, card, "RECEIPT", extra={
+            "Success": False, "ErrorCode": "72", "Url": "https://receipts.example.test/broken",
+        })
+        assert failed.text == "OK"
+        await refresh.click()
+        await expect(row).to_contain_text("Receipt unavailable")
+        await expect(row.get_by_role("link")).to_have_count(0)
+        await _screen(page, "card-receipt-failed-en", row)
     target = "https://receipts.example.test/copy/01"
     for _ in range(2):
         result = await signed_event(frontend_client, card, "RECEIPT", extra={
             "Type": "Income", "Url": target, "FnNumber": "060123", "FiscalDocumentNumber": 1,
         })
         assert result.status_code == 200 and result.text == "OK"
-    link = row.get_by_role("link", name="Открыть чек")
+    if not ru:
+        await refresh.click()
+    link = row.get_by_role("link", name="Открыть чек" if ru else "Open receipt")
     await expect(link).to_have_count(1, timeout=20000)
-    await expect(link).to_have_attribute("href", target)
-    await expect(link).to_have_attribute("target", "_blank")
-    await expect(link).to_have_attribute("rel", "noopener noreferrer")
-    for width in (320, 390, 1440):
+    for width in (320, 390, 768, 1440):
         await _view(page, width)
         await link.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
         await expect(link).to_be_in_viewport(ratio=1)
-        await _screen(page, "card-receipt-ready", row)
-    # Intercept the external cash register only. No test URLs or personal data leave the browser.
-    await page.context.route(target, lambda route: route.fulfill(status=200, body="Receipt", content_type="text/plain"))
-    async with page.expect_popup() as popup:
-        await link.click()
-    copy = await popup.value
-    await expect(copy.locator("body")).to_contain_text("Receipt")
-    assert await copy.evaluate("window.opener === null")
-    await copy.close()
+        box = await link.bounding_box()
+        assert box and box["height"] >= 44 and box["width"] >= 44
+        await _screen(page, f"card-receipt-ready-{language}", row)
+    await _verify_printable_link(page, link, target, "INCOME-01")
+    returned = "https://receipts.example.test/copy/02"
+    assert (await signed_event(frontend_client, card, "REFUNDED")).text == "OK"
+    assert (await signed_event(frontend_client, card, "RECEIPT", extra={
+        "Type": "IncomeReturn", "Url": returned, "FnNumber": "060123", "FiscalDocumentNumber": 2,
+    })).text == "OK"
+    await refresh.click()
+    await expect(row).to_contain_text("Возврат" if ru else "Refunded")
+    await expect(displayed_balance).to_contain_text(re.compile(r"(?<![0-9])50[,.]00"))
+    await expect(row.get_by_role("link")).to_have_count(2)
+    await expect(link).to_have_attribute("href", target)
+    refund = row.get_by_role("link", name="Чек возврата" if ru else "Refund receipt")
+    await _verify_printable_link(page, refund, returned, "RETURN-02")
+    for width in (1440, 320):
+        await _view(page, width)
+        await refund.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+        await expect(refund).to_be_in_viewport(ratio=1)
+        await _screen(page, f"card-receipt-refund-{language}", row)
+    if ru:
+        for _ in range(50):
+            await pending_card(workspace.company)
+        await page.reload(wait_until="domcontentloaded")
+        await expect(row).to_have_count(50)
+        await expect(link).to_have_count(0)
+        older = billing.get_by_role("button", name="Более ранние")
+        await older.click()
+        await expect(row).to_have_count(1)
+        await expect(link).to_have_attribute("href", target)
+        await expect(refund).to_have_attribute("href", returned)
+        await expect(older).to_be_disabled()
+        await billing.locator(".history").evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+        await expect(older).to_be_in_viewport(ratio=1)
+        await expect(refund).to_be_in_viewport(ratio=1)
+        await _screen(page, "card-receipt-archive", billing.locator(".history"))
+        await billing.get_by_role("button", name="Более новые").click()
+        await expect(row).to_have_count(50)
+        await expect(refund).to_have_count(0)
+    current = await Company.get(workspace.company.company_id)
+    assert current and current.balance == workspace.company.balance
     assert not errors
 
 

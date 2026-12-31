@@ -70,6 +70,8 @@ class AuthProviderConfig(BaseModel):
     apple_team_id: str | None = None
     apple_key_id: str | None = None
     apple_private_key: str | None = None
+    sber_p12_base64: str | None = Field(default=None, repr=False)
+    sber_p12_password: str | None = Field(default=None, repr=False)
 
 
 class AuthConfig(BaseModel):

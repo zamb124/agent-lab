@@ -2,7 +2,7 @@
 Сервис синхронизации транзакций с платежными провайдерами.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx2
 
@@ -106,7 +106,7 @@ class PaymentSyncService:
             return False, False, False
         key = order.transaction_id
         stale = now - order.created_at >= timedelta(hours=self._payment_providers.sync_pending_max_age_hours)
-        due = now + timedelta(hours=6) if stale else now
+        due: datetime | None = now + timedelta(hours=6) if stale else now
         checked = False
         try:
             name = order.metadata.get("provider")
@@ -136,6 +136,8 @@ class PaymentSyncService:
             updated = await self._payment_service.apply_sync_operation(current, operation)
             if operation.status == PaymentStatus.SUCCESS:
                 due = now + timedelta(days=1)
+            elif operation.status == PaymentStatus.FAILED:
+                due = None
             if updated:
                 logger.info("payments.transaction_synced", transaction_id=key, status=operation.status.value)
             return True, True, updated

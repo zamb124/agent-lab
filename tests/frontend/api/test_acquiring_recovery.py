@@ -1,6 +1,7 @@
 """Card settlement under disconnects, out-of-order events and concurrent delivery."""
 
 import asyncio
+import sys
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from uuid import uuid4
@@ -10,15 +11,24 @@ from httpx2 import AsyncClient
 from oxyde import atomic
 
 from apps.frontend.di import FrontendDi
+from apps.frontend.realtime import company_operations
 from core.clients.payment.tinkoff_provider import TinkoffProvider
+from core.clients.payment.tinkoff_token import compute_tinkoff_token
 from core.config import get_settings
 from core.models.identity_models import Company
 from core.models.payment_models import PaymentStatus, PaymentSyncOperation
+from core.models.payment_notification import PaymentNotification
 from core.models.payment_transaction import PaymentTransaction
 from core.payments.sync_service import PaymentSyncService
 from core.types import JsonObject
 from tests.fixtures.agreements import business_workspace, checkout_request
-from tests.fixtures.payments import pending_card, require_configured_provider, signed_event
+from tests.fixtures.auth import seed_principal
+from tests.fixtures.payments import (
+    AcquiringTerminal,
+    pending_card,
+    require_configured_provider,
+    signed_event,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -110,7 +120,7 @@ async def test_delayed_confirmation(
     account: Company,
     frontend_di: FrontendDi,
     frontend_client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
+    bank_http: AcquiringTerminal,
     reason: str,
 ) -> None:
     t = await pending_card(account, hours=25)
@@ -134,7 +144,7 @@ async def test_delayed_confirmation(
             data["TerminalKey"] = "other"
         return data
 
-    monkeypatch.setattr(TinkoffProvider, "_post_json", lookup)
+    bank_http.reply = lookup
     sync = PaymentSyncService(frontend_di.payment_service, get_settings().payment_providers)
     stats = await sync.sync_pending_transactions(account.company_id)
     assert stats.checked == 1 and stats.updated == 0
@@ -146,7 +156,7 @@ async def test_delayed_confirmation(
 async def test_backlog_and_fault_isolation(
     account: Company,
     frontend_di: FrontendDi,
-    monkeypatch: pytest.MonkeyPatch,
+    bank_http: AcquiringTerminal,
 ) -> None:
     offline = await pending_card(account, hours=3)
     target = await pending_card(account, hours=2)
@@ -167,7 +177,7 @@ async def test_backlog_and_fault_isolation(
         attempts.insert(0, {"PaymentId": "00001", "Amount": 10000, "Status": "REJECTED"})
         return result
 
-    monkeypatch.setattr(TinkoffProvider, "_post_json", lookup)
+    bank_http.reply = lookup
     config = get_settings().payment_providers.model_copy(update={"sync_check_order_limit": 2})
     sync = PaymentSyncService(frontend_di.payment_service, config)
     first = await sync.sync_pending_transactions(account.company_id)
@@ -182,7 +192,7 @@ async def test_lost_refund_notice(
     account: Company,
     frontend_client: AsyncClient,
     frontend_di: FrontendDi,
-    monkeypatch: pytest.MonkeyPatch,
+    bank_http: AcquiringTerminal,
 ) -> None:
     t = await pending_card(account)
     assert (await signed_event(frontend_client, t, "CONFIRMED")).text == "OK"
@@ -191,7 +201,7 @@ async def test_lost_refund_notice(
         assert method == "CheckOrder" and fields["OrderId"] == t.transaction_id
         return check_response(t, "REFUNDED")
 
-    monkeypatch.setattr(TinkoffProvider, "_post_json", lookup)
+    bank_http.reply = lookup
     sync = PaymentSyncService(frontend_di.payment_service, get_settings().payment_providers)
     assert (await sync.sync_pending_transactions(account.company_id)).updated == 1
     assert (await signed_event(frontend_client, t, "REFUNDED")).text == "OK"
@@ -255,7 +265,7 @@ async def test_receipt_delivery(
 
 async def test_lost_init_response(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
-    unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    unique_id: str, bank_http: AcquiringTerminal,
 ) -> None:
     workspace = await business_workspace(frontend_client, auth_headers, unique_id)
     owner = {
@@ -277,7 +287,7 @@ async def test_lost_init_response(
             "Payments": [{"PaymentId": bank_id, "Status": "CONFIRMED", "Amount": 10000}],
         }
 
-    monkeypatch.setattr(TinkoffProvider, "_post_json", lookup)
+    bank_http.reply = lookup
     for _ in range(2):
         result = await frontend_client.post("/frontend/api/billing/topup", headers=owner, json=body)
         assert result.status_code == 409, result.text
@@ -346,3 +356,235 @@ async def test_receipt_recovery_after_error(
     assert row["receipt_status"] == "ready" and row["receipts"] == [{"url": url, "refund": True}]
     assert row["status"] == "success"
     assert await balance(workspace.company) == workspace.company.balance + 100
+
+
+@pytest.mark.parametrize("event", ["CONFIRMED", "REFUNDED"])
+async def test_settings_vs_card(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str,
+    monkeypatch: pytest.MonkeyPatch, event: str,
+) -> None:
+    """Pause PATCH after auth so it holds the company as it was before settlement."""
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id)
+    headers = {"Authorization": f"Bearer {workspace.token}", "Host": f"{workspace.company.subdomain}.linnex.io"}
+    card = await pending_card(workspace.company)
+    if event == "REFUNDED":
+        assert (await signed_event(frontend_client, card, "CONFIRMED")).text == "OK"
+    read_done = asyncio.Event()
+    proceed = asyncio.Event()
+    check_admin = company_operations.require_company_admin
+
+    async def pause_after_authorization(*args, **kwargs):
+        granted = await check_admin(*args, **kwargs)
+        read_done.set()
+        await asyncio.wait_for(proceed.wait(), 10)
+        return granted
+
+    monkeypatch.setattr(company_operations, "require_company_admin", pause_after_authorization)
+    request = asyncio.create_task(frontend_client.patch(
+        "/frontend/api/settings/company", headers=headers, json={"name": "Edited", "monthly_budget": 150, "metadata": {"label": "ok"}},
+    ))
+    try:
+        await asyncio.wait_for(read_done.wait(), 8)
+        assert (await signed_event(frontend_client, card, event)).text == "OK"
+        paid = await Company.get(card.company_id)
+    finally:
+        proceed.set()
+        result = await request
+    assert result.status_code == 200 and result.json()["success"]
+    saved = await Company.get(card.company_id)
+    assert saved and paid
+    assert saved.name == "Edited" and saved.monthly_budget == 150 and saved.metadata["label"] == "ok"
+    assert (await signed_event(frontend_client, card, event)).text == "OK"
+    after_replay = await Company.get(card.company_id)
+    txn = await PaymentTransaction.by_transaction_id(card.transaction_id)
+    expected = workspace.company.balance + (100 if event == "CONFIRMED" else 0)
+    assert txn and after_replay
+    assert txn.status.value == ("success" if event == "CONFIRMED" else "refunded")
+    assert paid.balance == saved.balance == after_replay.balance == expected
+
+
+
+async def test_stale_company_set_preserves_ledger(account: Company) -> None:
+    async with atomic(using="shared"):
+        current = await Company.lock_by_id(account.company_id)
+        current.balance = 86.75
+        current.current_month_spent = 13.25
+        current.billing_period_start += timedelta(days=31)
+        await current.save(update_fields=["balance", "current_month_spent", "billing_period_start"])
+    account.name = "Changed"
+    await Company.set(account)
+    stored = await Company.get(account.company_id)
+    assert stored and stored.name == account.name
+    assert (stored.balance, stored.current_month_spent) == (86.75, 13.25)
+    assert stored.billing_period_start == current.billing_period_start
+
+
+@pytest.mark.parametrize("bank_status", ["CONFIRMED", "REJECTED"])
+async def test_conflicting_notifications_require_bank_confirmation(
+    account: Company, frontend_client: AsyncClient, frontend_di: FrontendDi,
+    bank_http: AcquiringTerminal, bank_status: str,
+) -> None:
+    card = await pending_card(account)
+    for status in ("REJECTED", "CONFIRMED", "CONFIRMED"):
+        assert (await signed_event(frontend_client, card, status)).text == "OK"
+    stored = await PaymentTransaction.by_transaction_id(card.transaction_id)
+    assert stored and stored.status == PaymentStatus.FAILED and not stored.balance_applied
+    assert await balance(account) == 50
+    checks: list[str] = []
+
+    async def lookup(self: TinkoffProvider, method: str, fields: JsonObject) -> JsonObject:
+        assert method == "CheckOrder" and fields["OrderId"] == card.transaction_id
+        checks.append(method)
+        return check_response(card, bank_status)
+
+    bank_http.reply = lookup
+    sync = PaymentSyncService(frontend_di.payment_service, get_settings().payment_providers)
+    result = await sync.sync_pending_transactions(account.company_id)
+    confirmed = bank_status == "CONFIRMED"
+    assert result.checked == 1 and result.updated == int(confirmed)
+    assert (await sync.sync_pending_transactions(account.company_id)).checked == 0
+    assert checks == ["CheckOrder"]
+    assert await balance(account) == (150 if confirmed else 50)
+
+
+async def test_receipt_private_even_from_company_admin(
+    frontend_client: AsyncClient, frontend_di: FrontendDi, auth_headers: dict[str, str], unique_id: str,
+) -> None:
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id, personal=True)
+    company = workspace.company
+    admin = await seed_principal(frontend_di, unique_id=unique_id, company_id=company.company_id, roles=["admin"])
+    card = await pending_card(company, hours=2)
+    url = "https://receipts.example.test/payer/1"
+    host = {"Host": f"{company.subdomain}.linnex.io"}
+    path = "/frontend/api/billing/history"
+    for status in ("CONFIRMED", "RECEIPT"):
+        assert (await signed_event(frontend_client, card, status, extra=(
+            {"Url": url, "Type": 1, "PaymentId": int(str(card.external_payment_id)), "ErrorCode": 0}
+            if status == "RECEIPT" else {}
+        ))).text == "OK"
+    await pending_card(company)
+    owner = {**host, "Authorization": f"Bearer {workspace.token}"}
+    result = await frontend_client.get(path, headers=owner, params={"offset": 1})
+    assert result.status_code == 200 and result.json()["total"] == 2
+    assert result.json()["items"][0]["receipts"] == [{"url": url, "refund": False}]
+    for query in ("", "?offset=1"):
+        other = await frontend_client.get(path + query, headers={**host, **admin.headers})
+        assert other.status_code == 200 and url not in other.text
+        row = other.json()["items"][-1]
+        assert row["transaction_id"] == card.transaction_id
+        assert row["receipts"] == [] and row["receipt_status"] is None
+    assert (await frontend_client.get(path + "?offset=-1", headers=owner)).status_code == 422
+
+
+@pytest.mark.parametrize("url", [
+    "http://example.test/a", "javascript:alert(1)", "https://localhost/a", "https://127.0.0.1/",
+    "https://account:secret@example.test/", "https://example.test:444/", "https://example.test/ a",
+    "https://[malformed", "https://example.test/" + "a" * 4096,
+], ids=["http", "script", "local", "ip", "credentials", "port", "space", "broken", "oversize"])
+async def test_unsafe_receipt_is_not_exposed(account: Company, frontend_client: AsyncClient, url: str) -> None:
+    card = await pending_card(account)
+    assert card.external_payment_id
+    event = await signed_event(frontend_client, card, "RECEIPT", extra={"Url": url})
+    assert event.status_code == 200 and event.text == "OK"
+    orders = {card.transaction_id: card.external_payment_id}
+    assert await PaymentNotification.receipts_for_orders_by_created_at_asc(orders) == {card.transaction_id: []}
+    assert await balance(account) == 50
+
+
+async def test_tampered_receipt_and_wrong_terminal_cannot_replace_link(
+    account: Company, frontend_client: AsyncClient,
+) -> None:
+    bank = require_configured_provider()
+    card = await pending_card(account)
+    assert card.external_payment_id
+    url = "https://receipts.example.test/actual"
+    original: JsonObject = {
+        "TerminalKey": bank.config.terminal_key, "OrderId": card.transaction_id, "Success": True,
+        "Status": "RECEIPT", "PaymentId": card.external_payment_id, "ErrorCode": "0", "Amount": 10000,
+        "Url": url, "FiscalDocumentNumber": 73, "FnNumber": "123", "Type": "Income",
+        "Receipt": {"Email": "private@example.test"}, "QrCodeUrl": "https://receipts.example.test/qr",
+    }
+    original["Token"] = compute_tinkoff_token(original, bank.config.password)
+    path = "/frontend/api/v1/payments/webhook/" + bank.registry_name
+    assert (await frontend_client.post(path, json=original)).text == "OK"
+    other = "https://receipts.example.test/forged"
+    assert (await frontend_client.post(path, json={**original, "Url": other})).text == "OK"
+    assert (await signed_event(frontend_client, card, "RECEIPT", extra={
+        "Url": other, "TerminalKey": "another",
+    })).text == "OK"
+    orders = {card.transaction_id: card.external_payment_id}
+    receipts = await PaymentNotification.receipts_for_orders_by_created_at_asc(orders)
+    assert [item.url for item in receipts[card.transaction_id]] == [url]
+    assert not await PaymentNotification.receipts_for_orders_by_created_at_asc({card.transaction_id: "another"})
+    assert await balance(account) == 50
+
+
+async def test_small_credits_preserve_sub_kopeck_usage(account: Company) -> None:
+    await Company.add_balance(account.company_id, -0.00005)
+    for _ in range(20):
+        await Company.add_balance(account.company_id, 0.01)
+    assert await balance(account) == 50.19995
+
+
+# Only this isolated child deliberately exits without running Python cleanup.
+_SETTLEMENT_WORKER = """
+import asyncio
+import os
+import sys
+from urllib.parse import urlparse
+from tests.fixtures.test_database_env import TEST_POSTGRES_PORT, configure_test_process
+configure_test_process()
+from oxyde import atomic
+from core.config import get_settings
+from core.db.migration_manifest import bootstrap_migration_registry
+from core.db.oxyde_runtime import oxyde_databases
+from core.models.payment_models import PaymentStatus, PaymentSyncOperation
+from core.models.payment_transaction import PaymentTransaction
+from core.payments.service import PaymentService
+
+
+async def run():
+    bootstrap_migration_registry()
+    url = str(get_settings().database.shared_url)
+    db = urlparse(url)
+    assert db.hostname == "127.0.0.1" and db.port == TEST_POSTGRES_PORT and db.path == "/platform_shared"
+    async with oxyde_databases(default_url=url, shared_url=url):
+        mode, order = sys.argv[1:]
+        txn = await PaymentTransaction.by_transaction_id(order)
+        assert txn and txn.company_id.startswith("pay_") and txn.status == PaymentStatus.PENDING
+        op = PaymentSyncOperation(
+            transaction_id=order, operation_id=txn.external_payment_id, amount=100, status=PaymentStatus.SUCCESS,
+        )
+        async with atomic(using="shared"):
+            assert await PaymentService().apply_sync_operation(txn, op)
+            if mode == "before":
+                os._exit(81)
+        os._exit(82)
+
+
+asyncio.run(run())
+"""
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+async def test_worker_stops_at_commit(account: Company, frontend_client: AsyncClient, when: str) -> None:
+    card = await pending_card(account)
+    child = await asyncio.create_subprocess_exec(
+        sys.executable, "-B", "-c", _SETTLEMENT_WORKER, when, card.transaction_id,
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, error = await asyncio.wait_for(child.communicate(), timeout=30)
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+    committed = when == "after"
+    assert child.returncode == (82 if committed else 81), error.decode()[-800:]
+    current = await PaymentTransaction.by_transaction_id(card.transaction_id)
+    assert current and current.balance_applied is committed
+    assert current.status == (PaymentStatus.SUCCESS if committed else PaymentStatus.PENDING)
+    assert await balance(account) == (150 if committed else 50)
+    for _ in range(2):
+        assert (await signed_event(frontend_client, card, "CONFIRMED")).text == "OK"
+    assert await balance(account) == 150

@@ -136,6 +136,14 @@ kubectl delete secret platform-secrets -n platform
 4. Для локального запуска задайте `AUTH__PROVIDERS__VK__CLIENT_ID` в `.env`. Для выпуска передайте то же число в `AUTH_VK_CLIENT_ID` в окружении `make prod`. При использовании существующего Secret значение обновляет только идентификатор входа VK. Если переменную не передать, сохранится прежний ID. Настройка магазина `CUSTOMER_AUTH_VK_CLIENT_ID` независима.
 5. Релиз должен включать [миграцию shared 0056](../migrations/shared/0056_vk_login.py). При запуске подов её применяет `db-migrate`. После выпуска проверьте наличие `vk` в `/frontend/api/auth/providers` и завершите вход тестовым аккаунтом.
 
+## Вход по Сбер ID
+
+1. В [кабинете Сбер ID](https://id.sber.ru/profile/b2b/wizard/application) проверьте приложение Linnex, адрес возврата `https://linnex.io/auth/callback/sber` и единственную группу данных `openid`. Для выдачи реквизитов банк должен принять подписанное через ЭДО заявление.
+2. В закрытом `conf.local.json` (права `0600`) заполните `auth.providers.sber` из одного приложения. Нужны `client_id`, `client_secret`, зашифрованный PKCS#12 в Base64 без переводов строк в `sber_p12_base64` и пароль в `sber_p12_password`. Не используйте ключи интеграций Customer.
+3. Из корня репозитория выполните `bash deploy/scripts/gitverse_sync_ci_secrets.sh --sber`. Скрипт проверяет комплект и срок сертификата перед записью четырёх [секретов GitVerse](github-actions-secrets-checklist.md). Синхронизация не запускает выпуск.
+4. Для первого выпуска и ротации запустите `AUTH_SBER_FROM_LOCAL=1 make prod` на проверенной ревизии с миграцией `0063_sber_login`. Альтернативно передайте все четыре переменные `AUTH_SBER_CLIENT_ID`, `AUTH_SBER_CLIENT_SECRET`, `AUTH_SBER_P12_BASE64`, `AUTH_SBER_P12_PASSWORD` из хранилища секретов. При обычном выпуске с сохранением Secret значения берутся из кластера. В приложениях доступ к комплекту получает только frontend.
+5. Проверьте `GET https://linnex.io/frontend/api/auth/providers`, вход и повторный вход из браузера, возврат на страницу приглашения. Клиенту Desktop нужна версия с разрешённым адресом Сбера. Если комплект отсутствует или сертификат просрочен, Сбер ID скрыт. Для планового отключения задайте `auth.providers.sber.enabled=false` и выпустите конфигурацию без изменения Secret.
+
 ## GitHub Secrets
 
 Деплой читает **`secrets.*` из репозитория** (Settings → Secrets and variables → Actions). Организационные секреты тоже доступны, если repo им наследует. Раньше использовался GitHub Environment `production` — он отключён, чтобы не затенять `KUBECONFIG_B64`. Если у вас секреты платформы заведены **только** в Environment `production`, перенесите их в Repository или верните `environment: production` в job `deploy` и заполните там все имена (включая непустой `KUBECONFIG_B64`).

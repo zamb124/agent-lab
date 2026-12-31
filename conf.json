@@ -331,6 +331,13 @@
         "scope": "vkid.personal_info",
         "enabled": true
       },
+      "sber": {
+        "auth_url": "https://id.sber.ru/CSAFront/oidc/authorize.do",
+        "token_url": "https://oauth.sber.ru/ru/prod/tokens/v2/oidc",
+        "userinfo_url": "https://oauth.sber.ru/ru/prod/sberbankid/v2.1/userinfo",
+        "scope": "openid",
+        "enabled": true
+      },
       "google": {
         "auth_url": "https://accounts.google.com/o/oauth2/auth",
         "token_url": "https://oauth2.googleapis.com/token",

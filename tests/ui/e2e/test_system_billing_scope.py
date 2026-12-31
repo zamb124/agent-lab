@@ -51,8 +51,11 @@ async def test_system_billing_company_scope(
         await expect(rows.first).to_be_visible()
         await _shot(page, "companies")
         await picker.click()
-        await expect(choices.get_by_role("option", name="System", exact=False).first).to_be_visible()
+        await expect(choices.get_by_role("option").first).to_be_visible()
         await _shot(page, "directory")
+        # The default list is capped. Resolve System by query even with a large directory.
+        await picker.fill("system")
+        await expect(choices.get_by_role("option", name="System", exact=False).first).to_be_visible()
         await picker.fill("нет-совпадений-" + unique_id)
         await expect(choices).to_contain_text("Ничего не найдено")
         await picker.press("Escape")

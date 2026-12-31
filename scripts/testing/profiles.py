@@ -93,7 +93,7 @@ def stress_environment(profile: str, directory: str) -> dict[str, str]:
     # Only the test signing key, scoped to a seeded test account and loopback.
     from core.config.models import AuthConfig
     from core.utils.tokens import TokenService
-    from tests.fixtures.test_database_env import TEST_HS256_JWT_SECRET
+    from tests.fixtures.test_database_env import TEST_FLOWS_PORT, TEST_HS256_JWT_SECRET
 
     token = TokenService(AuthConfig(jwt_secret_key=TEST_HS256_JWT_SECRET)).create_token(
         "test_user", company_id="system", roles=["owner", "admin"], expires_in=900,
@@ -105,7 +105,7 @@ def stress_environment(profile: str, directory: str) -> dict[str, str]:
         "NO_PROXY": "localhost,127.0.0.1,::1",
         "no_proxy": "localhost,127.0.0.1,::1",
         "SERVICE": "flows",
-        "URL": "http://127.0.0.1:9001",
+        "URL": f"http://127.0.0.1:{TEST_FLOWS_PORT}",
         "STRESS_NON_INTERACTIVE": "1",
         "STRESS_USE_MOCK": "true",
         "RESULTS_DIR": directory,

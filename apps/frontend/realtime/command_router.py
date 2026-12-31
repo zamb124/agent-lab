@@ -5,6 +5,7 @@ from __future__ import annotations
 from apps.frontend.di import FrontendDi
 from apps.frontend.models import (
     ApiKeyCreate,
+    BillingHistoryRequest,
     ChangePlanRequest,
     CompanySettingsUpdate,
     CustomProviderCreate,
@@ -337,7 +338,7 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     "frontend/billing/usage_requested": Operation(payload_model=EmptyPayload, fn=op_billing_usage),
     "frontend/billing/plan_change_requested": Operation(payload_model=ChangePlanRequest, fn=op_billing_plan_change),
     "frontend/billing/payment_history_requested": Operation(
-        payload_model=EmptyPayload, fn=op_billing_payment_history
+        payload_model=BillingHistoryRequest, fn=op_billing_payment_history
     ),
     "frontend/platform_billing/companies_overview_requested": Operation(
         payload_model=PlatformBillingOverviewPayload, fn=op_platform_billing_companies_overview

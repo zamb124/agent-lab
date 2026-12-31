@@ -1,6 +1,7 @@
 /**
  * Модалка начисления гранта на баланс выбранной компании (только из админки при компании system).
  */
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
 import { html } from 'lit';
@@ -35,6 +36,7 @@ export class FrontendBalanceGrantModal extends PlatformFormModal {
         this._grant = this.useOp('frontend/admin_billing_balance_grant');
     }
     private _grant: OpController;
+    private readonly _operationId = randomUuid();
 
 
     override willUpdate(changed: PropertyValues<this>): void {
@@ -69,6 +71,7 @@ export class FrontendBalanceGrantModal extends PlatformFormModal {
         });
         if (!confirmed || !this.isConnected) return;
         const result = await this._grant.run({
+            operation_id: this._operationId,
             company_id: this.company_id,
             amount,
             note,

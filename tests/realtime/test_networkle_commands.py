@@ -16,6 +16,7 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.frontend.di import FrontendDi
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.networkle.realtime.command_router import NETWORKLE_OPERATIONS
 from core.files.checksum import compute_content_checksum_sha256
 from core.types import JsonObject
@@ -662,6 +663,9 @@ async def _setup_draft_save(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_analyze(ctx: LiveCtx) -> JsonObject:
     note = await _setup_note_id(ctx)
+    source = await NetworkleEntity.get(str_field(note, "note_id"))
+    assert source is not None
+    ctx.marker = source.analysis_revision()
     return {"note_id": note["note_id"], "mode": "analyze", "include_attachments": False}
 
 
@@ -1606,6 +1610,13 @@ async def test_networkle_op_ws_rest_identical(
     )
     if canonical_type == "networkle/memory/publish_requested":
         withdraw_after_test(ws_ctx, rest_payload)
+    if canonical_type == "networkle/notes/analyze_requested":
+        # The revision incorporates the note ID. Verify both values against their
+        # own sources before comparing the rest of the two independent tasks.
+        assert ws_ctx.marker and rest_marker and ws_ctx.marker != rest_marker
+        for result, revision in ((ws_result, ws_ctx.marker), (rest_result, rest_marker)):
+            task = result["payload"]
+            assert isinstance(task, dict) and task.pop("analysis_revision") == revision
     if canonical_type == "networkle/memory/catalog_requested":
         def own_catalog(catalog: JsonObject) -> JsonObject:
             assert ws_ctx.marker is not None

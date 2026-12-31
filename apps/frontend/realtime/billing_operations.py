@@ -6,6 +6,7 @@ from datetime import timedelta
 
 from apps.frontend.di import Di
 from apps.frontend.models import (
+    BillingHistoryRequest,
     BillingPlanChangeResponse,
     BillingSubscription,
     BillingUsage,
@@ -30,12 +31,13 @@ from core.models.payment_models import (
     PaymentConfirmation,
     PaymentProviderType,
     PaymentQuote,
+    PaymentStatus,
     TransactionResponse,
 )
 from core.models.payment_notification import PaymentNotification
 from core.models.payment_transaction import PaymentTransaction
 from core.models.sandbox_month import SandboxMonth
-from core.pagination import ListResponse
+from core.pagination import OffsetPage
 from core.payments.checkout import quote_topup
 from core.payments.invoices import invoice_for
 from core.platform_brand.resolver import require_brand_resolver
@@ -126,7 +128,7 @@ async def op_billing_plan_change(
         # Contracted workspaces need an approved schedule before their pricing may change.
         raise PlatformUnavailableError("No approved tariff amendment", error_code="legal_release_required")
     company.tariff_plan = tariff
-    _ = await Company.set(company)
+    _ = await company.save(update_fields=["tariff_plan"])
     logger.info("billing.plan_changed", company_id=company.company_id, plan=tariff.value)
     return BillingPlanChangeResponse(success=True, plan=tariff.value, message=f"Тариф успешно изменен на {tariff.value}")
 
@@ -170,19 +172,22 @@ async def op_billing_invoice(number: str, *, user: User, di: Di) -> bytes:
 
 
 async def op_billing_payment_history(
-    payload: EmptyPayload, *, user: User, di: Di
-) -> ListResponse[TransactionResponse]:
-    _ = payload, di
+    payload: BillingHistoryRequest, *, user: User, di: Di
+) -> OffsetPage[TransactionResponse]:
+    _ = di
     scope = require_company()
-    page = await PaymentTransaction.page_for_company_by_created_at_desc(company_id=scope.company_id)
+    page = await PaymentTransaction.page_for_company_by_created_at_desc(
+        company_id=scope.company_id, offset=payload.offset,
+    )
     orders = {
         row.transaction_id: row.external_payment_id
         for row in page.items
         if row.user_id == user.user_id and row.payment_provider == PaymentProviderType.TINKOFF
-        and row.balance_applied and row.external_payment_id
+        and (row.balance_applied or row.status == PaymentStatus.REFUNDED) and row.external_payment_id
     }
     receipts = await PaymentNotification.receipts_for_orders_by_created_at_asc(orders)
-    return ListResponse[TransactionResponse](
+    return OffsetPage[TransactionResponse](
+        total=page.total, limit=page.limit, offset=page.offset,
         items=[
             TransactionResponse(
                 transaction_id=transaction.transaction_id,

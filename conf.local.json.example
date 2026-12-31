@@ -15,6 +15,12 @@
         "client_id": "YOUR_YANDEX_CLIENT_ID",
         "client_secret": "YOUR_YANDEX_CLIENT_SECRET"
       },
+      "sber": {
+        "client_id": null,
+        "client_secret": null,
+        "sber_p12_base64": null,
+        "sber_p12_password": null
+      },
       "google": {
         "client_id": "YOUR_GOOGLE_CLIENT_ID",
         "client_secret": "YOUR_GOOGLE_CLIENT_SECRET"

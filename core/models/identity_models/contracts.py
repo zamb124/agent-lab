@@ -24,6 +24,7 @@ class AuthProvider(str, Enum):
 
     YANDEX = "yandex"
     VK = "vk"
+    SBER = "sber"
     GOOGLE = "google"
     GITHUB = "github"
     APPLE = "apple"
@@ -81,6 +82,7 @@ class AuthState(BaseModel):
     return_path: str | None = Field(default=None, description="Путь возврата после входа")
     mobile: MobileLogin | None = None
     code_verifier: str | None = None
+    nonce: str | None = None
     created_at: Instant = Field(
         default_factory=utcnow,
         description="Время создания state",

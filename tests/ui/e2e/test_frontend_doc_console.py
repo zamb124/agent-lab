@@ -1176,18 +1176,16 @@ async def test_frontend_voice_providers(
     title="Выбрать компанию для работы",
     title_en="Choose which company to work in",
     description=(
-        "**Для чего:** Найдите компанию, в которую вас пригласили, и откройте её рабочее "
-        "пространство.\n\n"
-        "**Какие проблемы решает:** вы вошли, но видите чужие данные — значит активна не та компания; "
-        "здесь она меняется одним нажатием.\n\n"
-        "**Результат:** выбрана нужная компания — консоль показывает именно её проекты, команду и "
-        "настройки."
+        "**Для чего:** Откройте компанию, в которую вас пригласили.\n\n"
+        "**Какие проблемы решает:** Если вы работаете с несколькими компаниями, легко перепутать их проекты. "
+        "Перед началом работы проверьте, какая компания выбрана.\n\n"
+        "**Результат:** В панели видны проекты, команда и настройки выбранной компании."
     ),
     description_en=(
-        "**Purpose:** Find the company you were invited to and open its workspace.\n\n"
-        "**Problems solved:** you signed in but see someone else's data — the wrong company is "
-        "active; switch it in one click here.\n\n"
-        "**Result:** the right company selected — the console shows its projects, team and settings."
+        "**Purpose:** Open the company you were invited to.\n\n"
+        "**Problems solved:** If you work with several companies, check which one is active "
+        "before editing a project.\n\n"
+        "**Result:** The dashboard shows the selected company’s projects, team and settings."
     ),
 )
 @pytest.mark.asyncio
@@ -1233,8 +1231,8 @@ async def test_frontend_select_company(
         page,
         screenshot_name="select-company-active",
         label_en="Click a card or create a company",
-        details="**Демонстрация результата.** Активная компания отмечена цветной рамкой — нажатие на другую карточку переключит консоль на неё. Кнопка «Создать пространство» заводит новую организацию: для отдельного бизнеса или клиента.\n\n**Итог.** Переключение занимает секунду; вернуться можно так же — через эту страницу или меню пользователя.",
-        details_en="**Result demonstration.** The active company is marked with a colored border — clicking another card switches the console to it. «Create company» registers a new organisation: for a separate business or a client.\n\n**Summary.** Switching takes a second; switch back the same way — via this page or the user menu.",
+        details="**Демонстрация результата.** Цветная рамка показывает текущую компанию. Нажмите на другую карточку, чтобы переключиться. Для нового проекта с отдельным балансом выберите «Создать компанию».\n\n**Итог.** Вернуться к прежней компании можно на этой странице или через меню пользователя.",
+        details_en="**Result demonstration.** A border marks the active company. Select another card to switch. To give a project a separate balance, choose Create company.\n\n**Summary.** Switch back from this page or the user menu.",
         focus=None,
     )
 
@@ -1636,19 +1634,19 @@ async def test_public_support_draft_recovery(frontend_ui: AppUI, ui_page_anonymo
     tag="general",
     timeout_seconds=240,
     doc_slug="create-company",
-    title="Создать пространство для себя или организации",
-    title_en="Create a workspace for yourself or an organisation",
+    title="Создать компанию для себя или организации",
+    title_en="Create a company for yourself or an organisation",
     description=(
-        "**Для чего:** Создайте рабочее пространство и сохраните свою копию договора.\n\n"
-        "**Какие проблемы решает:** Для личного пространства ИНН не нужен. Если вы представляете организацию, "
-        "укажите её название, ИНН и основание, по которому вы действуете.\n\n"
-        "**Результат:** В меню появится новое пространство, а в профиле останется принятая редакция договора."
+        "**Для чего:** Создайте компанию для себя или своей команды.\n\n"
+        "**Какие проблемы решает:** Допустим, вы фотограф и хотите вести заказы в Linnex. Для этого можно "
+        "создать компанию на своё имя. Если договор заключает фотостудия, понадобятся её реквизиты.\n\n"
+        "**Результат:** В меню появится новая компания, а в профиле останется принятая редакция договора."
     ),
     description_en=(
-        "**Purpose:** Create a workspace and keep a copy of your agreement.\n\n"
+        "**Purpose:** Create a company and keep a copy of your agreement.\n\n"
         "**Problems solved:** Personal use requires no tax ID. For an organisation, enter its tax ID and "
         "registered name and indicate how you represent it.\n\n"
-        "**Result:** Your workspace appears in the menu. Your profile keeps the exact agreement you accepted."
+        "**Result:** Your company appears in the menu. Your profile keeps the exact agreement you accepted."
     ),
 )
 @pytest.mark.asyncio
@@ -1669,8 +1667,8 @@ async def test_frontend_create_company(
         page,
         screenshot_name="company-menu",
         label_en="Open the account menu and the company list",
-        details="Нажмите на своё имя внизу слева, затем на строку с текущей компанией — откроется список ваших компаний и кнопка «Создать пространство».",
-        details_en="Click your name at the bottom left, then the row with the current company — the list of your companies and the Create workspace button opens.",
+        details="Нажмите на своё имя внизу слева, затем на строку с текущей компанией — откроется список ваших компаний и кнопка «Создать компанию».",
+        details_en="Click your name at the bottom left, then the row with the current company — the list of your companies and the Create company button opens.",
         focus=menu.locator(".company-create-item"),
     )
     await menu.locator(".company-create-item").click()
@@ -1690,12 +1688,12 @@ async def test_frontend_create_company(
         screenshot_name="company-authority",
         label_en="If you represent an organisation",
         details=(
-            "Проверьте название и адрес пространства. Выберите «Юридическое лицо», укажите, на каком основании "
-            "вы действуете. Введите ИНН из 10 цифр и название организации по ЕГРЮЛ. Нажмите «Дальше» "
-            "и переходите к условиям договора. Если вы действуете от своего имени, пропустите этот шаг."
+            "Если заказчиком будет студия, выберите «Юридическое лицо». Укажите, на каком основании "
+            "вы можете подписать договор. Сверьте название с выпиской из ЕГРЮЛ, введите десятизначный ИНН "
+            "и нажмите «Дальше». Если вы работаете на себя, переходите к следующему примеру."
         ),
         details_en=(
-            "Check the workspace address. Select the organisation option, indicate your authority and "
+            "Check the company address. Select the organisation option, indicate your authority and "
             "enter its 10-digit tax ID and registered name. Continue to the terms. "
             "Skip this step if you are acting for yourself."
         ),
@@ -1705,11 +1703,11 @@ async def test_frontend_create_company(
     await expect(modal.locator("platform-field input")).to_have_count(2)
     await expect(ui_form_submit(modal)).to_be_enabled()
     await scenario.step(
-        "Если вы создаёте пространство для себя",
+        "Если вы создаёте компанию для себя",
         page,
         screenshot_name="create-company-modal",
         label_en="If you are acting for yourself",
-        details="Напишите название и проверьте предложенный адрес. Выберите, от чьего имени создаёте пространство. Для личного пространства выберите «Физическое лицо». Указывать ИНН не нужно. Нажмите «Дальше».",
+        details="Компания может называться, например, «Съёмки Анны». По адресу под названием вы будете заходить в неё. Проверьте, легко ли его запомнить. Оставьте «Физическое лицо» и нажмите «Дальше». ИНН здесь не нужен.",
         details_en="Enter a name and check the suggested address. Choose who the agreement is for. In this example you act for yourself. Continue to the terms.",
         focus=modal.locator('[data-option="personal"]'),
     )
@@ -1726,8 +1724,8 @@ async def test_frontend_create_company(
         page,
         screenshot_name="company-terms",
         label_en="Review the terms and confirm your age",
-        details="Проверьте название пространства и заказчика. Откройте и прочитайте договор. Если вам исполнилось 18 лет, подтвердите возраст. Представителю организации нужно также подтвердить право заключать договор. Если вы согласны, нажмите «Принять условия и создать».",
-        details_en="Check the workspace name and the customer. Read the agreement. Confirm that you are at least 18 and, for an organisation, that you can act on its behalf. If you agree, accept the terms and create the workspace.",
+        details="Разверните текст договора. Кто указан заказчиком? Если заметили ошибку, вернитесь на шаг назад. Подтвердите, что вам есть 18 лет. Для студии отметьте ещё и право действовать от её имени. Прочитали договор и согласны с ним? Нажмите «Принять условия и создать».",
+        details_en="Check the company name and the customer. Read the agreement. Confirm that you are at least 18 and, for an organisation, that you can act on its behalf. If you agree, accept the terms and create the company.",
         focus=ui_form_submit(modal),
     )
     await ui_form_submit(modal).click()
@@ -1739,17 +1737,18 @@ async def test_frontend_create_company(
         timeout=30000
     )
     await scenario.step(
-        "Проверьте новое пространство в списке",
+        "Проверьте новую компанию в списке",
         page,
         screenshot_name="company-created",
-        label_en="Find the new workspace in the list",
-        details="Найдите созданное пространство по названию. Из этого списка можно перейти в другую компанию.",
-        details_en="Find the workspace by name. You can switch companies from this list.",
+        label_en="Find the new company in the list",
+        details="Найдите созданную компанию по названию. Из этого списка можно перейти в другую компанию.",
+        details_en="Find the company by name. You can switch companies from this list.",
         focus=None,
     )
     profile = await open_profile(page, menu=menu)
     entry = await open_received_agreement(profile, company_name)
-    download = entry.locator("button.save")
+    download = entry.locator("a.print[download]")
+    await expect(download).to_have_text("Скачать PDF")
     await expect(download).to_be_visible()
     await download.scroll_into_view_if_needed()
     await scenario.step(
@@ -1759,14 +1758,14 @@ async def test_frontend_create_company(
         label_en="Find your agreement",
         details=(
             "**Демонстрация результата.** В профиле откройте «Мои документы и заказы». "
-            "Выберите договор по названию пространства и проверьте дату принятия.\n\n"
-            "**Итог.** Кнопка под текстом сохраняет договор и подтверждение в одном файле. "
+            "Выберите договор по названию компании и проверьте дату принятия.\n\n"
+            "**Итог.** Нажмите «Скачать PDF» под текстом договора. "
             "Если условия изменятся, у вас останется принятая редакция."
         ),
         details_en=(
             "**Result demonstration.** Open My documents and orders in your profile. "
-            "Find the agreement by workspace name and check when you accepted it.\n\n"
-            "**Summary.** The button below the terms saves the agreement and receipt in one file. "
+            "Find the agreement by company name and check when you accepted it.\n\n"
+            "**Summary.** Select Download PDF below the terms. "
             "You keep the version you accepted even if the terms change."
         ),
         focus=download,
