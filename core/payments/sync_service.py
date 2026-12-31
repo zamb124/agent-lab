@@ -4,17 +4,21 @@
 
 from datetime import timedelta
 
-from core.clients.payment.factory import PaymentProvider, PaymentProviderFactory
+import httpx2
+
+from core.clients.payment.factory import PaymentProviderFactory
 from core.config.models import PaymentProvidersConfig
 from core.logging import get_logger
 from core.models.payment_models import (
     PaymentProviderSyncStats,
     PaymentProviderType,
+    PaymentStatus,
     PaymentSyncAllCompaniesStats,
     PaymentSyncCandidate,
     PaymentSyncStats,
 )
 from core.models.payment_transaction import PaymentTransaction
+from core.utils.chunked_async import run_bounded_map
 from core.utils.time import utcnow
 
 from .service import PaymentService
@@ -22,35 +26,8 @@ from .service import PaymentService
 logger = get_logger(__name__)
 
 
-def _provider_for(provider_type: PaymentProviderType) -> PaymentProvider | None:
-    for provider_name, provider in PaymentProviderFactory.get_available_providers().items():
-        if provider_name == provider_type.value or provider.provider_name == provider_type.value:
-            return provider
-    return None
-
-
-def _combine_stats(first: PaymentSyncStats, second: PaymentSyncStats) -> PaymentSyncStats:
-    by_provider: dict[PaymentProviderType, PaymentProviderSyncStats] = dict(first.by_provider)
-    for provider_type, stats in second.by_provider.items():
-        existing = by_provider.get(provider_type)
-        if existing is None:
-            by_provider[provider_type] = stats
-            continue
-        by_provider[provider_type] = PaymentProviderSyncStats(
-            checked=existing.checked + stats.checked,
-            found=existing.found + stats.found,
-        )
-    return PaymentSyncStats(
-        total_pending=first.total_pending + second.total_pending,
-        checked=first.checked + second.checked,
-        found=first.found + second.found,
-        updated=first.updated + second.updated,
-        by_provider=by_provider,
-    )
-
-
 class PaymentSyncService:
-    """Сверка pending с банком: запасной канал к webhook."""
+    """Сверка пополнений и возвратов при пропуске уведомлений банка."""
 
     def __init__(
         self,
@@ -105,128 +82,65 @@ class PaymentSyncService:
         return total_stats
 
     async def _sync_company(self, company_id: str | None) -> tuple[PaymentSyncStats, set[str]]:
-        window_start = utcnow() - timedelta(
-            hours=self._payment_providers.sync_pending_max_age_hours
+        orders = await PaymentTransaction.due_for_reconciliation_by_due_at_asc(
+            company_id, utcnow(), self._payment_providers.sync_check_order_limit,
         )
-        check_limit = self._payment_providers.sync_check_order_limit
+        results = await run_bounded_map(orders, self._check_order, max_concurrent=4)
+        counts = PaymentProviderSyncStats(
+            checked=sum(checked for checked, _, _ in results),
+            found=sum(found for _, found, _ in results),
+        )
+        stats = PaymentSyncStats(
+            total_pending=sum(t.status == PaymentStatus.PENDING for t in orders),
+            checked=counts.checked, found=counts.found,
+            updated=sum(updated for _, _, updated in results),
+            by_provider={PaymentProviderType.TINKOFF: counts} if orders else {},
+        )
+        return stats, {order.company_id for order in orders}
 
-        expired = await self._payment_service.list_pending_transactions(
-            company_id=company_id,
-            limit=check_limit,
-            newest_first=False,
-            created_before=window_start,
-        )
-        remaining = check_limit - len(expired)
-        in_window: list[PaymentTransaction] = []
-        if remaining > 0:
-            in_window = await self._payment_service.list_pending_transactions(
-                company_id=company_id,
-                limit=remaining,
-                newest_first=True,
-                created_after=window_start,
+    async def _check_order(self, order: PaymentTransaction) -> tuple[bool, bool, bool]:
+        """One lease and one CheckOrder. No database lock is held during the bank request."""
+        now = utcnow()
+        lease = now + timedelta(minutes=5)
+        if not await order.reserve_bank_check(lease):
+            return False, False, False
+        key = order.transaction_id
+        stale = now - order.created_at >= timedelta(hours=self._payment_providers.sync_pending_max_age_hours)
+        due = now + timedelta(hours=6) if stale else now
+        checked = False
+        try:
+            name = order.metadata.get("provider")
+            provider = (
+                PaymentProviderFactory.get_provider(name) if isinstance(name, str)
+                else PaymentProviderFactory.get_default_provider()
             )
-
-        expired_stats = await self._sync_transaction_batch(
-            expired,
-            expire_if_unresolved=True,
-        )
-        in_window_stats = await self._sync_transaction_batch(
-            in_window,
-            expire_if_unresolved=False,
-        )
-        stats = _combine_stats(expired_stats, in_window_stats)
-        company_ids = {txn.company_id for txn in expired}
-        company_ids.update(txn.company_id for txn in in_window)
-        return stats, company_ids
-
-    async def _sync_transaction_batch(
-        self,
-        pending_transactions: list[PaymentTransaction],
-        *,
-        expire_if_unresolved: bool,
-    ) -> PaymentSyncStats:
-        if not pending_transactions:
-            return PaymentSyncStats()
-
-        checked = 0
-        found = 0
-        updated = 0
-        by_provider_stats: dict[PaymentProviderType, PaymentProviderSyncStats] = {}
-
-        by_provider: dict[PaymentProviderType, list[PaymentTransaction]] = {}
-        for txn in pending_transactions:
-            provider_type = txn.payment_provider
-            bucket = by_provider.get(provider_type)
-            if bucket is None:
-                bucket = []
-                by_provider[provider_type] = bucket
-            bucket.append(txn)
-
-        for provider_type, transactions in by_provider.items():
-            provider = _provider_for(provider_type)
             if provider is None:
-                logger.warning("payments.event", value=provider_type.value)
-                if expire_if_unresolved:
-                    for txn in transactions:
-                        if await self._payment_service.expire_unpaid_pending(txn):
-                            updated += 1
-                continue
-
-            sync_candidates = [
-                PaymentSyncCandidate(
-                    transaction_id=t.transaction_id,
-                    amount=t.amount,
-                    created_at=t.created_at,
-                )
-                for t in transactions
-            ]
-            found_operations = await provider.sync_pending_transactions(sync_candidates)
-            candidates = {item.transaction_id for item in sync_candidates}
-            if any(op.transaction_id not in candidates for op in found_operations):
-                raise ValueError("Unexpected order in acquiring response")
-            checked += len(transactions)
-            found += len(found_operations)
-            by_provider_stats[provider_type] = PaymentProviderSyncStats(
-                checked=len(transactions),
-                found=len(found_operations),
+                logger.error("payments.sync_provider_missing", transaction_id=key)
+                return False, False, False
+            candidate = PaymentSyncCandidate(
+                transaction_id=key, amount=order.amount, created_at=order.created_at,
+                external_payment_id=order.external_payment_id,
             )
-            resolved_ids: set[str] = set()
-            for op in found_operations:
-                transaction_id = op.transaction_id
-                transaction = await self._payment_service.get_transaction(transaction_id)
-                if transaction is None:
-                    logger.warning("payments.event", transaction_id=transaction_id)
-                    continue
-                applied = await self._payment_service.apply_sync_operation(transaction, op)
-                resolved_ids.add(transaction_id)
-                if applied:
-                    updated += 1
-                    logger.info(
-                        "payments.transaction_synced",
-                        transaction_id=transaction_id,
-                        operation_id=op.operation_id,
-                        amount=op.amount,
-                        status=op.status.value,
-                    )
-            if expire_if_unresolved:
-                for txn in transactions:
-                    if txn.transaction_id in resolved_ids:
-                        continue
-                    if await self._payment_service.expire_unpaid_pending(txn):
-                        updated += 1
-
-        logger.info(
-            "payments.pending.expire",
-            pending=len(pending_transactions),
-            checked=checked,
-            found=found,
-            updated=updated,
-            expire=expire_if_unresolved,
-        )
-        return PaymentSyncStats(
-            total_pending=len(pending_transactions),
-            checked=checked,
-            found=found,
-            updated=updated,
-            by_provider=by_provider_stats,
-        )
+            checked = True
+            operations = await provider.sync_pending_transactions([candidate])
+            if not operations:
+                if stale:
+                    logger.warning("payments.bank_confirmation_overdue", transaction_id=key)
+                return True, False, False
+            if len(operations) != 1 or operations[0].transaction_id != key:
+                raise ValueError("Unexpected order returned by bank")
+            operation = operations[0]
+            current = await self._payment_service.get_transaction(key)
+            if current is None:
+                return True, True, False
+            updated = await self._payment_service.apply_sync_operation(current, operation)
+            if operation.status == PaymentStatus.SUCCESS:
+                due = now + timedelta(days=1)
+            if updated:
+                logger.info("payments.transaction_synced", transaction_id=key, status=operation.status.value)
+            return True, True, updated
+        except (httpx2.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("payments.bank_check_retry", transaction_id=key, reason=type(exc).__name__)
+            return checked, False, False
+        finally:
+            await PaymentTransaction.reschedule_bank_check(key, lease, due)

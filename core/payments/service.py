@@ -2,9 +2,11 @@
 Сервис для обработки платежей и пополнения баланса компаний.
 """
 
+import json
 import re
 import uuid
-from datetime import datetime
+
+import httpx2
 
 from core.clients.payment.base_provider import (
     PaymentRequest,
@@ -20,8 +22,8 @@ from core.context import require_context
 from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
 from core.models.identity_models import Company, User
+from core.models.identity_models.legal_record import document_digest
 from core.models.payment_models import (
-    ACQUIRING_PROVIDERS,
     INVOICE_NUMBER,
     BalanceGrantResult,
     CreatePaymentResponse,
@@ -170,7 +172,11 @@ class PaymentService:
             if terms.get("inn"):
                 payment_request.customer_name = str(terms["buyer"])
                 payment_request.customer_inn = str(terms["inn"])
-            payment_response = await provider.create_payment(payment_request)
+            try:
+                payment_response = await provider.create_payment(payment_request)
+            except (httpx2.HTTPError, OSError) as exc:
+                logger.warning("payments.init_uncertain", transaction_id=transaction_id, reason=type(exc).__name__)
+                raise PlatformConflictError("Check the existing order", error_code="order_in_progress") from exc
             if not payment_response.external_payment_id:
                 raise ValueError("Payment identifier missing")
             transaction = await PaymentTransaction.bind_checkout(
@@ -275,6 +281,10 @@ class PaymentService:
         if status is None or status == "":
             raise ValueError("Payment webhook missing status")
 
+        if status == "receipt":
+            await self._record_receipt(notification, provider_name)
+            return
+
         _ = await PaymentNotification.set(notification)
 
         if ":" not in transaction_id:
@@ -361,52 +371,42 @@ class PaymentService:
             amount=transaction.amount,
         )
 
+    async def _record_receipt(self, notification: PaymentNotification, provider_name: str) -> None:
+        """A fiscal notification can precede CONFIRMED. It can never post a credit or a refund."""
+        data = notification.raw_data
+        if (data.Status != "RECEIPT" or notification.provider != PaymentProviderType.TINKOFF
+                or data.OrderId != notification.transaction_id or data.PaymentId != notification.external_payment_id):
+            raise ValueError("Invalid receipt notification")
+        if ":" not in data.OrderId:
+            logger.warning("payments.unknown_receipt")
+            return
+        transaction = await self.get_transaction(data.OrderId)
+        if transaction is None:
+            logger.warning("payments.unknown_receipt")
+            return
+        if (transaction.payment_provider != notification.provider
+                or transaction.metadata.get("provider", provider_name) != provider_name
+                or transaction.external_payment_id and transaction.external_payment_id != data.PaymentId
+                or data.Amount < 0 or data.Amount > rubles_to_kopecks(transaction.amount)):
+            raise ValueError("Receipt does not match payment")
+        link = notification.receipt_link()
+        if not link:
+            logger.warning("payments.fiscal_receipt_unavailable", transaction_id=data.OrderId)
+        reference = (
+            (str(data.FnNumber), str(data.FiscalDocumentNumber)) if data.FnNumber and data.FiscalDocumentNumber
+            else (data.Type, data.Url, data.ReceiptDatetime)
+        )
+        identity = (provider_name, data.OrderId, data.PaymentId, reference, bool(link))
+        notification.notification_id = "fiscal_" + document_digest(json.dumps(identity, separators=(",", ":")))
+        notification.processed = True
+        notification.raw_data = data.model_copy(update={"TerminalKey": "[redacted]", "Url": link.url if link else None})
+        _ = await PaymentNotification.set(notification)
+
     async def get_transaction(self, transaction_id: str) -> PaymentTransaction | None:
         """Получает транзакцию по ID"""
         if ":" not in transaction_id and not re.fullmatch(INVOICE_NUMBER, transaction_id):
             raise ValueError("Expected a company-prefixed transaction ID or invoice number")
         return await PaymentTransaction.by_transaction_id(transaction_id)
-
-    async def list_pending_transactions(
-        self,
-        *,
-        company_id: str | None,
-        limit: int,
-        newest_first: bool,
-        created_after: datetime | None = None,
-        created_before: datetime | None = None,
-    ) -> list[PaymentTransaction]:
-        if newest_first:
-            if created_after is None:
-                raise ValueError("created_after is required")
-            return await PaymentTransaction.list_pending_by_created_at_desc(
-                company_id=company_id,
-                created_after=created_after,
-                limit=limit,
-            )
-        if created_before is None:
-            raise ValueError("created_before is required")
-        return await PaymentTransaction.list_pending_by_created_at_asc(
-            company_id=company_id,
-            created_before=created_before,
-            limit=limit,
-        )
-
-    async def expire_unpaid_pending(self, transaction: PaymentTransaction) -> bool:
-        stored = await self.get_transaction(transaction.transaction_id)
-        if stored is None:
-            return False
-        if stored.status != PaymentStatus.PENDING or stored.payment_provider not in ACQUIRING_PROVIDERS:
-            return False
-        stored.status = PaymentStatus.FAILED
-        stored.completed_at = utcnow()
-        await self.close_unsuccessful_payment(stored)
-        logger.info(
-            "payments.pending_expired",
-            transaction_id=stored.transaction_id,
-            company_id=stored.company_id,
-        )
-        return True
 
     async def close_unsuccessful_payment(self, transaction: PaymentTransaction) -> None:
         if transaction.status != PaymentStatus.FAILED:
@@ -427,7 +427,7 @@ class PaymentService:
         transaction: PaymentTransaction,
         operation: PaymentSyncOperation,
     ) -> bool:
-        if transaction.payment_provider not in ACQUIRING_PROVIDERS:
+        if transaction.payment_provider != PaymentProviderType.TINKOFF:
             raise ValueError("This order does not support acquiring sync")
         if operation.transaction_id != transaction.transaction_id or operation.amount is None:
             raise ValueError("Bank operation does not match the order")

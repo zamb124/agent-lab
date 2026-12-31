@@ -21,6 +21,7 @@ from core.utils.time import format_instant
 from scripts.tools.legal_evidence import verify_export
 from tests.fixtures.agreements import business_workspace, checkout_request
 from tests.fixtures.auth import principal_without_email
+from tests.fixtures.payments import pending_card, signed_event
 from tests.ui.e2e.platform_menu import (
     open_mobile_user_menu,
     open_profile,
@@ -538,6 +539,55 @@ async def _settle_in_system(
     await expect(row).to_contain_text(invoice.transaction_id)
     posted = await Company.get(company.company_id)
     assert posted and posted.balance == pytest.approx(initial_balance + invoice.amount)
+
+
+async def test_card_receipt_in_history(
+    frontend_ui: AppUI, frontend_client: AsyncClient, auth_headers: dict[str, str],
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str,
+) -> None:
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id, domain=frontend_ui.domain)
+    slug = workspace.company.subdomain
+    assert slug
+    card = await pending_card(workspace.company)
+    assert (await signed_event(frontend_client, card, "CONFIRMED")).text == "OK"
+    page = await ui_authenticated_page_factory(workspace.token)
+    await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true')")
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    await _view(page, 390)
+    await page.goto(frontend_ui.company_origin(slug) + "/billing", wait_until="domcontentloaded")
+    billing = page.locator("frontend-billing-page")
+    row = billing.locator("tbody tr").filter(has_text="Т-Банк")
+    await expect(row).to_contain_text("Чек пока не появился", timeout=20000)
+    await expect(row).to_contain_text("Зачислено")
+    await expect(row.get_by_role("link")).to_have_count(0)
+    await row.scroll_into_view_if_needed()
+    await _screen(page, "card-receipt-pending", row)
+    target = "https://receipts.example.test/copy/01"
+    for _ in range(2):
+        result = await signed_event(frontend_client, card, "RECEIPT", extra={
+            "Type": "Income", "Url": target, "FnNumber": "060123", "FiscalDocumentNumber": 1,
+        })
+        assert result.status_code == 200 and result.text == "OK"
+    link = row.get_by_role("link", name="Открыть чек")
+    await expect(link).to_have_count(1, timeout=20000)
+    await expect(link).to_have_attribute("href", target)
+    await expect(link).to_have_attribute("target", "_blank")
+    await expect(link).to_have_attribute("rel", "noopener noreferrer")
+    for width in (320, 390, 1440):
+        await _view(page, width)
+        await link.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+        await expect(link).to_be_in_viewport(ratio=1)
+        await _screen(page, "card-receipt-ready", row)
+    # Intercept the external cash register only. No test URLs or personal data leave the browser.
+    await page.context.route(target, lambda route: route.fulfill(status=200, body="Receipt", content_type="text/plain"))
+    async with page.expect_popup() as popup:
+        await link.click()
+    copy = await popup.value
+    await expect(copy.locator("body")).to_contain_text("Receipt")
+    assert await copy.evaluate("window.opener === null")
+    await copy.close()
+    assert not errors
 
 
 @pytest.mark.parametrize("language", ["ru", "en"])

@@ -11,6 +11,7 @@
  *   - кнопки «Change plan» (free/basic/premium/enterprise) — billingPlanChangeOp
  */
 import '@platform/lib/components/platform-price-chip.js';
+import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import { renderMeter } from '@platform/lib/components/progress.js';
@@ -146,7 +147,10 @@ export class FrontendBillingPage extends PlatformPage {
 
             .records-table .num { font-variant-numeric: tabular-nums; }
             .records-table .invoice-id {word-break:break-all;user-select:all;font-size:var(--text-xs)}
-            .records-table a[download] {display:inline-flex;align-items:center;min-height:44px;
+            .records-table .receipt-message {max-width:28ch;color:var(--text-secondary);font-size:var(--text-sm)}
+            .records-table .receipt-links {display:flex;flex-wrap:wrap;gap:var(--space-2)}
+            .records-table a[download], .records-table .receipt-link {
+                display:inline-flex;align-items:center;gap:var(--space-1);min-height:48px;min-width:48px;
                 color:var(--accent);text-decoration:underline;text-underline-offset:3px}
             @media (min-width: 768px) {
                 .records-table .num { text-align: end; }
@@ -173,6 +177,8 @@ export class FrontendBillingPage extends PlatformPage {
     private _subscription: OpController;
     private _usage: OpController;
     private _history: OpController;
+    private _refreshTimer: number | undefined;
+    private _refreshCount = 0;
     private readonly _planChange: OpController | null;
     private _locale: SelectController<string>;
     private _routerSearch: SelectController<string>;
@@ -188,10 +194,40 @@ export class FrontendBillingPage extends PlatformPage {
         this._subscription.run();
         this._usage.run();
         this._history.run();
+        this._refreshCount = 0;
+        this.useDomEvent(document, 'visibilitychange', () => this._scheduleRefresh());
+    }
+
+    override disconnectedCallback(): void {
+        window.clearTimeout(this._refreshTimer);
+        this._refreshTimer = undefined;
+        super.disconnectedCallback();
     }
 
     override updated() {
         this._notifyPaymentReturn();
+        this._scheduleRefresh();
+    }
+
+    private _scheduleRefresh(): void {
+        if (!this.isConnected || document.hidden) {
+            window.clearTimeout(this._refreshTimer);
+            this._refreshTimer = undefined;
+            return;
+        }
+        if (this._refreshTimer !== undefined || this._history.busy || this._refreshCount >= 4) return;
+        const recent = historyItems(this._history.lastResult).filter(row =>
+            row.payment_provider === 'tinkoff' && typeof row.created_at === 'string'
+            && Date.now() - instantMilliseconds(row.created_at) < 30 * 60_000
+        );
+        const pending = recent.some(row => row.status === 'pending');
+        if (!pending && !recent.some(row => row.receipt_status === 'waiting')) return;
+        this._refreshTimer = window.setTimeout(() => {
+            this._refreshTimer = undefined;
+            this._refreshCount++;
+            this._history.run();
+            if (pending && !this._subscription.busy) this._subscription.run();
+        }, 4_000 * 2 ** this._refreshCount);
     }
 
     _notifyPaymentReturn() {
@@ -390,6 +426,25 @@ export class FrontendBillingPage extends PlatformPage {
         return n;
     }
 
+    private _receiptCell(row: Record<string, unknown>, note: string) {
+        if (row.payment_provider === 'invoice') return html`<code class="invoice-id">${row.transaction_id}</code>`;
+        if (!row.receipt_status) return note || '—';
+        const links = Array.isArray(row.receipts) ? row.receipts.filter(isPlainRecord) : [];
+        if (links.length === 0) {
+            return html`<span class="receipt-message" role="status">${row.receipt_status === 'error'
+                ? this.t('history_table.receipt_error') : this.t('history_table.receipt_waiting')}</span>`;
+        }
+        return html`<div class="receipt-links">${links.map((link, index) => {
+            if (typeof link.url !== 'string' || !link.url.startsWith('https://')) return nothing;
+            const label = link.refund ? this.t('history_table.refund_receipt') : this.t('history_table.open_receipt');
+            return html`<a class="receipt-link" href=${link.url} target="_blank" rel="noopener noreferrer"
+                title=${this.t('history_table.print_hint')}>
+                ${label}${links.length > 1 ? ` · ${index + 1}` : nothing}
+                <platform-icon name="external-link" size="16" aria-hidden="true"></platform-icon>
+            </a>`;
+        })}</div>`;
+    }
+
     _renderHistory(history: Record<string, unknown>[]) {
         if (history.length === 0) {
             return html`
@@ -427,7 +482,9 @@ export class FrontendBillingPage extends PlatformPage {
                                     <td data-label=${this.t('history_table.provider')}>${p.payment_provider === 'invoice' && typeof p.transaction_id === 'string'
                                         ? html`<a download href=${invoiceDownloadUrl(p.transaction_id)}>${this._historyProviderLabel(p)}</a>`
                                         : this._historyProviderLabel(p)}</td>
-                                    <td data-label=${this.t('history_table.comment')}>${p.payment_provider === 'invoice' ? html`<code class="invoice-id">${p.transaction_id}</code>` : note || '—'}</td>
+                                    <td data-label=${p.receipt_status ? this.t('history_table.fiscal') : this.t('history_table.comment')}>
+                                        ${this._receiptCell(p, note)}
+                                    </td>
                                     <td data-label=${this.t('history_table.status')}><span class="status-tag ${status}">${statusLabel}</span></td>
                                 </tr>
                             `;

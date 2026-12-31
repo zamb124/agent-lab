@@ -63,9 +63,6 @@ class PaymentProviderType(str, Enum):
     YOOMONEY = "yoomoney"
 
 
-ACQUIRING_PROVIDERS = (PaymentProviderType.TINKOFF, PaymentProviderType.YOOMONEY)
-
-
 class TinkoffNotificationPayload(BaseModel):
     """HTTP-уведомление Т-Банка NotificationPayment (внешняя спека, PascalCase)."""
 
@@ -79,6 +76,13 @@ class TinkoffNotificationPayload(BaseModel):
     ErrorCode: str
     Amount: int
     Token: str
+    # Signed top-level fields of NotificationFiscalization. Never persist the nested buyer data.
+    Url: str | None = None
+    Type: str | int | None = None
+    FiscalDocumentNumber: str | int | None = None
+    FiscalDocumentAttribute: str | int | None = None
+    FnNumber: str | int | None = None
+    ReceiptDatetime: str | None = None
 
     @field_validator("PaymentId", "ErrorCode", mode="before")
     @classmethod
@@ -109,10 +113,11 @@ class PaymentSyncCandidate(BaseModel):
     transaction_id: str
     amount: float
     created_at: Instant
+    external_payment_id: str | None = None
 
 
 class PaymentSyncOperation(BaseModel):
-    """Найденная у провайдера операция по pending-транзакции."""
+    """Результат сверки заказа с банком."""
 
     transaction_id: str
     status: PaymentStatus
@@ -128,7 +133,7 @@ class PaymentProviderSyncStats(BaseModel):
 
 
 class PaymentSyncStats(BaseModel):
-    """Статистика сверки pending-транзакций одной компании."""
+    """Статистика сверки пополнений и возвратов одной компании."""
 
     total_pending: int = 0
     checked: int = 0
@@ -138,7 +143,7 @@ class PaymentSyncStats(BaseModel):
 
 
 class PaymentSyncAllCompaniesStats(BaseModel):
-    """Статистика сверки pending-платежей всех компаний."""
+    """Статистика сверки пополнений и возвратов всех компаний."""
 
     companies_checked: int = 0
     total_pending: int = 0
@@ -200,6 +205,11 @@ class BalanceGrantResult(BaseModel):
     balance: float
 
 
+class FiscalReceiptLink(StrictBaseModel):
+    url: str
+    refund: bool
+
+
 class TransactionResponse(BaseModel):
     """Информация о транзакции"""
 
@@ -211,6 +221,8 @@ class TransactionResponse(BaseModel):
     external_payment_id: str | None
     created_at: Instant
     completed_at: Instant | None
+    receipts: list[FiscalReceiptLink] = Field(default_factory=list)
+    receipt_status: Literal["waiting", "error", "ready"] | None = None
     metadata: JsonObject = Field(
         default_factory=dict,
         description="Аудит и комментарии (для гранта: granted_by_user_id, note)",

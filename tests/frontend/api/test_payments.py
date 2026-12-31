@@ -37,6 +37,7 @@ from core.payments.service import generate_payment_transaction_id, payment_brows
 from core.payments.sync_service import PaymentSyncService
 from core.platform_brand.resolver import require_brand_resolver
 from core.short_links.service import require_platform_public_base_url
+from core.types import JsonValue
 from core.utils.tokens import get_token_service
 from tests.fixtures.agreements import workspace_request
 from tests.fixtures.auth import principal_without_email, set_test_company_member_roles
@@ -337,6 +338,21 @@ class TestTinkoffCheckOrderStatus:
         assert ops[0].operation_id == "2"
         assert ops[0].status == PaymentStatus.SUCCESS
 
+    def test_multiple_captures_need_an_unambiguous_payment_id(self) -> None:
+        payments: list[JsonValue] = [
+            {"PaymentId": "11", "Status": "CONFIRMED", "Amount": 10000},
+            {"PaymentId": "12", "Status": "CONFIRMED", "Amount": 10000},
+        ]
+        with pytest.raises(ValueError, match="Ambiguous"):
+            _check_order_terminal_operations(transaction_id="co:test", payments=payments)
+        matched = _check_order_terminal_operations(
+            transaction_id="co:test", payments=payments, external_payment_id="12",
+        )
+        assert len(matched) == 1 and matched[0].operation_id == "12"
+        assert not _check_order_terminal_operations(
+            transaction_id="co:test", payments=payments, external_payment_id="13",
+        )
+
     def test_unknown_bank_status_raises(self) -> None:
         with pytest.raises(ValueError, match="unknown Tinkoff payment status"):
             _check_order_terminal_operations(
@@ -625,8 +641,8 @@ class TestTinkoffWebhookCredits:
 
 
 @pytest.mark.asyncio
-class TestPaymentSyncPendingOnly:
-    async def test_success_rows_do_not_call_check_order(
+class TestPaymentSyncReconciliation:
+    async def test_success_without_payment_id_does_not_call_check_order(
         self,
         frontend_di,
         unique_id: str,
@@ -681,7 +697,7 @@ class TestPaymentSyncPendingOnly:
             await _delete_company_payments(cid)
             await Company.delete_by_id(cid)
 
-    async def test_stale_pending_expires_after_check_order(
+    async def test_stale_pending_stays_recoverable_after_inconclusive_check(
         self,
         frontend_di,
         unique_id: str,
@@ -722,46 +738,32 @@ class TestPaymentSyncPendingOnly:
         _ = await PaymentTransaction.set(stale)
         _ = await PaymentTransaction.set(fresh)
         check_ids: list[str] = []
-        send_other_order = True
 
         async def fake_sync(
             self: TinkoffProvider,
             pending: list[PaymentSyncCandidate],
         ) -> list[PaymentSyncOperation]:
-            _ = self
-            if send_other_order:
-                assert [item.transaction_id for item in pending] == [stale_id]
+            assert len(pending) == 1
+            key = pending[0].transaction_id
+            check_ids.append(key)
+            if key == stale_id:
                 return [PaymentSyncOperation(
                     transaction_id=fresh_id, status=PaymentStatus.SUCCESS,
                     operation_id=unique_id, amount=100.0,
                 )]
-            check_ids.extend(item.transaction_id for item in pending)
             return []
 
         monkeypatch.setattr(TinkoffProvider, "sync_pending_transactions", fake_sync)
-        sync_service = PaymentSyncService(
-            payment_service,
-            get_settings().payment_providers,
-        )
+        sync_service = PaymentSyncService(payment_service, get_settings().payment_providers)
         try:
-            with pytest.raises(ValueError, match="Unexpected order"):
-                _ = await sync_service.sync_pending_transactions(cid)
-            before_retry = await payment_service.get_transaction(stale_id)
-            assert before_retry and before_retry.status == PaymentStatus.PENDING
-            send_other_order = False
             stats = await sync_service.sync_pending_transactions(cid)
-            assert stale_id in check_ids
-            assert fresh_id in check_ids
-            stored_stale = await payment_service.get_transaction(stale_id)
-            stored_fresh = await payment_service.get_transaction(fresh_id)
-            assert stored_stale is not None
-            assert stored_fresh is not None
-            assert stored_stale.status == PaymentStatus.FAILED
-            assert stored_fresh.status == PaymentStatus.PENDING
-            assert stats.updated == 1
+            assert set(check_ids) == {stale_id, fresh_id}
+            assert stats.updated == 0
+            for key in (fresh_id, stale_id):
+                stored = await payment_service.get_transaction(key)
+                assert stored and stored.status == PaymentStatus.PENDING and stored.next_check_at
             co = await Company.get(cid)
-            assert co is not None
-            assert co.balance == 10.0
+            assert co and co.balance == 10.0
         finally:
             await _delete_company_payments(cid)
             await Company.delete_by_id(cid)

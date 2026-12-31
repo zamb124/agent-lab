@@ -11,7 +11,7 @@ from oxyde.exceptions import UniqueViolationError
 
 from core.models.external_payment_claim import ExternalPaymentClaim
 from core.models.identity_models import Company
-from core.models.payment_models import ACQUIRING_PROVIDERS, PaymentProviderType, PaymentStatus
+from core.models.payment_models import PaymentProviderType, PaymentStatus
 from core.models.payment_notification import PaymentNotification
 from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
@@ -35,6 +35,7 @@ class PaymentTransaction(PlatformModel):
         indexes: list[Index] = [
             Index(["company_id", "created_at"]),
             Index(["status", "created_at"]),
+            Index(["payment_provider", "status", "next_check_at"]),
         ]
 
     company_id: str = DbField(db_index=True)
@@ -49,6 +50,7 @@ class PaymentTransaction(PlatformModel):
         db_index=True,
     )
     completed_at: datetime | None = instant_field(default=None)
+    next_check_at: datetime | None = instant_field(default=None)
     metadata: JsonObject = DbField(default_factory=dict)
     balance_applied: bool = DbField(default=False)
 
@@ -115,48 +117,50 @@ class PaymentTransaction(PlatformModel):
         })
 
     @classmethod
-    async def list_pending_by_created_at_asc(
-        cls,
-        *,
-        company_id: str | None,
-        created_before: datetime,
-        limit: int,
+    async def due_for_reconciliation_by_due_at_asc(
+        cls, company_id: str | None, now: datetime, limit: int,
     ) -> list[Self]:
-        """Pending старше границы, ORDER BY created_at ASC. company_id=None — все компании."""
+        """Give pending orders priority without starving checks for missed refunds."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
-        query = cls.objects.filter(
-            status=PaymentStatus.PENDING,
-            payment_provider__in=list(ACQUIRING_PROVIDERS),
-            created_at__lt=created_before,
-        )
-        if company_id is not None:
-            if company_id.strip() == "":
-                raise ValueError("company_id is required")
-            query = query.filter(company_id=company_id)
-        return await query.order_by("created_at").limit(limit).all()
+        if company_id is not None and not company_id.strip():
+            raise ValueError("company_id is required")
+
+        async def batch_by_due_at_asc(pending: bool) -> list[Self]:
+            query = cls.objects.filter(payment_provider=PaymentProviderType.TINKOFF)
+            if company_id is not None:
+                query = query.filter(company_id=company_id)
+            if pending:
+                query = query.filter(status=PaymentStatus.PENDING)
+            else:
+                query = query.filter(status__in=[PaymentStatus.SUCCESS, PaymentStatus.REVIEW], external_payment_id__isnull=False)
+            fresh = await query.filter(next_check_at__isnull=True).order_by("created_at", "transaction_id").limit(limit).all()
+            retries = await query.filter(next_check_at__lte=now).order_by("next_check_at", "transaction_id").limit(limit).all()
+            rows = {item.transaction_id: item for item in [*fresh, *retries]}
+            return sorted(rows.values(), key=lambda t: (t.next_check_at or t.created_at, t.transaction_id))[:limit]
+
+        pending = await batch_by_due_at_asc(True)
+        settled = await batch_by_due_at_asc(False)
+        if limit == 1:
+            return sorted(pending + settled, key=lambda t: t.next_check_at or t.created_at)[:1]
+        reserved = min(len(settled), max(1, limit // 5))
+        selected = pending[:limit - reserved]
+        ids = {row.transaction_id for row in selected}
+        return selected + [row for row in settled if row.transaction_id not in ids][:limit - len(selected)]
+
+    async def reserve_bank_check(self, until: datetime) -> bool:
+        """Lease a single order. A lost worker releases it through the deadline."""
+        async with atomic(using="shared"):
+            stored = await self.lock_by_transaction_id(self.transaction_id)
+            if not stored or stored.next_check_at != self.next_check_at or stored.status != self.status:
+                return False
+            stored.next_check_at = until
+            _ = await stored.save(update_fields=["next_check_at"])
+            return True
 
     @classmethod
-    async def list_pending_by_created_at_desc(
-        cls,
-        *,
-        company_id: str | None,
-        created_after: datetime,
-        limit: int,
-    ) -> list[Self]:
-        """Pending не старше границы, ORDER BY created_at DESC. company_id=None — все компании."""
-        if limit < 1:
-            raise ValueError("limit must be >= 1")
-        query = cls.objects.filter(
-            status=PaymentStatus.PENDING,
-            payment_provider__in=list(ACQUIRING_PROVIDERS),
-            created_at__gte=created_after,
-        )
-        if company_id is not None:
-            if company_id.strip() == "":
-                raise ValueError("company_id is required")
-            query = query.filter(company_id=company_id)
-        return await query.order_by("-created_at").limit(limit).all()
+    async def reschedule_bank_check(cls, order_id: str, lease: datetime, due: datetime) -> None:
+        _ = await cls.objects.filter(transaction_id=order_id, next_check_at=lease).update(next_check_at=due)
 
     @classmethod
     async def reserve(cls, order: Self) -> Self:

@@ -28,9 +28,11 @@ from core.models.payment_models import (
     CreatePaymentRequest,
     CreatePaymentResponse,
     PaymentConfirmation,
+    PaymentProviderType,
     PaymentQuote,
     TransactionResponse,
 )
+from core.models.payment_notification import PaymentNotification
 from core.models.payment_transaction import PaymentTransaction
 from core.models.sandbox_month import SandboxMonth
 from core.pagination import ListResponse
@@ -170,9 +172,16 @@ async def op_billing_invoice(number: str, *, user: User, di: Di) -> bytes:
 async def op_billing_payment_history(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> ListResponse[TransactionResponse]:
-    _ = payload, user, di
+    _ = payload, di
     scope = require_company()
     page = await PaymentTransaction.page_for_company_by_created_at_desc(company_id=scope.company_id)
+    orders = {
+        row.transaction_id: row.external_payment_id
+        for row in page.items
+        if row.user_id == user.user_id and row.payment_provider == PaymentProviderType.TINKOFF
+        and row.balance_applied and row.external_payment_id
+    }
+    receipts = await PaymentNotification.receipts_for_orders_by_created_at_asc(orders)
     return ListResponse[TransactionResponse](
         items=[
             TransactionResponse(
@@ -184,6 +193,12 @@ async def op_billing_payment_history(
                 external_payment_id=transaction.external_payment_id,
                 created_at=transaction.created_at,
                 completed_at=transaction.completed_at,
+                receipts=receipts.get(transaction.transaction_id, []),
+                receipt_status=(
+                    None if transaction.transaction_id not in orders else
+                    "waiting" if transaction.transaction_id not in receipts else
+                    "ready" if receipts[transaction.transaction_id] else "error"
+                ),
                 metadata=transaction.metadata,
             )
             for transaction in page.items

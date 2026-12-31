@@ -908,14 +908,14 @@ class PaymentProvidersConfig(BaseModel):
         default=24,
         ge=1,
         description=(
-            "Окно возраста pending для CheckOrder. Старше окна — один CheckOrder; "
-            "если банк всё ещё не терминальный — failed."
+            "Срок до предупреждения о незавершённом платеже. "
+            "Сверка продолжается до окончательного ответа банка."
         ),
     )
     sync_check_order_limit: int = Field(
         default=50,
         ge=1,
-        description="Потолок CheckOrder (и истечения stale pending) за один payment_sync_tick",
+        description="Максимум проверок заказов и возвратов за один payment_sync_tick",
     )
     providers: dict[str, PaymentProviderConfigEntry] = Field(
         default_factory=dict, description="Платежные провайдеры (tinkoff_main)"

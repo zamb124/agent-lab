@@ -102,6 +102,8 @@ def _require_bool(value: JsonValue, field_name: str) -> bool:
 
 
 def _platform_status(bank_status: str) -> str:
+    if bank_status == "RECEIPT":
+        return "receipt"
     if bank_status == TINKOFF_CONFIRMED:
         return PaymentStatus.SUCCESS.value
     if bank_status in TINKOFF_PENDING_STATUSES:
@@ -119,26 +121,32 @@ def _check_order_terminal_operations(
     *,
     transaction_id: str,
     payments: list[JsonValue],
+    external_payment_id: str | None = None,
 ) -> list[PaymentSyncOperation]:
-    found: list[PaymentSyncOperation] = []
+    """The bank can return several attempts in any order. Never guess between captures."""
+    matches: list[PaymentSyncOperation] = []
+    unresolved = False
     for payment in payments:
-        payment_object = require_json_object(payment, "Tinkoff CheckOrder payment")
-        bank_status = _require_str(payment_object["Status"], "Payments.Status")
-        platform_status = PaymentStatus(_platform_status(bank_status))
-        if platform_status == PaymentStatus.PENDING:
+        item = require_json_object(payment, "Tinkoff CheckOrder payment")
+        pid = _require_str(item["PaymentId"], "Payments.PaymentId")
+        if external_payment_id and pid != external_payment_id:
             continue
-        payment_id = _require_str(payment_object["PaymentId"], "Payments.PaymentId")
-        amount_kopecks = _require_int(payment_object["Amount"], "Payments.Amount")
-        found.append(
-            PaymentSyncOperation(
-                transaction_id=transaction_id,
-                status=platform_status,
-                operation_id=payment_id,
-                amount=kopecks_to_rubles(amount_kopecks),
-            )
-        )
-        break
-    return found
+        status = PaymentStatus(_platform_status(_require_str(item["Status"], "Payments.Status")))
+        if status == PaymentStatus.PENDING:
+            unresolved = True
+            continue
+        if status != PaymentStatus.FAILED and item.get("Success", True) is not True:
+            raise ValueError("Bank operation was not successful")
+        matches.append(PaymentSyncOperation(
+            transaction_id=transaction_id, operation_id=pid, status=status,
+            amount=kopecks_to_rubles(_require_int(item["Amount"], "Payments.Amount")),
+        ))
+    settled = [op for op in matches if op.status != PaymentStatus.FAILED]
+    if len(settled) > 1:
+        raise ValueError("Ambiguous bank operations")
+    if settled:
+        return settled
+    return matches if not unresolved and len(matches) == 1 else []
 
 
 class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
@@ -392,6 +400,9 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
                     message=data.get("Message"),
                 )
                 continue
+            if (data.get("OrderId") != transaction_id or data.get("TerminalKey") != self.config.terminal_key
+                    or data.get("ErrorCode") != "0"):
+                raise ValueError("Bank response does not match the order or terminal")
             payments_value = data.get("Payments")
             if payments_value is None:
                 continue
@@ -401,6 +412,7 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
                 _check_order_terminal_operations(
                     transaction_id=transaction_id,
                     payments=payments_value,
+                    external_payment_id=txn.external_payment_id,
                 )
             )
         return found

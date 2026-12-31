@@ -613,7 +613,7 @@ async def test_invoice_rollback_and_acquiring_isolation(
     assert stored and stored.amount == 170.25
     with pytest.raises(ValueError, match="invoice number"):
         _ = await frontend_di.payment_service.get_transaction(number[:-1])
-    assert not await frontend_di.payment_service.expire_unpaid_pending(stored)
+    assert stored not in await PaymentTransaction.due_for_reconciliation_by_due_at_asc(stored.company_id, stored.created_at, 50)
     with pytest.raises(ValueError, match="acquiring sync"):
         _ = await frontend_di.payment_service.apply_sync_operation(stored, PaymentSyncOperation(
             transaction_id=number, operation_id=unique_id, amount=stored.amount, status=PaymentStatus.SUCCESS,
