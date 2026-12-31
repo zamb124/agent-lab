@@ -164,6 +164,9 @@ def create_phone_verification_emulator_app(store: ProviderEmulatorStore) -> Fast
 
     def _issue(provider: str, extra: JsonObject) -> JSONResponse:
         token = store.next_id(f"at_{provider}")
+        if provider == "vk":
+            # VK ID может выдать токен длиннее VARCHAR(255) в auth_sessions.
+            token = token.ljust(512, "x")
         store.access_tokens[token] = provider
         return JSONResponse(
             {

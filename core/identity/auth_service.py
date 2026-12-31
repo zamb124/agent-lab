@@ -251,6 +251,8 @@ class AuthService:
                 user_info = await provider.get_user_info(access_token)
             except ValueError:
                 return AuthResult(success=False, error_message="Invalid provider profile")
+            # Токен VK ID нужен только для чтения профиля и может превышать лимит auth_sessions.
+            access_token = refresh_token = None
         else:
             user_info = await provider.get_user_info(
                 access_token, auth_request.oauth_first_login_user_json
@@ -573,7 +575,7 @@ class AuthService:
         return {row.user_provider_id: row for row in rows}
 
     async def _create_session(
-        self, user: User, provider: AuthProvider, access_token: str, refresh_token: str | None
+        self, user: User, provider: AuthProvider, access_token: str | None, refresh_token: str | None
     ) -> AuthSession:
         """Создает новую сессию для пользователя"""
         settings = get_settings()

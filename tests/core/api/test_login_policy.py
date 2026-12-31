@@ -195,12 +195,15 @@ async def test_vk_login_isolated_from_same_yandex_id(frontend_client, frontend_d
                     assert response.headers["location"] == "https://linnex.io/join?c=abc"
                 session = await AuthSession.get(response.cookies["session_id"])
                 assert session is not None and session.provider == AuthProvider.VK
+                assert session.access_token is None and session.refresh_token is None
                 users.add(session.user_id)
                 assert (await frontend_client.get(target, follow_redirects=False)).status_code == 400
             binding = await UserProviderRecord.by_provider_and_provider_user_id(AuthProvider.VK, unique_id)
             assert binding is not None and users == {binding.user_id} and binding.user_id != yandex_id
             assert binding.metadata == {} and binding.email == ""
             assert len(store.token_requests["vk"]) == 2
+            assert len(store.access_tokens) == 2
+            assert all(len(token) > 255 for token in store.access_tokens)
         finally:
             providers["vk"] = original
             frontend_di.auth_service.reinitialize_providers()

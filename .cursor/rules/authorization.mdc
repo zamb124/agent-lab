@@ -16,7 +16,7 @@ alwaysApply: false
 ## Модель
 
 - Вход пользователя через OAuth — AuthService и общий роутер core/api/auth.py. auth.foreign_login_mode принимает disabled (по умолчанию) или disabled_in_ru. В первом режиме доступны только настроенные Яндекс и VK ID. Во втором остальные доступны только для известной зарубежной сети. Для входа учитывается peer_host исходного соединения, X-Forwarded-For разбирается справа налево только через auth.trusted_proxy_networks. Список, старт, возврат и мобильный обмен проверяют допуск заново. Customer и интеграции компаний независимы.
-- Связь OAuth определяется парой provider_name и provider_user_id. Для VK ID создаётся пользователь без email. VK ID передаёт device_id через AuthRequest, а code_verifier хранится только до одноразового потребления AuthState. [tests/core/api/test_login_policy.py]
+- Связь OAuth определяется парой provider_name и provider_user_id. Для VK ID создаётся пользователь без email. VK ID передаёт device_id через AuthRequest, а code_verifier хранится только до одноразового потребления AuthState. Токен VK ID используется только для чтения профиля. В auth_sessions токены VK ID не сохраняются. [tests/core/api/test_login_policy.py]
 
 - Идентичность: `User` (`user_id`, `name`, `first_name`, `last_name`, `emails`, `phones`, `companies`, `active_company_id`, `attrs`), `Company` (`company_id`, `name`, `subdomain`, `owner_user_id`, `members`, `tariff_plan`, `balance`; host компании резолвит `extract_company_subdomain` в `core/utils/domain.py`), API-ключ `ApiKeyRecord` (`key_id`, `key_hash`, `key_prefix`, `scopes`, `created_by`).
 - Модель FGA — `core/authz/model.fga` (источник), `core/authz/model.json` (генерируется `fga model transform`), тесты модели — `core/authz/model.fga.yaml`.
