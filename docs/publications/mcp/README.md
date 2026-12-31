@@ -1,6 +1,6 @@
 # Размещение Linnex MCP
 
-28 декабря 2026 года, UTC · [Все заявки](../README.md) · [Материалы](../kit/mcp.md) · [Условия каталогов](../../research/linnex-agent-access/mcp-runet.md)
+Общая сверка 28 декабря 2026 года, Toolpulse обновлён 31 декабря, UTC · [Все заявки](../README.md) · [Материалы](../kit/mcp.md) · [Условия каталогов](../../research/linnex-agent-access/mcp-runet.md)
 
 **Где уже можно найти Linnex.** [Сервер](https://linnex.io/mcp) · [Инструкция](https://linnex.io/documentation/mcp/) · [Карточки и версии](#опубликовано) · [Заявки](#подтверждения-форм) · [GitHub](#github) · [Письма](#письма) · [GitVerse и NeuralDeep](#gitverse-neuraldeep-и-docker) · [Поиск и установка](#поиск-и-установка) · [Кандидаты](#кандидаты) · [Следующие проверки](#контроль-публикации)
 
@@ -19,7 +19,7 @@
 | [NexIP](https://nexip.ru/mcp-servers/linnex-9e6c6e317e3f) | 1.0.3, /mcp, данные разработчика | Независимых проверок на странице нет |
 | [Glama](https://glama.ai/mcp/connectors/io.linnex/linnex) | В 12:49 статус Healthy. За 24 часа площадка показала 60,0%. Оценка описаний TDQS B, 3,3 из 5 по 33 инструментам | Перепроверить стабильность и различимость поиска по документам, RAG и памяти. Показатель Glama относится только к её наблюдениям |
 | [AI Models Info](https://ai.tn/mcp/io-linnex--linnex) | В команде и JSON есть /mcp, в тексте остался /flows/api/v1/mcp | Нужна правка инструкции в существующей карточке |
-| [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) | Версия уже 1.0.3. Последняя проверка доступности всё ещё от 21 декабря с HTTP 401 | [Запрошена повторная проверка](#письма) |
+| [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) | Версия 1.0.3. Вверху страницы уже 33 инструмента по тесту 29 декабря. [Проверка Toolpulse](https://toolpulse.avanciq.com/v1/check?server=io.linnex/linnex) 31 декабря в 08:38 UTC тоже обнаружила 33 инструмента без входа | Сверить Quick answers, Status и [публичный JSON](https://toolpulse.avanciq.com/api/servers/io-linnex-linnex-9e6c6e.json) после обновления. В них пока результат 21 декабря — HTTP 401 и 0 инструментов. [Переписка](#письма) |
 | [APIs.io](https://apis.io/providers/linnex-io/) | Карточка поставщика открыта. На ней и в [apis.yml](https://artifacts.apis.io/linnex-io/apis.yml) пока старый адрес MCP | [Изменение принято](#письма), проверить 4 января |
 
 [Отчёт AgentBouncer](https://agentbouncer.io/en/scan/linnex-io-mcp) от 11:44 UTC — 100/100, A+, 236 мс, 33 инструмента по профилю 2025-11-25. Это отдельный замер. [IdeaCard](https://ideacard.app/2026-12-21/mcp.html) и [INITE Atlas](https://inite.ai/en/atlas/linnex.io) упоминают Linnex. В число каталогов с проверенным подключением их не включаем.
@@ -88,7 +88,7 @@
 
 ## Письма
 
-Ответили AgentBouncer, редакция «Агентономики» и APIs.io. Публикации на allmcp.ru и mcp-catalog.ru подтверждены по самим страницам. Для трёх пилотов подтверждена отправка письма, в доступной переписке ответов пока нет.
+Ответили AgentBouncer, редакция «Агентономики», APIs.io и команда Avanciq (Toolpulse). Публикации на allmcp.ru и mcp-catalog.ru подтверждены по самим страницам. Для трёх пилотов подтверждена отправка письма, в доступной переписке ответов пока нет.
 
 | Адресат | Цель и результат |
 |---|---|
@@ -98,7 +98,7 @@
 | [Блоха](https://bloha.ai/mcp/publish) | На support@bloha.ai предложено проверить интеграцию и OAuth на синтетических данных. Пилот ещё не проведён |
 | [Edge AgentHub](https://landing.edgefocus.ru/ru/agenthub-partners/7/) | Через [контакт технологических партнёров](https://edgeivaikin.com/ru/partners/) hello@edgeivaikin.com запрошена проверка совместимости с RAG и памятью. Платные работы не заказаны |
 | [APIs.io](https://apis.io/providers/linnex-io/) | Команда проверила получение списка инструментов и поставила в очередь новый адрес, документацию и Registry. Ожидают публикацию в выходные 2–3 января 2027 года и обещали подтвердить после проверки. Записи Memory API оставляют без изменений |
-| [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) | На hello@avanciq.com отправлена просьба повторить проверку. Версия обновилась, дата теста осталась прежней |
+| [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) | 28 декабря запросили повторную проверку через hello@avanciq.com. 31 декабря Avanciq подтвердила, что видит старый результат, и обещала разобраться без указания срока. [Проверка уже проходит](#опубликовано). Осталось синхронизировать разделы карточки и JSON, сформированный 28 декабря |
 | [MCP Каталог](https://mcp-catalog.ru/feedback) и [allmcp.ru](https://allmcp.ru/) | Отправлено одно письмо на support@mcp-catalog.ru с просьбой рассмотреть обе площадки. Обе [карточки опубликованы](#опубликовано). Канал принятия решения каждой площадкой не подтверждён |
 
 ## GitVerse, NeuralDeep и Docker
